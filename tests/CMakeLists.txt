@@ -80,6 +80,8 @@ add_executable(plynth_core_tests
     core/DeckCommandTests.cpp
     core/RailingTests.cpp
     core/RailingCommandTests.cpp
+    core/SiteTests.cpp
+    core/SiteCommandTests.cpp
     core/OutsideStepsTests.cpp
     core/FloorCommandTests.cpp
     core/StoreysTests.cpp

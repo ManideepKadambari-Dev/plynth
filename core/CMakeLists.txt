@@ -53,6 +53,7 @@ add_library(plynth_core STATIC
     src/Materials.cpp
     src/Stairs.cpp
     src/Decks.cpp
+    src/Site.cpp
     src/Storeys.cpp
     src/Roofs.cpp
     src/BuildPreview.cpp
@@ -60,6 +61,7 @@ add_library(plynth_core STATIC
     src/parts/RoofCuts.cpp
     src/railings/Railings.cpp
     src/railings/RailingSupport.cpp
+    src/railings/RailingPlace.cpp
     src/Collision.cpp
     src/MaterialSlots.cpp
     src/Exporter.cpp
@@ -90,6 +92,7 @@ add_library(plynth_core STATIC
     src/commands/StairCommands.cpp
     src/commands/DeckCommands.cpp
     src/commands/RailingCommands.cpp
+    src/commands/SiteCommands.cpp
     src/commands/RoofCommands.cpp
     src/commands/DetectionCommands.cpp
     src/detection/Detection.cpp
