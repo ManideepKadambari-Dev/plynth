@@ -35,7 +35,7 @@ constexpr double kBendRound = 0.01;
 // The status bar hint for this tool.
 QString SelectTool::hint() const
 {
-    return QObject::tr("Click to select. Drag a point, opening, item, light, light strip, railing, deck or canopy corner to move it; drop a point on a point or wall to join it. Drag the round handle of an item to turn it, the middle handle of a wall to bend it, or a corner of a deck to reshape it. Right click a wall to split it, or an item to stack it on the item below. Esc clears.");
+    return QObject::tr("Click to select. Drag a point, opening, item, light, light strip, railing, deck, dormer or canopy corner to move it; drop a point on a point or wall to join it. Drag the round handle of an item to turn it, the middle handle of a wall to bend it, a corner of a deck to reshape it, or the side handles of a dormer to change its width. Right click a wall to split it, or an item to stack it on the item below. Esc clears.");
 }
 
 // Forgets a drag that was in progress.
@@ -56,6 +56,7 @@ void SelectTool::deactivate()
     canopies_.reset();
     decks_.reset();
     railings_.reset();
+    dormers_.reset();
 }
 
 // Selects what is under the click, or clears the selection. A point may start a drag, and so may the bend handle.
@@ -95,7 +96,8 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         host_.canvas().viewport()->update();
         return;
     }
-    if (stairs_.pressHandle(mouse) || canopies_.pressHandle(mouse) || decks_.pressHandle(mouse)) {
+    if (stairs_.pressHandle(mouse) || canopies_.pressHandle(mouse) || decks_.pressHandle(mouse) ||
+        dormers_.pressHandle(mouse)) {
         host_.canvas().viewport()->update();
         return;
     }
@@ -109,7 +111,7 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
     host_.selection().setClickAt(at.x, at.y);
     const plynth::Pick pick = plynth::pickAt(*floor, at, host_.snapRadiusMetres());
     if ((pick.kind == plynth::PickKind::None || pick.kind == plynth::PickKind::Room) &&
-        (stairs_.pressBody(mouse) || decks_.pressBody(mouse)))
+        (dormers_.pressBody(mouse) || stairs_.pressBody(mouse) || decks_.pressBody(mouse)))
         return;
     if (pick.kind == plynth::PickKind::None && canopies_.pressBody(mouse))
         return;
@@ -186,6 +188,10 @@ void SelectTool::mouseMoved(const ToolMouse& mouse)
         railings_.moved(mouse);
         return;
     }
+    if (dormers_.busy()) {
+        dormers_.moved(mouse);
+        return;
+    }
     if (!bendWall_.empty() && (mouse.buttons & Qt::LeftButton)) {
         bendTo(mouse);
         return;
@@ -198,7 +204,8 @@ void SelectTool::mouseMoved(const ToolMouse& mouse)
         setHandleHover(!host_.document().isReadOnly() &&
                        ((host_.selection().kind() == SelectionKind::Wall && overBendHandle(mouse.view)) ||
                         overRotateHandle(mouse.view) || stairs_.overHandle(mouse.view) ||
-                        canopies_.overHandle(mouse.view) || decks_.overHandle(mouse.view)));
+                        canopies_.overHandle(mouse.view) || decks_.overHandle(mouse.view) ||
+                        dormers_.overHandle(mouse.view)));
         return;
     }
     if (!dragging_) {
@@ -247,6 +254,7 @@ void SelectTool::mouseReleased(const ToolMouse& mouse)
     canopies_.released();
     decks_.released();
     railings_.released();
+    dormers_.released();
     host_.canvas().viewport()->update();
     if (!dropped.empty())
         host_.settleDroppedItem(dropped, true);
@@ -567,6 +575,7 @@ void SelectTool::paint(QPainter& painter)
     stairs_.paintHandles(painter, handleHover_);
     canopies_.paintHandles(painter, handleHover_);
     decks_.paintHandles(painter, handleHover_);
+    dormers_.paintHandles(painter, handleHover_);
     if (const std::optional<QPointF> turn = rotateHandleView()) {
         const Theme& t = Theme::instance();
         const bool active = handleHover_ || !rotateItem_.empty();

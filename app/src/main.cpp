@@ -182,14 +182,14 @@ int main(int argc, char* argv[])
                                       QStringLiteral("Open the terminal and type this text. For checks only."),
                                       QStringLiteral("text"));
     QCommandLineOption toolOption(QStringLiteral("tool"),
-                                  QStringLiteral("Activate a tool: select, scale, wall, opening, room, stair, light, light-strip, canopy, deck, railing, furniture or detect. For checks only."),
+                                  QStringLiteral("Activate a tool: select, scale, wall, opening, room, stair, light, light-strip, canopy, deck, railing, dormer, furniture or detect. For checks only."),
                                   QStringLiteral("name"));
     QCommandLineOption wallCheckOption(QStringLiteral("wall-check"),
                                        QStringLiteral("With --screenshot, drive the plan with the mouse: guides:x1,y1,x2,y2, join:point,x,y "
                                                       "or split:x,y, in metres. Writes <file>.txt and <file>-middle.png. For checks only."),
                                        QStringLiteral("spec"));
     QCommandLineOption selectOption(QStringLiteral("select"),
-                                    QStringLiteral("Select the point, wall, opening, room, item, stair, light, light strip, canopy, deck or railing with this id, or first-wall. For checks only."),
+                                    QStringLiteral("Select the point, wall, opening, room, item, stair, light, light strip, canopy, deck, railing or dormer with this id, or first-wall. For checks only."),
                                     QStringLiteral("id"));
     QCommandLineOption floorOption(QStringLiteral("floor"),
                                    QStringLiteral("Show the floor with this id, such as f2. For checks only."), QStringLiteral("id"));
@@ -343,6 +343,15 @@ int main(int argc, char* argv[])
                                           QStringLiteral("Show the Railing tool drawing a line through x,y pairs in metres. "
                                                          "For checks only."),
                                           QStringLiteral("x1,y1,x2,y2[,...]"));
+    QCommandLineOption dormerToolOption(QStringLiteral("dormer-tool"), QStringLiteral("Activate the Dormer tool. For checks only."));
+    QCommandLineOption addDormerOption(QStringLiteral("add-dormer"),
+                                       QStringLiteral("Place a dormer with its front at x,y in metres on the shown floor, with an "
+                                                      "optional type (gable or shed), and select it. Repeat for several. For checks only."),
+                                       QStringLiteral("x,y[,type]"));
+    QCommandLineOption dormerPreviewOption(QStringLiteral("dormer-preview"),
+                                           QStringLiteral("Activate the Dormer tool and show where a new dormer would go with its "
+                                                          "front at x,y in metres. For checks only."),
+                                           QStringLiteral("x,y"));
     QCommandLineOption projectFinishOption(QStringLiteral("project-finish"),
                                            QStringLiteral("Show the Trim and Variation groups of the project. For checks only."));
     QCommandLineOption variationsDialogOption(QStringLiteral("variations-dialog"),
@@ -386,6 +395,9 @@ int main(int argc, char* argv[])
     parser.addOption(addRailingOption);
     parser.addOption(addDeckRailingsOption);
     parser.addOption(railingDraftOption);
+    parser.addOption(dormerToolOption);
+    parser.addOption(addDormerOption);
+    parser.addOption(dormerPreviewOption);
     parser.addOption(projectFinishOption);
     QCommandLineOption exportLicensesOnOption(QStringLiteral("export-licenses-on"),
                                               QStringLiteral("Tick the license report box of the Export window and open the window. For checks only."));
@@ -545,7 +557,7 @@ int main(int argc, char* argv[])
                                 QStringLiteral("opening"), QStringLiteral("room"), QStringLiteral("stair"),
                                 QStringLiteral("furniture"), QStringLiteral("detect"), QStringLiteral("light"),
                                 QStringLiteral("light-strip"), QStringLiteral("canopy"), QStringLiteral("deck"),
-                                QStringLiteral("railing")};
+                                QStringLiteral("railing"), QStringLiteral("dormer")};
         if (!names.contains(parser.value(toolOption).toLower()))
             return kExitBadArguments;
     }
@@ -760,6 +772,36 @@ int main(int argc, char* argv[])
     if (parser.isSet(railingDraftOption) &&
         !parseRailingPairs(parser.value(railingDraftOption).split(QLatin1Char(',')), 0, railingDraft))
         return kExitBadArguments;
+    struct DormerPlace {
+        double x = 0.0;
+        double y = 0.0;
+        QString type;
+    };
+    QList<DormerPlace> dormerPlaces;
+    for (const QString& value : parser.values(addDormerOption)) {
+        const QStringList parts = value.split(QLatin1Char(','));
+        bool okX = false;
+        bool okY = false;
+        DormerPlace place;
+        if (parts.size() == 2 || parts.size() == 3) {
+            place.x = parts[0].toDouble(&okX);
+            place.y = parts[1].toDouble(&okY);
+            place.type = parts.size() == 3 ? parts[2].trimmed().toLower() : QStringLiteral("gable");
+        }
+        if (!okX || !okY || (place.type != QStringLiteral("gable") && place.type != QStringLiteral("shed")))
+            return kExitBadArguments;
+        dormerPlaces.append(place);
+    }
+    std::optional<QPointF> dormerPreview;
+    if (parser.isSet(dormerPreviewOption)) {
+        const QStringList parts = parser.value(dormerPreviewOption).split(QLatin1Char(','));
+        bool okX = false;
+        bool okY = false;
+        if (parts.size() == 2)
+            dormerPreview = QPointF(parts[0].toDouble(&okX), parts[1].toDouble(&okY));
+        if (!okX || !okY)
+            return kExitBadArguments;
+    }
     if (parser.isSet(furnitureAtOption)) {
         const QStringList parts = parser.value(furnitureAtOption).split(QLatin1Char(','));
         bool okX = false;
@@ -944,6 +986,10 @@ int main(int argc, char* argv[])
         window.addDeckRailingsForCheck(deckRailingsDeck, deckRailingsStyle);
     if (!railingDraft.empty())
         window.showRailingDraft(railingDraft);
+    if (parser.isSet(dormerToolOption))
+        window.activateToolByName(QStringLiteral("dormer"));
+    for (const DormerPlace& place : dormerPlaces)
+        window.addDormerForCheck(place.x, place.y, place.type);
     if (parser.isSet(alignImageOption))
         window.setAlignImage(true);
     if (parser.isSet(roofSectionsOption))
@@ -954,6 +1000,8 @@ int main(int argc, char* argv[])
         window.selectRoof(parser.value(selectRoofOption));
     if (parser.isSet(roofTypeOption))
         window.setRoofType(parser.value(roofTypeOption));
+    if (dormerPreview.has_value())
+        window.showDormerPreview(dormerPreview->x(), dormerPreview->y());
     if (parser.isSet(noRoofsOption))
         window.setShowRoofs3d(false);
     if (parser.isSet(cutAtFloorOption))

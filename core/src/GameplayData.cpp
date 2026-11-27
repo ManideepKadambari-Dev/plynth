@@ -14,12 +14,6 @@ namespace {
 
 constexpr double kSpawnGrid = 0.05;
 
-// The world position of a plan position, and back.
-Vec2 worldToPlan(Vec2 world)
-{
-    return {world.x, -world.y};
-}
-
 // The distance from a position to the segment from a to b.
 double segmentDistance(Vec2 p, Vec2 a, Vec2 b)
 {

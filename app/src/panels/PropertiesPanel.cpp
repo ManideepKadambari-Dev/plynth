@@ -22,7 +22,9 @@
 #include "tools/ToolController.h"
 
 #include <plynth/core/Decks.h>
+#include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Document.h>
+#include <plynth/core/Dormers.h>
 #include <plynth/core/Generators.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/Items.h>
@@ -38,6 +40,7 @@
 #include <plynth/core/catalog/CatalogChecks.h>
 #include <plynth/core/catalog/MaterialCatalog.h>
 #include <plynth/core/commands/DeckCommands.h>
+#include <plynth/core/commands/DormerCommands.h>
 #include <plynth/core/commands/FloorCommands.h>
 #include <plynth/core/commands/FinishCommands.h>
 #include <plynth/core/commands/GeneratorCommands.h>
@@ -128,6 +131,7 @@ constexpr int kCanopyPage = 11;
 constexpr int kLightStripPage = 12;
 constexpr int kDeckPage = 13;
 constexpr int kRailingPage = 14;
+constexpr int kDormerPage = 15;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -163,6 +167,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildLightStripPage();
     buildDeckPage();
     buildRailingPage();
+    buildDormerPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -1567,8 +1572,6 @@ plynth::MaterialTarget targetFor(const plynth::MaterialTarget& base, const QStri
 // material the library lacks shows its id and "not in the library" in amber.
 void PropertiesPanel::refreshMaterialRows(int page)
 {
-    const Theme& t = Theme::instance();
-    plynth::MaterialCatalog* catalog = controller_.library() ? controller_.library()->materialCatalog() : nullptr;
     for (const MaterialSlot& slot : materialSlots_) {
         if (slot.page != page)
             continue;
@@ -1600,24 +1603,32 @@ void PropertiesPanel::refreshMaterialRows(int page)
         }
         if (target.kind == plynth::MaterialTarget::Kind::Default)
             note.clear();
-        if (!resolved.material.has_value()) {
-            slot.row->setContent(QPixmap(), tr("No material"), note, QString());
-            continue;
-        }
-        const std::optional<plynth::MaterialRecord> record =
-            catalog ? catalog->material(*resolved.material) : std::nullopt;
-        const QString id = fromCore(*resolved.material);
-        if (!record) {
-            slot.row->setContent(QPixmap(), id, QString(), tr("not in the library"));
-            continue;
-        }
-        QPixmap swatch;
-        if (record->state != plynth::MaterialState::Broken && record->thumbnail == plynth::ThumbnailState::Ok)
-            swatch = AssetPreview::loadPixmap(QString::fromStdWString(record->thumbFile.wstring()), t.materialSwatch(),
-                                              devicePixelRatioF());
-        const QString warning = record->state == plynth::MaterialState::Broken ? tr("broken") : QString();
-        slot.row->setContent(swatch, fromCore(record->name), note, warning);
+        showMaterialOn(slot.row, resolved, note);
     }
+}
+
+// Shows a material in a row: its swatch and name from the catalog with a note under it. No material shows
+// "No material", and one the library lacks shows its id and "not in the library" in amber.
+void PropertiesPanel::showMaterialOn(MaterialRow* row, const plynth::ResolvedMaterial& resolved, const QString& note)
+{
+    const Theme& t = Theme::instance();
+    plynth::MaterialCatalog* catalog = controller_.library() ? controller_.library()->materialCatalog() : nullptr;
+    if (!resolved.material.has_value()) {
+        row->setContent(QPixmap(), tr("No material"), note, QString());
+        return;
+    }
+    const std::optional<plynth::MaterialRecord> record = catalog ? catalog->material(*resolved.material) : std::nullopt;
+    const QString id = fromCore(*resolved.material);
+    if (!record) {
+        row->setContent(QPixmap(), id, QString(), tr("not in the library"));
+        return;
+    }
+    QPixmap swatch;
+    if (record->state != plynth::MaterialState::Broken && record->thumbnail == plynth::ThumbnailState::Ok)
+        swatch = AssetPreview::loadPixmap(QString::fromStdWString(record->thumbFile.wstring()), t.materialSwatch(),
+                                          devicePixelRatioF());
+    const QString warning = record->state == plynth::MaterialState::Broken ? tr("broken") : QString();
+    row->setContent(swatch, fromCore(record->name), note, warning);
 }
 
 // Makes the material picker the first time it is needed.
@@ -1626,13 +1637,17 @@ MaterialPicker* PropertiesPanel::ensurePicker()
     if (picker_ == nullptr) {
         picker_ = new MaterialPicker(*controller_.library(), window());
         connect(picker_, &MaterialPicker::materialChosen, this, [this](const QString& id) {
-            if (!pickGeneratorParam_.empty())
+            if (pickDormer_ != 0)
+                applyDormerMaterial(pickDormer_ == 2, id.toStdString());
+            else if (!pickGeneratorParam_.empty())
                 editGeneratorParam(pickGeneratorParam_, plynth::GeneratorValue{id.toStdString()});
             else
                 applyMaterial(pickTarget_, id.toStdString());
         });
         connect(picker_, &MaterialPicker::cleared, this, [this]() {
-            if (!pickGeneratorParam_.empty())
+            if (pickDormer_ != 0)
+                applyDormerMaterial(pickDormer_ == 2, std::nullopt);
+            else if (!pickGeneratorParam_.empty())
                 editGeneratorParam(pickGeneratorParam_, plynth::GeneratorValue{std::string()});
             else
                 applyMaterial(pickTarget_, std::nullopt);
@@ -1654,6 +1669,7 @@ void PropertiesPanel::openPicker(size_t slotIndex, const QString& hoverMaterial)
     const MaterialSlot& slot = materialSlots_[slotIndex];
     pickTarget_ = targetFor(slot.target, selection_.id());
     pickGeneratorParam_.clear();
+    pickDormer_ = 0;
     ensurePicker();
     const plynth::ResolvedMaterial resolved = resolveMaterial(pickTarget_);
     const bool isDefault = pickTarget_.kind == plynth::MaterialTarget::Kind::Default;
@@ -1868,6 +1884,10 @@ void PropertiesPanel::refresh()
     case SelectionKind::Railing:
         page = kRailingPage;
         railingGroup_->refresh();
+        break;
+    case SelectionKind::Dormer:
+        page = kDormerPage;
+        refreshDormer();
         break;
     case SelectionKind::RoofSection:
         if (selectedRoof()) {
@@ -2670,6 +2690,216 @@ void PropertiesPanel::buildRailingPage()
         editors_.push_back(editor);
 }
 
+// The page for a selected dormer: its kind, the place of its front, its size and pitch, its window, the roof
+// section it stands on, its problems and its materials.
+void PropertiesPanel::buildDormerPage()
+{
+    const Theme& t = Theme::instance();
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    dormerId_ = addLabelRow(grid, tr("Dormer"));
+    dormerRoof_ = addLabelRow(grid, tr("Roof"));
+    dormerRoof_->setToolTip(tr("The roof section of this floor the dormer stands on, and its type"));
+    dormerType_ = addComboRow(grid, tr("Kind"),
+                              tr("A gable dormer has a small pitched roof whose ridge runs back into the main roof. "
+                                 "A shed dormer has one slope that falls toward its front."));
+    dormerType_->addItem(tr("Gable"), QStringLiteral("gable"));
+    dormerType_->addItem(tr("Shed"), QStringLiteral("shed"));
+    dormerX_ = addKeyedSpinRow(grid, tr("X"), -10000.0, 10000.0, 0.05,
+                               tr("Place of the middle of the dormer's front across the plan"));
+    dormerY_ = addKeyedSpinRow(grid, tr("Y"), -10000.0, 10000.0, 0.05,
+                               tr("Place of the middle of the dormer's front down the plan"));
+    dormerWidth_ = addKeyedSpinRow(grid, tr("Width"), plynth::kMinDormerWidth, plynth::kMaxDormerWidth, 0.05, tr("Width of the dormer across its front"));
+    dormerDepth_ = addKeyedSpinRow(grid, tr("Depth"), plynth::kMinDormerDepth, plynth::kMaxDormerDepth, 0.05,
+                                   tr("How far the dormer reaches back into the roof at least. It reaches further "
+                                      "when its window needs a higher front."));
+    dormerPitch_ = addKeyedSpinRow(grid, tr("Pitch"), plynth::kMinPitchedRoofPitch, plynth::kMaxRoofPitch, 1.0,
+                                   tr("How steep the dormer's own roof slopes, in degrees from level"));
+    dormerPitch_->setDecimals(1);
+    dormerPitch_->setSuffix(QStringLiteral("°"));
+
+    addMaterialSection(grid, tr("Window"));
+    dormerWindowWidth_ = addKeyedSpinRow(grid, tr("Width"), plynth::kMinDormerWindow, plynth::kMaxDormerWidth, 0.05,
+                                         tr("Width of the window in the middle of the dormer's front"));
+    dormerWindowHeight_ = addKeyedSpinRow(grid, tr("Height"), plynth::kMinDormerWindow, 100.0, 0.05, tr("Height of the window"));
+    dormerWindowSill_ = addKeyedSpinRow(grid, tr("Sill"), 0.0, 100.0, 0.05,
+                                        tr("Height of the window's sill above the foot of the dormer's front"));
+
+    dormerProblems_ = new QLabel(grid->parentWidget());
+    dormerProblems_->setTextFormat(Qt::PlainText);
+    dormerProblems_->setFont(t.uiFont(t.sizeSmall()));
+    dormerProblems_->setWordWrap(true);
+    dormerProblems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    dormerProblems_->setToolTip(tr("Why this dormer is left out of the build now"));
+    grid->addWidget(dormerProblems_, grid->rowCount(), 0, 1, 2);
+
+    addMaterialSection(grid, tr("Materials"));
+    const auto addRow = [this, grid, &t](const QString& label, const QString& tip, bool roof) {
+        auto* name = new QLabel(label, grid->parentWidget());
+        name->setFont(t.uiFont(t.sizeSmall()));
+        name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        name->setToolTip(tip);
+        auto* row = new MaterialRow(grid->parentWidget());
+        row->setToolTip(tip);
+        const int index = grid->rowCount();
+        grid->addWidget(name, index, 0, Qt::AlignVCenter);
+        grid->addWidget(row, index, 1);
+        editors_.push_back(row);
+        connect(row, &QAbstractButton::clicked, this, [this, roof]() { openDormerPicker(roof); });
+        return row;
+    };
+    dormerWalls_ = addRow(tr("Walls"),
+                          tr("The material of the dormer's front and side walls. Without one, the project default "
+                             "for outside walls shows"),
+                          false);
+    dormerRoofMaterial_ = addRow(tr("Roof"),
+                                 tr("The material of the dormer's own roof. Without one, the project default for "
+                                    "pitched roofs shows"),
+                                 true);
+
+    connect(dormerType_, &QComboBox::activated, this, [this](int index) {
+        const std::string type = dormerType_->itemData(index).toString().toStdString();
+        editDormer([type](plynth::Dormer& dormer) { dormer.type = type; }, false);
+    });
+    const auto spin = [this](QDoubleSpinBox* box, double plynth::Dormer::*field) {
+        connect(box, &QDoubleSpinBox::valueChanged, this, [this, field](double value) {
+            editDormer([field, value](plynth::Dormer& dormer) { dormer.*field = value; }, true);
+        });
+    };
+    spin(dormerX_, &plynth::Dormer::x);
+    spin(dormerY_, &plynth::Dormer::y);
+    spin(dormerWidth_, &plynth::Dormer::width);
+    spin(dormerDepth_, &plynth::Dormer::depth);
+    spin(dormerPitch_, &plynth::Dormer::pitch);
+    spin(dormerWindowWidth_, &plynth::Dormer::windowWidth);
+    spin(dormerWindowHeight_, &plynth::Dormer::windowHeight);
+    spin(dormerWindowSill_, &plynth::Dormer::windowSill);
+}
+
+// Runs SetDormerCommand with the selected dormer after a change. Edits from one visit to a box merge into one
+// undo step. The boxes go back to the real values on a refusal.
+void PropertiesPanel::editDormer(const std::function<void(plynth::Dormer&)>& change, bool merge)
+{
+    if (refreshing_ || selection_.kind() != SelectionKind::Dormer)
+        return;
+    const plynth::Floor* floor = controller_.floor();
+    const plynth::Dormer* dormer = floor ? plynth::findDormer(*floor, selection_.id().toStdString()) : nullptr;
+    if (dormer == nullptr)
+        return;
+    plynth::Dormer values = *dormer;
+    change(values);
+    if (values == *dormer)
+        return;
+    if (!controller_.run(std::make_unique<plynth::SetDormerCommand>(dormer->id, values, merge ? focusKey_ : 0)).ok())
+        refresh();
+}
+
+// Fills the page for a selected dormer. Its problems are what core says about its values, and what the build
+// would report about it now, an overlap with another dormer included.
+void PropertiesPanel::refreshDormer()
+{
+    const plynth::Floor* floor = controller_.floor();
+    const plynth::Dormer* dormer = floor ? plynth::findDormer(*floor, selection_.id().toStdString()) : nullptr;
+    if (dormer == nullptr)
+        return;
+    dormerId_->setText(fromCore(dormer->id));
+    int index = dormerType_->findData(fromCore(dormer->type));
+    if (index < 0) {
+        dormerType_->addItem(fromCore(dormer->type), fromCore(dormer->type));
+        index = dormerType_->count() - 1;
+    }
+    dormerType_->setCurrentIndex(index);
+    setSpin(dormerX_, dormer->x);
+    setSpin(dormerY_, dormer->y);
+    setSpin(dormerWidth_, dormer->width);
+    setSpin(dormerDepth_, dormer->depth);
+    setSpin(dormerPitch_, dormer->pitch);
+    setSpin(dormerWindowWidth_, dormer->windowWidth);
+    setSpin(dormerWindowHeight_, dormer->windowHeight);
+    setSpin(dormerWindowSill_, dormer->windowSill);
+
+    const plynth::Plan& plan = document_.plan();
+    QStringList problems;
+    QString roof = tr("none");
+    const plynth::Status values = plynth::checkDormer(*dormer);
+    if (!values.ok()) {
+        problems << fromCore(values.message);
+    } else {
+        const plynth::DormerPlacement placement =
+            plynth::dormerPlacement(plan, *floor, *dormer, plynth::floorElevations(plan));
+        if (!placement.footprint.empty()) {
+            roof = QStringLiteral("%1:%2").arg(fromCore(floor->id)).arg(placement.roofIndex);
+            for (const plynth::RoofArea& area : plynth::roofAreasOf(plan, floor->id))
+                if (area.index == placement.roofIndex)
+                    if (const plynth::RoofType* type = plynth::findRoofType(area.settings.type))
+                        roof += QStringLiteral(" (%1)").arg(fromCore(std::string(type->name())));
+        }
+        for (const plynth::BuildProblem& problem : plynth::dormerProblems(plan, *floor))
+            if (problem.object == dormer->id)
+                problems << fromCore(problem.message);
+    }
+    dormerRoof_->setText(roof);
+    dormerProblems_->setText(problems.join(QLatin1Char('\n')));
+    dormerProblems_->setVisible(!problems.isEmpty());
+
+    const auto own = [](const std::optional<std::string>& material) {
+        plynth::ResolvedMaterial resolved;
+        resolved.material = material;
+        return resolved;
+    };
+    const auto fill = [this, &own](MaterialRow* row, const std::optional<std::string>& material, plynth::Surface surface) {
+        if (material.has_value()) {
+            showMaterialOn(row, own(material), tr("set on this dormer"));
+            return;
+        }
+        const plynth::ResolvedMaterial resolved = plynth::surfaceDefaultMaterial(document_.project(), surface);
+        showMaterialOn(row, resolved,
+                       resolved.origin == plynth::MaterialOrigin::None ? tr("neutral look") : tr("project default"));
+    };
+    fill(dormerWalls_, dormer->material, plynth::Surface::WallOutside);
+    fill(dormerRoofMaterial_, dormer->roofMaterial, plynth::Surface::Roof);
+}
+
+// Opens the material picker beside a dormer material row, with the first row giving it back to the default.
+void PropertiesPanel::openDormerPicker(bool roof)
+{
+    LibraryHost* host = controller_.library();
+    const plynth::Floor* floor = controller_.floor();
+    const plynth::Dormer* dormer = floor ? plynth::findDormer(*floor, selection_.id().toStdString()) : nullptr;
+    if (host == nullptr || dormer == nullptr || selection_.kind() != SelectionKind::Dormer)
+        return;
+    if (!host->materialCatalog()) {
+        controller_.showMessage(tr("There is no library with materials. Open the setup check to choose one."));
+        return;
+    }
+    pickGeneratorParam_.clear();
+    pickDormer_ = roof ? 2 : 1;
+    const std::optional<std::string>& current = roof ? dormer->roofMaterial : dormer->material;
+    MaterialRow* row = roof ? dormerRoofMaterial_ : dormerWalls_;
+    const QPoint anchor(mapTo(window(), QPoint(0, 0)).x(), row->mapTo(window(), QPoint(0, 0)).y());
+    ensurePicker()->openAt(anchor, tr("Use the default"), current ? fromCore(*current) : QString());
+}
+
+// Checks a material with the library, then sets it on the selected dormer's walls or roof. None gives it back
+// to the default. Nothing changes on a refusal.
+void PropertiesPanel::applyDormerMaterial(bool roof, const std::optional<std::string>& material)
+{
+    if (material.has_value()) {
+        LibraryHost* host = controller_.library();
+        if (host == nullptr || host->materialCatalog() == nullptr) {
+            controller_.showMessage(tr("There is no library with materials."));
+            return;
+        }
+        const plynth::MaterialForUse use = plynth::materialForUse(*host->materialCatalog(), *material);
+        if (!use.status.ok()) {
+            controller_.showMessage(fromCore(use.status.message));
+            return;
+        }
+    }
+    editDormer([roof, &material](plynth::Dormer& dormer) { (roof ? dormer.roofMaterial : dormer.material) = material; },
+               false);
+}
+
 // The page for a selected item: picture, name, state, size, place, rotation, heights, room and wall.
 void PropertiesPanel::buildItemPage()
 {
@@ -3207,6 +3437,7 @@ void PropertiesPanel::buildGeneratorBody(const plynth::Item& item, const plynth:
                     if (value != nullptr && std::holds_alternative<std::string>(*value))
                         currentId = fromCore(std::get<std::string>(*value));
                     pickGeneratorParam_ = id;
+                    pickDormer_ = 0;
                     const QPoint anchor(mapTo(window(), QPoint(0, 0)).x(), row->mapTo(window(), QPoint(0, 0)).y());
                     ensurePicker()->openAt(anchor, tr("No material"), currentId);
                 });

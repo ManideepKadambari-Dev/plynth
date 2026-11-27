@@ -31,6 +31,7 @@ add_library(plynth_cli STATIC
     src/commands/RenderCommands.cpp
     src/commands/PointCommands.cpp
     src/commands/DetectCommands.cpp
+    src/commands/DormerCommands.cpp
     src/commands/DoctorCommands.cpp
     src/commands/ExportCommands.cpp
     src/commands/LinkCommands.cpp

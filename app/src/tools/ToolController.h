@@ -142,6 +142,12 @@ public:
     // For checks: switches to the Railing tool and shows a line being drawn through these points, in metres.
     // False when the tool is not available.
     bool showRailingDraft(const std::vector<plynth::Vec2>& points);
+    // Adds a dormer with these values (its id is ignored) on the shown floor and selects it. Refusals, such as a
+    // place on no pitched roof, show as messages. Returns true when placed.
+    bool placeDormer(const plynth::Dormer& values);
+    // For checks: switches to the Dormer tool and shows where a new dormer would go with its front at a place in
+    // metres. False when the tool is not available.
+    bool showDormerPreview(double x, double y);
     // Turns the selected floor item by degrees (positive is clockwise). Refusals show as messages.
     bool turnSelectedItem(double degrees);
     // The name shown for an item: the name of its asset or generator, or its asset id when the library does not

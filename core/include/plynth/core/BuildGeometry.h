@@ -46,6 +46,9 @@ inline constexpr double kOpeningFrameWidth = 0.05;
 // A plan position in world X and Y.
 Vec2 planToWorld(Vec2 plan);
 
+// A world X and Y as a plan position, the other way round from planToWorld. Turns directions the same way.
+Vec2 worldToPlan(Vec2 world);
+
 // The level of each floor above the first floor's, in plan order: the sum of floorRise (ceiling height plus
 // slab thickness, Storeys.h) of the floors before it.
 std::vector<double> floorElevations(const Plan& plan);

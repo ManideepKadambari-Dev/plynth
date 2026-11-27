@@ -23,6 +23,7 @@ struct DeleteSet {
     std::vector<Id> decks;     // decks named in the list, removed after the lights (RemoveDeckCommand); railings
                                // on them stay and stand on their base
     std::vector<Id> railings;  // drawn railings named in the list, removed with them (RemoveRailingCommand)
+    std::vector<Id> dormers;   // dormers named in the list, removed with them (RemoveDormerCommand)
 };
 
 // A delete command ready to run, or the reason it cannot be built.
@@ -41,10 +42,10 @@ struct DeleteBuild {
 // (RemoveItemCommand), then detached items, then openings (RemoveOpeningCommand), then rooms, then walls, then
 // points, each in the floor's list order. Build it on the plan it will run on and run it at once.
 // Named light strips are removed first, then named stairs (with the step strips that name them). Named lights,
-// decks, canopies and railings follow the stairs; removing walls or a deck never removes a stair, a deck, a
-// canopy or a railing.
+// decks, canopies, railings and dormers follow the stairs; removing walls or a deck never removes a stair, a deck,
+// a canopy, a railing or a dormer. The build reports a dormer left with no roof under it.
 // InvalidValue for an empty list or ids on different floors, NotFound for an unknown id or one that is not an
-// item, opening, point, wall, room, stair, light, light strip, canopy, deck or railing.
+// item, opening, point, wall, room, stair, light, light strip, canopy, deck, railing or dormer.
 DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids);
 
 }

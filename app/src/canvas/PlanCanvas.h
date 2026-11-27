@@ -151,6 +151,20 @@ struct OverlayLightStrip {
     QString tip;
 };
 
+// One dormer of the shown floor, in scene units. footprint is its cut in the roof, empty when it stands on no
+// pitched roof. front is the middle of its front, facing the unit direction its front faces on the plan (zero
+// without a roof under it) and width its width across the front. tip is its kind, id, width and problems.
+struct OverlayDormer {
+    QString id;
+    QPolygonF footprint;
+    QPointF front;
+    QPointF facing;
+    double width = 0.0;
+    bool shed = false;
+    bool problem = false;
+    QString tip;
+};
+
 // One drawn railing of the shown floor, in scene units. line is the line it is drawn as, closed back to its first
 // point when the railing is closed. points are its own points, the handles that can be dragged. posts are where its
 // style stands posts. Each joint is where two glass panels meet, from that place a short way along the run. tip is
@@ -206,6 +220,8 @@ struct OverlayData {
     QVector<OverlayDeck> decks;
     // The drawn railings of the shown floor only.
     QVector<OverlayRailing> railings;
+    // The dormers of the shown floor.
+    QVector<OverlayDormer> dormers;
 };
 
 // One proposed wall, in scene units.
@@ -271,6 +287,10 @@ public:
     QString railingAt(const QPointF& scene) const;
     // The index of the point of a railing under a scene point, within its handle, or -1.
     int railingPointAt(const QString& id, const QPointF& scene) const;
+    // The id of the dormer of the shown floor under a scene point, or an empty string. The one drawn last wins.
+    QString dormerAt(const QPointF& scene) const;
+    // The dormer of the shown floor with this id as drawn, or null.
+    const OverlayDormer* dormer(const QString& id) const;
     // Shows or hides the roof sections of the shown floor (hatch, label and direction arrow).
     void setRoofSectionsShown(bool shown);
     bool roofSectionsShown() const { return roofsShown_; }
@@ -352,6 +372,7 @@ private:
     void paintLabels(QPainter* painter);
     void paintItems(QPainter* painter);
     bool overRoofCover(const QPointF& scene) const;
+    bool roofsVisible() const;
     void paintRoofHatch(QPainter* painter);
     void paintRoofLabels(QPainter* painter);
     void paintProposals(QPainter* painter);
@@ -364,6 +385,7 @@ private:
     void paintDecks(QPainter* painter);
     void paintDeckLabels(QPainter* painter);
     void paintRailings(QPainter* painter);
+    void paintDormers(QPainter* painter);
     void applyFit();
     QRectF imageRect() const;
 

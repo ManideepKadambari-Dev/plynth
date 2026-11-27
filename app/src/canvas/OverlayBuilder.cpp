@@ -3,6 +3,7 @@
 #include "canvas/RailingPaint.h"
 #include "tools/LightStripTool.h"
 
+#include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Canopies.h>
 #include <plynth/core/Decks.h>
 #include <plynth/core/Geometry.h>
@@ -219,6 +220,44 @@ void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double
     }
 }
 
+// Turns a dormer into its cut, front and tip in image pixels. The placement is in world X and Y, so worldToPlan
+// turns it back into plan x and y.
+OverlayDormer makeOverlayDormer(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Dormer& dormer,
+                                const std::vector<double>& levels, double ppm)
+{
+    OverlayDormer out;
+    out.id = fromCore(dormer.id);
+    out.front = QPointF(dormer.x * ppm, dormer.y * ppm);
+    out.width = dormer.width * ppm;
+    out.shed = dormer.type == plynth::kShedRoofId;
+    QStringList sentences;
+    const plynth::Status values = plynth::checkDormer(dormer);
+    if (!values.ok()) {
+        sentences << fromCore(values.message);
+    } else {
+        const plynth::DormerPlacement placement = plynth::dormerPlacement(plan, floor, dormer, levels);
+        for (const plynth::Vec2& corner : placement.footprint) {
+            const plynth::Vec2 at = plynth::worldToPlan(corner);
+            out.footprint << QPointF(at.x * ppm, at.y * ppm);
+        }
+        if (!placement.footprint.empty()) {
+            const plynth::Vec2 facing = plynth::worldToPlan(placement.facing);
+            out.facing = QPointF(facing.x, facing.y);
+        }
+        if (!placement.status.ok())
+            sentences << fromCore(placement.status.message);
+    }
+    out.problem = !sentences.isEmpty();
+    const QString kind = dormer.type == plynth::kGableRoofId ? QObject::tr("Gable dormer")
+                         : out.shed                          ? QObject::tr("Shed dormer")
+                                                             : QObject::tr("Dormer");
+    out.tip = out.id.isEmpty() ? kind : QObject::tr("%1 %2").arg(kind, out.id);
+    out.tip += QObject::tr(", %1 m wide").arg(dormer.width, 0, 'f', 2);
+    if (out.problem)
+        out.tip += QLatin1Char('\n') + sentences.join(QLatin1Char('\n'));
+    return out;
+}
+
 // Gives the canvas the points, walls and rooms of the first floor.
 OverlayData buildOverlay(const plynth::Plan& plan, const plynth::AssetCatalog* catalog,
                          const plynth::GeneratorLibrary* generators, const std::optional<plynth::AddonCache>* addons)
@@ -343,6 +382,12 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
     }
     for (const plynth::Railing& railing : floor.railings)
         overlay.railings.append(makeOverlayRailing(floor, railing, ppm));
+
+    if (!floor.dormers.empty()) {
+        const std::vector<double> levels = plynth::floorElevations(plan);
+        for (const plynth::Dormer& dormer : floor.dormers)
+            overlay.dormers.append(makeOverlayDormer(plan, floor, dormer, levels, ppm));
+    }
 
     for (const plynth::Point& point : floor.points)
         overlay.points.append({fromCore(point.id), QPointF(point.x * ppm, point.y * ppm)});

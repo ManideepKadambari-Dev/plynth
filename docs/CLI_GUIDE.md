@@ -2,7 +2,7 @@
 
 Plynth can be driven from a terminal, a script or another program. Every command prints one JSON answer, so a program can read the result without parsing text meant for people.
 
-This page covers every command: version and help; creating, reading, saving elsewhere and recovering a project; the scale, grid and default sizes; floors, stairs and outside steps, decks, roofs, points, walls (straight and curved), rounded corners, doors, windows and other openings, rooms, light markers and light strips; placing furniture with `place` and `item`; finding walls and openings in the plan image with `detect`; trim, set dressing and variations; building the project in Blender with `build`; saving pictures of the build with `render`; exporting with `export`, its groups, the modular kit and gameplay data; moving a project to another machine with `pack` and `unpack`; the edit session that keeps the app and the command line from overwriting each other; and the machine commands: `doctor`, `settings`, `library`, `assets`, `materials` and the integrations. The worked examples near the end show the right order for whole buildings.
+This page covers every command: version and help; creating, reading, saving elsewhere and recovering a project; the scale, grid and default sizes; floors, stairs and outside steps, decks, roofs and dormers, points, walls (straight and curved), rounded corners, doors, windows and other openings, rooms, light markers and light strips; placing furniture with `place` and `item`; finding walls and openings in the plan image with `detect`; trim, set dressing and variations; building the project in Blender with `build`; saving pictures of the build with `render`; exporting with `export`, its groups, the modular kit and gameplay data; moving a project to another machine with `pack` and `unpack`; the edit session that keeps the app and the command line from overwriting each other; and the machine commands: `doctor`, `settings`, `library`, `assets`, `materials` and the integrations. The worked examples near the end show the right order for whole buildings.
 
 The plan file is now at format version 8 and the project file at version 7. Older projects open and upgrade by themselves. See "File format version 8" and the sections after it below.
 
@@ -19,7 +19,7 @@ Typing `plynth` in a terminal finds `plynth.com` first. The terminal inside Plyn
 
 The first word decides what happens:
 
-- A command word (`version`, `help`, `project`, `scale`, `point`, `wall`, `opening`, `floor`, `room`, `place`, `item`, `detect`, `build`, `session`, `doctor`, `settings`, `library`, `assets`, `light`, `light-strip`, `trim`, `variation`, `update`, `blender`) runs the command and prints the answer. No window opens.
+- A command word (`version`, `help`, `project`, `scale`, `point`, `wall`, `opening`, `floor`, `room`, `place`, `item`, `detect`, `build`, `session`, `doctor`, `settings`, `library`, `assets`, `light`, `light-strip`, `dormer`, `trim`, `variation`, `update`, `blender`) runs the command and prints the answer. No window opens.
 - A project folder or an app option (`--image`, `--screenshot`, `--size`, `--terminal`), or no argument at all, opens the window. `plynth.com` starts the window and returns at once.
 - Anything else prints an `unknown_command` answer and exits with code 2. For example `plynth bogus`.
 
@@ -1304,6 +1304,125 @@ An overhang that reaches more than 3 m past the walls of the floor below is stil
 |---|---|---|
 | `floor_overhang` | warning | The upper floor reaches further past the walls of the floor below than stands without posts or brackets. The `floor` and `object` are the upper floor. The message says how far. |
 
+### Dormers
+
+A dormer is a small box with its own roof and a window in its front, standing out of a pitched roof. The build cuts it cleanly into the main roof, so the covering and its underside are open where it stands. It is one part, `<floor>_<dormer>_Dormer`, with collision.
+
+You place a dormer by the middle of its front on the plan. The front stands on the roof face that holds that point and faces down its slope, so a dormer on the south slope of a gable faces south. The dormer reaches at least its depth back into the roof, to where its own roof meets the main roof. When its window needs a taller front, it reaches further back. It must stay on the face it stands on: not past the ridge, a hip, a valley, the eaves or the edge of the roof section, its own roof and overhang included.
+
+A dormer entry looks like this:
+
+```json
+{"id":"dm1","floor":"f1","kind":"gable","x":4.0,"y":5.5,"width":1.6,"depth":2.2,"pitch":30.0,"window_width":0.9,"window_height":1.0,"window_sill":0.2,"material":null,"roof_material":null,"roof":{"index":0,"section":null},"front":[4.0,5.5],"facing":[0.0,1.0],"foot_z":3.7,"footprint":[[3.2,5.5],[3.2,3.7619],[4.0,3.3],[4.8,3.7619],[4.8,5.5]],"fits":true,"problem":null}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | `gable` (a ridge running back into the main roof) or `shed` (one slope falling toward the front). |
+| `x`, `y` | The middle of the front on the plan, in metres. |
+| `width`, `depth` | Across the front, and how far back it reaches at least, in metres. |
+| `pitch` | The slope of its own roof, in degrees. |
+| `window_width`, `window_height`, `window_sill` | The window in the middle of the front. The sill is measured from the front's foot on the roof. |
+| `material`, `roof_material` | The material of the front and cheeks, and of its own roof. `null` uses the outside wall material and the roof material. |
+| `roof` | The roof section it stands on: `index` as in `roof list`, and `section`, the roof entry that governs it or `null`. `null` when it stands on no pitched roof. |
+| `front`, `facing` | Where the middle of the front's foot is on the plan, and the plan direction it faces. `null` when `roof` is. |
+| `foot_z` | The height of the front's foot on the roof, from the first floor's level. `null` when `roof` is. |
+| `footprint` | The hole it cuts in the main roof, seen on the plan. Empty for an unknown kind or off every pitched roof. |
+| `fits`, `problem` | `false` and a sentence when the dormer does not fit its roof now. See below. |
+
+The dormer commands follow the edit rules of every command that changes the plan: they take an edit session and are `locked` while the app has the project open without one. `dormer list` only reads.
+
+### dormer add
+
+Adds a dormer to a pitched roof of a floor.
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | The floor whose roof takes the dormer. Default: the first floor. |
+| `--x <metres>`, `--y <metres>` | Required. The middle of the front on the plan. It must lie on a pitched roof face of that floor. |
+| `--kind gable\|shed` | Its own roof. Default `gable`. |
+| `--width <metres>` | From 0.5 to 6. Default 1.6. |
+| `--depth <metres>` | From 0.5 to 6. Default 1.5. |
+| `--pitch <degrees>` | From 5 to 75. Default 30. A shed must be less steep than the roof under it. |
+| `--window-width <metres>` | From 0.2 up to the width. Default 0.9. The front keeps 0.05 m on each side of it. |
+| `--window-height <metres>` | 0.2 or more. Default 1. The front reaches 0.1 m above it. |
+| `--window-sill <metres>` | 0 or more. Default 0.2. |
+| `--material <id>`, `--roof-material <id>` | Materials from the library. Default: none, so the outside wall and roof materials apply. |
+
+```
+plynth roof set default --type gable --pitch 45 --direction 0
+plynth dormer add --floor f1 --x 4 --y 5.5 --depth 2.2
+plynth dormer add --x 4 --y 0.5 --kind shed --depth 2.2 --pitch 10
+```
+
+```json
+{"ok":true,"command":"dormer add","result":{"id":"dm1","floor":"f1","kind":"gable","x":4.0,"y":5.5,"width":1.6,"depth":2.2,"pitch":30.0,"window_width":0.9,"window_height":1.0,"window_sill":0.2,"material":null,"roof_material":null,"roof":{"index":0,"section":null},"front":[4.0,5.5],"facing":[0.0,1.0],"foot_z":3.7,"footprint":[[3.2,5.5],[3.2,3.7619],[4.0,3.3],[4.8,3.7619],[4.8,5.5]],"fits":true,"problem":null}}
+```
+
+The answer is the dormer entry. The footprint can start at another corner. A dormer that does not fit is refused, with nothing changed:
+
+| Code | When |
+|---|---|
+| `invalid_value` | A number out of range or a kind that is not a valid name. Also a dormer that would have one of the problems below: the message is the sentence of that problem, and an overlap says "The dormer would overlap dormer dm1." |
+| `not_found` | An unknown floor or material. |
+| `bad_arguments` | A missing `--x` or `--y`, or a material that is not a valid id. Exit code 2. |
+
+**Dormer problem codes.** A dormer can stop fitting after it was added, for example when the roof type changes to flat. It stays in the plan, `dormer list` shows it with `"fits":false`, and the build leaves it out with one of these codes. They are checked in this order. The `object` is the dormer.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `dormer_type_unknown` | error | The kind is not `gable` or `shed`. |
+| `dormer_not_on_roof` | error | The point is on no pitched roof face of the floor's roof sections, for example on a flat roof. |
+| `dormer_window_too_big` | error | The window is too wide for the front, or a shed is as steep as the roof under it. The message says which. |
+| `dormer_too_big` | error | It reaches past the face it stands on: past the ridge, a hip, a valley, the eaves or the section's edge. The message says when the window made it reach further back. |
+| `dormer_overlap` | error | It overlaps a dormer before it on the floor, own roofs included. The later one is left out. |
+
+`dormer list` reports the first four in `problem`. Only the build and `build --check` find an overlap, since a dormer cannot be added or moved onto another one.
+
+### dormer set
+
+Changes a dormer. Give the id and at least one option. Everything not given stays as it is, and all changes are one step.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | The dormer. |
+| `--x`, `--y`, `--kind`, `--width`, `--depth`, `--pitch`, `--window-width`, `--window-height`, `--window-sill` | As for `dormer add`. |
+| `--material <id or none>`, `--roof-material <id or none>` | Set a material, or clear it with `none`. |
+
+```
+plynth dormer set dm1 --kind shed --pitch 10
+```
+
+The answer is the dormer entry. A dormer stays on its floor: to move it to another floor, remove it and add it again. Its own old place does not count as an overlap. Refusals, with nothing changed: as for `dormer add`, `not_found` for an unknown dormer, and `bad_arguments` when no option is given.
+
+### dormer remove
+
+Removes a dormer. The main roof is whole again there at the next build.
+
+```
+plynth dormer remove dm1
+```
+
+```json
+{"ok":true,"command":"dormer remove","result":{"removed":"dm1"}}
+```
+
+An unknown dormer is `not_found`. Changing a roof's type or removing the walls under it does not remove its dormers. They stay in the plan and the build reports `dormer_not_on_roof`.
+
+### dormer list
+
+Lists the dormers of one floor (`--floor <id>`) or of every floor, each as the dormer entry above.
+
+```
+plynth dormer list
+```
+
+```json
+{"ok":true,"command":"dormer list","result":{"dormers":[{"id":"dm1","floor":"f1","kind":"gable","x":4.0,"y":5.5,"width":1.6,"depth":2.2,"pitch":30.0,"window_width":0.9,"window_height":1.0,"window_sill":0.2,"material":null,"roof_material":null,"roof":{"index":0,"section":null},"front":[4.0,5.5],"facing":[0.0,1.0],"foot_z":3.7,"footprint":[[3.2,5.5],[3.2,3.7619],[4.0,3.3],[4.8,3.7619],[4.8,5.5]],"fits":true,"problem":null}],"problems":0}}
+```
+
+`problems` counts the dormers in the list that do not fit. An unknown floor is `not_found`.
+
 ### Left and right
 
 Many options talk about the two sides of a wall. The rule is the same everywhere:
@@ -2451,6 +2570,7 @@ The stages are `preparing`, `blender` (one line per step, `index` counting from 
 | `roof_type_fallback`, `roof_type_unknown`, `roof_section_unused` | warning | The roof problems listed under `roof types`. The `object` is the roof entry, when there is one. |
 | `canopy_outline_invalid`, `canopy_type_fallback`, `canopy_unsupported` | error for the first, warning for the others | The canopy problems listed under `canopy list`. The `object` is the canopy. |
 | `floor_overhang` | warning | An upper floor reaches more than 3 m past the walls of the floor below. See "Overhanging upper floors". The `floor` and `object` are the upper floor. |
+| `dormer_type_unknown`, `dormer_not_on_roof`, `dormer_window_too_big`, `dormer_too_big`, `dormer_overlap` | error | The dormer problems listed under `dormer add`. The dormer is left out and the main roof is not cut for it. The `object` is the dormer. |
 | `slab_failed`, `stair_failed`, `roof_failed` | error | Blender could not make that slab, stair or roof from its outline, so it is left out. The `object` is the floor, stair or roof entry. The rest of the building is built, but `build_complete` fails and the export is blocked. |
 | `preview_failed` | warning | The preview parts could not be written, so `build\preview\parts.json` is removed and the 3D view loads `building.fbx`. |
 | `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `too_tall`, `size_changed` | warning | The furniture warnings of the item (see "Furniture items"). They are shown again here because the build marks them on the plan. |
@@ -4542,6 +4662,7 @@ Every action of the app that changes or checks a project or the library has a co
 | Detect | `detect`, `detect --apply` |
 | Floor tabs | `floor add`, `floor set`, `floor remove` |
 | Roof sections | `roof set`, `roof clear`, `roof list` |
+| Dormers | `dormer add`, `dormer set`, `dormer remove`, `dormer list` |
 | Properties: furniture, swap, mount, Update item size | `place`, `item move`, `item rotate`, `item swap`, `item attach`, `item detach`, `item params` |
 | Properties: door and window assets | `opening set --frame` |
 | Properties: materials | `material set` |

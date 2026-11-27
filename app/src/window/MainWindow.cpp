@@ -64,6 +64,7 @@
 #include <plynth/core/Stairs.h>
 #include <plynth/core/commands/DeckCommands.h>
 #include <plynth/core/commands/DeleteCommands.h>
+#include <plynth/core/commands/DormerCommands.h>
 #include <plynth/core/SetupCheck.h>
 #include <plynth/core/catalog/AssetImport.h>
 #include <plynth/core/catalog/AssetMaterials.h>
@@ -787,7 +788,7 @@ void MainWindow::buildMenus()
     const std::array<ToolId, kToolCount>& toolIds = kStripTools;
     const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
                                                    Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_K, Qt::Key_C, Qt::Key_B,
-                                                   Qt::Key_H, Qt::Key_P, Qt::Key_D};
+                                                   Qt::Key_H, Qt::Key_M, Qt::Key_P, Qt::Key_D};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolStrip::toolName(id)),
@@ -1356,6 +1357,22 @@ bool MainWindow::addDeckRailingsForCheck(const QString& deckId, const QString& s
 bool MainWindow::showRailingDraft(const std::vector<plynth::Vec2>& points)
 {
     return tools_->showRailingDraft(points);
+}
+
+// For checks only: places a dormer as the Dormer tool does, with the default values and a type.
+bool MainWindow::addDormerForCheck(double x, double y, const QString& type)
+{
+    plynth::Dormer dormer;
+    dormer.x = x;
+    dormer.y = y;
+    dormer.type = type.toLower().toStdString();
+    return tools_->placeDormer(dormer);
+}
+
+// For checks only: shows the outline of a new dormer in the Dormer tool.
+bool MainWindow::showDormerPreview(double x, double y)
+{
+    return tools_->showDormerPreview(x, y);
 }
 
 // For checks only: opens the door and window picker of the selected opening. With no opening selected, the first
@@ -1933,6 +1950,9 @@ void MainWindow::validateSelection()
         case SelectionKind::Railing:
             found = plynth::findRailing(*floor, id) != nullptr;
             break;
+        case SelectionKind::Dormer:
+            found = plynth::findDormer(*floor, id) != nullptr;
+            break;
         case SelectionKind::None:
             break;
         }
@@ -2020,6 +2040,8 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Deck;
     else if (key == QStringLiteral("railing"))
         id = ToolId::Railing;
+    else if (key == QStringLiteral("dormer"))
+        id = ToolId::Dormer;
     else
         return false;
     tools_->setActive(id);
@@ -2032,8 +2054,8 @@ bool MainWindow::showFloor(const QString& id)
     return focus_->setFloorId(id);
 }
 
-// For checks only: selects a point, wall, room, opening, item, stair, light, light strip, canopy, deck or railing
-// by its id, switching to its floor first.
+// For checks only: selects a point, wall, room, opening, item, stair, light, light strip, canopy, deck, railing or
+// dormer by its id, switching to its floor first.
 void MainWindow::selectById(const QString& id)
 {
     selection_->clear();
@@ -2066,6 +2088,8 @@ void MainWindow::selectById(const QString& id)
             kind = SelectionKind::Deck;
         if (plynth::findRailing(floor, key) != nullptr)
             kind = SelectionKind::Railing;
+        if (plynth::findDormer(floor, key) != nullptr)
+            kind = SelectionKind::Dormer;
         if (!kind.has_value())
             continue;
         focus_->setFloorId(QString::fromStdString(floor.id));

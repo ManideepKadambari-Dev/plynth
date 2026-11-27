@@ -96,6 +96,8 @@ add_executable(plynth_core_tests
     core/RoofClipTests.cpp
     core/RoofTwoPitchTests.cpp
     core/RoofMoreTypesTests.cpp
+    core/DormerTests.cpp
+    core/DormerCommandTests.cpp
     core/CollisionTests.cpp
     core/MaterialSlotsTests.cpp
     core/ExportTests.cpp

@@ -420,6 +420,12 @@ Vec2 planToWorld(Vec2 plan)
     return {plan.x, -plan.y};
 }
 
+// Mirrors y back to the plan's.
+Vec2 worldToPlan(Vec2 world)
+{
+    return {world.x, -world.y};
+}
+
 // The level of each floor.
 std::vector<double> floorElevations(const Plan& plan)
 {

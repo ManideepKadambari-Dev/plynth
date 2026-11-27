@@ -66,6 +66,8 @@ add_library(plynth_core STATIC
     src/parts/RoofCuts.cpp
     src/railings/Railings.cpp
     src/railings/RailingSupport.cpp
+    src/parts/DormerShape.cpp
+    src/Dormers.cpp
     src/Collision.cpp
     src/MaterialSlots.cpp
     src/Exporter.cpp
@@ -98,6 +100,7 @@ add_library(plynth_core STATIC
     src/commands/DeckCommands.cpp
     src/commands/RailingCommands.cpp
     src/commands/RoofCommands.cpp
+    src/commands/DormerCommands.cpp
     src/commands/DetectionCommands.cpp
     src/detection/Detection.cpp
     src/detection/Detector.cpp

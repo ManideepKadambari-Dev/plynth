@@ -2,6 +2,7 @@
 
 #include "plynth/core/commands/CanopyCommands.h"
 #include "plynth/core/commands/DeckCommands.h"
+#include "plynth/core/commands/DormerCommands.h"
 #include "plynth/core/commands/ItemCommands.h"
 #include "plynth/core/commands/OpeningCommands.h"
 #include "plynth/core/commands/PointCommands.h"
@@ -48,11 +49,12 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
     std::set<Id> strips;
     std::set<Id> decks;
     std::set<Id> railings;
+    std::set<Id> dormers;
     for (const Id& id : ids) {
         const Floor* found = findFloorContaining(plan, id);
         if (!found)
             return refuse(ErrorCode::NotFound, "There is no point, wall, room, opening, item, stair, light, light strip, "
-                                               "canopy, deck or railing " + id + ".");
+                                               "canopy, deck, railing or dormer " + id + ".");
         if (floor && floor != found) return refuse(ErrorCode::InvalidValue, "The items are on different floors.");
         floor = found;
         if (findPoint(*found, id)) {
@@ -77,10 +79,12 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
             decks.insert(id);
         } else if (findRailing(*found, id)) {
             railings.insert(id);
+        } else if (findDormer(*found, id)) {
+            dormers.insert(id);
         } else {
             return refuse(ErrorCode::NotFound, "The id " + id +
                                                    " is not a point, wall, room, opening, item, stair, light, light strip, "
-                                                   "canopy, deck or railing.");
+                                                   "canopy, deck, railing or dormer.");
         }
     }
 
@@ -139,6 +143,11 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
         if (!railings.count(r.id)) continue;
         build.removes.railings.push_back(r.id);
         group->add(std::make_unique<RemoveRailingCommand>(r.id));
+    }
+    for (const Dormer& d : floor->dormers) {
+        if (!dormers.count(d.id)) continue;
+        build.removes.dormers.push_back(d.id);
+        group->add(std::make_unique<RemoveDormerCommand>(d.id));
     }
     for (const Item& i : floor->items) {
         if (!items.count(i.id)) continue;

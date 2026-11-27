@@ -28,6 +28,7 @@ add_executable(plynth_cli_tests
     RailingCliTests.cpp
     RoofCliTests.cpp
     CanopyCliTests.cpp
+    DormerCliTests.cpp
     ExportCliTests.cpp
     ExportGroupsCliTests.cpp
     MaterialCliTests.cpp
