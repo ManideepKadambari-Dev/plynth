@@ -161,6 +161,9 @@ add_executable(plynth_core_tests
     core/IdTests.cpp
     core/IdGroupTests.cpp
     core/IdTestListener.cpp
+    core/UnrealRemoteTests.cpp
+    core/EngineLinkTests.cpp
+    core/UnrealJobTests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core

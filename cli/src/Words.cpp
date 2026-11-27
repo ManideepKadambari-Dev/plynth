@@ -13,7 +13,7 @@ namespace {
 constexpr auto kWords = std::to_array<std::string_view>({"version", "help",    "project", "scale",  "point",    "wall",
                                                      "opening", "floor",   "room",    "detect", "session",  "settings",
                                                      "library", "assets",  "doctor",  "place",  "item",     "build",
-                                                     "material", "materials", "stair", "roof", "export", "generator",
+                                                     "material", "materials", "stair", "roof", "export", "link", "generator",
                                                      "trim",     "light",     "variation", "render", "pack", "unpack",
                                                      "about",    "docs",      "samples", "agent-guide", "skill",
                                                      "update",   "blender"});
