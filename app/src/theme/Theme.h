@@ -74,6 +74,11 @@ public:
     int wallViewMargin() const { return wallViewMargin_; }
     int handleSize() const { return handleSize_; }
     int bendHandle() const { return bendHandle_; }
+    // A drawn railing on the plan: the width of its line, the side of a post mark and, for glass, the gap between
+    // the two thin lines of its panels, in canvas pixels.
+    int railingLine() const { return railingLine_; }
+    int railingPost() const { return railingPost_; }
+    int railingGlassGap() const { return railingGlassGap_; }
     int pickerColumnWidth() const { return pickerColumnWidth_; }
     int pickerRowHeight() const { return pickerRowHeight_; }
     int materialSwatch() const { return materialSwatch_; }
@@ -155,6 +160,9 @@ private:
     int wallViewMargin_ = 24;
     int handleSize_ = 8;
     int bendHandle_ = 10;
+    int railingLine_ = 2;
+    int railingPost_ = 6;
+    int railingGlassGap_ = 4;
     int pickerColumnWidth_ = 220;
     int pickerRowHeight_ = 28;
     int materialSwatch_ = 20;

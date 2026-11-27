@@ -21,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class QWidget;
 
@@ -104,6 +105,16 @@ public:
     // Adds a light marker of a kind on the shown floor at a place, snapped unless free, at the kind's start
     // height, and selects it. Refusals show as messages. Returns true when placed.
     bool placeLight(plynth::Vec2 wanted, plynth::LightKind kind, bool free);
+    // Adds a railing of a style along a line on the shown floor and selects it. The points are already snapped.
+    // The height is 1 m, or the nearest the style allows. A line along a deck's edge stands on that deck.
+    // Refusals show as messages. Returns true when added.
+    bool placeRailing(const std::string& style, const std::vector<plynth::Vec2>& points, bool closed);
+    // Adds railings of a style along every edge of a deck of the shown floor that no wall covers, as one undo
+    // step, and selects the first. Refusals show as messages. Returns true when added.
+    bool placeDeckRailings(const plynth::Id& deckId, const std::string& style);
+    // For checks: switches to the Railing tool and shows a line being drawn through these points, in metres.
+    // False when the tool is not available.
+    bool showRailingDraft(const std::vector<plynth::Vec2>& points);
     // Turns the selected floor item by degrees (positive is clockwise). Refusals show as messages.
     bool turnSelectedItem(double degrees);
     // For checks: switches to the Furniture tool and opens its picker at a place in metres, then hovers an

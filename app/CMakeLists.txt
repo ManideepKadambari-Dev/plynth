@@ -28,6 +28,8 @@ add_executable(plynth WIN32
     src/canvas/OpeningPaint.cpp
     src/canvas/LightPaint.h
     src/canvas/LightPaint.cpp
+    src/canvas/RailingPaint.h
+    src/canvas/RailingPaint.cpp
     src/canvas/StairPaint.h
     src/canvas/StairPaint.cpp
     src/canvas/OverlayBuilder.h
@@ -113,6 +115,8 @@ add_executable(plynth WIN32
     src/panels/IntegrationsPanel.cpp
     src/panels/PropertiesPanel.h
     src/panels/PropertiesPanel.cpp
+    src/panels/RailingGroup.h
+    src/panels/RailingGroup.cpp
     src/panels/RightPanel.h
     src/panels/RightPanel.cpp
     src/panels/ToolStrip.h
@@ -125,6 +129,8 @@ add_executable(plynth WIN32
     src/tools/LightTool.cpp
     src/tools/OpeningTool.h
     src/tools/OpeningTool.cpp
+    src/tools/RailingTool.h
+    src/tools/RailingTool.cpp
     src/tools/RoomTool.h
     src/tools/RoomTool.cpp
     src/tools/SnapGuides.h

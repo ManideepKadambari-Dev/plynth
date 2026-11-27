@@ -38,6 +38,7 @@ namespace plynth::app {
 class MaterialPicker;
 class MaterialRow;
 class OpeningAssetPicker;
+class RailingGroup;
 class TrimGroup;
 class VariationGroup;
 class Selection;
@@ -99,6 +100,7 @@ private:
     void buildLightPage();
     void refreshLight();
     void editLight(bool place);
+    void buildRailingPage();
     void openAssetPicker();
     void refreshStair();
     void editStair(const std::function<void(plynth::Stair&)>& change);
@@ -328,6 +330,8 @@ private:
     QDoubleSpinBox* lightHeight_ = nullptr;
     QDoubleSpinBox* lightX_ = nullptr;
     QDoubleSpinBox* lightY_ = nullptr;
+
+    RailingGroup* railingGroup_ = nullptr;
 
     QSlider* thinSlider_ = nullptr;
     QLabel* thinValue_ = nullptr;

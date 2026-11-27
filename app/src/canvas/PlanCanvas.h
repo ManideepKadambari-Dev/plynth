@@ -128,6 +128,21 @@ struct OverlayLight {
     QString tip;
 };
 
+// One drawn railing of the shown floor, in scene units. line is the line it is drawn as, closed back to its first
+// point when the railing is closed. points are its own points, the handles that can be dragged. posts are where its
+// style stands posts. Each joint is where two glass panels meet, from that place a short way along the run. tip is
+// its style, height and what it stands on for the tooltip, then its problems.
+struct OverlayRailing {
+    QString id;
+    QPolygonF line;
+    QPolygonF points;
+    QVector<QPointF> posts;
+    QVector<QLineF> joints;
+    bool glass = false;
+    bool problem = false;
+    QString tip;
+};
+
 // Everything the canvas draws over the plan image.
 struct OverlayData {
     QVector<OverlayItem> items;
@@ -146,6 +161,8 @@ struct OverlayData {
     QVector<OverlayRoof> roofs;
     // The light markers of the shown floor only. Other floors' lights are never drawn.
     QVector<OverlayLight> lights;
+    // The drawn railings of the shown floor only.
+    QVector<OverlayRailing> railings;
 };
 
 // One proposed wall, in scene units.
@@ -199,6 +216,10 @@ public:
     // The id of the light marker of the shown floor under a scene point, within the marker's drawn size, or an
     // empty string.
     QString lightAt(const QPointF& scene) const;
+    // The id of the railing of the shown floor whose drawn line passes under a scene point, or an empty string.
+    QString railingAt(const QPointF& scene) const;
+    // The index of the point of a railing under a scene point, within its handle, or -1.
+    int railingPointAt(const QString& id, const QPointF& scene) const;
     // Shows or hides the roof sections of the shown floor (hatch, label and direction arrow).
     void setRoofSectionsShown(bool shown);
     bool roofSectionsShown() const { return roofsShown_; }
@@ -285,6 +306,7 @@ private:
     void paintProposals(QPainter* painter);
     void paintProblems(QPainter* painter);
     void paintLights(QPainter* painter);
+    void paintRailings(QPainter* painter);
     void applyFit();
     QRectF imageRect() const;
 

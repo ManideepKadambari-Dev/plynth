@@ -2,6 +2,7 @@
 
 #include "canvas/OpeningPaint.h"
 #include "canvas/LightPaint.h"
+#include "canvas/RailingPaint.h"
 #include "canvas/StairPaint.h"
 #include "building/ProblemMark.h"
 #include "theme/Theme.h"
@@ -529,6 +530,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     for (const OverlayPoint& point : overlay_.points)
         painter->drawEllipse(QPointF(mapFromScene(point.position)), radius, radius);
 
+    paintRailings(painter);
     paintLights(painter);
     paintLabels(painter);
     paintRoofLabels(painter);
@@ -603,7 +605,7 @@ bool PlanCanvas::overRoofCover(const QPointF& scene) const
     for (const OverlayItem& item : overlay_.items)
         if (item.footprint.containsPoint(scene, Qt::OddEvenFill))
             return true;
-    if (!stairAt(scene).isEmpty() || !lightAt(scene).isEmpty())
+    if (!stairAt(scene).isEmpty() || !lightAt(scene).isEmpty() || !railingAt(scene).isEmpty())
         return true;
     const double radius = Theme::instance().pointDot() / zoom_;
     for (const OverlayPoint& point : overlay_.points)
@@ -734,6 +736,76 @@ void PlanCanvas::paintLights(QPainter* painter)
     }
 }
 
+// The id of the railing whose line passes within a few pixels of a scene point. The one drawn last wins.
+QString PlanCanvas::railingAt(const QPointF& scene) const
+{
+    const QPointF view = mapFromScene(scene);
+    const Theme& t = Theme::instance();
+    const double reach = std::max<double>(t.railingPost(), t.railingGlassGap() + t.railingLine()) / 2.0 + 3.0;
+    const auto closeTo = [&](const QPointF& a, const QPointF& b) {
+        const QPointF ab = b - a;
+        const double lengthSquared = ab.x() * ab.x() + ab.y() * ab.y();
+        double along = 0.0;
+        if (lengthSquared > 1e-12)
+            along = std::clamp(((view.x() - a.x()) * ab.x() + (view.y() - a.y()) * ab.y()) / lengthSquared, 0.0, 1.0);
+        const QPointF d = view - (a + ab * along);
+        return std::hypot(d.x(), d.y()) <= reach;
+    };
+    for (int i = static_cast<int>(overlay_.railings.size()) - 1; i >= 0; --i) {
+        const QPolygonF& line = overlay_.railings[i].line;
+        for (qsizetype k = 1; k < line.size(); ++k)
+            if (closeTo(QPointF(mapFromScene(line[k - 1])), QPointF(mapFromScene(line[k]))))
+                return overlay_.railings[i].id;
+    }
+    return QString();
+}
+
+// The index of the point of a railing whose handle holds a scene point.
+int PlanCanvas::railingPointAt(const QString& id, const QPointF& scene) const
+{
+    const QPointF view = mapFromScene(scene);
+    const double reach = Theme::instance().handleSize() / 2.0 + 3.0;
+    for (const OverlayRailing& railing : overlay_.railings) {
+        if (railing.id != id)
+            continue;
+        for (qsizetype k = railing.points.size() - 1; k >= 0; --k) {
+            const QPointF d = QPointF(mapFromScene(railing.points[k])) - view;
+            if (std::abs(d.x()) <= reach && std::abs(d.y()) <= reach)
+                return static_cast<int>(k);
+        }
+    }
+    return -1;
+}
+
+// Paints every railing of the shown floor in canvas pixels, the selected one last and amber.
+void PlanCanvas::paintRailings(QPainter* painter)
+{
+    const auto paintOne = [this, painter](const OverlayRailing& railing, bool selected) {
+        QPolygonF line;
+        for (const QPointF& point : railing.line)
+            line << QPointF(mapFromScene(point));
+        QPolygonF points;
+        for (const QPointF& point : railing.points)
+            points << QPointF(mapFromScene(point));
+        QVector<QPointF> posts;
+        for (const QPointF& post : railing.posts)
+            posts << QPointF(mapFromScene(post));
+        QVector<QLineF> joints;
+        for (const QLineF& joint : railing.joints)
+            joints << QLineF(QPointF(mapFromScene(joint.p1())), QPointF(mapFromScene(joint.p2())));
+        paintRailing(*painter, line, points, posts, joints, railing.glass, railing.id, selected, railing.problem);
+    };
+    const auto isSelected = [this](const OverlayRailing& railing) {
+        return selectionKind_ == SelectionKind::Railing && railing.id == selectionId_;
+    };
+    for (const OverlayRailing& railing : overlay_.railings)
+        if (!isSelected(railing))
+            paintOne(railing, false);
+    for (const OverlayRailing& railing : overlay_.railings)
+        if (isSelected(railing))
+            paintOne(railing, true);
+}
+
 // The id of the stair whose footprint holds a scene point. The one drawn last wins.
 QString PlanCanvas::stairAt(const QPointF& scene) const
 {
@@ -761,6 +833,10 @@ bool PlanCanvas::event(QEvent* event)
             for (const OverlayStair& stair : overlay_.stairs)
                 if (stair.footprint.containsPoint(scene, Qt::OddEvenFill))
                     text = stair.tip.isEmpty() ? tr("Stair %1").arg(stair.id) : stair.tip;
+        const QString railing = railingAt(scene);
+        for (const OverlayRailing& entry : overlay_.railings)
+            if (!railing.isEmpty() && entry.id == railing)
+                text = entry.tip;
         const QString light = lightAt(scene);
         for (const OverlayLight& entry : overlay_.lights)
             if (!light.isEmpty() && entry.id == light)

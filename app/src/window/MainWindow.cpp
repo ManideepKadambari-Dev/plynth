@@ -67,6 +67,7 @@
 #include <plynth/core/catalog/FabZip.h>
 #include <plynth/core/catalog/Integrations.h>
 #include <plynth/core/commands/FloorCommands.h>
+#include <plynth/core/commands/RailingCommands.h>
 
 #include <QEventLoop>
 #include <QSignalBlocker>
@@ -778,7 +779,7 @@ void MainWindow::buildMenus()
     edit->addSeparator();
     const std::array<ToolId, kToolCount>& toolIds = kStripTools;
     const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
-                                                   Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_P, Qt::Key_D};
+                                                   Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_H, Qt::Key_P, Qt::Key_D};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolStrip::toolName(id)),
@@ -1251,6 +1252,24 @@ bool MainWindow::addLightForCheck(double x, double y, const QString& kind)
     if (!parsed.has_value())
         return false;
     return tools_->placeLight(plynth::Vec2{x, y}, *parsed, true);
+}
+
+// For checks only: adds a railing as the Railing tool does.
+bool MainWindow::addRailingForCheck(const QString& style, const std::vector<plynth::Vec2>& points, bool closed)
+{
+    return tools_->placeRailing(style.toLower().toStdString(), points, closed);
+}
+
+// For checks only: adds railings round a deck as a click with the Railing tool does.
+bool MainWindow::addDeckRailingsForCheck(const QString& deckId, const QString& style)
+{
+    return tools_->placeDeckRailings(deckId.toStdString(), style.toLower().toStdString());
+}
+
+// For checks only: shows the Railing tool drawing a line through these points.
+bool MainWindow::showRailingDraft(const std::vector<plynth::Vec2>& points)
+{
+    return tools_->showRailingDraft(points);
 }
 
 // For checks only: opens the door and window picker of the selected opening. With no opening selected, the first
@@ -1743,6 +1762,13 @@ void MainWindow::deleteSelection()
     if (selection_->isEmpty() || selection_->kind() == SelectionKind::RoofSection || doc_.isReadOnly())
         return;
     const std::string id = selection_->id().toStdString();
+    // The delete builder does not take railing ids, so a railing is removed with its own command.
+    if (selection_->kind() == SelectionKind::Railing) {
+        const plynth::Status status = doc_.execute(std::make_unique<plynth::RemoveRailingCommand>(id));
+        if (!status.ok())
+            statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
     plynth::DeleteBuild build = plynth::makeDeleteCommand(doc_.plan(), std::span<const plynth::Id>(&id, 1));
     if (!build.status.ok()) {
         statusBar_->showMessage(fromCore(build.status.message));
@@ -1796,6 +1822,9 @@ void MainWindow::validateSelection()
             break;
         case SelectionKind::Light:
             found = plynth::findLight(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Railing:
+            found = plynth::findRailing(*floor, id) != nullptr;
             break;
         case SelectionKind::None:
             break;
@@ -1876,6 +1905,8 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Stair;
     else if (key == QStringLiteral("light"))
         id = ToolId::Light;
+    else if (key == QStringLiteral("railing"))
+        id = ToolId::Railing;
     else
         return false;
     tools_->setActive(id);
@@ -1888,7 +1919,8 @@ bool MainWindow::showFloor(const QString& id)
     return focus_->setFloorId(id);
 }
 
-// For checks only: selects a point, wall, room, opening, item, stair or light by its id, switching to its floor first.
+// For checks only: selects a point, wall, room, opening, item, stair, light or railing by its id, switching to its
+// floor first.
 void MainWindow::selectById(const QString& id)
 {
     selection_->clear();
@@ -1913,6 +1945,8 @@ void MainWindow::selectById(const QString& id)
                 kind = SelectionKind::Stair;
         if (plynth::findLight(floor, key) != nullptr)
             kind = SelectionKind::Light;
+        if (plynth::findRailing(floor, key) != nullptr)
+            kind = SelectionKind::Railing;
         if (!kind.has_value())
             continue;
         focus_->setFloorId(QString::fromStdString(floor.id));
