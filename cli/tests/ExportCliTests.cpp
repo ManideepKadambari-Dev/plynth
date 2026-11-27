@@ -251,6 +251,33 @@ TEST_CASE("export without a usable Blender is blender_not_found", "[cli][export]
     CHECK(errorCode(outcome) == "blender_not_found");
 }
 
+TEST_CASE("export needs no library or projects folder unless it makes the license report", "[cli][export]") {
+    ExportSample flat("export-library");
+    const auto plain = flat.exportWith();
+    CHECK(plain.exitCode == kExitOk);
+
+    REQUIRE(flat.sample.run({"export", "licenses", "on"}).exitCode == kExitOk);
+    const auto refused = flat.exportWith();
+    CHECK(refused.exitCode == kExitFailed);
+    CHECK(errorCode(refused) == "no_library");
+    CHECK(refused.answer.at("error").at("message").get<std::string>() ==
+          "The export makes the license report, which needs a library, and no library folder is chosen.");
+
+    const auto wrong = flat.exportWith({"--library", utf8(flat.sample.temp.path() / "fb")});
+    CHECK(wrong.exitCode == kExitFailed);
+    CHECK(errorCode(wrong) == "no_library");
+}
+
+TEST_CASE("export refuses with the first blocker, a build before a missing Blender", "[cli][export]") {
+    SettingsReset reset;
+    const Sample sample("export-blocker-order");
+    sample.drawRoomSquare();
+    const auto outcome = sample.run({"export", "--blender", utf8(sample.temp.path() / "none" / "blender.exe")});
+    CHECK(outcome.exitCode == kExitFailed);
+    CHECK(errorCode(outcome) == "not_found");
+    CHECK(outcome.answer.at("error").at("message").get<std::string>() == "Build the project first.");
+}
+
 TEST_CASE("export answers blender_failed when the worker fails", "[cli][export]") {
     ExportSample flat("export-fail");
     flat.setMode("fail");
@@ -278,6 +305,49 @@ TEST_CASE("export report gives the last report and not_found before any", "[cli]
     const auto bad = flat.sample.run({"export", "report"});
     CHECK(bad.exitCode == kExitFailed);
     CHECK(errorCode(bad) == "bad_file");
+}
+
+TEST_CASE("export report warns when the report comes from an older build", "[cli][export]") {
+    ExportSample flat("export-report-age");
+    REQUIRE(flat.exportWith().exitCode == kExitOk);
+    const auto fresh = flat.sample.run({"export", "report"});
+    REQUIRE(fresh.exitCode == kExitOk);
+    CHECK_FALSE(fresh.answer.contains("warnings"));
+
+    REQUIRE(flat.sample.draw({"--from-x", "1", "--from-y", "1", "--to-x", "2", "--to-y", "2"}).exitCode == kExitOk);
+    REQUIRE(flat.sample.run({"build", "--blender", utf8(flat.fake)}).exitCode == kExitOk);
+    const auto old = flat.sample.run({"export", "report"});
+    REQUIRE(old.exitCode == kExitOk);
+    requireReport(old.answer.at("result"));
+    REQUIRE(old.answer.contains("warnings"));
+    REQUIRE(old.answer.at("warnings").size() == 1);
+    CHECK(old.answer.at("warnings").at(0).at("code") == "out_of_date");
+
+    REQUIRE(flat.exportWith().exitCode == kExitOk);
+    CHECK_FALSE(flat.sample.run({"export", "report"}).answer.contains("warnings"));
+}
+
+TEST_CASE("export asks for a build before it looks for Blender", "[cli][export]") {
+    SettingsReset reset;
+    const Sample sample("export-blocked-first");
+    sample.drawRoomSquare();
+    const auto outcome =
+        sample.run({"export", "--check", "--blender", utf8(sample.temp.path() / "none" / "blender.exe")});
+    CHECK(outcome.exitCode == kExitFailed);
+    CHECK(errorCode(outcome) == "not_found");
+    CHECK(outcome.answer.at("error").at("message") == "Build the project first.");
+    CHECK_FALSE(fs::exists(sample.folder / "export"));
+}
+
+TEST_CASE("export --check is in_use while a fresh lock is held", "[cli][export]") {
+    ExportSample flat("export-check-locked");
+    const fs::path lock = flat.sample.folder / "build" / "build.lock";
+    writeFreshLock(lock);
+    const auto outcome = flat.exportWith({"--check"});
+    CHECK(outcome.exitCode == kExitFailed);
+    CHECK(errorCode(outcome) == "in_use");
+    CHECK(outcome.answer.at("error").at("message") == "A build or an export of this project is running.");
+    CHECK(fs::exists(lock));
 }
 
 TEST_CASE("export runs while the app has the project open", "[cli][export]") {
