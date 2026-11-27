@@ -3,6 +3,7 @@
 #include "BandOutline.h"
 #include "RingClean.h"
 
+#include "plynth/core/Facade.h"
 #include "plynth/core/OpeningShapes.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/Rooms.h"
@@ -457,6 +458,70 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
     return solids;
 }
 
+namespace {
+
+// The wall band an opening of corner glass clears, from reach past its corner point up to its jamb, on the plan.
+std::vector<Vec2> cornerStrip(const Floor& floor, const Opening& opening, HingeEnd end, double reach)
+{
+    const Wall* wall = findWall(floor, opening.wall);
+    if (!wall) return {};
+    const WallCurve curve = wallCurve(floor, *wall);
+    const bool atStart = end == HingeEnd::Start;
+    const Vec2 corner = pointAlong(curve, atStart ? 0.0 : curve.length);
+    Vec2 into = tangentAlong(curve, 0.0);
+    if (!atStart) into = {-into.x, -into.y};
+    const Vec2 side = rightOf(into);
+    const double jamb = atStart ? opening.offset - opening.width / 2.0 : curve.length - opening.offset - opening.width / 2.0;
+    const double half = wall->thickness / 2.0 + kClose;
+    const auto at = [&](double u, double w) {
+        return Vec2{corner.x + into.x * u + side.x * w, corner.y + into.y * u + side.y * w};
+    };
+    return {at(-reach, -half), at(jamb, -half), at(jamb, half), at(-reach, half)};
+}
+
+// The floor of a doorway at floor level, on the plan: the opening's own footprint and, at each corner of corner
+// glass where its id is the lower, the wall the two openings clear there, kept to the two walls' outlines.
+std::vector<Vec2> thresholdArea(const Floor& floor, const Opening& opening, const OpeningPlacement& placement,
+                                const std::optional<OpeningCorner>& start, const std::optional<OpeningCorner>& end)
+{
+    Clipper2Lib::PathsD pieces{toPath(placement.footprint)};
+    const auto addCorner = [&](const std::optional<OpeningCorner>& corner, HingeEnd side) {
+        if (!corner || !(opening.id < corner->opening)) return;
+        const Opening* partner = findOpening(floor, corner->opening);
+        const Wall* own = findWall(floor, opening.wall);
+        const Wall* other = partner ? findWall(floor, partner->wall) : nullptr;
+        if (!own || !other) return;
+        const HingeEnd partnerEnd = other->from == corner->point ? HingeEnd::Start : HingeEnd::End;
+        const std::optional<OpeningCorner> back = openingCorner(floor, *partner, partnerEnd);
+        if (!back) return;
+        const Clipper2Lib::PathsD strips{toPath(cornerStrip(floor, opening, side, corner->reach)),
+                                         toPath(cornerStrip(floor, *partner, partnerEnd, back->reach))};
+        Clipper2Lib::PathsD walls;
+        for (const std::vector<Vec2>& outline : wallOutline(floor, *own)) walls.push_back(toPath(outline));
+        for (const std::vector<Vec2>& outline : wallOutline(floor, *other)) walls.push_back(toPath(outline));
+        for (const Clipper2Lib::PathD& path :
+             Clipper2Lib::Intersect(strips, walls, Clipper2Lib::FillRule::NonZero, kPrecision)) {
+            pieces.push_back(path);
+        }
+    };
+    addCorner(start, HingeEnd::Start);
+    addCorner(end, HingeEnd::End);
+    if (pieces.size() == 1) return placement.footprint;
+    std::vector<Vec2> best;
+    double bestArea = 0.0;
+    for (const Clipper2Lib::PathD& path : Clipper2Lib::Union(pieces, Clipper2Lib::FillRule::NonZero, kPrecision)) {
+        std::vector<Vec2> ring = withoutRepeats(fromPath(path));
+        const double area = std::fabs(signedArea(ring));
+        if (ring.size() >= 3 && area > bestArea) {
+            best = std::move(ring);
+            bestArea = area;
+        }
+    }
+    return best.empty() ? placement.footprint : best;
+}
+
+}
+
 // Works out how one opening is built on a floor at a level.
 OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, double elevation)
 {
@@ -480,6 +545,9 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
     out.hinge = opening.hinge;
     out.swing = opening.swing;
     out.frame = opening.frame;
+    out.fill = openingFill(opening);
+    out.cornerStart = openingCorner(floor, opening, HingeEnd::Start);
+    out.cornerEnd = openingCorner(floor, opening, HingeEnd::End);
     out.thickness = wall->thickness;
     out.curved = curve.curved;
 
@@ -499,7 +567,12 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
         const int count = arcSegmentCount(curve.radius, std::fabs(curve.sweep) * opening.width / curve.length);
         for (int k = 1; k < count; ++k) breaks.push_back(-opening.width / 2.0 + opening.width * k / count);
     }
-    const std::vector<Vec2> cutOutline = curve.curved ? withBreaks(out.outline, breaks) : out.outline;
+    std::vector<Vec2> cutOutline = curve.curved ? withBreaks(out.outline, breaks) : out.outline;
+    // Corner glass cuts on past the corner point, so the wall's corner goes (only on straight walls).
+    for (Vec2& uv : cutOutline) {
+        if (out.cornerStart && uv.x <= -opening.width / 2.0 + 1e-9) uv.x = out.cornerStart->u - out.cornerStart->reach;
+        if (out.cornerEnd && uv.x >= opening.width / 2.0 - 1e-9) uv.x = out.cornerEnd->u + out.cornerEnd->reach;
+    }
 
     const double wallTop = wallHeight(floor, *wall);
     const bool touchesTop = opening.sill + opening.height >= wallTop - 1e-9;
@@ -527,7 +600,9 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
 
     if (opening.sill <= 1e-9) {
         std::vector<Vec2> ring;
-        for (const Vec2& p : placement.footprint) ring.push_back(planToWorld(p));
+        for (const Vec2& p : thresholdArea(floor, opening, placement, out.cornerStart, out.cornerEnd)) {
+            ring.push_back(planToWorld(p));
+        }
         out.threshold = oriented(withoutRepeats(ring), true);
     }
     return result;

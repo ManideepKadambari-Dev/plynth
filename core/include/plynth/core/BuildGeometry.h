@@ -107,6 +107,16 @@ struct OpeningCutter {
     bool operator==(const OpeningCutter&) const = default;
 };
 
+// Corner glass at one jamb of an opening (Facade.h, openingCorner).
+struct OpeningCorner {
+    Id opening;         // the opening it meets, on the other wall
+    Id point;           // the corner point
+    double u = 0.0;     // the corner point's u in this opening's own box
+    double reach = 0.0; // how far past the corner point, along this wall, its cut goes
+
+    bool operator==(const OpeningCorner&) const = default;
+};
+
 // One opening as the build makes it.
 // The opening's own box (OpeningShapes.h): u along the wall from -width / 2 at the Start jamb to width / 2,
 // v up from 0 at the sill. A point (u, v, w) of the box, with w across the wall toward its right side, is at
@@ -135,7 +145,14 @@ struct OpeningBuild {
     OpeningCutter cutter;
     // The cut through the wall band at floor level (OpeningPlacement::footprint) in world X and Y, when the
     // sill is 0, so the floor carries on through the doorway. Empty when the sill is above 0.
+    // For corner glass the opening of the pair with the lower id also covers the wall corner the two clear.
     std::vector<Vec2> threshold;
+    // The fill Plynth builds when no catalog asset is fitted (Facade.h, openingFill); empty for the type's own.
+    std::optional<std::string> fill;
+    // Corner glass at the Start and End jambs (Facade.h, openingCorner). The cutter then reaches reach past the
+    // corner point on that side.
+    std::optional<OpeningCorner> cornerStart;
+    std::optional<OpeningCorner> cornerEnd;
 
     bool operator==(const OpeningBuild&) const = default;
 };

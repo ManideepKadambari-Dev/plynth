@@ -2,6 +2,7 @@
 #include "TestSupport.h"
 
 #include <plynth/core/BuildJob.h>
+#include <plynth/core/BuildParts.h>
 #include <plynth/core/Collision.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/Exporter.h>
@@ -21,6 +22,27 @@ using namespace plynth;
 using plynth::test::TempDir;
 
 namespace {
+
+// The kind members the part makers of a group add to it, in maker order.
+std::vector<ExportMember> makerMembers(std::string_view group)
+{
+    std::vector<ExportMember> out;
+    for (const PartMaker* maker : allPartMakers()) {
+        if (maker->exportGroup() != group) continue;
+        for (const std::string& kind : maker->kinds()) {
+            const ExportMember member{kind, Id()};
+            if (std::find(out.begin(), out.end(), member) == out.end()) out.push_back(member);
+        }
+    }
+    return out;
+}
+
+// A list of members with the part makers' kinds of a group after it.
+std::vector<ExportMember> withMakers(std::vector<ExportMember> members, std::string_view group)
+{
+    for (const ExportMember& member : makerMembers(group)) members.push_back(member);
+    return members;
+}
 
 namespace fs = std::filesystem;
 
@@ -150,7 +172,8 @@ TEST_CASE("the automatic groups of a project", "[core][exportgroups]") {
 
     const ExportGroup& structure = groups[0];
     CHECK(structure.name == "Walls");
-    CHECK(structure.members == std::vector<ExportMember>{{"walls", "f1"}, {"trim", "f1"}, {"door", "o1"}, {"window", "o2"}});
+    CHECK(structure.members ==
+          withMakers({{"walls", "f1"}, {"trim", "f1"}, {"door", "o1"}, {"window", "o2"}}, "structure"));
 
     const ExportGroup& surfaces = groups[1];
     CHECK(surfaces.name == "Floors");
@@ -213,7 +236,7 @@ TEST_CASE("a plan without walls has no walls member but keeps the rest group", "
     project.settings.name = "Empty";
     const std::vector<ExportGroup> groups = automaticExportGroups(project);
     REQUIRE(group(groups, "structure"));
-    CHECK(group(groups, "structure")->members.empty());
+    CHECK(group(groups, "structure")->members == makerMembers("structure"));
     CHECK(group(groups, "structure")->rest);
     CHECK(group(groups, "furniture") == nullptr);
 }

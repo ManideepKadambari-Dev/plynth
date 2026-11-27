@@ -1,5 +1,6 @@
 #include "plynth/core/OpeningAssets.h"
 
+#include "plynth/core/Facade.h"
 #include "plynth/core/OpeningShapes.h"
 #include "plynth/core/SeededChoice.h"
 
@@ -21,7 +22,7 @@ std::optional<std::string> chooseOpeningAsset(const Opening& opening, bool autoP
                                               const std::vector<AssetChoice>& assets, std::uint32_t seed)
 {
     if (opening.frame && !opening.frame->empty()) return opening.frame;
-    if (!autoPick || opening.shape != kRectangleShapeId) return std::nullopt;
+    if (!autoPick || opening.shape != kRectangleShapeId || openingFill(opening)) return std::nullopt;
     std::string_view category;
     if (opening.type == OpeningType::Door) category = kDoorCategory;
     else if (opening.type == OpeningType::Window) category = kWindowCategory;

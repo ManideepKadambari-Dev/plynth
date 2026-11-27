@@ -88,7 +88,9 @@ private:
 // the new wall listed next to it so the ring stays in order: right after it when the ring runs along the
 // wall from its from point to its to point, right before it when the ring runs the other way.
 // Openings past the split move to the new wall with their offset reduced. Wall items whose centre is past the
-// split (wallItemSpot offset) move to the new wall; their position does not change.
+// split (wallItemSpot offset) move to the new wall; their position does not change. Cladding zones past the split
+// move to the new wall the same way; a zone across it is cut in two there, the part past it getting a new id that
+// redo keeps.
 // NotFound for an unknown wall. InvalidValue when the offset is not finite or not at least kMinSplitDistance
 // from both ends. InUse when an opening covers the split place.
 class SplitWallCommand : public Command {
@@ -112,6 +114,7 @@ private:
     Id floorId_;
     Id newPointId_;
     Id newWallId_;
+    std::vector<Id> newCladdingIds_;
     Floor previous_; // the floor before the split, for an exact undo
 };
 

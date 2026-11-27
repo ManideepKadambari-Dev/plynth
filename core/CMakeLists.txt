@@ -57,6 +57,7 @@ add_library(plynth_core STATIC
     src/BuildPreview.cpp
     src/parts/PartMakers.cpp
     src/parts/RoofCuts.cpp
+    src/Facade.cpp
     src/Collision.cpp
     src/MaterialSlots.cpp
     src/Exporter.cpp
@@ -87,6 +88,7 @@ add_library(plynth_core STATIC
     src/commands/StairCommands.cpp
     src/commands/RoofCommands.cpp
     src/commands/DetectionCommands.cpp
+    src/commands/FacadeCommands.cpp
     src/detection/Detection.cpp
     src/detection/Detector.cpp
     src/detection/GrayImage.cpp
@@ -257,6 +259,16 @@ if(PLYNTH_PART_MAKER_SOURCES)
     target_compile_features(plynth_part_makers PUBLIC cxx_std_20)
     target_link_libraries(plynth_part_makers PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_part_makers>)
+endif()
+
+# Opening fills (Facade.h) register themselves the same way: one file each in src/fills/.
+file(GLOB PLYNTH_FILL_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/fills/*.cpp)
+if(PLYNTH_FILL_SOURCES)
+    add_library(plynth_opening_fills OBJECT ${PLYNTH_FILL_SOURCES})
+    target_include_directories(plynth_opening_fills PRIVATE include src)
+    target_compile_features(plynth_opening_fills PUBLIC cxx_std_20)
+    target_link_libraries(plynth_opening_fills PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_opening_fills>)
 endif()
 
 # Exporters register themselves the same way, so they are built as an object library too.

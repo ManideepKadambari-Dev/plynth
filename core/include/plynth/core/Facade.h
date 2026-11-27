@@ -1,0 +1,126 @@
+#pragma once
+
+#include "BuildGeometry.h"
+#include "BuildParts.h"
+#include "BuildProblem.h"
+#include "Plan.h"
+#include "Status.h"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace plynth {
+
+// The modern facade (issue 31, plan format 8): cladding zones on wall faces and the opening fills for sliding
+// doors, fixed windows and glass walls. Louvers and fins are generator items hung on a wall
+// (samples/generators/louvers.py), columns are generator items too (samples/generators/column_round.py,
+// column_square.py, column_tapered.py). Core needs nothing for them beyond placing items.
+//
+// Cladding: the part maker "cladding" (order 10, kind "cladding", group "structure"),
+// core/src/parts/makers/CladdingParts.cpp. Each zone gives one part, object <floor>_<zone>_Cladding, plynth_id the
+// zone, no bevel, no collision (the wall's covers it): claddingFaces below, every face in the slot
+// partSlot("Cladding", "Wall_Outside", material). The wall face under it keeps its own material. Problems:
+// cladding_outside_wall (warning: the zone reaches past the wall's ends or top, or lies wholly off it; it is cut
+// to fit or left out).
+//
+// Opening fills: a registry of the kinds of fill Plynth builds when no catalog door or window is fitted. Each
+// entry is a core file in core/src/fills/ naming the opening types it fits; the Blender side has the matching
+// file in blender/plynth/fills/ registered under the same id. The built-in fills:
+//   "sliding_door" (door): two leaves inside the inner outline in a thin frame, the leaf at the hinge jamb fixed
+//       and the other on its own track on the swing side, closed. Uses the hinge and swing fields.
+//   "fixed_window" (window): one pane in a slim frame, no sashes.
+//   "glass_wall" (window): floor to ceiling glass in a slim frame, the opening sized by the user (usually sill 0
+//       and the wall's height). Corner glass: see openingCorner.
+// An opening with no fill, or with one that is not registered or does not fit its type, gets the type's own fill
+// ("door" or "window"); the build reports the second case as fill_unknown (warning). A rectangular door or
+// window with a registered fill gets no automatic catalog asset (OpeningAssets.h); a frame set by the user still
+// wins over the fill.
+//
+// Build job fields (BuildJob.h "opening"), each written only when it applies, so other jobs are as before:
+//   "fill": the registered fill id, for example "sliding_door". Build it instead of the type's own fill when
+//       the opening has no "asset" or the asset does not load. Left out: the type's own fill.
+//   "corner": {"start": corner or null, "end": corner or null}, only for an opening of a corner glass pair.
+//       corner: {"opening": "o7", "point": "p3", "u": -0.1}: the opening it meets, the corner point, and the u
+//       in this opening's own box (BuildGeometry.h, u from -width / 2 at the Start jamb) of the corner point on
+//       the wall's centre line, where the two panes meet. On that jamb build no frame side: run the pane and the
+//       frame's top and bottom out to u (the pane in the wall's middle plane, so the two meet at the corner).
+//       The cutter already reaches past the corner, so the wall's corner is gone. At sill 0 the opening of the
+//       pair with the lower id has the floor over the cleared corner in its threshold; the other keeps its own.
+
+class OpeningFill {
+public:
+    virtual ~OpeningFill() = default;
+
+    // Stable id stored in plan.json and sent to Blender, for example "sliding_door".
+    virtual std::string_view id() const = 0;
+    // Short name for the app, for example "Sliding door".
+    virtual std::string_view name() const = 0;
+    // Whether it fits openings of this type.
+    virtual bool fits(OpeningType type) const = 0;
+    // Whether two openings with this fill meeting at a corner become corner glass. Off by default.
+    virtual bool cornerGlass() const { return false; }
+};
+
+// Adds a fill. False, and it is dropped, when its id is taken or not a well formed lower case name.
+bool registerOpeningFill(std::unique_ptr<OpeningFill> fill);
+
+struct OpeningFillRegistrar {
+    explicit OpeningFillRegistrar(std::unique_ptr<OpeningFill> fill);
+};
+
+// The fill with this id. Null when there is none.
+const OpeningFill* findOpeningFill(std::string_view id);
+// Every fill, sorted by id.
+std::vector<const OpeningFill*> allOpeningFills();
+
+// The fill an opening is built with: its fill when that is registered and fits its type, otherwise empty.
+std::optional<std::string> openingFill(const Opening& opening);
+
+// Checks a fill a command would set on an opening: empty, or registered (NotFound) and fitting the opening's
+// type (InvalidValue).
+Status checkOpeningFill(const std::optional<std::string>& fill, OpeningType type);
+
+// Checks the values a cladding command would set on a wall of a floor: the rules of checkPlan (Plan.h), the
+// material a well formed name of at most 128 characters, start below the wall's length and bottom below its
+// height (InvalidValue), and no overlap with another zone of the same wall and side by more than
+// kOpeningTouchTolerance both ways (InvalidValue naming it; zones that only touch are fine). zone.id is not
+// checked.
+Status checkCladding(const CladdingZone& zone, const Floor& floor, const Wall& wall);
+
+// The faces of one cladding zone in world coordinates, slots empty. On the zone's wall face, along the wall
+// from start to end and from bottom to top above the floor's level, standing depth out from the face: the front
+// face, the rim round it and the reveals round every opening of the wall that fits it (checkOpeningFit) and
+// passes through it, cut by the opening's outline (and past the corner for corner glass). No back face. A
+// curved wall is followed in planar strips on the wall's own segments. Along a straight wall the zone is kept
+// to the face as built: a start of 0 or an end at the wall's length reaches the face's end at a corner or a
+// free end, and a zone reaching into a corner stops at the other wall's face. cut is true when the zone reaches
+// past the wall's ends or top (more than 1e-6) and was cut to fit; faces is empty when nothing of it is left.
+struct CladdingFaces {
+    std::vector<PartFace> faces;
+    bool cut = false;
+};
+CladdingFaces claddingFaces(const Floor& floor, const Wall& wall, const CladdingZone& zone, double elevation);
+
+// How close sill and height of the two openings of corner glass must be, in metres.
+inline constexpr double kCornerGlassTolerance = 0.005;
+
+// Corner glass at one jamb of an opening. Both openings of the pair have a fill with cornerGlass, the
+// rectangle shape, no frame and fit their walls (checkOpeningFit). Their walls are straight and are the only two
+// walls at the corner point, which is not rounded, at an angle from 30 to 150 degrees. The jamb of each nearest
+// the point is at most half the other wall's thickness plus its own wall's thickness from it along its wall's
+// centre line. Sill and height match within kCornerGlassTolerance. On a wall with more than one such opening the
+// nearest one counts, ties by id. OpeningCorner::reach is how far past the point the cut goes along this wall:
+// to the other wall's far face, (other thickness / 2 + own thickness / 2 * |cos a|) / sin a plus kBuildCutMargin,
+// with a the angle between the walls. Empty when the jamb is no corner glass.
+std::optional<OpeningCorner> openingCorner(const Floor& floor, const Opening& opening, HingeEnd end);
+
+// The facade problems of a floor's openings, found by core (step "check"), in the floor's opening order:
+// fill_unknown (warning: the fill is not registered or does not fit the type; the type's own fill is built) and
+// corner_glass_mismatch (warning: two openings would be corner glass but their sills or heights differ, so the
+// corner post stays; once per pair, on the opening with the lower id). object is the opening.
+std::vector<BuildProblem> facadeProblems(const Floor& floor);
+
+}

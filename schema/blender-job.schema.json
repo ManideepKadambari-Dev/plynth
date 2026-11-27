@@ -1303,6 +1303,22 @@
         }
       }
     },
+    "buildOpeningCorner": {
+      "description": "Where an opening meets the other opening of corner glass: that opening, the corner point, and the u in this opening's own box of the corner point on the wall's centre line, where the two panes meet. null: no corner glass at this jamb.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["opening", "point", "u"],
+          "additionalProperties": false,
+          "properties": {
+            "opening": { "$ref": "#/definitions/planId" },
+            "point": { "$ref": "#/definitions/planId" },
+            "u": { "type": "number" }
+          }
+        }
+      ]
+    },
     "buildOpening": {
       "description": "An opening that fits its wall. The opening's own box: u along the wall from -width/2 (Start jamb) to width/2, v up from 0 at the sill. Point (u, v, w), w across the wall toward its right side, is at centre + tangent * u + right * w in X and Y and at Z = floor level + sill + v.",
       "type": "object",
@@ -1320,6 +1336,21 @@
         "swing": { "enum": ["left", "right"] },
         "frame": { "type": ["string", "null"] },
         "asset": { "description": "The catalog door or window fitted into the opening, when there is one. The built fill is then left out.", "$ref": "#/definitions/finishOpeningAsset" },
+        "fill": {
+          "description": "The registered fill to build instead of the type's own when no asset is fitted or the asset does not load, for example sliding_door, fixed_window or glass_wall (Facade.h). Left out: the type's own fill.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "corner": {
+          "description": "Corner glass at the Start and End jambs (Facade.h). Only for an opening of a corner glass pair.",
+          "type": "object",
+          "required": ["start", "end"],
+          "additionalProperties": false,
+          "properties": {
+            "start": { "$ref": "#/definitions/buildOpeningCorner" },
+            "end": { "$ref": "#/definitions/buildOpeningCorner" }
+          }
+        },
         "centre": { "$ref": "#/definitions/xy" },
         "tangent": { "$ref": "#/definitions/xy" },
         "right": { "$ref": "#/definitions/xy" },
