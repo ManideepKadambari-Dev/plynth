@@ -13,6 +13,8 @@
 #include <plynth/core/Openings.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/WallGeometry.h>
+#include <plynth/core/Facade.h>
+#include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/commands/ItemCommands.h>
 #include <plynth/core/commands/OpeningCommands.h>
 
@@ -29,6 +31,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace plynth::app {
 
@@ -120,6 +123,7 @@ void WallFaceView::paintEvent(QPaintEvent*)
         return;
     painter.setRenderHint(QPainter::Antialiasing, true);
     paintFace(painter);
+    paintCladding(painter);
     paintOpenings(painter);
     paintItems(painter);
     paintCentreLine(painter);
@@ -177,10 +181,48 @@ void WallFaceView::paintFace(QPainter& painter)
                      QPointF(std::max(floorLeft.x(), floorRight.x()) + 10.0, floorLeft.y()));
 }
 
+// Paints the cladding zones of the face shown: a hatched box with a Muted outline and the material's name when it
+// fits. The part past the wall is left off. The selected zone is amber, one cut to fit has a dashed amber outline.
+void WallFaceView::paintCladding(QPainter& painter)
+{
+    const Theme& t = Theme::instance();
+    const QFont nameFont = t.uiFont(t.sizeSmall());
+    const QFontMetrics names(nameFont);
+    for (const WallViewCladding& zone : data_.cladding) {
+        const double u0 = std::clamp(zone.start, 0.0, data_.length);
+        const double u1 = std::clamp(zone.end, 0.0, data_.length);
+        const double v0 = std::clamp(zone.bottom, 0.0, data_.height);
+        const double v1 = std::clamp(zone.top, 0.0, data_.height);
+        if (u1 <= u0 || v1 <= v0)
+            continue;
+        const QRectF box = QRectF(toView(u0, v1), toView(u1, v0)).normalized();
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(t.panel());
+        painter.drawRect(box);
+        painter.setBrush(QBrush(t.line(), Qt::BDiagPattern));
+        painter.drawRect(box);
+        QPen pen(zone.selected || zone.problem ? t.signalAmber() : t.muted(), zone.selected ? 2.0 : 1.0);
+        if (zone.problem && !zone.selected)
+            pen.setDashPattern({4.0, 3.0});
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(box);
+        if (box.width() > names.horizontalAdvance(zone.name) + t.unit() * 4 && box.height() > names.height() * 2) {
+            painter.setFont(nameFont);
+            painter.setPen(zone.selected ? t.text() : t.muted());
+            painter.drawText(box.adjusted(t.unit() * 2, t.unit(), -t.unit() * 2, -t.unit()), Qt::AlignLeft | Qt::AlignBottom,
+                             zone.name);
+        }
+    }
+}
+
 // Paints the openings as holes in the face. The selected one is amber, one that does not fit is dashed amber.
+// An opening with a fill of its own, such as a glass wall, has the fill's name in it when it fits.
 void WallFaceView::paintOpenings(QPainter& painter)
 {
     const Theme& t = Theme::instance();
+    const QFont nameFont = t.uiFont(t.sizeSmall());
+    const QFontMetrics names(nameFont);
     for (const WallViewOpening& opening : data_.openings) {
         const bool selected = opening.id == data_.selectedOpening;
         QPolygonF shape;
@@ -192,6 +234,15 @@ void WallFaceView::paintOpenings(QPainter& painter)
         painter.setPen(pen);
         painter.setBrush(t.ground());
         painter.drawPolygon(shape);
+        if (opening.fill.isEmpty())
+            continue;
+        const QString text = opening.cornerGlass ? tr("%1, corner glass").arg(opening.fill) : opening.fill;
+        const QRectF box = shape.boundingRect();
+        if (box.width() > names.horizontalAdvance(text) + t.unit() * 2 && box.height() > names.height() + t.unit() * 2) {
+            painter.setFont(nameFont);
+            painter.setPen(t.muted());
+            painter.drawText(box, Qt::AlignCenter, text);
+        }
     }
 }
 
@@ -323,6 +374,41 @@ const WallViewOpening* WallFaceView::selectedOpening() const
     return nullptr;
 }
 
+// The selected cladding zone of the face shown, or null.
+const WallViewCladding* WallFaceView::selectedCladding() const
+{
+    for (const WallViewCladding& zone : data_.cladding)
+        if (zone.id == data_.selectedCladding)
+            return &zone;
+    return nullptr;
+}
+
+// The box of the selected opening or cladding zone. False when neither is selected on this face.
+bool WallFaceView::selectedBox(Box& box) const
+{
+    if (const WallViewOpening* opening = selectedOpening()) {
+        box = {opening->offset - opening->width / 2.0, opening->offset + opening->width / 2.0, opening->sill,
+               opening->sill + opening->height};
+        return true;
+    }
+    if (const WallViewCladding* zone = selectedCladding()) {
+        box = {zone->start, zone->end, zone->bottom, zone->top};
+        return true;
+    }
+    return false;
+}
+
+// The cladding zone whose box holds a place on the face, the later ones first. Null when there is none.
+const WallViewCladding* WallFaceView::claddingAt(const QPointF& face) const
+{
+    for (qsizetype i = data_.cladding.size(); i-- > 0;) {
+        const WallViewCladding& zone = data_.cladding[i];
+        if (face.x() >= zone.start && face.x() <= zone.end && face.y() >= zone.bottom && face.y() <= zone.top)
+            return &zone;
+    }
+    return nullptr;
+}
+
 // The opening whose outline holds a place on the face, the later ones first. Null when there is none.
 const WallViewOpening* WallFaceView::openingAt(const QPointF& face) const
 {
@@ -436,14 +522,12 @@ QPointF WallFaceView::handlePosition(const Box& box, int handle) const
     }
 }
 
-// The handle of the selected opening under a canvas position, or -1.
+// The handle of the selected opening or cladding zone under a canvas position, or -1.
 int WallFaceView::handleAt(const QPoint& view) const
 {
-    const WallViewOpening* opening = selectedOpening();
-    if (opening == nullptr || !editable())
+    Box box;
+    if (!editable() || !selectedBox(box))
         return -1;
-    const Box box{opening->offset - opening->width / 2.0, opening->offset + opening->width / 2.0, opening->sill,
-                  opening->sill + opening->height};
     const double reach = Theme::instance().handleSize() / 2.0 + 3.0;
     for (int handle = 0; handle < 8; ++handle) {
         const QPointF d = QPointF(view) - handlePosition(box, handle);
@@ -471,7 +555,8 @@ void WallFaceView::updateHover(const QPoint& view)
         shape = Qt::CrossCursor;
     } else if (editable() && host_->active() == ToolId::Furniture) {
         shape = Qt::CrossCursor;
-    } else if (editable() && (openingAt(toFace(view)) != nullptr || itemAt(toFace(view)) != nullptr)) {
+    } else if (editable() && (openingAt(toFace(view)) != nullptr || itemAt(toFace(view)) != nullptr ||
+                              claddingAt(toFace(view)) != nullptr)) {
         shape = Qt::SizeAllCursor;
     }
     viewport()->setCursor(shape);
@@ -499,6 +584,10 @@ void WallFaceView::addOpeningAt(const QPointF& face, Qt::KeyboardModifiers modif
 void WallFaceView::dragTo(const QPoint& view, Qt::KeyboardModifiers modifiers)
 {
     const plynth::Floor* floor = host_->floor();
+    if (drag_ == Drag::Cladding || drag_ == Drag::CladdingResize) {
+        dragCladdingTo(view, modifiers);
+        return;
+    }
     if (drag_ == Drag::Item) {
         const plynth::Item* item = floor ? plynth::findItem(*floor, dragId_) : nullptr;
         if (item == nullptr)
@@ -585,30 +674,88 @@ void WallFaceView::dragTo(const QPoint& view, Qt::KeyboardModifiers modifiers)
     host_->run(std::make_unique<plynth::ResizeOpeningCommand>(dragId_, offset, width, box.v0, height, dragKey_));
 }
 
-// Draws the eight handles around the selected opening.
+// Moves or resizes the dragged cladding zone to the pointer, in 5 cm steps unless Ctrl is held. The zone stays on
+// the face: from the wall's start to its end and from the floor to the wall's top.
+void WallFaceView::dragCladdingTo(const QPoint& view, Qt::KeyboardModifiers modifiers)
+{
+    const plynth::Floor* floor = host_->floor();
+    const plynth::CladdingZone* current = floor ? plynth::findCladding(*floor, dragId_) : nullptr;
+    if (current == nullptr)
+        return;
+    const bool free = modifiers & Qt::ControlModifier;
+    const auto snap = [free](double value) {
+        return free ? value : std::round(value / plynth::kOpeningSnapStep) * plynth::kOpeningSnapStep;
+    };
+    const QPointF face = toFace(QPointF(view));
+    Box box = dragStartBox_;
+    constexpr double kMinSize = 0.1;
+    if (drag_ == Drag::Cladding) {
+        double du = face.x() - dragStartFace_.x();
+        double dv = face.y() - dragStartFace_.y();
+        if (modifiers & Qt::ShiftModifier) {
+            const QPoint moved = view - dragStartView_;
+            if (std::abs(moved.x()) >= std::abs(moved.y()))
+                dv = 0.0;
+            else
+                du = 0.0;
+        }
+        const double width = box.u1 - box.u0;
+        const double height = box.v1 - box.v0;
+        box.u0 = std::clamp(snap(dragStartBox_.u0 + du), 0.0, std::max(0.0, data_.length - width));
+        box.v0 = std::clamp(snap(dragStartBox_.v0 + dv), 0.0, std::max(0.0, data_.height - height));
+        box.u1 = box.u0 + width;
+        box.v1 = box.v0 + height;
+    } else {
+        const bool viewLeft = dragHandle_ == 0 || dragHandle_ == 6 || dragHandle_ == 7;
+        const bool viewRight = dragHandle_ == 2 || dragHandle_ == 3 || dragHandle_ == 4;
+        const bool top = dragHandle_ == 0 || dragHandle_ == 1 || dragHandle_ == 2;
+        const bool bottom = dragHandle_ == 4 || dragHandle_ == 5 || dragHandle_ == 6;
+        const bool lowU = data_.seenFromRight ? viewLeft : viewRight;
+        const bool highU = data_.seenFromRight ? viewRight : viewLeft;
+        if (lowU)
+            box.u0 = std::clamp(snap(face.x()), 0.0, box.u1 - kMinSize);
+        if (highU)
+            box.u1 = std::clamp(snap(face.x()), box.u0 + kMinSize, data_.length);
+        if (bottom)
+            box.v0 = std::clamp(snap(face.y()), 0.0, box.v1 - kMinSize);
+        if (top)
+            box.v1 = std::clamp(snap(face.y()), box.v0 + kMinSize, data_.height);
+    }
+    if (box.u0 == current->start && box.u1 == current->end && box.v0 == current->bottom && box.v1 == current->top)
+        return;
+    plynth::CladdingZone values = *current;
+    values.start = box.u0;
+    values.end = box.u1;
+    values.bottom = box.v0;
+    values.top = box.v1;
+    host_->run(std::make_unique<plynth::SetCladdingCommand>(dragId_, values, dragKey_));
+}
+
+// Draws the eight handles around the selected opening or cladding zone.
 void WallFaceView::paintHandles(QPainter& painter)
 {
-    const WallViewOpening* opening = selectedOpening();
-    if (opening == nullptr || !editable())
+    Box box;
+    if (!editable() || !selectedBox(box))
         return;
     const Theme& t = Theme::instance();
-    const Box box{opening->offset - opening->width / 2.0, opening->offset + opening->width / 2.0, opening->sill,
-                  opening->sill + opening->height};
     const double half = t.handleSize() / 2.0;
     for (int handle = 0; handle < 8; ++handle) {
         const QPointF at = handlePosition(box, handle);
-        const bool active = handle == hoverHandle_ || (drag_ == Drag::Resize && handle == dragHandle_);
+        const bool active = handle == hoverHandle_ ||
+                            ((drag_ == Drag::Resize || drag_ == Drag::CladdingResize) && handle == dragHandle_);
         painter.setPen(QPen(active ? t.signalAmber() : t.signalBlue(), 1.5));
         painter.setBrush(t.ground());
         painter.drawRect(QRectF(at.x() - half, at.y() - half, half * 2.0, half * 2.0));
     }
 }
 
-// Writes the size, the sill and the distance from the free end of the selected opening in mono.
+// Writes the size, the sill and the distance from the free end of the selected opening in mono. For a selected
+// cladding zone it writes its size and, when it starts above the floor, its bottom height.
 void WallFaceView::paintMeasures(QPainter& painter)
 {
     const WallViewOpening* opening = selectedOpening();
-    if (opening == nullptr)
+    const WallViewCladding* zone = selectedCladding();
+    if (opening == nullptr && zone == nullptr)
         return;
     const Theme& t = Theme::instance();
     painter.setFont(t.monoFont(t.sizeSmall()));
@@ -624,6 +771,14 @@ void WallFaceView::paintMeasures(QPainter& painter)
         painter.setPen(t.text());
         painter.drawText(box, Qt::AlignCenter, text);
     };
+    if (opening == nullptr) {
+        const QPointF topMiddle = toView((zone->start + zone->end) / 2.0, zone->top);
+        label(QPointF(topMiddle.x(), topMiddle.y() - metrics.height()),
+              tr("%1 x %2 m").arg(zone->end - zone->start, 0, 'f', 2).arg(zone->top - zone->bottom, 0, 'f', 2));
+        if (zone->bottom > 1e-6)
+            label(toView((zone->start + zone->end) / 2.0, zone->bottom / 2.0), tr("bottom %1 m").arg(zone->bottom, 0, 'f', 2));
+        return;
+    }
     const double u0 = opening->offset - opening->width / 2.0;
     const double u1 = opening->offset + opening->width / 2.0;
     const double v1 = opening->sill + opening->height;
@@ -676,6 +831,12 @@ void WallFaceView::mousePressEvent(QMouseEvent* event)
                 dragStartBox_ = {opening->offset - opening->width / 2.0, opening->offset + opening->width / 2.0,
                                  opening->sill, opening->sill + opening->height};
                 dragKey_ = host_->nextMergeKey();
+            } else if (const WallViewCladding* zone = selectedCladding()) {
+                drag_ = Drag::CladdingResize;
+                dragHandle_ = handle;
+                dragId_ = zone->id.toStdString();
+                dragStartBox_ = {zone->start, zone->end, zone->bottom, zone->top};
+                dragKey_ = host_->nextMergeKey();
             }
         } else if (editable() && host_->active() == ToolId::Opening) {
             addOpeningAt(face, event->modifiers());
@@ -699,6 +860,16 @@ void WallFaceView::mousePressEvent(QMouseEvent* event)
                 dragId_ = opening->id.toStdString();
                 dragStartBox_ = {opening->offset - opening->width / 2.0, opening->offset + opening->width / 2.0,
                                  opening->sill, opening->sill + opening->height};
+                dragStartFace_ = face;
+                dragStartView_ = view;
+                dragKey_ = host_->nextMergeKey();
+            }
+        } else if (const WallViewCladding* zone = claddingAt(face)) {
+            host_->selection().set(SelectionKind::Cladding, zone->id);
+            if (editable()) {
+                drag_ = Drag::Cladding;
+                dragId_ = zone->id.toStdString();
+                dragStartBox_ = {zone->start, zone->end, zone->bottom, zone->top};
                 dragStartFace_ = face;
                 dragStartView_ = view;
                 dragKey_ = host_->nextMergeKey();
@@ -790,7 +961,8 @@ void WallFaceView::enterEvent(QEnterEvent* event)
 {
     QGraphicsView::enterEvent(event);
     if (host_ != nullptr && data_.valid)
-        host_->showNotice(tr("Drag an opening to move it, drag its edges to resize. Shift keeps it level. Ctrl moves freely."));
+        host_->showNotice(tr("Drag an opening or a cladding zone to move it, drag its edges to resize. Shift keeps it level. "
+                             "Ctrl moves freely."));
     if (qobject_cast<QLineEdit*>(QApplication::focusWidget()) == nullptr)
         setFocus(Qt::MouseFocusReason);
 }

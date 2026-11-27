@@ -61,6 +61,7 @@
 #include <plynth/core/Rooms.h>
 #include <plynth/core/Stairs.h>
 #include <plynth/core/commands/DeleteCommands.h>
+#include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/SetupCheck.h>
 #include <plynth/core/catalog/AssetImport.h>
 #include <plynth/core/catalog/AssetMaterials.h>
@@ -1743,6 +1744,13 @@ void MainWindow::deleteSelection()
     if (selection_->isEmpty() || selection_->kind() == SelectionKind::RoofSection || doc_.isReadOnly())
         return;
     const std::string id = selection_->id().toStdString();
+    // Delete commands do not know cladding zones, so a zone is removed on its own.
+    if (selection_->kind() == SelectionKind::Cladding) {
+        const plynth::Status status = doc_.execute(std::make_unique<plynth::RemoveCladdingCommand>(id));
+        if (!status.ok())
+            statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
     plynth::DeleteBuild build = plynth::makeDeleteCommand(doc_.plan(), std::span<const plynth::Id>(&id, 1));
     if (!build.status.ok()) {
         statusBar_->showMessage(fromCore(build.status.message));
@@ -1796,6 +1804,9 @@ void MainWindow::validateSelection()
             break;
         case SelectionKind::Light:
             found = plynth::findLight(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Cladding:
+            found = plynth::findCladding(*floor, id) != nullptr;
             break;
         case SelectionKind::None:
             break;
@@ -1888,7 +1899,8 @@ bool MainWindow::showFloor(const QString& id)
     return focus_->setFloorId(id);
 }
 
-// For checks only: selects a point, wall, room, opening, item, stair or light by its id, switching to its floor first.
+// For checks only: selects a point, wall, room, opening, item, stair, light or cladding zone by its id, switching to its
+// floor first.
 void MainWindow::selectById(const QString& id)
 {
     selection_->clear();
@@ -1913,6 +1925,8 @@ void MainWindow::selectById(const QString& id)
                 kind = SelectionKind::Stair;
         if (plynth::findLight(floor, key) != nullptr)
             kind = SelectionKind::Light;
+        if (plynth::findCladding(floor, key) != nullptr)
+            kind = SelectionKind::Cladding;
         if (!kind.has_value())
             continue;
         focus_->setFloorId(QString::fromStdString(floor.id));

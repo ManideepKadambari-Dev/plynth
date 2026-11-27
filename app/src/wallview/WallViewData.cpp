@@ -1,6 +1,8 @@
 #include "WallViewData.h"
 
+#include <plynth/core/Facade.h>
 #include <plynth/core/Items.h>
+#include <plynth/core/Materials.h>
 #include <plynth/core/OpeningShapes.h>
 #include <plynth/core/Openings.h>
 #include <plynth/core/WallGeometry.h>
@@ -8,6 +10,10 @@
 
 #include <QObject>
 #include <QStringList>
+
+#include <algorithm>
+#include <utility>
+#include <vector>
 
 namespace plynth::app {
 
@@ -33,7 +39,8 @@ QString needsText(const plynth::GeneratorUse& use, const plynth::GeneratorLibrar
 WallViewData buildWallViewData(const plynth::Floor& floor, const plynth::Wall& wall, plynth::WallSide side,
                                const QString& selectedOpening, const QString& selectedItem,
                                const plynth::AssetCatalog* catalog, const plynth::GeneratorLibrary* generators,
-                               const std::optional<plynth::AddonCache>& addons)
+                               const std::optional<plynth::AddonCache>& addons, const QString& selectedCladding,
+                               const plynth::MaterialCatalog* materials)
 {
     WallViewData data;
     const plynth::WallCurve curve = plynth::wallCurve(floor, wall);
@@ -54,6 +61,28 @@ WallViewData buildWallViewData(const plynth::Floor& floor, const plynth::Wall& w
     std::vector<plynth::Id> problems;
     for (const plynth::OpeningProblem& problem : plynth::openingProblems(floor))
         problems.push_back(problem.opening);
+    for (const plynth::BuildProblem& problem : plynth::facadeProblems(floor))
+        problems.push_back(problem.object);
+
+    data.selectedCladding = selectedCladding;
+    for (const plynth::CladdingZone& zone : wall.cladding) {
+        if (zone.side != side)
+            continue;
+        WallViewCladding entry;
+        entry.id = QString::fromStdString(zone.id);
+        entry.start = zone.start;
+        entry.end = zone.end;
+        entry.bottom = zone.bottom;
+        entry.top = zone.top;
+        entry.name = QString::fromStdString(zone.material);
+        if (materials != nullptr)
+            if (const std::optional<plynth::MaterialRecord> record = materials->material(zone.material))
+                entry.name = QString::fromStdString(record->name);
+        entry.selected = entry.id == selectedCladding;
+        const plynth::CladdingFaces faces = plynth::claddingFaces(floor, wall, zone, 0.0);
+        entry.problem = faces.cut || faces.faces.empty();
+        data.cladding.append(entry);
+    }
 
     for (const plynth::Opening& opening : floor.openings) {
         if (opening.wall != wall.id)
@@ -76,6 +105,11 @@ WallViewData buildWallViewData(const plynth::Floor& floor, const plynth::Wall& w
         for (const plynth::Id& id : problems)
             if (id == opening.id)
                 entry.problem = true;
+        if (const std::optional<std::string> fill = plynth::openingFill(opening))
+            if (const plynth::OpeningFill* registered = plynth::findOpeningFill(*fill))
+                entry.fill = QString::fromUtf8(registered->name().data(), static_cast<qsizetype>(registered->name().size()));
+        entry.cornerGlass = plynth::openingCorner(floor, opening, plynth::HingeEnd::Start).has_value() ||
+                            plynth::openingCorner(floor, opening, plynth::HingeEnd::End).has_value();
         data.openings.append(entry);
     }
 
@@ -133,6 +167,66 @@ WallViewData buildWallViewData(const plynth::Floor& floor, const plynth::Wall& w
         data.items.append(entry);
     }
     return data;
+}
+
+// A new zone for the widest free stretch of a wall face, the full height of the wall.
+std::optional<plynth::CladdingZone> freeCladdingZone(const plynth::Floor& floor, const plynth::Wall& wall,
+                                                     plynth::WallSide side, const std::string& material)
+{
+    constexpr double kMinStretch = 0.1;
+    const plynth::WallCurve curve = plynth::wallCurve(floor, wall);
+    if (!curve.valid)
+        return std::nullopt;
+    const double length = curve.length;
+    std::vector<std::pair<double, double>> taken;
+    for (const plynth::CladdingZone& zone : wall.cladding)
+        if (zone.side == side)
+            taken.emplace_back(std::max(0.0, zone.start), std::min(length, zone.end));
+    std::sort(taken.begin(), taken.end());
+    double bestStart = 0.0;
+    double bestEnd = 0.0;
+    double from = 0.0;
+    for (const auto& [start, end] : taken) {
+        if (start - from > bestEnd - bestStart) {
+            bestStart = from;
+            bestEnd = start;
+        }
+        from = std::max(from, end);
+    }
+    if (length - from > bestEnd - bestStart) {
+        bestStart = from;
+        bestEnd = length;
+    }
+    if (bestEnd - bestStart < kMinStretch)
+        return std::nullopt;
+    plynth::CladdingZone zone;
+    zone.side = side;
+    zone.start = bestStart;
+    zone.end = bestEnd;
+    zone.bottom = 0.0;
+    zone.top = plynth::wallHeight(floor, wall);
+    zone.material = material;
+    return zone;
+}
+
+// The outside face's material when it has one, otherwise the first material of the library.
+std::optional<std::string> startingCladdingMaterial(const plynth::Project& project, const plynth::Wall& wall,
+                                                    const plynth::MaterialCatalog* materials)
+{
+    plynth::MaterialTarget target;
+    target.kind = plynth::MaterialTarget::Kind::Wall;
+    target.object = wall.id;
+    target.wallFace = plynth::WallFace::Outside;
+    if (const plynth::ResolvedMaterial resolved = plynth::materialAt(project, target); resolved.material.has_value())
+        return resolved.material;
+    if (materials != nullptr) {
+        plynth::MaterialQuery query;
+        query.limit = 1;
+        const std::vector<plynth::MaterialRecord> first = materials->search(query);
+        if (!first.empty())
+            return first.front().id;
+    }
+    return std::nullopt;
 }
 
 }

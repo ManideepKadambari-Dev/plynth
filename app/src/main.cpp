@@ -295,6 +295,18 @@ int main(int argc, char* argv[])
     QCommandLineOption openingAssetPickerOption(QStringLiteral("opening-asset-picker"),
                                                 QStringLiteral("Open the door and window picker of the selected opening, or of the "
                                                                "first door. For checks only."));
+    QCommandLineOption addCladdingOption(QStringLiteral("add-cladding"),
+                                         QStringLiteral("Add a cladding zone to a wall: wall id (or first-wall), side "
+                                                        "(right or left), start, end, bottom and top in metres and a "
+                                                        "material id. Repeat for several. For checks only."),
+                                         QStringLiteral("wall,side,start,end,bottom,top,material"));
+    QCommandLineOption openingFillOption(QStringLiteral("opening-fill"),
+                                         QStringLiteral("Set the fill of an opening (an id, first-window or first-door) to "
+                                                        "sliding_door, fixed_window, glass_wall or none. Repeat for "
+                                                        "several. For checks only."),
+                                         QStringLiteral("opening=fill"));
+    parser.addOption(addCladdingOption);
+    parser.addOption(openingFillOption);
     parser.addOption(lightToolOption);
     parser.addOption(addLightOption);
     parser.addOption(projectFinishOption);
@@ -601,6 +613,12 @@ int main(int argc, char* argv[])
         window.activateToolByName(QStringLiteral("light"));
     for (const LightPlace& place : lightPlaces)
         window.addLightForCheck(place.x, place.y, place.kind);
+    for (const QString& spec : parser.values(addCladdingOption))
+        if (!window.addCladdingForCheck(spec))
+            std::fprintf(stderr, "add-cladding refused: %s\n", qPrintable(spec));
+    for (const QString& spec : parser.values(openingFillOption))
+        if (!window.setOpeningFillForCheck(spec))
+            std::fprintf(stderr, "opening-fill refused: %s\n", qPrintable(spec));
     if (parser.isSet(alignImageOption))
         window.setAlignImage(true);
     if (parser.isSet(roofSectionsOption))

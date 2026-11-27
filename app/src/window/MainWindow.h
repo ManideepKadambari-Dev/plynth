@@ -267,6 +267,12 @@ public:
     // For checks only: places a light marker of a kind ("ceiling", "wall" or "standing") on the shown floor at a
     // place in metres, as the Light tool does, and selects it. False when it was refused.
     bool addLightForCheck(double x, double y, const QString& kind);
+    // For checks only: adds a cladding zone from "wall,side,start,end,bottom,top,material", side "right" or "left"
+    // and the wall "first-wall" for the plan's first wall, as Add cladding does. False when it was refused.
+    bool addCladdingForCheck(const QString& spec);
+    // For checks only: sets the fill of an opening from "opening=fill", with fill "none" for the type's own and
+    // the opening "first-window" or "first-door" for the first of that type on the shown floor. False when refused.
+    bool setOpeningFillForCheck(const QString& spec);
     // For checks only: opens the door and window picker of the selected opening, hovering an asset when given.
     bool showOpeningAssetPicker(const QString& hoverAsset);
     // For checks only: shows the project page of Properties scrolled to the Trim and Variation groups.

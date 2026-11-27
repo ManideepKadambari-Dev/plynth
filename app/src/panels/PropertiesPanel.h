@@ -35,8 +35,11 @@ struct Stair;
 
 namespace plynth::app {
 
+class CladdingList;
+class CladdingPage;
 class MaterialPicker;
 class MaterialRow;
+class OpeningFillGroup;
 class OpeningAssetPicker;
 class TrimGroup;
 class VariationGroup;
@@ -97,6 +100,7 @@ private:
     void buildItemPage();
     void buildStairPage();
     void buildLightPage();
+    void buildCladdingPage();
     void refreshLight();
     void editLight(bool place);
     void openAssetPicker();
@@ -211,6 +215,9 @@ private:
     QCheckBox* wallOwnHeight_ = nullptr;
     QDoubleSpinBox* wallHeight_ = nullptr;
     QDoubleSpinBox* ceilingSpin_ = nullptr;
+    CladdingList* claddingList_ = nullptr;
+    CladdingPage* claddingPage_ = nullptr;
+    OpeningFillGroup* fillGroup_ = nullptr;
 
     QLabel* openingId_ = nullptr;
     QLabel* openingWall_ = nullptr;

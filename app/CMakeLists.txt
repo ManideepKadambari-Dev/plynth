@@ -105,6 +105,8 @@ add_executable(plynth WIN32
     src/panels/MaterialsPanel.cpp
     src/panels/ImportQueueView.h
     src/panels/ImportQueueView.cpp
+    src/panels/FacadeGroups.h
+    src/panels/FacadeGroups.cpp
     src/panels/FinishGroups.h
     src/panels/FinishGroups.cpp
     src/panels/OpeningAssetPicker.h
@@ -168,6 +170,7 @@ add_executable(plynth WIN32
     src/window/MainWindow.cpp
     src/window/MainWindowBuild.cpp
     src/window/MainWindowExport.cpp
+    src/window/MainWindowFacade.cpp
     src/window/MainWindowPack.cpp
     src/window/MainWindowUpdate.cpp
     src/window/MainWindowWallCheck.cpp
