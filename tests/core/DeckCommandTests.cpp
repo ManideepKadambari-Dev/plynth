@@ -265,15 +265,17 @@ TEST_CASE("makeDeleteCommand removes a named deck and undoes as one step", "[dec
     only.command->undo(p);
     CHECK(p.plan == before.plan);
 
-    // A railing is not something the delete builder takes yet.
+    // A railing named beside the deck is removed with it, and the railing that stood on the deck stays.
     DeleteBuild both = makeDeleteCommand(p.plan, std::span<const Id>(ids, 2));
-    CHECK(both.status.code == ErrorCode::NotFound);
-    CHECK(both.status.message == "The id rl2 is not a point, wall, room, opening, item, stair, light or deck.");
+    requireOk(both.status);
+    CHECK(both.removes.decks == std::vector<Id>{"dk1"});
+    CHECK(both.removes.railings == std::vector<Id>{"rl2"});
 
     const Id unknown[] = {"dk9"};
     DeleteBuild missing = makeDeleteCommand(p.plan, std::span<const Id>(unknown, 1));
     CHECK(missing.status.code == ErrorCode::NotFound);
-    CHECK(missing.status.message == "There is no point, wall, room, opening, item, stair, light or deck dk9.");
+    CHECK(missing.status.message == "There is no point, wall, room, opening, item, stair, light, light strip, canopy, "
+                                    "deck, railing, dormer, cladding zone or site element dk9.");
 }
 
 TEST_CASE("makeDeleteCommand removes a deck with the walls named beside it", "[decks][commands][delete]")
