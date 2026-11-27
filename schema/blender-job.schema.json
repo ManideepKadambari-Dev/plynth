@@ -711,7 +711,7 @@
         },
         "index": { "description": "The roof's index for a roof, 0 otherwise.", "type": "integer", "minimum": 0 },
         "hulls": {
-          "description": "Point sets in world X, Y and Z; the build makes the convex hull of each. Only roofs have any.",
+          "description": "Point sets in world X, Y and Z; the build makes the convex hull of each. Only roofs and a ramp's sloped step (stair) have any.",
           "type": "array",
           "items": { "type": "array", "minItems": 4, "items": { "$ref": "#/definitions/xyz" } }
         },
@@ -731,7 +731,14 @@
       },
       "if": { "properties": { "target": { "properties": { "kind": { "const": "roof" } } } } },
       "then": { "properties": { "hulls": { "minItems": 1 } } },
-      "else": { "properties": { "pieces": { "minItems": 1 }, "index": { "const": 0 }, "hulls": { "maxItems": 0 } } }
+      "else": {
+        "if": { "properties": { "target": { "properties": { "kind": { "const": "stair" } } } } },
+        "then": {
+          "properties": { "index": { "const": 0 } },
+          "anyOf": [{ "properties": { "pieces": { "minItems": 1 } } }, { "properties": { "hulls": { "minItems": 1 } } }]
+        },
+        "else": { "properties": { "pieces": { "minItems": 1 }, "index": { "const": 0 }, "hulls": { "maxItems": 0 } } }
+      }
     },
     "tileSize": {
       "description": "The real world size of one tile in metres: width along U, height along V.",
