@@ -236,12 +236,14 @@ def piece_object(walls, keep):
 
 
 # Replaces the given vertices of the walls, with their faces, by the meshes of the cut pieces. Each face keeps
-# its material: a material the walls do not have yet (the reveal) is added to them.
+# its material: a material the walls do not have yet (the reveal) is added to them. The old vertices are deleted
+# only after the pieces are added: a bmesh reuses the places of deleted faces for new ones, so new faces would
+# no longer sit at the end of the face list in the order of the piece mesh.
 def put_back(walls, removed, pieces):
     bm = bmesh.new()
     bm.from_mesh(walls.data)
     bm.verts.index_update()
-    bmesh.ops.delete(bm, geom=[vert for vert in bm.verts if vert.index in removed], context="VERTS")
+    doomed = [vert for vert in bm.verts if vert.index in removed]
     materials = walls.data.materials
     for piece in pieces:
         slots = []
@@ -255,6 +257,7 @@ def put_back(walls, removed, pieces):
         bm.from_mesh(piece.data)
         bm.faces.ensure_lookup_table()
         copy_face_values(bm, bm.faces[first:], piece.data, slots)
+    bmesh.ops.delete(bm, geom=doomed, context="VERTS")
     bm.to_mesh(walls.data)
     bm.free()
 
