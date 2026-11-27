@@ -10,13 +10,13 @@ namespace plynth::cli {
 
 namespace {
 
-constexpr std::array<std::string_view, 36> kWords = {"version", "help",    "project", "scale",  "point",    "wall",
+constexpr auto kWords = std::to_array<std::string_view>({"version", "help",    "project", "scale",  "point",    "wall",
                                                      "opening", "floor",   "room",    "detect", "session",  "settings",
                                                      "library", "assets",  "doctor",  "place",  "item",     "build",
                                                      "material", "materials", "stair", "roof", "export", "generator",
                                                      "trim",     "light",     "variation", "render", "pack", "unpack",
                                                      "about",    "docs",      "samples", "agent-guide", "skill",
-                                                     "update"};
+                                                     "update",   "blender"});
 
 // Writes text as a JSON string the way the CLI's JSON writer does: quotes and control characters escaped,
 // everything else as it is.
