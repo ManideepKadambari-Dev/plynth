@@ -18,7 +18,8 @@ namespace plynth {
 // Rooms.h, Items.h), so the plan view and the built building agree, and the Blender side only turns finished
 // outlines into meshes.
 //
-// World coordinates are Blender's, in metres: X = plan x, Y = -plan y, Z up from the first floor's level.
+// World coordinates are Blender's, in metres: X = plan x, Y = -plan y, Z up from the ground floor's level
+// (floorElevations).
 // Rings are seen from above (+Z): outer rings anticlockwise, holes clockwise, the first point not repeated,
 // no two points in a row closer than 1e-6. Turning y into -y reverses the direction of a polygon, so a plan
 // polygon with a positive signedArea has its points reversed to become an anticlockwise outer ring, and every
@@ -49,8 +50,9 @@ Vec2 planToWorld(Vec2 plan);
 // A world X and Y as a plan position, the other way round from planToWorld. Turns directions the same way.
 Vec2 worldToPlan(Vec2 world);
 
-// The level of each floor above the first floor's, in plan order: the sum of floorRise (ceiling height plus
-// slab thickness, Storeys.h) of the floors before it.
+// The level of each floor above the ground floor's (groundFloor in Plan.h), in plan order: the sum of floorRise
+// (ceiling height plus slab thickness, Storeys.h) of the floors between it and the ground floor, negative for a
+// floor below it. With no ground floor set the lowest floor is at 0, as before plan format 8.
 std::vector<double> floorElevations(const Plan& plan);
 
 // What one side face of a wall solid shows. The face stands on one edge of a ring.
@@ -199,12 +201,14 @@ struct ItemBuild {
     bool operator==(const ItemBuild&) const = default;
 };
 
-// One piece of a stair in world coordinates: the outline anticlockwise, bottom and top world Z.
+// One piece of a stair in world coordinates: the outline anticlockwise, bottom and top world Z. slopedTop is
+// StairStep::slopedTop in world Z, one per outline point in the same order; empty for a flat top.
 struct StairStepBuild {
     StairPart part = StairPart::Step;
     std::vector<Vec2> outline;
     double bottom = 0.0;
     double top = 0.0;
+    std::vector<double> slopedTop;
 
     bool operator==(const StairStepBuild&) const = default;
 };

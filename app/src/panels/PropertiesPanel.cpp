@@ -1,5 +1,6 @@
 #include "PropertiesPanel.h"
 
+#include "canvas/OverlayBuilder.h"
 #include "canvas/PlanCanvas.h"
 #include "catalog/LibraryHost.h"
 #include "detection/DetectionSession.h"
@@ -24,6 +25,7 @@
 
 #include <plynth/core/Decks.h>
 #include <plynth/core/BuildGeometry.h>
+#include <plynth/core/BuildProblem.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/Dormers.h>
 #include <plynth/core/Generators.h>
@@ -45,6 +47,7 @@
 #include <plynth/core/commands/FloorCommands.h>
 #include <plynth/core/commands/FinishCommands.h>
 #include <plynth/core/commands/GeneratorCommands.h>
+#include <plynth/core/commands/GroundCommands.h>
 #include <plynth/core/commands/ItemCommands.h>
 #include <plynth/core/commands/LightCommands.h>
 #include <plynth/core/commands/LightStripCommands.h>
@@ -435,6 +438,26 @@ void PropertiesPanel::buildFloorSection(QGridLayout* grid)
             refresh();
     });
 
+    floorLevel_ = addLabelRow(grid, tr("Level"));
+    floorLevel_->setToolTip(tr("Height of this floor's level above the ground floor's level. Below zero, the floor is below ground"));
+    groundFloor_ = new QCheckBox(tr("Ground floor"), grid->parentWidget());
+    groundFloor_->setFont(t.uiFont(t.sizeNormal()));
+    groundFloor_->setStyle(t.controlStyle());
+    groundFloor_->setToolTip(tr("When on, this floor is at ground level and the floors under it are below ground. Turn it off to put the lowest floor at ground level again"));
+    grid->addWidget(groundFloor_, grid->rowCount(), 0, 1, 2);
+    connect(groundFloor_, &QCheckBox::clicked, this, [this](bool on) {
+        const plynth::Floor* floor = controller_.floor();
+        if (refreshing_ || floor == nullptr)
+            return;
+        const std::optional<plynth::Id> ground = on ? std::optional<plynth::Id>(floor->id) : std::nullopt;
+        if (!controller_.run(std::make_unique<plynth::SetGroundFloorCommand>(ground)).ok())
+            refresh();
+    });
+    floorProblems_ = addLabelRow(grid, tr("Check"), false);
+    floorProblems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    floorProblems_->setToolTip(tr("What the build will warn about on this floor"));
+    floorProblemRows_ = {floorProblems_, grid->itemAtPosition(grid->rowCount() - 1, 0)->widget()};
+
     ceilingSpin_ = addKeyedSpinRow(grid, tr("Ceiling height"), 0.5, 100.0, 0.05,
                                    tr("Height of the ceiling of this floor. Walls without their own height use it."));
     connect(ceilingSpin_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
@@ -514,7 +537,7 @@ void PropertiesPanel::buildStairPage()
                                 tr("How high the outside steps climb from the floor's level. Match the top of the deck "
                                    "or the sill of the door they lead to."),
                                 &stairStepRiseLabel_);
-    stairType_ = addComboRow(grid, tr("Type"), tr("The shape of the stair: straight, L, U or spiral"));
+    stairType_ = addComboRow(grid, tr("Type"), tr("The shape of the stair, such as straight, L, U or spiral, or a ramp"));
     for (const plynth::StairType* type : plynth::allStairTypes())
         stairType_->addItem(fromCore(std::string(type->name())), fromCore(std::string(type->id())));
     stairWidth_ = addSpinRow(grid, tr("Width"), plynth::kMinStairWidth, plynth::kMaxStairWidth, 0.05,
@@ -526,12 +549,17 @@ void PropertiesPanel::buildStairPage()
 
     stairRise_ = addLabelRow(grid, tr("Rise"));
     stairRise_->setToolTip(tr("The height the stair climbs, from the floor to the floor above"));
+    // The name label of the row just added, so a row can be hidden whole.
+    const auto lastName = [grid]() { return grid->itemAtPosition(grid->rowCount() - 1, 0)->widget(); };
     stairRisers_ = addLabelRow(grid, tr("Risers"));
     stairRisers_->setToolTip(tr("How many steps up, counting the last one onto the upper floor"));
+    stepRows_ = {stairRisers_, lastName()};
     stairRiser_ = addLabelRow(grid, tr("Riser height"));
     stairRiser_->setToolTip(tr("The height of one step"));
+    stepRows_.insert(stepRows_.end(), {stairRiser_, lastName()});
     stairGoing_ = addLabelRow(grid, tr("Going"));
     stairGoing_->setToolTip(tr("The depth of one tread"));
+    stepRows_.insert(stepRows_.end(), {stairGoing_, lastName()});
     stairLength_ = addLabelRow(grid, tr("Length"));
     stairLength_->setToolTip(tr("The length of the walk line from the bottom step to the upper floor"));
     stairCheeks_ = new QCheckBox(tr("Side cheeks"), grid->parentWidget());
@@ -547,6 +575,12 @@ void PropertiesPanel::buildStairPage()
     stairRailing_->setToolTip(tr("Build the railings of this stair. Turn it off for low steps that need none."));
     grid->addWidget(stairRailing_, grid->rowCount(), 1);
     editors_.push_back(stairRailing_);
+    stairSlope_ = addLabelRow(grid, tr("Slope"));
+    stairSlope_->setToolTip(tr("How steep the ramp is: its rise over its length, at most %1 %")
+                                .arg(plynth::kMaxRampSlope * 100.0, 0, 'f', 0));
+    rampRows_ = {stairSlope_, lastName()};
+    for (QWidget* row : rampRows_)
+        row->setToolTip(stairSlope_->toolTip());
     stairProblems_ = new QLabel(grid->parentWidget());
     stairProblems_->setTextFormat(Qt::PlainText);
     stairProblems_->setFont(t.uiFont(t.sizeSmall()));
@@ -673,6 +707,14 @@ void PropertiesPanel::refreshStair()
     stairTurnLabel_->setVisible(usesTurn);
     stairTurn_->setCurrentIndex(stair->turn == plynth::StairTurn::Left ? 0 : 1);
 
+    // A ramp has no steps to count, so its rows show the slope instead.
+    const bool ramp = layout.status.ok() && plynth::isRampLayout(layout);
+    for (QWidget* row : stepRows_)
+        row->setVisible(!ramp);
+    for (QWidget* row : rampRows_)
+        row->setVisible(ramp);
+    stairLength_->setToolTip(ramp ? tr("The length of the ramp from its foot to the upper floor")
+                                  : tr("The length of the walk line from the bottom step to the upper floor"));
     QStringList problems;
     if (layout.status.ok()) {
         stairRise_->setText(tr("%1 m").arg(layout.rise, 0, 'f', 3));
@@ -680,8 +722,9 @@ void PropertiesPanel::refreshStair()
         stairRiser_->setText(tr("%1 m").arg(layout.riser, 0, 'f', 3));
         stairGoing_->setText(tr("%1 m").arg(layout.going, 0, 'f', 3));
         stairLength_->setText(tr("%1 m").arg(layout.length, 0, 'f', 2));
+        stairSlope_->setText(rampSlopeText(layout));
     } else {
-        for (QLabel* label : {stairRise_, stairRisers_, stairRiser_, stairGoing_, stairLength_})
+        for (QLabel* label : {stairRise_, stairRisers_, stairRiser_, stairGoing_, stairLength_, stairSlope_})
             label->setText(tr("none"));
         problems << fromCore(layout.status.message);
     }
@@ -2086,6 +2129,32 @@ void PropertiesPanel::refreshNothing()
     setSpin(offsetY_, floor ? floor->imageOffset.y : 0.0);
     if (floor != nullptr && !floorName_->hasFocus())
         floorName_->setText(fromCore(floor->name));
+    {
+        const plynth::Plan& plan = document_.plan();
+        const std::vector<double> levels = plynth::floorElevations(plan);
+        std::optional<std::size_t> index;
+        for (std::size_t i = 0; floor != nullptr && i < plan.floors.size(); ++i)
+            if (plan.floors[i].id == floor->id)
+                index = i;
+        const bool ground = floor != nullptr && plynth::groundLevelFloor(plan).id == floor->id;
+        const double level = index && *index < levels.size() ? levels[*index] : 0.0;
+        const QString metres = tr("%1 m").arg(std::abs(level) < 0.0005 ? 0.0 : level, 0, 'f', 2);
+        floorLevel_->setText(ground ? tr("%1, ground level").arg(metres)
+                             : level < 0.0 ? tr("%1, below ground").arg(metres)
+                                           : metres);
+        const QSignalBlocker blocker(groundFloor_);
+        groundFloor_->setChecked(ground);
+        // Turning it off on the lowest floor would change nothing: that floor is at ground level anyway.
+        const bool lowest = index && *index == 0;
+        groundFloor_->setEnabled(floor != nullptr && !document_.isReadOnly() && !(ground && lowest));
+        QStringList problems;
+        if (floor != nullptr)
+            for (const plynth::BuildProblem& problem : plynth::floorProblems(plan, *floor))
+                problems << fromCore(problem.message);
+        floorProblems_->setText(problems.join(QLatin1Char('\n')));
+        for (QWidget* row : floorProblemRows_)
+            row->setVisible(!problems.isEmpty());
+    }
     floorImage_->setText(floor != nullptr && floor->image.has_value() ? fromCore(*floor->image) : tr("None"));
     floorImage_->setToolTip(plainToolTip(tr("The plan image of this floor: %1").arg(floorImage_->text())));
     pointCount_->setText(QString::number(floor ? floor->points.size() : 0));

@@ -132,8 +132,10 @@ Json projectInfoJson(const std::filesystem::path& folder, const Project& project
     } else {
         plan["pixels_per_metre"] = nullptr;
     }
+    const std::vector<double> levels = floorElevations(project.plan);
     Json floors = Json::array();
-    for (const Floor& floor : project.plan.floors) {
+    for (std::size_t index = 0; index < project.plan.floors.size(); ++index) {
+        const Floor& floor = project.plan.floors[index];
         Json item = Json::object();
         item["id"] = floor.id;
         item["name"] = floor.name;
@@ -147,6 +149,10 @@ Json projectInfoJson(const std::filesystem::path& folder, const Project& project
         }
         item["image_found"] = found;
         item["ceiling_height"] = floor.ceilingHeight;
+        const double elevation = index < levels.size() ? levels[index] : 0.0;
+        item["elevation"] = std::round(elevation * 1e6) / 1e6;
+        item["ground"] = groundLevelFloor(project.plan).id == floor.id;
+        item["below_ground"] = elevation < -1e-9;
         item["points"] = floor.points.size();
         item["walls"] = floor.walls.size();
         item["rooms"] = floor.rooms.size();
@@ -154,6 +160,7 @@ Json projectInfoJson(const std::filesystem::path& folder, const Project& project
         floors.push_back(std::move(item));
     }
     plan["floors"] = std::move(floors);
+    plan["ground_floor"] = project.plan.floors.empty() ? Json(nullptr) : Json(groundLevelFloor(project.plan).id);
 
     Json result = Json::object();
     result["folder"] = pathToUtf8(folder);
@@ -319,6 +326,8 @@ Json floorEntry(const Plan& plan, const Floor& floor) {
     const std::vector<double> levels = floorElevations(plan);
     const double elevation = index && *index < levels.size() ? levels[*index] : 0.0;
     entry["elevation"] = std::round(elevation * 1e6) / 1e6;
+    entry["ground"] = groundLevelFloor(plan).id == floor.id;
+    entry["below_ground"] = elevation < -1e-9;
     entry["rise"] = std::round(floorRise(floor) * 1e6) / 1e6;
     Json stairs = Json::array();
     for (const Stair& stair : floor.stairs) {

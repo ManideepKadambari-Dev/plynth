@@ -39,6 +39,10 @@ QString lightStripProblem(const plynth::Plan& plan, const plynth::Floor& floor, 
 // sentences, one per line.
 OverlayStair makeOverlayStair(const plynth::StairLayout& layout, double ppm);
 
+// The slope of a ramp as text in percent, its rise over the length of its walk line, such as "15.0 %". Empty
+// for a layout that is not a ramp (isRampLayout).
+QString rampSlopeText(const plynth::StairLayout& layout);
+
 // A roof section from core as what the canvas draws, in image pixels. Its id is "<floor id>:<index>".
 OverlayRoof makeOverlayRoof(const plynth::RoofArea& roof, double ppm);
 

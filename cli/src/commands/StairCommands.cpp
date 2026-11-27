@@ -8,6 +8,7 @@
 #include <exception>
 #include <memory>
 #include <optional>
+#include <string>
 
 namespace plynth::cli {
 
@@ -80,6 +81,12 @@ Json stairEntry(const Project& project, const Floor& floor, const Stair& stair) 
     entry["outside"] = stair.rise.has_value();
     entry["cheeks"] = stair.cheeks;
     entry["railing"] = stair.railing;
+    if (stair.rise) {
+        entry["own_rise"] = *stair.rise;
+    } else {
+        entry["own_rise"] = nullptr;
+    }
+    entry["ramp"] = isRampLayout(layout);
     entry["rise"] = rounded(layout.rise);
     entry["riser_count"] = layout.riserCount;
     entry["riser"] = std::round(layout.riser * 1e5) / 1e5;
@@ -208,7 +215,7 @@ void applyOptions(const EditOptions& options, Stair& stair) {
     }
 }
 
-// Adds a stair to a floor. The stair goes up to the next floor, or with a rise it is outside steps.
+// Adds a stair or ramp to a floor. It goes up to the next floor, or by its own rise.
 Answer stairAdd(const RunContext& context, const EditOptions& options) {
     const std::string command = "stair add";
     Answer refused;
@@ -333,8 +340,8 @@ void addEditOptions(CLI::App& sub, EditOptions& options) {
         ->check(CLI::IsMember({"left", "right"}));
     sub.add_option("--material", options.material, "Material id for the steps, or none.")->type_name("id");
     sub.add_option("--rise", options.rise,
-                   "Outside steps: the height they climb from the floor's level, 0.1 to 6 metres, with no floor "
-                   "above needed. none makes a stair to the next floor again.")
+                   "Climb this many metres from the floor, for outside steps or a ramp, or none to climb to the "
+                   "floor above.")
         ->type_name("metres|none");
     sub.add_option("--cheeks", options.cheeks, "Solid side walls along a straight flight.")
         ->type_name("on|off")
@@ -349,7 +356,7 @@ void addEditOptions(CLI::App& sub, EditOptions& options) {
 std::vector<CommandSpec> stairCommands() {
     CommandSpec add;
     add.words = {"stair", "add"};
-    add.description = "Add a stair to a floor. It climbs to the next floor, or with --rise it is outside steps.";
+    add.description = "Add a stair or ramp to a floor. It climbs to the next floor, or with --rise it climbs that height, as outside steps or a ramp.";
     add.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<EditOptions>();
         sub.add_option("--floor", options->floor, "Floor the stair starts on. Default: the first floor.")

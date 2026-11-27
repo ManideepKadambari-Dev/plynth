@@ -2,7 +2,7 @@
 
 Plynth can be driven from a terminal, a script or another program. Every command prints one JSON answer, so a program can read the result without parsing text meant for people.
 
-This page covers every command: version and help; creating, reading, saving elsewhere and recovering a project; the scale, grid and default sizes; floors, stairs and outside steps, decks, roofs and dormers, points, walls (straight and curved), rounded corners, doors, windows and other openings, rooms, light markers and light strips; the site round the building (ground, paths, fences, boundary walls and gates) and the foundation band; placing furniture with `place` and `item`; finding walls and openings in the plan image with `detect`; trim, set dressing and variations; building the project in Blender with `build`; saving pictures of the build with `render`; exporting with `export`, its groups, the modular kit and gameplay data; moving a project to another machine with `pack` and `unpack`; the edit session that keeps the app and the command line from overwriting each other; and the machine commands: `doctor`, `settings`, `library`, `assets`, `materials` and the integrations. The worked examples near the end show the right order for whole buildings.
+This page covers every command: version and help; creating, reading, saving elsewhere and recovering a project; the scale, grid and default sizes; floors, floors below ground, stairs, outside steps and ramps, decks, roofs and dormers, points, walls (straight and curved), rounded corners, doors, windows and other openings, rooms, light markers and light strips; the site round the building (ground, paths, fences, boundary walls and gates) and the foundation band; placing furniture with `place` and `item`; finding walls and openings in the plan image with `detect`; trim, set dressing and variations; building the project in Blender with `build`; saving pictures of the build with `render`; exporting with `export`, its groups, the modular kit and gameplay data; moving a project to another machine with `pack` and `unpack`; the edit session that keeps the app and the command line from overwriting each other; and the machine commands: `doctor`, `settings`, `library`, `assets`, `materials` and the integrations. The worked examples near the end show the right order for whole buildings.
 
 The plan file is now at format version 8 and the project file at version 7. Older projects open and upgrade by themselves. See "File format version 8" and the sections after it below.
 
@@ -165,7 +165,7 @@ plynth project new --project D:\Plans\MyApartment --image plan.png
 ```
 
 ```json
-{"ok":true,"command":"project new","result":{"folder":"D:/Plans/MyApartment","name":"MyApartment","export_mode":"single","grid_size":0.5,"defaults":{"ceiling_height":3.0,"door_width":0.9,"door_height":2.1,"window_width":1.2,"window_height":1.2,"window_sill":0.9},"has_autosave":false,"plan":{"version":2,"pixels_per_metre":null,"floors":[{"id":"f1","name":"Floor 1","image":"plans/plan.png","image_found":true,"ceiling_height":3.0,"points":0,"walls":0,"rooms":0,"openings":0}]},"agent_guide":"written"}}
+{"ok":true,"command":"project new","result":{"folder":"D:/Plans/MyApartment","name":"MyApartment","export_mode":"single","grid_size":0.5,"defaults":{"ceiling_height":3.0,"door_width":0.9,"door_height":2.1,"window_width":1.2,"window_height":1.2,"window_sill":0.9},"has_autosave":false,"plan":{"version":2,"pixels_per_metre":null,"floors":[{"id":"f1","name":"Floor 1","image":"plans/plan.png","image_found":true,"ceiling_height":3.0,"elevation":0.0,"ground":true,"below_ground":false,"points":0,"walls":0,"rooms":0,"openings":0}],"ground_floor":"f1"},"agent_guide":"written"}}
 ```
 
 Without `--image` the floor has no image and `image` is `null`. `defaults` holds the default sizes, see `project set`.
@@ -180,6 +180,7 @@ Shows the settings and contents of a project. It changes nothing. The result is 
 - `plan.version` is the format version of the plan file as it will be saved, always 3 here.
 - `pixels_per_metre` is `null` until the scale is set.
 - `image_found` says whether the image file the plan points at exists.
+- `elevation`, `ground` and `below_ground` on each floor, and `plan.ground_floor`, are as for `floor list`.
 - `has_autosave` says whether the app left a recovery copy in the project. The command line never reads, writes or removes it.
 
 ```
@@ -207,7 +208,7 @@ plynth project set --door-height 2.0 --window-sill 0.8
 ```
 
 ```json
-{"ok":true,"command":"project set","result":{"folder":"D:/Plans/MyApartment","name":"MyApartment","export_mode":"single","grid_size":0.5,"defaults":{"ceiling_height":3.0,"door_width":0.9,"door_height":2.0,"window_width":1.2,"window_height":1.2,"window_sill":0.8},"has_autosave":false,"plan":{"version":2,"pixels_per_metre":100.0,"floors":[{"id":"f1","name":"Floor 1","image":"plans/apartment-01.png","image_found":true,"ceiling_height":2.8,"points":4,"walls":4,"rooms":1,"openings":3}]}}}
+{"ok":true,"command":"project set","result":{"folder":"D:/Plans/MyApartment","name":"MyApartment","export_mode":"single","grid_size":0.5,"defaults":{"ceiling_height":3.0,"door_width":0.9,"door_height":2.0,"window_width":1.2,"window_height":1.2,"window_sill":0.8},"has_autosave":false,"plan":{"version":2,"pixels_per_metre":100.0,"floors":[{"id":"f1","name":"Floor 1","image":"plans/apartment-01.png","image_found":true,"ceiling_height":2.8,"elevation":0.0,"ground":true,"below_ground":false,"points":4,"walls":4,"rooms":1,"openings":3}],"ground_floor":"f1"}}}
 ```
 
 The answer is the same as for `project info`. These sizes are what `opening add` uses when you leave out `--width`, `--height` or `--sill`. They are saved in `project.json` and are the same ones the app's Opening tool page shows.
@@ -240,7 +241,7 @@ plynth project set --wall-item-centre 3.5
 ```
 
 ```json
-{"ok":true,"command":"project set","result":{"folder":"D:/Plans/MyApartment","name":"MyApartment","export_mode":"single","grid_size":0.5,"defaults":{"ceiling_height":3.0,"door_width":0.9,"door_height":2.1,"window_width":1.2,"window_height":1.2,"window_sill":0.9,"wall_item_centre":1.4},"has_autosave":false,"plan":{"version":3,"pixels_per_metre":100.0,"floors":[{"id":"f1","name":"Floor 1","image":"plans/apartment-01.png","image_found":true,"ceiling_height":3.0,"points":12,"walls":15,"rooms":4,"openings":8}]}}}
+{"ok":true,"command":"project set","result":{"folder":"D:/Plans/MyApartment","name":"MyApartment","export_mode":"single","grid_size":0.5,"defaults":{"ceiling_height":3.0,"door_width":0.9,"door_height":2.1,"window_width":1.2,"window_height":1.2,"window_sill":0.9,"wall_item_centre":1.4},"has_autosave":false,"plan":{"version":3,"pixels_per_metre":100.0,"floors":[{"id":"f1","name":"Floor 1","image":"plans/apartment-01.png","image_found":true,"ceiling_height":3.0,"elevation":0.0,"ground":true,"below_ground":false,"points":12,"walls":15,"rooms":4,"openings":8}],"ground_floor":"f1"}}}
 {"ok":false,"command":"project set","error":{"code":"invalid_value","message":"The wall item centre 3.50 m must be below the ceiling height 3.00 m."}}
 ```
 
@@ -641,7 +642,7 @@ plynth floor list
 ```
 
 ```json
-{"ok":true,"command":"floor list","result":{"floors":[{"id":"f1","name":"Floor 1","image":"plans/ground.png","ceiling_height":3.0,"slab_thickness":0.2,"image_offset":{"x":0.0,"y":0.0},"elevation":0.0,"rise":3.2,"stairs":["s1"],"roof_sections":1},{"id":"f2","name":"Upper floor","image":"plans/upper.png","ceiling_height":3.0,"slab_thickness":0.2,"image_offset":{"x":0.0,"y":0.0},"elevation":3.2,"rise":3.2,"stairs":[],"roof_sections":1}]}}
+{"ok":true,"command":"floor list","result":{"ground_floor":"f1","floors":[{"id":"f1","name":"Floor 1","image":"plans/ground.png","ceiling_height":3.0,"slab_thickness":0.2,"image_offset":{"x":0.0,"y":0.0},"elevation":0.0,"ground":true,"below_ground":false,"rise":3.2,"stairs":["s1"],"roof_sections":1},{"id":"f2","name":"Upper floor","image":"plans/upper.png","ceiling_height":3.0,"slab_thickness":0.2,"image_offset":{"x":0.0,"y":0.0},"elevation":3.2,"ground":false,"below_ground":false,"rise":3.2,"stairs":[],"roof_sections":1}]}}
 ```
 
 | Field | Meaning |
@@ -649,12 +650,14 @@ plynth floor list
 | `image` | The plan image, or `null` for a floor with none. |
 | `ceiling_height`, `slab_thickness` | In metres. The slab is the thick floor above the ceiling of this floor. |
 | `image_offset` | Where the plan image sits on the plan, in metres. See `floor set`. |
-| `elevation` | The level of the floor: the level below, plus that floor's ceiling height, plus its slab. The lowest floor is at 0. |
+| `elevation` | The level of the floor, measured from the ground floor at 0: the level below, plus that floor's ceiling height, plus its slab. A floor below ground has a level below 0. |
+| `ground` | `true` for the floor at ground level. See `floor ground`. |
+| `below_ground` | `true` for a floor listed before the ground floor, so its level is below 0. |
 | `rise` | Ceiling height plus slab. The distance from this floor's level to the next floor's level. |
 | `stairs` | The ids of the stairs that start on this floor. |
 | `roof_sections` | How many roof sections the floor has now. 0 when it is fully covered by the floor above. |
 
-Every other command that takes `--floor` uses the ids from this list. The floor entry is the answer of `floor add` and `floor set` too.
+`ground_floor` is the id of the floor at ground level. Every other command that takes `--floor` uses the ids from this list. The floor entry is the answer of `floor add` and `floor set` too.
 
 ### floor add
 
@@ -673,7 +676,7 @@ plynth floor add --name "Upper floor" --image samples\plans\house-01-upper.png
 ```
 
 ```json
-{"ok":true,"command":"floor add","result":{"id":"f2","name":"Upper floor","image":"plans/house-01-upper.png","ceiling_height":3.0,"slab_thickness":0.2,"image_offset":{"x":0.0,"y":0.0},"elevation":3.2,"rise":3.2,"stairs":[],"roof_sections":0}}
+{"ok":true,"command":"floor add","result":{"id":"f2","name":"Upper floor","image":"plans/house-01-upper.png","ceiling_height":3.0,"slab_thickness":0.2,"image_offset":{"x":0.0,"y":0.0},"elevation":3.2,"ground":false,"below_ground":false,"rise":3.2,"stairs":[],"roof_sections":0}}
 ```
 
 Refusals, with nothing changed: `not_found` for an unknown `--below` floor, `invalid_value` for a ceiling height of 0 or less or a slab outside 0.05 to 1, `image_error` for an image that is missing or cannot be read.
@@ -721,6 +724,27 @@ plynth floor remove f2 --yes
 
 `stairs_without_floor` lists the stairs on the floor below that now have no floor above them. They stay in the plan, and `stair list` and `build` report them as `stair_no_floor_above`. Remove them with `stair remove`, or add a floor on top again. The only floor of a project is refused with `invalid_value`. Without `--yes` the answer is `bad_arguments`.
 
+### floor ground
+
+Sets which floor is at ground level. The floors listed before it in `floor list` sit below ground, one floor rise each, so a basement is made by adding a floor with `floor add --below` and then naming the floor above it here. Every floor keeps its heights. Only the levels move, all by the same amount. `none` puts the lowest floor at ground level again, as in a new project.
+
+| Option | Meaning |
+|---|---|
+| `<floor id>` | Required. The floor at ground level, or `none` for the lowest floor. |
+
+```
+plynth floor add --below f1 --name Basement --ceiling-height 2.6
+plynth floor ground f1
+```
+
+```json
+{"ok":true,"command":"floor ground","result":{"ground_floor":"f1","floors":[{"id":"f2","name":"Basement","image":null,"ceiling_height":2.6,"slab_thickness":0.2,"image_offset":{"x":0.0,"y":0.0},"elevation":-2.8,"ground":false,"below_ground":true,"rise":2.8,"stairs":[],"roof_sections":0},{"id":"f1","name":"Floor 1","image":"plans/ground.png","ceiling_height":3.0,"slab_thickness":0.2,"image_offset":{"x":0.0,"y":0.0},"elevation":0.0,"ground":true,"below_ground":false,"rise":3.2,"stairs":[],"roof_sections":1}]}}
+```
+
+The answer is the same as `floor list`. The build cuts the ground round every floor below ground and leaves a courtyard inside its walls open as a light well. A floor below ground with no walls gets the `below_ground_no_walls` warning in `build`, since nothing holds back the ground round it. A stair or ramp from a floor below ground up to the ground floor may stand outside its floor's walls, in the cut: it gets no `stair_outside_floor`, and no `stair_arrival_outside_room` when it arrives outside the ground floor. Removing the ground floor with `floor remove` puts the lowest floor at ground level again.
+
+Refusals, with nothing changed: `not_found` for an unknown floor, `bad_arguments` when no floor id is given.
+
 ### stair add
 
 Adds a stair to a floor. It climbs to the next floor up in the plan, and its steps are worked out from the floor heights. With `--rise` it is outside steps instead: see "Outside steps" below.
@@ -730,11 +754,11 @@ Adds a stair to a floor. It climbs to the next floor up in the plan, and its ste
 | `--floor <id>` | The floor the stair starts on. Default: the first floor. |
 | `--x <metres>`, `--y <metres>` | Required. The middle of the front edge of the bottom step. |
 | `--rot <degrees>` | The direction of the climb, clockwise from down the plan. 0 climbs toward the bottom of the plan, 90 toward the left. Any number is accepted and turned into 0 up to 360. Default 0. |
-| `--type <id>` | `straight`, `l_shape`, `u_shape` or `spiral`. See `stair types`. Default `straight`. |
+| `--type <id>` | `straight`, `l_shape`, `u_shape`, `spiral` or `ramp`. See `stair types`. Default `straight`. |
 | `--width <metres>` | From 0.6 to 6. Default 1. |
 | `--turn left\|right` | Which way an L, U or spiral stair turns, as you climb. Default `right`. Types without a turn ignore it. |
 | `--material <id>` | The material of the steps. Default: none, so the project default for stairs applies. |
-| `--rise <metres>` | Makes outside steps that climb this many metres from the floor's level, from 0.1 to 6. Default: none, so the stair climbs to the next floor. |
+| `--rise <metres\|none>` | Climb this many metres from the floor, from 0.1 to 6, for outside steps or a ramp up to a door or a deck. It needs no floor above and cuts no hole. Default `none`: the stair climbs to the next floor. |
 | `--cheeks on\|off` | Solid side walls along both sides of a straight flight. Default `off`. |
 | `--railing on\|off` | Build the stair's railings. Default `on`. |
 
@@ -743,14 +767,16 @@ plynth stair add --floor f1 --x 1 --y 1
 ```
 
 ```json
-{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}}
+{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"own_rise":null,"ramp":false,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}}
 ```
 
 | Field | Meaning |
 |---|---|
 | `to_floor` | The floor the stair reaches. `null` when there is none, and always for outside steps. |
 | `outside`, `cheeks`, `railing` | Whether the stair is outside steps (it has its own rise), has solid side cheeks, and builds its railings. |
-| `rise` | The height climbed, from one level to the next, or the rise given to outside steps. |
+| `own_rise` | The `--rise` the stair was given, or `null` when it climbs to the next floor. |
+| `ramp` | `true` for a ramp: one sloped walkway instead of steps. |
+| `rise` | The height climbed, from one level to the next, or `own_rise` when it is set. |
 | `riser_count`, `riser` | The number of steps up and the height of each. A riser is at most 0.19 m and all are equal. |
 | `going` | The depth of a tread, 0.27 m. |
 | `length` | The walk line from the bottom step to the upper floor. |
@@ -758,7 +784,7 @@ plynth stair add --floor f1 --x 1 --y 1
 | `arrival` | Where the stair reaches the upper floor. |
 | `problems` | What the build would report for this stair. Each has `code`, `severity` and `message`. See below. |
 
-A stair that has a problem with severity `warning` is still added. Refusals, with nothing changed: `invalid_value` for a stair on the top floor without `--rise` ("Add a floor above before placing a stair."), for a width outside 0.6 to 6 and for an unknown type (the message lists the known ones). A rotation outside 0 to 360 is not refused. It is turned into that range, so `--rot 450` is stored as 90. `not_found` is returned for an unknown floor or an unknown material, and `bad_arguments` for a missing `--x` or `--y`.
+A stair that has a problem with severity `warning` is still added. Refusals, with nothing changed: `invalid_value` for a stair on the top floor without `--rise` ("Add a floor above before placing a stair."), for a width outside 0.6 to 6, for a rise outside 0.1 to 6 and for an unknown type (the message lists the known ones). A `--rise` that is neither a number nor `none` is `bad_arguments`. A rotation outside 0 to 360 is not refused. It is turned into that range, so `--rot 450` is stored as 90. `not_found` is returned for an unknown floor or an unknown material, and `bad_arguments` for a missing `--x` or `--y`.
 
 **Stair problem codes.** They appear in `problems` and in the build report.
 
@@ -772,6 +798,8 @@ A stair that has a problem with severity `warning` is still added. Refusals, wit
 | `stair_rise_mismatch` | warning | Outside steps end within 0.3 m of a deck or a door, but their top is more than 0.02 m from the deck top or the door sill. The message gives both heights. |
 | `stair_off_ground` | warning | Outside steps stand outside the walls of a floor that is not the ground floor, so they do not reach the ground. |
 | `stair_cheeks_not_straight` | warning | Cheeks were asked for on a type that is not `straight`. The steps are built without them. |
+| `ramp_too_steep` | error | A ramp climbs more than 15 cm for each metre of its length. It is left out of the build. |
+| `ramp_too_long` | warning | A ramp is longer than 30 m. Lower its rise. |
 
 **Outside steps.** A stair with `--rise` climbs that height from its floor's level, up to a deck, a porch or a door sill. It needs no floor above, so it can go on the top floor, cuts no hole in any slab and arrives on no floor. Its steps are worked out the same way: risers of at most 0.19 m, all equal, treads 0.27 m deep. Only `stair_overlaps_wall`, `stair_type_unknown` and the three outside step codes above are checked for it.
 
@@ -780,10 +808,20 @@ plynth stair add --x 6.5 --y 5.5 --rise 0.6 --width 1.2 --cheeks on
 ```
 
 ```json
-{"ok":true,"command":"stair add","result":{"id":"s2","floor":"f1","to_floor":null,"type":"straight","x":6.5,"y":5.5,"rotation":0.0,"width":1.2,"turn":"right","material":null,"outside":true,"cheeks":true,"railing":true,"rise":0.6,"riser_count":4,"riser":0.15,"going":0.27,"length":0.81,"footprint":[[5.9,5.5],[7.1,5.5],[7.1,6.31],[5.9,6.31]],"arrival":[6.5,6.31],"problems":[]}}
+{"ok":true,"command":"stair add","result":{"id":"s2","floor":"f1","to_floor":null,"type":"straight","x":6.5,"y":5.5,"rotation":0.0,"width":1.2,"turn":"right","material":null,"outside":true,"cheeks":true,"railing":true,"own_rise":0.6,"ramp":false,"rise":0.6,"riser_count":4,"riser":0.15,"going":0.27,"length":0.81,"footprint":[[5.9,5.5],[7.1,5.5],[7.1,6.31],[5.9,6.31]],"arrival":[6.5,6.31],"problems":[]}}
 ```
 
 `--rise` outside 0.1 to 6 is `invalid_value`, and a value that is not a number is `bad_arguments`.
+
+**Ramps.** A ramp (`--type ramp`) is one sloped solid as wide as `--width`, climbing in the direction of `--rot`, as steep as 15 percent allows. Its length is the rise divided by 0.15, so a basement with a rise of 2.8 m gets a ramp 18.67 m long. `riser_count`, `riser` and `going` are still worked out, but nothing is built from them. A ramp down to a sunken garage starts on the floor below ground and climbs to the ground floor:
+
+```
+plynth stair add --floor f2 --type ramp --x 7 --y -20 --width 3
+```
+
+```json
+{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f2","to_floor":"f1","type":"ramp","x":7.0,"y":-20.0,"rotation":0.0,"width":3.0,"turn":"right","material":null,"own_rise":null,"ramp":true,"rise":2.8,"riser_count":15,"riser":0.18667,"going":0.27,"length":18.6667,"footprint":[[5.5,-20.0],[8.5,-20.0],[8.5,-1.3333],[5.5,-1.3333]],"arrival":[7.0,-1.3333],"problems":[]}}
+```
 
 ### stair set
 
@@ -792,7 +830,7 @@ Changes a stair. Give the id and at least one option. Everything not given stays
 | Option | Meaning |
 |---|---|
 | `<id>` | The stair. |
-| `--x`, `--y`, `--rot`, `--type`, `--width`, `--turn` | As for `stair add`. |
+| `--x`, `--y`, `--rot`, `--type`, `--width`, `--turn`, `--material`, `--rise` | As for `stair add`. `--rise none` makes the stair climb to the next floor again. |
 | `--material <id or none>` | Set the material of the steps, or clear it with `none`. |
 | `--rise <metres or none>` | Make the stair outside steps with this rise, or with `none` a stair to the next floor again. |
 | `--cheeks on\|off`, `--railing on\|off` | As for `stair add`. |
@@ -828,7 +866,7 @@ plynth stair list --floor f1
 ```
 
 ```json
-{"ok":true,"command":"stair list","result":{"stairs":[{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}]}}
+{"ok":true,"command":"stair list","result":{"stairs":[{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"own_rise":null,"ramp":false,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}]}}
 ```
 
 An unknown `--floor` is `not_found`.
@@ -842,7 +880,7 @@ plynth stair types
 ```
 
 ```json
-{"ok":true,"command":"stair types","result":{"types":[{"id":"straight","name":"Straight","uses_turn":false},{"id":"l_shape","name":"L shape","uses_turn":true},{"id":"u_shape","name":"U shape","uses_turn":true},{"id":"spiral","name":"Spiral","uses_turn":true}]}}
+{"ok":true,"command":"stair types","result":{"types":[{"id":"straight","name":"Straight","uses_turn":false},{"id":"l_shape","name":"L shape","uses_turn":true},{"id":"u_shape","name":"U shape","uses_turn":true},{"id":"spiral","name":"Spiral","uses_turn":true},{"id":"ramp","name":"Ramp","uses_turn":false}]}}
 ```
 
 A type that is added to Plynth later shows up here with no other change. See "Adding a stair type" in [Writing generators](GENERATORS.md).
@@ -2766,6 +2804,8 @@ The stages are `preparing`, `blender` (one line per step, `index` counting from 
 | `asset_load_failed` | error | Blender could not load the asset's `asset.blend`. The item is left out. |
 | `bevel_failed` | warning | The wall edges could not be rounded, so they stay sharp. |
 | `stair_overlaps_wall`, `stair_outside_floor`, `stair_arrival_outside_room`, `stair_no_floor_above`, `stair_type_unknown` | warning, error for the last two | The stair problems listed under `stair add`. The `object` is the stair. |
+| `ramp_too_steep`, `ramp_too_long` | error, warning | The ramp problems listed under `stair add`. The `object` is the stair. |
+| `below_ground_no_walls` | warning | A floor below ground has no walls, so nothing holds back the ground round it. The `floor` is that floor and the `object` is empty. See `floor ground`. |
 | `roof_type_fallback`, `roof_type_unknown`, `roof_section_unused` | warning | The roof problems listed under `roof types`. The `object` is the roof entry, when there is one. |
 | `canopy_outline_invalid`, `canopy_type_fallback`, `canopy_unsupported` | error for the first, warning for the others | The canopy problems listed under `canopy list`. The `object` is the canopy. |
 | `floor_overhang` | warning | An upper floor reaches more than 3 m past the walls of the floor below. See "Overhanging upper floors". The `floor` and `object` are the upper floor. |

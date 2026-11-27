@@ -334,6 +334,10 @@ private:
     std::vector<QDoubleSpinBox*> keyedSpins_;
 
     QLineEdit* floorName_ = nullptr;
+    QLabel* floorLevel_ = nullptr;
+    QCheckBox* groundFloor_ = nullptr;
+    QLabel* floorProblems_ = nullptr;
+    std::vector<QWidget*> floorProblemRows_;
     QDoubleSpinBox* slabSpin_ = nullptr;
     QLabel* floorImage_ = nullptr;
     QDoubleSpinBox* offsetX_ = nullptr;
@@ -351,6 +355,7 @@ private:
     QLabel* stairRiser_ = nullptr;
     QLabel* stairGoing_ = nullptr;
     QLabel* stairLength_ = nullptr;
+    QLabel* stairSlope_ = nullptr;
     QLabel* stairProblems_ = nullptr;
     QCheckBox* stairOutside_ = nullptr;
     QDoubleSpinBox* stairStepRise_ = nullptr;
@@ -366,6 +371,8 @@ private:
     QCheckBox* deckSkirt_ = nullptr;
     MaterialRow* deckSkirtRow_ = nullptr;
     QLabel* deckProblems_ = nullptr;
+    std::vector<QWidget*> stepRows_;
+    std::vector<QWidget*> rampRows_;
 
     RoofEditor roofDefault_;
     QWidget* unusedRoofBox_ = nullptr;

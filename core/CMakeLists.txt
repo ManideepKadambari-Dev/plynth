@@ -102,6 +102,7 @@ add_library(plynth_core STATIC
     src/commands/DeckCommands.cpp
     src/commands/RailingCommands.cpp
     src/commands/SiteCommands.cpp
+    src/commands/GroundCommands.cpp
     src/commands/RoofCommands.cpp
     src/commands/DormerCommands.cpp
     src/commands/DetectionCommands.cpp

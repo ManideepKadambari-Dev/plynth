@@ -83,6 +83,9 @@ public:
     // another, in metres, and selects them. Without a rise they climb to the deck the drag ends on, or to the
     // start rise. False when refused.
     bool placeOutsideSteps(plynth::Vec2 from, plynth::Vec2 toward, std::optional<double> rise);
+    // For checks: adds a stair of a type as a drag from one place to another in metres and a pick in the type
+    // menu do, and selects it. False when the tool is not available or the command is refused.
+    bool placeStairForCheck(plynth::Vec2 from, plynth::Vec2 to, const std::string& type);
 
     plynth::Document& document() { return document_; }
     const plynth::Document& document() const { return document_; }

@@ -54,6 +54,7 @@
 #include "canvas/SitePaint.h"
 #include "tools/SiteTool.h"
 
+#include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/NewProject.h>
 #include <plynth/core/PlanImage.h>
@@ -74,6 +75,7 @@
 #include <plynth/core/catalog/Integrations.h>
 #include <plynth/core/catalog/SampleItems.h>
 #include <plynth/core/commands/FloorCommands.h>
+#include <plynth/core/commands/GroundCommands.h>
 #include <plynth/core/commands/SiteCommands.h>
 
 #include <QEventLoop>
@@ -271,6 +273,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(floorTabs_, &FloorTabs::addBelowRequested, this, [this](const QString& id) { addFloor(false, id); });
     connect(floorTabs_, &FloorTabs::renameRequested, this, &MainWindow::renameFloor);
     connect(floorTabs_, &FloorTabs::removeRequested, this, &MainWindow::removeFloor);
+    connect(floorTabs_, &FloorTabs::groundFloorRequested, this, &MainWindow::setGroundFloor);
     connect(floorTabs_, &FloorTabs::planImageRequested, this, &MainWindow::setFloorImageDialog);
     connect(tools_, &ToolController::alignImageChanged, this, [this]() { updateAlignAction(); });
     connect(panel_, &PropertiesPanel::planImageRequested, this, &MainWindow::setImageDialog);
@@ -2164,16 +2167,25 @@ void MainWindow::selectById(const QString& id)
     }
 }
 
-// Rebuilds the floor tabs from the plan.
+// Rebuilds the floor tabs from the plan, with each floor's level from the ground floor.
 void MainWindow::refreshFloorTabs()
 {
-    QList<QPair<QString, QString>> floors;
+    const plynth::Plan& plan = doc_.plan();
+    const std::vector<double> levels = plynth::floorElevations(plan);
+    const std::string ground = plan.floors.empty() ? std::string() : plynth::groundLevelFloor(plan).id;
+    QList<FloorTabInfo> floors;
     QSet<QString> withImage;
-    for (const plynth::Floor& floor : doc_.plan().floors) {
-        const QString id = fromCore(floor.id);
-        floors.append({id, floor.name.empty() ? id : fromCore(floor.name)});
+    for (std::size_t i = 0; i < plan.floors.size(); ++i) {
+        const plynth::Floor& floor = plan.floors[i];
+        FloorTabInfo info;
+        info.id = fromCore(floor.id);
+        info.name = floor.name.empty() ? info.id : fromCore(floor.name);
+        info.level = i < levels.size() ? levels[i] : 0.0;
+        info.ground = floor.id == ground;
+        info.belowGround = !info.ground && info.level < 0.0;
+        floors.append(info);
         if (floor.image.has_value())
-            withImage.insert(id);
+            withImage.insert(info.id);
     }
     floorTabs_->setImageFloors(withImage);
     floorTabs_->setFloors(floors);
@@ -2224,6 +2236,32 @@ void MainWindow::renameFloor(const QString& floorId)
     const plynth::Status status = doc_.execute(std::make_unique<plynth::SetFloorNameCommand>(floor->id, name.toStdString()));
     if (!status.ok())
         statusBar_->showMessage(fromCore(status.message));
+}
+
+// Makes a floor the one at ground level with SetGroundFloorCommand, so the floors under it go below ground.
+void MainWindow::setGroundFloor(const QString& floorId)
+{
+    if (doc_.isReadOnly() || plynth::findFloor(doc_.plan(), floorId.toStdString()) == nullptr)
+        return;
+    const plynth::Status status = doc_.execute(std::make_unique<plynth::SetGroundFloorCommand>(floorId.toStdString()));
+    if (!status.ok())
+        statusBar_->showMessage(fromCore(status.message));
+}
+
+// For checks only: makes a floor the ground floor as its tab menu does. False for an unknown floor.
+bool MainWindow::setGroundFloorForCheck(const QString& floorId)
+{
+    if (plynth::findFloor(doc_.plan(), floorId.toStdString()) == nullptr)
+        return false;
+    setGroundFloor(floorId);
+    return true;
+}
+
+// For checks only: adds a stair of a type on the shown floor as a drag of the Stair tool from one place to
+// another in metres and a pick in its type menu do, and selects it. False when it was refused.
+bool MainWindow::addStairForCheck(double fromX, double fromY, double toX, double toY, const QString& type)
+{
+    return tools_->placeStairForCheck(plynth::Vec2{fromX, fromY}, plynth::Vec2{toX, toY}, type.toStdString());
 }
 
 // Asks first, then removes the floor with everything on it as one undo step.

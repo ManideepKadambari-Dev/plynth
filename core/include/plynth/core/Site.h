@@ -19,9 +19,10 @@ namespace plynth {
 // The part maker "site" (order 70, kinds "site" and "gate", group "surfaces"; owner answer Q8), site call only,
 // core/src/parts/makers/SiteParts.cpp:
 //   ground     Site_Ground (plynth_id "ground"): one face at Z 0 over the bounds of everything built plus margin,
-//              with holes where the ground floor's footprint (grown by the foundation band when it is on), every
-//              floor below ground (so a basement shows its cut), the site surfaces and the skirts of the ground
-//              floor's decks stand; ground slot (or its material). Collision: kGroundDepth deep under it, cut into
+//              with holes where the ground floor's footprint (grown by the foundation band when it is on), the
+//              outline of every floor below ground with its courtyards (so a basement shows its cut and a light
+//              well stays open), the stairs and ramps on those floors, the site surfaces and the skirts of the
+//              ground floor's decks stand; ground slot (or its material). Collision: kGroundDepth deep under it, cut into
 //              convex pieces round the holes.
 //   surfaces   <surface>_Surface: a prism of its outline from 0 to thickness, or one face at Z 0 when thinner than
 //              0.1 mm; paving slot, ground slot for a lawn. Cut back where the ground floor's footprint stands, and

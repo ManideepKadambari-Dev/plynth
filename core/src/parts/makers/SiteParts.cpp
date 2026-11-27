@@ -3,6 +3,7 @@
 #include "plynth/core/Decks.h"
 #include "plynth/core/Railings.h"
 #include "plynth/core/Site.h"
+#include "plynth/core/Stairs.h"
 #include "plynth/core/Storeys.h"
 
 #include "SiteSupport.h"
@@ -359,12 +360,34 @@ private:
         }
     }
 
+    // What the ground is cut round below ground level: the outline of every floor below the ground floor, its
+    // courtyards included (a light well stays open down to its floor), and the footprints of the stairs and
+    // ramps on those floors, which may stand outside their walls.
+    static Clipper2Lib::PathsD sunkenOutlines(const Plan& plan, const Floor& ground)
+    {
+        Clipper2Lib::PathsD out;
+        const auto groundIndex = floorIndex(plan, ground.id);
+        for (std::size_t i = 0; groundIndex && i < *groundIndex; ++i) {
+            const Floor& floor = plan.floors[i];
+            for (const PlanArea& area : floorFootprint(floor)) {
+                if (area.outline.size() >= 3) out.push_back(leftPath(area.outline));
+            }
+            for (const Stair& stair : floor.stairs) {
+                const StairLayout layout = stairLayout(plan, floor, stair);
+                if (layout.status.ok() && layout.footprint.size() >= 3) out.push_back(leftPath(layout.footprint));
+            }
+        }
+        return out;
+    }
+
     // The ground plane over everything built and margin round it, with holes where the building and its
-    // foundation band, the floors below ground, the site surfaces and the skirted decks of the ground floor stand.
+    // foundation band, the floors below ground and their stairs, the site surfaces and the skirted decks of the
+    // ground floor stand.
     static void groundPart(const Project& project, const Floor& ground, const Clipper2Lib::PathsD& standing,
                            const Clipper2Lib::PathsD& surfaceOutlines, PartOutput& out)
     {
         const Plan& plan = project.plan;
+        const Clipper2Lib::PathsD sunken = sunkenOutlines(plan, ground);
         constexpr double kHuge = std::numeric_limits<double>::max();
         double x0 = kHuge, y0 = kHuge, x1 = -kHuge, y1 = -kHuge;
         for (const Floor& floor : plan.floors) {
@@ -374,6 +397,9 @@ private:
             for (const Deck& deck : floor.decks) {
                 for (const PlanXY& p : deck.outline) widen(x0, y0, x1, y1, {p.x, p.y});
             }
+        }
+        for (const Clipper2Lib::PathD& path : sunken) {
+            for (const Clipper2Lib::PointD& p : path) widen(x0, y0, x1, y1, {p.x, p.y});
         }
         for (const SiteBoundary& boundary : plan.site.boundaries) {
             for (const PlanXY& p : boundary.points) widen(x0, y0, x1, y1, {p.x, p.y});
@@ -391,11 +417,7 @@ private:
         const Clipper2Lib::PathsD rectangle{leftPath({{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}})};
 
         Clipper2Lib::PathsD holes = standing;
-        const auto groundIndex = floorIndex(plan, ground.id);
-        for (std::size_t i = 0; groundIndex && i < *groundIndex; ++i) {
-            const Clipper2Lib::PathsD below = pathsOf(floorFootprint(plan.floors[i]));
-            holes.insert(holes.end(), below.begin(), below.end());
-        }
+        holes.insert(holes.end(), sunken.begin(), sunken.end());
         holes.insert(holes.end(), surfaceOutlines.begin(), surfaceOutlines.end());
         for (const Deck& deck : ground.decks) {
             if (!deck.skirt || !(deck.top - deck.thickness > 1e-6)) continue;

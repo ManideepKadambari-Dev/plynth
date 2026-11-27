@@ -308,6 +308,14 @@ bool ToolController::placeOutsideSteps(plynth::Vec2 from, plynth::Vec2 toward, s
     return static_cast<StairTool*>(tool(ToolId::Stair))->placeSteps(from, toward, rise);
 }
 
+// For checks: drags out a stair with the Stair tool and picks its type, as the mouse and the type menu do.
+bool ToolController::placeStairForCheck(plynth::Vec2 from, plynth::Vec2 to, const std::string& type)
+{
+    if (!showStairPreview(from.x, from.y, to.x, to.y))
+        return false;
+    return static_cast<StairTool*>(tool(ToolId::Stair))->placeAs(type);
+}
+
 // Rounds a light position to the grid step of the project.
 plynth::Vec2 ToolController::snapLight(plynth::Vec2 wanted, bool free) const
 {

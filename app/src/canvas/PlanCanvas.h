@@ -91,7 +91,7 @@ struct OverlayStairStep {
 
 // One stair, in scene units: its steps, the outline of the whole footprint, the walk line with its arrow and
 // the point where it reaches the floor above. For a stair of the shown floor id is its id; for one arriving from
-// below id is its id too and from names the floor it starts on.
+// below id is its id too and from names the floor it starts on. A ramp is drawn as a sloped arrow with its slope.
 struct OverlayStair {
     QString id;
     QString from;
@@ -102,6 +102,8 @@ struct OverlayStair {
     QPointF arrival;
     QString tip;     // the problem sentences, one per line
     bool problem = false;
+    bool ramp = false;
+    QString slope;   // a ramp's slope as text, such as "15.0 %"
 };
 
 // One roof section of the shown floor, in scene units. id is "<floor id>:<index>", the way Selection holds it.

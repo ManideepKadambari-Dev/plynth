@@ -280,6 +280,11 @@ Json stairJson(const StairBuild& s, const StairMaterialId* material)
         js["outline"] = xyList(step.outline);
         js["bottom"] = step.bottom;
         js["top"] = step.top;
+        if (!step.slopedTop.empty()) {
+            Json heights = Json::array();
+            for (const double h : step.slopedTop) heights.push_back(h);
+            js["sloped_top"] = std::move(heights);
+        }
         steps.push_back(std::move(js));
     }
     Json json = Json::object();
@@ -1245,6 +1250,22 @@ BuildProblem readProblem(const Json& json, const std::string& where)
 
 }
 
+// The problems of how a floor stands: for now, a floor below ground without walls.
+std::vector<BuildProblem> floorProblems(const Plan& plan, const Floor& floor)
+{
+    std::vector<BuildProblem> out;
+    if (plan.floors.empty()) return out;
+    const std::optional<std::size_t> here = floorIndex(plan, floor.id);
+    const std::optional<std::size_t> ground = floorIndex(plan, groundLevelFloor(plan).id);
+    if (here && ground && *here < *ground && floor.walls.empty()) {
+        out.push_back(checkProblem("below_ground_no_walls", BuildSeverity::Warning,
+                                   floor.name + " is below ground level but has no walls, so nothing holds back the "
+                                                "ground round it.",
+                                   floor.id, {}));
+    }
+    return out;
+}
+
 // "error" or "warning".
 std::string_view buildSeverityName(BuildSeverity severity)
 {
@@ -1303,6 +1324,7 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
         build.elevation = level;
         build.ceilingHeight = floor.ceilingHeight;
         build.wallSolids = wallSolids(floor);
+        for (BuildProblem& problem : floorProblems(project.plan, floor)) plan.problems.push_back(std::move(problem));
 
         std::vector<BuildProblem> stairProblemList;
         {
