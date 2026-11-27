@@ -61,6 +61,8 @@ std::vector<CommandSpec> generatorCommands();
 std::vector<CommandSpec> renderCommands();
 std::vector<CommandSpec> packCommands();
 std::vector<CommandSpec> lightCommands();
+std::vector<CommandSpec> siteCommands();
+std::vector<CommandSpec> foundationCommands();
 std::vector<CommandSpec> trimCommands();
 std::vector<CommandSpec> variationCommands();
 std::vector<CommandSpec> guideCommands();

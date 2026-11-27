@@ -2,7 +2,7 @@
 
 Plynth can be driven from a terminal, a script or another program. Every command prints one JSON answer, so a program can read the result without parsing text meant for people.
 
-This page covers every command: version and help; creating, reading, saving elsewhere and recovering a project; the scale, grid and default sizes; floors, stairs, roofs, points, walls (straight and curved), rounded corners, doors, windows and other openings, rooms and light markers; placing furniture with `place` and `item`; finding walls and openings in the plan image with `detect`; trim, set dressing and variations; building the project in Blender with `build`; saving pictures of the build with `render`; exporting with `export`, its groups, the modular kit and gameplay data; moving a project to another machine with `pack` and `unpack`; the edit session that keeps the app and the command line from overwriting each other; and the machine commands: `doctor`, `settings`, `library`, `assets`, `materials` and the integrations. The worked examples near the end show the right order for whole buildings.
+This page covers every command: version and help; creating, reading, saving elsewhere and recovering a project; the scale, grid and default sizes; floors, stairs, roofs, points, walls (straight and curved), rounded corners, doors, windows and other openings, rooms and light markers; the site round the building (ground, paths, fences, boundary walls and gates) and the foundation band; placing furniture with `place` and `item`; finding walls and openings in the plan image with `detect`; trim, set dressing and variations; building the project in Blender with `build`; saving pictures of the build with `render`; exporting with `export`, its groups, the modular kit and gameplay data; moving a project to another machine with `pack` and `unpack`; the edit session that keeps the app and the command line from overwriting each other; and the machine commands: `doctor`, `settings`, `library`, `assets`, `materials` and the integrations. The worked examples near the end show the right order for whole buildings.
 
 The plan file is now at format version 8 and the project file at version 7. Older projects open and upgrade by themselves. See "File format version 8" and the sections after it below.
 
@@ -1316,6 +1316,205 @@ Lists the lights of a floor, with `--floor <id>` (default: the first floor).
 {"ok":true,"command":"light list","result":{"floor":"f1","lights":[{"id":"l1","floor":"f1","kind":"ceiling","room":"r1","x":3.0,"y":5.0,"z":2.9}]}}
 ```
 
+### The site and the foundation band
+
+The site is what lies round the building at ground level: the ground, paths and other flat surfaces, fences, boundary walls and their gates. The foundation band is a plinth round the bottom of the outer walls of the ground floor. All of it is drawn on the plan of the ground floor (`ground_floor`, or the lowest floor) in plan metres, so these commands take no `--floor`.
+
+They follow the edit rules of every command that changes the plan: they take an edit session and are `locked` while the app has the project open without one. `site list` only reads. Each command is one step in the app's undo list. Every value is checked before anything changes, so a refused command leaves `plan.json` as it was.
+
+**Points.** `--points` takes the points of a line or an outline as `x,y` in metres, apart by spaces or semicolons: `--points 6,-2 10,-2 10,-8` and `--points "6,-2;10,-2;10,-8"` are the same. A point that is not two numbers is `bad_arguments`.
+
+**Materials.** `--material <id>` takes a material of the library, checked as for `stair add` (`--library <folder>` names another library). `--material none` goes back to the project default: `ground` for the ground and a lawn, `paving` for the other surfaces, `fence` for fences and gates, `boundary_wall` for boundary walls and `foundation` for the band (the `materials` defaults of `project.json`, see "File format version 8"). An unknown material is `not_found`.
+
+**Ids.** Fences and boundary walls get `sb1`, `sb2` and so on, gates `g1`, site surfaces `ss1`.
+
+### site list
+
+Lists everything on the site and the foundation band.
+
+```
+plynth site list
+```
+
+```json
+{"ok":true,"command":"site list","result":{"ground":{"enabled":true,"margin":10.0,"material":null},"foundation":{"enabled":true,"height":0.45,"step_out":0.03,"material":null},"boundaries":[{"id":"sb1","kind":"fence","points":[{"x":6.0,"y":-2.0},{"x":10.0,"y":-2.0},{"x":10.0,"y":-8.0}],"closed":false,"height":1.2,"thickness":0.1,"style":"posts_rails","material":null,"length":10.0,"gates":[{"id":"g1","boundary":"sb1","offset":2.0,"width":1.2,"kind":"swing","sliding":false,"material":null}]}],"surfaces":[{"id":"ss1","kind":"path","outline":[{"x":6.0,"y":1.0},{"x":9.0,"y":1.0},{"x":9.0,"y":3.0},{"x":6.0,"y":3.0}],"thickness":0.05,"material":null}]}}
+```
+
+`ground` and `foundation` are the entries of `site ground set` and `foundation set`. Each of `boundaries` is the entry of `site fence add` or `site wall add`, each of `surfaces` the entry of `site surface add`.
+
+### site ground set, site ground clear
+
+`site ground set` builds the ground: one flat face at ground level, reaching `--margin` metres past everything built, with holes where the building, the floors below ground, the site surfaces and the ground floor's decks stand.
+
+| Option | Meaning |
+|---|---|
+| `--margin <metres>` | From 0 to 500. Default: what it was, 10 at first. |
+| `--material <id\|none>` | The ground material. |
+
+```
+plynth site ground set --margin 15
+```
+
+```json
+{"ok":true,"command":"site ground set","result":{"enabled":true,"margin":15.0,"material":null}}
+```
+
+`site ground clear` stops building the ground and answers the same entry with `"enabled":false`. The margin and material are kept for the next `site ground set`. A margin outside 0 to 500 is `invalid_value`.
+
+### site surface add
+
+Adds a path, driveway, paving or lawn: a flat surface from an outline, laid on the ground. Where a later surface overlaps an earlier one, the later one is built.
+
+| Option | Meaning |
+|---|---|
+| `--points <x,y> ...` | Required. The outline, at least three points, enclosing more than 0.01 square metres. |
+| `--kind path\|driveway\|paving\|lawn` | Default: `path`. |
+| `--thickness <metres>` | How far it stands above the ground, from 0 to 0.5. 0 lays a flat face. Default: 0.05. |
+| `--material <id\|none>` | The surface material. |
+
+```
+plynth site surface add --points 6,1 9,1 9,3 6,3
+```
+
+```json
+{"ok":true,"command":"site surface add","result":{"id":"ss1","kind":"path","outline":[{"x":6.0,"y":1.0},{"x":9.0,"y":1.0},{"x":9.0,"y":3.0},{"x":6.0,"y":3.0}],"thickness":0.05,"material":null}}
+```
+
+Too few points, too small an area and a thickness outside 0 to 0.5 are `invalid_value`. An unknown kind is `bad_arguments`. An outline that crosses itself is added, and the build leaves it out with `site_outline_invalid`.
+
+### site surface set, site surface remove
+
+`site surface set <id>` changes what you give of `--points`, `--kind`, `--thickness` and `--material`, as one step. Give at least one. The answer is the surface entry.
+
+```
+plynth site surface set ss1 --kind driveway --thickness 0.1
+```
+
+`site surface remove <id>` answers `{"removed":"ss1"}`. An unknown surface is `not_found` for both.
+
+### site fence add
+
+Adds a fence along a line, in a railing style.
+
+| Option | Meaning |
+|---|---|
+| `--points <x,y> ...` | Required. The line, at least two points. Each piece at least 0.1 m long, the whole line at most 1000 m. |
+| `--closed on\|off` | `on` also runs the line from its last point back to its first. It then needs at least three points. Default: `off`. |
+| `--style <id>` | A railing style: `posts_rails`, `spindles`, `flat_bars`, `glass`, `cables` or `half_wall`. Default: `posts_rails`. |
+| `--height <metres>` | From 0.3 to 4, and within what the style allows (`glass` and `half_wall` at most 1.5). Default: 1.2. |
+| `--thickness <metres>` | From 0.02 to 1. Default: 0.1. |
+| `--material <id\|none>` | The fence material. |
+
+```
+plynth site fence add --points 6,-2 10,-2 10,-8
+plynth site fence add --points -4,-4 9,-4 9,9 -4,9 --closed on --style spindles --height 1.0
+```
+
+```json
+{"ok":true,"command":"site fence add","result":{"id":"sb1","kind":"fence","points":[{"x":6.0,"y":-2.0},{"x":10.0,"y":-2.0},{"x":10.0,"y":-8.0}],"closed":false,"height":1.2,"thickness":0.1,"style":"posts_rails","material":null,"length":10.0,"gates":[]}}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | `fence` or `wall`. |
+| `style` | The railing style. `null` for a boundary wall. |
+| `length` | The length of the whole line, in metres. Gates are placed along it. |
+| `gates` | The gate entries, see `site gate add`. |
+
+A short piece, a line too long, an unknown style and a height the style does not allow are `invalid_value`. A fence that crosses the building is added, and the build warns with `site_overlaps_building`.
+
+### site wall add
+
+Adds a solid boundary wall along a line, `--thickness` wide and `--height` tall, with a wider coping on top. It takes the options of `site fence add` except `--style`. The answer is the same entry, with `"kind":"wall"` and `"style":null`.
+
+```
+plynth site wall add --points 12,-2 12,6 --height 1.8 --thickness 0.2
+```
+
+### site fence set, site wall set
+
+`site fence set <id>` and `site wall set <id>` change what you give of `--points`, `--closed`, `--height`, `--thickness`, `--style` (fences only) and `--material`, as one step. Give at least one. The gates stay, so a new line must still hold them. The answer is the entry.
+
+```
+plynth site fence set sb1 --style cables --height 1.1
+```
+
+An unknown id is `not_found`. An id of the other kind is `invalid_value`, and the message names the right command: "sb2 is a boundary wall. Use site wall set."
+
+### site fence remove, site wall remove
+
+Removes a fence or boundary wall with its gates. An id of the other kind is refused as for `set`.
+
+```
+plynth site fence remove sb1
+```
+
+```json
+{"ok":true,"command":"site fence remove","result":{"removed":"sb1","gates":["g1"]}}
+```
+
+### site gate add
+
+Adds a gate to a fence or boundary wall. The fence or wall is left open for the gate's width. It is built as a frame with bars. Without its own material, a gate takes its fence's material, and a gate in a boundary wall the project's `fence` default.
+
+| Option | Meaning |
+|---|---|
+| `--boundary <id>` | Required. The fence or boundary wall. |
+| `--offset <metres>` | Required. The distance along the line from its first point to the gate's centre. |
+| `--width <metres>` | From 0.5 to 6. Default: 1. |
+| `--kind swing\|slide` | A swinging gate, or a sliding leaf that runs beside the line on a track. Default: `swing`. |
+| `--material <id\|none>` | The gate material. |
+
+```
+plynth site gate add --boundary sb1 --offset 2 --width 1.2
+plynth site gate add --boundary sb1 --offset 7 --width 3 --kind slide
+```
+
+```json
+{"ok":true,"command":"site gate add","result":{"id":"g1","boundary":"sb1","offset":2.0,"width":1.2,"kind":"swing","sliding":false,"material":null}}
+```
+
+The whole gate must lie on one straight piece of the line and must not overlap another gate. On the fence above, whose first piece is 4 m long, `--offset 4` reaches over the corner and is `invalid_value`. An unknown boundary is `not_found`, a missing `--offset` or an unknown kind `bad_arguments`. `sliding` is `true` for `slide`: it is the name in `plan.json`.
+
+### site gate set, site gate remove
+
+`site gate set <id>` changes what you give of `--offset`, `--width`, `--kind` and `--material`, as one step, with the same checks as `site gate add`. Give at least one. The answer is the gate entry.
+
+```
+plynth site gate set g1 --offset 7 --kind slide
+```
+
+`site gate remove <id>` closes the fence or wall over the gap and answers `{"removed":"g1","boundary":"sb1"}`. An unknown gate is `not_found` for both.
+
+### foundation set, foundation clear
+
+`foundation set` builds the foundation band: a band round the outside of the ground floor's outer walls, from ground level up to `--height`, standing `--step-out` out from the wall faces (at least 5 mm in the model, so its faces never lie on a wall face). It is cut where a door or plain opening with no sill meets the ground, and does not run round courtyards.
+
+| Option | Meaning |
+|---|---|
+| `--height <metres>` | From 0.05 to 2. Default: what it was, 0.45 at first. |
+| `--step-out <metres>` | From 0 to 0.3. Default: what it was, 0.03 at first. |
+| `--material <id\|none>` | The band material. |
+
+```
+plynth foundation set --height 0.6 --step-out 0.05
+```
+
+```json
+{"ok":true,"command":"foundation set","result":{"enabled":true,"height":0.6,"step_out":0.05,"material":null}}
+```
+
+`foundation clear` stops building the band and answers the same entry with `"enabled":false`. Its sizes and material are kept for the next `foundation set`. A height or step out outside its range is `invalid_value`.
+
+**Site problem codes.** The build and `build --check` report these. The `object` is the surface, fence, wall or gate, and `floor` is empty.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `site_outline_invalid` | error | The surface or boundary is left out: an outline that crosses itself, a surface wholly under the building or under later surfaces, or a line with no length. |
+| `gate_off_boundary` | error | The gate is left out: it is not on one straight piece of its line, or it overlaps another gate. The commands refuse both, so this comes from a plan written elsewhere. |
+| `site_overlaps_building` | warning | A surface reaches under the ground floor, so that part is left out, or a fence or wall crosses the building by more than 5 cm. |
+| `railing_style_unknown` | warning | The fence's style is not installed, so it is built with `posts_rails`. |
+
 ### Furniture items
 
 An item is an asset from the library placed on a floor. `place` makes one, and the `item` commands list and change them. Everything is in metres and degrees, with positions on the plan (x to the right, y down), not relative to a room.
@@ -1917,6 +2116,7 @@ The stages are `preparing`, `blender` (one line per step, `index` counting from 
 | `roof_type_fallback`, `roof_type_unknown`, `roof_section_unused` | warning | The roof problems listed under `roof types`. The `object` is the roof entry, when there is one. |
 | `slab_failed`, `stair_failed`, `roof_failed` | error | Blender could not make that slab, stair or roof from its outline, so it is left out. The `object` is the floor, stair or roof entry. The rest of the building is built, but `build_complete` fails and the export is blocked. |
 | `preview_failed` | warning | The preview parts could not be written, so `build\preview\parts.json` is removed and the 3D view loads `building.fbx`. |
+| `site_outline_invalid`, `gate_off_boundary`, `site_overlaps_building`, `railing_style_unknown` | error for the first two, warning for the others | The site problems listed under "The site and the foundation band". The `object` is the surface, fence, wall or gate. |
 | `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `too_tall`, `size_changed` | warning | The furniture warnings of the item (see "Furniture items"). They are shown again here because the build marks them on the plan. |
 
 If an asset's folder was removed or renamed by hand, the code depends on what the catalog says. While the catalog still lists the asset, it is `asset_broken`. When the catalog does not know the asset at all, it is `missing_asset`.
@@ -3758,6 +3958,7 @@ Every action of the app that changes or checks a project or the library has a co
 | File > Pack project, Unpack into library | `pack`, `unpack` |
 | Scale tool | `scale set`, `scale from-points` |
 | Wall, point, room, opening, stair and light tools | `wall`, `point`, `room`, `opening`, `stair`, `light` |
+| Site tools: ground, paths and lawns, fences, boundary walls, gates; Foundation band | `site ground set`, `site ground clear`, `site surface ...`, `site fence ...`, `site wall ...`, `site gate ...`, `site list`, `foundation set`, `foundation clear` |
 | Detect | `detect`, `detect --apply` |
 | Floor tabs | `floor add`, `floor set`, `floor remove` |
 | Roof sections | `roof set`, `roof clear`, `roof list` |
