@@ -10,7 +10,9 @@ namespace plynth::roofparts {
 
 namespace {
 
-constexpr double kLevel = 1e-9;     // metres: planes nearer than this are level with each other
+// Metres: parallel planes nearer than this are level. Over the rounding of planes worked out from turned points,
+// which differs from place to place, and under kStep, so a level pair leaves no step.
+constexpr double kLevel = 1e-5;
 constexpr double kParallel = 1e-12; // planes whose slopes differ by less than the root of this are parallel
 constexpr double kOnEdge = 1e-6;    // metres: a point this near an edge lies on it
 constexpr double kProbe = 1e-5;     // metres: how far beyond an edge the next piece is looked for

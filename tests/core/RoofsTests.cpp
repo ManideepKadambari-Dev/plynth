@@ -546,7 +546,7 @@ TEST_CASE("an entry on a floor that is not there is unused", "[roofs]")
 TEST_CASE("an unknown roof type is built flat and reported", "[roofs]")
 {
     Plan plan = oneFloor();
-    plan.roof.type = "dome";
+    plan.roof.type = "nonesuch";
     const FloorRoofs r = floorRoofs(plan, 0, kOneLevel);
     REQUIRE(r.roofs.size() == 1);
     CHECK(r.roofs[0].type == "flat");
@@ -635,7 +635,7 @@ TEST_CASE("roof settings are checked", "[roofs]")
     s.pitch = 80.0;
     CHECK(checkRoofSettings(s).code == ErrorCode::InvalidValue);
     s = RoofSettings{};
-    s.type = "dome";
+    s.type = "nonesuch";
     CHECK(checkRoofSettings(s).code == ErrorCode::InvalidValue);
     s = RoofSettings{};
     s.overhang = 2.5;

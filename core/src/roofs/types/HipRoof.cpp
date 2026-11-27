@@ -15,13 +15,9 @@ namespace {
 constexpr double kStripMargin = 0.01; // metres the outside strips reach past the overhang, so they cover the eaves
 constexpr double kLongestStep = 10.0; // the farthest a strip's corner moves out per metre of overhang
 constexpr double kPieceSlack = 1e-6;  // square metres the pieces may miss the eaves by, per face
-
-// What the two sets of polygons have in common.
-std::vector<WorldPolygon> overlap(const std::vector<WorldPolygon>& a, const std::vector<WorldPolygon>& b)
-{
-    if (a.empty() || b.empty()) return {};
-    return roofparts::without(a, roofparts::without(a, b));
-}
+constexpr double kSideStretch = 1e-6; // metres: a gap's edge shorter than this tells nothing about its neighbours
+constexpr double kOnSide = 1e-6;      // metres: a point this near a piece's outline lies on it
+constexpr double kGapWidth = 5e-6;    // metres: a gap part narrower than twice this is a hairline
 
 // The area of polygons, holes taken off.
 double areaOf(const std::vector<WorldPolygon>& polygons)
@@ -147,10 +143,89 @@ std::vector<WorldPolygon> claimsOver(const std::vector<HipEdge>& edges, std::siz
     return claims;
 }
 
+// How far a point is from the nearest edge of a polygon, inside or out.
+double toBoundary(Vec2 p, const WorldPolygon& poly)
+{
+    double best = std::numeric_limits<double>::max();
+    const auto ring = [&](const std::vector<Vec2>& points) {
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            best = std::min(best, toSegment(p, points[i], points[(i + 1) % points.size()]));
+        }
+    };
+    ring(poly.outline);
+    for (const std::vector<Vec2>& hole : poly.holes) ring(hole);
+    return best;
+}
+
+// Says whether a gap and a piece share a stretch of outline, not only a point: the middle of some edge of the gap
+// lies on the piece's outline.
+bool sharesSide(const WorldPolygon& gap, const roofparts::Piece& piece)
+{
+    std::vector<const std::vector<Vec2>*> rings{&gap.outline};
+    for (const std::vector<Vec2>& hole : gap.holes) rings.push_back(&hole);
+    for (const std::vector<Vec2>* ring : rings) {
+        for (std::size_t i = 0; i < ring->size(); ++i) {
+            const Vec2 a = (*ring)[i];
+            const Vec2 b = (*ring)[(i + 1) % ring->size()];
+            if (std::hypot(b.x - a.x, b.y - a.y) < kSideStretch) continue;
+            const Vec2 middle{(a.x + b.x) / 2.0, (a.y + b.y) / 2.0};
+            for (const WorldPolygon& poly : piece.area) {
+                if (toBoundary(middle, poly) <= kOnSide) return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Gives the parts of the eaves no piece covers to the pieces beside them. Where the strip of a short edge closes to
+// a point before the eaves, the eaves beyond its tip lie between its neighbours' strips and belong to neither; there
+// each point goes to the neighbour whose plane stands higher, as where two strips meet, so they meet in a valley
+// line at one height.
+void fillGaps(const RoofInput& input, const std::vector<HipEdge>& edges, const std::vector<std::size_t>& owners,
+              SkeletonHip& out)
+{
+    std::vector<WorldPolygon> covered;
+    for (const roofparts::Piece& piece : out.pieces) covered.insert(covered.end(), piece.area.begin(), piece.area.end());
+    // Hairlines between pieces are rounding, which tidying the faces takes care of, so only what is left of the
+    // gaps once they are shrunk and grown again by kGapWidth is filled.
+    const std::vector<WorldPolygon> gaps = roofparts::without(input.eaves, covered);
+    const std::vector<WorldPolygon> wide =
+        gaps.empty() ? gaps : roofparts::clippedTo(roofparts::inset(roofparts::inset(gaps, kGapWidth), -kGapWidth), gaps);
+    for (const WorldPolygon& gap : wide) {
+        std::vector<std::size_t> beside;
+        for (std::size_t k = 0; k < out.pieces.size(); ++k) {
+            if (sharesSide(gap, out.pieces[k])) beside.push_back(k);
+        }
+        std::vector<std::vector<WorldPolygon>> parts;
+        for (const std::size_t k : beside) {
+            const HipEdge& own = edges[owners[k]];
+            std::vector<WorldPolygon> part{gap};
+            for (const std::size_t j : beside) {
+                if (j == k || part.empty()) continue;
+                const HipEdge& other = edges[owners[j]];
+                const Vec2 m{own.normal.x - other.normal.x, own.normal.y - other.normal.y};
+                const double c = own.offset - other.offset;
+                const double size2 = m.x * m.x + m.y * m.y;
+                if (size2 < 1e-12) {
+                    if (c > 1e-9 || (std::fabs(c) <= 1e-9 && j < k)) part.clear();
+                    continue;
+                }
+                const Vec2 point{m.x * c / size2, m.y * c / size2};
+                part = roofparts::keepHalf(part, point, m);
+                if (j > k) out.breaks.push_back({point, {m.y, -m.x}});
+            }
+            parts.push_back(std::move(part));
+        }
+        for (std::size_t n = 0; n < beside.size(); ++n) {
+            for (WorldPolygon& poly : parts[n]) out.pieces[beside[n]].area.push_back(std::move(poly));
+        }
+    }
+}
+
 // A hip roof on any section through its straight skeleton. Inside the section each edge's piece is its skeleton
 // face; outside it, out to the eaves, it is the strip between the bisectors at the edge's two corners, less what
-// other strips win over it. Not ok when the skeleton cannot be worked out or the pieces do not add up to the
-// eaves.
+// other strips win over it, and the eaves no strip reaches go to the strips beside them. Not ok when the skeleton
+// cannot be worked out or the pieces do not add up to the eaves.
 SkeletonHip skeletonHip(const RoofInput& input)
 {
     SkeletonHip out;
@@ -200,20 +275,25 @@ SkeletonHip skeletonHip(const RoofInput& input)
     if (edges.size() != skeleton->faces.size()) return out;
 
     const std::vector<WorldPolygon> outside = roofparts::without(input.eaves, {area});
+    std::vector<std::size_t> owners;
     for (std::size_t i = 0; i < edges.size(); ++i) {
         const HipEdge& edge = edges[i];
         roofparts::Piece piece;
         piece.top = {slope * edge.normal.x, slope * edge.normal.y, input.base - slope * edge.offset};
         std::vector<WorldPolygon> own;
         for (const std::vector<Vec2>& part : skeleton->faces[i].parts) own.push_back({part, {}});
-        piece.area = overlap(own, input.eaves);
+        piece.area = roofparts::clippedTo(own, input.eaves);
         if (!outside.empty()) {
-            for (WorldPolygon& poly : roofparts::without(overlap(outside, {edge.strip}), claimsOver(edges, i, out.breaks))) {
+            for (WorldPolygon& poly : roofparts::without(roofparts::clippedTo(outside, {edge.strip}), claimsOver(edges, i, out.breaks))) {
                 piece.area.push_back(std::move(poly));
             }
         }
-        if (!piece.area.empty()) out.pieces.push_back(std::move(piece));
+        if (!piece.area.empty()) {
+            out.pieces.push_back(std::move(piece));
+            owners.push_back(i);
+        }
     }
+    if (!outside.empty()) fillGaps(input, edges, owners, out);
 
     double covered = 0.0;
     for (const roofparts::Piece& piece : out.pieces) covered += areaOf(piece.area);

@@ -464,6 +464,12 @@ std::vector<WorldPolygon> without(const std::vector<WorldPolygon>& polygons, con
     return run(Clipper2Lib::ClipType::Difference, toPaths(polygons), toPaths(cut));
 }
 
+std::vector<WorldPolygon> clippedTo(const std::vector<WorldPolygon>& polygons, const std::vector<WorldPolygon>& clip)
+{
+    if (polygons.empty() || clip.empty()) return {};
+    return run(Clipper2Lib::ClipType::Intersection, toPaths(polygons), toPaths(clip));
+}
+
 std::vector<RoofFace> flatFaces(const std::vector<WorldPolygon>& polygons, double z, bool up, RoofPart part)
 {
     std::vector<RoofFace> faces;

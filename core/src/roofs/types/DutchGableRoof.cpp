@@ -13,6 +13,7 @@ namespace {
 
 constexpr double kSameCorner = 1e-4; // metres: corners of two pieces this near each other are one corner
 constexpr double kOnLevel = 1e-6;    // metres: a corner this near the break height lies on the break line
+constexpr double kTopLevel = 1e-4;   // metres: heights this near are one height, well over the rounding of clips
 
 // The highest corner of a piece, and whether the piece rises to that one corner (a hip end) rather than to a
 // ridge.
@@ -36,7 +37,7 @@ Top topOf(const roofparts::Piece& piece)
     }
     top.point = !ring.empty();
     for (const Vec2& p : ring) {
-        if (piece.top.at(p) > top.height - 1e-6 && std::hypot(p.x - top.at.x, p.y - top.at.y) > kSameCorner) {
+        if (piece.top.at(p) > top.height - kTopLevel && std::hypot(p.x - top.at.x, p.y - top.at.y) > kSameCorner) {
             top.point = false;
         }
     }
@@ -234,7 +235,7 @@ public:
             Vec2 b;
             for (const WorldPolygon& poly : upper) {
                 for (const Vec2& p : poly.outline) {
-                    above = above && lowestAt(end.beside, p) >= piece.top.at(p) - 1e-6;
+                    above = above && lowestAt(end.beside, p) >= piece.top.at(p) - kTopLevel;
                     if (std::fabs(piece.top.at(p) - end.level) > kOnLevel) continue;
                     const double s = e.x * p.x + e.y * p.y;
                     if (s < from) {
