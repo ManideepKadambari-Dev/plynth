@@ -2,7 +2,7 @@
 
 Plynth can be driven from a terminal, a script or another program. Every command prints one JSON answer, so a program can read the result without parsing text meant for people.
 
-This page covers every command: version and help; creating, reading, saving elsewhere and recovering a project; the scale, grid and default sizes; floors, stairs, roofs, points, walls (straight and curved), rounded corners, doors, windows and other openings, rooms and light markers; placing furniture with `place` and `item`; finding walls and openings in the plan image with `detect`; trim, set dressing and variations; building the project in Blender with `build`; saving pictures of the build with `render`; exporting with `export`, its groups, the modular kit and gameplay data; moving a project to another machine with `pack` and `unpack`; the edit session that keeps the app and the command line from overwriting each other; and the machine commands: `doctor`, `settings`, `library`, `assets`, `materials` and the integrations. The worked examples near the end show the right order for whole buildings.
+This page covers every command: version and help; creating, reading, saving elsewhere and recovering a project; the scale, grid and default sizes; floors, stairs and outside steps, decks, roofs, points, walls (straight and curved), rounded corners, doors, windows and other openings, rooms and light markers; placing furniture with `place` and `item`; finding walls and openings in the plan image with `detect`; trim, set dressing and variations; building the project in Blender with `build`; saving pictures of the build with `render`; exporting with `export`, its groups, the modular kit and gameplay data; moving a project to another machine with `pack` and `unpack`; the edit session that keeps the app and the command line from overwriting each other; and the machine commands: `doctor`, `settings`, `library`, `assets`, `materials` and the integrations. The worked examples near the end show the right order for whole buildings.
 
 The plan file is now at format version 8 and the project file at version 7. Older projects open and upgrade by themselves. See "File format version 8" and the sections after it below.
 
@@ -723,7 +723,7 @@ plynth floor remove f2 --yes
 
 ### stair add
 
-Adds a stair to a floor. It climbs to the next floor up in the plan, and its steps are worked out from the floor heights.
+Adds a stair to a floor. It climbs to the next floor up in the plan, and its steps are worked out from the floor heights. With `--rise` it is outside steps instead: see "Outside steps" below.
 
 | Option | Meaning |
 |---|---|
@@ -734,19 +734,23 @@ Adds a stair to a floor. It climbs to the next floor up in the plan, and its ste
 | `--width <metres>` | From 0.6 to 6. Default 1. |
 | `--turn left\|right` | Which way an L, U or spiral stair turns, as you climb. Default `right`. Types without a turn ignore it. |
 | `--material <id>` | The material of the steps. Default: none, so the project default for stairs applies. |
+| `--rise <metres>` | Makes outside steps that climb this many metres from the floor's level, from 0.1 to 6. Default: none, so the stair climbs to the next floor. |
+| `--cheeks on\|off` | Solid side walls along both sides of a straight flight. Default `off`. |
+| `--railing on\|off` | Build the stair's railings. Default `on`. |
 
 ```
 plynth stair add --floor f1 --x 1 --y 1
 ```
 
 ```json
-{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}}
+{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}}
 ```
 
 | Field | Meaning |
 |---|---|
-| `to_floor` | The floor the stair reaches. `null` when there is none. |
-| `rise` | The height climbed, from one level to the next. |
+| `to_floor` | The floor the stair reaches. `null` when there is none, and always for outside steps. |
+| `outside`, `cheeks`, `railing` | Whether the stair is outside steps (it has its own rise), has solid side cheeks, and builds its railings. |
+| `rise` | The height climbed, from one level to the next, or the rise given to outside steps. |
 | `riser_count`, `riser` | The number of steps up and the height of each. A riser is at most 0.19 m and all are equal. |
 | `going` | The depth of a tread, 0.27 m. |
 | `length` | The walk line from the bottom step to the upper floor. |
@@ -754,7 +758,7 @@ plynth stair add --floor f1 --x 1 --y 1
 | `arrival` | Where the stair reaches the upper floor. |
 | `problems` | What the build would report for this stair. Each has `code`, `severity` and `message`. See below. |
 
-A stair that has a problem with severity `warning` is still added. Refusals, with nothing changed: `invalid_value` for a stair on the top floor ("Add a floor above before placing a stair."), for a width outside 0.6 to 6 and for an unknown type (the message lists the known ones). A rotation outside 0 to 360 is not refused. It is turned into that range, so `--rot 450` is stored as 90. `not_found` is returned for an unknown floor or an unknown material, and `bad_arguments` for a missing `--x` or `--y`.
+A stair that has a problem with severity `warning` is still added. Refusals, with nothing changed: `invalid_value` for a stair on the top floor without `--rise` ("Add a floor above before placing a stair."), for a width outside 0.6 to 6 and for an unknown type (the message lists the known ones). A rotation outside 0 to 360 is not refused. It is turned into that range, so `--rot 450` is stored as 90. `not_found` is returned for an unknown floor or an unknown material, and `bad_arguments` for a missing `--x` or `--y`.
 
 **Stair problem codes.** They appear in `problems` and in the build report.
 
@@ -765,6 +769,21 @@ A stair that has a problem with severity `warning` is still added. Refusals, wit
 | `stair_arrival_outside_room` | warning | The arrival point is not in any room of the floor above. |
 | `stair_no_floor_above` | error | There is no floor above. The stair is left out of the build. |
 | `stair_type_unknown` | error | The type is not registered. The stair is left out of the build. |
+| `stair_rise_mismatch` | warning | Outside steps end within 0.3 m of a deck or a door, but their top is more than 0.02 m from the deck top or the door sill. The message gives both heights. |
+| `stair_off_ground` | warning | Outside steps stand outside the walls of a floor that is not the ground floor, so they do not reach the ground. |
+| `stair_cheeks_not_straight` | warning | Cheeks were asked for on a type that is not `straight`. The steps are built without them. |
+
+**Outside steps.** A stair with `--rise` climbs that height from its floor's level, up to a deck, a porch or a door sill. It needs no floor above, so it can go on the top floor, cuts no hole in any slab and arrives on no floor. Its steps are worked out the same way: risers of at most 0.19 m, all equal, treads 0.27 m deep. Only `stair_overlaps_wall`, `stair_type_unknown` and the three outside step codes above are checked for it.
+
+```
+plynth stair add --x 6.5 --y 5.5 --rise 0.6 --width 1.2 --cheeks on
+```
+
+```json
+{"ok":true,"command":"stair add","result":{"id":"s2","floor":"f1","to_floor":null,"type":"straight","x":6.5,"y":5.5,"rotation":0.0,"width":1.2,"turn":"right","material":null,"outside":true,"cheeks":true,"railing":true,"rise":0.6,"riser_count":4,"riser":0.15,"going":0.27,"length":0.81,"footprint":[[5.9,5.5],[7.1,5.5],[7.1,6.31],[5.9,6.31]],"arrival":[6.5,6.31],"problems":[]}}
+```
+
+`--rise` outside 0.1 to 6 is `invalid_value`, and a value that is not a number is `bad_arguments`.
 
 ### stair set
 
@@ -775,9 +794,15 @@ Changes a stair. Give the id and at least one option. Everything not given stays
 | `<id>` | The stair. |
 | `--x`, `--y`, `--rot`, `--type`, `--width`, `--turn` | As for `stair add`. |
 | `--material <id or none>` | Set the material of the steps, or clear it with `none`. |
+| `--rise <metres or none>` | Make the stair outside steps with this rise, or with `none` a stair to the next floor again. |
+| `--cheeks on\|off`, `--railing on\|off` | As for `stair add`. |
 
 ```
 plynth stair set s1 --type spiral --turn left
+```
+
+```
+plynth stair set s2 --rise 0.45 --railing off
 ```
 
 The answer is the stair entry, as for `stair add`. A stair is not moved between floors: to do that, remove it and add it again. Refusals: `not_found` for an unknown stair or material, `invalid_value` for a bad value, `bad_arguments` when no option is given.
@@ -803,7 +828,7 @@ plynth stair list --floor f1
 ```
 
 ```json
-{"ok":true,"command":"stair list","result":{"stairs":[{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}]}}
+{"ok":true,"command":"stair list","result":{"stairs":[{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}]}}
 ```
 
 An unknown `--floor` is `not_found`.
@@ -821,6 +846,92 @@ plynth stair types
 ```
 
 A type that is added to Plynth later shows up here with no other change. See "Adding a stair type" in [Writing generators](GENERATORS.md).
+
+### Decks
+
+A deck is a floor outside the walls: a porch, a terrace or a timber deck, drawn as an outline on a floor. The build makes it as a slab whose top is `top` metres above the floor's level and `thickness` deep, cut back where it runs into the outer walls. With a skirt, the space under it is closed down to the floor's level. Railings can stand on a deck, and outside steps (`stair add --rise`) lead up to it.
+
+### deck add
+
+Adds a deck to a floor.
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | The floor the deck stands on. Default: the first floor. |
+| `--points <x,y> ...` | Required. The outline, at least three points in metres, in order round the deck. Give each point as its own value, or all of them in one quoted value split by spaces. |
+| `--top <metres>` | The height of the deck's top above the floor's level, from 0 to 10. Default 0.6. |
+| `--thickness <metres>` | The depth of the boards or slab, from 0.05 to 1. Default 0.15. |
+| `--material <id or none>` | The material of the deck. Default: none, so the project default for decks applies. |
+| `--skirt on\|off` | Close the space under the deck. Default `on`. |
+| `--skirt-material <id or none>` | The material of the skirt. Default: none, so the deck default applies. |
+
+```
+plynth deck add --floor f1 --points 5,3 8,3 8,5 5,5 --top 0.45
+```
+
+```json
+{"ok":true,"command":"deck add","result":{"id":"dk1","floor":"f1","outline":[[5.0,3.0],[8.0,3.0],[8.0,5.0],[5.0,5.0]],"top":0.45,"thickness":0.15,"material":null,"skirt":true,"skirt_material":null,"area":6.0,"railings":[],"problems":[]}}
+```
+
+| Field | Meaning |
+|---|---|
+| `outline` | The outline as drawn, in metres. Where it overlaps the walls, the build cuts it back to the outer wall faces. |
+| `area` | The area inside the outline, in square metres. |
+| `railings` | The railings that stand on this deck. |
+| `problems` | What the build would report for this deck. Each has `code`, `severity` and `message`. |
+
+**Deck problem codes.**
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `deck_outline_invalid` | error | The outline crosses itself, has no area, or lies wholly on walls. The deck is left out of the build. |
+| `deck_inside_building` | warning | More than half of the deck lies inside the walls of its floor. |
+
+Refusals, with nothing changed: `invalid_value` for fewer than three points, an outline with almost no area, a top or thickness out of range, or a material that is not a valid name. `not_found` for an unknown floor or material, and `bad_arguments` for a missing `--points` or a point that is not two numbers.
+
+### deck set
+
+Changes a deck. Give the id and at least one option. Everything not given stays as it is. `--points` replaces the whole outline. Railings that stand on the deck follow its new top.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | The deck. |
+| `--points`, `--top`, `--thickness`, `--skirt` | As for `deck add`. |
+| `--material <id or none>`, `--skirt-material <id or none>` | Set a material, or clear it with `none`. |
+
+```
+plynth deck set dk1 --top 0.6 --skirt off
+```
+
+The answer is the deck entry, as for `deck add`. Refusals: `not_found` for an unknown deck or material, `invalid_value` for a bad value, `bad_arguments` when no option is given.
+
+### deck remove
+
+Removes a deck. Railings that stood on it stay where they are and stand on their own base height instead. They are listed in `unhosted_railings`.
+
+```
+plynth deck remove dk1
+```
+
+```json
+{"ok":true,"command":"deck remove","result":{"removed":"dk1","unhosted_railings":[]}}
+```
+
+An unknown deck is `not_found`.
+
+### deck list
+
+Lists the decks of one floor (`--floor <id>`) or of every floor, each as the deck entry above, with its problems.
+
+```
+plynth deck list --floor f1
+```
+
+```json
+{"ok":true,"command":"deck list","result":{"decks":[{"id":"dk1","floor":"f1","outline":[[5.0,3.0],[8.0,3.0],[8.0,5.0],[5.0,5.0]],"top":0.45,"thickness":0.15,"material":null,"skirt":true,"skirt_material":null,"area":6.0,"railings":[],"problems":[]}]}}
+```
+
+An unknown `--floor` is `not_found`.
 
 ### roof list
 

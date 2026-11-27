@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace plynth::cli {
@@ -124,5 +125,9 @@ std::optional<Answer> refuseStairId(const std::string& command, const std::strin
 // were removed. A detached item stays on the plan but is no longer on its removed wall.
 Json removedJson(const std::vector<Id>& items, const std::vector<Id>& detached, const std::vector<Id>& openings,
                  const std::vector<Id>& rooms, const std::vector<Id>& walls, const std::vector<Id>& points);
+
+// The problems the build's part maker makerId (for example "decks" or "stair_cheeks") reports for one object of a
+// floor, each as {code, severity, message}. Empty when there is no such maker.
+Json partMakerProblems(const Project& project, const Floor& floor, std::string_view makerId, const Id& object);
 
 }
