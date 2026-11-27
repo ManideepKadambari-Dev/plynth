@@ -11,6 +11,7 @@
 #endif
 
 #include <plynth/cli/Cli.h>
+#include <plynth/core/Geometry.h>
 #include <plynth/core/Settings.h>
 #include <plynth/core/UnrealRemote.h>
 #include <plynth/core/Update.h>
@@ -181,14 +182,14 @@ int main(int argc, char* argv[])
                                       QStringLiteral("Open the terminal and type this text. For checks only."),
                                       QStringLiteral("text"));
     QCommandLineOption toolOption(QStringLiteral("tool"),
-                                  QStringLiteral("Activate a tool: select, scale, wall, opening, room, stair, light, light-strip, canopy, deck, furniture or detect. For checks only."),
+                                  QStringLiteral("Activate a tool: select, scale, wall, opening, room, stair, light, light-strip, canopy, deck, railing, furniture or detect. For checks only."),
                                   QStringLiteral("name"));
     QCommandLineOption wallCheckOption(QStringLiteral("wall-check"),
                                        QStringLiteral("With --screenshot, drive the plan with the mouse: guides:x1,y1,x2,y2, join:point,x,y "
                                                       "or split:x,y, in metres. Writes <file>.txt and <file>-middle.png. For checks only."),
                                        QStringLiteral("spec"));
     QCommandLineOption selectOption(QStringLiteral("select"),
-                                    QStringLiteral("Select the point, wall, opening, room, item, stair, light, light strip, canopy or deck with this id, or first-wall. For checks only."),
+                                    QStringLiteral("Select the point, wall, opening, room, item, stair, light, light strip, canopy, deck or railing with this id, or first-wall. For checks only."),
                                     QStringLiteral("id"));
     QCommandLineOption floorOption(QStringLiteral("floor"),
                                    QStringLiteral("Show the floor with this id, such as f2. For checks only."), QStringLiteral("id"));
@@ -327,6 +328,21 @@ int main(int argc, char* argv[])
                                              QStringLiteral("Show the Light strip tool drawing a line through x,y pairs in metres. "
                                                             "For checks only."),
                                              QStringLiteral("x1,y1,x2,y2[,...]"));
+    QCommandLineOption railingToolOption(QStringLiteral("railing-tool"),
+                                         QStringLiteral("Activate the Railing tool. For checks only."));
+    QCommandLineOption addRailingOption(QStringLiteral("add-railing"),
+                                        QStringLiteral("Add a railing on the shown floor and select it: a style such as glass or "
+                                                       "posts_rails, closed when it is a loop, then x,y pairs in metres. Repeat "
+                                                       "for several. For checks only."),
+                                        QStringLiteral("style[,closed],x1,y1,x2,y2[,...]"));
+    QCommandLineOption addDeckRailingsOption(QStringLiteral("add-deck-railings"),
+                                             QStringLiteral("Add railings round the open edges of a deck of the shown floor, as a "
+                                                            "click with the Railing tool does, with an optional style. For checks only."),
+                                             QStringLiteral("deck[,style]"));
+    QCommandLineOption railingDraftOption(QStringLiteral("railing-draft"),
+                                          QStringLiteral("Show the Railing tool drawing a line through x,y pairs in metres. "
+                                                         "For checks only."),
+                                          QStringLiteral("x1,y1,x2,y2[,...]"));
     QCommandLineOption projectFinishOption(QStringLiteral("project-finish"),
                                            QStringLiteral("Show the Trim and Variation groups of the project. For checks only."));
     QCommandLineOption variationsDialogOption(QStringLiteral("variations-dialog"),
@@ -366,6 +382,10 @@ int main(int argc, char* argv[])
     parser.addOption(addDeckOption);
     parser.addOption(deckDraftOption);
     parser.addOption(addStepsOption);
+    parser.addOption(railingToolOption);
+    parser.addOption(addRailingOption);
+    parser.addOption(addDeckRailingsOption);
+    parser.addOption(railingDraftOption);
     parser.addOption(projectFinishOption);
     QCommandLineOption exportLicensesOnOption(QStringLiteral("export-licenses-on"),
                                               QStringLiteral("Tick the license report box of the Export window and open the window. For checks only."));
@@ -524,7 +544,8 @@ int main(int argc, char* argv[])
         const QStringList names{QStringLiteral("select"), QStringLiteral("scale"), QStringLiteral("wall"),
                                 QStringLiteral("opening"), QStringLiteral("room"), QStringLiteral("stair"),
                                 QStringLiteral("furniture"), QStringLiteral("detect"), QStringLiteral("light"),
-                                QStringLiteral("light-strip"), QStringLiteral("canopy"), QStringLiteral("deck")};
+                                QStringLiteral("light-strip"), QStringLiteral("canopy"), QStringLiteral("deck"),
+                                QStringLiteral("railing")};
         if (!names.contains(parser.value(toolOption).toLower()))
             return kExitBadArguments;
     }
@@ -695,6 +716,49 @@ int main(int argc, char* argv[])
     std::vector<plynth::Vec2> stripDraft;
     if (parser.isSet(lightStripDraftOption) &&
         !parsePairs(parser.value(lightStripDraftOption).split(QLatin1Char(',')), 0, stripDraft))
+        return kExitBadArguments;
+    const auto parseRailingPairs = [](const QStringList& parts, qsizetype from, std::vector<plynth::Vec2>& points) {
+        if ((parts.size() - from) < 4 || (parts.size() - from) % 2 != 0)
+            return false;
+        for (qsizetype i = from; i + 1 < parts.size(); i += 2) {
+            bool okX = false;
+            bool okY = false;
+            const double x = parts[i].toDouble(&okX);
+            const double y = parts[i + 1].toDouble(&okY);
+            if (!okX || !okY)
+                return false;
+            points.push_back(plynth::Vec2{x, y});
+        }
+        return true;
+    };
+    struct RailingPlace {
+        QString style;
+        bool closed = false;
+        std::vector<plynth::Vec2> points;
+    };
+    QList<RailingPlace> railingPlaces;
+    for (const QString& value : parser.values(addRailingOption)) {
+        const QStringList parts = value.split(QLatin1Char(','));
+        RailingPlace place;
+        place.style = parts.value(0).trimmed().toLower();
+        place.closed = parts.value(1).trimmed().toLower() == QStringLiteral("closed");
+        if (place.style.isEmpty() || !parseRailingPairs(parts, place.closed ? 2 : 1, place.points))
+            return kExitBadArguments;
+        railingPlaces.append(place);
+    }
+    QString deckRailingsDeck;
+    QString deckRailingsStyle = QStringLiteral("posts_rails");
+    if (parser.isSet(addDeckRailingsOption)) {
+        const QStringList parts = parser.value(addDeckRailingsOption).split(QLatin1Char(','));
+        deckRailingsDeck = parts.value(0).trimmed();
+        if (parts.size() == 2)
+            deckRailingsStyle = parts[1].trimmed().toLower();
+        if (deckRailingsDeck.isEmpty() || parts.size() > 2 || deckRailingsStyle.isEmpty())
+            return kExitBadArguments;
+    }
+    std::vector<plynth::Vec2> railingDraft;
+    if (parser.isSet(railingDraftOption) &&
+        !parseRailingPairs(parser.value(railingDraftOption).split(QLatin1Char(',')), 0, railingDraft))
         return kExitBadArguments;
     if (parser.isSet(furnitureAtOption)) {
         const QStringList parts = parser.value(furnitureAtOption).split(QLatin1Char(','));
@@ -872,6 +936,14 @@ int main(int argc, char* argv[])
         window.addStepsForCheck(place.from, place.toward, place.rise);
     if (parser.isSet(deckDraftOption))
         window.showDeckDraft(deckDraft);
+    if (parser.isSet(railingToolOption))
+        window.activateToolByName(QStringLiteral("railing"));
+    for (const RailingPlace& place : railingPlaces)
+        window.addRailingForCheck(place.style, place.points, place.closed);
+    if (!deckRailingsDeck.isEmpty())
+        window.addDeckRailingsForCheck(deckRailingsDeck, deckRailingsStyle);
+    if (!railingDraft.empty())
+        window.showRailingDraft(railingDraft);
     if (parser.isSet(alignImageOption))
         window.setAlignImage(true);
     if (parser.isSet(roofSectionsOption))

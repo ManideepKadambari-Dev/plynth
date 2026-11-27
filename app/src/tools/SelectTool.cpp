@@ -35,7 +35,7 @@ constexpr double kBendRound = 0.01;
 // The status bar hint for this tool.
 QString SelectTool::hint() const
 {
-    return QObject::tr("Click to select. Drag a point, opening, item, light, light strip, deck or canopy corner to move it; drop a point on a point or wall to join it. Drag the round handle of an item to turn it, the middle handle of a wall to bend it, or a corner of a deck to reshape it. Right click a wall to split it, or an item to stack it on the item below. Esc clears.");
+    return QObject::tr("Click to select. Drag a point, opening, item, light, light strip, railing, deck or canopy corner to move it; drop a point on a point or wall to join it. Drag the round handle of an item to turn it, the middle handle of a wall to bend it, or a corner of a deck to reshape it. Right click a wall to split it, or an item to stack it on the item below. Esc clears.");
 }
 
 // Forgets a drag that was in progress.
@@ -55,6 +55,7 @@ void SelectTool::deactivate()
     strips_.reset();
     canopies_.reset();
     decks_.reset();
+    railings_.reset();
 }
 
 // Selects what is under the click, or clears the selection. A point may start a drag, and so may the bend handle.
@@ -101,6 +102,8 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
     if (lights_.pressBody(mouse))
         return;
     if (strips_.pressBody(mouse))
+        return;
+    if (railings_.pressBody(mouse))
         return;
     const plynth::Vec2 at{mouse.scene.x() / *ppm, mouse.scene.y() / *ppm};
     host_.selection().setClickAt(at.x, at.y);
@@ -179,6 +182,10 @@ void SelectTool::mouseMoved(const ToolMouse& mouse)
         decks_.moved(mouse);
         return;
     }
+    if (railings_.busy()) {
+        railings_.moved(mouse);
+        return;
+    }
     if (!bendWall_.empty() && (mouse.buttons & Qt::LeftButton)) {
         bendTo(mouse);
         return;
@@ -239,6 +246,7 @@ void SelectTool::mouseReleased(const ToolMouse& mouse)
     strips_.released();
     canopies_.released();
     decks_.released();
+    railings_.released();
     host_.canvas().viewport()->update();
     if (!dropped.empty())
         host_.settleDroppedItem(dropped, true);

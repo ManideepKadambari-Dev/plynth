@@ -5,6 +5,7 @@
 #include "plynth/core/commands/ItemCommands.h"
 #include "plynth/core/commands/OpeningCommands.h"
 #include "plynth/core/commands/PointCommands.h"
+#include "plynth/core/commands/RailingCommands.h"
 #include "plynth/core/commands/RoomCommands.h"
 #include "plynth/core/commands/LightCommands.h"
 #include "plynth/core/commands/LightStripCommands.h"
@@ -46,11 +47,12 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
     std::set<Id> canopies;
     std::set<Id> strips;
     std::set<Id> decks;
+    std::set<Id> railings;
     for (const Id& id : ids) {
         const Floor* found = findFloorContaining(plan, id);
         if (!found)
-            return refuse(ErrorCode::NotFound,
-                          "There is no point, wall, room, opening, item, stair, light, light strip, canopy or deck " + id + ".");
+            return refuse(ErrorCode::NotFound, "There is no point, wall, room, opening, item, stair, light, light strip, "
+                                               "canopy, deck or railing " + id + ".");
         if (floor && floor != found) return refuse(ErrorCode::InvalidValue, "The items are on different floors.");
         floor = found;
         if (findPoint(*found, id)) {
@@ -73,9 +75,12 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
             canopies.insert(id);
         } else if (findDeck(*found, id)) {
             decks.insert(id);
+        } else if (findRailing(*found, id)) {
+            railings.insert(id);
         } else {
             return refuse(ErrorCode::NotFound, "The id " + id +
-                                                   " is not a point, wall, room, opening, item, stair, light, light strip, canopy or deck.");
+                                                   " is not a point, wall, room, opening, item, stair, light, light strip, "
+                                                   "canopy, deck or railing.");
         }
     }
 
@@ -129,6 +134,11 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
         if (!decks.count(d.id)) continue;
         build.removes.decks.push_back(d.id);
         group->add(std::make_unique<RemoveDeckCommand>(d.id));
+    }
+    for (const Railing& r : floor->railings) {
+        if (!railings.count(r.id)) continue;
+        build.removes.railings.push_back(r.id);
+        group->add(std::make_unique<RemoveRailingCommand>(r.id));
     }
     for (const Item& i : floor->items) {
         if (!items.count(i.id)) continue;

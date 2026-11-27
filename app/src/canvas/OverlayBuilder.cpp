@@ -1,5 +1,6 @@
 #include "OverlayBuilder.h"
 
+#include "canvas/RailingPaint.h"
 #include "tools/LightStripTool.h"
 
 #include <plynth/core/Canopies.h>
@@ -340,6 +341,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         entry.tip = sentences.join(QLatin1Char('\n'));
         overlay.decks.append(entry);
     }
+    for (const plynth::Railing& railing : floor.railings)
+        overlay.railings.append(makeOverlayRailing(floor, railing, ppm));
 
     for (const plynth::Point& point : floor.points)
         overlay.points.append({fromCore(point.id), QPointF(point.x * ppm, point.y * ppm)});

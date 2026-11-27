@@ -109,6 +109,9 @@ bool Theme::load(const QString& resourcePath)
     wallViewMargin_ = spacing["wallViewMargin"].toInt(wallViewMargin_);
     handleSize_ = spacing["handleSize"].toInt(handleSize_);
     bendHandle_ = spacing["bendHandle"].toInt(bendHandle_);
+    railingLine_ = spacing["railingLine"].toInt(railingLine_);
+    railingPost_ = spacing["railingPost"].toInt(railingPost_);
+    railingGlassGap_ = spacing["railingGlassGap"].toInt(railingGlassGap_);
     proposalDash_ = spacing["proposalDash"].toInt(proposalDash_);
     pickerColumnWidth_ = spacing["pickerColumnWidth"].toInt(pickerColumnWidth_);
     pickerRowHeight_ = spacing["pickerRowHeight"].toInt(pickerRowHeight_);

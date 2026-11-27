@@ -41,6 +41,7 @@ class CanopyGroup;
 class MaterialPicker;
 class MaterialRow;
 class OpeningAssetPicker;
+class RailingGroup;
 class TrimGroup;
 class VariationGroup;
 class Selection;
@@ -111,6 +112,7 @@ private:
     void buildLightStripPage();
     void refreshLightStrip();
     void editLightStrip(const std::function<void(plynth::LightStrip&)>& change, bool merge);
+    void buildRailingPage();
     void openAssetPicker();
     void refreshStair();
     void editStair(const std::function<void(plynth::Stair&)>& change);
@@ -386,6 +388,7 @@ private:
     QLabel* stripStairLabel_ = nullptr;
     QLabel* stripStair_ = nullptr;
     QLabel* stripProblems_ = nullptr;
+    RailingGroup* railingGroup_ = nullptr;
 
     QSlider* thinSlider_ = nullptr;
     QLabel* thinValue_ = nullptr;

@@ -15,6 +15,7 @@
 #include "tools/LightStripTool.h"
 #include "tools/LightTool.h"
 #include "tools/OpeningTool.h"
+#include "tools/RailingTool.h"
 #include "tools/RoomTool.h"
 #include "tools/ScaleTool.h"
 #include "tools/SelectTool.h"
@@ -24,6 +25,7 @@
 #include <plynth/core/Generators.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/Openings.h>
+#include <plynth/core/Railings.h>
 #include <plynth/core/Snapping.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/catalog/ItemAssets.h>
@@ -32,6 +34,7 @@
 #include <plynth/core/LightStrips.h>
 #include <plynth/core/commands/LightCommands.h>
 #include <plynth/core/commands/LightStripCommands.h>
+#include <plynth/core/commands/RailingCommands.h>
 #include <plynth/core/commands/StackCommands.h>
 #include <plynth/core/Stacking.h>
 
@@ -39,6 +42,7 @@
 #include <QPushButton>
 #include <QTimer>
 
+#include <algorithm>
 #include <cmath>
 
 namespace plynth::app {
@@ -95,6 +99,9 @@ private:
     std::unique_ptr<plynth::PutItemUnderCommand> under_;
 };
 
+// How close to a deck's edge, in metres, a drawn railing must run to stand on that deck, at the least.
+constexpr double kDeckEdgeReach = 0.05;
+
 }
 
 // Makes the tools and starts with the Select tool.
@@ -113,6 +120,7 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
     tools_[static_cast<size_t>(ToolId::Canopy)] = std::make_unique<CanopyTool>(*this);
     tools_[static_cast<size_t>(ToolId::LightStrip)] = std::make_unique<LightStripTool>(*this);
     tools_[static_cast<size_t>(ToolId::Deck)] = std::make_unique<DeckTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Railing)] = std::make_unique<RailingTool>(*this);
     detection_ = new DetectionSession(*this, this);
     tools_[static_cast<size_t>(ToolId::Detect)] = std::make_unique<DetectTool>(*this);
     connect(detection_, &DetectionSession::changed, this, [this]() {
@@ -352,6 +360,74 @@ bool ToolController::showLightStripDraft(const std::vector<plynth::Vec2>& points
     if (!setActive(ToolId::LightStrip))
         return false;
     static_cast<LightStripTool*>(tool(ToolId::LightStrip))->showDraft(points);
+    return true;
+}
+
+// Runs AddRailingCommand with a line on the shown floor, standing on the deck it runs along, and selects it.
+bool ToolController::placeRailing(const std::string& style, const std::vector<plynth::Vec2>& points, bool closed)
+{
+    const plynth::Floor* current = floor();
+    if (current == nullptr || document_.isReadOnly())
+        return false;
+    plynth::Railing railing;
+    railing.style = style;
+    railing.closed = closed;
+    for (const plynth::Vec2& point : points)
+        railing.points.push_back(plynth::PlanXY{point.x, point.y});
+    if (const plynth::RailingStyle* found = plynth::findRailingStyle(style))
+        railing.height = std::clamp(railing.height, found->minHeight(), found->maxHeight());
+    railing.host = deckUnder(*current, points, std::max(snapRadiusMetres(), kDeckEdgeReach));
+    auto command = std::make_unique<plynth::AddRailingCommand>(current->id, railing);
+    plynth::AddRailingCommand* raw = command.get();
+    if (!run(std::move(command)).ok())
+        return false;
+    selection_->set(SelectionKind::Railing, QString::fromStdString(raw->newRailingId()));
+    return true;
+}
+
+// Runs one AddRailingCommand for each open stretch of a deck's edge, grouped into one undo step.
+bool ToolController::placeDeckRailings(const plynth::Id& deckId, const std::string& style)
+{
+    const plynth::Floor* current = floor();
+    if (current == nullptr || document_.isReadOnly())
+        return false;
+    const plynth::Deck* deck = plynth::findDeck(*current, deckId);
+    if (deck == nullptr) {
+        showMessage(tr("There is no deck %1 on this floor.").arg(fromCore(deckId)));
+        return false;
+    }
+    const std::vector<std::vector<plynth::PlanXY>> lines = plynth::openDeckEdges(*current, *deck);
+    if (lines.empty()) {
+        showMessage(tr("Every edge of deck %1 is along a wall, so there is no open edge for a railing.").arg(fromCore(deckId)));
+        return false;
+    }
+    plynth::Railing railing;
+    railing.style = style;
+    railing.host = deckId;
+    if (const plynth::RailingStyle* found = plynth::findRailingStyle(style))
+        railing.height = std::clamp(railing.height, found->minHeight(), found->maxHeight());
+    auto group = std::make_unique<plynth::CommandGroup>(lines.size() == 1 ? "Add railing" : "Add railings");
+    const plynth::AddRailingCommand* first = nullptr;
+    for (const std::vector<plynth::PlanXY>& line : lines) {
+        plynth::Railing one = railing;
+        one.points = line;
+        auto add = std::make_unique<plynth::AddRailingCommand>(current->id, one);
+        if (first == nullptr)
+            first = add.get();
+        group->add(std::move(add));
+    }
+    if (!run(std::move(group)).ok())
+        return false;
+    selection_->set(SelectionKind::Railing, QString::fromStdString(first->newRailingId()));
+    return true;
+}
+
+// For checks: switches to the Railing tool and shows a line being drawn.
+bool ToolController::showRailingDraft(const std::vector<plynth::Vec2>& points)
+{
+    if (!setActive(ToolId::Railing))
+        return false;
+    static_cast<RailingTool*>(tool(ToolId::Railing))->showDraft(points);
     return true;
 }
 

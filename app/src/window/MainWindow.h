@@ -303,6 +303,14 @@ public:
     // For checks only: adds outside steps on the shown floor as a Stair tool drag from one place toward another
     // in metres would, with a rise when one is given, and selects them. False when it was refused.
     bool addStepsForCheck(const QPointF& from, const QPointF& toward, std::optional<double> rise);
+    // For checks only: adds a railing of a style ("glass", "posts_rails" and so on) along a line in metres on the
+    // shown floor, as the Railing tool does, and selects it. False when it was refused.
+    bool addRailingForCheck(const QString& style, const std::vector<plynth::Vec2>& points, bool closed);
+    // For checks only: adds railings of a style round the open edges of a deck, as a click with the Railing tool
+    // does, and selects the first. False when it was refused.
+    bool addDeckRailingsForCheck(const QString& deckId, const QString& style);
+    // For checks only: shows the Railing tool in the middle of drawing a line through these points, in metres.
+    bool showRailingDraft(const std::vector<plynth::Vec2>& points);
     // For checks only: opens the door and window picker of the selected opening, hovering an asset when given.
     bool showOpeningAssetPicker(const QString& hoverAsset);
     // For checks only: shows the project page of Properties scrolled to the Trim and Variation groups.

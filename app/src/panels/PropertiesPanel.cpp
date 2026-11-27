@@ -12,6 +12,7 @@
 #include "panels/OpeningAssetPicker.h"
 #include "canvas/OverlayBuilder.h"
 #include "tools/LightStripTool.h"
+#include "panels/RailingGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
 #include "theme/PaneFit.h"
@@ -126,6 +127,7 @@ constexpr int kLightPage = 10;
 constexpr int kCanopyPage = 11;
 constexpr int kLightStripPage = 12;
 constexpr int kDeckPage = 13;
+constexpr int kRailingPage = 14;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -160,6 +162,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildCanopyPage();
     buildLightStripPage();
     buildDeckPage();
+    buildRailingPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -1862,6 +1865,10 @@ void PropertiesPanel::refresh()
         page = kDeckPage;
         refreshDeck();
         break;
+    case SelectionKind::Railing:
+        page = kRailingPage;
+        railingGroup_->refresh();
+        break;
     case SelectionKind::RoofSection:
         if (selectedRoof()) {
             page = kRoofPage;
@@ -2651,6 +2658,16 @@ void PropertiesPanel::refreshLightStrip()
     const QString problem = lightStripProblem(document_.plan(), *floor, *strip);
     stripProblems_->setText(problem);
     stripProblems_->setVisible(!problem.isEmpty());
+}
+
+// The page for a selected railing: the Railing group with its style, height, footing, line, materials and problems.
+void PropertiesPanel::buildRailingPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    railingGroup_ = new RailingGroup(document_, controller_, selection_, grid, this);
+    for (QWidget* editor : railingGroup_->editors())
+        editors_.push_back(editor);
 }
 
 // The page for a selected item: picture, name, state, size, place, rotation, heights, room and wall.

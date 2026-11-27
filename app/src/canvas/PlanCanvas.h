@@ -151,6 +151,21 @@ struct OverlayLightStrip {
     QString tip;
 };
 
+// One drawn railing of the shown floor, in scene units. line is the line it is drawn as, closed back to its first
+// point when the railing is closed. points are its own points, the handles that can be dragged. posts are where its
+// style stands posts. Each joint is where two glass panels meet, from that place a short way along the run. tip is
+// its style, height and what it stands on for the tooltip, then its problems.
+struct OverlayRailing {
+    QString id;
+    QPolygonF line;
+    QPolygonF points;
+    QVector<QPointF> posts;
+    QVector<QLineF> joints;
+    bool glass = false;
+    bool problem = false;
+    QString tip;
+};
+
 // One deck of the shown floor, in scene units: its outline, where its id label goes, the direction its boards
 // run (a unit vector along its longest edge) and its top and problem sentences for the tooltip.
 struct OverlayDeck {
@@ -189,6 +204,8 @@ struct OverlayData {
     QVector<OverlayLightStrip> lightStrips;
     // The decks of the shown floor, drawn under the rooms and walls with a board hatch and their id.
     QVector<OverlayDeck> decks;
+    // The drawn railings of the shown floor only.
+    QVector<OverlayRailing> railings;
 };
 
 // One proposed wall, in scene units.
@@ -250,6 +267,10 @@ public:
     int lightStripPointAt(const QString& id, const QPointF& scene) const;
     // The id of the deck of the shown floor whose outline holds a scene point, or an empty string.
     QString deckAt(const QPointF& scene) const;
+    // The id of the railing of the shown floor whose drawn line passes under a scene point, or an empty string.
+    QString railingAt(const QPointF& scene) const;
+    // The index of the point of a railing under a scene point, within its handle, or -1.
+    int railingPointAt(const QString& id, const QPointF& scene) const;
     // Shows or hides the roof sections of the shown floor (hatch, label and direction arrow).
     void setRoofSectionsShown(bool shown);
     bool roofSectionsShown() const { return roofsShown_; }
@@ -342,6 +363,7 @@ private:
     void paintLightStrips(QPainter* painter);
     void paintDecks(QPainter* painter);
     void paintDeckLabels(QPainter* painter);
+    void paintRailings(QPainter* painter);
     void applyFit();
     QRectF imageRect() const;
 
