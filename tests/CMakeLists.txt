@@ -136,6 +136,7 @@ add_executable(plynth_core_tests
     core/LightCommandTests.cpp
     core/CanopyTests.cpp
     core/CanopyCommandTests.cpp
+    core/LightStripTests.cpp
     core/GameplayExportTests.cpp
     core/LicenseExportTests.cpp
     core/SampleItemsTests.cpp

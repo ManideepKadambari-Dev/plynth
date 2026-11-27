@@ -75,7 +75,7 @@ A plan is built in this order, because each step needs the one before it. The co
 6. Furniture: `plynth assets search --room bedroom`, then `plynth place <asset> --room r3 --strict`. Put an item on another with `--on <id>` on `plynth place` or `plynth item move` (`--on none` keeps it on the floor), and read what it stands on with `plynth item show <id>`.
 7. Materials: `plynth materials search`, then `plynth material set r3.floor <material>`.
 8. More floors, stairs and roofs when the building has them: `plynth floor add`, `plynth stair add`, `plynth roof set`.
-9. Finishing touches: light markers with `plynth light add`, trim with `plynth trim set`, small props with `plynth room set r3 --dressing on`, catalog doors and windows with `plynth opening set --frame`.
+9. Finishing touches: light markers with `plynth light add`, light strips with `plynth light-strip add`, trim with `plynth trim set`, small props with `plynth room set r3 --dressing on`, catalog doors and windows with `plynth opening set --frame`.
 10. Build and look: `plynth build --check`, `plynth build`, then the render loop below.
 11. `plynth export` when you are happy with it. `plynth export gameplay on` adds the room, door and light data a game needs.
 12. `plynth session end`

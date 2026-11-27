@@ -9,7 +9,7 @@ const std::vector<CommandSpec>& allCommands() {
         std::vector<CommandSpec> all;
         for (auto* group : {&versionCommands, &helpCommands, &projectCommands, &scaleCommands, &pointCommands,
                              &wallCommands, &openingCommands, &floorCommands, &stairCommands, &roofCommands, &canopyCommands,
-                             &roomCommands, &lightCommands, &trimCommands, &variationCommands, &detectCommands, &sessionCommands, &settingsCommands,
+                             &roomCommands, &lightCommands, &lightStripCommands, &trimCommands, &variationCommands, &detectCommands, &sessionCommands, &settingsCommands,
                              &libraryCommands, &assetCommands, &doctorCommands, &blenderCommands, &importCommands, &itemCommands, &buildCommands, &exportCommands, &linkCommands, &materialCommands,
                              &materialCatalogCommands, &materialImportCommands, &generatorCommands, &renderCommands, &packCommands, &guideCommands, &agentGuideCommands, &updateCommands}) {
             for (auto& spec : group()) {

@@ -36,6 +36,7 @@ Setting the plan image can be undone. A new project from an image starts with th
 | O | Opening tool |
 | R | Room tool |
 | T | Stair tool, to place a stair |
+| K | Light strip tool, to draw a line of light or light the steps of a stair |
 | C | Canopy tool, to draw a roof over an open area |
 | P | Furniture tool, to place furniture |
 | D | Detect tool |

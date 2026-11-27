@@ -139,6 +139,18 @@ struct OverlayCanopy {
     QVector<QPolygonF> posts;
 };
 
+// One light strip of the shown floor, in scene units. pieces are the lines it is drawn as: its own line, or for
+// step lights the nose of every step of its stair. points are the points that can be dragged, empty for step
+// lights. tip is its kind, height and power for the tooltip, then its problem when it has one.
+struct OverlayLightStrip {
+    QString id;
+    QVector<QPolygonF> pieces;
+    QPolygonF points;
+    bool step = false;
+    bool problem = false;
+    QString tip;
+};
+
 // Everything the canvas draws over the plan image.
 struct OverlayData {
     QVector<OverlayItem> items;
@@ -162,6 +174,8 @@ struct OverlayData {
     // Where the floor above reaches past the shown floor, drawn as a dashed outline. Not selectable.
     QPainterPath overhang;
     QString overhangTip;
+    // The light strips of the shown floor only.
+    QVector<OverlayLightStrip> lightStrips;
 };
 
 // One proposed wall, in scene units.
@@ -217,6 +231,10 @@ public:
     QString lightAt(const QPointF& scene) const;
     // The id of the canopy of the shown floor whose outline holds a scene point, or an empty string.
     QString canopyAt(const QPointF& scene) const;
+    // The id of the light strip of the shown floor whose drawn line passes under a scene point, or an empty string.
+    QString lightStripAt(const QPointF& scene) const;
+    // The index of the point of a light strip under a scene point, within its handle, or -1.
+    int lightStripPointAt(const QString& id, const QPointF& scene) const;
     // Shows or hides the roof sections of the shown floor (hatch, label and direction arrow).
     void setRoofSectionsShown(bool shown);
     bool roofSectionsShown() const { return roofsShown_; }
@@ -306,6 +324,7 @@ private:
     void paintOverhang(QPainter* painter);
     void paintCanopies(QPainter* painter);
     void paintCanopyMarks(QPainter* painter);
+    void paintLightStrips(QPainter* painter);
     void applyFit();
     QRectF imageRect() const;
 

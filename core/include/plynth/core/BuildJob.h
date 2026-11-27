@@ -217,6 +217,7 @@ struct BuildSettings {
 // part_failed (error: the part's mesh could not be made and is left out; object the part's plynth_id). The
 // makers' own codes are in their headers, for example canopy_outline_invalid, canopy_type_fallback,
 // canopy_unsupported and floor_overhang (Canopies.h).
+// Light strips (LightStrips.h): light_strip_stair_missing (error, object the strip).
 // Generator items (GeneratorBuild.h): found by core missing_generator, generator_broken (errors),
 // generator_unavailable, generator_changed (warnings); found by the worker generator_failed (error),
 // generator_unavailable, generator_size (warnings). object is the item. generator_unavailable from runBuild,

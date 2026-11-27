@@ -289,6 +289,11 @@ public:
     bool addCanopyForCheck(const std::vector<plynth::Vec2>& outline, const QString& roofType);
     // For checks only: switches to the Canopy tool and shows an outline being drawn through places in metres.
     bool showCanopyDraftForCheck(const std::vector<plynth::Vec2>& corners);
+    // For checks only: adds a light strip on the shown floor as the Light strip tool does and selects it. kind is
+    // "cove", "soffit", "edge" with a line in metres, or "step" with a stair id. False when it was refused.
+    bool addLightStripForCheck(const QString& kind, const std::vector<plynth::Vec2>& points, const QString& stair);
+    // For checks only: shows the Light strip tool in the middle of drawing a line through these points, in metres.
+    bool showLightStripDraft(const std::vector<plynth::Vec2>& points);
     // For checks only: opens the door and window picker of the selected opening, hovering an asset when given.
     bool showOpeningAssetPicker(const QString& hoverAsset);
     // For checks only: shows the project page of Properties scrolled to the Trim and Variation groups.
