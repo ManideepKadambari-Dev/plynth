@@ -71,6 +71,7 @@ std::vector<CommandSpec> lightStripCommands();
 std::vector<CommandSpec> siteCommands();
 std::vector<CommandSpec> foundationCommands();
 std::vector<CommandSpec> trimCommands();
+std::vector<CommandSpec> claddingCommands();
 std::vector<CommandSpec> variationCommands();
 std::vector<CommandSpec> guideCommands();
 std::vector<CommandSpec> updateCommands();

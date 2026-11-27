@@ -7,6 +7,7 @@ Each file is one generator. Copy it into `Library/generators/` (the library setu
 - `column_square.py`: a square column with an optional base and capital, each with its own height.
 - `column_tapered.py`: a round column whose shaft narrows toward the top by a taper ratio, with an optional base and capital.
 - `railing.py`: a straight railing with posts, a top rail and a middle rail.
+- `louvers.py`: upright or level fins at a spacing and angle over a rectangle, with optional rails, to hang in front of a wall or window.
 
 A generator starts with a docstring whose first line is `plynth-generator`, followed by one JSON object that declares its name, add-ons, parameters and size rule. It defines `generate(gen)`, which makes its mesh around the origin (bottom centre at 0, 0, 0, front toward -Y) and returns the objects. See `docs/GENERATORS.md`.
 

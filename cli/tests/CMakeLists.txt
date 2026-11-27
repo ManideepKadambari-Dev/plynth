@@ -59,6 +59,7 @@ add_executable(plynth_cli_tests
     LightStripCliTests.cpp
     SiteCliTests.cpp
     TrimCliTests.cpp
+    FacadeCliTests.cpp
     FinishCliTests.cpp
     VariationCliTests.cpp
     GameplayCliTests.cpp

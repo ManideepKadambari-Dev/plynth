@@ -3,13 +3,17 @@
 #include <plynth/core/Addons.h>
 #include <plynth/core/Generators.h>
 #include <plynth/core/Plan.h>
+#include <plynth/core/Project.h>
 #include <plynth/core/catalog/AssetCatalog.h>
+#include <plynth/core/Facade.h>
+#include <plynth/core/catalog/MaterialCatalog.h>
 
 #include <QPolygonF>
 #include <QString>
 #include <QVector>
 
 #include <optional>
+#include <string>
 
 namespace plynth::app {
 
@@ -23,6 +27,22 @@ struct WallViewOpening {
     double sill = 0.0;
     double height = 0.0;
     QPolygonF outline;
+    bool problem = false;
+    QString fill;              // the name of the fill Plynth builds, such as "Glass wall"; empty for the type's own
+    bool cornerGlass = false;  // one of its jambs meets another glass wall at a corner with no post
+};
+
+// A cladding zone on the face shown, from start to end along the wall and from bottom to top. name is the
+// material's name, or its id when the library lacks it. problem marks a zone that reaches past the wall and is
+// cut to fit, or lies wholly off it.
+struct WallViewCladding {
+    QString id;
+    double start = 0.0;
+    double end = 0.0;
+    double bottom = 0.0;
+    double top = 0.0;
+    QString name;
+    bool selected = false;
     bool problem = false;
 };
 
@@ -57,6 +77,8 @@ struct WallViewData {
     double spanStart = 0.0;      // the free part of the wall: openings go between these two u values
     double spanEnd = 0.0;
     QString selectedOpening;
+    QString selectedCladding;
+    QVector<WallViewCladding> cladding;
     QVector<WallViewOpening> openings;
     QVector<WallViewItem> items;
 };
@@ -64,10 +86,13 @@ struct WallViewData {
 // Builds the data for one wall of a floor, as seen from a side. selectedOpening and selectedItem are the ids to
 // show as selected, or empty. With a catalog the asset items are named and checked against it. With a generator
 // library the generator items are named by their generator and checked against it and the add-on cache.
+// selectedCladding is the zone to show as selected; with a material catalog the zones are named by their material.
 WallViewData buildWallViewData(const plynth::Floor& floor, const plynth::Wall& wall, plynth::WallSide side,
                                const QString& selectedOpening, const QString& selectedItem = QString(),
                                const plynth::AssetCatalog* catalog = nullptr,
                                const plynth::GeneratorLibrary* generators = nullptr,
-                               const std::optional<plynth::AddonCache>& addons = std::nullopt);
+                               const std::optional<plynth::AddonCache>& addons = std::nullopt,
+                               const QString& selectedCladding = QString(),
+                               const plynth::MaterialCatalog* materials = nullptr);
 
 }

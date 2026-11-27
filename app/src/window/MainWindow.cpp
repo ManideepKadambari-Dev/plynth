@@ -68,6 +68,7 @@
 #include <plynth/core/commands/DeckCommands.h>
 #include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/DormerCommands.h>
+#include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/SetupCheck.h>
 #include <plynth/core/catalog/AssetImport.h>
 #include <plynth/core/catalog/AssetMaterials.h>
@@ -2015,6 +2016,9 @@ void MainWindow::validateSelection()
                               plynth::findGate(plan, id) != nullptr || plynth::findSiteSurface(plan, id) != nullptr);
             break;
         }
+        case SelectionKind::Cladding:
+            found = plynth::findCladding(*floor, id) != nullptr;
+            break;
         case SelectionKind::None:
             break;
         }
@@ -2119,7 +2123,7 @@ bool MainWindow::showFloor(const QString& id)
 }
 
 // For checks only: selects a point, wall, room, opening, item, stair, light, light strip, canopy, deck, railing,
-// dormer or site element by its id (or "ground"), switching to its floor first.
+// dormer, site element or cladding zone by its id (or "ground"), switching to its floor first.
 void MainWindow::selectById(const QString& id)
 {
     selection_->clear();
@@ -2159,6 +2163,8 @@ void MainWindow::selectById(const QString& id)
             (key == kGroundSelection || plynth::findBoundary(plan, key) != nullptr ||
              plynth::findGate(plan, key) != nullptr || plynth::findSiteSurface(plan, key) != nullptr))
             kind = SelectionKind::Site;
+        if (plynth::findCladding(floor, key) != nullptr)
+            kind = SelectionKind::Cladding;
         if (!kind.has_value())
             continue;
         focus_->setFloorId(QString::fromStdString(floor.id));

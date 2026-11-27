@@ -174,8 +174,9 @@ struct Opening {
     // False keeps the fill Plynth builds (plan format 7).
     bool autoFrame = true;
     // The kind of fill Plynth builds when no catalog door or window is fitted (plan format 8): an entry of the
-    // opening fill registry, for example "sliding" for a door or "glass_wall" for a window that runs floor to
-    // ceiling. Empty: the type's own fill, a hinged door or a framed window. Kept when the fill is not registered.
+    // opening fill registry (Facade.h), for example "sliding_door" for a door or "glass_wall" for a window that
+    // runs floor to ceiling. Empty: the type's own fill, a hinged door or a framed window. Kept when the fill is
+    // not registered.
     std::optional<std::string> fill;
 
     bool operator==(const Opening&) const = default;

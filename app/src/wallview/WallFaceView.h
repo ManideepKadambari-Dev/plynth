@@ -52,6 +52,7 @@ protected:
 private:
     void applyFit();
     void paintFace(QPainter& painter);
+    void paintCladding(QPainter& painter);
     void paintRuler(QPainter& painter);
     void paintOpenings(QPainter& painter);
     void paintItems(QPainter& painter);
@@ -64,10 +65,14 @@ private:
     struct Box {
         double u0 = 0.0, u1 = 0.0, v0 = 0.0, v1 = 0.0;
     };
-    enum class Drag { None, Move, Resize, Item };
+    enum class Drag { None, Move, Resize, Item, Cladding, CladdingResize };
     bool editable() const;
     const WallViewOpening* selectedOpening() const;
+    const WallViewCladding* selectedCladding() const;
+    bool selectedBox(Box& box) const;
     const WallViewOpening* openingAt(const QPointF& face) const;
+    const WallViewCladding* claddingAt(const QPointF& face) const;
+    void dragCladdingTo(const QPoint& view, Qt::KeyboardModifiers modifiers);
     const WallViewItem* itemAt(const QPointF& face) const;
     void openPickerAt(const QPoint& view, const QPointF& face);
     plynth::WallSide shownSide() const;

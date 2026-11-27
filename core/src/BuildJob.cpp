@@ -1,6 +1,7 @@
 #include "plynth/core/BuildJob.h"
 
 #include "plynth/core/BuildPreview.h"
+#include "plynth/core/Facade.h"
 #include "plynth/core/Items.h"
 #include "plynth/core/Materials.h"
 #include "plynth/core/ProjectFiles.h"
@@ -187,6 +188,21 @@ Json openingJson(const OpeningBuild& o, const OpeningMaterialIds& ids)
     slots["glass"] = slot(ids.glassSlot, kGlassSlot);
     slots["handle"] = slot(ids.handleSlot, kHandleSlot);
     json["slots"] = std::move(slots);
+    if (o.fill) json["fill"] = *o.fill;
+    if (o.cornerStart || o.cornerEnd) {
+        const auto cornerJson = [](const std::optional<OpeningCorner>& c) {
+            if (!c) return Json(nullptr);
+            Json entry = Json::object();
+            entry["opening"] = c->opening;
+            entry["point"] = c->point;
+            entry["u"] = c->u;
+            return entry;
+        };
+        Json corner = Json::object();
+        corner["start"] = cornerJson(o.cornerStart);
+        corner["end"] = cornerJson(o.cornerEnd);
+        json["corner"] = std::move(corner);
+    }
     return json;
 }
 
@@ -1364,6 +1380,7 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
             }
             build.openings.push_back(std::move(made.opening));
         }
+        for (BuildProblem& problem : facadeProblems(floor)) plan.problems.push_back(std::move(problem));
 
         for (const Room& room : floor.rooms) {
             std::optional<RoomBuild> made = roomBuild(floor, room, level, floorHoles, ceilingHoles);

@@ -331,6 +331,12 @@ public:
     // For checks only: puts a gate in the selected fence or boundary wall at a distance along its line, as a click
     // with the Gate mode does, then selects the fence or wall again. False when it was refused.
     bool addGateForCheck(double offset, bool sliding);
+    // For checks only: adds a cladding zone from "wall,side,start,end,bottom,top,material", side "right" or "left"
+    // and the wall "first-wall" for the plan's first wall, as Add cladding does. False when it was refused.
+    bool addCladdingForCheck(const QString& spec);
+    // For checks only: sets the fill of an opening from "opening=fill", with fill "none" for the type's own and
+    // the opening "first-window" or "first-door" for the first of that type on the shown floor. False when refused.
+    bool setOpeningFillForCheck(const QString& spec);
     // For checks only: opens the door and window picker of the selected opening, hovering an asset when given.
     bool showOpeningAssetPicker(const QString& hoverAsset);
     // For checks only: shows the project page of Properties scrolled to the Trim and Variation groups.

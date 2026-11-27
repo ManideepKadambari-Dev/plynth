@@ -77,7 +77,9 @@ using Json = nlohmann::ordered_json;
 //             "outline": [[u, v], ...], "inner_outline": [[u, v], ...],
 //             "cutter": {"right": [[x, y, z], ...], "left": [[x, y, z], ...]}, "threshold": [[x, y], ...],
 //             "materials": {"reveal", "threshold", "door", "frame", "glass", "handle"},
-//             "slots": {"reveal", "threshold", "door", "frame", "glass", "handle"}}
+//             "slots": {"reveal", "threshold", "door", "frame", "glass", "handle"},
+//             "fill": "sliding_door", "corner": {"start": corner or null, "end": corner or null}}
+//         fill and corner only when they apply (Facade.h has their meaning); corner: {"opening", "point", "u"}.
 //   room: {"id", "type", "area", "floor_z", "ceiling_z", "floor_material", "ceiling_material",
 //          "floor_slot", "ceiling_slot",
 //          "polygons": [{"outline": [[x, y], ...], "holes": [[[x, y], ...], ...]}], "ceiling_polygons": [...]}
@@ -200,6 +202,8 @@ struct BuildSettings {
 //   overlaps_opening, off_wall, too_tall, size_changed),
 //   missing_material (warning, the surface gets its neutral look), material_broken (warning, the same),
 //   below_ground_no_walls (warning, a floor below the ground floor has no walls; object empty).
+//   fill_unknown and corner_glass_mismatch (warnings, Facade.h; right after the floor's opening problems),
+//   cladding_outside_wall (warning, from the cladding part maker, Facade.h; object the zone).
 //   One material problem per material id and object that names it: object is the wall, room or opening
 //   (ResolvedMaterial::from), or empty for a project default. no_library is also reported when the plan uses a
 //   material and there is no library.

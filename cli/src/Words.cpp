@@ -17,7 +17,8 @@ constexpr auto kWords = std::to_array<std::string_view>({"version", "help",    "
                                                      "trim",     "light",     "variation", "render", "pack", "unpack",
                                                      "about",    "docs",      "samples", "agent-guide", "skill",
                                                      "update",   "blender",   "canopy",  "light-strip", "deck",
-                                                     "railing",  "dormer",    "site",    "foundation"});
+                                                     "railing",  "dormer",    "site",    "foundation",
+                                                     "cladding"});
 
 // Writes text as a JSON string the way the CLI's JSON writer does: quotes and control characters escaped,
 // everything else as it is.

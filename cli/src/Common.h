@@ -98,7 +98,8 @@ Json wallEntry(const Floor& floor, const Wall& wall);
 Json floorEntry(const Plan& plan, const Floor& floor);
 
 // The opening entry shared by the opening commands: wall, offset, type, shape, size, sill, hinge, swing, frame,
-// auto_frame, centre on the plan, whether it fits its wall and the reason when it does not.
+// auto_frame, fill, the openings it meets as corner glass, centre on the plan, whether it fits its wall and the
+// reason when it does not.
 Json openingEntry(const Floor& floor, const Opening& opening);
 
 // The room entry shared by the room commands: type, type name, walls, whether it is closed, area, label spot and

@@ -3,6 +3,7 @@
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/BuildParts.h>
 #include <plynth/core/EditSession.h>
+#include <plynth/core/Facade.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/WallGeometry.h>
@@ -297,6 +298,18 @@ Json openingEntry(const Floor& floor, const Opening& opening) {
         entry["frame"] = nullptr;
     }
     entry["auto_frame"] = opening.autoFrame;
+    if (opening.fill) {
+        entry["fill"] = *opening.fill;
+    } else {
+        entry["fill"] = nullptr;
+    }
+    Json cornerGlass = Json::array();
+    for (const HingeEnd end : {HingeEnd::Start, HingeEnd::End}) {
+        if (const std::optional<OpeningCorner> corner = openingCorner(floor, opening, end)) {
+            cornerGlass.push_back(corner->opening);
+        }
+    }
+    entry["corner_glass"] = std::move(cornerGlass);
     entry["centre"] = std::move(centre);
     entry["fits"] = fit.ok();
     if (fit.ok()) {

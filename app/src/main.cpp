@@ -398,6 +398,18 @@ int main(int argc, char* argv[])
                                       QStringLiteral("x1,y1,x2,y2[,type]"));
     parser.addOption(groundFloorOption);
     parser.addOption(addStairOption);
+    QCommandLineOption addCladdingOption(QStringLiteral("add-cladding"),
+                                         QStringLiteral("Add a cladding zone to a wall: wall id (or first-wall), side "
+                                                        "(right or left), start, end, bottom and top in metres and a "
+                                                        "material id. Repeat for several. For checks only."),
+                                         QStringLiteral("wall,side,start,end,bottom,top,material"));
+    QCommandLineOption openingFillOption(QStringLiteral("opening-fill"),
+                                         QStringLiteral("Set the fill of an opening (an id, first-window or first-door) to "
+                                                        "sliding_door, fixed_window, glass_wall or none. Repeat for "
+                                                        "several. For checks only."),
+                                         QStringLiteral("opening=fill"));
+    parser.addOption(addCladdingOption);
+    parser.addOption(openingFillOption);
     parser.addOption(lightToolOption);
     parser.addOption(addLightOption);
     parser.addOption(addCanopyOption);
@@ -1116,6 +1128,12 @@ int main(int argc, char* argv[])
     if (stairPlace.has_value())
         window.addStairForCheck(stairPlace->values[0], stairPlace->values[1], stairPlace->values[2], stairPlace->values[3],
                                 stairPlace->type);
+    for (const QString& spec : parser.values(addCladdingOption))
+        if (!window.addCladdingForCheck(spec))
+            std::fprintf(stderr, "add-cladding refused: %s\n", qPrintable(spec));
+    for (const QString& spec : parser.values(openingFillOption))
+        if (!window.setOpeningFillForCheck(spec))
+            std::fprintf(stderr, "opening-fill refused: %s\n", qPrintable(spec));
     if (parser.isSet(alignImageOption))
         window.setAlignImage(true);
     if (parser.isSet(roofSectionsOption))

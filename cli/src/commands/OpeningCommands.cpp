@@ -1,10 +1,12 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
 
+#include <plynth/core/Facade.h>
 #include <plynth/core/OpeningAssets.h>
 #include <plynth/core/OpeningShapes.h>
 #include <plynth/core/Openings.h>
 #include <plynth/core/commands/DeleteCommands.h>
+#include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/commands/FinishCommands.h>
 #include <plynth/core/commands/OpeningCommands.h>
 #include <plynth/core/catalog/CatalogChecks.h>
@@ -61,6 +63,7 @@ struct SetOptions {
     std::string hinge;
     std::string swing;
     std::string frame;
+    std::string fill;
 };
 
 struct RemoveOptions {
@@ -205,13 +208,14 @@ bool checkFrameOption(const std::string& command, const RunContext& context, con
     return true;
 }
 
-// Changes the type, shape, hinge, swing or door or window asset of an opening, as one step. What is left out stays.
+// Changes the type, shape, hinge, swing, door or window asset or fill of an opening, as one step. What is left out
+// stays.
 Answer openingSet(const RunContext& context, const SetOptions& options) {
     const std::string command = "opening set";
     const bool styled = !options.type.empty() || !options.shape.empty() || !options.hinge.empty() || !options.swing.empty();
-    if (!styled && options.frame.empty()) {
+    if (!styled && options.frame.empty() && options.fill.empty()) {
         return badArguments(command, "bad_arguments",
-                            "Give at least one of --type, --shape, --hinge, --swing and --frame.");
+                            "Give at least one of --type, --shape, --hinge, --swing, --frame and --fill.");
     }
     const bool namedAsset = !options.frame.empty() && options.frame != "auto" && options.frame != "generated";
     if (namedAsset) {
@@ -250,6 +254,14 @@ Answer openingSet(const RunContext& context, const SetOptions& options) {
             group->add(std::make_unique<SetOpeningFrameCommand>(options.id, options.frame, false));
         } else if (!options.frame.empty()) {
             group->add(std::make_unique<SetOpeningFrameCommand>(options.id, std::nullopt, options.frame == "auto"));
+        }
+        if (!options.fill.empty()) {
+            std::optional<std::string> fill;
+            if (options.fill != "none") {
+                fill = options.fill;
+            }
+            // Added after the style, so the fill is checked against the new type when --type changes too.
+            group->add(std::make_unique<SetOpeningFillCommand>(options.id, std::move(fill)));
         }
         if (!runCommand(command, document, std::move(group), failed)) {
             return failed;
@@ -312,6 +324,28 @@ Answer openingShapes(const RunContext&) {
     Json result = Json::object();
     result["shapes"] = std::move(shapes);
     return success("opening shapes", std::move(result));
+}
+
+// Lists the opening fills that are registered and the opening types each fits. Needs no project.
+Answer openingFills(const RunContext&) {
+    Json fills = Json::array();
+    for (const OpeningFill* fill : allOpeningFills()) {
+        Json types = Json::array();
+        for (const OpeningType type : {OpeningType::Door, OpeningType::Window, OpeningType::Plain}) {
+            if (fill->fits(type)) {
+                types.push_back(std::string(openingTypeName(type)));
+            }
+        }
+        Json entry = Json::object();
+        entry["id"] = std::string(fill->id());
+        entry["name"] = std::string(fill->name());
+        entry["types"] = std::move(types);
+        entry["corner_glass"] = fill->cornerGlass();
+        fills.push_back(std::move(entry));
+    }
+    Json result = Json::object();
+    result["fills"] = std::move(fills);
+    return success("opening fills", std::move(result));
 }
 
 }
@@ -389,7 +423,7 @@ std::vector<CommandSpec> openingCommands() {
 
     CommandSpec set;
     set.words = {"opening", "set"};
-    set.description = "Change the type, shape, hinge, swing or door or window asset of an opening.";
+    set.description = "Change the type, shape, hinge, swing, door or window asset or fill of an opening.";
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<SetOptions>();
         addProjectOption(sub, options->project);
@@ -409,6 +443,11 @@ std::vector<CommandSpec> openingCommands() {
                        "The door or window that fills it: a catalog asset id, auto for one the build picks, or "
                        "generated for the fill Plynth builds.")
             ->type_name("asset|auto|generated");
+        sub.add_option("--fill", options->fill,
+                       "What Plynth builds when no catalog door or window is fitted: sliding_door for a door, "
+                       "fixed_window or glass_wall for a window, or none for the type's own. Run 'opening fills' to "
+                       "list them. Two glass walls that meet at a corner become corner glass with no post.")
+            ->type_name("id|none");
         addLibraryOption(sub, options->library);
         return [options](const RunContext& context) { return openingSet(context, *options); };
     };
@@ -439,6 +478,11 @@ std::vector<CommandSpec> openingCommands() {
     shapes.description = "List the opening shapes.";
     shapes.setup = [](CLI::App&) -> Handler { return openingShapes; };
 
+    CommandSpec fills;
+    fills.words = {"opening", "fills"};
+    fills.description = "List the opening fills: sliding door, fixed window, glass wall and any others registered.";
+    fills.setup = [](CLI::App&) -> Handler { return openingFills; };
+
     // Commands that read shapes see the custom shapes of the library first.
     for (CommandSpec* spec : {&add, &set, &list, &shapes}) {
         const auto inner = spec->setup;
@@ -451,7 +495,7 @@ std::vector<CommandSpec> openingCommands() {
         };
     }
 
-    return {add, move, resize, set, remove, list, shapes};
+    return {add, move, resize, set, remove, list, shapes, fills};
 }
 
 }

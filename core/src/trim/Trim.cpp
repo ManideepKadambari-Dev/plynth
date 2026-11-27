@@ -367,6 +367,7 @@ std::vector<Sweep> sillTrim(const Floor& floor, const FloorBuild& build, const T
     std::vector<Sweep> sweeps;
     for (const OpeningBuild& ob : build.openings) {
         if (ob.type != OpeningType::Window || ob.outline.size() < 3) continue;
+        if (ob.sill <= 1e-9 || ob.cornerStart || ob.cornerEnd) continue;
         const Opening* opening = findOpening(floor, ob.id);
         const Wall* wall = opening ? findWall(floor, opening->wall) : nullptr;
         if (!wall) continue;

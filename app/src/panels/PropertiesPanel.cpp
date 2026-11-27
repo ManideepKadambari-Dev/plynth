@@ -9,6 +9,7 @@
 #include "materials/MaterialPicker.h"
 #include "materials/MaterialRow.h"
 #include "panels/CanopyGroup.h"
+#include "panels/FacadeGroups.h"
 #include "panels/FinishGroups.h"
 #include "panels/OpeningAssetPicker.h"
 #include "canvas/OverlayBuilder.h"
@@ -28,6 +29,7 @@
 #include <plynth/core/BuildProblem.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/Dormers.h>
+#include <plynth/core/Facade.h>
 #include <plynth/core/Generators.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/Items.h>
@@ -81,6 +83,7 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStandardItemModel>
+#include <QStringList>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -137,6 +140,7 @@ constexpr int kDeckPage = 13;
 constexpr int kRailingPage = 14;
 constexpr int kDormerPage = 15;
 constexpr int kSitePage = 16;
+constexpr int kCladdingPage = 17;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -174,6 +178,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildRailingPage();
     buildDormerPage();
     buildSitePage();
+    buildCladdingPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -1281,6 +1286,18 @@ void PropertiesPanel::buildWallPage()
     outside.wallFace = plynth::WallFace::Outside;
     addMaterialRow(grid, tr("Outside"), tr("The material of the face of this wall that looks outdoors. Without one, the project default shows"),
                    outside);
+
+    claddingList_ = new CladdingList(document_, selection_, controller_, grid, this);
+    editors_.insert(editors_.end(), claddingList_->editors().begin(), claddingList_->editors().end());
+}
+
+// The page for a selected cladding zone.
+void PropertiesPanel::buildCladdingPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    claddingPage_ = new CladdingPage(document_, selection_, controller_, grid, this);
+    editors_.insert(editors_.end(), claddingPage_->editors().begin(), claddingPage_->editors().end());
 }
 
 // The page for a selected room: id, type, floor area and number of walls.
@@ -2013,6 +2030,12 @@ void PropertiesPanel::refresh()
         page = kSitePage;
         siteGroup_->refresh();
         break;
+    case SelectionKind::Cladding:
+        if (claddingPage_->refresh())
+            page = kCladdingPage;
+        else
+            refreshNothing();
+        break;
     case SelectionKind::RoofSection:
         if (selectedRoof()) {
             page = kRoofPage;
@@ -2228,6 +2251,7 @@ void PropertiesPanel::refreshWall()
             ++openings;
     wallOpenings_->setText(QString::number(openings));
     refreshMaterialRows(kWallPage);
+    claddingList_->refresh(*wall);
     straightenButton_->setEnabled(!document_.isReadOnly() && std::abs(wall->bulge) >= plynth::kMinBulge);
 }
 
@@ -2325,6 +2349,8 @@ void PropertiesPanel::buildOpeningPage()
     openingSill_ = addKeyedSpinRow(grid, tr("Sill"), 0.0, 100.0, 0.05, tr("Height of the bottom of the opening above the floor"));
     openingWidth_ = addKeyedSpinRow(grid, tr("Width"), 0.01, 100.0, 0.05, tr("Width of the opening along the wall"));
     openingHeight_ = addKeyedSpinRow(grid, tr("Height"), 0.01, 100.0, 0.05, tr("Height of the opening"));
+    fillGroup_ = new OpeningFillGroup(controller_, selection_, grid, this);
+    editors_.insert(editors_.end(), fillGroup_->editors().begin(), fillGroup_->editors().end());
     {
         const QString tip = tr("The door or window built into this opening: Automatic picks a fitting catalog asset, "
                                "Built by Plynth makes its own, or choose an asset of the door or window category");
@@ -2346,7 +2372,7 @@ void PropertiesPanel::buildOpeningPage()
     openingProblem_->setFont(t.uiFont(t.sizeSmall()));
     openingProblem_->setWordWrap(true);
     openingProblem_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
-    openingProblem_->setToolTip(tr("Why the opening does not fit its wall now"));
+    openingProblem_->setToolTip(tr("Why the opening does not fit its wall now, and what the build warns about its fill"));
     grid->addWidget(openingProblem_, grid->rowCount(), 0, 1, 2);
 
     connect(openingType_, &QComboBox::activated, this, [this](int index) { editOpeningStyle(0, index); });
@@ -2523,7 +2549,10 @@ void PropertiesPanel::refreshOpening()
     setSpin(openingSill_, opening->sill);
     setSpin(openingWidth_, opening->width);
     setSpin(openingHeight_, opening->height);
-    const bool framed = opening->type != plynth::OpeningType::Plain;
+    fillGroup_->refresh(*floor, *opening);
+    // With a fill of its own the opening needs no catalog asset, so the Asset row shows only to clear a chosen one.
+    const bool framed = opening->type != plynth::OpeningType::Plain &&
+                        (!plynth::openingFill(*opening).has_value() || opening->frame.has_value());
     openingAsset_->setVisible(framed);
     openingAssetLabel_->setVisible(framed);
     if (opening->frame.has_value()) {
@@ -2536,8 +2565,16 @@ void PropertiesPanel::refreshOpening()
         openingAsset_->setText(opening->autoFrame ? tr("Automatic") : tr("Built by Plynth"));
     }
     const plynth::Status fit = plynth::checkOpeningFit(*floor, *opening);
-    openingProblem_->setText(fit.ok() ? QString() : fromCore(fit.message));
-    openingProblem_->setVisible(!fit.ok());
+    QStringList problems;
+    if (!fit.ok())
+        problems << fromCore(fit.message);
+    if (plynth::openingFill(*opening).has_value() && opening->frame.has_value())
+        problems << tr("The chosen asset is built instead of the fill. Set Asset to Automatic to build the fill.");
+    for (const plynth::BuildProblem& problem : plynth::facadeProblems(*floor))
+        if (problem.object == opening->id)
+            problems << fromCore(problem.message);
+    openingProblem_->setText(problems.join(QLatin1Char('\n')));
+    openingProblem_->setVisible(!problems.isEmpty());
 }
 
 // Opens the door and window picker beside the panel for the selected opening. A chosen asset passes core's frame

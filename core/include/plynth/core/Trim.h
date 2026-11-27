@@ -22,7 +22,8 @@ namespace plynth {
 //   casing    round both faces of every door, along the outline without its bottom, following the shape and
 //             the wall's curve.
 //   sill      on both faces of every window whose outline has a straight bottom of at least kMinSillWidth,
-//             reaching kSillOverhang past each jamb.
+//             reaching kSillOverhang past each jamb. Not under a window at floor level (sill 0) or one with
+//             corner glass (Facade.h).
 //   railing   not here: see StairRailings.h.
 // A path is broken into separate sweeps where it is cut, never bridged.
 

@@ -24,7 +24,9 @@ TOP_SIDE = 3
 BEVEL_ANGLE = math.radians(30.0)
 WEIGHT = "bevel_weight_edge"
 CUT_LAYER = "plynth_kit_cut"
-FILL_SLOTS = {"door": ("door", "frame", "handle"), "window": ("frame", "glass")}
+FILL_SLOTS = {"door": ("door", "frame", "handle"), "window": ("frame", "glass"),
+              "sliding_door": ("door", "frame", "glass", "handle"), "fixed_window": ("frame", "glass"),
+              "glass_wall": ("frame", "glass")}
 NEUTRAL_LOOKS = (("Exterior", "Wall_Outside"), ("Top", "Wall_Top"), ("Reveal", "Reveal"), ("Door", "Door"),
                  ("Frame", "Frame"), ("Glass", "Glass"), ("Handle", "Handle"))
 
@@ -179,7 +181,9 @@ def make_walls(ctx, piece, collection):
 # the parts of its fill.
 def resolved_opening(ctx, opening):
     found = copy.deepcopy(opening)
-    keys = ["reveal"] + list(FILL_SLOTS.get(opening["type"], ()))
+    fill = opening.get("fill")
+    parts = FILL_SLOTS.get(fill) if fill in FILL_SLOTS else FILL_SLOTS.get(opening["type"], ())
+    keys = ["reveal"] + list(parts)
     found["slots"] = {key: resolve_slot(ctx, slot) if key in keys else slot for key, slot in opening["slots"].items()}
     return found
 
@@ -264,7 +268,7 @@ def add_fills(ctx, shim, piece, obj):
             if copies is not None:
                 parts += copies
                 continue
-        entry = opening_fills.entry_for(opening["type"])
+        entry = opening_fills.entry_of(opening)
         if entry is None:
             continue
         found = resolved_opening(ctx, opening)

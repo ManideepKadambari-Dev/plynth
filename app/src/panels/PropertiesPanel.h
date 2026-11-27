@@ -39,8 +39,11 @@ struct Stair;
 namespace plynth::app {
 
 class CanopyGroup;
+class CladdingList;
+class CladdingPage;
 class MaterialPicker;
 class MaterialRow;
+class OpeningFillGroup;
 class OpeningAssetPicker;
 class RailingGroup;
 class FoundationGroup;
@@ -117,6 +120,7 @@ private:
     void pickOwnMaterial(QWidget* row, const std::optional<std::string>& current,
                          std::function<void(const std::optional<std::string>&)> done);
     void setRowMaterial(MaterialRow* row, const std::optional<std::string>& material, const QString& note);
+    void buildCladdingPage();
     void refreshLight();
     void editLight(bool place);
     void buildLightStripPage();
@@ -256,6 +260,9 @@ private:
     QCheckBox* wallOwnHeight_ = nullptr;
     QDoubleSpinBox* wallHeight_ = nullptr;
     QDoubleSpinBox* ceilingSpin_ = nullptr;
+    CladdingList* claddingList_ = nullptr;
+    CladdingPage* claddingPage_ = nullptr;
+    OpeningFillGroup* fillGroup_ = nullptr;
 
     QLabel* openingId_ = nullptr;
     QLabel* openingWall_ = nullptr;

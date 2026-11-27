@@ -25,6 +25,7 @@ struct DeleteSet {
     std::vector<Id> railings;  // drawn railings named in the list, removed with them (RemoveRailingCommand)
     std::vector<Id> dormers;   // dormers named in the list, removed with them (RemoveDormerCommand)
     std::vector<Id> site;      // gates, then fences and boundary walls, then site surfaces named in the list
+    std::vector<Id> cladding;  // cladding zones named in the list whose wall stays (RemoveCladdingCommand)
 };
 
 // A delete command ready to run, or the reason it cannot be built.
@@ -40,8 +41,9 @@ struct DeleteBuild {
 // never removed unless named: a wall item on a removed wall is taken off it (SetItemWallCommand with no wall)
 // and keeps its place and height, and items in a removed room lose their room (RemoveRoomCommand does that).
 // Points that had no wall to begin with stay unless named. Inside the group, named items go first
-// (RemoveItemCommand), then detached items, then openings (RemoveOpeningCommand), then rooms, then walls, then
-// points, each in the floor's list order. Build it on the plan it will run on and run it at once.
+// (RemoveItemCommand), then detached items, then openings (RemoveOpeningCommand), then cladding zones
+// (RemoveCladdingCommand, in wall and zone order; a zone on a removed wall goes with its wall), then rooms, then
+// walls, then points, each in the floor's list order. Build it on the plan it will run on and run it at once.
 // Named light strips are removed first, then named stairs (with the step strips that name them). Named lights,
 // decks, canopies, railings and dormers follow the stairs; removing walls or a deck never removes a stair, a deck,
 // a canopy, a railing or a dormer. The build reports a dormer left with no roof under it.
@@ -49,7 +51,8 @@ struct DeleteBuild {
 // boundary (SetBoundaryCommand, one per boundary) unless that boundary is named too, then the boundaries with
 // their gates (RemoveBoundaryCommand), then the surfaces (RemoveSiteSurfaceCommand), each in the site's list order.
 // InvalidValue for an empty list or ids on different floors, NotFound for an unknown id or one that is not an
-// item, opening, point, wall, room, stair, light, light strip, canopy, deck, railing, dormer or site element.
+// item, opening, point, wall, room, stair, light, light strip, canopy, deck, railing, dormer, cladding zone or
+// site element.
 DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids);
 
 }
