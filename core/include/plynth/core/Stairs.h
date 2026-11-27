@@ -161,6 +161,10 @@ double stairStepTopAt(const StairStep& step, Vec2 point);
 // Says whether a layout is a ramp: one of its steps has a sloped top.
 bool isRampLayout(const StairLayout& layout);
 
+// How steep a ramp is: its rise over the walk line's length (0.15 is 15 percent). Empty when the layout is no ramp
+// or has no length.
+std::optional<double> rampSlope(const StairLayout& layout);
+
 // The layouts of every stair on floors below that reach this floor (the floor right below, in plan order), in
 // that floor's stair order. Only those whose status is ok.
 std::vector<StairLayout> stairsArrivingAt(const Plan& plan, std::string_view floorId);

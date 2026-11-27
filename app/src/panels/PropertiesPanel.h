@@ -287,6 +287,8 @@ private:
     QLineEdit* floorName_ = nullptr;
     QLabel* floorLevel_ = nullptr;
     QCheckBox* groundFloor_ = nullptr;
+    QLabel* floorProblems_ = nullptr;
+    std::vector<QWidget*> floorProblemRows_;
     QDoubleSpinBox* slabSpin_ = nullptr;
     QLabel* floorImage_ = nullptr;
     QDoubleSpinBox* offsetX_ = nullptr;

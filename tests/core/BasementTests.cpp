@@ -4,6 +4,7 @@
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/BuildParts.h>
+#include <plynth/core/BuildProblem.h>
 #include <plynth/core/Collision.h>
 #include <plynth/core/Command.h>
 #include <plynth/core/Stairs.h>
@@ -629,4 +630,40 @@ TEST_CASE("removing the ground floor clears ground_floor and undo brings it back
         CHECK(project.plan.groundFloor == std::optional<Id>("f1"));
         CHECK(floorElevations(project.plan)[0] == Approx(0.0).margin(1e-12));
     }
+}
+
+TEST_CASE("rampSlope gives a ramp's rise over its length and nothing for steps", "[basement][stairs]")
+{
+    const Project project = basementProject();
+    const StairLayout ramp = stairLayout(project.plan, project.plan.floors[0], rampAt("s1", 7.0, -20.0));
+    const std::optional<double> slope = rampSlope(ramp);
+    REQUIRE(slope.has_value());
+    CHECK(*slope == Approx(kMaxRampSlope));
+    CHECK(*slope == Approx(ramp.rise / ramp.length));
+
+    Stair steps;
+    steps.id = "s2";
+    CHECK_FALSE(rampSlope(stairLayout(project.plan, project.plan.floors[0], steps)).has_value());
+    CHECK_FALSE(rampSlope(StairLayout{}).has_value());
+}
+
+TEST_CASE("floorProblems reports a floor below ground without walls, as the build does", "[basement][build]")
+{
+    Project project = basementProject();
+    CHECK(floorProblems(project.plan, project.plan.floors[0]).empty());
+    project.plan.floors[0].walls.clear();
+    project.plan.floors[0].rooms.clear();
+    project.plan.floors[0].points.clear();
+    const std::vector<BuildProblem> found = floorProblems(project.plan, project.plan.floors[0]);
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].code == "below_ground_no_walls");
+    CHECK(found[0].severity == BuildSeverity::Warning);
+    CHECK(found[0].floor == "b1");
+    CHECK(found[0].step == kCheckStep);
+    CHECK(found == buildProblemsWith(makeBuildPlan(project, {}), "below_ground_no_walls"));
+
+    // The ground floor itself and a basement that is the lowest floor at ground level have none.
+    CHECK(floorProblems(project.plan, project.plan.floors[1]).empty());
+    project.plan.groundFloor.reset();
+    CHECK(floorProblems(project.plan, project.plan.floors[0]).empty());
 }

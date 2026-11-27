@@ -18,6 +18,7 @@
 #include "tools/ToolController.h"
 
 #include <plynth/core/BuildGeometry.h>
+#include <plynth/core/BuildProblem.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/Generators.h>
 #include <plynth/core/Geometry.h>
@@ -414,6 +415,10 @@ void PropertiesPanel::buildFloorSection(QGridLayout* grid)
         if (!controller_.run(std::make_unique<plynth::SetGroundFloorCommand>(ground)).ok())
             refresh();
     });
+    floorProblems_ = addLabelRow(grid, tr("Check"), false);
+    floorProblems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    floorProblems_->setToolTip(tr("What the build will warn about on this floor"));
+    floorProblemRows_ = {floorProblems_, grid->itemAtPosition(grid->rowCount() - 1, 0)->widget()};
 
     ceilingSpin_ = addKeyedSpinRow(grid, tr("Ceiling height"), 0.5, 100.0, 0.05,
                                    tr("Height of the ceiling of this floor. Walls without their own height use it."));
@@ -1696,6 +1701,13 @@ void PropertiesPanel::refreshNothing()
         // Turning it off on the lowest floor would change nothing: that floor is at ground level anyway.
         const bool lowest = index && *index == 0;
         groundFloor_->setEnabled(floor != nullptr && !document_.isReadOnly() && !(ground && lowest));
+        QStringList problems;
+        if (floor != nullptr)
+            for (const plynth::BuildProblem& problem : plynth::floorProblems(plan, *floor))
+                problems << fromCore(problem.message);
+        floorProblems_->setText(problems.join(QLatin1Char('\n')));
+        for (QWidget* row : floorProblemRows_)
+            row->setVisible(!problems.isEmpty());
     }
     floorImage_->setText(floor != nullptr && floor->image.has_value() ? fromCore(*floor->image) : tr("None"));
     floorImage_->setToolTip(plainToolTip(tr("The plan image of this floor: %1").arg(floorImage_->text())));

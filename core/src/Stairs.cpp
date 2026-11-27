@@ -332,6 +332,13 @@ bool isRampLayout(const StairLayout& layout)
     return std::any_of(layout.steps.begin(), layout.steps.end(), [](const StairStep& s) { return !s.slopedTop.empty(); });
 }
 
+// A ramp's rise over its length.
+std::optional<double> rampSlope(const StairLayout& layout)
+{
+    if (!isRampLayout(layout) || !(layout.length > 1e-9)) return std::nullopt;
+    return layout.rise / layout.length;
+}
+
 // The layouts of the stairs on the floor below that arrive at this floor.
 std::vector<StairLayout> stairsArrivingAt(const Plan& plan, std::string_view floorId)
 {
@@ -511,7 +518,8 @@ std::string lengthText(double metres)
 bool addRampProblems(const Stair& stair, const StairLayout& layout, std::vector<StairProblem>& out)
 {
     if (!isRampLayout(layout)) return false;
-    if (!(layout.length > 1e-9) || layout.rise / layout.length > kMaxRampSlope + 1e-9) {
+    const std::optional<double> slope = rampSlope(layout);
+    if (!slope || *slope > kMaxRampSlope + 1e-9) {
         out.push_back({stair.id, "ramp_too_steep", true,
                        stairLabel(stair) + " is a ramp steeper than 15 percent, so it is not built.", {}});
         return true;
