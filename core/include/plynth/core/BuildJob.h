@@ -93,11 +93,12 @@ using Json = nlohmann::ordered_json;
 //         faces at top with the edge material and the edge slot.
 //   stair: {"id", "type", "to_floor", "rise", "riser_count", "riser", "material", "slot",
 //           "steps": [{"part": "step", "outline": [[x, y], ...], "bottom", "top"}], "hole": polygon}
+//          a ramp's step also has "sloped_top": [z, ...], one world Z per outline point (StairStepBuild)
 //   roof: {"index", "section", "type", "faces": [{"part": "covering", "outline": [[x, y, z], ...],
 //          "holes": [[[x, y, z], ...], ...], "material", "slot"}]}
 //   collision entry: {"target": {"kind", "id"}, "index", "pieces": [piece, ...],
 //                     "hulls": [[[x, y, z], ...], ...]}
-//         index is the roof's, 0 for other kinds; hulls are point sets, [] for all but roofs.
+//         index is the roof's, 0 for other kinds; hulls are point sets, [] for all but roofs and ramps.
 //   polygon: {"outline": [[x, y], ...], "holes": [[[x, y], ...], ...]}
 // Object names are plain, with no engine prefix (ExportJob.h, Name rules), for example f1_Walls,
 // f1_Thresholds, f1_r1_Floor and f1_r1_Ceiling, f1_o3_<part> for a door or window fill, sofa_i1 (<asset>_<item>),
@@ -197,7 +198,8 @@ struct BuildSettings {
 //   no_library (error, no library is set or it cannot open; every item is left out, object empty),
 //   and every other itemProblemName (warnings: no_room, outside_room, overlaps_item, overlaps_wall,
 //   overlaps_opening, off_wall, too_tall, size_changed),
-//   missing_material (warning, the surface gets its neutral look), material_broken (warning, the same).
+//   missing_material (warning, the surface gets its neutral look), material_broken (warning, the same),
+//   below_ground_no_walls (warning, a floor below the ground floor has no walls; object empty).
 //   One material problem per material id and object that names it: object is the wall, room or opening
 //   (ResolvedMaterial::from), or empty for a project default. no_library is also reported when the plan uses a
 //   material and there is no library.

@@ -81,7 +81,7 @@ struct CollisionShape {
     Id id;
     std::vector<CollisionPiece> pieces;
     int index = 0;                        // RoofBuild::index for a roof; 0 otherwise
-    std::vector<std::vector<Vec3>> hulls; // world points, at least 4 each and not all in one plane; roofs only
+    std::vector<std::vector<Vec3>> hulls; // world points, at least 4 each and not all in one plane; roofs and ramps
 
     bool operator==(const CollisionShape&) const = default;
 };

@@ -77,7 +77,8 @@ private:
     Id id_;
 };
 
-// Removes a floor with everything on it, and the roof section entries tied to it. InvalidValue for the only
+// Removes a floor with everything on it, and the roof section entries tied to it. When it was the ground floor
+// (Plan::groundFloor), that is cleared, so the lowest floor is at ground level again. InvalidValue for the only
 // floor, NotFound for an unknown one. Stairs on the floor below then have no floor above or reach the next one
 // up; stairProblems reports it.
 class RemoveFloorCommand : public Command {
@@ -95,6 +96,7 @@ private:
     std::optional<Floor> removed_;
     std::size_t index_ = 0;
     std::vector<std::pair<std::size_t, RoofSection>> removedSections_;
+    bool clearedGround_ = false;
 };
 
 // Renames a floor. InvalidValue for a name that is empty after trimming spaces, NotFound for an unknown floor.

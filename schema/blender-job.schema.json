@@ -1186,7 +1186,8 @@
                     "part": { "enum": ["step", "landing", "column"] },
                     "outline": { "description": "Convex, anticlockwise.", "$ref": "#/definitions/points" },
                     "bottom": { "type": "number" },
-                    "top": { "type": "number" }
+                    "top": { "type": "number" },
+                    "sloped_top": { "description": "A ramp's sloped top: one world Z per outline point, in the same order. Left out for a flat top.", "type": "array", "minItems": 3, "items": { "type": "number" } }
                   }
                 }
               },

@@ -4,6 +4,7 @@
 #include "plynth/core/Rooms.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/commands/GroundCommands.h"
 
 #include "ClipperInclude.h"
 
@@ -272,7 +273,10 @@ StairLayout previewStairLayout(const Plan& plan, const Floor& floor, const Stair
         StairStep step = source;
         for (Vec2& p : step.outline) p = toPlan(p);
         // The change of frame is a mirror image, so the corners are turned round to stay positive.
-        if (signedArea(step.outline) < 0.0) std::reverse(step.outline.begin(), step.outline.end());
+        if (signedArea(step.outline) < 0.0) {
+            std::reverse(step.outline.begin(), step.outline.end());
+            std::reverse(step.slopedTop.begin(), step.slopedTop.end());
+        }
         layout.steps.push_back(std::move(step));
     }
     for (const Vec2& p : shape.walkLine) layout.walkLine.push_back(toPlan(p));
@@ -288,6 +292,44 @@ StairLayout previewStairLayout(const Plan& plan, const Floor& floor, const Stair
 StairLayout stairLayout(const Plan& plan, const Floor& floor, const Stair& stair)
 {
     return previewStairLayout(plan, floor, stair);
+}
+
+// The height of a step's top at a point: its top plane through three corners that are not in a line.
+double stairStepTopAt(const StairStep& step, Vec2 point)
+{
+    const std::size_t n = step.outline.size();
+    if (step.slopedTop.size() != n || n < 3) return step.top;
+    const Vec2 a = step.outline[0];
+    std::size_t bestB = 1;
+    std::size_t bestC = 2;
+    double best = 0.0;
+    for (std::size_t i = 1; i < n; ++i) {
+        for (std::size_t j = i + 1; j < n; ++j) {
+            const Vec2 b = step.outline[i];
+            const Vec2 c = step.outline[j];
+            const double cross = std::fabs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+            if (cross > best) {
+                best = cross;
+                bestB = i;
+                bestC = j;
+            }
+        }
+    }
+    if (!(best > 1e-12)) return step.top;
+    const Vec2 e1{step.outline[bestB].x - a.x, step.outline[bestB].y - a.y};
+    const Vec2 e2{step.outline[bestC].x - a.x, step.outline[bestC].y - a.y};
+    const Vec2 d{point.x - a.x, point.y - a.y};
+    const double det = e1.x * e2.y - e1.y * e2.x;
+    const double s = (d.x * e2.y - d.y * e2.x) / det;
+    const double t = (e1.x * d.y - e1.y * d.x) / det;
+    const double h0 = step.slopedTop[0];
+    return h0 + s * (step.slopedTop[bestB] - h0) + t * (step.slopedTop[bestC] - h0);
+}
+
+// Says whether a layout has a sloped step.
+bool isRampLayout(const StairLayout& layout)
+{
+    return std::any_of(layout.steps.begin(), layout.steps.end(), [](const StairStep& s) { return !s.slopedTop.empty(); });
 }
 
 // The layouts of the stairs on the floor below that arrive at this floor.
@@ -355,6 +397,19 @@ bool inAnyRoom(const Floor& floor, Vec2 position)
             if (ring.size() >= 3 && insidePolygon(position, ring)) ++count;
         }
         if (count % 2 == 1) return true;
+    }
+    return false;
+}
+
+// Says whether a position is inside plan areas: in an outline and in none of its holes.
+bool insideAreas(Vec2 position, const std::vector<PlanArea>& areas)
+{
+    for (const PlanArea& area : areas) {
+        if (area.outline.size() < 3 || !insidePolygon(position, area.outline)) continue;
+        const bool inHole = std::any_of(area.holes.begin(), area.holes.end(), [&](const std::vector<Vec2>& hole) {
+            return hole.size() >= 3 && insidePolygon(position, hole);
+        });
+        if (!inHole) return true;
     }
     return false;
 }
@@ -444,6 +499,40 @@ void addOutsideStepProblems(const Plan& plan, const Floor& floor, const Stair& s
                    {}});
 }
 
+// A length in metres with one decimal, for messages.
+std::string lengthText(double metres)
+{
+    char text[32];
+    std::snprintf(text, sizeof text, "%.1f m", metres);
+    return text;
+}
+
+// The problems of a ramp: too steep to build, or longer than a ramp should be. True when it cannot be built.
+bool addRampProblems(const Stair& stair, const StairLayout& layout, std::vector<StairProblem>& out)
+{
+    if (!isRampLayout(layout)) return false;
+    if (!(layout.length > 1e-9) || layout.rise / layout.length > kMaxRampSlope + 1e-9) {
+        out.push_back({stair.id, "ramp_too_steep", true,
+                       stairLabel(stair) + " is a ramp steeper than 15 percent, so it is not built.", {}});
+        return true;
+    }
+    if (layout.length > kMaxRampLength + 1e-9) {
+        out.push_back({stair.id, "ramp_too_long", false,
+                       stairLabel(stair) + " is a ramp " + lengthText(layout.length) + " long, more than the " +
+                           lengthText(kMaxRampLength) + " a ramp should be. Lower its rise.",
+                       {}});
+    }
+    return false;
+}
+
+// Says whether a floor lies below the ground level floor.
+bool belowGround(const Plan& plan, const Floor& floor)
+{
+    const auto here = floorIndex(plan, floor.id);
+    const auto ground = floorIndex(plan, groundLevelFloor(plan).id);
+    return here && ground && *here < *ground;
+}
+
 }
 
 // The problems of the stairs on a floor, in stair order.
@@ -451,6 +540,8 @@ std::vector<StairProblem> stairProblems(const Plan& plan, const Floor& floor)
 {
     std::vector<StairProblem> out;
     const Floor* above = floorAbove(plan, floor.id);
+    // Stairs that climb from below ground to the ground floor may stand outside, in the cut of the ground.
+    const bool toGround = above && belowGround(plan, floor) && groundLevelFloor(plan).id == above->id;
     for (const Stair& stair : floor.stairs) {
         if (!above && !stair.rise) {
             out.push_back({stair.id, "stair_no_floor_above", true, stairLabel(stair) + " has no floor above it.", {}});
@@ -463,18 +554,20 @@ std::vector<StairProblem> stairProblems(const Plan& plan, const Floor& floor)
         }
         const StairLayout layout = stairLayout(plan, floor, stair);
         if (!layout.status.ok() || layout.footprint.empty()) continue;
+        if (addRampProblems(stair, layout, out)) continue;
         if (stair.rise) {
             addOutsideStepProblems(plan, floor, stair, layout, out);
             continue;
         }
 
-        if (outsideSize(layout.footprint, areaPaths(floorFootprint(floor))) > kOverlapTolerance) {
+        if (!toGround && outsideSize(layout.footprint, areaPaths(floorFootprint(floor))) > kOverlapTolerance) {
             out.push_back({stair.id, "stair_outside_floor", false,
                            stairLabel(stair) + " reaches outside the walls and rooms of " + floor.name + ".", {}});
         }
         addWallOverlaps(stair, layout.footprint, floor, out);
         addWallOverlaps(stair, layout.footprint, *above, out);
-        if (!inAnyRoom(*above, layout.arrival)) {
+        const bool onGround = toGround && !insideAreas(layout.arrival, floorFootprint(*above));
+        if (!onGround && !inAnyRoom(*above, layout.arrival)) {
             out.push_back({stair.id, "stair_arrival_outside_room", false,
                            stairLabel(stair) + " arrives outside every room of " + above->name + ".", {}});
         }

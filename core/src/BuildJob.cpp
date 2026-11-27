@@ -280,6 +280,11 @@ Json stairJson(const StairBuild& s, const StairMaterialId* material)
         js["outline"] = xyList(step.outline);
         js["bottom"] = step.bottom;
         js["top"] = step.top;
+        if (!step.slopedTop.empty()) {
+            Json heights = Json::array();
+            for (const double h : step.slopedTop) heights.push_back(h);
+            js["sloped_top"] = std::move(heights);
+        }
         steps.push_back(std::move(js));
     }
     Json json = Json::object();
@@ -1302,6 +1307,12 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
         build.elevation = level;
         build.ceilingHeight = floor.ceilingHeight;
         build.wallSolids = wallSolids(floor);
+        if (level < -1e-9 && floor.walls.empty()) {
+            plan.problems.push_back(checkProblem("below_ground_no_walls", BuildSeverity::Warning,
+                                                 floor.name + " is below ground level but has no walls, so nothing "
+                                                              "holds back the ground round it.",
+                                                 floor.id, {}));
+        }
 
         std::vector<BuildProblem> stairProblemList;
         {

@@ -346,7 +346,7 @@ Vec2 planToWorld(Vec2 plan)
     return {plan.x, -plan.y};
 }
 
-// The level of each floor.
+// The level of each floor, measured from the ground floor's.
 std::vector<double> floorElevations(const Plan& plan)
 {
     std::vector<double> levels;
@@ -355,6 +355,10 @@ std::vector<double> floorElevations(const Plan& plan)
         levels.push_back(level);
         level += floorRise(floor);
     }
+    if (levels.empty()) return levels;
+    const std::optional<std::size_t> ground = floorIndex(plan, groundLevelFloor(plan).id);
+    const double base = ground ? levels[*ground] : 0.0;
+    for (double& l : levels) l -= base;
     return levels;
 }
 
@@ -630,6 +634,34 @@ std::optional<RoomBuild> roomBuild(const Floor& floor, const Room& room, double 
     return out;
 }
 
+namespace {
+
+// A sloped step's outline in world X and Y with its top heights, both kept in step: repeated points dropped,
+// then both turned round together to run anticlockwise.
+void slopedRing(const StairStep& step, double elevation, StairStepBuild& built)
+{
+    std::vector<Vec2> points;
+    std::vector<double> heights;
+    for (std::size_t i = 0; i < step.outline.size(); ++i) {
+        const Vec2 p = planToWorld(step.outline[i]);
+        if (!points.empty() && distance(points.back(), p) < kClose) continue;
+        points.push_back(p);
+        heights.push_back(elevation + step.slopedTop[i]);
+    }
+    while (points.size() > 1 && distance(points.back(), points.front()) < kClose) {
+        points.pop_back();
+        heights.pop_back();
+    }
+    if (signedArea(points) < 0.0) {
+        std::reverse(points.begin(), points.end());
+        std::reverse(heights.begin(), heights.end());
+    }
+    built.outline = std::move(points);
+    built.slopedTop = std::move(heights);
+}
+
+}
+
 // Turns a stair layout into world coordinates at a floor level.
 StairBuild stairBuild(const StairLayout& layout, double elevation)
 {
@@ -647,9 +679,13 @@ StairBuild stairBuild(const StairLayout& layout, double elevation)
     for (const StairStep& step : layout.steps) {
         StairStepBuild built;
         built.part = step.part;
-        built.outline = ring(step.outline);
         built.bottom = elevation + step.bottom;
         built.top = elevation + step.top;
+        if (step.slopedTop.size() == step.outline.size() && !step.slopedTop.empty()) {
+            slopedRing(step, elevation, built);
+        } else {
+            built.outline = ring(step.outline);
+        }
         out.steps.push_back(std::move(built));
     }
     out.hole.outline = canonical(ring(layout.footprint), true);

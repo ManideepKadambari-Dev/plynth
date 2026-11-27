@@ -276,7 +276,8 @@ std::string RemoveFloorCommand::name() const
     return "Remove floor";
 }
 
-// Removes the floor and the roof entries tied to it, keeping both for undo.
+// Removes the floor and the roof entries tied to it, and clears the ground floor when it was this one, keeping
+// all of it for undo.
 Status RemoveFloorCommand::apply(Project& project)
 {
     std::vector<Floor>& floors = project.plan.floors;
@@ -296,15 +297,18 @@ Status RemoveFloorCommand::apply(Project& project)
             ++i;
         }
     }
+    clearedGround_ = project.plan.groundFloor == floorId_;
+    if (clearedGround_) project.plan.groundFloor.reset();
     return {};
 }
 
-// Puts the floor and its roof entries back where they were.
+// Puts the floor, its roof entries and the ground floor back as they were.
 void RemoveFloorCommand::undo(Project& project)
 {
     if (!removed_) return;
     std::vector<Floor>& floors = project.plan.floors;
     floors.insert(floors.begin() + static_cast<std::ptrdiff_t>(std::min(index_, floors.size())), *removed_);
+    if (clearedGround_) project.plan.groundFloor = floorId_;
     std::vector<RoofSection>& sections = project.plan.roofSections;
     for (const auto& [at, section] : removedSections_) {
         sections.insert(sections.begin() + static_cast<std::ptrdiff_t>(std::min(at, sections.size())), section);
