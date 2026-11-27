@@ -6,13 +6,16 @@
 #include <plynth/core/CommandStack.h>
 #include <plynth/core/Railings.h>
 #include <plynth/core/commands/DeckCommands.h>
+#include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/RailingCommands.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <memory>
+#include <span>
 #include <string>
+#include <vector>
 
 using namespace plynth;
 using namespace plynth::test;
@@ -270,4 +273,42 @@ TEST_CASE("railings added round a deck's open edges stand on it", "[railings][co
     const std::vector<RailingRun> runs = railingRuns(p.plan, p.plan.floors[0], added, floorElevations(p.plan));
     CHECK(runs.size() == 3);
     for (const RailingRun& run : runs) CHECK(run.start.z == Approx(0.6));
+}
+
+TEST_CASE("makeDeleteCommand removes named railings in one undo step", "[railings][commands][delete]")
+{
+    Project p = projectWithRailing();
+    const Project before = p;
+    const std::vector<Id> ids{"rl2", "rl1"};
+    DeleteBuild build = makeDeleteCommand(p.plan, std::span<const Id>(ids));
+    requireOk(build.status);
+    REQUIRE(build.command);
+    CHECK(build.removes.railings == std::vector<Id>{"rl1", "rl2"});
+    CHECK(build.removes.walls.empty());
+    requireOk(build.command->apply(p));
+    requirePlanValid(p.plan);
+    CHECK(p.plan.floors[0].railings.empty());
+    CHECK(p.plan.floors[0].decks.size() == 1);
+    build.command->undo(p);
+    CHECK(p.plan == before.plan);
+
+    // Deleting walls leaves the railings alone.
+    const std::vector<Id> wall{"w2"};
+    DeleteBuild walls = makeDeleteCommand(p.plan, std::span<const Id>(wall));
+    requireOk(walls.status);
+    CHECK(walls.removes.railings.empty());
+    requireOk(walls.command->apply(p));
+    CHECK(p.plan.floors[0].railings.size() == 2);
+}
+
+TEST_CASE("the railing base limit is the one checkRailing uses", "[railings][checks]")
+{
+    Railing railing = porchRailing();
+    railing.host.reset();
+    railing.base = kMaxRailingBase;
+    CHECK(checkRailing(railing).ok());
+    railing.base = kMaxRailingBase + 0.01;
+    const Status s = checkRailing(railing);
+    CHECK(s.code == ErrorCode::InvalidValue);
+    CHECK(s.message == "The railing base must be from 0 to 20 metres.");
 }

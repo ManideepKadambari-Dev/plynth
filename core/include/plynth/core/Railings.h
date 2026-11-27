@@ -47,6 +47,7 @@ inline constexpr double kMinDrawnRailingHeight = 0.3; // metres, the plan format
 inline constexpr double kMaxDrawnRailingHeight = 3.0; // metres
 inline constexpr double kMinRailingSegment = 0.1;     // metres, the shortest piece of a railing line
 inline constexpr double kMaxRailingLength = 1000.0;   // metres, the whole line
+inline constexpr double kMaxRailingBase = 20.0;       // metres above the floor's level, from 0
 
 // One piece of a railing run in the run's own frame (u, v, z).
 struct RailingPiece {

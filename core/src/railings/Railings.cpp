@@ -247,7 +247,9 @@ Status checkRailing(const Railing& railing)
         return fail(ErrorCode::InvalidValue, "The railing height must be from " + number(kMinDrawnRailingHeight) + " to " +
                                                  number(kMaxDrawnRailingHeight) + " metres.");
     }
-    if (!inRange(railing.base, 0.0, 20.0)) return fail(ErrorCode::InvalidValue, "The railing base must be from 0 to 20 metres.");
+    if (!inRange(railing.base, 0.0, kMaxRailingBase)) {
+        return fail(ErrorCode::InvalidValue, "The railing base must be from 0 to " + number(kMaxRailingBase) + " metres.");
+    }
     if (!wellFormedName(railing.style)) return fail(ErrorCode::InvalidValue, "The railing style is not a valid name.");
     const RailingStyle* style = findRailingStyle(railing.style);
     if (!style) return fail(ErrorCode::InvalidValue, "There is no railing style \"" + railing.style + "\".");

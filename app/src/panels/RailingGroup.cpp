@@ -27,9 +27,6 @@ namespace plynth::app {
 
 namespace {
 
-// The highest base a railing may stand at above its floor, in metres, as checkRailing allows.
-constexpr double kMaxBase = 20.0;
-
 // Turns a core text into Qt text.
 QString fromCore(std::string_view text)
 {
@@ -141,7 +138,7 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
     host_ = addCombo(grid, tr("Stands on"),
                      tr("A deck of this floor the railing stands on, or the floor at its base height. On a deck it "
                         "follows the deck's top."));
-    base_ = addSpin(grid, tr("Base"), 0.0, kMaxBase,
+    base_ = addSpin(grid, tr("Base"), 0.0, plynth::kMaxRailingBase,
                     tr("Height of the foot of the railing above the floor's level, when it stands on no deck"),
                     &baseLabel_);
     closed_ = new QCheckBox(tr("Closed loop"), grid->parentWidget());
