@@ -471,6 +471,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     paintRoofHatch(painter);
     paintDecks(painter);
     paintCanopies(painter);
+    paintSiteSurfaces(painter);
 
     QColor roomBlue = t.signalBlue();
     roomBlue.setAlpha(t.roomFillAlpha());
@@ -515,6 +516,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     paintOverhang(painter);
 
     painter->resetTransform();
+    paintSiteLines(painter);
     {
         const QTransform view = viewportTransform();
         for (const OverlayStair& stair : overlay_.arriving)
@@ -626,7 +628,7 @@ bool PlanCanvas::overRoofCover(const QPointF& scene) const
             return true;
     if (!stairAt(scene).isEmpty() || !lightAt(scene).isEmpty() || !lightStripAt(scene).isEmpty() ||
         !canopyAt(scene).isEmpty() || !deckAt(scene).isEmpty() || !railingAt(scene).isEmpty() ||
-        !dormerAt(scene).isEmpty())
+        !dormerAt(scene).isEmpty() || !siteLineAt(scene).isEmpty())
         return true;
     const double radius = Theme::instance().pointDot() / zoom_;
     for (const OverlayPoint& point : overlay_.points)
@@ -1205,6 +1207,8 @@ bool PlanCanvas::event(QEvent* event)
             for (const OverlayStair& stair : overlay_.stairs)
                 if (stair.footprint.containsPoint(scene, Qt::OddEvenFill))
                     text = stair.tip.isEmpty() ? tr("Stair %1").arg(stair.id) : stair.tip;
+        if (text.isEmpty())
+            text = siteTip(scene);
         if (text.isEmpty())
             for (const OverlayDeck& deck : overlay_.decks)
                 if (deck.outline.containsPoint(scene, Qt::OddEvenFill))

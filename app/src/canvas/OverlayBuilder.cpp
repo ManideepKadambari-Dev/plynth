@@ -1,6 +1,7 @@
 #include "OverlayBuilder.h"
 
 #include "canvas/RailingPaint.h"
+#include "canvas/SitePaint.h"
 #include "tools/LightStripTool.h"
 
 #include <plynth/core/BuildGeometry.h>
@@ -388,6 +389,7 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         for (const plynth::Dormer& dormer : floor.dormers)
             overlay.dormers.append(makeOverlayDormer(plan, floor, dormer, levels, ppm));
     }
+    addOverlaySite(overlay, plan, floor, ppm);
 
     for (const plynth::Point& point : floor.points)
         overlay.points.append({fromCore(point.id), QPointF(point.x * ppm, point.y * ppm)});

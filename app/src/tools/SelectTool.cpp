@@ -35,7 +35,7 @@ constexpr double kBendRound = 0.01;
 // The status bar hint for this tool.
 QString SelectTool::hint() const
 {
-    return QObject::tr("Click to select. Drag a point, opening, item, light, light strip, railing, deck, dormer or canopy corner to move it; drop a point on a point or wall to join it. Drag the round handle of an item to turn it, the middle handle of a wall to bend it, a corner of a deck to reshape it, or the side handles of a dormer to change its width. Right click a wall to split it, or an item to stack it on the item below. Esc clears.");
+    return QObject::tr("Click to select. Drag a point, opening, item, light, light strip, railing, deck, dormer, site element or canopy corner to move it; drop a point on a point or wall to join it. Drag the round handle of an item to turn it, the middle handle of a wall to bend it, a corner of a deck to reshape it, or the side handles of a dormer to change its width. Right click a wall to split it, or an item to stack it on the item below. Esc clears.");
 }
 
 // Forgets a drag that was in progress.
@@ -57,6 +57,7 @@ void SelectTool::deactivate()
     decks_.reset();
     railings_.reset();
     dormers_.reset();
+    site_.reset();
 }
 
 // Selects what is under the click, or clears the selection. A point may start a drag, and so may the bend handle.
@@ -107,6 +108,8 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         return;
     if (railings_.pressBody(mouse))
         return;
+    if (site_.pressLine(mouse))
+        return;
     const plynth::Vec2 at{mouse.scene.x() / *ppm, mouse.scene.y() / *ppm};
     host_.selection().setClickAt(at.x, at.y);
     const plynth::Pick pick = plynth::pickAt(*floor, at, host_.snapRadiusMetres());
@@ -155,7 +158,8 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         }
         break;
     case plynth::PickKind::None:
-        host_.selection().clear();
+        if (!site_.pressSurface(mouse))
+            host_.selection().clear();
         break;
     }
 }
@@ -190,6 +194,10 @@ void SelectTool::mouseMoved(const ToolMouse& mouse)
     }
     if (dormers_.busy()) {
         dormers_.moved(mouse);
+        return;
+    }
+    if (site_.busy()) {
+        site_.moved(mouse);
         return;
     }
     if (!bendWall_.empty() && (mouse.buttons & Qt::LeftButton)) {
@@ -255,6 +263,7 @@ void SelectTool::mouseReleased(const ToolMouse& mouse)
     decks_.released();
     railings_.released();
     dormers_.released();
+    site_.released();
     host_.canvas().viewport()->update();
     if (!dropped.empty())
         host_.settleDroppedItem(dropped, true);

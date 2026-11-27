@@ -13,6 +13,7 @@
 #include "canvas/OverlayBuilder.h"
 #include "tools/LightStripTool.h"
 #include "panels/RailingGroup.h"
+#include "panels/SiteGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
 #include "theme/PaneFit.h"
@@ -132,6 +133,7 @@ constexpr int kLightStripPage = 12;
 constexpr int kDeckPage = 13;
 constexpr int kRailingPage = 14;
 constexpr int kDormerPage = 15;
+constexpr int kSitePage = 16;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -168,6 +170,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildDeckPage();
     buildRailingPage();
     buildDormerPage();
+    buildSitePage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -347,6 +350,10 @@ void PropertiesPanel::buildNothingPage()
 
     buildFloorSection(grid);
 
+    foundationGroup_ = new FoundationGroup(document_, controller_, grid, materialHooks(), this);
+    for (QWidget* editor : foundationGroup_->editors())
+        editors_.push_back(editor);
+
     addMaterialSection(grid, tr("Roof default"));
     buildRoofEditor(grid, roofDefault_, false);
     unusedRoofBox_ = new QWidget(grid->parentWidget());
@@ -382,6 +389,11 @@ void PropertiesPanel::buildNothingPage()
         {plynth::Surface::Trim, "Trim", "The material of skirting boards, cornices, door casings and window sills"},
         {plynth::Surface::Railing, "Railings", "The material of stair railings and the guards round stair holes"},
         {plynth::Surface::Deck, "Decks", "The material of deck, porch and terrace floors and their skirts, when the deck names none"},
+        {plynth::Surface::Foundation, "Foundation", "The material of the foundation band round the outer walls"},
+        {plynth::Surface::Ground, "Ground", "The material of the ground plane and of lawns"},
+        {plynth::Surface::Paving, "Paving", "The material of paths, driveways and paving"},
+        {plynth::Surface::Fence, "Fences", "The material of fences and gates"},
+        {plynth::Surface::BoundaryWall, "Boundary walls", "The material of site boundary walls and their copings"},
     };
     for (const DefaultRow& row : defaults) {
         plynth::MaterialTarget target;
@@ -1603,22 +1615,22 @@ void PropertiesPanel::refreshMaterialRows(int page)
         }
         if (target.kind == plynth::MaterialTarget::Kind::Default)
             note.clear();
-        showMaterialOn(slot.row, resolved, note);
+        setRowMaterial(slot.row, resolved.material, note);
     }
 }
 
-// Shows a material in a row: its swatch and name from the catalog with a note under it. No material shows
-// "No material", and one the library lacks shows its id and "not in the library" in amber.
-void PropertiesPanel::showMaterialOn(MaterialRow* row, const plynth::ResolvedMaterial& resolved, const QString& note)
+// Shows a material on a row with its swatch from the catalog, "No material" without one, and "not in the library"
+// in amber for one the library lacks.
+void PropertiesPanel::setRowMaterial(MaterialRow* row, const std::optional<std::string>& material, const QString& note)
 {
     const Theme& t = Theme::instance();
     plynth::MaterialCatalog* catalog = controller_.library() ? controller_.library()->materialCatalog() : nullptr;
-    if (!resolved.material.has_value()) {
+    if (!material.has_value()) {
         row->setContent(QPixmap(), tr("No material"), note, QString());
         return;
     }
-    const std::optional<plynth::MaterialRecord> record = catalog ? catalog->material(*resolved.material) : std::nullopt;
-    const QString id = fromCore(*resolved.material);
+    const std::optional<plynth::MaterialRecord> record = catalog ? catalog->material(*material) : std::nullopt;
+    const QString id = fromCore(*material);
     if (!record) {
         row->setContent(QPixmap(), id, QString(), tr("not in the library"));
         return;
@@ -1631,6 +1643,66 @@ void PropertiesPanel::showMaterialOn(MaterialRow* row, const plynth::ResolvedMat
     row->setContent(swatch, fromCore(record->name), note, warning);
 }
 
+// Shows a resolved material in a row, the way setRowMaterial does.
+void PropertiesPanel::showMaterialOn(MaterialRow* row, const plynth::ResolvedMaterial& resolved, const QString& note)
+{
+    setRowMaterial(row, resolved.material, note);
+}
+
+// Shows the material a site element or the foundation band names itself, or the project default of its surface.
+void PropertiesPanel::showOwnMaterial(MaterialRow* row, const std::optional<std::string>& own, plynth::Surface fallback)
+{
+    if (own.has_value()) {
+        setRowMaterial(row, own, tr("set here"));
+        return;
+    }
+    plynth::MaterialTarget target;
+    target.kind = plynth::MaterialTarget::Kind::Default;
+    target.surface = fallback;
+    setRowMaterial(row, resolveMaterial(target).material, tr("project default"));
+}
+
+// Opens the picker beside a row for a material a group sets itself, and hands the choice to done.
+void PropertiesPanel::pickOwnMaterial(QWidget* row, const std::optional<std::string>& current,
+                                      std::function<void(const std::optional<std::string>&)> done)
+{
+    LibraryHost* host = controller_.library();
+    if (host == nullptr)
+        return;
+    if (!host->materialCatalog()) {
+        controller_.showMessage(tr("There is no library with materials. Open the setup check to choose one."));
+        return;
+    }
+    pickGeneratorParam_.clear();
+    pickOwn_ = std::move(done);
+    const QPoint anchor(mapTo(window(), QPoint(0, 0)).x(), row->mapTo(window(), QPoint(0, 0)).y());
+    ensurePicker()->openAt(anchor, tr("Use the default"), current ? fromCore(*current) : QString());
+}
+
+// The hooks the site and foundation groups use to show and pick their own materials.
+MaterialHooks PropertiesPanel::materialHooks()
+{
+    MaterialHooks hooks;
+    hooks.show = [this](MaterialRow* row, const std::optional<std::string>& own, plynth::Surface fallback) {
+        showOwnMaterial(row, own, fallback);
+    };
+    hooks.pick = [this](QWidget* row, const std::optional<std::string>& current,
+                        std::function<void(const std::optional<std::string>&)> done) {
+        pickOwnMaterial(row, current, std::move(done));
+    };
+    return hooks;
+}
+
+// The page for a selected site element or the ground: the Site group with its rows, material and problems.
+void PropertiesPanel::buildSitePage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    siteGroup_ = new SiteGroup(document_, controller_, selection_, grid, materialHooks(), this);
+    for (QWidget* editor : siteGroup_->editors())
+        editors_.push_back(editor);
+}
+
 // Makes the material picker the first time it is needed.
 MaterialPicker* PropertiesPanel::ensurePicker()
 {
@@ -1639,6 +1711,8 @@ MaterialPicker* PropertiesPanel::ensurePicker()
         connect(picker_, &MaterialPicker::materialChosen, this, [this](const QString& id) {
             if (pickDormer_ != 0)
                 applyDormerMaterial(pickDormer_ == 2, id.toStdString());
+            else if (pickOwn_)
+                pickOwn_(id.toStdString());
             else if (!pickGeneratorParam_.empty())
                 editGeneratorParam(pickGeneratorParam_, plynth::GeneratorValue{id.toStdString()});
             else
@@ -1647,6 +1721,8 @@ MaterialPicker* PropertiesPanel::ensurePicker()
         connect(picker_, &MaterialPicker::cleared, this, [this]() {
             if (pickDormer_ != 0)
                 applyDormerMaterial(pickDormer_ == 2, std::nullopt);
+            else if (pickOwn_)
+                pickOwn_(std::nullopt);
             else if (!pickGeneratorParam_.empty())
                 editGeneratorParam(pickGeneratorParam_, plynth::GeneratorValue{std::string()});
             else
@@ -1670,6 +1746,7 @@ void PropertiesPanel::openPicker(size_t slotIndex, const QString& hoverMaterial)
     pickTarget_ = targetFor(slot.target, selection_.id());
     pickGeneratorParam_.clear();
     pickDormer_ = 0;
+    pickOwn_ = nullptr;
     ensurePicker();
     const plynth::ResolvedMaterial resolved = resolveMaterial(pickTarget_);
     const bool isDefault = pickTarget_.kind == plynth::MaterialTarget::Kind::Default;
@@ -1889,6 +1966,10 @@ void PropertiesPanel::refresh()
         page = kDormerPage;
         refreshDormer();
         break;
+    case SelectionKind::Site:
+        page = kSitePage;
+        siteGroup_->refresh();
+        break;
     case SelectionKind::RoofSection:
         if (selectedRoof()) {
             page = kRoofPage;
@@ -2014,6 +2095,7 @@ void PropertiesPanel::refreshNothing()
     refreshUnusedRoofEntries();
     trimGroup_->refresh();
     variationGroup_->refresh();
+    foundationGroup_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;
     newWallSpin_->setVisible(wallTool);
@@ -3438,6 +3520,7 @@ void PropertiesPanel::buildGeneratorBody(const plynth::Item& item, const plynth:
                         currentId = fromCore(std::get<std::string>(*value));
                     pickGeneratorParam_ = id;
                     pickDormer_ = 0;
+                    pickOwn_ = nullptr;
                     const QPoint anchor(mapTo(window(), QPoint(0, 0)).x(), row->mapTo(window(), QPoint(0, 0)).y());
                     ensurePicker()->openAt(anchor, tr("No material"), currentId);
                 });

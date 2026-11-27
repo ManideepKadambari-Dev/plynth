@@ -24,6 +24,7 @@ struct DeleteSet {
                                // on them stay and stand on their base
     std::vector<Id> railings;  // drawn railings named in the list, removed with them (RemoveRailingCommand)
     std::vector<Id> dormers;   // dormers named in the list, removed with them (RemoveDormerCommand)
+    std::vector<Id> site;      // gates, then fences and boundary walls, then site surfaces named in the list
 };
 
 // A delete command ready to run, or the reason it cannot be built.
@@ -44,8 +45,11 @@ struct DeleteBuild {
 // Named light strips are removed first, then named stairs (with the step strips that name them). Named lights,
 // decks, canopies, railings and dormers follow the stairs; removing walls or a deck never removes a stair, a deck,
 // a canopy, a railing or a dormer. The build reports a dormer left with no roof under it.
+// Site ids (Site.h) may be named alone or with the ids of one floor; they go last: each gate is taken out of its
+// boundary (SetBoundaryCommand, one per boundary) unless that boundary is named too, then the boundaries with
+// their gates (RemoveBoundaryCommand), then the surfaces (RemoveSiteSurfaceCommand), each in the site's list order.
 // InvalidValue for an empty list or ids on different floors, NotFound for an unknown id or one that is not an
-// item, opening, point, wall, room, stair, light, light strip, canopy, deck, railing or dormer.
+// item, opening, point, wall, room, stair, light, light strip, canopy, deck, railing, dormer or site element.
 DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids);
 
 }

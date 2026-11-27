@@ -29,6 +29,7 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include <cstdio>
 #include <string>
@@ -75,6 +76,25 @@ bool parseSize(const QString& text, QSize& out)
     if (w < 1 || h < 1)
         return false;
     out = QSize(w, h);
+    return true;
+}
+
+// Reads "x1,y1,x2,y2,..." in metres into points. Returns false when the numbers do not come in pairs.
+bool parsePoints(const QString& text, std::vector<plynth::Vec2>& out)
+{
+    out.clear();
+    const QStringList parts = text.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (parts.size() % 2 != 0)
+        return false;
+    for (qsizetype i = 0; i + 1 < parts.size(); i += 2) {
+        bool okX = false;
+        bool okY = false;
+        const double x = parts[i].trimmed().toDouble(&okX);
+        const double y = parts[i + 1].trimmed().toDouble(&okY);
+        if (!okX || !okY)
+            return false;
+        out.push_back(plynth::Vec2{x, y});
+    }
     return true;
 }
 
@@ -182,14 +202,14 @@ int main(int argc, char* argv[])
                                       QStringLiteral("Open the terminal and type this text. For checks only."),
                                       QStringLiteral("text"));
     QCommandLineOption toolOption(QStringLiteral("tool"),
-                                  QStringLiteral("Activate a tool: select, scale, wall, opening, room, stair, light, light-strip, canopy, deck, railing, dormer, furniture or detect. For checks only."),
+                                  QStringLiteral("Activate a tool: select, scale, wall, opening, room, stair, light, light-strip, canopy, deck, railing, dormer, site, furniture or detect. For checks only."),
                                   QStringLiteral("name"));
     QCommandLineOption wallCheckOption(QStringLiteral("wall-check"),
                                        QStringLiteral("With --screenshot, drive the plan with the mouse: guides:x1,y1,x2,y2, join:point,x,y "
                                                       "or split:x,y, in metres. Writes <file>.txt and <file>-middle.png. For checks only."),
                                        QStringLiteral("spec"));
     QCommandLineOption selectOption(QStringLiteral("select"),
-                                    QStringLiteral("Select the point, wall, opening, room, item, stair, light, light strip, canopy, deck, railing or dormer with this id, or first-wall. For checks only."),
+                                    QStringLiteral("Select the point, wall, opening, room, item, stair, light, light strip, canopy, deck, railing, dormer or site element with this id, ground, or first-wall. For checks only."),
                                     QStringLiteral("id"));
     QCommandLineOption floorOption(QStringLiteral("floor"),
                                    QStringLiteral("Show the floor with this id, such as f2. For checks only."), QStringLiteral("id"));
@@ -398,6 +418,29 @@ int main(int argc, char* argv[])
     parser.addOption(dormerToolOption);
     parser.addOption(addDormerOption);
     parser.addOption(dormerPreviewOption);
+    QCommandLineOption siteToolOption(QStringLiteral("site-tool"),
+                                      QStringLiteral("Activate the Site tool in a mode: path, fence, wall, gate or ground. "
+                                                     "For checks only."),
+                                      QStringLiteral("mode"));
+    QCommandLineOption siteDraftOption(QStringLiteral("site-draft"),
+                                       QStringLiteral("With --site-tool, show a line being drawn through x1,y1,x2,y2,... in "
+                                                      "metres. For checks only."),
+                                       QStringLiteral("points"));
+    QCommandLineOption addSiteOption(QStringLiteral("add-site"),
+                                     QStringLiteral("Add a site element as the Site tool does and select it: kind:points or "
+                                                    "fence:style:points, with closed: in front for a closed line. kind is "
+                                                    "path, driveway, paving, lawn, wall or fence; points are x1,y1,x2,y2,... "
+                                                    "in metres. Repeat for several. For checks only."),
+                                     QStringLiteral("spec"));
+    QCommandLineOption addGateOption(QStringLiteral("add-gate"),
+                                     QStringLiteral("Put a gate in the selected fence or wall at a distance along its line in "
+                                                    "metres, with slide for a sliding gate, then select the fence again. "
+                                                    "Repeat for several. For checks only."),
+                                     QStringLiteral("offset[,slide]"));
+    parser.addOption(siteToolOption);
+    parser.addOption(siteDraftOption);
+    parser.addOption(addSiteOption);
+    parser.addOption(addGateOption);
     parser.addOption(projectFinishOption);
     QCommandLineOption exportLicensesOnOption(QStringLiteral("export-licenses-on"),
                                               QStringLiteral("Tick the license report box of the Export window and open the window. For checks only."));
@@ -557,7 +600,7 @@ int main(int argc, char* argv[])
                                 QStringLiteral("opening"), QStringLiteral("room"), QStringLiteral("stair"),
                                 QStringLiteral("furniture"), QStringLiteral("detect"), QStringLiteral("light"),
                                 QStringLiteral("light-strip"), QStringLiteral("canopy"), QStringLiteral("deck"),
-                                QStringLiteral("railing"), QStringLiteral("dormer")};
+                                QStringLiteral("railing"), QStringLiteral("dormer"), QStringLiteral("site")};
         if (!names.contains(parser.value(toolOption).toLower()))
             return kExitBadArguments;
     }
@@ -580,6 +623,49 @@ int main(int argc, char* argv[])
         const QString side = parser.value(wallSideOption).toLower();
         if (side != QStringLiteral("left") && side != QStringLiteral("right"))
             return kExitBadArguments;
+    }
+    std::vector<plynth::Vec2> siteDraft;
+    if (parser.isSet(siteDraftOption) && !parsePoints(parser.value(siteDraftOption), siteDraft))
+        return kExitBadArguments;
+    struct SitePlace {
+        QString kind;
+        QString style;
+        std::vector<plynth::Vec2> points;
+        bool closed = false;
+    };
+    QList<SitePlace> sitePlaces;
+    for (const QString& value : parser.values(addSiteOption)) {
+        QStringList parts = value.split(QLatin1Char(':'));
+        SitePlace place;
+        if (!parts.isEmpty() && parts.front().trimmed().toLower() == QStringLiteral("closed")) {
+            place.closed = true;
+            parts.removeFirst();
+        }
+        if (parts.size() == 3 && parts[0].trimmed().toLower() == QStringLiteral("fence"))
+            place.style = parts.takeAt(1).trimmed().toLower();
+        if (parts.size() != 2 || !parsePoints(parts[1], place.points))
+            return kExitBadArguments;
+        place.kind = parts[0].trimmed().toLower();
+        if (place.kind == QStringLiteral("fence") && place.style.isEmpty())
+            place.style = QStringLiteral("posts_rails");
+        sitePlaces.append(place);
+    }
+    struct GatePlace {
+        double offset = 0.0;
+        bool sliding = false;
+    };
+    QList<GatePlace> gatePlaces;
+    for (const QString& value : parser.values(addGateOption)) {
+        const QStringList parts = value.split(QLatin1Char(','));
+        bool ok = false;
+        GatePlace place;
+        if (parts.size() == 1 || parts.size() == 2)
+            place.offset = parts[0].toDouble(&ok);
+        if (parts.size() == 2)
+            place.sliding = parts[1].trimmed().toLower() == QStringLiteral("slide");
+        if (!ok || (parts.size() == 2 && !place.sliding))
+            return kExitBadArguments;
+        gatePlaces.append(place);
     }
     double furnitureX = 0.0;
     double furnitureY = 0.0;
@@ -990,6 +1076,12 @@ int main(int argc, char* argv[])
         window.activateToolByName(QStringLiteral("dormer"));
     for (const DormerPlace& place : dormerPlaces)
         window.addDormerForCheck(place.x, place.y, place.type);
+    for (const SitePlace& place : sitePlaces)
+        window.addSiteForCheck(place.kind, place.style, place.points, place.closed);
+    for (const GatePlace& place : gatePlaces)
+        window.addGateForCheck(place.offset, place.sliding);
+    if (parser.isSet(siteToolOption))
+        window.showSiteToolForCheck(parser.value(siteToolOption), siteDraft);
     if (parser.isSet(alignImageOption))
         window.setAlignImage(true);
     if (parser.isSet(roofSectionsOption))

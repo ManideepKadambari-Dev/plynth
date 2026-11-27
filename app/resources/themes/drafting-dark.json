@@ -58,6 +58,9 @@
     "railingLine": 2,
     "railingPost": 6,
     "railingGlassGap": 4,
+    "siteLine": 2,
+    "siteWallLine": 6,
+    "gateLine": 2,
     "proposalDash": 4,
     "pickerColumnWidth": 220,
     "pickerRowHeight": 28,
@@ -103,6 +106,7 @@
     "proposalFillAlpha": 40,
     "proposalLineAlpha": 220,
     "itemFillAlpha": 153,
+    "siteFillAlpha": 46,
     "scrollHandleAlpha": 110
   },
   "terminal": {

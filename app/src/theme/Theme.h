@@ -79,6 +79,12 @@ public:
     int railingLine() const { return railingLine_; }
     int railingPost() const { return railingPost_; }
     int railingGlassGap() const { return railingGlassGap_; }
+    // Site elements on the plan: the width of a fence line, of a boundary wall and of a gate's leaf and arc, in
+    // canvas pixels, and how strongly paths and other site surfaces are filled.
+    int siteLine() const { return siteLine_; }
+    int siteWallLine() const { return siteWallLine_; }
+    int gateLine() const { return gateLine_; }
+    int siteFillAlpha() const { return siteFillAlpha_; }
     int pickerColumnWidth() const { return pickerColumnWidth_; }
     int pickerRowHeight() const { return pickerRowHeight_; }
     int materialSwatch() const { return materialSwatch_; }
@@ -169,6 +175,10 @@ private:
     int railingLine_ = 2;
     int railingPost_ = 6;
     int railingGlassGap_ = 4;
+    int siteLine_ = 2;
+    int siteWallLine_ = 6;
+    int gateLine_ = 2;
+    int siteFillAlpha_ = 46;
     int pickerColumnWidth_ = 220;
     int pickerRowHeight_ = 28;
     int materialSwatch_ = 20;

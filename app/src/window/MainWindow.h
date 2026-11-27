@@ -316,6 +316,16 @@ public:
     bool addDormerForCheck(double x, double y, const QString& type);
     // For checks only: switches to the Dormer tool and shows where a new dormer would go at a place in metres.
     bool showDormerPreview(double x, double y);
+    // For checks only: switches to the Site tool in a mode ("path", "fence", "wall", "gate" or "ground") and, with
+    // points in metres, shows a line being drawn through them. False when the tool or the mode is not available.
+    bool showSiteToolForCheck(const QString& mode, const std::vector<plynth::Vec2>& points);
+    // For checks only: adds a site element as the Site tool does and selects it. kind is "path", "driveway",
+    // "paving", "lawn", "wall" or "fence", style a railing style for a fence. False when it was refused.
+    bool addSiteForCheck(const QString& kind, const QString& style, const std::vector<plynth::Vec2>& points,
+                         bool closed);
+    // For checks only: puts a gate in the selected fence or boundary wall at a distance along its line, as a click
+    // with the Gate mode does, then selects the fence or wall again. False when it was refused.
+    bool addGateForCheck(double offset, bool sliding);
     // For checks only: opens the door and window picker of the selected opening, hovering an asset when given.
     bool showOpeningAssetPicker(const QString& hoverAsset);
     // For checks only: shows the project page of Properties scrolled to the Trim and Variation groups.

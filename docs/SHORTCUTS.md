@@ -41,6 +41,7 @@ Setting the plan image can be undone. A new project from an image starts with th
 | B | Deck tool, to draw a deck or terrace |
 | H | Railing tool, to draw a railing or put one round a deck |
 | M | Dormer tool, to place a dormer on a pitched roof |
+| Y | Site tool, to draw paths, lawns, fences, boundary walls and gates round the building |
 | P | Furniture tool, to place furniture |
 | D | Detect tool |
 | ] | Turn the selected item 90 degrees clockwise |
