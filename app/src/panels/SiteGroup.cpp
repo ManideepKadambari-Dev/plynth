@@ -501,7 +501,7 @@ void SiteGroup::refresh()
         for (const plynth::Gate& entry : boundary->gates)
             ids << fromCore(entry.id);
         gates_->setText(ids.isEmpty() ? tr("None") : ids.join(QStringLiteral(", ")));
-        problems = siteProblemTexts(*boundary);
+        problems = siteProblemTexts(*boundary) + siteBuildProblemTexts(plan, boundary->id);
         own = boundary->material;
     } else if (gate != nullptr) {
         title_->setText(gate->sliding ? tr("Sliding gate") : tr("Gate"));
@@ -516,7 +516,7 @@ void SiteGroup::refresh()
             const QSignalBlocker blocker(opens_);
             opens_->setCurrentIndex(gate->sliding ? 1 : 0);
         }
-        problems = siteProblemTexts(*owner);
+        problems = siteProblemTexts(*owner) + siteBuildProblemTexts(plan, gate->id);
         own = gate->material;
     } else if (surface != nullptr) {
         title_->setText(siteSurfaceKindText(surface->kind));
@@ -526,7 +526,7 @@ void SiteGroup::refresh()
         }
         setSpin(thickness_, surface->thickness);
         line_->setText(tr("%1 corners").arg(surface->outline.size()));
-        problems = siteProblemTexts(*surface);
+        problems = siteProblemTexts(*surface) + siteBuildProblemTexts(plan, surface->id);
         own = surface->material;
     } else if (ground) {
         title_->setText(tr("Ground"));

@@ -3,12 +3,14 @@
 
 #include <plynth/core/Command.h>
 #include <plynth/core/Site.h>
+#include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/SiteCommands.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
+#include <vector>
 
 using namespace plynth;
 using namespace plynth::test;
@@ -357,4 +359,38 @@ TEST_CASE("SetSiteGroundCommand and SetFoundationCommand set their values and un
     CHECK(s.code == ErrorCode::InvalidValue);
     CHECK(s.message == "The foundation step out must be from 0 to 0.3 metres.");
     CHECK(p.plan == before.plan);
+}
+
+TEST_CASE("makeDeleteCommand removes gates, boundaries and surfaces in one undo step", "[site][commands]")
+{
+    Project p = projectWithSite();
+    const Project before = p;
+    const std::vector<Id> ids{"ss1", "g1", "sb2"};
+    DeleteBuild build = makeDeleteCommand(p.plan, ids);
+    requireOk(build.status);
+    CHECK(build.removes.site == std::vector<Id>{"g1", "sb2", "ss1"});
+    requireOk(build.command->apply(p));
+    requirePlanValid(p.plan);
+    REQUIRE(p.plan.site.boundaries.size() == 1);
+    CHECK(p.plan.site.boundaries[0].gates.empty());
+    REQUIRE(p.plan.site.surfaces.size() == 1);
+    CHECK(p.plan.site.surfaces[0].id == "ss2");
+    build.command->undo(p);
+    CHECK(p.plan == before.plan);
+
+    // A gate named with its own boundary goes with the boundary.
+    const std::vector<Id> both{"g1", "sb1"};
+    DeleteBuild whole = makeDeleteCommand(p.plan, both);
+    requireOk(whole.status);
+    CHECK(whole.removes.site == std::vector<Id>{"sb1"});
+
+    // Site ids may go with the objects of one floor.
+    const std::vector<Id> mixed{"ss2", "w1"};
+    DeleteBuild withWall = makeDeleteCommand(p.plan, mixed);
+    requireOk(withWall.status);
+    CHECK(withWall.removes.walls == std::vector<Id>{"w1"});
+    CHECK(withWall.removes.site == std::vector<Id>{"ss2"});
+
+    const std::vector<Id> unknown{"sb9"};
+    CHECK(makeDeleteCommand(p.plan, unknown).status.code == ErrorCode::NotFound);
 }

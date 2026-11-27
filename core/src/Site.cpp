@@ -1,5 +1,6 @@
 #include "plynth/core/Site.h"
 
+#include "plynth/core/BuildGeometry.h"
 #include "plynth/core/Railings.h"
 
 #include "SiteSupport.h"
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -70,7 +72,7 @@ std::string boundaryWord(const SiteBoundary& boundary)
 }
 
 // Checks the gates of a boundary against its line: each on one straight piece and none overlapping another.
-Status checkGates(const SiteBoundary& boundary, const site::BoundaryLine& line)
+Status checkGates(const SiteBoundary& boundary, const BoundaryLine& line)
 {
     for (const Gate& gate : boundary.gates) {
         const std::string name = gate.id.empty() ? std::string("The gate") : "The gate " + gate.id;
@@ -79,7 +81,7 @@ Status checkGates(const SiteBoundary& boundary, const site::BoundaryLine& line)
         if (!std::isfinite(gate.offset)) return fail(ErrorCode::InvalidValue, "The gate offset must be a finite number.");
         const double from = gate.offset - gate.width / 2.0;
         const double to = gate.offset + gate.width / 2.0;
-        if (!site::pieceHolding(line, from, to)) {
+        if (!linePieceHolding(line, from, to)) {
             return fail(ErrorCode::InvalidValue,
                         name + " must lie wholly on one straight piece of the " + boundaryWord(boundary) + " line.");
         }
@@ -109,7 +111,7 @@ Status checkSiteBoundary(const SiteBoundary& boundary)
     if (boundary.points.size() < 2) {
         return fail(ErrorCode::InvalidValue, "A " + boundaryWord(boundary) + " line needs at least two points.");
     }
-    const site::BoundaryLine line = site::boundaryLineOf(boundary);
+    const BoundaryLine line = boundaryLine(boundary);
     if (boundary.closed && line.points.size() < 3) {
         return fail(ErrorCode::InvalidValue, "A closed " + boundaryWord(boundary) + " line needs at least three points.");
     }
@@ -189,7 +191,189 @@ Status checkFoundation(const Foundation& foundation)
 // Adds up the straight pieces of a boundary's line.
 double boundaryLength(const SiteBoundary& boundary)
 {
-    return site::boundaryLineOf(boundary).length;
+    return boundaryLine(boundary).length;
+}
+
+// Works out a boundary's line: repeats dropped, a last point on the first closing it, and the pieces measured.
+BoundaryLine boundaryLine(const SiteBoundary& boundary)
+{
+    BoundaryLine line;
+    for (const PlanXY& p : boundary.points) {
+        if (!std::isfinite(p.x) || !std::isfinite(p.y)) return {};
+        const Vec2 v{p.x, p.y};
+        if (line.points.empty() || distance(line.points.back(), v) >= site::kSamePoint) line.points.push_back(v);
+    }
+    line.closed = boundary.closed;
+    if (line.points.size() >= 3 && distance(line.points.front(), line.points.back()) < site::kSamePoint) {
+        line.points.pop_back();
+        line.closed = true;
+    }
+    if (line.points.size() < 3) line.closed = false;
+    const std::size_t n = line.points.size();
+    if (n < 2) return line;
+    const std::size_t pieces = line.closed ? n : n - 1;
+    for (std::size_t i = 0; i < pieces; ++i) {
+        const double piece = distance(line.points[i], line.points[(i + 1) % n]);
+        line.starts.push_back(line.length);
+        line.lengths.push_back(piece);
+        line.length += piece;
+    }
+    return line;
+}
+
+// Finds the piece whose start and end hold both distances.
+std::optional<std::size_t> linePieceHolding(const BoundaryLine& line, double from, double to)
+{
+    if (!std::isfinite(from) || !std::isfinite(to) || from > to) return std::nullopt;
+    for (std::size_t i = 0; i < line.starts.size(); ++i) {
+        if (from >= line.starts[i] - site::kOnRunSlack && to <= line.starts[i] + line.lengths[i] + site::kOnRunSlack) return i;
+    }
+    return std::nullopt;
+}
+
+// Walks the pieces until the distance is reached.
+Vec2 linePointAt(const BoundaryLine& line, double s)
+{
+    const std::size_t n = line.points.size();
+    if (n == 0) return {};
+    if (line.starts.empty() || line.length <= 0.0 || !std::isfinite(s)) return line.points.front();
+    if (line.closed) {
+        s = std::fmod(s, line.length);
+        if (s < 0.0) s += line.length;
+    }
+    s = std::clamp(s, 0.0, line.length);
+    for (std::size_t i = 0; i < line.starts.size(); ++i) {
+        if (s <= line.starts[i] + line.lengths[i] || i + 1 == line.starts.size()) {
+            const Vec2 a = line.points[i];
+            const Vec2 b = line.points[(i + 1) % n];
+            const double t = line.lengths[i] > 0.0 ? std::clamp((s - line.starts[i]) / line.lengths[i], 0.0, 1.0) : 0.0;
+            return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
+        }
+    }
+    return line.points.back();
+}
+
+// Lists the ends of the stretch and every corner strictly between them.
+std::vector<Vec2> lineStretch(const BoundaryLine& line, double from, double to)
+{
+    std::vector<Vec2> out;
+    const std::size_t n = line.points.size();
+    if (n < 2 || line.starts.empty() || !(to - from > site::kSamePoint)) return out;
+    out.push_back(linePointAt(line, from));
+    const std::size_t corners = line.closed ? 2 * n : n;
+    for (std::size_t k = 0; k < corners; ++k) {
+        const double at = line.closed ? line.starts[k % n] + static_cast<double>(k / n) * line.length
+                                      : (k < line.starts.size() ? line.starts[k] : line.length);
+        if (at > from + site::kSamePoint && at < to - site::kSamePoint) out.push_back(line.points[k % n]);
+    }
+    out.push_back(linePointAt(line, to));
+    return out;
+}
+
+// Tries every piece and keeps the nearest place.
+LinePlace placeOnLine(const BoundaryLine& line, Vec2 at)
+{
+    LinePlace best;
+    best.distance = std::numeric_limits<double>::infinity();
+    const std::size_t n = line.points.size();
+    for (std::size_t i = 0; i < line.starts.size(); ++i) {
+        const SegmentProjection p = projectOntoSegment(at, line.points[i], line.points[(i + 1) % n]);
+        if (p.distance < best.distance) {
+            best.distance = p.distance;
+            best.offset = line.starts[i] + p.offset;
+            best.piece = i;
+            best.pieceStart = line.starts[i];
+            best.pieceEnd = line.starts[i] + line.lengths[i];
+        }
+    }
+    return best;
+}
+
+// Places the gates that fit, then lists the stretches between them.
+BoundaryLayout boundaryLayout(const SiteBoundary& boundary)
+{
+    BoundaryLayout layout;
+    layout.line = boundaryLine(boundary);
+    const BoundaryLine& line = layout.line;
+    if (line.starts.empty() || line.length <= 0.0) return layout;
+    for (std::size_t i = 0; i < boundary.gates.size(); ++i) {
+        const Gate& gate = boundary.gates[i];
+        const double from = gate.offset - gate.width / 2.0;
+        const double to = gate.offset + gate.width / 2.0;
+        if (!(gate.width > 0.0) || !linePieceHolding(line, from, to)) {
+            layout.offLine.push_back(i);
+            continue;
+        }
+        const bool overlaps = std::any_of(layout.gates.begin(), layout.gates.end(), [&](const PlacedGate& other) {
+            return from < other.to - site::kOnRunSlack && to > other.from + site::kOnRunSlack;
+        });
+        if (overlaps) {
+            layout.overlapping.push_back(i);
+            continue;
+        }
+        layout.gates.push_back({i, std::max(0.0, from), std::min(line.length, to)});
+    }
+    std::sort(layout.gates.begin(), layout.gates.end(), [](const PlacedGate& a, const PlacedGate& b) { return a.from < b.from; });
+
+    const std::vector<PlacedGate>& gates = layout.gates;
+    if (gates.empty()) {
+        std::vector<Vec2> whole = lineStretch(line, 0.0, line.length);
+        if (line.closed && !whole.empty()) whole.back() = whole.front();
+        if (whole.size() >= 2) layout.stretches.push_back(std::move(whole));
+        return layout;
+    }
+    const double room = boundary.kind == BoundaryKind::Wall ? 0.0 : kGatePostRoom;
+    std::vector<std::pair<double, double>> spans;
+    for (std::size_t i = 0; i + 1 < gates.size(); ++i) spans.emplace_back(gates[i].to + room, gates[i + 1].from - room);
+    if (line.closed) {
+        spans.emplace_back(gates.back().to + room, gates.front().from + line.length - room);
+    } else {
+        spans.emplace(spans.begin(), 0.0, gates.front().from - room);
+        spans.emplace_back(gates.back().to + room, line.length);
+    }
+    for (const auto& [from, to] : spans) {
+        std::vector<Vec2> stretch = lineStretch(line, from, to);
+        if (stretch.size() >= 2) layout.stretches.push_back(std::move(stretch));
+    }
+    return layout;
+}
+
+// Runs the site maker on a copy of the plan that holds only what the element's problems depend on.
+std::vector<BuildProblem> siteProblems(const Plan& plan, std::string_view id)
+{
+    std::vector<BuildProblem> out;
+    if (plan.floors.empty() || id.empty()) return out;
+    Project project;
+    project.plan = plan;
+    Site& site = project.plan.site;
+    site.ground.enabled = false;
+    std::vector<Id> wanted{Id(id)};
+    const SiteBoundary* owner = nullptr;
+    if (const SiteBoundary* boundary = findBoundary(plan, id)) {
+        for (const Gate& gate : boundary->gates) wanted.push_back(gate.id);
+        site.boundaries = {*boundary};
+        site.surfaces.clear();
+    } else if (findGate(plan, id, &owner) && owner) {
+        site.boundaries = {*owner};
+        site.surfaces.clear();
+    } else if (findSiteSurface(plan, id)) {
+        site.boundaries.clear();
+    } else {
+        return out;
+    }
+    const std::vector<double> levels = floorElevations(project.plan);
+    const std::vector<FloorBuild> floors;
+    PartInput input;
+    input.project = &project;
+    input.levels = &levels;
+    input.floors = &floors;
+    for (const PartMaker* maker : allPartMakers()) {
+        if (maker->id() != "site") continue;
+        for (BuildProblem& problem : maker->siteParts(input).problems) {
+            if (std::find(wanted.begin(), wanted.end(), problem.object) != wanted.end()) out.push_back(std::move(problem));
+        }
+    }
+    return out;
 }
 
 }

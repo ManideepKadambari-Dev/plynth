@@ -21,8 +21,6 @@ namespace plynth::app {
 
 namespace {
 
-constexpr double kSamePlace = 1e-6;
-
 // Turns a core text into Qt text.
 QString fromCore(std::string_view text)
 {
@@ -35,23 +33,6 @@ QString styleName(const std::string& styleId)
     if (const plynth::RailingStyle* style = plynth::findRailingStyle(styleId))
         return fromCore(style->name());
     return fromCore(styleId);
-}
-
-// The points of a line between two distances along it, in metres.
-std::vector<plynth::Vec2> pieceBetween(const std::vector<plynth::Vec2>& line, double from, double to)
-{
-    std::vector<plynth::Vec2> out;
-    if (line.size() < 2 || to - from < kSamePlace)
-        return out;
-    out.push_back(pointAlongLine(line, from));
-    double walked = 0.0;
-    for (std::size_t i = 1; i < line.size(); ++i) {
-        walked += std::hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y);
-        if (walked > from + kSamePlace && walked < to - kSamePlace)
-            out.push_back(line[i]);
-    }
-    out.push_back(pointAlongLine(line, to));
-    return out;
 }
 
 // A line in metres as a polygon in image pixels.
@@ -137,68 +118,13 @@ QStringList siteProblemTexts(const plynth::SiteSurface& surface)
     return texts;
 }
 
-// Drops points that repeat the one before and closes the line when the boundary is closed.
-std::vector<plynth::Vec2> boundaryPolyline(const plynth::SiteBoundary& boundary)
+// The messages of the build problems core finds for the element.
+QStringList siteBuildProblemTexts(const plynth::Plan& plan, const std::string& id)
 {
-    std::vector<plynth::Vec2> line;
-    for (const plynth::PlanXY& p : boundary.points) {
-        if (!std::isfinite(p.x) || !std::isfinite(p.y))
-            continue;
-        if (line.empty() || std::hypot(p.x - line.back().x, p.y - line.back().y) >= kSamePlace)
-            line.push_back(plynth::Vec2{p.x, p.y});
-    }
-    if (boundary.closed && line.size() >= 3 &&
-        std::hypot(line.front().x - line.back().x, line.front().y - line.back().y) >= kSamePlace)
-        line.push_back(line.front());
-    return line;
-}
-
-// Walks every piece of the line and keeps the nearest place.
-LinePlace placeOnLine(const std::vector<plynth::Vec2>& line, plynth::Vec2 at)
-{
-    LinePlace best;
-    best.distance = std::numeric_limits<double>::max();
-    double walked = 0.0;
-    for (std::size_t i = 1; i < line.size(); ++i) {
-        const plynth::Vec2 a = line[i - 1];
-        const plynth::Vec2 b = line[i];
-        const double dx = b.x - a.x;
-        const double dy = b.y - a.y;
-        const double length = std::hypot(dx, dy);
-        double along = 0.0;
-        if (length > kSamePlace)
-            along = std::clamp(((at.x - a.x) * dx + (at.y - a.y) * dy) / length, 0.0, length);
-        const double px = length > kSamePlace ? a.x + dx * along / length : a.x;
-        const double py = length > kSamePlace ? a.y + dy * along / length : a.y;
-        const double distance = std::hypot(at.x - px, at.y - py);
-        if (distance < best.distance) {
-            best.distance = distance;
-            best.offset = walked + along;
-            best.piece = i - 1;
-            best.pieceStart = walked;
-            best.pieceEnd = walked + length;
-        }
-        walked += length;
-    }
-    return best;
-}
-
-// Walks the pieces until the distance is reached.
-plynth::Vec2 pointAlongLine(const std::vector<plynth::Vec2>& line, double s)
-{
-    if (line.empty())
-        return plynth::Vec2{};
-    double walked = 0.0;
-    for (std::size_t i = 1; i < line.size(); ++i) {
-        const double length = std::hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y);
-        if (walked + length >= s && length > kSamePlace) {
-            const double t = std::clamp((s - walked) / length, 0.0, 1.0);
-            return plynth::Vec2{line[i - 1].x + (line[i].x - line[i - 1].x) * t,
-                                line[i - 1].y + (line[i].y - line[i - 1].y) * t};
-        }
-        walked += length;
-    }
-    return s <= 0.0 ? line.front() : line.back();
+    QStringList texts;
+    for (const plynth::BuildProblem& problem : plynth::siteProblems(plan, id))
+        texts << fromCore(problem.message);
+    return texts;
 }
 
 // Builds the surfaces first, so the lines are drawn over them, then each boundary with its gates.
@@ -227,21 +153,20 @@ void addOverlaySite(OverlayData& overlay, const plynth::Plan& plan, const plynth
         entry.wall = boundary.kind == plynth::BoundaryKind::Wall;
         for (const plynth::PlanXY& p : boundary.points)
             entry.points << QPointF(p.x * ppm, p.y * ppm);
-        const std::vector<plynth::Vec2> line = boundaryPolyline(boundary);
+        const plynth::BoundaryLayout layout = plynth::boundaryLayout(boundary);
+        std::vector<plynth::Vec2> line = layout.line.points;
+        if (layout.line.closed && !line.empty())
+            line.push_back(line.front());
         entry.line = toScene(line, ppm);
-        double length = 0.0;
-        for (std::size_t i = 1; i < line.size(); ++i)
-            length += std::hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y);
+        const double length = layout.line.length;
 
-        std::vector<std::pair<double, double>> openings;
         for (const plynth::Gate& gate : boundary.gates) {
             const double from = std::clamp(gate.offset - gate.width / 2.0, 0.0, length);
             const double to = std::clamp(gate.offset + gate.width / 2.0, 0.0, length);
-            openings.emplace_back(from, to);
             OverlayGate drawn;
             drawn.id = fromCore(gate.id);
-            const plynth::Vec2 a = pointAlongLine(line, from);
-            const plynth::Vec2 b = pointAlongLine(line, to);
+            const plynth::Vec2 a = plynth::linePointAt(layout.line, from);
+            const plynth::Vec2 b = plynth::linePointAt(layout.line, to);
             drawn.from = QPointF(a.x * ppm, a.y * ppm);
             drawn.to = QPointF(b.x * ppm, b.y * ppm);
             drawn.sliding = gate.sliding;
@@ -250,15 +175,8 @@ void addOverlaySite(OverlayData& overlay, const plynth::Plan& plan, const plynth
                             .arg(gate.width, 0, 'f', 2);
             entry.gates.append(drawn);
         }
-        std::sort(openings.begin(), openings.end());
-        double at = 0.0;
-        for (const auto& [from, to] : openings) {
-            if (from > at)
-                entry.runs.append(toScene(pieceBetween(line, at, from), ppm));
-            at = std::max(at, to);
-        }
-        if (length > at)
-            entry.runs.append(toScene(pieceBetween(line, at, length), ppm));
+        for (const std::vector<plynth::Vec2>& stretch : layout.stretches)
+            entry.runs.append(toScene(stretch, ppm));
 
         const QStringList problems = siteProblemTexts(boundary);
         entry.problem = !problems.isEmpty();

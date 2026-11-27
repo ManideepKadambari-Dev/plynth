@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -846,4 +847,109 @@ TEST_CASE("the site goes through the build into the job", "[site][parts][schema]
     const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
     INFO(problem);
     CHECK(problem.empty());
+}
+
+TEST_CASE("boundaryLine measures the pieces and closes on a repeated first point", "[site]")
+{
+    const BoundaryLine open = boundaryLine(fenceOf("", {{0.0, 0.0}, {3.0, 0.0}, {3.0, 0.0}, {3.0, 4.0}}));
+    CHECK_FALSE(open.closed);
+    REQUIRE(open.points.size() == 3);
+    CHECK(open.starts == std::vector<double>{0.0, 3.0});
+    CHECK(open.lengths == std::vector<double>{3.0, 4.0});
+    CHECK(open.length == Approx(7.0));
+
+    const BoundaryLine loop = boundaryLine(fenceOf("", {{0.0, 0.0}, {4.0, 0.0}, {4.0, 4.0}, {0.0, 4.0}, {0.0, 0.0}}));
+    CHECK(loop.closed);
+    CHECK(loop.points.size() == 4);
+    CHECK(loop.lengths.size() == 4);
+    CHECK(loop.length == Approx(16.0));
+
+    CHECK(boundaryLine(fenceOf("", {{0.0, 0.0}, {std::numeric_limits<double>::quiet_NaN(), 1.0}})).points.empty());
+}
+
+TEST_CASE("linePointAt, lineStretch and linePieceHolding walk the line", "[site]")
+{
+    const BoundaryLine open = boundaryLine(fenceOf("", {{0.0, 0.0}, {3.0, 0.0}, {3.0, 4.0}}));
+    CHECK(linePointAt(open, 1.5) == Vec2{1.5, 0.0});
+    CHECK(linePointAt(open, 5.0) == Vec2{3.0, 2.0});
+    CHECK(linePointAt(open, -1.0) == Vec2{0.0, 0.0});
+    CHECK(linePointAt(open, 99.0) == Vec2{3.0, 4.0});
+    CHECK(lineStretch(open, 1.0, 5.0) == std::vector<Vec2>{{1.0, 0.0}, {3.0, 0.0}, {3.0, 2.0}});
+    CHECK(lineStretch(open, 2.0, 2.0).empty());
+    CHECK(linePieceHolding(open, 0.5, 2.5) == std::optional<std::size_t>(0));
+    CHECK(linePieceHolding(open, 3.5, 7.0) == std::optional<std::size_t>(1));
+    CHECK_FALSE(linePieceHolding(open, 2.5, 3.5));
+    CHECK_FALSE(linePieceHolding(open, 6.5, 7.5));
+
+    const BoundaryLine loop = boundaryLine(fenceOf("", rectangle(0.0, 0.0, 4.0, 4.0), true));
+    CHECK(linePointAt(loop, 17.0) == Vec2{1.0, 0.0});
+    CHECK(linePointAt(loop, -1.0) == Vec2{0.0, 1.0});
+    CHECK(lineStretch(loop, 14.0, 18.0) == std::vector<Vec2>{{0.0, 2.0}, {0.0, 0.0}, {2.0, 0.0}});
+}
+
+TEST_CASE("placeOnLine finds the nearest place and its piece", "[site]")
+{
+    const BoundaryLine loop = boundaryLine(fenceOf("", rectangle(0.0, 0.0, 4.0, 4.0), true));
+    const LinePlace place = placeOnLine(loop, {-0.5, 3.0});
+    CHECK(place.piece == 3);
+    CHECK(place.offset == Approx(13.0));
+    CHECK(place.distance == Approx(0.5));
+    CHECK(place.pieceStart == Approx(12.0));
+    CHECK(place.pieceEnd == Approx(16.0));
+    CHECK(std::isinf(placeOnLine(boundaryLine(fenceOf("", {{0.0, 0.0}})), {1.0, 1.0}).distance));
+}
+
+TEST_CASE("boundaryLayout places the gates and lists the stretches between them", "[site]")
+{
+    SiteBoundary fence = fenceOf("sb1", {{0.0, 0.0}, {10.0, 0.0}, {10.0, 5.0}});
+    fence.gates = {gateOf("g1", 12.0, 1.0), gateOf("g2", 5.0, 1.0), gateOf("g3", 9.8, 1.0), gateOf("g4", 5.3, 1.0)};
+    const BoundaryLayout layout = boundaryLayout(fence);
+    REQUIRE(layout.gates.size() == 2);
+    CHECK(layout.gates[0].index == 1);
+    CHECK(layout.gates[0].from == Approx(4.5));
+    CHECK(layout.gates[1].index == 0);
+    CHECK(layout.offLine == std::vector<std::size_t>{2});
+    CHECK(layout.overlapping == std::vector<std::size_t>{3});
+    REQUIRE(layout.stretches.size() == 3);
+    REQUIRE(layout.stretches[0].size() == 2);
+    CHECK(layout.stretches[0][0] == Vec2{0.0, 0.0});
+    CHECK(layout.stretches[0][1].x == Approx(4.5 - kGatePostRoom));
+    CHECK(layout.stretches[1].front().x == Approx(5.5 + kGatePostRoom));
+    CHECK(layout.stretches[1].back().y == Approx(1.5 - kGatePostRoom));
+    CHECK(layout.stretches[2].back() == Vec2{10.0, 5.0});
+
+    SiteBoundary wall = fence;
+    wall.kind = BoundaryKind::Wall;
+    CHECK(boundaryLayout(wall).stretches[0].back().x == Approx(4.5));
+
+    const BoundaryLayout loop = boundaryLayout(fenceOf("sb2", rectangle(0.0, 0.0, 4.0, 4.0), true));
+    REQUIRE(loop.stretches.size() == 1);
+    CHECK(loop.stretches[0].size() == 5);
+    CHECK(loop.stretches[0].front() == loop.stretches[0].back());
+}
+
+TEST_CASE("siteProblems gives the build problems of one site element", "[site]")
+{
+    Plan plan = buildProject().plan;
+    SiteBoundary fence = fenceOf("sb1", {{-2.0, 2.0}, {6.0, 2.0}});
+    fence.gates = {gateOf("g1", 7.9, 1.0), gateOf("g2", 7.0, 1.0)};
+    plan.site.boundaries = {fence, fenceOf("sb2", {{6.0, 6.0}, {9.0, 6.0}})};
+    plan.site.surfaces = {surfaceOf("ss1", rectangle(3.0, 1.0, 6.0, 2.0)), surfaceOf("ss2", rectangle(6.0, 5.0, 8.0, 7.0))};
+
+    const std::vector<BuildProblem> ofFence = siteProblems(plan, "sb1");
+    REQUIRE(ofFence.size() == 2);
+    CHECK(ofFence[0].code == "site_overlaps_building");
+    CHECK(ofFence[1].code == "gate_off_boundary");
+    CHECK(ofFence[1].object == "g1");
+    const std::vector<BuildProblem> ofGate = siteProblems(plan, "g1");
+    REQUIRE(ofGate.size() == 1);
+    CHECK(ofGate[0].code == "gate_off_boundary");
+    CHECK(siteProblems(plan, "g2").empty());
+    CHECK(siteProblems(plan, "sb2").empty());
+    const std::vector<BuildProblem> ofPath = siteProblems(plan, "ss1");
+    REQUIRE(ofPath.size() == 1);
+    CHECK(ofPath[0].code == "site_overlaps_building");
+    CHECK(siteProblems(plan, "ss2").empty());
+    CHECK(siteProblems(plan, "w1").empty());
+    CHECK(siteProblems(plan, "").empty());
 }

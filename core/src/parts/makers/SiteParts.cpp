@@ -30,7 +30,6 @@ constexpr double kFlatSurface = 1e-4;      // metres; a thinner surface is one f
 constexpr double kCopingHeight = 0.06;     // metres
 constexpr double kCopingOverhang = 0.03;   // metres past each face of a boundary wall
 constexpr double kGateGap = 0.02;          // metres between a gate leaf and the posts or wall ends
-constexpr double kPostRoom = 0.05;         // metres a fence stops short of a gate, so its end post stays outside
 constexpr double kGateMember = 0.05;       // metres; the frame of a gate leaf
 constexpr double kGateBar = 0.02;          // metres; the infill bars of a gate leaf
 constexpr double kGateBarGap = 0.12;       // metres; the most between two infill bars
@@ -91,14 +90,6 @@ std::vector<RailingRun> groundRuns(const std::vector<Vec2>& points)
         out.push_back(groundRun(points[i], points[i + 1]));
     }
     return out;
-}
-
-// The runs of a closed line all round, the last back to the first point.
-std::vector<RailingRun> loopRuns(const site::BoundaryLine& line)
-{
-    std::vector<Vec2> points = line.points;
-    points.push_back(points.front());
-    return groundRuns(points);
 }
 
 // The pieces of a gate leaf in its own run's frame: a frame of stiles and rails with bars between, and for a
@@ -172,12 +163,12 @@ bool insideAny(Vec2 p, const std::vector<RingPiece>& pieces)
 }
 
 // Says whether any stretch of a boundary's line runs through the pieces.
-bool lineCrosses(const site::BoundaryLine& line, const std::vector<RingPiece>& pieces)
+bool lineCrosses(const BoundaryLine& line, const std::vector<RingPiece>& pieces)
 {
     if (pieces.empty() || line.length <= 0.0) return false;
     const double count = std::min(std::ceil(line.length / kSampleStep), 1.0e5);
     for (double k = 0.0; k < count; k += 1.0) {
-        if (insideAny(site::pointAlong(line, (k + 0.5) * line.length / count), pieces)) return true;
+        if (insideAny(linePointAt(line, (k + 0.5) * line.length / count), pieces)) return true;
     }
     return false;
 }
@@ -191,13 +182,6 @@ void widen(double& x0, double& y0, double& x1, double& y1, Vec2 p)
     x1 = std::max(x1, p.x);
     y1 = std::max(y1, p.y);
 }
-
-// A gate that is built: where it lies along its boundary's line.
-struct PlacedGate {
-    const Gate* gate = nullptr;
-    double from = 0.0;
-    double to = 0.0;
-};
 
 // Makes the site round the building: the ground, the surfaces, the fences and walls and their gates.
 class SiteMaker final : public PartMaker {
@@ -307,7 +291,8 @@ private:
     {
         const bool wall = boundary.kind == BoundaryKind::Wall;
         const std::string word = wall ? "Boundary wall " : "Fence ";
-        const site::BoundaryLine line = site::boundaryLineOf(boundary);
+        const BoundaryLayout layout = boundaryLayout(boundary);
+        const BoundaryLine& line = layout.line;
         if (line.starts.empty() || line.length <= 0.0) {
             out.problems.push_back(siteProblem(boundary.id, "site_outline_invalid", BuildSeverity::Error,
                                                word + boundary.id + " has no length, so it is left out."));
@@ -328,8 +313,20 @@ private:
             out.problems.push_back(siteProblem(boundary.id, "site_overlaps_building", BuildSeverity::Warning,
                                                word + boundary.id + " crosses the building on " + ground.name + "."));
         }
+        for (std::size_t i = 0; i < boundary.gates.size(); ++i) {
+            const Gate& gate = boundary.gates[i];
+            const auto has = [&](const std::vector<std::size_t>& list) { return std::find(list.begin(), list.end(), i) != list.end(); };
+            if (has(layout.offLine)) {
+                out.problems.push_back(siteProblem(gate.id, "gate_off_boundary", BuildSeverity::Error,
+                                                   "Gate " + gate.id + " does not lie wholly on one straight piece of " +
+                                                       boundary.id + ", so it is left out."));
+            } else if (has(layout.overlapping)) {
+                out.problems.push_back(siteProblem(gate.id, "gate_off_boundary", BuildSeverity::Error,
+                                                   "Gate " + gate.id + " overlaps another gate of " + boundary.id +
+                                                       ", so it is left out."));
+            }
+        }
 
-        const std::vector<PlacedGate> gates = placeGates(boundary, line, out);
         const BoundaryWallStyle wallStyle(boundary.thickness);
         const RailingStyle& used = wall ? static_cast<const RailingStyle&>(wallStyle) : *style;
         const std::string slot = partSlot(project, wall ? Surface::BoundaryWall : Surface::Fence, boundary.material).slot;
@@ -340,21 +337,17 @@ private:
         part.kind = "site";
         part.id = boundary.id;
         part.bevel = wall;
-        if (gates.empty() && line.closed) {
-            railing::addRuns(part, loopRuns(line), used, boundary.height, slot, glassSlot);
-        } else {
-            for (const auto& [from, to] : keptStretches(line, gates, wall ? 0.0 : kPostRoom)) {
-                railing::addRuns(part, groundRuns(site::stretchPoints(line, from, to)), used, boundary.height, slot, glassSlot);
-            }
+        for (const std::vector<Vec2>& stretch : layout.stretches) {
+            railing::addRuns(part, groundRuns(stretch), used, boundary.height, slot, glassSlot);
         }
         if (!part.prisms.empty() || !part.sweeps.empty()) out.parts.push_back(std::move(part));
 
         const double leafTop = wall ? boundary.height - kCopingHeight : boundary.height;
-        for (const PlacedGate& placed : gates) {
-            const Gate& gate = *placed.gate;
+        for (const PlacedGate& placed : layout.gates) {
+            const Gate& gate = boundary.gates[placed.index];
             const std::optional<std::string> material = gate.material ? gate.material : (wall ? std::nullopt : boundary.material);
             const std::string gateSlot = partSlot(project, Surface::Fence, material).slot;
-            const RailingRun run = groundRun(site::pointAlong(line, placed.from), site::pointAlong(line, placed.to));
+            const RailingRun run = groundRun(linePointAt(line, placed.from), linePointAt(line, placed.to));
             BuildPart leaf;
             leaf.object = gate.id + "_Gate";
             leaf.kind = "gate";
@@ -364,54 +357,6 @@ private:
             leaf.collision.push_back(runBox(run, gate.sliding ? kSlideOffset + kGateMember : kGateMember, leafTop));
             if (!leaf.prisms.empty()) out.parts.push_back(std::move(leaf));
         }
-    }
-
-    // The gates of a boundary that can be built, in order along the line. The others get gate_off_boundary.
-    static std::vector<PlacedGate> placeGates(const SiteBoundary& boundary, const site::BoundaryLine& line, PartOutput& out)
-    {
-        std::vector<PlacedGate> placed;
-        for (const Gate& gate : boundary.gates) {
-            const double from = gate.offset - gate.width / 2.0;
-            const double to = gate.offset + gate.width / 2.0;
-            if (!(gate.width > 0.0) || !site::pieceHolding(line, from, to)) {
-                out.problems.push_back(siteProblem(gate.id, "gate_off_boundary", BuildSeverity::Error,
-                                                   "Gate " + gate.id + " does not lie wholly on one straight piece of " +
-                                                       boundary.id + ", so it is left out."));
-                continue;
-            }
-            const bool overlaps = std::any_of(placed.begin(), placed.end(), [&](const PlacedGate& other) {
-                return from < other.to - site::kOnRunSlack && to > other.from + site::kOnRunSlack;
-            });
-            if (overlaps) {
-                out.problems.push_back(siteProblem(gate.id, "gate_off_boundary", BuildSeverity::Error,
-                                                   "Gate " + gate.id + " overlaps another gate of " + boundary.id +
-                                                       ", so it is left out."));
-                continue;
-            }
-            placed.push_back({&gate, std::max(0.0, from), std::min(line.length, to)});
-        }
-        std::sort(placed.begin(), placed.end(), [](const PlacedGate& a, const PlacedGate& b) { return a.from < b.from; });
-        return placed;
-    }
-
-    // The stretches of the line between the gates, as distances along it, each stopping room short of a gate. On
-    // a closed line the last stretch runs on through the first point to the first gate.
-    static std::vector<std::pair<double, double>> keptStretches(const site::BoundaryLine& line, const std::vector<PlacedGate>& gates,
-                                                                double room)
-    {
-        std::vector<std::pair<double, double>> out;
-        if (gates.empty()) {
-            out.emplace_back(0.0, line.length);
-            return out;
-        }
-        for (std::size_t i = 0; i + 1 < gates.size(); ++i) out.emplace_back(gates[i].to + room, gates[i + 1].from - room);
-        if (line.closed) {
-            out.emplace_back(gates.back().to + room, gates.front().from + line.length - room);
-        } else {
-            out.emplace(out.begin(), 0.0, gates.front().from - room);
-            out.emplace_back(gates.back().to + room, line.length);
-        }
-        return out;
     }
 
     // The ground plane over everything built and margin round it, with holes where the building and its

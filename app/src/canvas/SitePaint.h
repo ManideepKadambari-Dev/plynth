@@ -4,6 +4,7 @@
 
 #include <plynth/core/Geometry.h>
 #include <plynth/core/Plan.h>
+#include <plynth/core/Site.h>
 
 #include <QPolygonF>
 #include <QString>
@@ -28,22 +29,8 @@ QString boundaryKindText(plynth::BoundaryKind kind);
 QStringList siteProblemTexts(const plynth::SiteBoundary& boundary);
 QStringList siteProblemTexts(const plynth::SiteSurface& surface);
 
-// The line of a boundary in metres, with the first point again at the end when it is closed.
-std::vector<plynth::Vec2> boundaryPolyline(const plynth::SiteBoundary& boundary);
-
-// Where a plan point lies along a line in metres: the distance along the line to the nearest place on it, how far
-// the point is from that place, and the piece of the line it lies on with that piece's start and end distances.
-struct LinePlace {
-    double offset = 0.0;
-    double distance = 0.0;
-    std::size_t piece = 0;
-    double pieceStart = 0.0;
-    double pieceEnd = 0.0;
-};
-LinePlace placeOnLine(const std::vector<plynth::Vec2>& line, plynth::Vec2 at);
-
-// The place a distance along a line in metres, clamped to its ends.
-plynth::Vec2 pointAlongLine(const std::vector<plynth::Vec2>& line, double s);
+// The build's problems with one site element (siteProblems in core), one sentence each. Empty when there are none.
+QStringList siteBuildProblemTexts(const plynth::Plan& plan, const std::string& id);
 
 // Adds the site surfaces, fences, boundary walls and gates of a plan to the overlay, in image pixels, when the floor
 // is the one at ground level. Other floors show no site.

@@ -4,6 +4,7 @@
 #include "plynth/core/commands/OpeningCommands.h"
 #include "plynth/core/commands/PointCommands.h"
 #include "plynth/core/commands/RoomCommands.h"
+#include "plynth/core/commands/SiteCommands.h"
 #include "plynth/core/commands/LightCommands.h"
 #include "plynth/core/commands/StairCommands.h"
 #include "plynth/core/commands/WallCommands.h"
@@ -25,6 +26,112 @@ DeleteBuild refuse(ErrorCode code, std::string message)
     return build;
 }
 
+// The objects of one floor named to go, and what must go with them once worked out.
+struct FloorRemovals {
+    std::set<Id> items;
+    std::set<Id> openings;
+    std::set<Id> points;
+    std::set<Id> walls;
+    std::set<Id> rooms;
+    std::set<Id> stairs;
+    std::set<Id> lights;
+};
+
+// Works out what goes with the named objects of one floor and adds their removals to the group in order.
+void addFloorRemovals(const Floor& floor, FloorRemovals& named, DeleteSet& removes, CommandGroup& group)
+{
+    for (const Wall& w : floor.walls) {
+        if (named.points.count(w.from) || named.points.count(w.to)) named.walls.insert(w.id);
+    }
+    for (const Opening& o : floor.openings) {
+        if (named.walls.count(o.wall)) named.openings.insert(o.id);
+    }
+    for (const Room& r : floor.rooms) {
+        for (const Id& w : r.walls) {
+            if (named.walls.count(w)) {
+                named.rooms.insert(r.id);
+                break;
+            }
+        }
+    }
+    for (const Wall& w : floor.walls) {
+        if (!named.walls.count(w.id)) continue;
+        for (const Id& end : {w.from, w.to}) {
+            const bool stillUsed = std::any_of(floor.walls.begin(), floor.walls.end(), [&](const Wall& other) {
+                return !named.walls.count(other.id) && (other.from == end || other.to == end);
+            });
+            if (!stillUsed) named.points.insert(end);
+        }
+    }
+
+    for (const Stair& s : floor.stairs) {
+        if (!named.stairs.count(s.id)) continue;
+        removes.stairs.push_back(s.id);
+        group.add(std::make_unique<RemoveStairCommand>(s.id));
+    }
+    for (const LightMarker& l : floor.lights) {
+        if (!named.lights.count(l.id)) continue;
+        removes.lights.push_back(l.id);
+        group.add(std::make_unique<RemoveLightCommand>(l.id));
+    }
+    for (const Item& i : floor.items) {
+        if (!named.items.count(i.id)) continue;
+        removes.items.push_back(i.id);
+        group.add(std::make_unique<RemoveItemCommand>(i.id));
+    }
+    for (const Item& i : floor.items) {
+        if (named.items.count(i.id) || !i.wall || !named.walls.count(*i.wall)) continue;
+        removes.detached.push_back(i.id);
+        group.add(std::make_unique<SetItemWallCommand>(i.id, std::nullopt));
+    }
+    for (const Opening& o : floor.openings) {
+        if (!named.openings.count(o.id)) continue;
+        removes.openings.push_back(o.id);
+        group.add(std::make_unique<RemoveOpeningCommand>(o.id));
+    }
+    for (const Room& r : floor.rooms) {
+        if (!named.rooms.count(r.id)) continue;
+        removes.rooms.push_back(r.id);
+        group.add(std::make_unique<RemoveRoomCommand>(r.id));
+    }
+    for (const Wall& w : floor.walls) {
+        if (!named.walls.count(w.id)) continue;
+        removes.walls.push_back(w.id);
+        group.add(std::make_unique<RemoveWallCommand>(w.id));
+    }
+    for (const Point& p : floor.points) {
+        if (!named.points.count(p.id)) continue;
+        removes.points.push_back(p.id);
+        group.add(std::make_unique<RemovePointCommand>(p.id));
+    }
+}
+
+// Adds the removals of the named gates, boundaries and site surfaces to the group, in the site's list order.
+void addSiteRemovals(const Plan& plan, const std::set<Id>& boundaries, const std::set<Id>& gates,
+                     const std::set<Id>& surfaces, DeleteSet& removes, CommandGroup& group)
+{
+    for (const SiteBoundary& b : plan.site.boundaries) {
+        if (boundaries.count(b.id)) continue;
+        SiteBoundary values = b;
+        std::erase_if(values.gates, [&](const Gate& g) { return gates.count(g.id) != 0; });
+        if (values.gates.size() == b.gates.size()) continue;
+        for (const Gate& g : b.gates) {
+            if (gates.count(g.id)) removes.site.push_back(g.id);
+        }
+        group.add(std::make_unique<SetBoundaryCommand>(b.id, std::move(values)));
+    }
+    for (const SiteBoundary& b : plan.site.boundaries) {
+        if (!boundaries.count(b.id)) continue;
+        removes.site.push_back(b.id);
+        group.add(std::make_unique<RemoveBoundaryCommand>(b.id));
+    }
+    for (const SiteSurface& surface : plan.site.surfaces) {
+        if (!surfaces.count(surface.id)) continue;
+        removes.site.push_back(surface.id);
+        group.add(std::make_unique<RemoveSiteSurfaceCommand>(surface.id));
+    }
+}
+
 }
 
 // Works out everything that has to go with the named items, then builds the group.
@@ -33,103 +140,50 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
     if (ids.empty()) return refuse(ErrorCode::InvalidValue, "Nothing was named to delete.");
 
     const Floor* floor = nullptr;
-    std::set<Id> items;
-    std::set<Id> openings;
-    std::set<Id> points;
-    std::set<Id> walls;
-    std::set<Id> rooms;
-    std::set<Id> stairs;
-    std::set<Id> lights;
+    FloorRemovals named;
+    std::set<Id> boundaries;
+    std::set<Id> gates;
+    std::set<Id> surfaces;
     for (const Id& id : ids) {
+        if (findBoundary(plan, id)) {
+            boundaries.insert(id);
+            continue;
+        }
+        if (findGate(plan, id)) {
+            gates.insert(id);
+            continue;
+        }
+        if (findSiteSurface(plan, id)) {
+            surfaces.insert(id);
+            continue;
+        }
         const Floor* found = findFloorContaining(plan, id);
         if (!found) return refuse(ErrorCode::NotFound, "There is no point, wall, room, opening, item, stair or light " + id + ".");
         if (floor && floor != found) return refuse(ErrorCode::InvalidValue, "The items are on different floors.");
         floor = found;
         if (findPoint(*found, id)) {
-            points.insert(id);
+            named.points.insert(id);
         } else if (findWall(*found, id)) {
-            walls.insert(id);
+            named.walls.insert(id);
         } else if (findRoom(*found, id)) {
-            rooms.insert(id);
+            named.rooms.insert(id);
         } else if (findOpening(*found, id)) {
-            openings.insert(id);
+            named.openings.insert(id);
         } else if (findItem(*found, id)) {
-            items.insert(id);
+            named.items.insert(id);
         } else if (findStair(*found, id)) {
-            stairs.insert(id);
+            named.stairs.insert(id);
         } else if (findLight(*found, id)) {
-            lights.insert(id);
+            named.lights.insert(id);
         } else {
             return refuse(ErrorCode::NotFound, "The id " + id + " is not a point, wall, room, opening, item, stair or light.");
         }
     }
 
-    for (const Wall& w : floor->walls) {
-        if (points.count(w.from) || points.count(w.to)) walls.insert(w.id);
-    }
-    for (const Opening& o : floor->openings) {
-        if (walls.count(o.wall)) openings.insert(o.id);
-    }
-    for (const Room& r : floor->rooms) {
-        for (const Id& w : r.walls) {
-            if (walls.count(w)) {
-                rooms.insert(r.id);
-                break;
-            }
-        }
-    }
-    for (const Wall& w : floor->walls) {
-        if (!walls.count(w.id)) continue;
-        for (const Id& end : {w.from, w.to}) {
-            const bool stillUsed = std::any_of(floor->walls.begin(), floor->walls.end(), [&](const Wall& other) {
-                return !walls.count(other.id) && (other.from == end || other.to == end);
-            });
-            if (!stillUsed) points.insert(end);
-        }
-    }
-
     DeleteBuild build;
     auto group = std::make_unique<CommandGroup>("Delete");
-    for (const Stair& s : floor->stairs) {
-        if (!stairs.count(s.id)) continue;
-        build.removes.stairs.push_back(s.id);
-        group->add(std::make_unique<RemoveStairCommand>(s.id));
-    }
-    for (const LightMarker& l : floor->lights) {
-        if (!lights.count(l.id)) continue;
-        build.removes.lights.push_back(l.id);
-        group->add(std::make_unique<RemoveLightCommand>(l.id));
-    }
-    for (const Item& i : floor->items) {
-        if (!items.count(i.id)) continue;
-        build.removes.items.push_back(i.id);
-        group->add(std::make_unique<RemoveItemCommand>(i.id));
-    }
-    for (const Item& i : floor->items) {
-        if (items.count(i.id) || !i.wall || !walls.count(*i.wall)) continue;
-        build.removes.detached.push_back(i.id);
-        group->add(std::make_unique<SetItemWallCommand>(i.id, std::nullopt));
-    }
-    for (const Opening& o : floor->openings) {
-        if (!openings.count(o.id)) continue;
-        build.removes.openings.push_back(o.id);
-        group->add(std::make_unique<RemoveOpeningCommand>(o.id));
-    }
-    for (const Room& r : floor->rooms) {
-        if (!rooms.count(r.id)) continue;
-        build.removes.rooms.push_back(r.id);
-        group->add(std::make_unique<RemoveRoomCommand>(r.id));
-    }
-    for (const Wall& w : floor->walls) {
-        if (!walls.count(w.id)) continue;
-        build.removes.walls.push_back(w.id);
-        group->add(std::make_unique<RemoveWallCommand>(w.id));
-    }
-    for (const Point& p : floor->points) {
-        if (!points.count(p.id)) continue;
-        build.removes.points.push_back(p.id);
-        group->add(std::make_unique<RemovePointCommand>(p.id));
-    }
+    if (floor) addFloorRemovals(*floor, named, build.removes, *group);
+    addSiteRemovals(plan, boundaries, gates, surfaces, build.removes, *group);
     build.command = std::move(group);
     return build;
 }

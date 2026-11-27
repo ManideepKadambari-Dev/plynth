@@ -281,7 +281,7 @@ bool ToolController::placeGate(const plynth::Id& boundaryId, plynth::Vec2 near, 
         showMessage(tr("There is no fence or boundary wall %1.").arg(fromCore(boundaryId)));
         return false;
     }
-    const LinePlace place = placeOnLine(boundaryPolyline(*boundary), near);
+    const plynth::LinePlace place = plynth::placeOnLine(plynth::boundaryLine(*boundary), near);
     plynth::Gate gate;
     gate.sliding = sliding;
     gate.width = std::min(gate.width, place.pieceEnd - place.pieceStart);

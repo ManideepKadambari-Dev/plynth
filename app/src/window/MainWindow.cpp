@@ -1288,7 +1288,7 @@ bool MainWindow::addGateForCheck(double offset, bool sliding)
     if (boundary == nullptr)
         return false;
     const plynth::Id boundaryId = boundary->id;
-    const plynth::Vec2 at = pointAlongLine(boundaryPolyline(*boundary), offset);
+    const plynth::Vec2 at = plynth::linePointAt(plynth::boundaryLine(*boundary), offset);
     if (!tools_->placeGate(boundaryId, at, sliding))
         return false;
     selection_->set(SelectionKind::Site, selected);
@@ -1785,27 +1785,12 @@ void MainWindow::deleteSelection()
     if (selection_->isEmpty() || selection_->kind() == SelectionKind::RoofSection || doc_.isReadOnly())
         return;
     const std::string id = selection_->id().toStdString();
-    // The delete builder does not take site ids, so site elements are removed with their own commands.
-    if (selection_->kind() == SelectionKind::Site) {
-        std::unique_ptr<plynth::Command> command;
-        const plynth::Plan& plan = doc_.plan();
-        const plynth::SiteBoundary* owner = nullptr;
-        if (id == kGroundSelection) {
-            plynth::SiteGround ground = plan.site.ground;
-            ground.enabled = false;
-            command = std::make_unique<plynth::SetSiteGroundCommand>(ground);
-        } else if (plynth::findGate(plan, id, &owner) != nullptr && owner != nullptr) {
-            plynth::SiteBoundary values = *owner;
-            std::erase_if(values.gates, [&](const plynth::Gate& gate) { return gate.id == id; });
-            command = std::make_unique<plynth::SetBoundaryCommand>(owner->id, values);
-        } else if (plynth::findBoundary(plan, id) != nullptr) {
-            command = std::make_unique<plynth::RemoveBoundaryCommand>(id);
-        } else if (plynth::findSiteSurface(plan, id) != nullptr) {
-            command = std::make_unique<plynth::RemoveSiteSurfaceCommand>(id);
-        }
-        if (command == nullptr)
-            return;
-        const plynth::Status status = doc_.execute(std::move(command));
+    // The ground has no id in the plan, so deleting it turns it off. Every other site element goes through the
+    // delete builder below.
+    if (selection_->kind() == SelectionKind::Site && id == kGroundSelection) {
+        plynth::SiteGround ground = doc_.plan().site.ground;
+        ground.enabled = false;
+        const plynth::Status status = doc_.execute(std::make_unique<plynth::SetSiteGroundCommand>(ground));
         if (!status.ok())
             statusBar_->showMessage(fromCore(status.message));
         return;

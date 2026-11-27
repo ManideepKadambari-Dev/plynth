@@ -98,7 +98,7 @@ bool SiteEditor::start(const ToolMouse& mouse, const QString& id, int point)
         target_ = Target::Gate;
         id_ = gate->id;
         const plynth::Vec2 at{mouse.scene.x() / *ppm, mouse.scene.y() / *ppm};
-        gateGrab_ = placeOnLine(boundaryPolyline(*owner), at).offset - gate->offset;
+        gateGrab_ = plynth::placeOnLine(plynth::boundaryLine(*owner), at).offset - gate->offset;
     } else if (const plynth::SiteBoundary* boundary = plynth::findBoundary(plan, key)) {
         target_ = Target::Boundary;
         id_ = boundary->id;
@@ -193,7 +193,7 @@ void SiteEditor::moved(const ToolMouse& mouse)
         plynth::SiteBoundary values = *owner;
         for (plynth::Gate& entry : values.gates)
             if (entry.id == id_)
-                entry.offset = std::clamp(placeOnLine(boundaryPolyline(*owner), at).offset - gateGrab_, half, length - half);
+                entry.offset = std::clamp(plynth::placeOnLine(plynth::boundaryLine(*owner), at).offset - gateGrab_, half, length - half);
         if (values == *owner)
             return;
         command = std::make_unique<plynth::SetBoundaryCommand>(owner->id, values, key_);
@@ -472,14 +472,14 @@ void SiteTool::paint(QPainter& painter)
         const plynth::SiteBoundary* boundary = plynth::findBoundary(planOf(host_), hoverLine_.toStdString());
         if (boundary == nullptr || !hover_.has_value())
             return;
-        const std::vector<plynth::Vec2> line = boundaryPolyline(*boundary);
-        const LinePlace place = placeOnLine(line, *hover_);
+        const plynth::BoundaryLine line = plynth::boundaryLine(*boundary);
+        const plynth::LinePlace place = plynth::placeOnLine(line, *hover_);
         const double half = std::min(0.5, (place.pieceEnd - place.pieceStart) / 2.0);
         const double centre = std::clamp(place.offset, place.pieceStart + half, place.pieceEnd - half);
         painter.save();
         painter.setRenderHint(QPainter::Antialiasing, true);
         painter.setPen(QPen(t.signalAmber(), t.siteWallLine(), Qt::SolidLine, Qt::FlatCap));
-        painter.drawLine(viewOf(pointAlongLine(line, centre - half)), viewOf(pointAlongLine(line, centre + half)));
+        painter.drawLine(viewOf(plynth::linePointAt(line, centre - half)), viewOf(plynth::linePointAt(line, centre + half)));
         painter.restore();
         return;
     }
