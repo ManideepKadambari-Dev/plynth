@@ -424,3 +424,56 @@ TEST_CASE("checkDormer uses the rules and sentences of checkPlan", "[core][dorme
     bigWindow.windowWidth = 2.0;
     CHECK(checkDormer(bigWindow).code == ErrorCode::InvalidValue);
 }
+
+TEST_CASE("dormerProblems lists what the build reports, overlaps included", "[core][dormers]") {
+    Project project = withDormer(gableDormer());
+    CHECK(dormerProblems(project.plan, project.plan.floors[0]).empty());
+
+    project.plan.floors[0].dormers.push_back(gableDormer("dm2", 4.5, 5.5));
+    project.plan.floors[0].dormers.push_back(gableDormer("dm3", 20.0, 20.0));
+    const std::vector<BuildProblem> listed = dormerProblems(project.plan, project.plan.floors[0]);
+    REQUIRE(listed.size() == 2);
+    CHECK(listed[0].code == "dormer_overlap");
+    CHECK(listed[0].object == "dm2");
+    CHECK(listed[0].message == "Dormer dm2 overlaps dormer dm1, so it is left out.");
+    CHECK(listed[1].code == "dormer_not_on_roof");
+    CHECK(listed[1].object == "dm3");
+    for (const BuildProblem& p : listed) {
+        CHECK(p.severity == BuildSeverity::Error);
+        CHECK(p.floor == "f1");
+        CHECK(p.step == kCheckStep);
+    }
+    CHECK(problemsOf(project) == listed);
+}
+
+TEST_CASE("the dormer limits are the ones checkDormer keeps", "[core][dormers]") {
+    const auto with = [](auto change) {
+        Dormer d = gableDormer();
+        d.windowWidth = kMinDormerWindow;
+        change(d);
+        return checkDormer(d).ok();
+    };
+    CHECK(with([](Dormer& d) { d.width = kMinDormerWidth; }));
+    CHECK_FALSE(with([](Dormer& d) { d.width = kMinDormerWidth - 0.01; }));
+    CHECK(with([](Dormer& d) { d.width = kMaxDormerWidth; }));
+    CHECK_FALSE(with([](Dormer& d) { d.width = kMaxDormerWidth + 0.01; }));
+    CHECK(with([](Dormer& d) { d.depth = kMinDormerDepth; }));
+    CHECK_FALSE(with([](Dormer& d) { d.depth = kMinDormerDepth - 0.01; }));
+    CHECK(with([](Dormer& d) { d.depth = kMaxDormerDepth; }));
+    CHECK_FALSE(with([](Dormer& d) { d.depth = kMaxDormerDepth + 0.01; }));
+    CHECK_FALSE(with([](Dormer& d) { d.windowWidth = kMinDormerWindow - 0.01; }));
+    CHECK(with([](Dormer& d) { d.windowHeight = kMinDormerWindow; }));
+    CHECK_FALSE(with([](Dormer& d) { d.windowHeight = kMinDormerWindow - 0.01; }));
+}
+
+TEST_CASE("worldToPlan turns world X and Y back into the plan's", "[core][dormers]") {
+    const Vec2 plan{2.5, 7.25};
+    const Vec2 world = planToWorld(plan);
+    CHECK(world.y == -7.25);
+    CHECK(worldToPlan(world) == plan);
+    const DormerPlacement place = placementOf(withDormer(gableDormer()));
+    const Vec2 front = worldToPlan(place.front);
+    CHECK(front.x == Approx(4.0));
+    CHECK(front.y == Approx(5.5));
+    CHECK(worldToPlan(place.facing).y == Approx(1.0));
+}

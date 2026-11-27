@@ -42,6 +42,13 @@ namespace plynth {
 inline constexpr double kDormerOverhang = 0.15; // metres
 inline constexpr double kDormerWallThickness = 0.15;
 
+// The ranges checkPlan accepts, in metres: width and depth, and the least width and height of the window.
+inline constexpr double kMinDormerWidth = 0.5;
+inline constexpr double kMaxDormerWidth = 6.0;
+inline constexpr double kMinDormerDepth = 0.5;
+inline constexpr double kMaxDormerDepth = 6.0;
+inline constexpr double kMinDormerWindow = 0.2;
+
 // Where a dormer would stand, for the plan's outline while placing it and for the checks.
 struct DormerPlacement {
     Status status;      // the errors above but overlap, as InvalidValue with the same sentence
@@ -56,6 +63,10 @@ struct DormerPlacement {
 // Works out where a dormer of a floor stands on that floor's roofs (floorRoofs at levels).
 DormerPlacement dormerPlacement(const Plan& plan, const Floor& floor, const Dormer& dormer,
                                 const std::vector<double>& levels);
+
+// The problems the build reports for the dormers of a floor, in plan order, each at the check step with the
+// floor and the dormer as object: every code above, dormer_overlap included. Empty when all of them are built.
+std::vector<BuildProblem> dormerProblems(const Plan& plan, const Floor& floor);
 
 // Checks the values a dormer command would set, with the rules and sentences of checkPlan. The id is not checked.
 Status checkDormer(const Dormer& dormer);

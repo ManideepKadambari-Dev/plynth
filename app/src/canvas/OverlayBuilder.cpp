@@ -118,8 +118,8 @@ OverlayRoof makeOverlayRoof(const plynth::RoofArea& roof, double ppm)
     return out;
 }
 
-// Turns a dormer into its cut, front and tip in image pixels. planToWorld mirrors the plan's y, so it also turns
-// the world X and Y of the placement back into plan x and y.
+// Turns a dormer into its cut, front and tip in image pixels. The placement is in world X and Y, so worldToPlan
+// turns it back into plan x and y.
 OverlayDormer makeOverlayDormer(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Dormer& dormer,
                                 const std::vector<double>& levels, double ppm)
 {
@@ -135,11 +135,11 @@ OverlayDormer makeOverlayDormer(const plynth::Plan& plan, const plynth::Floor& f
     } else {
         const plynth::DormerPlacement placement = plynth::dormerPlacement(plan, floor, dormer, levels);
         for (const plynth::Vec2& corner : placement.footprint) {
-            const plynth::Vec2 at = plynth::planToWorld(corner);
+            const plynth::Vec2 at = plynth::worldToPlan(corner);
             out.footprint << QPointF(at.x * ppm, at.y * ppm);
         }
         if (!placement.footprint.empty()) {
-            const plynth::Vec2 facing = plynth::planToWorld(placement.facing);
+            const plynth::Vec2 facing = plynth::worldToPlan(placement.facing);
             out.facing = QPointF(facing.x, facing.y);
         }
         if (!placement.status.ok())

@@ -2189,8 +2189,8 @@ void PropertiesPanel::buildDormerPage()
                                tr("Place of the middle of the dormer's front across the plan"));
     dormerY_ = addKeyedSpinRow(grid, tr("Y"), -10000.0, 10000.0, 0.05,
                                tr("Place of the middle of the dormer's front down the plan"));
-    dormerWidth_ = addKeyedSpinRow(grid, tr("Width"), 0.0, 100.0, 0.05, tr("Width of the dormer across its front"));
-    dormerDepth_ = addKeyedSpinRow(grid, tr("Depth"), 0.0, 100.0, 0.05,
+    dormerWidth_ = addKeyedSpinRow(grid, tr("Width"), plynth::kMinDormerWidth, plynth::kMaxDormerWidth, 0.05, tr("Width of the dormer across its front"));
+    dormerDepth_ = addKeyedSpinRow(grid, tr("Depth"), plynth::kMinDormerDepth, plynth::kMaxDormerDepth, 0.05,
                                    tr("How far the dormer reaches back into the roof at least. It reaches further "
                                       "when its window needs a higher front."));
     dormerPitch_ = addKeyedSpinRow(grid, tr("Pitch"), plynth::kMinPitchedRoofPitch, plynth::kMaxRoofPitch, 1.0,
@@ -2199,9 +2199,9 @@ void PropertiesPanel::buildDormerPage()
     dormerPitch_->setSuffix(QStringLiteral("°"));
 
     addMaterialSection(grid, tr("Window"));
-    dormerWindowWidth_ = addKeyedSpinRow(grid, tr("Width"), 0.0, 100.0, 0.05,
+    dormerWindowWidth_ = addKeyedSpinRow(grid, tr("Width"), plynth::kMinDormerWindow, plynth::kMaxDormerWidth, 0.05,
                                          tr("Width of the window in the middle of the dormer's front"));
-    dormerWindowHeight_ = addKeyedSpinRow(grid, tr("Height"), 0.0, 100.0, 0.05, tr("Height of the window"));
+    dormerWindowHeight_ = addKeyedSpinRow(grid, tr("Height"), plynth::kMinDormerWindow, 100.0, 0.05, tr("Height of the window"));
     dormerWindowSill_ = addKeyedSpinRow(grid, tr("Sill"), 0.0, 100.0, 0.05,
                                         tr("Height of the window's sill above the foot of the dormer's front"));
 
@@ -2274,7 +2274,8 @@ void PropertiesPanel::editDormer(const std::function<void(plynth::Dormer&)>& cha
         refresh();
 }
 
-// Fills the page for a selected dormer. Its problems are what core says about its values and its place now.
+// Fills the page for a selected dormer. Its problems are what core says about its values, and what the build
+// would report about it now, an overlap with another dormer included.
 void PropertiesPanel::refreshDormer()
 {
     const plynth::Floor* floor = controller_.floor();
@@ -2313,8 +2314,9 @@ void PropertiesPanel::refreshDormer()
                     if (const plynth::RoofType* type = plynth::findRoofType(area.settings.type))
                         roof += QStringLiteral(" (%1)").arg(fromCore(std::string(type->name())));
         }
-        if (!placement.status.ok())
-            problems << fromCore(placement.status.message);
+        for (const plynth::BuildProblem& problem : plynth::dormerProblems(plan, *floor))
+            if (problem.object == dormer->id)
+                problems << fromCore(problem.message);
     }
     dormerRoof_->setText(roof);
     dormerProblems_->setText(problems.join(QLatin1Char('\n')));

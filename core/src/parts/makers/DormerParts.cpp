@@ -215,18 +215,6 @@ RoofCut dormerCut(const Floor& floor, const Shape& shape)
     return cut;
 }
 
-// A problem with a dormer that is left out of the build.
-BuildProblem leftOut(const std::string& code, const std::string& message, const Floor& floor, const Dormer& dormer)
-{
-    BuildProblem problem;
-    problem.code = code;
-    problem.severity = BuildSeverity::Error;
-    problem.message = message;
-    problem.floor = floor.id;
-    problem.object = dormer.id;
-    return problem;
-}
-
 // Dormers (Dormers.h): each one that fits its pitched roof becomes one part and a cut in that roof.
 class DormerMaker final : public PartMaker {
 public:
@@ -250,24 +238,16 @@ public:
         }
         const std::vector<RoofArea> areas = roofAreasOf(input.project->plan, floor.id);
 
-        std::vector<std::pair<Id, Shape>> placed;
-        for (const Dormer& dormer : floor.dormers) {
-            const Shape shape = dormers::shapeOf(dormer, floor.id, *roofs, areas);
+        const std::vector<Shape> shapes = dormers::floorShapes(floor, *roofs, areas);
+        for (std::size_t i = 0; i < shapes.size(); ++i) {
+            const Dormer& dormer = floor.dormers[i];
+            const Shape& shape = shapes[i];
             if (!shape.code.empty()) {
-                out.problems.push_back(leftOut(shape.code, shape.status.message, floor, dormer));
-                continue;
-            }
-            const auto clash = std::find_if(placed.begin(), placed.end(),
-                                            [&](const auto& other) { return dormers::overlaps(shape, other.second); });
-            if (clash != placed.end()) {
-                out.problems.push_back(leftOut("dormer_overlap",
-                                               "Dormer " + dormer.id + " overlaps dormer " + clash->first + ", so it is left out.",
-                                               floor, dormer));
+                out.problems.push_back(dormers::leftOut(shape, floor, dormer));
                 continue;
             }
             out.parts.push_back(dormerPart(*input.project, floor, dormer, shape));
             out.roofCuts.push_back(dormerCut(floor, shape));
-            placed.emplace_back(dormer.id, shape);
         }
         return out;
     }

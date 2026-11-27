@@ -24,6 +24,22 @@ DormerPlacement dormerPlacement(const Plan& plan, const Floor& floor, const Dorm
     return out;
 }
 
+// Works out the floor's roofs once and lists what the build would say about each of its dormers.
+std::vector<BuildProblem> dormerProblems(const Plan& plan, const Floor& floor)
+{
+    std::vector<BuildProblem> out;
+    if (floor.dormers.empty()) return out;
+    std::vector<RoofBuild> roofs;
+    if (const std::optional<std::size_t> index = floorIndex(plan, floor.id)) {
+        roofs = floorRoofs(plan, *index, floorElevations(plan)).roofs;
+    }
+    const std::vector<dormers::Shape> shapes = dormers::floorShapes(floor, roofs, roofAreasOf(plan, floor.id));
+    for (std::size_t i = 0; i < shapes.size(); ++i) {
+        if (!shapes[i].code.empty()) out.push_back(dormers::leftOut(shapes[i], floor, floor.dormers[i]));
+    }
+    return out;
+}
+
 // Checks the dormer by itself on an empty plan, so the rules and sentences are checkPlan's own.
 Status checkDormer(const Dormer& dormer)
 {

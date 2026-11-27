@@ -1754,19 +1754,12 @@ void MainWindow::sizeWallView()
     splitter_->setSizes({total - below, below});
 }
 
-// Deletes the selected item with everything that depends on it, as one undo step. A dormer has nothing that
-// depends on it, so it is removed with its own command.
+// Deletes the selected item with everything that depends on it, as one undo step.
 void MainWindow::deleteSelection()
 {
     if (selection_->isEmpty() || selection_->kind() == SelectionKind::RoofSection || doc_.isReadOnly())
         return;
     const std::string id = selection_->id().toStdString();
-    if (selection_->kind() == SelectionKind::Dormer) {
-        const plynth::Status status = doc_.execute(std::make_unique<plynth::RemoveDormerCommand>(id));
-        if (!status.ok())
-            statusBar_->showMessage(fromCore(status.message));
-        return;
-    }
     plynth::DeleteBuild build = plynth::makeDeleteCommand(doc_.plan(), std::span<const plynth::Id>(&id, 1));
     if (!build.status.ok()) {
         statusBar_->showMessage(fromCore(build.status.message));

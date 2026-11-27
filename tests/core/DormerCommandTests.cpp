@@ -1,10 +1,12 @@
 #include "DormerFixtures.h"
 
 #include <plynth/core/Command.h>
+#include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/DormerCommands.h>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <span>
 #include <string>
 
 using namespace plynth;
@@ -197,4 +199,29 @@ TEST_CASE("removing a dormer puts it back in its place on undo", "[core][dormers
 
     RemoveDormerCommand missing("dm9");
     checkRefused(p, missing, ErrorCode::NotFound);
+}
+
+TEST_CASE("the delete command removes a named dormer and undoes", "[core][dormers][commands]") {
+    Project p = houseWithDormer();
+    p.plan.floors[0].dormers.push_back(shedDormer());
+    const Plan before = p.plan;
+    const Id id = "dm1";
+    DeleteBuild build = makeDeleteCommand(p.plan, std::span<const Id>(&id, 1));
+    REQUIRE(build.status.ok());
+    CHECK(build.removes.dormers == std::vector<Id>{"dm1"});
+    REQUIRE(build.command->apply(p).ok());
+    REQUIRE(p.plan.floors[0].dormers.size() == 1);
+    CHECK(p.plan.floors[0].dormers[0].id == "dm2");
+    build.command->undo(p);
+    CHECK(p.plan == before);
+}
+
+TEST_CASE("deleting a wall keeps the dormers", "[core][dormers][commands]") {
+    Project p = houseWithDormer();
+    const Id wall = p.plan.floors[0].walls.front().id;
+    DeleteBuild build = makeDeleteCommand(p.plan, std::span<const Id>(&wall, 1));
+    REQUIRE(build.status.ok());
+    CHECK(build.removes.dormers.empty());
+    REQUIRE(build.command->apply(p).ok());
+    CHECK(p.plan.floors[0].dormers.size() == 1);
 }

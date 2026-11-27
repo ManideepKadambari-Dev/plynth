@@ -57,8 +57,15 @@ bool knownType(std::string_view type);
 Shape shapeOf(const Dormer& dormer, const Id& floorId, const std::vector<RoofBuild>& roofs,
               const std::vector<RoofArea>& areas);
 
+// The build problem of a dormer that is left out: an error with the shape's code and sentence, at the check step.
+BuildProblem leftOut(const Shape& shape, const Floor& floor, const Dormer& dormer);
+
 // Says whether two dormers that can be built share more than a sliver, their own roofs included.
 bool overlaps(const Shape& a, const Shape& b);
+
+// Works out every dormer of a floor in plan order. One that overlaps an earlier one that can be built gets
+// dormer_overlap, as the build reports it.
+std::vector<Shape> floorShapes(const Floor& floor, const std::vector<RoofBuild>& roofs, const std::vector<RoofArea>& areas);
 
 // The part of a convex local ring where value(p) is zero or more; value must be affine over the ring.
 template <typename Value>

@@ -308,4 +308,37 @@ bool overlaps(const Shape& a, const Shape& b)
     return false;
 }
 
+// Makes the problem the build reports for a dormer it leaves out.
+BuildProblem leftOut(const Shape& shape, const Floor& floor, const Dormer& dormer)
+{
+    BuildProblem problem;
+    problem.code = shape.code;
+    problem.severity = BuildSeverity::Error;
+    problem.message = shape.status.message;
+    problem.floor = floor.id;
+    problem.object = dormer.id;
+    problem.step = std::string(kCheckStep);
+    return problem;
+}
+
+// Shapes each dormer, then marks a later one that overlaps one already kept.
+std::vector<Shape> floorShapes(const Floor& floor, const std::vector<RoofBuild>& roofs, const std::vector<RoofArea>& areas)
+{
+    std::vector<Shape> out;
+    out.reserve(floor.dormers.size());
+    for (const Dormer& dormer : floor.dormers) {
+        Shape shape = shapeOf(dormer, floor.id, roofs, areas);
+        if (shape.code.empty()) {
+            for (std::size_t i = 0; i < out.size(); ++i) {
+                if (!out[i].code.empty() || !overlaps(shape, out[i])) continue;
+                shape = refused(shape, "dormer_overlap",
+                                "Dormer " + dormer.id + " overlaps dormer " + floor.dormers[i].id + ", so it is left out.");
+                break;
+            }
+        }
+        out.push_back(std::move(shape));
+    }
+    return out;
+}
+
 }
