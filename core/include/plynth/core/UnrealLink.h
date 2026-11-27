@@ -103,7 +103,8 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
 // One check the script ran (headless test only). status "pass", "warning" or "fail". Ids: "scale" (the meshes'
 // box in centimetres holds expected_bounds times 100, Y mirrored as Unreal's FBX import does, within 0.5 cm,
 // and reaches past it by at most 50 cm for the walls group "structure" when grouped, or 300 cm for the whole
-// building otherwise, as roof overhangs and steps reach past the walls), "normals" (no mesh has degenerate or
+// building otherwise, as roof overhangs and steps reach past the walls, or by the walls' largest size when that is
+// more, as a roof ridge can rise further), "normals" (no mesh has degenerate or
 // missing normals), "collision" (every static mesh has simple collision), "textures" (every texture asset
 // exists, normal maps use normal map compression, data maps are not sRGB), "material_slots" (every mesh's slot
 // names are the job's), "actors" (one actor per mesh with the building's tag).

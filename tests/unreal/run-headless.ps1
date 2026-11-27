@@ -184,11 +184,21 @@ function Invoke-Build([string]$label, [string]$project) {
     return $call
 }
 
-# Sends one project copy to the test editor with the self check and a screenshot, and records the step.
+# Sends one project copy to the test editor with the self check and a screenshot, and records the step. Every
+# sample lands at the origin, so the other buildings are moved out of sight first and this one's actors, when
+# an earlier send placed them, back to the origin.
 function Invoke-Send([string]$label, [string]$project) {
     $shot = Join-Path $script:shots "$label.png"
+    $keep = if ($script:buildingTags.ContainsKey($project)) { $script:buildingTags[$project] } else { '' }
+    $parked = Invoke-EditorPython ($script:parkCode -replace 'KEEP_TAG', $keep)
+    if (-not $parked) { Write-Host '      the other buildings could not be moved out of sight' }
     $call = Invoke-Plynth "$label-send" @('link', 'unreal', 'send', '--project', $project, '--editor', $script:nodeId, '--self-check', '--screenshot', $shot)
     Save-LinkFiles $project $call.Name
+    $job = Join-Path $project 'build/links/unreal/unreal_job.json'
+    if (Test-Path $job) {
+        $tag = Get-Value (Get-Value ([System.IO.File]::ReadAllText($job) | ConvertFrom-Json) 'level') 'tag'
+        if ($tag) { $script:buildingTags[$project] = $tag }
+    }
     $check = Test-Send $call $shot
     Add-Step "${label}: send with the self check" $check.Passed $check.Note
     return $call
@@ -280,14 +290,15 @@ function Wait-Pong([int]$minutes) {
     }
 }
 
-# Asks the editor to quit through a remote execution command, then waits for it to end.
-function Stop-EditorCleanly([int]$minutes) {
-    if ($script:editorProcess.HasExited) { return $true }
-    if (-not $script:nodeId) { return $false }
+# Runs Python in the test editor through a remote execution command and gives True when it worked. With
+# $quitting the editor may close the connection instead of answering, which counts as worked.
+function Invoke-EditorPython([string]$code, [bool]$quitting = $false) {
+    if (-not $script:nodeId -or $script:editorProcess.HasExited) { return $false }
     $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
     $listener.Start()
     $socket = Open-RemoteSocket
     $client = $null
+    $worked = $false
     try {
         $port = $listener.LocalEndpoint.Port
         Send-Remote $socket 'open_connection' $script:nodeId @{ command_ip = '127.0.0.1'; command_port = $port }
@@ -295,13 +306,27 @@ function Stop-EditorCleanly([int]$minutes) {
         if ($accept.Wait(30000)) {
             $client = $accept.Result
             $stream = $client.GetStream()
-            $stream.ReadTimeout = 30000
-            $command = @{ command = 'import unreal; unreal.SystemLibrary.quit_editor()'; unattended = $true; exec_mode = 'ExecuteStatement' }
+            $stream.ReadTimeout = 60000
+            $mode = if ($quitting) { 'ExecuteStatement' } else { 'ExecuteFile' }
+            $command = @{ command = $code; unattended = $true; exec_mode = $mode }
             $bytes = New-RemoteMessage 'command' $script:nodeId $command
             $stream.Write($bytes, 0, $bytes.Length)
-            $reply = New-Object byte[] 65536
-            # The editor may close the connection while it quits instead of answering.
-            try { [void]$stream.Read($reply, 0, $reply.Length) } catch { }
+            $buffer = New-Object byte[] 65536
+            $text = ''
+            try {
+                while ($true) {
+                    $count = $stream.Read($buffer, 0, $buffer.Length)
+                    if ($count -le 0) { break }
+                    $text += $utf8.GetString($buffer, 0, $count)
+                    $reply = $null
+                    try { $reply = $text | ConvertFrom-Json } catch { continue }
+                    $worked = (Get-Value (Get-Value $reply 'data') 'success') -eq $true
+                    break
+                }
+            } catch {
+                $worked = $false
+            }
+            if ($quitting) { $worked = $true }
         }
         Send-Remote $socket 'close_connection' $script:nodeId $null
     } finally {
@@ -309,6 +334,14 @@ function Stop-EditorCleanly([int]$minutes) {
         $socket.Close()
         $listener.Stop()
     }
+    return $worked
+}
+
+# Asks the editor to quit through a remote execution command, then waits for it to end.
+function Stop-EditorCleanly([int]$minutes) {
+    if ($script:editorProcess.HasExited) { return $true }
+    if (-not $script:nodeId) { return $false }
+    [void](Invoke-EditorPython 'import unreal; unreal.SystemLibrary.quit_editor()' $true)
     return $script:editorProcess.WaitForExit($minutes * 60000)
 }
 
@@ -360,6 +393,17 @@ $script:bindAddress = [System.Net.IPAddress]::Loopback
 $script:clientId = [guid]::NewGuid().ToString()
 $script:nodeId = ''
 $script:editorProcess = $null
+$script:buildingTags = @{}
+# Moves every building the link placed far below the floor, except the one tagged KEEP_TAG, which goes back to
+# the origin where the link first placed it.
+$script:parkCode = @'
+import unreal
+for actor in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors():
+    tags = [str(tag) for tag in actor.tags]
+    if any(tag.startswith("Plynth:") for tag in tags):
+        height = 0.0 if "KEEP_TAG" in tags else -100000.0
+        actor.set_actor_location(unreal.Vector(0.0, 0.0, height), False, False)
+'@
 
 if (-not (Test-Path $Editor)) { throw "UnrealEditor.exe was not found at $Editor." }
 if (-not (Test-Path (Join-Path $sourceProject 'PlynthLinkTest.uproject'))) { throw "The test project is missing in $sourceProject." }

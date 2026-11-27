@@ -1,5 +1,6 @@
 import math
 import os
+import time
 
 import unreal
 
@@ -25,7 +26,8 @@ def take(ctx, path):
     os.makedirs(folder, exist_ok=True)
     if os.path.isfile(path):
         os.remove(path)
-    direction = normalized((-1.0, -1.3, 0.8))
+    wait_for_rendering()
+    direction = view_direction()
     distance = radius / math.sin(math.radians(FIELD_OF_VIEW) / 2.0) * 1.05
     location = unreal.Vector(center[0] + direction[0] * distance, center[1] + direction[1] * distance,
                              center[2] + direction[2] * distance)
@@ -49,6 +51,39 @@ def take(ctx, path):
         if capture is not None:
             ue.actors().destroy_actor(capture)
     return path if os.path.isfile(path) else None
+
+
+# Waits until the engine has compiled every shader and asset and streamed every texture, so the picture shows
+# the real materials instead of the grey placeholder. The engine call blocks until all of it is done; the send's
+# own time limit bounds it. The time it took goes to the output log.
+def wait_for_rendering():
+    started = time.monotonic()
+    try:
+        unreal.AutomationLibrary.finish_loading_before_screenshot()
+    except Exception as error:
+        ue.warn("could not wait for shaders and textures before the picture: %s" % error)
+        return
+    ue.log("shaders and textures were ready for the picture after %.1f s" % (time.monotonic() - started))
+
+
+# Returns the direction from the building to the camera: from the side the sun shines on, turned toward the
+# second lit side so two walls show, and from above. Without a sun it keeps a fixed corner view.
+def view_direction():
+    sun = next((actor for actor in ue.actors().get_all_level_actors() if isinstance(actor, unreal.DirectionalLight)),
+               None)
+    if sun is None:
+        return normalized((-1.0, -1.3, 0.8))
+    forward = sun.get_actor_forward_vector()
+    x, y = -float(forward.x), -float(forward.y)
+    if abs(x) < 1e-3 and abs(y) < 1e-3:
+        return normalized((-1.0, -1.3, 0.8))
+    x, y = normalized((x, y))
+    if abs(x) >= abs(y):
+        y += math.copysign(0.6, y)
+    else:
+        x += math.copysign(0.6, x)
+    x, y = normalized((x, y))
+    return normalized((x, y, 0.5))
 
 
 # Returns the middle of the actors' bounds and the radius of a ball around them, in centimetres.
