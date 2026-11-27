@@ -6,6 +6,7 @@
 #include <plynth/core/Facade.h>
 #include <plynth/core/OpeningAssets.h>
 #include <plynth/core/WallGeometry.h>
+#include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/commands/WallCommands.h>
 
@@ -659,4 +660,66 @@ TEST_CASE("splitting a wall splits its cladding zones", "[commands][facade]")
     CHECK(second->cladding[1].id == "cz2");
     CHECK(second->cladding[1].start == Approx(1.0));
     CHECK(second->cladding[1].end == Approx(2.0));
+}
+
+TEST_CASE("the delete command removes a cladding zone, or lets it go with its wall", "[commands][facade]")
+{
+    Project p = facadeProject();
+    CladdingZone zone = zoneOf(WallSide::Left, 0.0, 2.0, 0.0, 1.0);
+    zone.id = "cz1";
+    p.plan.floors[0].walls[0].cladding = {zone};
+
+    const std::vector<Id> one{"cz1"};
+    DeleteBuild build = makeDeleteCommand(p.plan, one);
+    requireOk(build.status);
+    CHECK(build.removes.cladding == std::vector<Id>{"cz1"});
+    CHECK(build.removes.walls.empty());
+    applyUndoRedo(p, *build.command);
+    CHECK_FALSE(findCladding(p.plan.floors[0], "cz1"));
+    build.command->undo(p);
+
+    const std::vector<Id> withWall{"cz1", "w1"};
+    DeleteBuild both = makeDeleteCommand(p.plan, withWall);
+    requireOk(both.status);
+    CHECK(both.removes.cladding.empty());
+    CHECK(both.removes.walls == std::vector<Id>{"w1"});
+    applyUndoRedo(p, *both.command);
+
+    const std::vector<Id> unknown{"cz9"};
+    CHECK(makeDeleteCommand(p.plan, unknown).status.code == ErrorCode::NotFound);
+}
+
+TEST_CASE("a new cladding zone takes the widest free stretch of the face", "[core][facade]")
+{
+    Floor f = squareFloorWithWalls();
+    Wall& w1 = f.walls[0];
+    std::optional<CladdingZone> zone = freeCladdingZone(f, w1, WallSide::Left, "oak_planks");
+    REQUIRE(zone);
+    CHECK(zone->side == WallSide::Left);
+    CHECK(zone->start == Approx(0.0));
+    CHECK(zone->end == Approx(4.0));
+    CHECK(zone->bottom == 0.0);
+    CHECK(zone->top == Approx(3.0));
+    CHECK(zone->material == "oak_planks");
+
+    w1.cladding = {zoneOf(WallSide::Left, 0.0, 1.0, 0.0, 3.0), zoneOf(WallSide::Left, 2.5, 4.0, 0.0, 3.0)};
+    zone = freeCladdingZone(f, w1, WallSide::Left, "oak_planks");
+    REQUIRE(zone);
+    CHECK(zone->start == Approx(1.0));
+    CHECK(zone->end == Approx(2.5));
+    zone = freeCladdingZone(f, w1, WallSide::Right, "oak_planks");
+    REQUIRE(zone);
+    CHECK(zone->end == Approx(4.0));
+
+    w1.cladding = {zoneOf(WallSide::Left, 0.0, 1.97, 0.0, 3.0), zoneOf(WallSide::Left, 2.03, 4.0, 0.0, 3.0)};
+    CHECK_FALSE(freeCladdingZone(f, w1, WallSide::Left, "oak_planks"));
+}
+
+TEST_CASE("a new cladding zone starts with the outside face's material", "[core][facade]")
+{
+    Project p = facadeProject();
+    const Wall& w1 = p.plan.floors[0].walls[0];
+    CHECK_FALSE(startingCladdingMaterial(p, w1, nullptr));
+    p.plan.floors[0].walls[0].materialOutside = "red_brick";
+    CHECK(startingCladdingMaterial(p, p.plan.floors[0].walls[0], nullptr) == std::optional<std::string>("red_brick"));
 }

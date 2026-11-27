@@ -1,5 +1,6 @@
 #include "plynth/core/commands/DeleteCommands.h"
 
+#include "plynth/core/commands/FacadeCommands.h"
 #include "plynth/core/commands/ItemCommands.h"
 #include "plynth/core/commands/OpeningCommands.h"
 #include "plynth/core/commands/PointCommands.h"
@@ -40,9 +41,13 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
     std::set<Id> rooms;
     std::set<Id> stairs;
     std::set<Id> lights;
+    std::set<Id> cladding;
     for (const Id& id : ids) {
         const Floor* found = findFloorContaining(plan, id);
-        if (!found) return refuse(ErrorCode::NotFound, "There is no point, wall, room, opening, item, stair or light " + id + ".");
+        if (!found) {
+            return refuse(ErrorCode::NotFound,
+                          "There is no point, wall, room, opening, item, stair, light or cladding zone " + id + ".");
+        }
         if (floor && floor != found) return refuse(ErrorCode::InvalidValue, "The items are on different floors.");
         floor = found;
         if (findPoint(*found, id)) {
@@ -59,8 +64,11 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
             stairs.insert(id);
         } else if (findLight(*found, id)) {
             lights.insert(id);
+        } else if (findCladding(*found, id)) {
+            cladding.insert(id);
         } else {
-            return refuse(ErrorCode::NotFound, "The id " + id + " is not a point, wall, room, opening, item, stair or light.");
+            return refuse(ErrorCode::NotFound,
+                          "The id " + id + " is not a point, wall, room, opening, item, stair, light or cladding zone.");
         }
     }
 
@@ -114,6 +122,14 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
         if (!openings.count(o.id)) continue;
         build.removes.openings.push_back(o.id);
         group->add(std::make_unique<RemoveOpeningCommand>(o.id));
+    }
+    for (const Wall& w : floor->walls) {
+        if (walls.count(w.id)) continue;
+        for (const CladdingZone& z : w.cladding) {
+            if (!cladding.count(z.id)) continue;
+            build.removes.cladding.push_back(z.id);
+            group->add(std::make_unique<RemoveCladdingCommand>(z.id));
+        }
     }
     for (const Room& r : floor->rooms) {
         if (!rooms.count(r.id)) continue;

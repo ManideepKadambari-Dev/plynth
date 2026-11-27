@@ -14,6 +14,8 @@
 
 namespace plynth {
 
+class MaterialCatalog;
+
 // The modern facade (issue 31, plan format 8): cladding zones on wall faces and the opening fills for sliding
 // doors, fixed windows and glass walls. Louvers and fins are generator items hung on a wall
 // (samples/generators/louvers.py), columns are generator items too (samples/generators/column_round.py,
@@ -103,6 +105,21 @@ struct CladdingFaces {
     bool cut = false;
 };
 CladdingFaces claddingFaces(const Floor& floor, const Wall& wall, const CladdingZone& zone, double elevation);
+
+// The shortest free stretch freeCladdingZone offers, in metres.
+inline constexpr double kMinFreeCladding = 0.1;
+
+// A new cladding zone for the widest stretch along a wall face (0 to the wall's length) that no zone on that side
+// covers yet, the full height of the wall, with the material given. Ties go to the stretch nearer the wall's
+// start. Empty when the wall's curve is not valid or no stretch of at least kMinFreeCladding is free. The app's
+// Add cladding and the CLI's cladding add without a place both use it.
+std::optional<CladdingZone> freeCladdingZone(const Floor& floor, const Wall& wall, WallSide side,
+                                             const std::string& material);
+
+// The material a new cladding zone starts with: the material the wall's outside face shows now (materialAt in
+// Materials.h), otherwise the first material the catalog lists. Empty when there is neither or no catalog.
+std::optional<std::string> startingCladdingMaterial(const Project& project, const Wall& wall,
+                                                    const MaterialCatalog* materials);
 
 // How close sill and height of the two openings of corner glass must be, in metres.
 inline constexpr double kCornerGlassTolerance = 0.005;

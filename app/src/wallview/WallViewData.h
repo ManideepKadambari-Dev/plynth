@@ -5,6 +5,7 @@
 #include <plynth/core/Plan.h>
 #include <plynth/core/Project.h>
 #include <plynth/core/catalog/AssetCatalog.h>
+#include <plynth/core/Facade.h>
 #include <plynth/core/catalog/MaterialCatalog.h>
 
 #include <QPolygonF>
@@ -93,15 +94,5 @@ WallViewData buildWallViewData(const plynth::Floor& floor, const plynth::Wall& w
                                const std::optional<plynth::AddonCache>& addons = std::nullopt,
                                const QString& selectedCladding = QString(),
                                const plynth::MaterialCatalog* materials = nullptr);
-
-// A new cladding zone for the widest stretch of a wall face that no zone on that side covers yet, the full
-// height of the wall, with a material. Empty when no stretch of at least 0.1 m is free.
-std::optional<plynth::CladdingZone> freeCladdingZone(const plynth::Floor& floor, const plynth::Wall& wall,
-                                                     plynth::WallSide side, const std::string& material);
-
-// The material a new cladding zone starts with: the material the wall's outside face shows now, otherwise the
-// first material of the library. Empty when there is neither.
-std::optional<std::string> startingCladdingMaterial(const plynth::Project& project, const plynth::Wall& wall,
-                                                    const plynth::MaterialCatalog* materials);
 
 }

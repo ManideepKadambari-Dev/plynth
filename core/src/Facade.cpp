@@ -3,9 +3,11 @@
 #include "ClipperInclude.h"
 #include "commands/CommandSupport.h"
 
+#include "plynth/core/Materials.h"
 #include "plynth/core/OpeningShapes.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/catalog/MaterialCatalog.h"
 
 #include <algorithm>
 #include <cmath>
@@ -580,6 +582,59 @@ CladdingFaces claddingFaces(const Floor& floor, const Wall& wall, const Cladding
         }
     }
     return out;
+}
+
+// Makes a zone over the widest free stretch of a wall face, the full height of the wall.
+std::optional<CladdingZone> freeCladdingZone(const Floor& floor, const Wall& wall, WallSide side, const std::string& material)
+{
+    const WallCurve curve = wallCurve(floor, wall);
+    if (!curve.valid) return std::nullopt;
+    const double length = curve.length;
+    std::vector<std::pair<double, double>> taken;
+    for (const CladdingZone& zone : wall.cladding) {
+        if (zone.side == side) taken.emplace_back(std::max(0.0, zone.start), std::min(length, zone.end));
+    }
+    std::sort(taken.begin(), taken.end());
+    double bestStart = 0.0;
+    double bestEnd = 0.0;
+    double from = 0.0;
+    for (const auto& [start, end] : taken) {
+        if (start - from > bestEnd - bestStart) {
+            bestStart = from;
+            bestEnd = start;
+        }
+        from = std::max(from, end);
+    }
+    if (length - from > bestEnd - bestStart) {
+        bestStart = from;
+        bestEnd = length;
+    }
+    if (bestEnd - bestStart < kMinFreeCladding) return std::nullopt;
+    CladdingZone zone;
+    zone.side = side;
+    zone.start = bestStart;
+    zone.end = bestEnd;
+    zone.bottom = 0.0;
+    zone.top = wallHeight(floor, wall);
+    zone.material = material;
+    return zone;
+}
+
+// Picks the outside face's material, otherwise the catalog's first material.
+std::optional<std::string> startingCladdingMaterial(const Project& project, const Wall& wall, const MaterialCatalog* materials)
+{
+    MaterialTarget target;
+    target.kind = MaterialTarget::Kind::Wall;
+    target.object = wall.id;
+    target.wallFace = WallFace::Outside;
+    if (const ResolvedMaterial resolved = materialAt(project, target); resolved.material.has_value()) return resolved.material;
+    if (materials) {
+        MaterialQuery query;
+        query.limit = 1;
+        const std::vector<MaterialRecord> first = materials->search(query);
+        if (!first.empty()) return first.front().id;
+    }
+    return std::nullopt;
 }
 
 // Finds corner glass at one jamb of an opening.

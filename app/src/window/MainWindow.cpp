@@ -1744,13 +1744,6 @@ void MainWindow::deleteSelection()
     if (selection_->isEmpty() || selection_->kind() == SelectionKind::RoofSection || doc_.isReadOnly())
         return;
     const std::string id = selection_->id().toStdString();
-    // Delete commands do not know cladding zones, so a zone is removed on its own.
-    if (selection_->kind() == SelectionKind::Cladding) {
-        const plynth::Status status = doc_.execute(std::make_unique<plynth::RemoveCladdingCommand>(id));
-        if (!status.ok())
-            statusBar_->showMessage(fromCore(status.message));
-        return;
-    }
     plynth::DeleteBuild build = plynth::makeDeleteCommand(doc_.plan(), std::span<const plynth::Id>(&id, 1));
     if (!build.status.ok()) {
         statusBar_->showMessage(fromCore(build.status.message));
