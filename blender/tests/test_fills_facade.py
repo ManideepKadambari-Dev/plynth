@@ -9,7 +9,7 @@ from opening_helpers import rectangle, round_arch, straight_opening
 from plynth import fills as fills_package
 from plynth import meshes, registry, surfaces
 from plynth.building import opening_fills
-from plynth.fills import glazing
+from plynth.fills import glass_wall, glazing
 from plynth.quality import collision
 from plynth.registry import OPENING_FILLS
 
@@ -243,6 +243,15 @@ def corner_pair():
     return top, side
 
 
+# Returns the frame islands a glass wall of the corner pair has: head, sill, the post at the end that has one, and
+# the mullions the glass span from the start post or joint to the end post or joint needs.
+def expected_frame(width, start_u, end_u):
+    low = start_u if start_u is not None else -width / 2.0 + glass_wall.FRAME_WIDTH
+    high = end_u if end_u is not None else width / 2.0 - glass_wall.FRAME_WIDTH
+    posts = (start_u is None) + (end_u is None)
+    return 2 + posts + glazing.part_count(high - low, glass_wall.SPACING) - 1
+
+
 class GlassWallTests(FacadeFillTest):
     # A glass wall runs floor to ceiling with slim mullions at the spacing and glass between them.
     def test_default(self):
@@ -271,13 +280,14 @@ class GlassWallTests(FacadeFillTest):
     def test_corner_glass(self):
         top, side = corner_pair()
         alone = self.make("glass_wall", [dict(top, id="o9", corner=None)])
-        posts_alone = len(islands(alone, "Frame"))
+        self.assertEqual(len(islands(alone, "Frame")), expected_frame(3.6, None, None))
+        want = expected_frame(3.6, None, 1.9)
         a = self.make("glass_wall", [top, side])
         b = self.make("glass_wall", [side, top])
         for obj in (a, b):
             self.assert_solid(obj, ["Frame", "Glass"])
-        self.assertEqual(len(islands(a, "Frame")), posts_alone - 1)
-        self.assertEqual(len(islands(b, "Frame")), posts_alone - 1)
+        self.assertEqual(len(islands(a, "Frame")), want)
+        self.assertEqual(len(islands(b, "Frame")), want)
         glass_a = points_of(islands(a, "Glass"))
         glass_b = points_of(islands(b, "Glass"))
         for x, y, _ in glass_a:
@@ -293,10 +303,9 @@ class GlassWallTests(FacadeFillTest):
     # ends square at the corner point.
     def test_corner_without_partner(self):
         top, _ = corner_pair()
-        alone = len(islands(self.make("glass_wall", [dict(top, id="o9", corner=None)]), "Frame"))
         obj = self.make("glass_wall", [top])
         self.assert_solid(obj, ["Frame", "Glass"])
-        self.assertEqual(len(islands(obj, "Frame")), alone - 1)
+        self.assertEqual(len(islands(obj, "Frame")), expected_frame(3.6, None, 1.9))
         self.assertAlmostEqual(max(p[0] for p in points_of(islands(obj, "Glass"))), 4.0, delta=TOLERANCE)
 
     # An opening without a corner field keeps both posts.

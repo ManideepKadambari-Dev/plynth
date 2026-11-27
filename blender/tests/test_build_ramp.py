@@ -171,10 +171,13 @@ class RampTests(BuildTest):
         self.assertTrue(all(len(e.link_faces) == 2 for e in bm.edges))
         self.assertEqual(len(bm.verts), 8 * len(steps))
         self.assertEqual(len(bm.faces), 8 * len(steps))
-        expected = sorted((round(p[0], 5), round(p[1], 5), round(z, 5))
-                          for step in steps for z in (step["bottom"], step["top"]) for p in step["outline"])
-        found = sorted((round(v.co.x, 5), round(v.co.y, 5), round(v.co.z, 5)) for v in bm.verts)
-        self.assertEqual(found, expected)
+        expected = sorted(((p[0], p[1], z) for step in steps for z in (step["bottom"], step["top"])
+                           for p in step["outline"]), key=lambda c: tuple(round(v, 3) for v in c))
+        found = sorted(((v.co.x, v.co.y, v.co.z) for v in bm.verts), key=lambda c: tuple(round(v, 3) for v in c))
+        self.assertEqual(len(found), len(expected))
+        for got, want in zip(found, expected):
+            for a, b in zip(got, want):
+                self.assertAlmostEqual(a, b, delta=1e-5)
         self.assertTrue(all(abs(f.normal.z) < 1e-6 or abs(abs(f.normal.z) - 1.0) < 1e-6 for f in bm.faces))
         volume = sum((s["outline"][1][0] - s["outline"][0][0]) * (s["outline"][2][1] - s["outline"][1][1])
                      * (s["top"] - s["bottom"]) for s in steps)
