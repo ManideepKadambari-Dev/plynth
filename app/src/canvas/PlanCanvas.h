@@ -128,6 +128,40 @@ struct OverlayLight {
     QString tip;
 };
 
+// One flat site surface (a path, driveway, paving or lawn) on the plan of the ground floor, in scene units. kind is
+// 0 path, 1 driveway, 2 paving and 3 lawn. tip is its kind, thickness and problems for the tooltip.
+struct OverlaySiteSurface {
+    QString id;
+    QPolygonF outline;
+    int kind = 0;
+    bool problem = false;
+    QString tip;
+};
+
+// One gate of a site boundary, in scene units: from and to are the ends of its opening along the line, from
+// being the hinge side of a swinging gate. tip is its kind and width for the tooltip.
+struct OverlayGate {
+    QString id;
+    QPointF from;
+    QPointF to;
+    bool sliding = false;
+    QString tip;
+};
+
+// One fence or boundary wall on the plan of the ground floor, in scene units. line is closed back to its first
+// point when the boundary is closed, and runs are the pieces of it left between the gates. points are its own
+// points, the handles that can be dragged.
+struct OverlaySiteBoundary {
+    QString id;
+    QPolygonF line;
+    QVector<QPolygonF> runs;
+    QPolygonF points;
+    bool wall = false;
+    bool problem = false;
+    QVector<OverlayGate> gates;
+    QString tip;
+};
+
 // Everything the canvas draws over the plan image.
 struct OverlayData {
     QVector<OverlayItem> items;
@@ -146,6 +180,9 @@ struct OverlayData {
     QVector<OverlayRoof> roofs;
     // The light markers of the shown floor only. Other floors' lights are never drawn.
     QVector<OverlayLight> lights;
+    // The site round the building, only while the ground floor is shown.
+    QVector<OverlaySiteSurface> siteSurfaces;
+    QVector<OverlaySiteBoundary> siteBoundaries;
 };
 
 // One proposed wall, in scene units.
@@ -199,6 +236,14 @@ public:
     // The id of the light marker of the shown floor under a scene point, within the marker's drawn size, or an
     // empty string.
     QString lightAt(const QPointF& scene) const;
+    // The id of the gate, fence or boundary wall whose drawn line passes under a scene point, gates first, or an
+    // empty string.
+    QString siteLineAt(const QPointF& scene) const;
+    // The id of the site surface whose outline holds a scene point, or an empty string.
+    QString siteSurfaceAt(const QPointF& scene) const;
+    // The index of the point of a fence, boundary wall or site surface under a scene point, within its handle,
+    // or -1.
+    int sitePointAt(const QString& id, const QPointF& scene) const;
     // Shows or hides the roof sections of the shown floor (hatch, label and direction arrow).
     void setRoofSectionsShown(bool shown);
     bool roofSectionsShown() const { return roofsShown_; }
@@ -285,6 +330,9 @@ private:
     void paintProposals(QPainter* painter);
     void paintProblems(QPainter* painter);
     void paintLights(QPainter* painter);
+    void paintSiteSurfaces(QPainter* painter);
+    void paintSiteLines(QPainter* painter);
+    QString siteTip(const QPointF& scene) const;
     void applyFit();
     QRectF imageRect() const;
 

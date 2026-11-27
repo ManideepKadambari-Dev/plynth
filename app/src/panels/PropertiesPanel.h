@@ -38,6 +38,9 @@ namespace plynth::app {
 class MaterialPicker;
 class MaterialRow;
 class OpeningAssetPicker;
+class FoundationGroup;
+class SiteGroup;
+struct MaterialHooks;
 class TrimGroup;
 class VariationGroup;
 class Selection;
@@ -97,6 +100,12 @@ private:
     void buildItemPage();
     void buildStairPage();
     void buildLightPage();
+    void buildSitePage();
+    MaterialHooks materialHooks();
+    void showOwnMaterial(MaterialRow* row, const std::optional<std::string>& own, plynth::Surface fallback);
+    void pickOwnMaterial(QWidget* row, const std::optional<std::string>& current,
+                         std::function<void(const std::optional<std::string>&)> done);
+    void setRowMaterial(MaterialRow* row, const std::optional<std::string>& material, const QString& note);
     void refreshLight();
     void editLight(bool place);
     void openAssetPicker();
@@ -260,6 +269,8 @@ private:
     QPushButton* genUpdate_ = nullptr;
     int genFocusKey_ = 0;
     std::string pickGeneratorParam_;
+    // Set while the picker chooses a material a group sets itself, such as a fence's or the foundation band's.
+    std::function<void(const std::optional<std::string>&)> pickOwn_;
     std::vector<QWidget*> assetOnly_;
     QDoubleSpinBox* itemX_ = nullptr;
     QDoubleSpinBox* itemY_ = nullptr;
@@ -321,6 +332,8 @@ private:
 
     TrimGroup* trimGroup_ = nullptr;
     VariationGroup* variationGroup_ = nullptr;
+    FoundationGroup* foundationGroup_ = nullptr;
+    SiteGroup* siteGroup_ = nullptr;
 
     QLabel* lightId_ = nullptr;
     QLabel* lightRoom_ = nullptr;

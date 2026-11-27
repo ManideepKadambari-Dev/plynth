@@ -4,6 +4,7 @@
 #include "catalog/LibraryHost.h"
 #include "document/FloorFocus.h"
 #include "canvas/OverlayBuilder.h"
+#include "canvas/SitePaint.h"
 #include "document/Selection.h"
 #include "detection/DetectionSession.h"
 #include "theme/Theme.h"
@@ -15,19 +16,24 @@
 #include "tools/RoomTool.h"
 #include "tools/ScaleTool.h"
 #include "tools/SelectTool.h"
+#include "tools/SiteTool.h"
 #include "tools/StairTool.h"
 #include "tools/WallTool.h"
 
 #include <plynth/core/Generators.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/Openings.h>
+#include <plynth/core/Railings.h>
+#include <plynth/core/Site.h>
 #include <plynth/core/Snapping.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/catalog/ItemAssets.h>
 #include <plynth/core/commands/FloorCommands.h>
 #include <plynth/core/commands/ItemCommands.h>
 #include <plynth/core/commands/LightCommands.h>
+#include <plynth/core/commands/SiteCommands.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace plynth::app {
@@ -55,6 +61,7 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
     tools_[static_cast<size_t>(ToolId::Furniture)] = std::make_unique<FurnitureTool>(*this);
     tools_[static_cast<size_t>(ToolId::Stair)] = std::make_unique<StairTool>(*this);
     tools_[static_cast<size_t>(ToolId::Light)] = std::make_unique<LightTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Site)] = std::make_unique<SiteTool>(*this);
     detection_ = new DetectionSession(*this, this);
     tools_[static_cast<size_t>(ToolId::Detect)] = std::make_unique<DetectTool>(*this);
     connect(detection_, &DetectionSession::changed, this, [this]() {
@@ -139,6 +146,12 @@ QString ToolController::unavailableReason(ToolId id) const
         if (current == nullptr || plynth::floorAbove(document_.plan(), current->id) == nullptr)
             return tr("Add a floor above first.");
     }
+    if (id == ToolId::Site) {
+        const plynth::Floor* current = floor();
+        const plynth::Plan& plan = document_.plan();
+        if (current == nullptr || plan.floors.empty() || plynth::groundLevelFloor(plan).id != current->id)
+            return tr("Show the ground floor first. The site is drawn on its plan.");
+    }
     return QString();
 }
 
@@ -214,6 +227,106 @@ bool ToolController::placeLight(plynth::Vec2 wanted, plynth::LightKind kind, boo
     if (!run(std::move(command)).ok())
         return false;
     selection_->set(SelectionKind::Light, QString::fromStdString(raw->newLightId()));
+    return true;
+}
+
+// Runs AddBoundaryCommand with a line on the plan of the ground floor and selects the new boundary.
+bool ToolController::placeBoundary(plynth::BoundaryKind kind, const std::string& style,
+                                   const std::vector<plynth::Vec2>& points, bool closed)
+{
+    if (document_.isReadOnly())
+        return false;
+    plynth::SiteBoundary boundary;
+    boundary.kind = kind;
+    boundary.closed = closed;
+    if (kind == plynth::BoundaryKind::Fence && !style.empty())
+        boundary.style = style;
+    for (const plynth::Vec2& point : points)
+        boundary.points.push_back(plynth::PlanXY{point.x, point.y});
+    if (kind == plynth::BoundaryKind::Fence)
+        if (const plynth::RailingStyle* found = plynth::findRailingStyle(boundary.style))
+            boundary.height = std::clamp(boundary.height, found->minHeight(), found->maxHeight());
+    auto command = std::make_unique<plynth::AddBoundaryCommand>(boundary);
+    plynth::AddBoundaryCommand* raw = command.get();
+    if (!run(std::move(command)).ok())
+        return false;
+    selection_->set(SelectionKind::Site, QString::fromStdString(raw->newBoundaryId()));
+    return true;
+}
+
+// Runs AddSiteSurfaceCommand with an outline and selects the new surface.
+bool ToolController::placeSiteSurface(plynth::SiteSurfaceKind kind, const std::vector<plynth::Vec2>& outline)
+{
+    if (document_.isReadOnly())
+        return false;
+    plynth::SiteSurface surface;
+    surface.kind = kind;
+    for (const plynth::Vec2& point : outline)
+        surface.outline.push_back(plynth::PlanXY{point.x, point.y});
+    auto command = std::make_unique<plynth::AddSiteSurfaceCommand>(surface);
+    plynth::AddSiteSurfaceCommand* raw = command.get();
+    if (!run(std::move(command)).ok())
+        return false;
+    selection_->set(SelectionKind::Site, QString::fromStdString(raw->newSurfaceId()));
+    return true;
+}
+
+// Runs SetBoundaryCommand with one more gate and selects the gate the command named.
+bool ToolController::placeGate(const plynth::Id& boundaryId, plynth::Vec2 near, bool sliding)
+{
+    if (document_.isReadOnly())
+        return false;
+    const plynth::SiteBoundary* boundary = plynth::findBoundary(document_.plan(), boundaryId);
+    if (boundary == nullptr) {
+        showMessage(tr("There is no fence or boundary wall %1.").arg(fromCore(boundaryId)));
+        return false;
+    }
+    const LinePlace place = placeOnLine(boundaryPolyline(*boundary), near);
+    plynth::Gate gate;
+    gate.sliding = sliding;
+    gate.width = std::min(gate.width, place.pieceEnd - place.pieceStart);
+    gate.offset = std::clamp(place.offset, place.pieceStart + gate.width / 2.0, place.pieceEnd - gate.width / 2.0);
+    const std::vector<plynth::Gate> before = boundary->gates;
+    plynth::SiteBoundary values = *boundary;
+    values.gates.push_back(gate);
+    if (!run(std::make_unique<plynth::SetBoundaryCommand>(boundaryId, values)).ok())
+        return false;
+    const plynth::SiteBoundary* changed = plynth::findBoundary(document_.plan(), boundaryId);
+    if (changed == nullptr)
+        return true;
+    for (const plynth::Gate& added : changed->gates) {
+        const bool old = std::any_of(before.begin(), before.end(),
+                                     [&](const plynth::Gate& entry) { return entry.id == added.id; });
+        if (!old && !added.id.empty())
+            selection_->set(SelectionKind::Site, QString::fromStdString(added.id));
+    }
+    return true;
+}
+
+// Runs SetSiteGroundCommand when the ground is off, then selects the ground.
+bool ToolController::showGround()
+{
+    if (document_.isReadOnly())
+        return false;
+    plynth::SiteGround ground = document_.plan().site.ground;
+    if (!ground.enabled) {
+        ground.enabled = true;
+        if (!run(std::make_unique<plynth::SetSiteGroundCommand>(ground)).ok())
+            return false;
+    }
+    selection_->set(SelectionKind::Site, QString::fromLatin1(kGroundSelection));
+    return true;
+}
+
+// For checks: switches to the Site tool, picks the mode and shows the line.
+bool ToolController::showSiteTool(SiteMode mode, const std::vector<plynth::Vec2>& points)
+{
+    if (!setActive(ToolId::Site))
+        return false;
+    auto* site = static_cast<SiteTool*>(tool(ToolId::Site));
+    site->setMode(mode);
+    if (!points.empty())
+        site->showDraft(points);
     return true;
 }
 

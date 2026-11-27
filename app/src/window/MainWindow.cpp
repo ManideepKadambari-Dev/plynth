@@ -50,6 +50,8 @@
 #include "wallview/WallView.h"
 #include "theme/Theme.h"
 #include "guide/GuideHost.h"
+#include "canvas/SitePaint.h"
+#include "tools/SiteTool.h"
 
 #include <plynth/core/Items.h>
 #include <plynth/core/PlanImage.h>
@@ -67,6 +69,7 @@
 #include <plynth/core/catalog/FabZip.h>
 #include <plynth/core/catalog/Integrations.h>
 #include <plynth/core/commands/FloorCommands.h>
+#include <plynth/core/commands/SiteCommands.h>
 
 #include <QEventLoop>
 #include <QSignalBlocker>
@@ -777,8 +780,8 @@ void MainWindow::buildMenus()
 
     edit->addSeparator();
     const std::array<ToolId, kToolCount>& toolIds = kStripTools;
-    const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
-                                                   Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_P, Qt::Key_D};
+    const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O, Qt::Key_R,
+                                                   Qt::Key_T, Qt::Key_L, Qt::Key_Y, Qt::Key_P, Qt::Key_D};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolStrip::toolName(id)),
@@ -1251,6 +1254,45 @@ bool MainWindow::addLightForCheck(double x, double y, const QString& kind)
     if (!parsed.has_value())
         return false;
     return tools_->placeLight(plynth::Vec2{x, y}, *parsed, true);
+}
+
+// For checks only: shows the Site tool in a mode, drawing a line when points are given.
+bool MainWindow::showSiteToolForCheck(const QString& mode, const std::vector<plynth::Vec2>& points)
+{
+    for (SiteMode entry : kSiteModes)
+        if (siteModeName(entry).compare(mode, Qt::CaseInsensitive) == 0)
+            return tools_->showSiteTool(entry, points);
+    return false;
+}
+
+// For checks only: adds a site element as the Site tool does.
+bool MainWindow::addSiteForCheck(const QString& kind, const QString& style, const std::vector<plynth::Vec2>& points,
+                                 bool closed)
+{
+    const QString key = kind.toLower();
+    if (key == QStringLiteral("fence"))
+        return tools_->placeBoundary(plynth::BoundaryKind::Fence, style.toLower().toStdString(), points, closed);
+    if (key == QStringLiteral("wall"))
+        return tools_->placeBoundary(plynth::BoundaryKind::Wall, std::string(), points, closed);
+    const std::optional<plynth::SiteSurfaceKind> surface = plynth::siteSurfaceKindFromName(key.toStdString());
+    return surface.has_value() && tools_->placeSiteSurface(*surface, points);
+}
+
+// For checks only: puts a gate in the selected boundary at a distance along its line.
+bool MainWindow::addGateForCheck(double offset, bool sliding)
+{
+    if (selection_->kind() != SelectionKind::Site)
+        return false;
+    const QString selected = selection_->id();
+    const plynth::SiteBoundary* boundary = plynth::findBoundary(doc_.plan(), selected.toStdString());
+    if (boundary == nullptr)
+        return false;
+    const plynth::Id boundaryId = boundary->id;
+    const plynth::Vec2 at = pointAlongLine(boundaryPolyline(*boundary), offset);
+    if (!tools_->placeGate(boundaryId, at, sliding))
+        return false;
+    selection_->set(SelectionKind::Site, selected);
+    return true;
 }
 
 // For checks only: opens the door and window picker of the selected opening. With no opening selected, the first
@@ -1743,6 +1785,31 @@ void MainWindow::deleteSelection()
     if (selection_->isEmpty() || selection_->kind() == SelectionKind::RoofSection || doc_.isReadOnly())
         return;
     const std::string id = selection_->id().toStdString();
+    // The delete builder does not take site ids, so site elements are removed with their own commands.
+    if (selection_->kind() == SelectionKind::Site) {
+        std::unique_ptr<plynth::Command> command;
+        const plynth::Plan& plan = doc_.plan();
+        const plynth::SiteBoundary* owner = nullptr;
+        if (id == kGroundSelection) {
+            plynth::SiteGround ground = plan.site.ground;
+            ground.enabled = false;
+            command = std::make_unique<plynth::SetSiteGroundCommand>(ground);
+        } else if (plynth::findGate(plan, id, &owner) != nullptr && owner != nullptr) {
+            plynth::SiteBoundary values = *owner;
+            std::erase_if(values.gates, [&](const plynth::Gate& gate) { return gate.id == id; });
+            command = std::make_unique<plynth::SetBoundaryCommand>(owner->id, values);
+        } else if (plynth::findBoundary(plan, id) != nullptr) {
+            command = std::make_unique<plynth::RemoveBoundaryCommand>(id);
+        } else if (plynth::findSiteSurface(plan, id) != nullptr) {
+            command = std::make_unique<plynth::RemoveSiteSurfaceCommand>(id);
+        }
+        if (command == nullptr)
+            return;
+        const plynth::Status status = doc_.execute(std::move(command));
+        if (!status.ok())
+            statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
     plynth::DeleteBuild build = plynth::makeDeleteCommand(doc_.plan(), std::span<const plynth::Id>(&id, 1));
     if (!build.status.ok()) {
         statusBar_->showMessage(fromCore(build.status.message));
@@ -1797,6 +1864,13 @@ void MainWindow::validateSelection()
         case SelectionKind::Light:
             found = plynth::findLight(*floor, id) != nullptr;
             break;
+        case SelectionKind::Site: {
+            const plynth::Plan& plan = doc_.plan();
+            const bool shown = plynth::groundLevelFloor(plan).id == floor->id;
+            found = shown && (id == kGroundSelection || plynth::findBoundary(plan, id) != nullptr ||
+                              plynth::findGate(plan, id) != nullptr || plynth::findSiteSurface(plan, id) != nullptr);
+            break;
+        }
         case SelectionKind::None:
             break;
         }
@@ -1876,6 +1950,8 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Stair;
     else if (key == QStringLiteral("light"))
         id = ToolId::Light;
+    else if (key == QStringLiteral("site"))
+        id = ToolId::Site;
     else
         return false;
     tools_->setActive(id);
@@ -1888,7 +1964,8 @@ bool MainWindow::showFloor(const QString& id)
     return focus_->setFloorId(id);
 }
 
-// For checks only: selects a point, wall, room, opening, item, stair or light by its id, switching to its floor first.
+// For checks only: selects a point, wall, room, opening, item, stair, light or site element by its id (or "ground"),
+// switching to its floor first.
 void MainWindow::selectById(const QString& id)
 {
     selection_->clear();
@@ -1913,6 +1990,11 @@ void MainWindow::selectById(const QString& id)
                 kind = SelectionKind::Stair;
         if (plynth::findLight(floor, key) != nullptr)
             kind = SelectionKind::Light;
+        const plynth::Plan& plan = doc_.plan();
+        if (plynth::groundLevelFloor(plan).id == floor.id &&
+            (key == kGroundSelection || plynth::findBoundary(plan, key) != nullptr ||
+             plynth::findGate(plan, key) != nullptr || plynth::findSiteSurface(plan, key) != nullptr))
+            kind = SelectionKind::Site;
         if (!kind.has_value())
             continue;
         focus_->setFloorId(QString::fromStdString(floor.id));

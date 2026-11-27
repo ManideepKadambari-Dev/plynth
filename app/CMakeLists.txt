@@ -28,6 +28,9 @@ add_executable(plynth WIN32
     src/canvas/OpeningPaint.cpp
     src/canvas/LightPaint.h
     src/canvas/LightPaint.cpp
+    src/canvas/PlanCanvasSite.cpp
+    src/canvas/SitePaint.h
+    src/canvas/SitePaint.cpp
     src/canvas/StairPaint.h
     src/canvas/StairPaint.cpp
     src/canvas/OverlayBuilder.h
@@ -107,6 +110,8 @@ add_executable(plynth WIN32
     src/panels/ImportQueueView.cpp
     src/panels/FinishGroups.h
     src/panels/FinishGroups.cpp
+    src/panels/SiteGroup.h
+    src/panels/SiteGroup.cpp
     src/panels/OpeningAssetPicker.h
     src/panels/OpeningAssetPicker.cpp
     src/panels/IntegrationsPanel.h
@@ -123,6 +128,8 @@ add_executable(plynth WIN32
     src/tools/DetectTool.cpp
     src/tools/LightTool.h
     src/tools/LightTool.cpp
+    src/tools/SiteTool.h
+    src/tools/SiteTool.cpp
     src/tools/OpeningTool.h
     src/tools/OpeningTool.cpp
     src/tools/RoomTool.h

@@ -1,5 +1,7 @@
 #include "OverlayBuilder.h"
 
+#include "canvas/SitePaint.h"
+
 #include <plynth/core/Items.h>
 #include <plynth/core/Roofs.h>
 #include <plynth/core/RoomTypes.h>
@@ -183,6 +185,7 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         entry.tip = QObject::tr("%1 %2, %3 m above the floor").arg(kind, entry.id).arg(light.z, 0, 'f', 2);
         overlay.lights.append(entry);
     }
+    addOverlaySite(overlay, plan, floor, ppm);
 
     for (const plynth::Point& point : floor.points)
         overlay.points.append({fromCore(point.id), QPointF(point.x * ppm, point.y * ppm)});

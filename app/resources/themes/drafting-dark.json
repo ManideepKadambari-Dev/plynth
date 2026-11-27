@@ -55,6 +55,9 @@
     "wallViewMargin": 24,
     "handleSize": 8,
     "bendHandle": 10,
+    "siteLine": 2,
+    "siteWallLine": 6,
+    "gateLine": 2,
     "proposalDash": 4,
     "pickerColumnWidth": 220,
     "pickerRowHeight": 28,
@@ -95,6 +98,7 @@
     "proposalFillAlpha": 40,
     "proposalLineAlpha": 220,
     "itemFillAlpha": 153,
+    "siteFillAlpha": 46,
     "scrollHandleAlpha": 110
   },
   "terminal": {

@@ -21,12 +21,14 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class QWidget;
 
 namespace plynth::app {
 
 class DetectionSession;
+enum class SiteMode;
 class FurniturePicker;
 class LibraryHost;
 
@@ -104,6 +106,21 @@ public:
     // Adds a light marker of a kind on the shown floor at a place, snapped unless free, at the kind's start
     // height, and selects it. Refusals show as messages. Returns true when placed.
     bool placeLight(plynth::Vec2 wanted, plynth::LightKind kind, bool free);
+    // Adds a fence of a railing style, or a boundary wall, along a line in metres on the plan of the ground floor,
+    // and selects it. The points are already snapped. A fence's height is the plan's start height, or the nearest
+    // its style allows. Refusals show as messages. Returns true when added.
+    bool placeBoundary(plynth::BoundaryKind kind, const std::string& style, const std::vector<plynth::Vec2>& points,
+                       bool closed);
+    // Adds a path, driveway, paving or lawn with this outline in metres and selects it. Refusals show as messages.
+    bool placeSiteSurface(plynth::SiteSurfaceKind kind, const std::vector<plynth::Vec2>& outline);
+    // Puts a 1 m gate in a fence or boundary wall where a plan point is nearest to its line, kept on the straight
+    // piece it lands on and narrowed to fit a shorter piece, and selects the gate. Refusals show as messages.
+    bool placeGate(const plynth::Id& boundaryId, plynth::Vec2 near, bool sliding);
+    // Turns the ground plane on when it is off and selects it, so Properties shows its settings.
+    bool showGround();
+    // For checks: switches to the Site tool in a mode and, with points, shows a line being drawn through them, in
+    // metres. False when the tool is not available.
+    bool showSiteTool(SiteMode mode, const std::vector<plynth::Vec2>& points);
     // Turns the selected floor item by degrees (positive is clockwise). Refusals show as messages.
     bool turnSelectedItem(double degrees);
     // For checks: switches to the Furniture tool and opens its picker at a place in metres, then hovers an

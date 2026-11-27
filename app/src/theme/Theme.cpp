@@ -109,6 +109,9 @@ bool Theme::load(const QString& resourcePath)
     wallViewMargin_ = spacing["wallViewMargin"].toInt(wallViewMargin_);
     handleSize_ = spacing["handleSize"].toInt(handleSize_);
     bendHandle_ = spacing["bendHandle"].toInt(bendHandle_);
+    siteLine_ = spacing["siteLine"].toInt(siteLine_);
+    siteWallLine_ = spacing["siteWallLine"].toInt(siteWallLine_);
+    gateLine_ = spacing["gateLine"].toInt(gateLine_);
     proposalDash_ = spacing["proposalDash"].toInt(proposalDash_);
     pickerColumnWidth_ = spacing["pickerColumnWidth"].toInt(pickerColumnWidth_);
     pickerRowHeight_ = spacing["pickerRowHeight"].toInt(pickerRowHeight_);
@@ -155,6 +158,7 @@ bool Theme::load(const QString& resourcePath)
     proposalFillAlpha_ = effects["proposalFillAlpha"].toInt(proposalFillAlpha_);
     proposalLineAlpha_ = effects["proposalLineAlpha"].toInt(proposalLineAlpha_);
     itemFillAlpha_ = effects["itemFillAlpha"].toInt(itemFillAlpha_);
+    siteFillAlpha_ = effects["siteFillAlpha"].toInt(siteFillAlpha_);
     scrollHandleAlpha_ = effects["scrollHandleAlpha"].toInt(scrollHandleAlpha_);
 
     const QJsonArray ansi = root["terminal"].toObject()["ansi"].toArray();

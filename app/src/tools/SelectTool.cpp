@@ -34,7 +34,7 @@ constexpr double kBendRound = 0.01;
 // The status bar hint for this tool.
 QString SelectTool::hint() const
 {
-    return QObject::tr("Click to select. Drag a point, opening or item to move it; drop a point on a point or wall to join it. Drag the round handle of an item to turn it, or the middle handle of a wall to bend it. Right click a wall to split it. Esc clears.");
+    return QObject::tr("Click to select. Drag a point, opening, item, light or site element to move it; drop a point on a point or wall to join it. Drag the round handle of an item to turn it, or the middle handle of a wall to bend it. Right click a wall to split it. Esc clears.");
 }
 
 // Forgets a drag that was in progress.
@@ -50,6 +50,7 @@ void SelectTool::deactivate()
     dragging_ = false;
     stairs_.reset();
     lights_.reset();
+    site_.reset();
 }
 
 // Selects what is under the click, or clears the selection. A point may start a drag, and so may the bend handle.
@@ -92,6 +93,8 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         return;
     }
     if (lights_.pressBody(mouse))
+        return;
+    if (site_.pressLine(mouse))
         return;
     const plynth::Vec2 at{mouse.scene.x() / *ppm, mouse.scene.y() / *ppm};
     host_.selection().setClickAt(at.x, at.y);
@@ -138,7 +141,8 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         }
         break;
     case plynth::PickKind::None:
-        host_.selection().clear();
+        if (!site_.pressSurface(mouse))
+            host_.selection().clear();
         break;
     }
 }
@@ -153,6 +157,10 @@ void SelectTool::mouseMoved(const ToolMouse& mouse)
     }
     if (lights_.busy()) {
         lights_.moved(mouse);
+        return;
+    }
+    if (site_.busy()) {
+        site_.moved(mouse);
         return;
     }
     if (!bendWall_.empty() && (mouse.buttons & Qt::LeftButton)) {
@@ -208,6 +216,7 @@ void SelectTool::mouseReleased(const ToolMouse& mouse)
     dragging_ = false;
     stairs_.released();
     lights_.released();
+    site_.released();
     host_.canvas().viewport()->update();
 }
 
