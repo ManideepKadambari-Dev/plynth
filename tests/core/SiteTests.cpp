@@ -113,6 +113,9 @@ const BuildPart* partNamed(const PartOutput& out, const std::string& object)
     return nullptr;
 }
 
+// A part looked up in output that is about to go away would point at nothing, so that is refused.
+const BuildPart* partNamed(const PartOutput&& out, const std::string& object) = delete;
+
 // The problems with this code.
 std::vector<BuildProblem> withCode(const std::vector<BuildProblem>& problems, const std::string& code)
 {
@@ -426,7 +429,8 @@ TEST_CASE("the ground covers everything built plus margin with a hole for the bu
 
     Project withMaterial = groundProject(2.0);
     withMaterial.plan.site.ground.material = "grass";
-    const BuildPart* grass = partNamed(siteParts(withMaterial), "Site_Ground");
+    const PartOutput grassOut = siteParts(withMaterial);
+    const BuildPart* grass = partNamed(grassOut, "Site_Ground");
     REQUIRE(grass != nullptr);
     CHECK(grass->faces[0].slot == partSlot(withMaterial, Surface::Ground, std::string("grass")).slot);
 }
@@ -451,12 +455,14 @@ TEST_CASE("the ground is cut where paths, skirted decks, the foundation band and
         deck.id = "dk1";
         deck.outline = rectangle(4.1, 0.0, 7.0, 2.0);
         project.plan.floors[0].decks.push_back(deck);
-        const BuildPart* skirted = partNamed(siteParts(project), "Site_Ground");
+        const PartOutput skirtedOut = siteParts(project);
+        const BuildPart* skirted = partNamed(skirtedOut, "Site_Ground");
         REQUIRE(skirted != nullptr);
         const double box = 11.1 * 8.2 - 4.2 * 4.2;
         CHECK(faceArea(*skirted) == Approx(box - (2.9 - 2 * kSkirtInset) * (2.0 - 2 * kSkirtInset)).margin(1e-4));
         project.plan.floors[0].decks[0].skirt = false;
-        const BuildPart* open = partNamed(siteParts(project), "Site_Ground");
+        const PartOutput openOut = siteParts(project);
+        const BuildPart* open = partNamed(openOut, "Site_Ground");
         REQUIRE(open != nullptr);
         CHECK(faceArea(*open) == Approx(box).margin(1e-4));
     }
@@ -465,7 +471,8 @@ TEST_CASE("the ground is cut where paths, skirted decks, the foundation band and
         Project project = groundProject(2.0);
         project.plan.foundation.enabled = true;
         project.plan.foundation.stepOut = 0.03;
-        const BuildPart* ground = partNamed(siteParts(project), "Site_Ground");
+        const PartOutput out = siteParts(project);
+        const BuildPart* ground = partNamed(out, "Site_Ground");
         REQUIRE(ground != nullptr);
         // The hole is the footprint and the band; where the band is cut at the door the ground goes on.
         CHECK(faceArea(*ground) == Approx(8.2 * 8.2 - 4.26 * 4.26 + 0.9 * 0.03).margin(1e-4));
@@ -492,7 +499,8 @@ TEST_CASE("the ground is cut where paths, skirted decks, the foundation band and
         project.plan.floors.insert(project.plan.floors.begin(), basement);
         project.plan.groundFloor = "f1";
         requirePlanValid(project.plan);
-        const BuildPart* ground = partNamed(siteParts(project), "Site_Ground");
+        const PartOutput out = siteParts(project);
+        const BuildPart* ground = partNamed(out, "Site_Ground");
         REQUIRE(ground != nullptr);
         // The basement runs from -0.1 to 8.1 across, so the ground does too, and its hole is the basement's.
         CHECK(faceArea(*ground) == Approx(12.2 * 8.2 - 8.2 * 4.2).margin(1e-4));
@@ -649,7 +657,8 @@ TEST_CASE("a sliding gate runs on a track beside the line", "[site][parts]")
     gate.sliding = true;
     fence.gates = {gate};
     project.plan.site.boundaries = {fence};
-    const BuildPart* leaf = partNamed(siteParts(project), "g1_Gate");
+    const PartOutput out = siteParts(project);
+    const BuildPart* leaf = partNamed(out, "g1_Gate");
     REQUIRE(leaf != nullptr);
     double lowest = 1e9;
     for (const PartPrism& prism : leaf->prisms) lowest = std::min(lowest, prism.bottom);

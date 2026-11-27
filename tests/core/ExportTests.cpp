@@ -6,6 +6,7 @@
 #include "TestSupport.h"
 
 #include <plynth/core/Build.h>
+#include <plynth/core/BuildParts.h>
 #include <plynth/core/EditSession.h>
 #include <plynth/core/Export.h>
 #include <plynth/core/ExportGroups.h>
@@ -617,6 +618,17 @@ Json lastJob(const ExportFixture& f)
     return Json::parse(plynth::test::readTextFile(f.projectFolder / "build" / "export_work" / "job.json"));
 }
 
+// The members every part maker that names the structure group adds to it, one per kind.
+std::vector<Json> structureMakerMembers()
+{
+    std::vector<Json> out;
+    for (const PartMaker* maker : allPartMakers()) {
+        if (maker->exportGroup() != "structure") continue;
+        for (const std::string& kind : maker->kinds()) out.push_back(Json{{"kind", kind}, {"id", nullptr}});
+    }
+    return out;
+}
+
 // Checks a job against the job schema.
 std::string jobSchemaProblem(const Json& job)
 {
@@ -655,8 +667,15 @@ TEST_CASE("a grouped project exports one file per group", "[core][export][run]")
     REQUIRE(groups[0]["id"] == "structure");
     REQUIRE(groups[0]["name"] == "Walls");
     REQUIRE(groups[0]["rest"] == true);
-    REQUIRE(groups[0]["members"].size() == 3);
+    // The walls and trim of f1, the door o1 and one member per kind of the part makers that name this group.
+    const std::vector<Json> makerMembers = structureMakerMembers();
+    REQUIRE(groups[0]["members"].size() == 3 + makerMembers.size());
     REQUIRE(groups[0]["members"][0] == Json{{"kind", "walls"}, {"id", "f1"}});
+    REQUIRE(groups[0]["members"][1] == Json{{"kind", "trim"}, {"id", "f1"}});
+    REQUIRE(groups[0]["members"][2] == Json{{"kind", "door"}, {"id", "o1"}});
+    for (const Json& member : makerMembers) {
+        REQUIRE(std::find(groups[0]["members"].begin(), groups[0]["members"].end(), member) != groups[0]["members"].end());
+    }
     REQUIRE(std::find(groups[1]["members"].begin(), groups[1]["members"].end(), Json{{"kind", "guard"}, {"id", nullptr}}) !=
             groups[1]["members"].end());
     REQUIRE(groups[2]["rest"] == false);
@@ -682,7 +701,8 @@ TEST_CASE("saved group edits rename the file and the next export removes the old
     REQUIRE(f.exportEntries() == std::set<std::string>{"Square_Walls.fbx", "Square_Floors.fbx", "Square_Lounge_props.fbx", "Textures",
                                                        "export_report.json"});
     REQUIRE(second.fileOutputs[2].name == "Lounge props");
-    REQUIRE(lastJob(f)["params"]["groups"][0]["members"].size() == 5);
+    // The structure members as before and the two members of the merged bedroom group.
+    REQUIRE(lastJob(f)["params"]["groups"][0]["members"].size() == 3 + structureMakerMembers().size() + 2);
     REQUIRE(reportProblem(f.reportFile()).empty());
     REQUIRE(second.groupNotes.empty());
 }

@@ -430,7 +430,7 @@ TEST_CASE("build --check lists the site problems", "[cli][site][build]") {
     auto& fence = plan.at("site").at("boundaries").at(0);
     fence["style"] = "not_installed";
     fence["gates"] = nlohmann::json::array(
-        {{{"id", "g9"}, {"offset", 4.8}, {"width", 1.0}, {"sliding", false}, {"material", nullptr}}});
+        {{{"id", "g9"}, {"offset", 4.0}, {"width", 1.0}, {"sliding", false}, {"material", nullptr}}});
     {
         std::ofstream out(sample.folder / "plan.json", std::ios::binary);
         out << plan.dump(2);
