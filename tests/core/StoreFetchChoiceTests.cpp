@@ -41,12 +41,26 @@ FetchFolderInputs inputsFor(const fs::path& local, const fs::path& root)
     return in;
 }
 
-// A short folder below the real temp folder that stands in for the system drive, removed at the end.
-// Made before any fetch rig, so it is under the short real temp folder.
+// The temp folder this test program was started with. The program moves TEMP into a scratch folder of its
+// own, plynth-<id>-<n>\t, which adds about 20 characters the PlynthFetch tests cannot spare.
+fs::path startingTempFolder()
+{
+    const fs::path temp = fs::temp_directory_path().lexically_normal();
+    const fs::path inner = temp.has_filename() ? temp : temp.parent_path();
+    const fs::path root = inner.parent_path();
+    const std::string prefix = "plynth-" + std::to_string(GetCurrentProcessId()) + "-";
+    if (inner.filename() == "t" && pathToUtf8(root.filename()).rfind(prefix, 0) == 0) return root.parent_path();
+    return inner;
+}
+
+// A short folder below the starting temp folder that stands in for the system drive, removed at the end.
+// Make it before any fetch rig, which moves TEMP again.
 struct ShortRoot {
-    fs::path path = fs::temp_directory_path() / ("pr" + std::to_string(GetCurrentProcessId()));
+    fs::path path = startingTempFolder() / ("pr" + std::to_string(GetCurrentProcessId()));
     ShortRoot()
     {
+        INFO(pathToUtf8(path));
+        REQUIRE(pathToUtf8(path / "PlynthFetch" / "1a2b3c4d").size() <= kMaxFetchFolderBytes);
         std::error_code ec;
         fs::remove_all(path, ec);
         fs::create_directories(path, ec);
