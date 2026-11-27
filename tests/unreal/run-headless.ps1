@@ -413,6 +413,17 @@ Write-Host "Editor: $Editor on $Endpoint"
 
 $failedSteps = 0
 try {
+    # The sample projects use the sample furniture and materials, so the run gets its own library with them.
+    $library = Join-Path $script:run 'library'
+    $init = Invoke-Plynth 'library-init' @('library', 'init', $library, '--use') 5
+    $problem = Get-AnswerProblem $init
+    Add-Step 'a scratch library is made and used' (-not $problem) $problem
+    if ($problem) { throw 'stop' }
+    $added = Invoke-Plynth 'samples-add' @('samples', 'add')
+    $problem = Get-AnswerProblem $added
+    Add-Step 'the samples are added to it' (-not $problem) $problem
+    if ($problem) { throw 'stop' }
+
     $script:editorProcess = Start-Editor
     Add-Step 'start the editor' $true "process $($script:editorProcess.Id)"
 
