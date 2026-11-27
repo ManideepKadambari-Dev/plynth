@@ -5,8 +5,10 @@
 #include <plynth/core/commands/StairCommands.h>
 
 #include <cmath>
+#include <exception>
 #include <memory>
 #include <optional>
+#include <string>
 
 namespace plynth::cli {
 
@@ -24,6 +26,7 @@ struct EditOptions {
     std::optional<double> width;
     std::string turn;
     std::string material; // an id, or none
+    std::string rise;     // metres, or none
 };
 
 struct RemoveOptions {
@@ -35,6 +38,25 @@ struct ListOptions {
     std::string project;
     std::string floor;
 };
+
+// Reads --rise: a number of metres, or none to climb to the floor above. False for anything else.
+bool parseRise(const std::string& text, std::optional<double>& rise) {
+    if (text == "none") {
+        rise.reset();
+        return true;
+    }
+    try {
+        std::size_t used = 0;
+        const double value = std::stod(text, &used);
+        if (used != text.size() || !std::isfinite(value)) {
+            return false;
+        }
+        rise = value;
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
 
 // Rounds to a tenth of a millimetre so answers do not carry floating point noise.
 double rounded(double value) {
@@ -72,6 +94,12 @@ Json stairEntry(const Plan& plan, const Floor& floor, const Stair& stair) {
     } else {
         entry["material"] = nullptr;
     }
+    if (stair.rise) {
+        entry["own_rise"] = *stair.rise;
+    } else {
+        entry["own_rise"] = nullptr;
+    }
+    entry["ramp"] = isRampLayout(layout);
     entry["rise"] = rounded(layout.rise);
     entry["riser_count"] = layout.riserCount;
     entry["riser"] = std::round(layout.riser * 1e5) / 1e5;
@@ -157,13 +185,26 @@ void applyOptions(const EditOptions& options, Stair& stair) {
     } else if (!options.material.empty()) {
         stair.material = options.material;
     }
+    if (!options.rise.empty()) {
+        parseRise(options.rise, stair.rise);
+    }
 }
 
-// Adds a stair to a floor. The stair goes up to the next floor.
+// Refuses a --rise that is neither a number nor none, before anything is opened.
+bool checkRise(const std::string& command, const EditOptions& options, Answer& failed) {
+    std::optional<double> ignored;
+    if (options.rise.empty() || parseRise(options.rise, ignored)) {
+        return true;
+    }
+    failed = badArguments(command, "bad_arguments", "The rise must be a number of metres, or none.");
+    return false;
+}
+
+// Adds a stair or ramp to a floor. It goes up to the next floor, or by its own rise.
 Answer stairAdd(const RunContext& context, const EditOptions& options) {
     const std::string command = "stair add";
     Answer refused;
-    if (!checkMaterial(command, context, options, refused)) {
+    if (!checkRise(command, options, refused) || !checkMaterial(command, context, options, refused)) {
         return refused;
     }
     return editProject(command, context, options.project, [&](Document& document) {
@@ -188,12 +229,12 @@ Answer stairAdd(const RunContext& context, const EditOptions& options) {
 Answer stairSet(const RunContext& context, const EditOptions& options) {
     const std::string command = "stair set";
     if (!options.x && !options.y && !options.rotation && options.type.empty() && !options.width &&
-        options.turn.empty() && options.material.empty()) {
+        options.turn.empty() && options.material.empty() && options.rise.empty()) {
         return badArguments(command, "bad_arguments",
-                            "Give at least one of --x, --y, --rot, --type, --width, --turn and --material.");
+                            "Give at least one of --x, --y, --rot, --type, --width, --turn, --material and --rise.");
     }
     Answer refused;
-    if (!checkMaterial(command, context, options, refused)) {
+    if (!checkRise(command, options, refused) || !checkMaterial(command, context, options, refused)) {
         return refused;
     }
     return editProject(command, context, options.project, [&](Document& document) {
@@ -281,6 +322,10 @@ void addEditOptions(CLI::App& sub, EditOptions& options) {
         ->type_name("left|right")
         ->check(CLI::IsMember({"left", "right"}));
     sub.add_option("--material", options.material, "Material id for the steps, or none.")->type_name("id");
+    sub.add_option("--rise", options.rise,
+                   "Climb this many metres from the floor, for outside steps or a ramp, or none to climb to the "
+                   "floor above.")
+        ->type_name("metres|none");
 }
 
 }
@@ -288,7 +333,7 @@ void addEditOptions(CLI::App& sub, EditOptions& options) {
 std::vector<CommandSpec> stairCommands() {
     CommandSpec add;
     add.words = {"stair", "add"};
-    add.description = "Add a stair to a floor. It climbs to the next floor.";
+    add.description = "Add a stair or ramp to a floor. It climbs to the next floor, or by --rise.";
     add.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<EditOptions>();
         sub.add_option("--floor", options->floor, "Floor the stair starts on. Default: the first floor.")
@@ -304,7 +349,7 @@ std::vector<CommandSpec> stairCommands() {
     };
     CommandSpec set;
     set.words = {"stair", "set"};
-    set.description = "Change the position, type, width, turn or material of a stair.";
+    set.description = "Change the position, type, width, turn, material or rise of a stair.";
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<EditOptions>();
         sub.add_option("id", options->id, "Stair id.")->type_name("id")->required();

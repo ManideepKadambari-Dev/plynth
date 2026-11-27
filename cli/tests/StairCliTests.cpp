@@ -99,11 +99,15 @@ TEST_CASE("stair remove removes and stair types lists the four types", "[cli][st
     REQUIRE(types.exitCode == kExitOk);
     std::vector<std::string> names;
     for (const auto& type : types.answer.at("result").at("types")) {
-        names.push_back(type.at("id").get<std::string>());
+        const std::string id = type.at("id").get<std::string>();
         CHECK(type.at("uses_turn").is_boolean());
         CHECK(type.at("name").is_string());
+        // Types a test registered for itself are left out.
+        if (id.rfind("test_", 0) != 0) {
+            names.push_back(id);
+        }
     }
-    CHECK(names == std::vector<std::string>{"straight", "l_shape", "u_shape", "spiral"});
+    CHECK(names == std::vector<std::string>{"straight", "l_shape", "u_shape", "spiral", "ramp"});
 }
 
 TEST_CASE("item, wall, point, room and opening remove refuse a stair id and name stair remove", "[cli][stair]") {
