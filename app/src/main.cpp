@@ -21,6 +21,7 @@
 #include <QTimer>
 
 #include <memory>
+#include <optional>
 
 #include <cstdio>
 #include <string>
@@ -295,6 +296,16 @@ int main(int argc, char* argv[])
     QCommandLineOption openingAssetPickerOption(QStringLiteral("opening-asset-picker"),
                                                 QStringLiteral("Open the door and window picker of the selected opening, or of the "
                                                                "first door. For checks only."));
+    QCommandLineOption groundFloorOption(QStringLiteral("ground-floor"),
+                                         QStringLiteral("Make the floor with this id the ground floor, as its tab menu does, so the "
+                                                        "floors under it go below ground. For checks only."),
+                                         QStringLiteral("floor id"));
+    QCommandLineOption addStairOption(QStringLiteral("add-stair"),
+                                      QStringLiteral("Add a stair on the shown floor from x1,y1 toward x2,y2 in metres, as a drag of the "
+                                                     "Stair tool does, with an optional type such as ramp, and select it. For checks only."),
+                                      QStringLiteral("x1,y1,x2,y2[,type]"));
+    parser.addOption(groundFloorOption);
+    parser.addOption(addStairOption);
     parser.addOption(lightToolOption);
     parser.addOption(addLightOption);
     parser.addOption(projectFinishOption);
@@ -469,6 +480,25 @@ int main(int argc, char* argv[])
             return kExitBadArguments;
         lightPlaces.append(place);
     }
+    struct StairPlace {
+        double values[4] = {0.0, 0.0, 0.0, 0.0};
+        QString type;
+    };
+    std::optional<StairPlace> stairPlace;
+    if (parser.isSet(addStairOption)) {
+        const QStringList parts = parser.value(addStairOption).split(QLatin1Char(','));
+        if (parts.size() != 4 && parts.size() != 5)
+            return kExitBadArguments;
+        StairPlace place;
+        for (int i = 0; i < 4; ++i) {
+            bool ok = false;
+            place.values[i] = parts[i].toDouble(&ok);
+            if (!ok)
+                return kExitBadArguments;
+        }
+        place.type = parts.size() == 5 ? parts[4].trimmed().toLower() : QStringLiteral("straight");
+        stairPlace = place;
+    }
     if (parser.isSet(furnitureAtOption)) {
         const QStringList parts = parser.value(furnitureAtOption).split(QLatin1Char(','));
         bool okX = false;
@@ -593,6 +623,8 @@ int main(int argc, char* argv[])
             loadTitle = QObject::tr("Cannot open image");
         }
     }
+    if (parser.isSet(groundFloorOption))
+        window.setGroundFloorForCheck(parser.value(groundFloorOption));
     if (parser.isSet(floorOption))
         window.showFloor(parser.value(floorOption));
     if (parser.isSet(toolOption))
@@ -601,6 +633,9 @@ int main(int argc, char* argv[])
         window.activateToolByName(QStringLiteral("light"));
     for (const LightPlace& place : lightPlaces)
         window.addLightForCheck(place.x, place.y, place.kind);
+    if (stairPlace.has_value())
+        window.addStairForCheck(stairPlace->values[0], stairPlace->values[1], stairPlace->values[2], stairPlace->values[3],
+                                stairPlace->type);
     if (parser.isSet(alignImageOption))
         window.setAlignImage(true);
     if (parser.isSet(roofSectionsOption))

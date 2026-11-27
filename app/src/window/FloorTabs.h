@@ -8,23 +8,35 @@
 #include <QWidget>
 
 class QHBoxLayout;
+class QLabel;
 class QPushButton;
 
 namespace plynth::app {
 
 class FloorFocus;
 
-// One tab for each floor, lowest first, with the shown floor in blue. Clicking a tab shows that floor. The
-// plus button adds a floor above the top one. The context menu of a tab sets or replaces its plan image,
-// renames it, adds a floor below it or removes it, and a double click renames. The tabs only ask: the window
+// What one tab shows: the floor's id and name, its level in metres from the ground floor, and whether it is
+// the floor at ground level or lies below it.
+struct FloorTabInfo {
+    QString id;
+    QString name;
+    double level = 0.0;
+    bool ground = false;
+    bool belowGround = false;
+};
+
+// One tab for each floor, lowest first, with the shown floor in blue. Each tab shows the floor's level, and a
+// floor below ground has a dashed line under its tab. Clicking a tab shows that floor. The plus button adds a
+// floor above the top one. The context menu of a tab sets or replaces its plan image, renames it, makes it the
+// ground floor, adds a floor below it or removes it, and a double click renames. The tabs only ask: the window
 // runs the commands.
 class FloorTabs : public QWidget {
     Q_OBJECT
 public:
     FloorTabs(FloorFocus& focus, QWidget* parent = nullptr);
 
-    // Rebuilds the tabs from the floors of the plan: id and display name, lowest first.
-    void setFloors(const QList<QPair<QString, QString>>& floors);
+    // Rebuilds the tabs from the floors of the plan, lowest first.
+    void setFloors(const QList<FloorTabInfo>& floors);
     // Checks the tab of the shown floor.
     void setShown(const QString& floorId);
     // Names the floors that have a plan image, so their menu offers to replace it instead of setting one.
@@ -41,6 +53,7 @@ signals:
     void planImageRequested(const QString& floorId);
     void addAboveRequested();
     void addBelowRequested(const QString& floorId);
+    void groundFloorRequested(const QString& floorId);
     void renameRequested(const QString& floorId);
     void removeRequested(const QString& floorId);
 
@@ -50,6 +63,7 @@ protected:
 
 private:
     QMenu* makeMenu(const QString& floorId);
+    void styleTabText(QPushButton* tab) const;
     void showMenu(const QString& floorId, const QPoint& global);
 
     FloorFocus& focus_;
@@ -58,6 +72,7 @@ private:
     QPushButton* add_ = nullptr;
     QString shown_;
     QSet<QString> imageFloors_;
+    QString groundFloor_;
     QPointer<QMenu> checkMenu_;
     bool editable_ = true;
 };

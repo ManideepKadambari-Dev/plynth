@@ -760,7 +760,9 @@ bool PlanCanvas::event(QEvent* event)
         if (text.isEmpty())
             for (const OverlayStair& stair : overlay_.stairs)
                 if (stair.footprint.containsPoint(scene, Qt::OddEvenFill))
-                    text = stair.tip.isEmpty() ? tr("Stair %1").arg(stair.id) : stair.tip;
+                    text = !stair.tip.isEmpty() ? stair.tip
+                           : stair.ramp         ? tr("Ramp %1, slope %2").arg(stair.id, stair.slope)
+                                                : tr("Stair %1").arg(stair.id);
         const QString light = lightAt(scene);
         for (const OverlayLight& entry : overlay_.lights)
             if (!light.isEmpty() && entry.id == light)

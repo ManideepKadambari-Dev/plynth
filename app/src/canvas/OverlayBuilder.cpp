@@ -53,7 +53,17 @@ OverlayStair makeOverlayStair(const plynth::StairLayout& layout, double ppm)
     stair.arrival = QPointF(layout.arrival.x * ppm, layout.arrival.y * ppm);
     if (!stair.walkLine.isEmpty())
         stair.origin = stair.walkLine.first();
+    stair.ramp = plynth::isRampLayout(layout);
+    stair.slope = rampSlopeText(layout);
     return stair;
+}
+
+// The rise of a ramp over its walk line, in percent with one decimal.
+QString rampSlopeText(const plynth::StairLayout& layout)
+{
+    if (!plynth::isRampLayout(layout) || !(layout.length > 1e-9))
+        return QString();
+    return QObject::tr("%1 %").arg(layout.rise / layout.length * 100.0, 0, 'f', 1);
 }
 
 // Turns a roof section into the area, label and direction arrow the canvas draws, in image pixels.

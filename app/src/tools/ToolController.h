@@ -62,6 +62,9 @@ public:
     // For checks: switches to the Stair tool and shows the live preview of a drag from one place to another,
     // in metres. False when the tool is not available (no scale, or the shown floor is the top one).
     bool showStairPreview(double fromX, double fromY, double toX, double toY);
+    // For checks: adds a stair of a type as a drag from one place to another in metres and a pick in the type
+    // menu do, and selects it. False when the tool is not available or the command is refused.
+    bool placeStairForCheck(plynth::Vec2 from, plynth::Vec2 to, const std::string& type);
 
     plynth::Document& document() { return document_; }
     const plynth::Document& document() const { return document_; }

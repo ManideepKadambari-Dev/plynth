@@ -104,6 +104,11 @@ public:
     void showNewProjectDialogForCheck(const QString& name, const QString& location);
     // For checks only: opens the menu of a floor's tab without waiting. False for an unknown floor.
     bool showFloorMenuForCheck(const QString& floorId);
+    // For checks only: makes a floor the ground floor as its tab menu does. False for an unknown floor.
+    bool setGroundFloorForCheck(const QString& floorId);
+    // For checks only: adds a stair of a type such as "ramp" on the shown floor from one place to another in
+    // metres, as the Stair tool does, and selects it. False when it was refused.
+    bool addStairForCheck(double fromX, double fromY, double toX, double toY, const QString& type);
     // Sets the image of the shown floor with an undoable command.
     bool setPlanImage(const QString& path, QString* error);
     // True when the shown floor has an image that could not be opened.
@@ -343,6 +348,7 @@ private:
     void addFloor(bool above, const QString& besideFloor);
     void renameFloor(const QString& floorId);
     void removeFloor(const QString& floorId);
+    void setGroundFloor(const QString& floorId);
     void stepFloor(int direction);
     void updateAlignAction();
     void refreshOverlay();
