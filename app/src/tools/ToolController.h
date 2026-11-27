@@ -104,6 +104,12 @@ public:
     // Adds a light marker of a kind on the shown floor at a place, snapped unless free, at the kind's start
     // height, and selects it. Refusals show as messages. Returns true when placed.
     bool placeLight(plynth::Vec2 wanted, plynth::LightKind kind, bool free);
+    // Adds a dormer with these values (its id is ignored) on the shown floor and selects it. Refusals, such as a
+    // place on no pitched roof, show as messages. Returns true when placed.
+    bool placeDormer(const plynth::Dormer& values);
+    // For checks: switches to the Dormer tool and shows where a new dormer would go with its front at a place in
+    // metres. False when the tool is not available.
+    bool showDormerPreview(double x, double y);
     // Turns the selected floor item by degrees (positive is clockwise). Refusals show as messages.
     bool turnSelectedItem(double degrees);
     // For checks: switches to the Furniture tool and opens its picker at a place in metres, then hovers an

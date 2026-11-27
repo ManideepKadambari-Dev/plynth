@@ -121,6 +121,8 @@ add_executable(plynth WIN32
     src/tools/FurnitureTool.cpp
     src/tools/DetectTool.h
     src/tools/DetectTool.cpp
+    src/tools/DormerTool.h
+    src/tools/DormerTool.cpp
     src/tools/LightTool.h
     src/tools/LightTool.cpp
     src/tools/OpeningTool.h

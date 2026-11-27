@@ -267,6 +267,11 @@ public:
     // For checks only: places a light marker of a kind ("ceiling", "wall" or "standing") on the shown floor at a
     // place in metres, as the Light tool does, and selects it. False when it was refused.
     bool addLightForCheck(double x, double y, const QString& kind);
+    // For checks only: places a dormer of a type ("gable" or "shed") with its front at a place in metres on the
+    // shown floor, as the Dormer tool does, and selects it. False when it was refused.
+    bool addDormerForCheck(double x, double y, const QString& type);
+    // For checks only: switches to the Dormer tool and shows where a new dormer would go at a place in metres.
+    bool showDormerPreview(double x, double y);
     // For checks only: opens the door and window picker of the selected opening, hovering an asset when given.
     bool showOpeningAssetPicker(const QString& hoverAsset);
     // For checks only: shows the project page of Properties scrolled to the Trim and Variation groups.

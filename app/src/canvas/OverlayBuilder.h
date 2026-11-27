@@ -3,6 +3,7 @@
 #include "canvas/PlanCanvas.h"
 
 #include <plynth/core/Addons.h>
+#include <plynth/core/Dormers.h>
 #include <plynth/core/Generators.h>
 #include <plynth/core/Plan.h>
 #include <plynth/core/Roofs.h>
@@ -10,6 +11,7 @@
 #include <plynth/core/catalog/AssetCatalog.h>
 
 #include <optional>
+#include <vector>
 
 namespace plynth::app {
 
@@ -35,6 +37,11 @@ OverlayStair makeOverlayStair(const plynth::StairLayout& layout, double ppm);
 
 // A roof section from core as what the canvas draws, in image pixels. Its id is "<floor id>:<index>".
 OverlayRoof makeOverlayRoof(const plynth::RoofArea& roof, double ppm);
+
+// A dormer of a floor as what the canvas draws, in image pixels, from core's dormerPlacement at levels
+// (floorElevations). Its problems are checkDormer's and dormerPlacement's sentences.
+OverlayDormer makeOverlayDormer(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Dormer& dormer,
+                                const std::vector<double>& levels, double ppm);
 
 // Works out where an opening is drawn on the plan, in image pixels, from core's openingPlacement. Not valid
 // when the opening has no place (its wall is missing).

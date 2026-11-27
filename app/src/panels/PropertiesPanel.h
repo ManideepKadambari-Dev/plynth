@@ -30,6 +30,7 @@ class QStackedWidget;
 namespace plynth {
 class Command;
 class Document;
+struct Dormer;
 struct Stair;
 }
 
@@ -99,6 +100,12 @@ private:
     void buildLightPage();
     void refreshLight();
     void editLight(bool place);
+    void buildDormerPage();
+    void refreshDormer();
+    void editDormer(const std::function<void(plynth::Dormer&)>& change, bool merge);
+    void openDormerPicker(bool roof);
+    void applyDormerMaterial(bool roof, const std::optional<std::string>& material);
+    void showMaterialOn(MaterialRow* row, const plynth::ResolvedMaterial& resolved, const QString& note);
     void openAssetPicker();
     void refreshStair();
     void editStair(const std::function<void(plynth::Stair&)>& change);
@@ -328,6 +335,23 @@ private:
     QDoubleSpinBox* lightHeight_ = nullptr;
     QDoubleSpinBox* lightX_ = nullptr;
     QDoubleSpinBox* lightY_ = nullptr;
+
+    QLabel* dormerId_ = nullptr;
+    QLabel* dormerRoof_ = nullptr;
+    QComboBox* dormerType_ = nullptr;
+    QDoubleSpinBox* dormerX_ = nullptr;
+    QDoubleSpinBox* dormerY_ = nullptr;
+    QDoubleSpinBox* dormerWidth_ = nullptr;
+    QDoubleSpinBox* dormerDepth_ = nullptr;
+    QDoubleSpinBox* dormerPitch_ = nullptr;
+    QDoubleSpinBox* dormerWindowWidth_ = nullptr;
+    QDoubleSpinBox* dormerWindowHeight_ = nullptr;
+    QDoubleSpinBox* dormerWindowSill_ = nullptr;
+    QLabel* dormerProblems_ = nullptr;
+    MaterialRow* dormerWalls_ = nullptr;
+    MaterialRow* dormerRoofMaterial_ = nullptr;
+    // Which dormer material the open picker sets: 0 none, 1 the walls, 2 the roof.
+    int pickDormer_ = 0;
 
     QSlider* thinSlider_ = nullptr;
     QLabel* thinValue_ = nullptr;

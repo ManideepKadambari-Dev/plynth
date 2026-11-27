@@ -61,6 +61,7 @@
 #include <plynth/core/Rooms.h>
 #include <plynth/core/Stairs.h>
 #include <plynth/core/commands/DeleteCommands.h>
+#include <plynth/core/commands/DormerCommands.h>
 #include <plynth/core/SetupCheck.h>
 #include <plynth/core/catalog/AssetImport.h>
 #include <plynth/core/catalog/AssetMaterials.h>
@@ -777,8 +778,8 @@ void MainWindow::buildMenus()
 
     edit->addSeparator();
     const std::array<ToolId, kToolCount>& toolIds = kStripTools;
-    const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
-                                                   Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_P, Qt::Key_D};
+    const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O, Qt::Key_R,
+                                                   Qt::Key_T, Qt::Key_L, Qt::Key_M, Qt::Key_P, Qt::Key_D};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolStrip::toolName(id)),
@@ -1251,6 +1252,22 @@ bool MainWindow::addLightForCheck(double x, double y, const QString& kind)
     if (!parsed.has_value())
         return false;
     return tools_->placeLight(plynth::Vec2{x, y}, *parsed, true);
+}
+
+// For checks only: places a dormer as the Dormer tool does, with the default values and a type.
+bool MainWindow::addDormerForCheck(double x, double y, const QString& type)
+{
+    plynth::Dormer dormer;
+    dormer.x = x;
+    dormer.y = y;
+    dormer.type = type.toLower().toStdString();
+    return tools_->placeDormer(dormer);
+}
+
+// For checks only: shows the outline of a new dormer in the Dormer tool.
+bool MainWindow::showDormerPreview(double x, double y)
+{
+    return tools_->showDormerPreview(x, y);
 }
 
 // For checks only: opens the door and window picker of the selected opening. With no opening selected, the first
@@ -1737,12 +1754,19 @@ void MainWindow::sizeWallView()
     splitter_->setSizes({total - below, below});
 }
 
-// Deletes the selected item with everything that depends on it, as one undo step.
+// Deletes the selected item with everything that depends on it, as one undo step. A dormer has nothing that
+// depends on it, so it is removed with its own command.
 void MainWindow::deleteSelection()
 {
     if (selection_->isEmpty() || selection_->kind() == SelectionKind::RoofSection || doc_.isReadOnly())
         return;
     const std::string id = selection_->id().toStdString();
+    if (selection_->kind() == SelectionKind::Dormer) {
+        const plynth::Status status = doc_.execute(std::make_unique<plynth::RemoveDormerCommand>(id));
+        if (!status.ok())
+            statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
     plynth::DeleteBuild build = plynth::makeDeleteCommand(doc_.plan(), std::span<const plynth::Id>(&id, 1));
     if (!build.status.ok()) {
         statusBar_->showMessage(fromCore(build.status.message));
@@ -1796,6 +1820,9 @@ void MainWindow::validateSelection()
             break;
         case SelectionKind::Light:
             found = plynth::findLight(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Dormer:
+            found = plynth::findDormer(*floor, id) != nullptr;
             break;
         case SelectionKind::None:
             break;
@@ -1876,6 +1903,8 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Stair;
     else if (key == QStringLiteral("light"))
         id = ToolId::Light;
+    else if (key == QStringLiteral("dormer"))
+        id = ToolId::Dormer;
     else
         return false;
     tools_->setActive(id);
@@ -1888,7 +1917,8 @@ bool MainWindow::showFloor(const QString& id)
     return focus_->setFloorId(id);
 }
 
-// For checks only: selects a point, wall, room, opening, item, stair or light by its id, switching to its floor first.
+// For checks only: selects a point, wall, room, opening, item, stair, light or dormer by its id, switching to its
+// floor first.
 void MainWindow::selectById(const QString& id)
 {
     selection_->clear();
@@ -1913,6 +1943,8 @@ void MainWindow::selectById(const QString& id)
                 kind = SelectionKind::Stair;
         if (plynth::findLight(floor, key) != nullptr)
             kind = SelectionKind::Light;
+        if (plynth::findDormer(floor, key) != nullptr)
+            kind = SelectionKind::Dormer;
         if (!kind.has_value())
             continue;
         focus_->setFloorId(QString::fromStdString(floor.id));

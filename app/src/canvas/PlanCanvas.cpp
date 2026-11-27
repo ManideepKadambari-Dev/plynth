@@ -529,6 +529,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     for (const OverlayPoint& point : overlay_.points)
         painter->drawEllipse(QPointF(mapFromScene(point.position)), radius, radius);
 
+    paintDormers(painter);
     paintLights(painter);
     paintLabels(painter);
     paintRoofLabels(painter);
@@ -591,7 +592,7 @@ QString PlanCanvas::roofAt(const QPointF& scene) const
 }
 
 // Whether a scene point is over something the Select tool picks before a roof section: a wall, an opening, an
-// item, a stair or a point.
+// item, a stair, a light, a dormer or a point.
 bool PlanCanvas::overRoofCover(const QPointF& scene) const
 {
     for (const OverlayWall& wall : overlay_.walls)
@@ -603,7 +604,7 @@ bool PlanCanvas::overRoofCover(const QPointF& scene) const
     for (const OverlayItem& item : overlay_.items)
         if (item.footprint.containsPoint(scene, Qt::OddEvenFill))
             return true;
-    if (!stairAt(scene).isEmpty() || !lightAt(scene).isEmpty())
+    if (!stairAt(scene).isEmpty() || !lightAt(scene).isEmpty() || !dormerAt(scene).isEmpty())
         return true;
     const double radius = Theme::instance().pointDot() / zoom_;
     for (const OverlayPoint& point : overlay_.points)
@@ -616,7 +617,7 @@ bool PlanCanvas::overRoofCover(const QPointF& scene) const
 // and walls.
 void PlanCanvas::paintRoofHatch(QPainter* painter)
 {
-    if (!roofsShown_ || overlay_.roofs.isEmpty())
+    if (!roofsVisible() || overlay_.roofs.isEmpty())
         return;
     const Theme& t = Theme::instance();
     const QTransform view = viewportTransform();
@@ -651,7 +652,7 @@ void PlanCanvas::paintRoofHatch(QPainter* painter)
 // Paints the label chip and the direction arrow of every roof section.
 void PlanCanvas::paintRoofLabels(QPainter* painter)
 {
-    if (!roofsShown_)
+    if (!roofsVisible())
         return;
     const Theme& t = Theme::instance();
     const QFont font = t.monoFont(t.sizeSmall());
@@ -734,6 +735,103 @@ void PlanCanvas::paintLights(QPainter* painter)
     }
 }
 
+// True when the roof sections are drawn: when they are turned on, and while the Dormer tool is in use.
+bool PlanCanvas::roofsVisible() const
+{
+    return roofsShown_ || (tool_ != nullptr && tool_->id() == ToolId::Dormer);
+}
+
+// The id of the dormer under a scene point: inside its cut, or near its front when it stands on no roof.
+QString PlanCanvas::dormerAt(const QPointF& scene) const
+{
+    const QPointF view = mapFromScene(scene);
+    const double reach = Theme::instance().lightMarker() / 2.0 + 3.0;
+    for (int i = static_cast<int>(overlay_.dormers.size()) - 1; i >= 0; --i) {
+        const OverlayDormer& entry = overlay_.dormers[i];
+        if (!entry.footprint.isEmpty()) {
+            if (entry.footprint.containsPoint(scene, Qt::OddEvenFill))
+                return entry.id;
+            continue;
+        }
+        const QPointF d = QPointF(mapFromScene(entry.front)) - view;
+        if (std::hypot(d.x(), d.y()) <= reach)
+            return entry.id;
+    }
+    return QString();
+}
+
+// The drawn dormer with an id.
+const OverlayDormer* PlanCanvas::dormer(const QString& id) const
+{
+    if (id.isEmpty())
+        return nullptr;
+    for (const OverlayDormer& entry : overlay_.dormers)
+        if (entry.id == id)
+            return &entry;
+    return nullptr;
+}
+
+// Paints every dormer of the shown floor over the roof: its cut, a thick line on its front, the ridge of a gable
+// one, and its id in a chip. The selected one is amber, one with a problem has a dashed amber outline, and one on
+// no roof is a dashed ring at its front.
+void PlanCanvas::paintDormers(QPainter* painter)
+{
+    if (overlay_.dormers.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    const QFont font = t.monoFont(t.sizeSmall());
+    const QFontMetrics metrics(font);
+    const int pad = t.unit();
+    const qreal dash = t.proposalDash();
+    for (const OverlayDormer& entry : overlay_.dormers) {
+        const bool selected = selectionKind_ == SelectionKind::Dormer && entry.id == selectionId_;
+        const QColor accent = selected || entry.problem ? t.signalAmber() : t.signalBlue();
+        QPen outline(accent, selected ? 2.0 : 1.5);
+        if (entry.problem && !selected)
+            outline.setDashPattern({dash, dash});
+        const QPointF front = view.map(entry.front);
+        QPointF centre = front;
+        if (!entry.footprint.isEmpty()) {
+            const QPolygonF cut = view.map(entry.footprint);
+            QColor fill = accent;
+            fill.setAlpha(t.roomFillAlpha() * (selected ? 2 : 1));
+            painter->setPen(outline);
+            painter->setBrush(fill);
+            painter->drawPolygon(cut);
+            const QPointF along = QPointF(-entry.facing.y(), entry.facing.x()) * (entry.width / 2.0);
+            painter->setPen(QPen(accent, 3.0, Qt::SolidLine, Qt::FlatCap));
+            painter->drawLine(view.map(entry.front - along), view.map(entry.front + along));
+            if (!entry.shed) {
+                double reach = 0.0;
+                for (const QPointF& corner : entry.footprint) {
+                    const QPointF d = entry.front - corner;
+                    reach = std::max(reach, d.x() * entry.facing.x() + d.y() * entry.facing.y());
+                }
+                painter->setPen(QPen(accent, 1.0));
+                painter->drawLine(front, view.map(entry.front - entry.facing * reach));
+            }
+            centre = cut.boundingRect().center();
+        } else {
+            const double radius = t.lightMarker() / 2.0;
+            painter->setPen(outline);
+            painter->setBrush(Qt::NoBrush);
+            painter->drawEllipse(front, radius, radius);
+            centre = front + QPointF(0.0, -(radius + metrics.height()));
+        }
+        QRectF pill(0, 0, metrics.horizontalAdvance(entry.id) + pad * 2.0, metrics.height() + pad);
+        pill.moveCenter(centre);
+        QColor backing = t.panel();
+        backing.setAlpha(230);
+        painter->setPen(QPen(accent, 1.0));
+        painter->setBrush(backing);
+        painter->drawRoundedRect(pill, t.radius(), t.radius());
+        painter->setFont(font);
+        painter->setPen(selected ? t.signalAmber() : t.text());
+        painter->drawText(pill, Qt::AlignCenter, entry.id);
+    }
+}
+
 // The id of the stair whose footprint holds a scene point. The one drawn last wins.
 QString PlanCanvas::stairAt(const QPointF& scene) const
 {
@@ -750,7 +848,7 @@ bool PlanCanvas::event(QEvent* event)
         const auto* help = static_cast<QHelpEvent*>(event);
         const QPointF scene = mapToScene(viewport()->mapFrom(this, help->pos()));
         QString text;
-        if (roofsShown_)
+        if (roofsVisible())
             for (const OverlayRoof& roof : overlay_.roofs)
                 if (roof.area.contains(scene))
                     text = roof.tip;
@@ -761,6 +859,8 @@ bool PlanCanvas::event(QEvent* event)
             for (const OverlayStair& stair : overlay_.stairs)
                 if (stair.footprint.containsPoint(scene, Qt::OddEvenFill))
                     text = stair.tip.isEmpty() ? tr("Stair %1").arg(stair.id) : stair.tip;
+        if (const OverlayDormer* over = dormer(dormerAt(scene)))
+            text = over->tip;
         const QString light = lightAt(scene);
         for (const OverlayLight& entry : overlay_.lights)
             if (!light.isEmpty() && entry.id == light)

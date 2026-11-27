@@ -9,6 +9,7 @@
 #include "theme/Theme.h"
 #include "furniture/FurniturePicker.h"
 #include "tools/DetectTool.h"
+#include "tools/DormerTool.h"
 #include "tools/FurnitureTool.h"
 #include "tools/LightTool.h"
 #include "tools/OpeningTool.h"
@@ -24,6 +25,7 @@
 #include <plynth/core/Snapping.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/catalog/ItemAssets.h>
+#include <plynth/core/commands/DormerCommands.h>
 #include <plynth/core/commands/FloorCommands.h>
 #include <plynth/core/commands/ItemCommands.h>
 #include <plynth/core/commands/LightCommands.h>
@@ -55,6 +57,7 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
     tools_[static_cast<size_t>(ToolId::Furniture)] = std::make_unique<FurnitureTool>(*this);
     tools_[static_cast<size_t>(ToolId::Stair)] = std::make_unique<StairTool>(*this);
     tools_[static_cast<size_t>(ToolId::Light)] = std::make_unique<LightTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Dormer)] = std::make_unique<DormerTool>(*this);
     detection_ = new DetectionSession(*this, this);
     tools_[static_cast<size_t>(ToolId::Detect)] = std::make_unique<DetectTool>(*this);
     connect(detection_, &DetectionSession::changed, this, [this]() {
@@ -214,6 +217,29 @@ bool ToolController::placeLight(plynth::Vec2 wanted, plynth::LightKind kind, boo
     if (!run(std::move(command)).ok())
         return false;
     selection_->set(SelectionKind::Light, QString::fromStdString(raw->newLightId()));
+    return true;
+}
+
+// Runs AddDormerCommand on the shown floor and selects the new dormer.
+bool ToolController::placeDormer(const plynth::Dormer& values)
+{
+    const plynth::Floor* current = floor();
+    if (current == nullptr || document_.isReadOnly())
+        return false;
+    auto command = std::make_unique<plynth::AddDormerCommand>(current->id, values);
+    plynth::AddDormerCommand* raw = command.get();
+    if (!run(std::move(command)).ok())
+        return false;
+    selection_->set(SelectionKind::Dormer, QString::fromStdString(raw->newDormerId()));
+    return true;
+}
+
+// For checks: switches to the Dormer tool and shows the outline of a new dormer at a place in metres.
+bool ToolController::showDormerPreview(double x, double y)
+{
+    if (!setActive(ToolId::Dormer))
+        return false;
+    static_cast<DormerTool*>(tool(ToolId::Dormer))->previewAt(plynth::Vec2{x, y});
     return true;
 }
 

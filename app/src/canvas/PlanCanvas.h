@@ -128,6 +128,20 @@ struct OverlayLight {
     QString tip;
 };
 
+// One dormer of the shown floor, in scene units. footprint is its cut in the roof, empty when it stands on no
+// pitched roof. front is the middle of its front, facing the unit direction its front faces on the plan (zero
+// without a roof under it) and width its width across the front. tip is its kind, id, width and problems.
+struct OverlayDormer {
+    QString id;
+    QPolygonF footprint;
+    QPointF front;
+    QPointF facing;
+    double width = 0.0;
+    bool shed = false;
+    bool problem = false;
+    QString tip;
+};
+
 // Everything the canvas draws over the plan image.
 struct OverlayData {
     QVector<OverlayItem> items;
@@ -146,6 +160,8 @@ struct OverlayData {
     QVector<OverlayRoof> roofs;
     // The light markers of the shown floor only. Other floors' lights are never drawn.
     QVector<OverlayLight> lights;
+    // The dormers of the shown floor.
+    QVector<OverlayDormer> dormers;
 };
 
 // One proposed wall, in scene units.
@@ -199,6 +215,10 @@ public:
     // The id of the light marker of the shown floor under a scene point, within the marker's drawn size, or an
     // empty string.
     QString lightAt(const QPointF& scene) const;
+    // The id of the dormer of the shown floor under a scene point, or an empty string. The one drawn last wins.
+    QString dormerAt(const QPointF& scene) const;
+    // The dormer of the shown floor with this id as drawn, or null.
+    const OverlayDormer* dormer(const QString& id) const;
     // Shows or hides the roof sections of the shown floor (hatch, label and direction arrow).
     void setRoofSectionsShown(bool shown);
     bool roofSectionsShown() const { return roofsShown_; }
@@ -280,11 +300,13 @@ private:
     void paintLabels(QPainter* painter);
     void paintItems(QPainter* painter);
     bool overRoofCover(const QPointF& scene) const;
+    bool roofsVisible() const;
     void paintRoofHatch(QPainter* painter);
     void paintRoofLabels(QPainter* painter);
     void paintProposals(QPainter* painter);
     void paintProblems(QPainter* painter);
     void paintLights(QPainter* painter);
+    void paintDormers(QPainter* painter);
     void applyFit();
     QRectF imageRect() const;
 
