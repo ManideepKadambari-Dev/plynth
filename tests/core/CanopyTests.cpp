@@ -416,9 +416,9 @@ TEST_CASE("a post or a deck under a canopy holds it up", "[core][canopies]") {
     posted.plan.floors[0].items = {post};
     CHECK_FALSE(holds(codesFor(makeBuildPlan(posted, {}), "cn1"), "canopy_unsupported"));
 
-    Project far = posted;
-    far.plan.floors[0].items[0].x = 9.5;
-    CHECK(holds(codesFor(makeBuildPlan(far, {}), "cn1"), "canopy_unsupported"));
+    Project away = posted;
+    away.plan.floors[0].items[0].x = 9.5;
+    CHECK(holds(codesFor(makeBuildPlan(away, {}), "cn1"), "canopy_unsupported"));
 
     Project decked = project;
     Deck deck;

@@ -10,6 +10,8 @@
 
 namespace plynth::test {
 
+using roofshape::addBoxRoom;
+
 // One floor 8 by 6 m outside under a 45 degree gable whose ridge runs along x at plan y 3, so the roof's base is
 // 3.2 and its top 6.2. No material defaults, so every slot has its plain name.
 inline Project gableHouse()
