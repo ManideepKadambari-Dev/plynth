@@ -464,6 +464,11 @@ std::vector<WorldPolygon> without(const std::vector<WorldPolygon>& polygons, con
     return run(Clipper2Lib::ClipType::Difference, toPaths(polygons), toPaths(cut));
 }
 
+std::vector<WorldPolygon> united(const std::vector<WorldPolygon>& polygons)
+{
+    return run(Clipper2Lib::ClipType::Union, toPaths(polygons), {});
+}
+
 std::vector<WorldPolygon> clippedTo(const std::vector<WorldPolygon>& polygons, const std::vector<WorldPolygon>& clip)
 {
     if (polygons.empty() || clip.empty()) return {};

@@ -16,8 +16,8 @@ constexpr double kStripMargin = 0.01; // metres the outside strips reach past th
 constexpr double kLongestStep = 10.0; // the farthest a strip's corner moves out per metre of overhang
 constexpr double kPieceSlack = 1e-6;  // square metres the pieces may miss the eaves by, per face
 constexpr double kSideStretch = 1e-6; // metres: a gap's edge shorter than this tells nothing about its neighbours
-constexpr double kOnSide = 1e-6;      // metres: a point this near a piece's outline lies on it
 constexpr double kGapWidth = 5e-6;    // metres: a gap part narrower than twice this is a hairline
+constexpr double kOnSide = 2.0 * kGapWidth; // metres: a gap's side this near a piece lies on it, across a hairline
 
 // The area of polygons, holes taken off.
 double areaOf(const std::vector<WorldPolygon>& polygons)
@@ -191,6 +191,7 @@ void fillGaps(const RoofInput& input, const std::vector<HipEdge>& edges, const s
     const std::vector<WorldPolygon> gaps = roofparts::without(input.eaves, covered);
     const std::vector<WorldPolygon> wide =
         gaps.empty() ? gaps : roofparts::clippedTo(roofparts::inset(roofparts::inset(gaps, kGapWidth), -kGapWidth), gaps);
+    std::vector<char> filled(out.pieces.size(), 0);
     for (const WorldPolygon& gap : wide) {
         std::vector<std::size_t> beside;
         for (std::size_t k = 0; k < out.pieces.size(); ++k) {
@@ -217,8 +218,13 @@ void fillGaps(const RoofInput& input, const std::vector<HipEdge>& edges, const s
             parts.push_back(std::move(part));
         }
         for (std::size_t n = 0; n < beside.size(); ++n) {
+            if (!parts[n].empty()) filled[beside[n]] = 1;
             for (WorldPolygon& poly : parts[n]) out.pieces[beside[n]].area.push_back(std::move(poly));
         }
+    }
+    // A fill joins the area beside it, so it is not a face of its own that tidying would drop for being small.
+    for (std::size_t k = 0; k < out.pieces.size(); ++k) {
+        if (filled[k]) out.pieces[k].area = roofparts::united(out.pieces[k].area);
     }
 }
 
