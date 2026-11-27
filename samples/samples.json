@@ -19,6 +19,7 @@
     {"id": "brushed_steel", "folder": "materials/brushed_steel"},
     {"id": "clear_glass", "folder": "materials/clear_glass"},
     {"id": "concrete", "folder": "materials/concrete"},
+    {"id": "grass", "folder": "materials/grass"},
     {"id": "grey_tile", "folder": "materials/grey_tile"},
     {"id": "oak_planks", "folder": "materials/oak_planks"},
     {"id": "painted_wood", "folder": "materials/painted_wood"},
