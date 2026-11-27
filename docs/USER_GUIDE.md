@@ -84,6 +84,7 @@ A strip of buttons sits at the left edge of the plan. The active tool is the one
 | Opening | O | Place doors, windows and other openings on walls |
 | Room | R | Turn a closed area into a room |
 | Stair | T | Place a stair that climbs to the next floor up |
+| Canopy | C | Draw a roof over an open area, such as a porch or a carport |
 | Furniture | P | Place furniture from the library |
 | Detect | D | Find walls, openings and rooms in the plan image for you |
 
@@ -534,6 +535,48 @@ If you later change the walls so that the point is no longer in that section, th
 
 Pitched roofs use the project default **Roofs** (clay tiles to start with), flat roofs use **Flat roofs** (concrete) and stairs use **Stairs** (oak planks). They are three more rows in the default materials, and `roof_tiles` and `concrete` come with the sample materials. Undersides use the ceiling default, roof edges the wall top default, and gables, parapets and slab bands the outside wall default.
 
+
+## Canopies and overhangs
+
+A canopy is a roof over an open area with no walls under it: a porch roof, a veranda, a carport or a deep slab over a terrace. You draw its outline on the plan. The build makes a slab with a soffit underneath and a fascia round the edges, and puts the roof type you chose on top. Where the outline meets the building it stops at the outer wall face. Where it meets the main roof it is cut back to the eaves, so the two join without a gap.
+
+### Drawing a canopy
+
+1. Pick the **Canopy** tool (key **C**). It needs a scale.
+2. Click the corners of the canopy. **Shift** keeps a line straight and **Ctrl** places a corner freely.
+3. Close the outline by clicking the first corner, or press **Enter**. A small menu opens with the roof types.
+4. Pick a roof type. The canopy is added to the floor you are on, and one undo takes it away.
+
+**Backspace** takes back the last corner. **Esc** drops the outline. With the Select tool, drag a corner of a canopy to move it.
+
+### The Canopy group
+
+Select a canopy to see the **Canopy** group in the Properties panel:
+
+- **Height** is how high the underside is above the floor, from 1 to 20 m.
+- **Thickness** is how deep the slab is, from 0.05 to 1 m.
+- **Roof** has the settings of a roof section: type, pitch, direction, overhang and parapet, plus the extra settings of the two pitch and curved types.
+- **Materials** are the covering, the underside and the fascia. Without one, the project defaults show.
+
+### Posts
+
+Items from a generator, such as columns, that stand within 0.3 m of the outline hold the canopy up. So do walls and decks there. Place posts as you place any other item.
+
+### Canopy problems
+
+The Canopy group and the Build problems window list these:
+
+| Problem | What it means |
+|---|---|
+| Outline not valid | The outline crosses itself, or nothing of it lies outside the building and under the roof. The canopy is left out. Redraw it. |
+| Roof type fell back | The roof type is unknown or does not fit the outline. The build used another type and says which. |
+| No support | No post, wall or deck lies within 0.3 m of the outline. The canopy is built anyway, hanging free. Add posts if it should not. |
+
+### Overhanging upper floors
+
+An upper floor overhangs where its walls reach past the walls of the floor below, for example a jettied storey or a first floor over a carport. There is nothing to set. Draw the outer walls of the upper floor where they belong. On the floor below, the outline of the upper floor shows as a dashed line where it reaches past. In the build, the slab gets a soffit underneath and a fascia along its free edges, and the roof below is cut back under it.
+
+An overhang of more than 3 m past the walls below is still built, but it is reported as a problem, since it needs posts or brackets to stand.
 
 ## Curved walls
 

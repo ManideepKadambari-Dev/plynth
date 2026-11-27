@@ -59,6 +59,7 @@ add_library(plynth_core STATIC
     src/Roofs.cpp
     src/roofs/Valleys.cpp
     src/roofs/Skeleton.cpp
+    src/Canopies.cpp
     src/BuildPreview.cpp
     src/parts/PartMakers.cpp
     src/parts/RoofCuts.cpp
@@ -115,6 +116,7 @@ add_library(plynth_core STATIC
     src/Variation.cpp
     src/BuildFinish.cpp
     src/commands/LightCommands.cpp
+    src/commands/CanopyCommands.cpp
     src/commands/FinishCommands.cpp
     src/trim/StairRailings.cpp
     src/BuildResolve.cpp
