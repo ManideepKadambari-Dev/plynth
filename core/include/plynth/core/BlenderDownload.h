@@ -21,7 +21,7 @@ namespace plynth {
 // downloaded copy like any other).
 //
 // Where it goes: downloadedBlenderRoot(), which is <install folder>/portable-blender for an installed copy (not "Blender": Windows names are not case sensitive and the scripts folder is "blender")
-// (Update.h currentInstallation) and %LOCALAPPDATA%/Plynth/Blender otherwise. Each version in its own folder,
+// (Update.h currentInstallation) and %LOCALAPPDATA%/Plynth/portable-blender otherwise. Each version in its own folder,
 // <root>/blender-5.2.3-windows-x64/blender.exe, with a file .plynth-download beside it naming the zip and its
 // checksum. findBlenderCandidates lists those with BlenderSource::Downloaded. The uninstaller removes the folder
 // of an installed copy.

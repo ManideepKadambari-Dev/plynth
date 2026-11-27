@@ -262,7 +262,8 @@ TEST_CASE("an export needs a Blender, without starting one to find out", "[core]
         plynth::test::ScopedEnv missing("PLYNTH_BLENDER", pathToUtf8(f.tmp.path() / "missing" / "blender.exe"));
         const std::vector<ExportBlocker> blockers = exportBlockers(f.project, f.settings);
         REQUIRE(codes(blockers) == std::vector<std::string>{"no_blender"});
-        const SetupItem* item = quickSetupCheck(f.settings, true).find(kCheckBlender);
+        const SetupReport quick = quickSetupCheck(f.settings, true);
+        const SetupItem* item = quick.find(kCheckBlender);
         REQUIRE(item != nullptr);
         REQUIRE(blockers[0].message == item->detail + " " + item->action);
         REQUIRE(blockers[0].error == ErrorCode::BlenderNotFound);

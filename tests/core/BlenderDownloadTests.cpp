@@ -330,7 +330,7 @@ TEST_CASE("a downloaded copy is unpacked, found and ranked", "[core][blender][do
     plynth::test::TempDir tmp("blender-download-found");
     plynth::test::ScopedEnv local("LOCALAPPDATA", pathToUtf8(tmp.path() / "local"));
     const fs::path root = downloadedBlenderRoot();
-    REQUIRE(root == tmp.path() / "local" / "Plynth" / "Blender");
+    REQUIRE(root == tmp.path() / "local" / "Plynth" / "portable-blender");
 
     const StagedZip staged = stageZip(root, fakeBlenderZip("5.2.3"));
     std::vector<BlenderDownloadStage> stages;

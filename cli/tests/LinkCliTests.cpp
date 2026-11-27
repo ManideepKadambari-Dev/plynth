@@ -552,7 +552,8 @@ TEST_CASE("the link sends the gameplay data file with gameplay on", "[cli][link]
     CHECK(file.parent_path().filename() == "out");
     CHECK(fs::exists(file));
     bool listed = false;
-    for (const auto& name : flat.script.job().at("data_files")) {
+    const nlohmann::json job = flat.script.job();
+    for (const auto& name : job.at("data_files")) {
         listed = listed || name.get<std::string>().ends_with("_gameplay.json");
     }
     CHECK(listed);

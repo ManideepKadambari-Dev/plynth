@@ -4,6 +4,7 @@
 
 #include <plynth/core/Build.h>
 #include <plynth/core/EngineLink.h>
+#include <plynth/core/Exporter.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/UnrealLink.h>
 
@@ -156,7 +157,9 @@ TEST_CASE("the building name is the export stem of the project name", "[core][li
     CHECK(unrealBuildingName("My Flat") == "My_Flat");
     CHECK(unrealBuildingName("My Flat 2") == "My_Flat_2");
     CHECK(unrealBuildingName("") == "Building");
-    CHECK(unrealBuildingName("Ünï") == "Building");
+    CHECK(unrealBuildingName("Ünï") == exportFileStem("Ünï"));
+    CHECK(unrealBuildingName("Ünï") == "n");
+    CHECK(unrealBuildingName("Üé ï") == "Building");
 }
 
 TEST_CASE("the Unreal job lists the meshes, kit, textures, materials and data files of the export", "[core][link][unreal]")
