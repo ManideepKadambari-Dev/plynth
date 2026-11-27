@@ -36,11 +36,13 @@ Setting the plan image can be undone. A new project from an image starts with th
 | O | Opening tool |
 | R | Room tool |
 | T | Stair tool, to place a stair |
+| C | Canopy tool, to draw a roof over an open area |
 | P | Furniture tool, to place furniture |
 | D | Detect tool |
 | ] | Turn the selected item 90 degrees clockwise |
 | [ | Turn the selected item 90 degrees counterclockwise |
 | Enter | Accept the proposed walls, openings and rooms, while the Detect tool is active |
+| Enter, Backspace, Esc | With the Canopy tool: close the outline, take back the last corner, drop the outline |
 | Delete or Backspace | Delete the selected point, wall, opening, item, room or stair, and what depends on it |
 
 These Edit menu items have no key. They work on the selected item, and are greyed when they do not apply:
