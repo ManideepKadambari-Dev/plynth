@@ -13,6 +13,7 @@
 #include <QKeySequence>
 #include <QList>
 #include <QMainWindow>
+#include <QPointF>
 #include <QPointer>
 #include <QSize>
 #include <QStringList>
@@ -267,6 +268,14 @@ public:
     // For checks only: places a light marker of a kind ("ceiling", "wall" or "standing") on the shown floor at a
     // place in metres, as the Light tool does, and selects it. False when it was refused.
     bool addLightForCheck(double x, double y, const QString& kind);
+    // For checks only: adds a deck with an outline of corners in metres on the shown floor, as the Deck tool does,
+    // and selects it. False when it was refused.
+    bool addDeckForCheck(const QList<QPointF>& corners);
+    // For checks only: switches to the Deck tool and shows an outline being drawn, the cursor at its last corner.
+    bool showDeckDraft(const QList<QPointF>& corners);
+    // For checks only: adds outside steps on the shown floor as a Stair tool drag from one place toward another
+    // in metres would, with a rise when one is given, and selects them. False when it was refused.
+    bool addStepsForCheck(const QPointF& from, const QPointF& toward, std::optional<double> rise);
     // For checks only: opens the door and window picker of the selected opening, hovering an asset when given.
     bool showOpeningAssetPicker(const QString& hoverAsset);
     // For checks only: shows the project page of Properties scrolled to the Trim and Variation groups.

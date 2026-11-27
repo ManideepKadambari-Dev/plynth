@@ -88,6 +88,7 @@ public:
     int buildBarHeight() const { return buildBarHeight_; }
     int problemMarker() const { return problemMarker_; }
     int lightMarker() const { return lightMarker_; }
+    int deckBoardStep() const { return deckBoardStep_; }
     int qualityMark() const { return qualityMark_; }
     double markStroke() const { return markStroke_; }
     int previewButton() const { return previewButton_; }
@@ -96,6 +97,7 @@ public:
     double overlay3dOpacity() const { return overlay3dOpacity_; }
     double floorBelowOpacity() const { return floorBelowOpacity_; }
     double roofAreaOpacity() const { return roofAreaOpacity_; }
+    double deckAreaOpacity() const { return deckAreaOpacity_; }
     double keyLightBrightness() const { return keyLightBrightness_; }
     double probeExposure() const { return probeExposure_; }
     int aoStrength() const { return aoStrength_; }
@@ -169,6 +171,7 @@ private:
     int buildBarHeight_ = 40;
     int problemMarker_ = 12;
     int lightMarker_ = 14;
+    int deckBoardStep_ = 6;
     int qualityMark_ = 14;
     int previewButton_ = 28;
     int helpListWidth_ = 240;
@@ -177,6 +180,7 @@ private:
     double overlay3dOpacity_ = 0.85;
     double floorBelowOpacity_ = 0.35;
     double roofAreaOpacity_ = 0.15;
+    double deckAreaOpacity_ = 0.12;
     double markStroke_ = 1.4;
     double keyLightBrightness_ = 1.0;
     double probeExposure_ = 1.0;

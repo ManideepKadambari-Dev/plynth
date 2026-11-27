@@ -60,6 +60,7 @@
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/Stairs.h>
+#include <plynth/core/commands/DeckCommands.h>
 #include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/SetupCheck.h>
 #include <plynth/core/catalog/AssetImport.h>
@@ -778,7 +779,7 @@ void MainWindow::buildMenus()
     edit->addSeparator();
     const std::array<ToolId, kToolCount>& toolIds = kStripTools;
     const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
-                                                   Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_P, Qt::Key_D};
+                                                   Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_K, Qt::Key_P, Qt::Key_D};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolStrip::toolName(id)),
@@ -1251,6 +1252,30 @@ bool MainWindow::addLightForCheck(double x, double y, const QString& kind)
     if (!parsed.has_value())
         return false;
     return tools_->placeLight(plynth::Vec2{x, y}, *parsed, true);
+}
+
+// For checks only: adds a deck as the Deck tool does.
+bool MainWindow::addDeckForCheck(const QList<QPointF>& corners)
+{
+    std::vector<plynth::Vec2> outline;
+    for (const QPointF& corner : corners)
+        outline.push_back(plynth::Vec2{corner.x(), corner.y()});
+    return tools_->placeDeck(outline);
+}
+
+// For checks only: shows a deck outline being drawn with the Deck tool.
+bool MainWindow::showDeckDraft(const QList<QPointF>& corners)
+{
+    std::vector<plynth::Vec2> outline;
+    for (const QPointF& corner : corners)
+        outline.push_back(plynth::Vec2{corner.x(), corner.y()});
+    return tools_->showDeckDraft(outline);
+}
+
+// For checks only: adds outside steps as a Stair tool drag would.
+bool MainWindow::addStepsForCheck(const QPointF& from, const QPointF& toward, std::optional<double> rise)
+{
+    return tools_->placeOutsideSteps(plynth::Vec2{from.x(), from.y()}, plynth::Vec2{toward.x(), toward.y()}, rise);
 }
 
 // For checks only: opens the door and window picker of the selected opening. With no opening selected, the first
@@ -1743,6 +1768,13 @@ void MainWindow::deleteSelection()
     if (selection_->isEmpty() || selection_->kind() == SelectionKind::RoofSection || doc_.isReadOnly())
         return;
     const std::string id = selection_->id().toStdString();
+    // The delete builder does not take deck ids, so a deck is removed with its own command.
+    if (selection_->kind() == SelectionKind::Deck) {
+        const plynth::Status status = doc_.execute(std::make_unique<plynth::RemoveDeckCommand>(id));
+        if (!status.ok())
+            statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
     plynth::DeleteBuild build = plynth::makeDeleteCommand(doc_.plan(), std::span<const plynth::Id>(&id, 1));
     if (!build.status.ok()) {
         statusBar_->showMessage(fromCore(build.status.message));
@@ -1796,6 +1828,9 @@ void MainWindow::validateSelection()
             break;
         case SelectionKind::Light:
             found = plynth::findLight(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Deck:
+            found = plynth::findDeck(*floor, id) != nullptr;
             break;
         case SelectionKind::None:
             break;
@@ -1876,6 +1911,8 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Stair;
     else if (key == QStringLiteral("light"))
         id = ToolId::Light;
+    else if (key == QStringLiteral("deck"))
+        id = ToolId::Deck;
     else
         return false;
     tools_->setActive(id);
@@ -1888,7 +1925,8 @@ bool MainWindow::showFloor(const QString& id)
     return focus_->setFloorId(id);
 }
 
-// For checks only: selects a point, wall, room, opening, item, stair or light by its id, switching to its floor first.
+// For checks only: selects a point, wall, room, opening, item, stair, light or deck by its id, switching to its floor
+// first.
 void MainWindow::selectById(const QString& id)
 {
     selection_->clear();
@@ -1913,6 +1951,8 @@ void MainWindow::selectById(const QString& id)
                 kind = SelectionKind::Stair;
         if (plynth::findLight(floor, key) != nullptr)
             kind = SelectionKind::Light;
+        if (plynth::findDeck(floor, key) != nullptr)
+            kind = SelectionKind::Deck;
         if (!kind.has_value())
             continue;
         focus_->setFloorId(QString::fromStdString(floor.id));

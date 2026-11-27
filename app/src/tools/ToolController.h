@@ -21,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class QWidget;
 
@@ -60,8 +61,17 @@ public:
 
     QString hint() const;
     // For checks: switches to the Stair tool and shows the live preview of a drag from one place to another,
-    // in metres. False when the tool is not available (no scale, or the shown floor is the top one).
+    // in metres. False when the tool is not available (no scale).
     bool showStairPreview(double fromX, double fromY, double toX, double toY);
+    // For checks: switches to the Deck tool and shows an outline being drawn, in metres, with the cursor at its
+    // last corner. False when the tool is not available.
+    bool showDeckDraft(const std::vector<plynth::Vec2>& corners);
+    // For checks: adds a deck with an outline in metres on the shown floor and selects it. False when refused.
+    bool placeDeck(const std::vector<plynth::Vec2>& corners);
+    // For checks: adds straight outside steps on the shown floor as a Stair tool drag from one place toward
+    // another, in metres, and selects them. Without a rise they climb to the deck the drag ends on, or to the
+    // start rise. False when refused.
+    bool placeOutsideSteps(plynth::Vec2 from, plynth::Vec2 toward, std::optional<double> rise);
 
     plynth::Document& document() { return document_; }
     const plynth::Document& document() const { return document_; }

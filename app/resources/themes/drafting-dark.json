@@ -66,6 +66,7 @@
     "buildBarHeight": 40,
     "problemMarker": 12,
     "lightMarker": 14,
+    "deckBoardStep": 6,
     "qualityMark": 14,
     "markStroke": 1.4,
     "previewButton": 28,
@@ -75,7 +76,8 @@
   "opacity": {
     "overlay3d": 0.85,
     "floorBelow": 0.35,
-    "roofArea": 0.15
+    "roofArea": 0.15,
+    "deckArea": 0.12
   },
   "preview": {
     "lightColor": "#FFFFFF",

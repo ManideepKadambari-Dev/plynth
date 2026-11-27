@@ -1,5 +1,6 @@
 #pragma once
 
+#include "tools/DeckTool.h"
 #include "tools/LightTool.h"
 #include "tools/StairTool.h"
 #include "tools/Tool.h"
@@ -13,11 +14,12 @@
 
 namespace plynth::app {
 
-// Picks points, walls, openings, items, rooms and light markers by clicking. Drags light markers too. Drags points, items and openings, drags the bend
-// handle of the selected wall, and turns the selected item with its rotation handle.
+// Picks points, walls, openings, items, rooms, stairs, decks and light markers by clicking. Drags points, items,
+// openings, stairs, decks, deck corners and light markers, drags the bend handle of the selected wall, and turns
+// the selected item with its rotation handle.
 class SelectTool : public Tool {
 public:
-    explicit SelectTool(ToolController& host) : Tool(host), stairs_(host), lights_(host) {}
+    explicit SelectTool(ToolController& host) : Tool(host), stairs_(host), lights_(host), decks_(host) {}
 
     ToolId id() const override { return ToolId::Select; }
     QString hint() const override;
@@ -60,6 +62,7 @@ private:
     bool handleHover_ = false;
     StairEditor stairs_;
     LightEditor lights_;
+    DeckEditor decks_;
 };
 
 }

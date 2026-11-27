@@ -30,6 +30,7 @@ class QStackedWidget;
 namespace plynth {
 class Command;
 class Document;
+struct Deck;
 struct Stair;
 }
 
@@ -102,6 +103,9 @@ private:
     void openAssetPicker();
     void refreshStair();
     void editStair(const std::function<void(plynth::Stair&)>& change);
+    void buildDeckPage();
+    void refreshDeck();
+    void editDeck(const std::function<void(plynth::Deck&)>& change);
     void buildFloorSection(QGridLayout* grid);
     void refreshUnusedRoofEntries();
     // The widgets of one roof settings group: the Roof default on the project page and the page of a section.
@@ -303,6 +307,21 @@ private:
     QLabel* stairGoing_ = nullptr;
     QLabel* stairLength_ = nullptr;
     QLabel* stairProblems_ = nullptr;
+    QCheckBox* stairOutside_ = nullptr;
+    QDoubleSpinBox* stairStepRise_ = nullptr;
+    QLabel* stairStepRiseLabel_ = nullptr;
+    QCheckBox* stairCheeks_ = nullptr;
+    QCheckBox* stairRailing_ = nullptr;
+
+    QLabel* deckId_ = nullptr;
+    QLabel* deckCorners_ = nullptr;
+    QLabel* deckArea_ = nullptr;
+    QDoubleSpinBox* deckTop_ = nullptr;
+    QDoubleSpinBox* deckThickness_ = nullptr;
+    QCheckBox* deckSkirt_ = nullptr;
+    QLabel* deckMaterial_ = nullptr;
+    QLabel* deckSkirtMaterial_ = nullptr;
+    QLabel* deckProblems_ = nullptr;
 
     RoofEditor roofDefault_;
     QWidget* unusedRoofBox_ = nullptr;

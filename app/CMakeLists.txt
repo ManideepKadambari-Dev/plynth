@@ -119,6 +119,8 @@ add_executable(plynth WIN32
     src/panels/ToolStrip.cpp
     src/tools/FurnitureTool.h
     src/tools/FurnitureTool.cpp
+    src/tools/DeckTool.h
+    src/tools/DeckTool.cpp
     src/tools/DetectTool.h
     src/tools/DetectTool.cpp
     src/tools/LightTool.h

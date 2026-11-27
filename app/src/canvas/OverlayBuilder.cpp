@@ -1,5 +1,6 @@
 #include "OverlayBuilder.h"
 
+#include <plynth/core/Decks.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/Roofs.h>
 #include <plynth/core/RoomTypes.h>
@@ -159,6 +160,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
                 entry.problem = true;
                 sentences << fromCore(problem.message);
             }
+        if (stair.rise)
+            sentences.prepend(QObject::tr("Outside steps %1, %2 m up").arg(entry.id).arg(layout.rise, 0, 'f', 2));
         entry.tip = sentences.join(QLatin1Char('\n'));
         overlay.stairs.append(entry);
     }
@@ -182,6 +185,38 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
                                                : QObject::tr("Ceiling light");
         entry.tip = QObject::tr("%1 %2, %3 m above the floor").arg(kind, entry.id).arg(light.z, 0, 'f', 2);
         overlay.lights.append(entry);
+    }
+
+    for (const plynth::Deck& deck : floor.decks) {
+        if (deck.outline.size() < 3)
+            continue;
+        OverlayDeck entry;
+        entry.id = fromCore(deck.id);
+        QPointF sum;
+        double longest = -1.0;
+        for (std::size_t i = 0; i < deck.outline.size(); ++i) {
+            const plynth::PlanXY& a = deck.outline[i];
+            const plynth::PlanXY& b = deck.outline[(i + 1) % deck.outline.size()];
+            entry.outline << QPointF(a.x * ppm, a.y * ppm);
+            sum += QPointF(a.x * ppm, a.y * ppm);
+            const double length = std::hypot(b.x - a.x, b.y - a.y);
+            if (length > longest && length > 1e-9) {
+                longest = length;
+                entry.boards = QPointF((b.x - a.x) / length, (b.y - a.y) / length);
+            }
+        }
+        // The label goes at the average of the corners, or on the first corner when that falls outside.
+        entry.labelPoint = sum / static_cast<double>(deck.outline.size());
+        if (!entry.outline.containsPoint(entry.labelPoint, Qt::OddEvenFill))
+            entry.labelPoint = entry.outline.first();
+        QStringList sentences{QObject::tr("Deck %1, top %2 m above the floor").arg(entry.id).arg(deck.top, 0, 'f', 2)};
+        const plynth::Status valid = plynth::checkDeck(deck);
+        if (!valid.ok()) {
+            entry.problem = true;
+            sentences << fromCore(valid.message);
+        }
+        entry.tip = sentences.join(QLatin1Char('\n'));
+        overlay.decks.append(entry);
     }
 
     for (const plynth::Point& point : floor.points)

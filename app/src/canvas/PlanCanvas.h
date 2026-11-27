@@ -128,6 +128,17 @@ struct OverlayLight {
     QString tip;
 };
 
+// One deck of the shown floor, in scene units: its outline, where its id label goes, the direction its boards
+// run (a unit vector along its longest edge) and its top and problem sentences for the tooltip.
+struct OverlayDeck {
+    QString id;
+    QPolygonF outline;
+    QPointF labelPoint;
+    QPointF boards{1.0, 0.0};
+    QString tip;
+    bool problem = false;
+};
+
 // Everything the canvas draws over the plan image.
 struct OverlayData {
     QVector<OverlayItem> items;
@@ -146,6 +157,8 @@ struct OverlayData {
     QVector<OverlayRoof> roofs;
     // The light markers of the shown floor only. Other floors' lights are never drawn.
     QVector<OverlayLight> lights;
+    // The decks of the shown floor, drawn under the rooms and walls with a board hatch and their id.
+    QVector<OverlayDeck> decks;
 };
 
 // One proposed wall, in scene units.
@@ -199,6 +212,8 @@ public:
     // The id of the light marker of the shown floor under a scene point, within the marker's drawn size, or an
     // empty string.
     QString lightAt(const QPointF& scene) const;
+    // The id of the deck of the shown floor whose outline holds a scene point, or an empty string.
+    QString deckAt(const QPointF& scene) const;
     // Shows or hides the roof sections of the shown floor (hatch, label and direction arrow).
     void setRoofSectionsShown(bool shown);
     bool roofSectionsShown() const { return roofsShown_; }
@@ -285,6 +300,8 @@ private:
     void paintProposals(QPainter* painter);
     void paintProblems(QPainter* painter);
     void paintLights(QPainter* painter);
+    void paintDecks(QPainter* painter);
+    void paintDeckLabels(QPainter* painter);
     void applyFit();
     QRectF imageRect() const;
 
