@@ -960,7 +960,7 @@ plynth opening add --wall w2 --offset 2 --type door --swing right
 ```
 
 ```json
-{"ok":true,"command":"opening add","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null}}
+{"ok":true,"command":"opening add","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null}}
 ```
 
 The same opening by place on the plan. This one snaps to wall `w4` and rounds the offset to 5 cm:
@@ -970,7 +970,7 @@ plynth opening add --x 1.05 --y 5 --type window --step 0.05
 ```
 
 ```json
-{"ok":true,"command":"opening add","result":{"id":"o4","floor":"f1","wall":"w4","offset":2.0,"type":"window","shape":"rectangle","width":1.2,"height":1.2,"sill":0.9,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"centre":{"x":1.0,"y":5.0},"fits":true,"problem":null}}
+{"ok":true,"command":"opening add","result":{"id":"o4","floor":"f1","wall":"w4","offset":2.0,"type":"window","shape":"rectangle","width":1.2,"height":1.2,"sill":0.9,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":1.0,"y":5.0},"fits":true,"problem":null}}
 ```
 
 A round arch window and a plain pointed arch opening on a curved wall:
@@ -1010,7 +1010,7 @@ Every answer that shows an opening has the same shape (the "opening entry"):
 **When an opening stops fitting.** Changing a wall can break a rule after the fact: moving a point so the wall gets shorter, bending the wall, rounding a corner, making a wall thicker, or splitting. These changes are allowed, so you are never blocked from reshaping walls. The opening is kept, and `opening list` reports it with `"fits":false`:
 
 ```json
-{"id":"o1","floor":"f1","wall":"w1","offset":3.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"centre":{"x":3.0,"y":0.0},"fits":false,"problem":"The opening reaches 0.25 m past the free part of wall w1 at its end, which stops 0.00 m before the wall's end."}
+{"id":"o1","floor":"f1","wall":"w1","offset":3.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":3.0,"y":0.0},"fits":false,"problem":"The opening reaches 0.25 m past the free part of wall w1 at its end, which stops 0.00 m before the wall's end."}
 ```
 
 The app shows such openings with a dashed amber outline. Fix them with `opening move` or `opening resize`, or remove them. A script should read `problems` in `opening list` after reshaping walls.
@@ -1031,7 +1031,7 @@ plynth opening move o1 --offset 1.5 --sill 0.1
 ```
 
 ```json
-{"ok":true,"command":"opening move","result":{"id":"o1","floor":"f1","wall":"w2","offset":1.5,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.1,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"centre":{"x":5.0,"y":4.5},"fits":true,"problem":null}}
+{"ok":true,"command":"opening move","result":{"id":"o1","floor":"f1","wall":"w2","offset":1.5,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.1,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":4.5},"fits":true,"problem":null}}
 ```
 
 Moving to another wall keeps the opening's hinge and swing as they are, so check them if the new wall runs the other way. A wall on another floor is `invalid_value`. The fit rules apply: moving `o1` to `--wall w3 --offset 3.5` was refused with "The opening reaches 0.05 m past the free part of wall w3 at its end, which stops 0.10 m before the wall's end."
@@ -1053,12 +1053,12 @@ plynth opening resize o2 --width 1 --height 1.5
 ```
 
 ```json
-{"ok":true,"command":"opening resize","result":{"id":"o2","floor":"f1","wall":"w3","offset":2.0,"type":"window","shape":"round_arch","width":1.0,"height":1.5,"sill":0.9,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"centre":{"x":3.0,"y":7.0},"fits":true,"problem":null}}
+{"ok":true,"command":"opening resize","result":{"id":"o2","floor":"f1","wall":"w3","offset":2.0,"type":"window","shape":"round_arch","width":1.0,"height":1.5,"sill":0.9,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":3.0,"y":7.0},"fits":true,"problem":null}}
 ```
 
 ### opening set
 
-Changes the type, shape, hinge, swing or door or window asset of an opening. What you leave out stays. Give at least one option. All changes are one step.
+Changes the type, shape, hinge, swing, door or window asset or fill of an opening. What you leave out stays. Give at least one option. All changes are one step.
 
 | Option | Meaning |
 |---|---|
@@ -1068,6 +1068,7 @@ Changes the type, shape, hinge, swing or door or window asset of an opening. Wha
 | `--hinge start\|end` | The jamb a door hangs on. |
 | `--swing left\|right` | The side a door opens toward. |
 | `--frame <asset\|auto\|generated>` | What fills the opening. An asset id from the library sets that door or window. `auto` lets the build pick a catalog door or window that fits (the default for every opening). `generated` keeps the door or window Plynth builds itself. |
+| `--fill <id\|none>` | The kind of door or window Plynth builds when no catalog asset is fitted: `sliding_door` for a door, `fixed_window` or `glass_wall` for a window, or `none` for the type's own (a hinged door or a framed window). `opening fills` lists them. |
 | `--library <folder>` | The library a `--frame` asset is checked in. Default: the one in the settings. |
 
 ```
@@ -1075,7 +1076,7 @@ plynth opening set o1 --hinge end --swing left
 ```
 
 ```json
-{"ok":true,"command":"opening set","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null}}
+{"ok":true,"command":"opening set","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null}}
 ```
 
 Setting a shape that is not registered is refused, and so is a shape whose size rule the opening breaks, such as a round arch on an opening that is 0.9 m wide and 0.4 m high.
@@ -1089,6 +1090,29 @@ plynth opening set o1 --frame auto
 ```
 
 The first gives `"frame":"oak_door","auto_frame":false`, the second `"frame":null,"auto_frame":false`, the third `"frame":null,"auto_frame":true`. `auto` and `generated` need no library. An asset that is not in the library is `not_found`. An asset that is not in the `door` category for a door or the `window` category for a window is `invalid_value`, and so is any asset for a plain opening and an id that is not a plain catalog id. No library is `no_library`. The front of a door asset faces -Y and its leaf hangs on its left jamb seen from the front, as the [User guide](USER_GUIDE.md) describes.
+
+**Fills.** Every opening entry has `fill`, the fill the opening is set to or `null` for the type's own. A sliding door has two leaves in a thin frame: the one at the hinge jamb is fixed and the other slides on the swing side. A fixed window is one pane with no sashes. A glass wall is floor to ceiling glass in a slim frame, so give the opening sill 0 and the wall's height.
+
+```
+plynth opening set o1 --fill sliding_door
+plynth opening set o2 --type window --fill glass_wall
+plynth opening set o1 --fill none
+```
+
+A fill that is not registered is `not_found`. A fill that does not fit the opening's type, such as `glass_wall` on a door, is `invalid_value`. With `--type` and `--fill` together the fill is checked against the new type. Changing only `--type` keeps the fill, and the build then warns with `fill_unknown` and builds the type's own fill. A rectangular door or window with a fill gets no automatic catalog asset, and an asset set with `--frame` still wins over the fill.
+
+**Corner glass.** Two glass walls that meet at a corner become one corner of glass with no post. There is no switch for it: it follows from the two openings. Both have the `glass_wall` fill, the rectangle shape and no `--frame` asset, and both fit their walls. Their walls are straight and are the only two walls at the corner point, which is not rounded, at an angle from 30 to 150 degrees. The jamb of each nearest the corner lies within half the other wall's thickness plus its own wall's thickness of the corner point. Their sills and heights match within 5 mm. `corner_glass` in the opening entry lists the openings it meets this way, and is empty otherwise. When everything but the sill or height matches, the post stays and the build warns with `corner_glass_mismatch`, once for the pair, on the opening with the lower id.
+
+This builds corner glass at corner `p2` of a 4 m square, where `w1` ends and `w2` starts, both 0.2 m thick:
+
+```
+plynth opening add --wall w1 --offset 3.4 --type window --width 1 --sill 0 --height 2
+plynth opening add --wall w2 --offset 0.6 --type window --width 1 --sill 0 --height 2
+plynth opening set o1 --fill glass_wall
+plynth opening set o2 --fill glass_wall
+```
+
+The last answer has `"fill":"glass_wall","corner_glass":["o1"]`, and `opening list --wall w1` shows `"corner_glass":["o2"]` on `o1`.
 
 ### opening remove
 
@@ -1116,7 +1140,7 @@ plynth opening list --wall w2
 ```
 
 ```json
-{"ok":true,"command":"opening list","result":{"floor":"f1","openings":[{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null}],"problems":0}}
+{"ok":true,"command":"opening list","result":{"floor":"f1","openings":[{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null}],"problems":0}}
 ```
 
 `problems` counts the openings in the list that do not fit. A wall that is not on the floor is `not_found`.
@@ -1134,6 +1158,118 @@ plynth opening shapes
 ```
 
 `size_rule` is empty when any size works. Custom shapes are listed after the built-in ones with `built_in` false. The command line does not read the custom shape folder yet. See [Writing generators](GENERATORS.md) for the file format and for when the folder is read.
+
+### opening fills
+
+Lists the opening fills Plynth knows, with the opening types each fits. It needs no project, so it does not take `--project`.
+
+```
+plynth opening fills
+```
+
+```json
+{"ok":true,"command":"opening fills","result":{"fills":[{"id":"fixed_window","name":"Fixed window","types":["window"],"corner_glass":false},{"id":"glass_wall","name":"Glass wall","types":["window"],"corner_glass":true},{"id":"sliding_door","name":"Sliding door","types":["door"],"corner_glass":false}]}}
+```
+
+The list is sorted by id. `corner_glass` is true for a fill whose openings become corner glass where two of them meet at a corner.
+
+### Cladding
+
+A cladding zone covers part of one face of a wall with its own material: wood battens, metal or stone panels over a stretch of the facade instead of the whole wall. It stands out from the face by its depth and is cut round every opening that passes through it. The wall face under it keeps its own material. Removing a wall removes its zones, and splitting a wall splits them.
+
+A zone is a box on the face. `start` and `end` are measured along the wall from its `from` point, like an opening's offset, and `bottom` and `top` are heights above the floor. A cladding entry looks like this:
+
+```json
+{"id":"cz1","floor":"f1","wall":"w1","side":"left","faces":"outside","room":null,"start":0.0,"end":4.0,"bottom":0.0,"top":3.0,"depth":0.02,"material":"red_brick"}
+```
+
+- `side` is the face, `left` or `right` (see "Left and right"). It is what `plan.json` keeps.
+- `faces` is `inside` when that face looks into a room and `outside` when it looks into none. `room` is that room, or `null`.
+- `depth` is how far it stands out from the face, from 0.005 to 0.2 metres.
+
+Louvers, fins and columns are not cladding. They are generator items. Copy the sample generators into the library with `library add-sample-generators`, place louvers in front of a wall with `place --generator louvers`, and change the fins with `item params`:
+
+```
+plynth place --generator louvers --wall w1 --param width=3 --param spacing=0.2
+```
+
+The cladding commands follow the edit rules of every command that changes the plan. `cladding list` only reads.
+
+### cladding add
+
+Adds a cladding zone to one face of a wall. What you leave out covers the whole face.
+
+| Option | Meaning |
+|---|---|
+| `--wall <id>` | Required. The wall. |
+| `--side inside\|outside\|left\|right` | Required. The face. `inside` is the face that looks into a room and `outside` the face that looks into none. On a wall with a room on both sides or on neither, name the face with `left` or `right`. |
+| `--material <id>` | Required. A material from the library. |
+| `--from <metres>`, `--to <metres>` | Where it starts and ends along the wall. Default: 0 and the wall's length. |
+| `--bottom <metres>`, `--top <metres>` | Its bottom and top above the floor. Default: 0 and the wall's height. |
+| `--depth <metres>` | How far it stands out. Default: 0.02. |
+| `--library <folder>` | The library the material is checked in. Default: the one in the settings. |
+
+```
+plynth cladding add --wall w1 --side outside --material red_brick
+plynth cladding add --wall w1 --side inside --from 1 --to 3 --bottom 0.9 --top 2.1 --material oak_planks
+```
+
+```json
+{"ok":true,"command":"cladding add","result":{"id":"cz1","floor":"f1","wall":"w1","side":"left","faces":"outside","room":null,"start":0.0,"end":4.0,"bottom":0.0,"top":3.0,"depth":0.02,"material":"red_brick"}}
+```
+
+A zone may reach past the end or the top of its wall. It is kept as you gave it, the build cuts it to fit, and the answer has a `cladding_outside_wall` warning. A zone that starts past the wall's end or above its top is refused.
+
+**Refusals.** Nothing changes after any of them.
+
+| Code | When |
+|---|---|
+| `not_found` | The wall, or the material in the library. |
+| `invalid_value` | `--side inside` or `outside` on a wall where it does not pick one face. A start below 0, an end not after the start, a bottom below 0, a top not above the bottom, a depth out of range. A start past the wall's end or a bottom above its top. A zone that overlaps another zone on the same face of the wall: `The cladding overlaps cz1 on wall w1.` Zones that only touch are fine. |
+| `no_library` | No library to check the material in. |
+| `bad_arguments` | `--wall`, `--side` or `--material` missing, or a `--side` that is not one of the four. |
+
+### cladding set
+
+Changes the face, place, size, depth or material of a zone. What you leave out stays. Give at least one of `--side`, `--from`, `--to`, `--bottom`, `--top`, `--depth` and `--material`. The options are those of `cladding add`. All changes are one step.
+
+```
+plynth cladding set cz1 --from 1 --to 2.5 --material grey_tile
+plynth cladding set cz1 --side inside
+```
+
+The answer is the cladding entry, with the `cladding_outside_wall` warning as for `cladding add`. An unknown zone is `not_found`, and the other refusals are those of `cladding add`.
+
+### cladding remove
+
+```
+plynth cladding remove cz1
+```
+
+```json
+{"ok":true,"command":"cladding remove","result":{"removed":"cz1"}}
+```
+
+An unknown zone is `not_found`.
+
+### cladding list
+
+Lists the cladding zones of a floor, wall by wall.
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | Default: the first floor. |
+| `--wall <id>` | Only the zones of this wall. |
+
+```
+plynth cladding list --wall w1
+```
+
+```json
+{"ok":true,"command":"cladding list","result":{"floor":"f1","cladding":[{"id":"cz1","floor":"f1","wall":"w1","side":"left","faces":"outside","room":null,"start":0.0,"end":4.0,"bottom":0.0,"top":3.0,"depth":0.02,"material":"red_brick"}]}}
+```
+
+A wall that is not on the floor is `not_found`.
 
 ### Rooms
 
@@ -1918,6 +2054,9 @@ The stages are `preparing`, `blender` (one line per step, `index` counting from 
 | `slab_failed`, `stair_failed`, `roof_failed` | error | Blender could not make that slab, stair or roof from its outline, so it is left out. The `object` is the floor, stair or roof entry. The rest of the building is built, but `build_complete` fails and the export is blocked. |
 | `preview_failed` | warning | The preview parts could not be written, so `build\preview\parts.json` is removed and the 3D view loads `building.fbx`. |
 | `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `too_tall`, `size_changed` | warning | The furniture warnings of the item (see "Furniture items"). They are shown again here because the build marks them on the plan. |
+| `cladding_outside_wall` | warning | The cladding zone reaches past the end or top of its wall, so it is cut to fit, or it lies wholly off the wall and is left out. The `object` is the zone. |
+| `fill_unknown` | warning | The opening's fill is not registered or does not fit its type, so the type's own fill is built. The `object` is the opening. |
+| `corner_glass_mismatch` | warning | Two glass walls would meet as corner glass, but their sills or heights differ, so the corner post stays. Reported once for the pair, on the opening with the lower id. |
 
 If an asset's folder was removed or renamed by hand, the code depends on what the catalog says. While the catalog still lists the asset, it is `asset_broken`. When the catalog does not know the asset at all, it is `missing_asset`.
 
@@ -1930,6 +2069,8 @@ plynth build --check
 ```json
 {"ok":true,"command":"build","result":{"problems":[{"code":"opening_does_not_fit","severity":"error","message":"Window o4 does not fit its wall: it reaches 0.12 m past the corner.","floor":"f1","object":"o4","step":"check"}],"error_count":1,"warning_count":0,"plan_fingerprint":"9c41d0e27ab35f18"}}
 ```
+
+`--check` also gives the facade warnings `cladding_outside_wall`, `fill_unknown` and `corner_glass_mismatch`, so a script can fix a cladding zone or a glass wall before it builds.
 
 Blender can find more problems while it builds (`cut_failed`, `fill_failed`, `asset_load_failed`, `bevel_failed`, `material_failed`, `slab_failed`, `stair_failed`, `roof_failed`, `preview_failed`), so a clean `--check` does not promise a clean build.
 
