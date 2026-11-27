@@ -70,6 +70,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace plynth::app {
 
@@ -540,11 +541,17 @@ void PropertiesPanel::buildStairPage()
         editStair([value](plynth::Stair& stair) { stair.width = value; });
     });
     connect(stairOutside_, &QCheckBox::clicked, this, [this](bool on) {
-        editStair([on](plynth::Stair& stair) {
-            if (on)
-                stair.rise = StairTool::kStartStepRise;
-            else
+        editStair([this, on](plynth::Stair& stair) {
+            if (on) {
+                const plynth::Floor* floor = controller_.floor();
+                const double turn = stair.rotation * std::numbers::pi / 180.0;
+                const plynth::Vec2 from{stair.x, stair.y};
+                const plynth::Vec2 toward{stair.x - std::sin(turn), stair.y + std::cos(turn)};
+                const double height = floor ? plynth::outsideStepHeight(*floor, from, toward) : 0.0;
+                stair.rise = std::max(height, plynth::kMinStepRise);
+            } else {
                 stair.rise.reset();
+            }
         });
     });
     connect(stairStepRise_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
@@ -682,11 +689,15 @@ void PropertiesPanel::buildDeckPage()
     editors_.push_back(deckSkirt_);
 
     addMaterialSection(grid, tr("Materials"));
-    deckMaterial_ = addLabelRow(grid, tr("Floor"), false);
-    deckMaterial_->setToolTip(tr("The material of the walking surface and sides. Without one, the project default for "
-                                 "decks shows, set on the project page."));
-    deckSkirtMaterial_ = addLabelRow(grid, tr("Skirt"), false);
-    deckSkirtMaterial_->setToolTip(tr("The material of the skirt. Without one, the project default for decks shows."));
+    plynth::MaterialTarget deckFloor;
+    deckFloor.kind = plynth::MaterialTarget::Kind::Deck;
+    addMaterialRow(grid, tr("Floor"),
+                   tr("The material of the walking surface and sides. Without one, the project default for decks shows"),
+                   deckFloor);
+    plynth::MaterialTarget deckSkirt;
+    deckSkirt.kind = plynth::MaterialTarget::Kind::DeckSkirt;
+    deckSkirtRow_ = addMaterialRow(grid, tr("Skirt"),
+                                   tr("The material of the skirt. Without one, the project default for decks shows"), deckSkirt);
 
     deckProblems_ = new QLabel(grid->parentWidget());
     deckProblems_->setTextFormat(Qt::PlainText);
@@ -744,15 +755,16 @@ void PropertiesPanel::refreshDeck()
         const QSignalBlocker blocker(deckSkirt_);
         deckSkirt_->setChecked(deck->skirt);
     }
-    const QString fallback = tr("Project default");
-    deckMaterial_->setText(deck->material ? fromCore(*deck->material) : fallback);
-    deckSkirtMaterial_->setText(deck->skirtMaterial ? fromCore(*deck->skirtMaterial) : fallback);
-    deckSkirtMaterial_->setEnabled(deck->skirt);
+    refreshMaterialRows(kDeckPage);
+    deckSkirtRow_->setEnabled(deck->skirt && !document_.isReadOnly());
 
     QStringList problems;
     const plynth::Status valid = plynth::checkDeck(*deck);
     if (!valid.ok())
         problems << fromCore(valid.message);
+    for (const plynth::DeckProblem& problem : plynth::deckProblems(document_.plan(), *floor))
+        if (problem.deck == deck->id)
+            problems << fromCore(problem.message);
     deckProblems_->setText(problems.join(QLatin1Char('\n')));
     deckProblems_->setVisible(!problems.isEmpty());
 }
@@ -1448,6 +1460,9 @@ void PropertiesPanel::refreshMaterialRows(int page)
         case plynth::MaterialOrigin::Roof:
             note = tr("set on this roof section");
             break;
+        case plynth::MaterialOrigin::Deck:
+            note = tr("set on this deck");
+            break;
         }
         if (target.kind == plynth::MaterialTarget::Kind::Default)
             note.clear();
@@ -1548,6 +1563,12 @@ void PropertiesPanel::applyMaterial(const plynth::MaterialTarget& target, const 
     case plynth::MaterialTarget::Kind::Roof:
         editRoofSection([&material](plynth::RoofSettings&, std::optional<std::string>& covering) { covering = material; });
         return;
+    case plynth::MaterialTarget::Kind::Deck:
+    case plynth::MaterialTarget::Kind::DeckSkirt:
+        command = plynth::makeMaterialCommand(document_.plan(), target, material);
+        if (command == nullptr)
+            return;
+        break;
     }
     controller_.run(std::move(command));
 }
@@ -1568,6 +1589,10 @@ bool PropertiesPanel::openMaterialPicker(const QString& text, const QString& hov
         break;
     case plynth::MaterialTarget::Kind::Stair:
         selection_.set(SelectionKind::Stair, fromCore(target.object));
+        break;
+    case plynth::MaterialTarget::Kind::Deck:
+    case plynth::MaterialTarget::Kind::DeckSkirt:
+        selection_.set(SelectionKind::Deck, fromCore(target.object));
         break;
     case plynth::MaterialTarget::Kind::Roof:
         selection_.clear();
@@ -1590,7 +1615,10 @@ bool PropertiesPanel::openMaterialPicker(const QString& text, const QString& hov
         const bool same = own.kind == target.kind &&
                           (target.kind == plynth::MaterialTarget::Kind::Wall   ? own.wallFace == target.wallFace
                            : target.kind == plynth::MaterialTarget::Kind::Room ? own.roomSurface == target.roomSurface
-                           : target.kind == plynth::MaterialTarget::Kind::Stair || target.kind == plynth::MaterialTarget::Kind::Roof ? true
+                           : target.kind == plynth::MaterialTarget::Kind::Stair || target.kind == plynth::MaterialTarget::Kind::Roof ||
+                                     target.kind == plynth::MaterialTarget::Kind::Deck ||
+                                     target.kind == plynth::MaterialTarget::Kind::DeckSkirt
+                               ? true
                                                                                : own.surface == target.surface);
         if (same && materialSlots_[i].page == pages_->currentIndex()) {
             openPicker(i, hoverMaterial);

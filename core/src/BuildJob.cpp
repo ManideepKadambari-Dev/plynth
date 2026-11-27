@@ -594,6 +594,7 @@ public:
         else if (resolved.origin == MaterialOrigin::Room) who = "Room " + resolved.from;
         else if (resolved.origin == MaterialOrigin::Stair) who = "Stair " + resolved.from;
         else if (resolved.origin == MaterialOrigin::Roof) who = "Roof section " + resolved.from;
+        else if (resolved.origin == MaterialOrigin::Deck) who = "Deck " + resolved.from;
         else who = "The project default for " + std::string(surfaceName(resolved.surface));
         return check(*resolved.material, resolved.from, resolved.from.empty() ? Id() : floor, who);
     }

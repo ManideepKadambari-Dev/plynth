@@ -1,10 +1,12 @@
 #pragma once
 
 #include "BuildParts.h"
+#include "Geometry.h"
 #include "Plan.h"
 #include "Status.h"
 
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -37,9 +39,33 @@ namespace plynth {
 inline constexpr double kSkirtInset = 0.05;     // metres
 inline constexpr double kCheekThickness = 0.15; // metres
 inline constexpr double kCheekRise = 0.05;      // metres above the step noses
+inline constexpr double kStepTargetReach = 0.3; // metres from the arrival point to a deck or door it leads to
+inline constexpr double kStepRiseTolerance = 0.02; // metres the top of outside steps may miss what it leads to
+inline constexpr double kMinStepRise = 0.1;     // the smallest rise of outside steps (checkPlan)
+inline constexpr double kMaxStepRise = 6.0;     // the largest
 
 // Checks the values a deck command would set, with the rules of checkPlan. InvalidValue with a plain sentence.
 Status checkDeck(const Deck& deck);
+
+// Something wrong with a deck, found on the plan with the deck maker's rules, so Properties shows what the build
+// will say. Codes as above: deck_outline_invalid (error) and deck_inside_building (warning).
+struct DeckProblem {
+    Id deck;
+    std::string code;
+    bool error = false;
+    std::string message; // one plain sentence
+
+    bool operator==(const DeckProblem&) const = default;
+};
+
+// Every problem of every deck on a floor, in deck order.
+std::vector<DeckProblem> deckProblems(const Plan& plan, const Floor& floor);
+
+// The height outside steps lead to, above the floor's level, for steps that start at from and climb toward
+// toward: the top of the deck under toward, else the deck top or door sill the line from from through toward
+// meets first, else 0 (the floor's level). Doors only, not windows or plain openings. The app and the CLI use it
+// for new outside steps that are given no rise.
+double outsideStepHeight(const Floor& floor, Vec2 from, Vec2 toward);
 
 // The top of the deck a plan point lies on, above the floor's level, for railings, steps and items placed on a
 // deck. Empty when the point is on no deck of the floor.

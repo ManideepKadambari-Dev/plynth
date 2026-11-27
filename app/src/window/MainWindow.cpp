@@ -1768,13 +1768,6 @@ void MainWindow::deleteSelection()
     if (selection_->isEmpty() || selection_->kind() == SelectionKind::RoofSection || doc_.isReadOnly())
         return;
     const std::string id = selection_->id().toStdString();
-    // The delete builder does not take deck ids, so a deck is removed with its own command.
-    if (selection_->kind() == SelectionKind::Deck) {
-        const plynth::Status status = doc_.execute(std::make_unique<plynth::RemoveDeckCommand>(id));
-        if (!status.ok())
-            statusBar_->showMessage(fromCore(status.message));
-        return;
-    }
     plynth::DeleteBuild build = plynth::makeDeleteCommand(doc_.plan(), std::span<const plynth::Id>(&id, 1));
     if (!build.status.ok()) {
         statusBar_->showMessage(fromCore(build.status.message));

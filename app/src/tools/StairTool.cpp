@@ -16,6 +16,7 @@
 #include <QMenu>
 #include <QPainter>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -366,14 +367,15 @@ void StairTool::mouseReleased(const ToolMouse& mouse)
     chooseType(mouse.global);
 }
 
-// The rise of outside steps for the drag: the top of the deck the drag ends on, else kStartStepRise.
+// The rise of outside steps for the drag: what core says the drag leads to (a deck or a door sill), never below
+// the smallest rise outside steps may have.
 double StairTool::stepRise() const
 {
     const plynth::Floor* floor = host_.floor();
+    double height = 0.0;
     if (floor != nullptr && end_.has_value())
-        if (const std::optional<double> top = plynth::deckTopAt(*floor, end_->x, end_->y))
-            return *top;
-    return kStartStepRise;
+        height = plynth::outsideStepHeight(*floor, start_, *end_);
+    return std::max(height, plynth::kMinStepRise);
 }
 
 // The stair the drag describes, with a type or as outside steps, or nothing while there is no drag.

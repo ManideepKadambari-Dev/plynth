@@ -4,6 +4,7 @@
 #include "../MaterialDefaults.h"
 #include "../Materials.h"
 
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -66,5 +67,11 @@ private:
     std::optional<std::string> material_;
     std::optional<std::string> previous_;
 };
+
+// The command that sets or clears the material of one target (Materials.h): the wall, room or default command
+// above, or SetStairCommand, SetRoofSectionCommand or SetDeckCommand with only that material changed (a deck's
+// material for Deck, its skirt material for DeckSkirt). Null when the target's wall, room, stair, roof section or
+// deck is not in the plan. The app and the CLI both use it, so a target sets the same way from each.
+std::unique_ptr<Command> makeMaterialCommand(const Plan& plan, const MaterialTarget& target, std::optional<std::string> material);
 
 }

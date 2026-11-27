@@ -5,12 +5,15 @@
 #include <plynth/core/CommandStack.h>
 #include <plynth/core/Decks.h>
 #include <plynth/core/commands/DeckCommands.h>
+#include <plynth/core/commands/DeleteCommands.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <memory>
+#include <span>
 #include <string>
+#include <vector>
 
 using namespace plynth;
 using namespace plynth::test;
@@ -245,4 +248,52 @@ TEST_CASE("RemoveDeckCommand refuses an unknown deck", "[decks][commands]")
     CHECK(s.code == ErrorCode::NotFound);
     CHECK(s.message == "There is no deck dk9.");
     CHECK(p.plan == before.plan);
+}
+
+TEST_CASE("makeDeleteCommand removes a named deck and undoes as one step", "[decks][commands][delete]")
+{
+    Project p = projectWithDeck();
+    const Project before = p;
+    const Id ids[] = {"dk1", "rl2"};
+    DeleteBuild only = makeDeleteCommand(p.plan, std::span<const Id>(ids, 1));
+    requireOk(only.status);
+    CHECK(only.removes.decks == std::vector<Id>{"dk1"});
+    requireOk(only.command->apply(p));
+    requirePlanValid(p.plan);
+    CHECK(p.plan.floors[0].decks.empty());
+    CHECK_FALSE(p.plan.floors[0].railings[0].host);
+    only.command->undo(p);
+    CHECK(p.plan == before.plan);
+
+    // A railing is not something the delete builder takes yet.
+    DeleteBuild both = makeDeleteCommand(p.plan, std::span<const Id>(ids, 2));
+    CHECK(both.status.code == ErrorCode::NotFound);
+    CHECK(both.status.message == "The id rl2 is not a point, wall, room, opening, item, stair, light or deck.");
+
+    const Id unknown[] = {"dk9"};
+    DeleteBuild missing = makeDeleteCommand(p.plan, std::span<const Id>(unknown, 1));
+    CHECK(missing.status.code == ErrorCode::NotFound);
+    CHECK(missing.status.message == "There is no point, wall, room, opening, item, stair, light or deck dk9.");
+}
+
+TEST_CASE("makeDeleteCommand removes a deck with the walls named beside it", "[decks][commands][delete]")
+{
+    Project p = projectWithDeck();
+    const Project before = p;
+    const Id ids[] = {"w2", "dk1"};
+    DeleteBuild build = makeDeleteCommand(p.plan, std::span<const Id>(ids, 2));
+    requireOk(build.status);
+    CHECK(build.removes.decks == std::vector<Id>{"dk1"});
+    CHECK(build.removes.walls == std::vector<Id>{"w2"});
+    requireOk(build.command->apply(p));
+    CHECK(p.plan.floors[0].decks.empty());
+    CHECK(p.plan.floors[0].walls.size() == 3);
+    build.command->undo(p);
+    CHECK(p.plan == before.plan);
+
+    // Removing a wall never removes a deck.
+    const Id wall[] = {"w2"};
+    DeleteBuild walls = makeDeleteCommand(p.plan, std::span<const Id>(wall, 1));
+    requireOk(walls.status);
+    CHECK(walls.removes.decks.empty());
 }

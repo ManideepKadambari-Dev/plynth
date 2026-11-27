@@ -54,8 +54,8 @@ private:
 
 // Places stairs: click the bottom step and drag toward the top. A live preview follows, snapping to 15 degrees
 // (Alt for free). On release a small menu lists the stair types and Outside steps, and picking one adds it. A
-// stair type needs a floor above. Outside steps need none: they climb to the top of the deck the drag ends on,
-// or kStartStepRise when it ends on no deck.
+// stair type needs a floor above. Outside steps need none: they climb to what the drag leads to, the deck it
+// ends on or the deck or door it points at (outsideStepHeight in Decks.h).
 class StairTool : public Tool {
 public:
     explicit StairTool(ToolController& host) : Tool(host) {}
@@ -85,9 +85,6 @@ public:
     // Adds straight outside steps from a bottom step place toward a place, in metres, as a drag would, and selects
     // them. A rise overrides the one the drag would give. False when the command is refused.
     bool placeSteps(plynth::Vec2 from, plynth::Vec2 toward, std::optional<double> rise);
-
-    // The rise outside steps start with when the drag ends on no deck, in metres.
-    static constexpr double kStartStepRise = 0.45;
 
 private:
     plynth::Vec2 snapStart(const ToolMouse& mouse) const;

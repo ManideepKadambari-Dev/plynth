@@ -1,5 +1,6 @@
 #include "plynth/core/Stairs.h"
 
+#include "plynth/core/Decks.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/Rooms.h"
 #include "plynth/core/Storeys.h"
@@ -21,8 +22,6 @@ namespace {
 constexpr int kClipperPrecision = 8;
 constexpr double kCollinearTolerance = 1e-9;
 constexpr double kOverlapTolerance = 1e-4; // square metres
-constexpr double kStepTargetReach = 0.3;    // metres from the arrival point to a deck or door it leads to
-constexpr double kStepRiseTolerance = 0.02; // metres the top of outside steps may miss its deck or door sill
 
 // The registry: every stair type ever registered. Built as a function local static so that registering from
 // namespace scope objects works in any start up order.

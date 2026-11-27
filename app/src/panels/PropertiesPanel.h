@@ -319,8 +319,7 @@ private:
     QDoubleSpinBox* deckTop_ = nullptr;
     QDoubleSpinBox* deckThickness_ = nullptr;
     QCheckBox* deckSkirt_ = nullptr;
-    QLabel* deckMaterial_ = nullptr;
-    QLabel* deckSkirtMaterial_ = nullptr;
+    MaterialRow* deckSkirtRow_ = nullptr;
     QLabel* deckProblems_ = nullptr;
 
     RoofEditor roofDefault_;

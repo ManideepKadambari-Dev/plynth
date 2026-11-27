@@ -317,3 +317,56 @@ TEST_CASE("a deck that crosses itself shows its error in the build plan", "[deck
     CHECK(found[0].object == "dk1");
     CHECK(found[0].floor == "f1");
 }
+
+TEST_CASE("deckProblems says on the plan what the deck maker says in the build", "[decks]")
+{
+    Project project = buildProject();
+    Floor& floor = project.plan.floors[0];
+    floor.decks.push_back(deckOf("dk1", rectangle(4.1, 0.0, 7.0, 2.0)));
+    floor.decks.push_back(deckOf("dk2", {{5.0, 3.0}, {8.0, 3.0}, {8.0, 5.0}, {6.0, 2.0}}));
+    floor.decks.push_back(deckOf("dk3", rectangle(3.95, 1.0, 4.05, 3.0)));
+    floor.decks.push_back(deckOf("dk4", rectangle(1.0, 1.0, 3.0, 3.0)));
+
+    const std::vector<DeckProblem> found = deckProblems(project.plan, floor);
+    REQUIRE(found.size() == 3);
+    CHECK(found[0] == DeckProblem{"dk2", "deck_outline_invalid", true,
+                                  "Deck dk2 has an outline that crosses itself or has no area, so it is left out."});
+    CHECK(found[1] == DeckProblem{"dk3", "deck_outline_invalid", true, "Deck dk3 lies wholly on walls, so it is left out."});
+    CHECK(found[2] == DeckProblem{"dk4", "deck_inside_building", false, "Deck dk4 lies mostly inside the walls of Floor 1."});
+
+    const PartOutput out = deckParts(project);
+    REQUIRE(out.problems.size() == found.size());
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        CHECK(out.problems[i].code == found[i].code);
+        CHECK(out.problems[i].object == found[i].deck);
+        CHECK(out.problems[i].message == found[i].message);
+        CHECK((out.problems[i].severity == BuildSeverity::Error) == found[i].error);
+    }
+    REQUIRE(out.parts.size() == 2);
+    CHECK(out.parts[0].id == "dk1");
+    CHECK(out.parts[1].id == "dk4");
+}
+
+TEST_CASE("outsideStepHeight finds the deck or door outside steps lead to", "[decks][outside]")
+{
+    Project project = buildProject();
+    Floor& floor = project.plan.floors[0];
+    floor.openings[0].sill = 0.3; // door o1 on w1, the wall along y = 0, centred at x = 2
+    floor.decks.push_back(deckOf("dk1", rectangle(5.0, 0.0, 8.0, 2.0), 0.75));
+
+    // The deck under the end of the drag.
+    CHECK(outsideStepHeight(floor, {6.0, 4.0}, {6.0, 1.0}) == Approx(0.75));
+    // A drag that stops short of the deck but points at it.
+    CHECK(outsideStepHeight(floor, {6.0, 5.0}, {6.0, 4.0}) == Approx(0.75));
+    // A drag toward the door.
+    CHECK(outsideStepHeight(floor, {2.0, -2.0}, {2.0, -1.5}) == Approx(0.3));
+    // Nothing ahead: the floor's level.
+    CHECK(outsideStepHeight(floor, {2.0, -2.0}, {2.0, -3.0}) == Approx(0.0));
+    CHECK(outsideStepHeight(floor, {2.0, -2.0}, {2.0, -2.0}) == Approx(0.0));
+    // The window o2 is not a door.
+    CHECK(outsideStepHeight(floor, {4.6, 0.5}, {4.4, 0.5}) == Approx(0.0).margin(1e-9));
+
+    // The nearer of a deck and a door along the line wins.
+    floor.decks.push_back(deckOf("dk2", rectangle(1.0, -1.0, 3.0, -0.5), 0.45));
+    CHECK(outsideStepHeight(floor, {2.0, -2.0}, {2.0, -1.8}) == Approx(0.45));
+}
