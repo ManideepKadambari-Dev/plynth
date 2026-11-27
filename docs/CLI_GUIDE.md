@@ -1795,11 +1795,13 @@ The first argument is the **target**:
 | `r1.ceiling` | The ceiling of room `r1`. |
 | `s2` | The material of the steps of stair `s2`. |
 | `rf1` | The covering material of roof entry `rf1`. |
+| `dk1` | The floor and sides of deck `dk1`. |
+| `dk1.skirt` | The skirt of deck `dk1`. Without its own material it takes the project default for decks. |
 | `default.<surface>` | A project default. The surfaces are `wall_inside`, `wall_outside`, `wall_top`, `floor`, `ceiling`, `door`, `frame`, `glass`, `handle`, `roof` (pitched roofs), `flat_roof`, `stair`, `trim` (skirting boards, cornices, casings and sills), `railing` (stair railings and guards), `deck`, `foundation`, `ground`, `paving`, `fence` and `boundary_wall`. The last six are kept in the project for building parts the build does not make yet, so they are not in `used`. |
 
 For a room, the part before the dot may also be a room type when exactly one room has it, such as `hall.floor`. With two halls the command is refused and names both ids.
 
-A stair or a roof entry has one material. A roof entry exists only after `roof set` has given a section its own settings, so `rf1` is `not_found` until then. `none` clears the stair's or the entry's own material, and the project default for that surface applies again.
+A stair or a roof entry has one material. A roof entry exists only after `roof set` has given a section its own settings, so `rf1` is `not_found` until then. `none` clears the stair's or the entry's own material, and the project default for that surface applies again. A deck has two: `dk1` for its floor and sides and `dk1.skirt` for its skirt, the same values `deck set --material` and `--skirt-material` change. An unknown deck is `not_found`.
 
 The second argument is a material id, or `none` to clear the setting. `none` needs no library. Any other id is checked against the materials catalog of the library (`--library` or the one in the settings), and the check is why the library is needed.
 
@@ -1822,7 +1824,7 @@ Nothing changes after a refusal. Material choices are part of the plan, so Undo 
 
 ### material list
 
-Shows the defaults, what every wall face and room surface gets now, and every material the build would use.
+Shows the defaults, what every wall face, room surface, stair, deck and roof section gets now, and every material the build would use.
 
 ```
 plynth material list
@@ -1832,7 +1834,7 @@ plynth material list
 {"ok":true,"command":"material list","result":{"defaults":{"wall_inside":"white_paint","wall_outside":"red_brick","wall_top":"white_paint","floor":"oak_planks","ceiling":null,"door":"painted_wood","frame":"white_paint","glass":"clear_glass","handle":"brushed_steel"},"walls":[{"id":"w3","floor":"f1","inside":[{"material":"grey_tile","origin":"room","from":"r2","room":"r2"}],"outside":{"material":"red_brick","origin":"default","from":null}}],"rooms":[{"id":"r2","floor":"f1","type":"bathroom","materials":{"floor":{"material":"grey_tile","origin":"room","from":"r2"},"wall":{"material":"grey_tile","origin":"room","from":"r2"},"ceiling":{"material":null,"origin":"none","from":null}}}],"used":["brushed_steel","clear_glass","grey_tile","oak_planks","painted_wood","red_brick","white_paint"],"missing":[],"library":"D:/Demo/Library"}}
 ```
 
-The lists are shortened. `walls` has one entry per wall with an `inside` entry for each room the wall belongs to, and `rooms` one entry per room. `stairs` has one entry per stair, `{"id", "floor", "material"}`, and `roofs` one per roof section, `{"floor", "index", "section", "material"}`, each material resolved as `{material, origin, from}`. `defaults` also has `roof`, `flat_roof`, `stair`, `trim`, `railing`, `deck`, `foundation`, `ground`, `paving`, `fence` and `boundary_wall`, 20 surfaces in all. `used` is sorted and has no repeats. `missing` lists the used ids the library does not have. With no library, `library` is `null` and `missing` is empty. Both commands take `--project` and `--library`.
+The lists are shortened. `walls` has one entry per wall with an `inside` entry for each room the wall belongs to, and `rooms` one entry per room. `stairs` has one entry per stair, `{"id", "floor", "material"}`, `decks` one per deck, `{"id", "floor", "material", "skirt"}`, and `roofs` one per roof section, `{"floor", "index", "section", "material"}`, each material resolved as `{material, origin, from}`. `defaults` also has `roof`, `flat_roof`, `stair`, `trim`, `railing`, `deck`, `foundation`, `ground`, `paving`, `fence` and `boundary_wall`, 20 surfaces in all. `used` is sorted and has no repeats. `missing` lists the used ids the library does not have. With no library, `library` is `null` and `missing` is empty. Both commands take `--project` and `--library`.
 
 ### Trim
 

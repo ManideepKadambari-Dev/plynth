@@ -1,3 +1,4 @@
+#include "MaterialLibrary.h"
 #include "SampleProject.h"
 
 #include <plynth/cli/Cli.h>
@@ -164,4 +165,49 @@ TEST_CASE("deck list filters by floor", "[cli][deck]") {
     REQUIRE(second.answer.at("result").at("decks").size() == 1);
     CHECK(second.answer.at("result").at("decks").at(0).at("floor") == "f2");
     CHECK(errorCode(sample.run({"deck", "list", "--floor", "f9"})) == "not_found");
+}
+
+TEST_CASE("material set and material list take a deck and its skirt", "[cli][deck][material]") {
+    plynth::cli::testing::MaterialLibrary library("deck-material-lib");
+    Sample sample("deck-material");
+    REQUIRE(sample.run({"deck", "add", "--points", "6,3", "8,3", "8,5", "6,5"}).exitCode == kExitOk);
+
+    const auto deck = sample.run({"material", "set", "dk1", "oak_planks"});
+    INFO(deck.text);
+    REQUIRE(deck.exitCode == kExitOk);
+    CHECK(deck.answer.at("result").at("material") == "oak_planks");
+    CHECK(deck.answer.at("result").at("previous").is_null());
+    CHECK(deck.answer.at("result").at("resolved").at("origin") == "deck");
+
+    const auto skirt = sample.run({"material", "set", "dk1.skirt", "red_brick"});
+    INFO(skirt.text);
+    REQUIRE(skirt.exitCode == kExitOk);
+    CHECK(skirt.answer.at("result").at("resolved").at("material") == "red_brick");
+    CHECK(skirt.answer.at("result").at("resolved").at("origin") == "deck");
+
+    const auto entry = sample.run({"deck", "list"}).answer.at("result").at("decks").at(0);
+    CHECK(entry.at("material") == "oak_planks");
+    CHECK(entry.at("skirt_material") == "red_brick");
+    CHECK_THAT(entry.at("top").get<double>(), WithinAbs(0.6, 1e-9));
+    const auto plan = nlohmann::json::parse(readFile(sample.folder / "plan.json"));
+    CHECK(plan.at("floors").at(0).at("rooms").empty());
+
+    const auto list = sample.run({"material", "list"});
+    REQUIRE(list.exitCode == kExitOk);
+    const auto& decks = list.answer.at("result").at("decks");
+    REQUIRE(decks.size() == 1);
+    CHECK(decks.at(0).at("id") == "dk1");
+    CHECK(decks.at(0).at("floor") == "f1");
+    CHECK(decks.at(0).at("material").at("material") == "oak_planks");
+    CHECK(decks.at(0).at("skirt").at("material") == "red_brick");
+
+    const auto cleared = sample.run({"material", "set", "dk1.skirt", "none"});
+    REQUIRE(cleared.exitCode == kExitOk);
+    CHECK(cleared.answer.at("result").at("previous") == "red_brick");
+    CHECK(sample.run({"deck", "list"}).answer.at("result").at("decks").at(0).at("skirt_material").is_null());
+
+    const auto before = readFile(sample.folder / "plan.json");
+    CHECK(errorCode(sample.run({"material", "set", "dk9", "oak_planks"})) == "not_found");
+    CHECK(errorCode(sample.run({"material", "set", "dk9.skirt", "oak_planks"})) == "not_found");
+    CHECK(readFile(sample.folder / "plan.json") == before);
 }
