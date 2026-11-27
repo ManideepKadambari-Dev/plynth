@@ -9,7 +9,7 @@ def run(ctx):
     paths = ctx.all_mesh_paths()
     for path in paths:
         mesh = ue.load(path)
-        if mesh is None or ue.mesh_tools().get_simple_collision_count(mesh) <= 0:
+        if mesh is None or ue.collision_count(mesh) <= 0:
             missing.append(path.rsplit("/", 1)[-1])
     if missing:
         return "fail", "%d of %d meshes have no collision: %s." % (len(missing), len(paths), ", ".join(missing[:10]))

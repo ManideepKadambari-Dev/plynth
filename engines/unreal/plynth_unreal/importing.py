@@ -6,7 +6,7 @@ from .errors import LinkError
 
 # Returns the FBX import options Plynth uses: static meshes only, no materials or textures from the file,
 # collision from the UCX_ meshes, normals from the file, scene converted to Unreal's axes and centimetres.
-def fbx_options(combine):
+def fbx_options(combine, collision):
     options = unreal.FbxImportUI()
     ue.try_set(options, "automated_import_should_detect_type", False)
     ue.try_set(options, "import_mesh", True)
@@ -21,7 +21,9 @@ def fbx_options(combine):
     ue.try_set(options, "create_physics_asset", False)
     data = options.get_editor_property("static_mesh_import_data")
     ue.try_set(data, "combine_meshes", combine)
-    ue.try_set(data, "auto_generate_collision", False)
+    # Interchange reads the UCX_ meshes only with this on. Both importers keep the UCX_ hulls when the file has
+    # them and make a box only when it has none, so it stays off for files without collision meshes.
+    ue.try_set(data, "auto_generate_collision", collision)
     ue.try_set(data, "one_convex_hull_per_ucx", True)
     ue.try_set(data, "generate_lightmap_u_vs", True)
     ue.try_set(data, "remove_degenerates", True)
@@ -73,7 +75,7 @@ def missing_meshes(folder, names, need_collision):
         mesh = ue.load(folder + "/" + name)
         if not isinstance(mesh, unreal.StaticMesh):
             missing.append(name)
-        elif need_collision and ue.mesh_tools().get_simple_collision_count(mesh) <= 0:
+        elif need_collision and ue.collision_count(mesh) <= 0:
             missing.append(name)
     return missing
 
@@ -103,7 +105,7 @@ def import_fbx(filename, folder, name, expected_names):
     problems = []
     for label, factory_class in attempts:
         try:
-            made = run_task(filename, folder, name, fbx_options(combine),
+            made = run_task(filename, folder, name, fbx_options(combine, need_collision),
                             factory_class() if factory_class is not None else None)
         except Exception as error:
             problems.append("%s importer: %s" % (label, error))

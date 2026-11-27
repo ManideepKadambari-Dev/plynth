@@ -3,7 +3,8 @@ from ..registry import check
 
 TOLERANCE_CM = 0.5
 # How far the walls group may reach past the walls (sills, frames) and the whole building past them (roof
-# overhangs, steps), in centimetres. A wrong unit is a factor of 100, far outside both.
+# overhangs, steps), in centimetres. A roof ridge can rise further than that above the walls, so the building
+# may also reach past them by the walls' own largest size. A wrong unit is a factor of 100, far outside both.
 STRUCTURE_SLACK_CM = 50.0
 BUILDING_SLACK_CM = 300.0
 STRUCTURE_GROUP = "structure"
@@ -25,7 +26,8 @@ def run(ctx):
     if ctx.job["grouped"] and STRUCTURE_GROUP in boxes:
         box, slack, what = boxes[STRUCTURE_GROUP], STRUCTURE_SLACK_CM, "The walls group"
     else:
-        box, slack, what = union(list(boxes.values())), BUILDING_SLACK_CM, "The building"
+        box, what = union(list(boxes.values())), "The building"
+        slack = max(BUILDING_SLACK_CM, largest_size(bounds))
     mirrored = to_unreal(bounds, True)
     if fits(box, mirrored, slack):
         return "pass", "%s spans %s cm, which holds the walls' %s cm." % (what, show(box), show(mirrored))
@@ -34,6 +36,11 @@ def run(ctx):
         return "warning", ("%s has the right size but its Y axis is not mirrored the way Unreal's FBX import "
                            "mirrors it: %s cm against %s cm." % (what, show(box), show(mirrored)))
     return "fail", "%s spans %s cm, but the walls need %s cm." % (what, show(box), show(mirrored))
+
+
+# Returns the largest side of the expected bounds, in centimetres.
+def largest_size(bounds):
+    return max(bounds["max"][axis] - bounds["min"][axis] for axis in range(3)) * 100.0
 
 
 # Returns the three numbers of a vector.

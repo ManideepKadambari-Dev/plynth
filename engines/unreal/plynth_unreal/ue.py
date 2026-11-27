@@ -23,6 +23,13 @@ def mesh_tools():
     return unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
 
 
+# Returns how many collision shapes a static mesh has. The simple count leaves out convex hulls, which is what
+# UCX_ meshes become, so both counts are added.
+def collision_count(mesh):
+    tools = mesh_tools()
+    return tools.get_simple_collision_count(mesh) + tools.get_convex_collision_count(mesh)
+
+
 # Returns the world open in the level editor.
 def editor_world():
     return unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
