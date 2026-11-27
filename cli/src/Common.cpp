@@ -1,6 +1,7 @@
 #include "Common.h"
 
 #include <plynth/core/BuildGeometry.h>
+#include <plynth/core/BuildParts.h>
 #include <plynth/core/EditSession.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/Geometry.h>
@@ -402,6 +403,35 @@ Json removedJson(const std::vector<Id>& items, const std::vector<Id>& detached, 
     Json result = Json::object();
     result["removed"] = std::move(removed);
     return result;
+}
+
+// Runs one part maker on a floor, as the build does, and keeps the problems it reports for the object.
+Json partMakerProblems(const Project& project, const Floor& floor, std::string_view makerId, const Id& object) {
+    Json problems = Json::array();
+    for (const PartMaker* maker : allPartMakers()) {
+        if (maker->id() != makerId) {
+            continue;
+        }
+        PartInput input;
+        input.project = &project;
+        input.floor = &floor;
+        for (std::size_t index = 0; index < project.plan.floors.size(); ++index) {
+            if (project.plan.floors[index].id == floor.id) {
+                input.floorIndex = index;
+            }
+        }
+        for (const BuildProblem& problem : maker->floorParts(input).problems) {
+            if (problem.object != object) {
+                continue;
+            }
+            Json item = Json::object();
+            item["code"] = problem.code;
+            item["severity"] = std::string(buildSeverityName(problem.severity));
+            item["message"] = problem.message;
+            problems.push_back(std::move(item));
+        }
+    }
+    return problems;
 }
 
 }

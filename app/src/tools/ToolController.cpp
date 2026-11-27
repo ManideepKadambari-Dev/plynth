@@ -9,6 +9,7 @@
 #include "theme/Theme.h"
 #include "furniture/FurniturePicker.h"
 #include "tools/CanopyTool.h"
+#include "tools/DeckTool.h"
 #include "tools/DetectTool.h"
 #include "tools/FurnitureTool.h"
 #include "tools/LightStripTool.h"
@@ -111,6 +112,7 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
     tools_[static_cast<size_t>(ToolId::Light)] = std::make_unique<LightTool>(*this);
     tools_[static_cast<size_t>(ToolId::Canopy)] = std::make_unique<CanopyTool>(*this);
     tools_[static_cast<size_t>(ToolId::LightStrip)] = std::make_unique<LightStripTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Deck)] = std::make_unique<DeckTool>(*this);
     detection_ = new DetectionSession(*this, this);
     tools_[static_cast<size_t>(ToolId::Detect)] = std::make_unique<DetectTool>(*this);
     connect(detection_, &DetectionSession::changed, this, [this]() {
@@ -190,11 +192,6 @@ QString ToolController::unavailableReason(ToolId id) const
         return tr("Set the scale first (S)");
     if (id == ToolId::Furniture && catalog() == nullptr)
         return tr("No library folder is set.");
-    if (id == ToolId::Stair) {
-        const plynth::Floor* current = floor();
-        if (current == nullptr || plynth::floorAbove(document_.plan(), current->id) == nullptr)
-            return tr("Add a floor above first.");
-    }
     return QString();
 }
 
@@ -259,6 +256,28 @@ bool ToolController::placeCanopy(const std::vector<plynth::Vec2>& outline, const
     if (!isAvailable(ToolId::Canopy))
         return false;
     return static_cast<CanopyTool*>(tool(ToolId::Canopy))->placeOutline(outline, roofType);
+}
+
+// For checks: switches to the Deck tool and shows an outline being drawn, in metres, with the cursor at its last
+// corner. False when the tool is not available.
+bool ToolController::showDeckDraft(const std::vector<plynth::Vec2>& corners)
+{
+    if (!setActive(ToolId::Deck))
+        return false;
+    static_cast<DeckTool*>(tool(ToolId::Deck))->previewOutline(corners);
+    return true;
+}
+
+// For checks: adds a deck with an outline in metres on the shown floor, as the Deck tool does, and selects it.
+bool ToolController::placeDeck(const std::vector<plynth::Vec2>& corners)
+{
+    return static_cast<DeckTool*>(tool(ToolId::Deck))->placeDeck(corners);
+}
+
+// For checks: adds outside steps on the shown floor, as the Stair tool does, and selects them.
+bool ToolController::placeOutsideSteps(plynth::Vec2 from, plynth::Vec2 toward, std::optional<double> rise)
+{
+    return static_cast<StairTool*>(tool(ToolId::Stair))->placeSteps(from, toward, rise);
 }
 
 // Rounds a light position to the grid step of the project.

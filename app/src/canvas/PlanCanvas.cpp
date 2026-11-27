@@ -468,6 +468,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     }
 
     paintRoofHatch(painter);
+    paintDecks(painter);
     paintCanopies(painter);
 
     QColor roomBlue = t.signalBlue();
@@ -545,6 +546,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
 
     paintLightStrips(painter);
     paintLights(painter);
+    paintDeckLabels(painter);
     paintLabels(painter);
     paintRoofLabels(painter);
     paintCanopyMarks(painter);
@@ -620,7 +622,7 @@ bool PlanCanvas::overRoofCover(const QPointF& scene) const
         if (item.footprint.containsPoint(scene, Qt::OddEvenFill))
             return true;
     if (!stairAt(scene).isEmpty() || !lightAt(scene).isEmpty() || !lightStripAt(scene).isEmpty() ||
-        !canopyAt(scene).isEmpty())
+        !canopyAt(scene).isEmpty() || !deckAt(scene).isEmpty())
         return true;
     const double radius = Theme::instance().pointDot() / zoom_;
     for (const OverlayPoint& point : overlay_.points)
@@ -805,6 +807,93 @@ void PlanCanvas::paintLightStrips(QPainter* painter)
             paintOne(strip, true);
 }
 
+// The id of the deck whose outline holds a scene point. The one drawn last wins.
+QString PlanCanvas::deckAt(const QPointF& scene) const
+{
+    for (int i = static_cast<int>(overlay_.decks.size()) - 1; i >= 0; --i)
+        if (overlay_.decks[i].outline.containsPoint(scene, Qt::OddEvenFill))
+            return overlay_.decks[i].id;
+    return QString();
+}
+
+// Paints every deck of the shown floor as a faint fill with board lines along its longest edge and an outline,
+// the selected one amber and one with a problem dashed. Drawn under the rooms and walls.
+void PlanCanvas::paintDecks(QPainter* painter)
+{
+    if (overlay_.decks.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    const double step = std::max(2, t.deckBoardStep());
+    painter->save();
+    painter->resetTransform();
+    for (const OverlayDeck& deck : overlay_.decks) {
+        const bool selected = selectionKind_ == SelectionKind::Deck && deck.id == selectionId_;
+        const QColor accent = selected ? t.signalAmber() : t.signalBlue();
+        const QPolygonF outline = view.map(deck.outline);
+        QPainterPath area;
+        area.addPolygon(outline);
+        area.closeSubpath();
+        QColor fill = accent;
+        const double opacity = std::min(1.0, t.deckAreaOpacity() * (selected ? 2.0 : 1.0));
+        fill.setAlpha(static_cast<int>(std::lround(opacity * 255.0)));
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(fill);
+        painter->drawPath(area);
+
+        QPointF along = view.map(deck.boards) - view.map(QPointF(0.0, 0.0));
+        const double length = std::hypot(along.x(), along.y());
+        along = length > 1e-9 ? along / length : QPointF(1.0, 0.0);
+        const QPointF across(-along.y(), along.x());
+        const QRectF box = outline.boundingRect();
+        const QPointF centre = box.center();
+        const double reach = std::hypot(box.width(), box.height()) / 2.0 + step;
+        QColor line = accent;
+        line.setAlpha(selected ? 200 : t.overlayAlpha());
+        painter->save();
+        painter->setClipPath(area);
+        painter->setPen(QPen(line, 1.0));
+        for (double d = -reach; d <= reach; d += step) {
+            const QPointF mid = centre + across * d;
+            painter->drawLine(mid - along * reach, mid + along * reach);
+        }
+        painter->restore();
+
+        QPen edge(accent, selected ? 2.0 : 1.0);
+        if (deck.problem)
+            edge.setDashPattern({static_cast<qreal>(t.proposalDash()), static_cast<qreal>(t.proposalDash())});
+        painter->setPen(edge);
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPath(area);
+    }
+    painter->restore();
+}
+
+// Paints the id of every deck in a small chip inside it, in canvas pixels.
+void PlanCanvas::paintDeckLabels(QPainter* painter)
+{
+    const Theme& t = Theme::instance();
+    const QFont font = t.monoFont(t.sizeSmall());
+    const QFontMetrics metrics(font);
+    const int pad = t.unit();
+    for (const OverlayDeck& deck : overlay_.decks) {
+        const bool selected = selectionKind_ == SelectionKind::Deck && deck.id == selectionId_;
+        QRectF pill(0, 0, metrics.horizontalAdvance(deck.id) + pad * 2.0, metrics.height() + pad);
+        pill.moveCenter(mapFromScene(deck.labelPoint));
+        const QRectF shown = mapFromScene(deck.outline).boundingRect();
+        if (pill.width() > shown.width() || pill.height() > shown.height())
+            continue;
+        QColor backing = t.panel();
+        backing.setAlpha(230);
+        painter->setPen(QPen(selected ? t.signalAmber() : t.signalBlue(), 1.0));
+        painter->setBrush(backing);
+        painter->drawRoundedRect(pill, t.radius(), t.radius());
+        painter->setFont(font);
+        painter->setPen(selected ? t.signalAmber() : t.text());
+        painter->drawText(pill, Qt::AlignCenter, deck.id);
+    }
+}
+
 // The id of the stair whose footprint holds a scene point. The one drawn last wins.
 QString PlanCanvas::stairAt(const QPointF& scene) const
 {
@@ -945,6 +1034,10 @@ bool PlanCanvas::event(QEvent* event)
             for (const OverlayStair& stair : overlay_.stairs)
                 if (stair.footprint.containsPoint(scene, Qt::OddEvenFill))
                     text = stair.tip.isEmpty() ? tr("Stair %1").arg(stair.id) : stair.tip;
+        if (text.isEmpty())
+            for (const OverlayDeck& deck : overlay_.decks)
+                if (deck.outline.containsPoint(scene, Qt::OddEvenFill))
+                    text = deck.tip;
         const QString strip = lightStripAt(scene);
         for (const OverlayLightStrip& entry : overlay_.lightStrips)
             if (!strip.isEmpty() && entry.id == strip)

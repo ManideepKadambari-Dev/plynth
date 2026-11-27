@@ -2,6 +2,7 @@
 
 #include "tools/CanopyTool.h"
 #include "tools/LightStripTool.h"
+#include "tools/DeckTool.h"
 #include "tools/LightTool.h"
 #include "tools/StairTool.h"
 #include "tools/Tool.h"
@@ -15,12 +16,14 @@
 
 namespace plynth::app {
 
-// Picks points, walls, openings, items, rooms, light markers, light strips and canopies by clicking. Drags light
-// markers, light strips and their points, and the corners of the selected canopy too. Drags points, items and
-// openings, drags the bend handle of the selected wall, and turns the selected item with its rotation handle.
+// Picks points, walls, openings, items, rooms, stairs, decks, light markers, light strips and canopies by clicking.
+// Drags points, items, openings, stairs, decks, deck corners, light markers, light strips and their points, and the
+// corners of the selected canopy, drags the bend handle of the selected wall, and turns the selected item with its
+// rotation handle.
 class SelectTool : public Tool {
 public:
-    explicit SelectTool(ToolController& host) : Tool(host), stairs_(host), lights_(host), strips_(host), canopies_(host) {}
+    explicit SelectTool(ToolController& host)
+        : Tool(host), stairs_(host), lights_(host), strips_(host), canopies_(host), decks_(host) {}
 
     ToolId id() const override { return ToolId::Select; }
     QString hint() const override;
@@ -67,6 +70,7 @@ private:
     LightEditor lights_;
     LightStripEditor strips_;
     CanopyEditor canopies_;
+    DeckEditor decks_;
 };
 
 }

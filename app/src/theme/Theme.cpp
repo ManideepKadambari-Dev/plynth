@@ -122,6 +122,7 @@ bool Theme::load(const QString& resourcePath)
     lightMarker_ = spacing["lightMarker"].toInt(lightMarker_);
     stripLine_ = spacing["stripLine"].toInt(stripLine_);
     stripGlow_ = spacing["stripGlow"].toInt(stripGlow_);
+    deckBoardStep_ = spacing["deckBoardStep"].toInt(deckBoardStep_);
     qualityMark_ = spacing["qualityMark"].toInt(qualityMark_);
     markStroke_ = spacing["markStroke"].toDouble(markStroke_);
     previewButton_ = spacing["previewButton"].toInt(previewButton_);
@@ -133,6 +134,7 @@ bool Theme::load(const QString& resourcePath)
     floorBelowOpacity_ = opacity["floorBelow"].toDouble(floorBelowOpacity_);
     roofAreaOpacity_ = opacity["roofArea"].toDouble(roofAreaOpacity_);
     stripGlowOpacity_ = opacity["stripGlow"].toDouble(stripGlowOpacity_);
+    deckAreaOpacity_ = opacity["deckArea"].toDouble(deckAreaOpacity_);
     const QJsonObject preview = root["preview"].toObject();
     const QColor light(preview["lightColor"].toString());
     if (light.isValid())

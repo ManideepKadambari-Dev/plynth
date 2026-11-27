@@ -40,7 +40,7 @@ std::set<std::string> idsOf(const nlohmann::json& plan) {
     std::set<std::string> out;
     for (const auto& floor : plan.at("floors")) {
         out.insert(floor.at("id").get<std::string>());
-        for (const char* list : {"points", "walls", "rooms", "openings", "items", "stairs", "lights", "light_strips"}) {
+        for (const char* list : {"points", "walls", "rooms", "openings", "items", "stairs", "lights", "light_strips", "decks"}) {
             for (const auto& one : floor.at(list)) {
                 out.insert(one.at("id").get<std::string>());
             }
@@ -94,6 +94,7 @@ std::vector<AddRemove> kinds() {
         {"rf", {"roof", "set", "--floor", "f1", "--at", "3,5", "--type", "hip"}, {"roof", "clear"}, {}},
         {"l", {"light", "add", "--x", "3", "--y", "5"}, {"light", "remove"}, {}},
         {"ls", {"light-strip", "add", "--kind", "cove", "--points", "1.2,3.2,4.8,3.2"}, {"light-strip", "remove"}, {}},
+        {"dk", {"deck", "add", "--points", "6,3", "8,3", "8,5", "6,5"}, {"deck", "remove"}, {}},
     };
 }
 

@@ -93,6 +93,15 @@ const Stair* findStairAnywhere(const Plan& plan, std::string_view id)
     return nullptr;
 }
 
+// Finds a deck on any floor.
+const Deck* findDeckAnywhere(const Plan& plan, std::string_view id)
+{
+    for (const Floor& floor : plan.floors) {
+        if (const Deck* deck = findDeck(floor, id)) return deck;
+    }
+    return nullptr;
+}
+
 // Says whether a text has the shape of an id with this prefix: the prefix, a digit, then letters and digits.
 bool looksLikeId(std::string_view text, std::string_view prefix)
 {
@@ -118,6 +127,7 @@ std::string_view materialOriginName(MaterialOrigin origin)
     case MaterialOrigin::None: return "none";
     case MaterialOrigin::Stair: return "stair";
     case MaterialOrigin::Roof: return "roof";
+    case MaterialOrigin::Deck: return "deck";
     }
     return "none";
 }
@@ -226,6 +236,20 @@ ResolvedMaterial stairMaterial(const Project& project, const Stair& stair)
     return surfaceDefaultMaterial(project, Surface::Stair);
 }
 
+// The material of a deck's floor and sides: its own, then the deck default.
+ResolvedMaterial deckMaterial(const Project& project, const Deck& deck)
+{
+    if (auto m = fromObject(deck.material, MaterialOrigin::Deck, deck.id, Surface::Deck)) return *m;
+    return surfaceDefaultMaterial(project, Surface::Deck);
+}
+
+// The material of a deck's skirt: its own skirt material, then the deck default.
+ResolvedMaterial deckSkirtMaterial(const Project& project, const Deck& deck)
+{
+    if (auto m = fromObject(deck.skirtMaterial, MaterialOrigin::Deck, deck.id, Surface::Deck)) return *m;
+    return surfaceDefaultMaterial(project, Surface::Deck);
+}
+
 // The material of one part of a roof section.
 ResolvedMaterial roofPartMaterial(const Project& project, const RoofArea& area, RoofPart part)
 {
@@ -268,7 +292,8 @@ std::vector<std::string> materialsUsed(const Project& project)
     for (const Surface surface : allSurfaces()) {
         if (surface == Surface::Roof || surface == Surface::FlatRoof || surface == Surface::Stair) continue;
         if (surface == Surface::Trim || surface == Surface::Railing) continue;
-        // Nothing is built from the site and deck surfaces yet (plan format 8 fields the build still ignores).
+        // Nothing is built from the site surfaces yet (plan format 8 fields the build still ignores). The deck
+        // default counts only where a deck uses it.
         if (surface == Surface::Deck || surface == Surface::Foundation || surface == Surface::Ground || surface == Surface::Paving
             || surface == Surface::Fence || surface == Surface::BoundaryWall) {
             continue;
@@ -311,6 +336,10 @@ std::vector<std::string> materialsUsed(const Project& project)
             add(roomCeilingMaterial(project, room));
         }
         for (const Stair& stair : floor.stairs) add(stairMaterial(project, stair));
+        for (const Deck& deck : floor.decks) {
+            add(deckMaterial(project, deck));
+            if (deck.skirt) add(deckSkirtMaterial(project, deck));
+        }
         for (const Opening& opening : floor.openings) {
             const OpeningMaterials m = openingMaterials(project, floor, opening);
             add(m.reveal);
@@ -384,6 +413,19 @@ std::optional<RoomSurface> roomSurfaceFromName(std::string_view name)
 MaterialTargetParse parseMaterialTarget(const Plan& plan, std::string_view text)
 {
     MaterialTargetParse out;
+    const std::string_view skirt = ".skirt";
+    const bool deckSkirt = text.size() > skirt.size() && text.substr(text.size() - skirt.size()) == skirt &&
+                           looksLikeId(text.substr(0, text.size() - skirt.size()), kDeckIdPrefix);
+    if (deckSkirt || looksLikeId(text, kDeckIdPrefix)) {
+        const std::string id(deckSkirt ? text.substr(0, text.size() - skirt.size()) : text);
+        if (findDeckAnywhere(plan, id) == nullptr) {
+            out.status = fail(ErrorCode::NotFound, "There is no deck " + id + ".");
+            return out;
+        }
+        out.target.kind = deckSkirt ? MaterialTarget::Kind::DeckSkirt : MaterialTarget::Kind::Deck;
+        out.target.object = id;
+        return out;
+    }
     if (looksLikeId(text, kStairIdPrefix) || looksLikeId(text, kRoofSectionIdPrefix)) {
         const bool stair = looksLikeId(text, kStairIdPrefix);
         if (stair ? findStairAnywhere(plan, text) == nullptr : findRoofSection(plan, text) == nullptr) {
@@ -481,6 +523,12 @@ ResolvedMaterial materialAt(const Project& project, const MaterialTarget& target
     case MaterialTarget::Kind::Stair: {
         const Stair* stair = findStairAnywhere(project.plan, target.object);
         return stair ? stairMaterial(project, *stair) : ResolvedMaterial{};
+    }
+    case MaterialTarget::Kind::Deck:
+    case MaterialTarget::Kind::DeckSkirt: {
+        const Deck* deck = findDeckAnywhere(project.plan, target.object);
+        if (!deck) return {};
+        return target.kind == MaterialTarget::Kind::Deck ? deckMaterial(project, *deck) : deckSkirtMaterial(project, *deck);
     }
     case MaterialTarget::Kind::Roof: {
         const RoofSection* entry = findRoofSection(project.plan, target.object);

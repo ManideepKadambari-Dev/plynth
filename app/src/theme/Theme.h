@@ -91,6 +91,7 @@ public:
     // A light strip on the plan: the width of its bright line and of the glow round it, in canvas pixels.
     int stripLine() const { return stripLine_; }
     int stripGlow() const { return stripGlow_; }
+    int deckBoardStep() const { return deckBoardStep_; }
     int qualityMark() const { return qualityMark_; }
     double markStroke() const { return markStroke_; }
     int previewButton() const { return previewButton_; }
@@ -100,6 +101,7 @@ public:
     double floorBelowOpacity() const { return floorBelowOpacity_; }
     double roofAreaOpacity() const { return roofAreaOpacity_; }
     double stripGlowOpacity() const { return stripGlowOpacity_; }
+    double deckAreaOpacity() const { return deckAreaOpacity_; }
     double keyLightBrightness() const { return keyLightBrightness_; }
     double probeExposure() const { return probeExposure_; }
     int aoStrength() const { return aoStrength_; }
@@ -175,6 +177,7 @@ private:
     int lightMarker_ = 14;
     int stripLine_ = 2;
     int stripGlow_ = 8;
+    int deckBoardStep_ = 6;
     int qualityMark_ = 14;
     int previewButton_ = 28;
     int helpListWidth_ = 240;
@@ -184,6 +187,7 @@ private:
     double floorBelowOpacity_ = 0.35;
     double roofAreaOpacity_ = 0.15;
     double stripGlowOpacity_ = 0.35;
+    double deckAreaOpacity_ = 0.12;
     double markStroke_ = 1.4;
     double keyLightBrightness_ = 1.0;
     double probeExposure_ = 1.0;

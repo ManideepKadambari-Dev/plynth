@@ -17,8 +17,10 @@
 #include "theme/PaneFit.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
+#include "tools/StairTool.h"
 #include "tools/ToolController.h"
 
+#include <plynth/core/Decks.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/Generators.h>
 #include <plynth/core/Geometry.h>
@@ -34,6 +36,7 @@
 #include <plynth/core/catalog/ItemAssets.h>
 #include <plynth/core/catalog/CatalogChecks.h>
 #include <plynth/core/catalog/MaterialCatalog.h>
+#include <plynth/core/commands/DeckCommands.h>
 #include <plynth/core/commands/FloorCommands.h>
 #include <plynth/core/commands/FinishCommands.h>
 #include <plynth/core/commands/GeneratorCommands.h>
@@ -75,6 +78,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace plynth::app {
 
@@ -121,6 +125,7 @@ constexpr int kRoofPage = 9;
 constexpr int kLightPage = 10;
 constexpr int kCanopyPage = 11;
 constexpr int kLightStripPage = 12;
+constexpr int kDeckPage = 13;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -154,6 +159,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildLightPage();
     buildCanopyPage();
     buildLightStripPage();
+    buildDeckPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -367,6 +373,7 @@ void PropertiesPanel::buildNothingPage()
         {plynth::Surface::Stair, "Stairs", "The material of steps and landings, when the stair names none"},
         {plynth::Surface::Trim, "Trim", "The material of skirting boards, cornices, door casings and window sills"},
         {plynth::Surface::Railing, "Railings", "The material of stair railings and the guards round stair holes"},
+        {plynth::Surface::Deck, "Decks", "The material of deck, porch and terrace floors and their skirts, when the deck names none"},
     };
     for (const DefaultRow& row : defaults) {
         plynth::MaterialTarget target;
@@ -476,6 +483,17 @@ void PropertiesPanel::buildStairPage()
     stairId_ = addLabelRow(grid, tr("Stair"));
     stairFloors_ = addLabelRow(grid, tr("Goes"));
     stairFloors_->setToolTip(tr("The floor the stair starts on and the floor it reaches"));
+    stairOutside_ = new QCheckBox(tr("Outside steps"), grid->parentWidget());
+    stairOutside_->setFont(t.uiFont(t.sizeNormal()));
+    stairOutside_->setStyle(t.controlStyle());
+    stairOutside_->setToolTip(tr("Steps from the ground up to a deck, porch or door sill. They climb the height below "
+                                 "instead of to the floor above, need no floor above and cut no hole."));
+    grid->addWidget(stairOutside_, grid->rowCount(), 1);
+    editors_.push_back(stairOutside_);
+    stairStepRise_ = addSpinRow(grid, tr("Height"), 0.1, 6.0, 0.05,
+                                tr("How high the outside steps climb from the floor's level. Match the top of the deck "
+                                   "or the sill of the door they lead to."),
+                                &stairStepRiseLabel_);
     stairType_ = addComboRow(grid, tr("Type"), tr("The shape of the stair: straight, L, U or spiral"));
     for (const plynth::StairType* type : plynth::allStairTypes())
         stairType_->addItem(fromCore(std::string(type->name())), fromCore(std::string(type->id())));
@@ -496,6 +514,19 @@ void PropertiesPanel::buildStairPage()
     stairGoing_->setToolTip(tr("The depth of one tread"));
     stairLength_ = addLabelRow(grid, tr("Length"));
     stairLength_->setToolTip(tr("The length of the walk line from the bottom step to the upper floor"));
+    stairCheeks_ = new QCheckBox(tr("Side cheeks"), grid->parentWidget());
+    stairCheeks_->setFont(t.uiFont(t.sizeNormal()));
+    stairCheeks_->setStyle(t.controlStyle());
+    stairCheeks_->setToolTip(tr("A solid wall along both sides of the flight, from the ground to just above the step "
+                                "noses. Only a straight stair gets them."));
+    grid->addWidget(stairCheeks_, grid->rowCount(), 1);
+    editors_.push_back(stairCheeks_);
+    stairRailing_ = new QCheckBox(tr("Railing"), grid->parentWidget());
+    stairRailing_->setFont(t.uiFont(t.sizeNormal()));
+    stairRailing_->setStyle(t.controlStyle());
+    stairRailing_->setToolTip(tr("Build the railings of this stair. Turn it off for low steps that need none."));
+    grid->addWidget(stairRailing_, grid->rowCount(), 1);
+    editors_.push_back(stairRailing_);
     stairProblems_ = new QLabel(grid->parentWidget());
     stairProblems_->setTextFormat(Qt::PlainText);
     stairProblems_->setFont(t.uiFont(t.sizeSmall()));
@@ -520,6 +551,32 @@ void PropertiesPanel::buildStairPage()
     });
     connect(stairWidth_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
         editStair([value](plynth::Stair& stair) { stair.width = value; });
+    });
+    connect(stairOutside_, &QCheckBox::clicked, this, [this](bool on) {
+        editStair([this, on](plynth::Stair& stair) {
+            if (on) {
+                const plynth::Floor* floor = controller_.floor();
+                const double turn = stair.rotation * std::numbers::pi / 180.0;
+                const plynth::Vec2 from{stair.x, stair.y};
+                const plynth::Vec2 toward{stair.x - std::sin(turn), stair.y + std::cos(turn)};
+                const double height = floor ? plynth::outsideStepHeight(*floor, from, toward) : 0.0;
+                stair.rise = std::max(height, plynth::kMinStepRise);
+            } else {
+                stair.rise.reset();
+            }
+        });
+    });
+    connect(stairStepRise_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        editStair([value](plynth::Stair& stair) {
+            if (stair.rise)
+                stair.rise = value;
+        });
+    });
+    connect(stairCheeks_, &QCheckBox::clicked, this, [this](bool on) {
+        editStair([on](plynth::Stair& stair) { stair.cheeks = on; });
+    });
+    connect(stairRailing_, &QCheckBox::clicked, this, [this](bool on) {
+        editStair([on](plynth::Stair& stair) { stair.railing = on; });
     });
 }
 
@@ -565,8 +622,23 @@ void PropertiesPanel::refreshStair()
         if (document_.plan().floors[i].id == floor->id)
             upper = &document_.plan().floors[i + 1];
     const auto floorName = [](const plynth::Floor& f) { return f.name.empty() ? fromCore(f.id) : fromCore(f.name); };
-    stairFloors_->setText(upper != nullptr ? tr("%1 to %2").arg(floorName(*floor), floorName(*upper))
-                                           : tr("%1, no floor above").arg(floorName(*floor)));
+    if (stair->rise)
+        stairFloors_->setText(tr("%1, outside steps").arg(floorName(*floor)));
+    else
+        stairFloors_->setText(upper != nullptr ? tr("%1 to %2").arg(floorName(*floor), floorName(*upper))
+                                               : tr("%1, no floor above").arg(floorName(*floor)));
+    {
+        const QSignalBlocker outside(stairOutside_);
+        const QSignalBlocker cheeks(stairCheeks_);
+        const QSignalBlocker railing(stairRailing_);
+        stairOutside_->setChecked(stair->rise.has_value());
+        stairCheeks_->setChecked(stair->cheeks);
+        stairRailing_->setChecked(stair->railing);
+    }
+    stairStepRise_->setVisible(stair->rise.has_value());
+    stairStepRiseLabel_->setVisible(stair->rise.has_value());
+    if (stair->rise)
+        setSpin(stairStepRise_, *stair->rise);
     const int typeIndex = stairType_->findData(fromCore(stair->type));
     if (typeIndex < 0) {
         stairType_->addItem(fromCore(stair->type), fromCore(stair->type));
@@ -599,6 +671,114 @@ void PropertiesPanel::refreshStair()
     stairProblems_->setText(problems.join(QLatin1Char('\n')));
     stairProblems_->setVisible(!problems.isEmpty());
     refreshMaterialRows(kStairPage);
+}
+
+// The page for a selected deck: the Deck group with its outline, top, thickness and skirt, its materials and its
+// problems.
+void PropertiesPanel::buildDeckPage()
+{
+    const Theme& t = Theme::instance();
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    addMaterialSection(grid, tr("Deck"));
+    deckId_ = addLabelRow(grid, tr("Id"));
+    deckId_->setToolTip(tr("The id of this deck, porch or terrace"));
+    deckCorners_ = addLabelRow(grid, tr("Corners"));
+    deckCorners_->setToolTip(tr("How many corners the outline has. Select the deck and drag a corner on the plan to "
+                                "move it, or drag the deck to move all of it."));
+    deckArea_ = addLabelRow(grid, tr("Area"));
+    deckArea_->setToolTip(tr("The area of the outline as drawn. Where it overlaps the walls it is cut back to their "
+                             "outer faces."));
+    deckTop_ = addKeyedSpinRow(grid, tr("Top"), 0.0, 10.0, 0.05,
+                               tr("Height of the walking surface above the floor's level"));
+    deckThickness_ = addKeyedSpinRow(grid, tr("Thickness"), 0.05, 1.0, 0.01,
+                                     tr("How deep the deck is under its walking surface"));
+    deckSkirt_ = new QCheckBox(tr("Skirt down to the ground"), grid->parentWidget());
+    deckSkirt_->setFont(t.uiFont(t.sizeNormal()));
+    deckSkirt_->setStyle(t.controlStyle());
+    deckSkirt_->setToolTip(tr("Close the sides from the deck down to the ground, a little inside its edge"));
+    grid->addWidget(deckSkirt_, grid->rowCount(), 1);
+    editors_.push_back(deckSkirt_);
+
+    addMaterialSection(grid, tr("Materials"));
+    plynth::MaterialTarget deckFloor;
+    deckFloor.kind = plynth::MaterialTarget::Kind::Deck;
+    addMaterialRow(grid, tr("Floor"),
+                   tr("The material of the walking surface and sides. Without one, the project default for decks shows"),
+                   deckFloor);
+    plynth::MaterialTarget deckSkirt;
+    deckSkirt.kind = plynth::MaterialTarget::Kind::DeckSkirt;
+    deckSkirtRow_ = addMaterialRow(grid, tr("Skirt"),
+                                   tr("The material of the skirt. Without one, the project default for decks shows"), deckSkirt);
+
+    deckProblems_ = new QLabel(grid->parentWidget());
+    deckProblems_->setTextFormat(Qt::PlainText);
+    deckProblems_->setFont(t.uiFont(t.sizeSmall()));
+    deckProblems_->setWordWrap(true);
+    deckProblems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    deckProblems_->setToolTip(tr("What is wrong with this deck now"));
+    grid->addWidget(deckProblems_, grid->rowCount(), 0, 1, 2);
+
+    connect(deckTop_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        editDeck([value](plynth::Deck& deck) { deck.top = value; });
+    });
+    connect(deckThickness_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        editDeck([value](plynth::Deck& deck) { deck.thickness = value; });
+    });
+    connect(deckSkirt_, &QCheckBox::clicked, this, [this](bool on) {
+        editDeck([on](plynth::Deck& deck) { deck.skirt = on; });
+    });
+}
+
+// Runs SetDeckCommand with the selected deck after a change. One visit to a box is one undo step. The boxes go
+// back to the real values on a refusal.
+void PropertiesPanel::editDeck(const std::function<void(plynth::Deck&)>& change)
+{
+    if (refreshing_ || selection_.kind() != SelectionKind::Deck)
+        return;
+    const plynth::Floor* floor = controller_.floor();
+    const plynth::Deck* deck = floor ? plynth::findDeck(*floor, selection_.id().toStdString()) : nullptr;
+    if (deck == nullptr)
+        return;
+    plynth::Deck values = *deck;
+    change(values);
+    if (values == *deck)
+        return;
+    if (!controller_.run(std::make_unique<plynth::SetDeckCommand>(deck->id, values, focusKey_)).ok())
+        refresh();
+}
+
+// Fills the page for a selected deck.
+void PropertiesPanel::refreshDeck()
+{
+    const plynth::Floor* floor = controller_.floor();
+    const plynth::Deck* deck = floor ? plynth::findDeck(*floor, selection_.id().toStdString()) : nullptr;
+    if (deck == nullptr)
+        return;
+    deckId_->setText(fromCore(deck->id));
+    deckCorners_->setText(QString::number(deck->outline.size()));
+    std::vector<plynth::Vec2> outline;
+    for (const plynth::PlanXY& p : deck->outline)
+        outline.push_back(plynth::Vec2{p.x, p.y});
+    deckArea_->setText(QStringLiteral("%1 m²").arg(std::abs(plynth::signedArea(outline)), 0, 'f', 2));
+    setSpin(deckTop_, deck->top);
+    setSpin(deckThickness_, deck->thickness);
+    {
+        const QSignalBlocker blocker(deckSkirt_);
+        deckSkirt_->setChecked(deck->skirt);
+    }
+    refreshMaterialRows(kDeckPage);
+    deckSkirtRow_->setEnabled(deck->skirt && !document_.isReadOnly());
+
+    QStringList problems;
+    const plynth::Status valid = plynth::checkDeck(*deck);
+    if (!valid.ok())
+        problems << fromCore(valid.message);
+    for (const plynth::DeckProblem& problem : plynth::deckProblems(document_.plan(), *floor))
+        if (problem.deck == deck->id)
+            problems << fromCore(problem.message);
+    deckProblems_->setText(problems.join(QLatin1Char('\n')));
+    deckProblems_->setVisible(!problems.isEmpty());
 }
 
 // Adds the rows of one roof settings group: type, then the fields the type uses (shown by fillRoofEditor).
@@ -1411,6 +1591,9 @@ void PropertiesPanel::refreshMaterialRows(int page)
         case plynth::MaterialOrigin::Roof:
             note = tr("set on this roof section");
             break;
+        case plynth::MaterialOrigin::Deck:
+            note = tr("set on this deck");
+            break;
         }
         if (target.kind == plynth::MaterialTarget::Kind::Default)
             note.clear();
@@ -1511,6 +1694,12 @@ void PropertiesPanel::applyMaterial(const plynth::MaterialTarget& target, const 
     case plynth::MaterialTarget::Kind::Roof:
         editRoofSection([&material](plynth::RoofSettings&, std::optional<std::string>& covering) { covering = material; });
         return;
+    case plynth::MaterialTarget::Kind::Deck:
+    case plynth::MaterialTarget::Kind::DeckSkirt:
+        command = plynth::makeMaterialCommand(document_.plan(), target, material);
+        if (command == nullptr)
+            return;
+        break;
     }
     controller_.run(std::move(command));
 }
@@ -1531,6 +1720,10 @@ bool PropertiesPanel::openMaterialPicker(const QString& text, const QString& hov
         break;
     case plynth::MaterialTarget::Kind::Stair:
         selection_.set(SelectionKind::Stair, fromCore(target.object));
+        break;
+    case plynth::MaterialTarget::Kind::Deck:
+    case plynth::MaterialTarget::Kind::DeckSkirt:
+        selection_.set(SelectionKind::Deck, fromCore(target.object));
         break;
     case plynth::MaterialTarget::Kind::Roof:
         selection_.clear();
@@ -1553,7 +1746,10 @@ bool PropertiesPanel::openMaterialPicker(const QString& text, const QString& hov
         const bool same = own.kind == target.kind &&
                           (target.kind == plynth::MaterialTarget::Kind::Wall   ? own.wallFace == target.wallFace
                            : target.kind == plynth::MaterialTarget::Kind::Room ? own.roomSurface == target.roomSurface
-                           : target.kind == plynth::MaterialTarget::Kind::Stair || target.kind == plynth::MaterialTarget::Kind::Roof ? true
+                           : target.kind == plynth::MaterialTarget::Kind::Stair || target.kind == plynth::MaterialTarget::Kind::Roof ||
+                                     target.kind == plynth::MaterialTarget::Kind::Deck ||
+                                     target.kind == plynth::MaterialTarget::Kind::DeckSkirt
+                               ? true
                                                                                : own.surface == target.surface);
         if (same && materialSlots_[i].page == pages_->currentIndex()) {
             openPicker(i, hoverMaterial);
@@ -1661,6 +1857,10 @@ void PropertiesPanel::refresh()
     case SelectionKind::LightStrip:
         page = kLightStripPage;
         refreshLightStrip();
+        break;
+    case SelectionKind::Deck:
+        page = kDeckPage;
+        refreshDeck();
         break;
     case SelectionKind::RoofSection:
         if (selectedRoof()) {

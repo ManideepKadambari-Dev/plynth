@@ -21,11 +21,13 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QMessageBox>
+#include <QPointF>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QTimer>
 
 #include <memory>
+#include <optional>
 
 #include <cstdio>
 #include <string>
@@ -179,14 +181,14 @@ int main(int argc, char* argv[])
                                       QStringLiteral("Open the terminal and type this text. For checks only."),
                                       QStringLiteral("text"));
     QCommandLineOption toolOption(QStringLiteral("tool"),
-                                  QStringLiteral("Activate a tool: select, scale, wall, opening, room, stair, light, light-strip, canopy, furniture or detect. For checks only."),
+                                  QStringLiteral("Activate a tool: select, scale, wall, opening, room, stair, light, light-strip, canopy, deck, furniture or detect. For checks only."),
                                   QStringLiteral("name"));
     QCommandLineOption wallCheckOption(QStringLiteral("wall-check"),
                                        QStringLiteral("With --screenshot, drive the plan with the mouse: guides:x1,y1,x2,y2, join:point,x,y "
                                                       "or split:x,y, in metres. Writes <file>.txt and <file>-middle.png. For checks only."),
                                        QStringLiteral("spec"));
     QCommandLineOption selectOption(QStringLiteral("select"),
-                                    QStringLiteral("Select the point, wall, opening, room, item, stair, light, light strip or canopy with this id, or first-wall. For checks only."),
+                                    QStringLiteral("Select the point, wall, opening, room, item, stair, light, light strip, canopy or deck with this id, or first-wall. For checks only."),
                                     QStringLiteral("id"));
     QCommandLineOption floorOption(QStringLiteral("floor"),
                                    QStringLiteral("Show the floor with this id, such as f2. For checks only."), QStringLiteral("id"));
@@ -348,6 +350,22 @@ int main(int argc, char* argv[])
     parser.addOption(lightStripToolOption);
     parser.addOption(addLightStripOption);
     parser.addOption(lightStripDraftOption);
+    QCommandLineOption addDeckOption(QStringLiteral("add-deck"),
+                                     QStringLiteral("Add a deck on the shown floor with corners x,y;x,y;x,y... in metres, as the Deck "
+                                                    "tool does, and select it. Repeat for several. For checks only."),
+                                     QStringLiteral("corners"));
+    QCommandLineOption deckDraftOption(QStringLiteral("deck-draft"),
+                                       QStringLiteral("Activate the Deck tool and show an outline being drawn through corners "
+                                                      "x,y;x,y;... in metres, the cursor at the last one. For checks only."),
+                                       QStringLiteral("corners"));
+    QCommandLineOption addStepsOption(QStringLiteral("add-steps"),
+                                      QStringLiteral("Add outside steps on the shown floor as a Stair tool drag from x,y toward tx,ty "
+                                                     "in metres would, with an optional rise, and select them. Repeat for several. "
+                                                     "For checks only."),
+                                      QStringLiteral("x,y,tx,ty[,rise]"));
+    parser.addOption(addDeckOption);
+    parser.addOption(deckDraftOption);
+    parser.addOption(addStepsOption);
     parser.addOption(projectFinishOption);
     QCommandLineOption exportLicensesOnOption(QStringLiteral("export-licenses-on"),
                                               QStringLiteral("Tick the license report box of the Export window and open the window. For checks only."));
@@ -506,7 +524,7 @@ int main(int argc, char* argv[])
         const QStringList names{QStringLiteral("select"), QStringLiteral("scale"), QStringLiteral("wall"),
                                 QStringLiteral("opening"), QStringLiteral("room"), QStringLiteral("stair"),
                                 QStringLiteral("furniture"), QStringLiteral("detect"), QStringLiteral("light"),
-                                QStringLiteral("light-strip"), QStringLiteral("canopy")};
+                                QStringLiteral("light-strip"), QStringLiteral("canopy"), QStringLiteral("deck")};
         if (!names.contains(parser.value(toolOption).toLower()))
             return kExitBadArguments;
     }
@@ -538,6 +556,54 @@ int main(int argc, char* argv[])
         QString kind;
     };
     QList<LightPlace> lightPlaces;
+    // Corners written as x,y;x,y;... in metres. False for a malformed list or fewer than the least count.
+    const auto parseCorners = [](const QString& text, qsizetype least, QList<QPointF>& out) {
+        out.clear();
+        for (const QString& pair : text.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+            const QStringList parts = pair.split(QLatin1Char(','));
+            bool okX = false;
+            bool okY = false;
+            if (parts.size() == 2)
+                out.append(QPointF(parts[0].toDouble(&okX), parts[1].toDouble(&okY)));
+            if (!okX || !okY)
+                return false;
+        }
+        return out.size() >= least;
+    };
+    QList<QList<QPointF>> deckOutlines;
+    for (const QString& value : parser.values(addDeckOption)) {
+        QList<QPointF> corners;
+        if (!parseCorners(value, 3, corners))
+            return kExitBadArguments;
+        deckOutlines.append(corners);
+    }
+    QList<QPointF> deckDraft;
+    if (parser.isSet(deckDraftOption) && !parseCorners(parser.value(deckDraftOption), 1, deckDraft))
+        return kExitBadArguments;
+    struct StepsPlace {
+        QPointF from;
+        QPointF toward;
+        std::optional<double> rise;
+    };
+    QList<StepsPlace> stepsPlaces;
+    for (const QString& value : parser.values(addStepsOption)) {
+        const QStringList parts = value.split(QLatin1Char(','));
+        if (parts.size() != 4 && parts.size() != 5)
+            return kExitBadArguments;
+        double numbers[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
+        for (qsizetype i = 0; i < parts.size(); ++i) {
+            bool ok = false;
+            numbers[i] = parts[i].toDouble(&ok);
+            if (!ok)
+                return kExitBadArguments;
+        }
+        StepsPlace place;
+        place.from = QPointF(numbers[0], numbers[1]);
+        place.toward = QPointF(numbers[2], numbers[3]);
+        if (parts.size() == 5)
+            place.rise = numbers[4];
+        stepsPlaces.append(place);
+    }
     for (const QString& value : parser.values(addLightOption)) {
         const QStringList parts = value.split(QLatin1Char(','));
         bool okX = false;
@@ -800,6 +866,12 @@ int main(int argc, char* argv[])
         window.addLightStripForCheck(place.kind, place.points, place.stair);
     if (!stripDraft.empty())
         window.showLightStripDraft(stripDraft);
+    for (const QList<QPointF>& corners : deckOutlines)
+        window.addDeckForCheck(corners);
+    for (const StepsPlace& place : stepsPlaces)
+        window.addStepsForCheck(place.from, place.toward, place.rise);
+    if (parser.isSet(deckDraftOption))
+        window.showDeckDraft(deckDraft);
     if (parser.isSet(alignImageOption))
         window.setAlignImage(true);
     if (parser.isSet(roofSectionsOption))

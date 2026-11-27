@@ -55,6 +55,7 @@ add_library(plynth_core STATIC
     src/MaterialDefaults.cpp
     src/Materials.cpp
     src/Stairs.cpp
+    src/Decks.cpp
     src/Storeys.cpp
     src/Roofs.cpp
     src/roofs/Valleys.cpp
@@ -92,6 +93,7 @@ add_library(plynth_core STATIC
     src/commands/StackCommands.cpp
     src/commands/MaterialCommands.cpp
     src/commands/StairCommands.cpp
+    src/commands/DeckCommands.cpp
     src/commands/RoofCommands.cpp
     src/commands/DetectionCommands.cpp
     src/detection/Detection.cpp

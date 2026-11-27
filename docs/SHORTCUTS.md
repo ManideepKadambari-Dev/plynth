@@ -38,6 +38,7 @@ Setting the plan image can be undone. A new project from an image starts with th
 | T | Stair tool, to place a stair |
 | K | Light strip tool, to draw a line of light or light the steps of a stair |
 | C | Canopy tool, to draw a roof over an open area |
+| B | Deck tool, to draw a deck or terrace |
 | P | Furniture tool, to place furniture |
 | D | Detect tool |
 | ] | Turn the selected item 90 degrees clockwise |

@@ -7,6 +7,7 @@
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
+#include <plynth/core/Decks.h>
 #include <plynth/core/Stairs.h>
 #include <plynth/core/commands/StairCommands.h>
 
@@ -15,6 +16,7 @@
 #include <QMenu>
 #include <QPainter>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -258,13 +260,13 @@ void StairEditor::paintHandles(QPainter& painter, bool hover) const
 // The status bar hint for this tool.
 QString StairTool::hint() const
 {
-    return QObject::tr("Click the bottom step and drag toward the top. Alt turns freely. Esc stops.");
+    return QObject::tr("Click the bottom step and drag toward the top, onto a deck for outside steps. Alt turns freely. Esc stops.");
 }
 
 // The tooltip of the tool strip button.
 QString StairTool::tooltipText()
 {
-    return QObject::tr("Stair: click the bottom step and drag toward the top, then pick the type");
+    return QObject::tr("Stair: click the bottom step and drag toward the top, then pick the type or outside steps");
 }
 
 // Starts with nothing being dragged.
@@ -299,6 +301,7 @@ void StairTool::cancel()
     dragging_ = false;
     end_.reset();
     previewType_ = "straight";
+    previewOutside_ = false;
     host_.canvas().viewport()->update();
 }
 
@@ -364,37 +367,70 @@ void StairTool::mouseReleased(const ToolMouse& mouse)
     chooseType(mouse.global);
 }
 
-// The stair the drag describes, with a type, or nothing while there is no drag.
-std::optional<plynth::Stair> StairTool::stairNow(const std::string& type) const
+// The rise of outside steps for the drag: what core says the drag leads to (a deck or a door sill), never below
+// the smallest rise outside steps may have.
+double StairTool::stepRise() const
+{
+    const plynth::Floor* floor = host_.floor();
+    double height = 0.0;
+    if (floor != nullptr && end_.has_value())
+        height = plynth::outsideStepHeight(*floor, start_, *end_);
+    return std::max(height, plynth::kMinStepRise);
+}
+
+// The stair the drag describes, with a type or as outside steps, or nothing while there is no drag.
+std::optional<plynth::Stair> StairTool::stairNow(const std::string& type, bool outside) const
 {
     if (!dragging_ || !end_.has_value() || plynth::distance(start_, *end_) < 0.1)
         return std::nullopt;
     plynth::Stair stair;
-    stair.type = type;
+    stair.type = outside ? std::string(plynth::kStraightStairId) : type;
     stair.x = start_.x;
     stair.y = start_.y;
     double degrees = rotationToward(end_->x - start_.x, end_->y - start_.y);
     if (!free_)
         degrees = std::round(degrees / kTurnStep) * kTurnStep;
     stair.rotation = wrapRotation(degrees);
+    if (outside)
+        stair.rise = stepRise();
     return stair;
 }
 
-// Lists the stair types in a small menu. Moving over one previews it, picking one adds the stair.
+// Lists the stair types and Outside steps in a small menu. Moving over one previews it, picking one adds it. The
+// stair types need a floor above.
 void StairTool::chooseType(const QPoint& global)
 {
+    const plynth::Floor* floor = host_.floor();
+    const bool above = floor != nullptr && plynth::floorAbove(host_.document().plan(), floor->id) != nullptr;
     QMenu menu(host_.dialogParent());
     menu.setToolTipsVisible(true);
     for (const plynth::StairType* type : plynth::allStairTypes()) {
         const std::string id(type->id());
         const std::string_view name = type->name();
         QAction* action = menu.addAction(QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size())));
-        action->setToolTip(QObject::tr("Place a stair of this type"));
+        action->setEnabled(above);
+        action->setToolTip(above ? QObject::tr("Place a stair of this type up to the floor above")
+                                 : QObject::tr("Add a floor above first. A stair climbs to the next floor."));
         QObject::connect(action, &QAction::hovered, &menu, [this, id]() {
             previewType_ = id;
+            previewOutside_ = false;
             host_.canvas().viewport()->update();
         });
         QObject::connect(action, &QAction::triggered, &menu, [this, id]() { placeAs(id); });
+    }
+    menu.addSeparator();
+    QAction* steps = menu.addAction(QObject::tr("Outside steps"));
+    steps->setToolTip(QObject::tr("Place straight steps from the ground up to a deck, porch or door, with no floor "
+                                  "above. They climb to the top of the deck the drag ends on."));
+    QObject::connect(steps, &QAction::hovered, &menu, [this]() {
+        previewOutside_ = true;
+        host_.canvas().viewport()->update();
+    });
+    QObject::connect(steps, &QAction::triggered, &menu,
+                     [this]() { placeAs(std::string(plynth::kStraightStairId), true); });
+    if (!above) {
+        previewOutside_ = true;
+        menu.setActiveAction(steps);
     }
     menuOpen_ = true;
     menu.exec(global);
@@ -402,11 +438,35 @@ void StairTool::chooseType(const QPoint& global)
     cancel();
 }
 
-// Adds the stair as a command and selects it.
-bool StairTool::placeAs(const std::string& type)
+// Adds straight outside steps along a drag from one place toward another, for checks.
+bool StairTool::placeSteps(plynth::Vec2 from, plynth::Vec2 toward, std::optional<double> rise)
 {
     const plynth::Floor* floor = host_.floor();
-    const std::optional<plynth::Stair> stair = stairNow(type);
+    if (floor == nullptr)
+        return false;
+    start_ = from;
+    end_ = toward;
+    dragging_ = true;
+    free_ = true;
+    std::optional<plynth::Stair> stair = stairNow(std::string(plynth::kStraightStairId), true);
+    cancel();
+    if (!stair.has_value())
+        return false;
+    if (rise.has_value())
+        stair->rise = *rise;
+    auto command = std::make_unique<plynth::AddStairCommand>(floor->id, *stair);
+    const plynth::AddStairCommand* raw = command.get();
+    if (!host_.run(std::move(command)).ok())
+        return false;
+    host_.selection().set(SelectionKind::Stair, QString::fromStdString(raw->newStairId()));
+    return true;
+}
+
+// Adds the stair as a command and selects it.
+bool StairTool::placeAs(const std::string& type, bool outside)
+{
+    const plynth::Floor* floor = host_.floor();
+    const std::optional<plynth::Stair> stair = stairNow(type, outside);
     if (floor == nullptr || !stair.has_value())
         return false;
     auto command = std::make_unique<plynth::AddStairCommand>(floor->id, *stair);
@@ -442,7 +502,7 @@ void StairTool::paint(QPainter& painter)
 {
     const plynth::Floor* floor = host_.floor();
     const std::optional<double> ppm = host_.pixelsPerMetre();
-    const std::optional<plynth::Stair> stair = stairNow(previewType_);
+    const std::optional<plynth::Stair> stair = stairNow(previewType_, previewOutside_);
     if (floor == nullptr || !ppm.has_value() || !stair.has_value())
         return;
     const plynth::StairLayout layout = plynth::previewStairLayout(host_.document().plan(), *floor, *stair);
