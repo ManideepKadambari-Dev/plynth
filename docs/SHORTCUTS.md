@@ -37,6 +37,7 @@ Setting the plan image can be undone. A new project from an image starts with th
 | R | Room tool |
 | T | Stair tool, to place a stair |
 | P | Furniture tool, to place furniture |
+| K | Light strip tool, to draw a line of light or light the steps of a stair |
 | D | Detect tool |
 | ] | Turn the selected item 90 degrees clockwise |
 | [ | Turn the selected item 90 degrees counterclockwise |

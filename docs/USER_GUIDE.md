@@ -85,6 +85,7 @@ A strip of buttons sits at the left edge of the plan. The active tool is the one
 | Room | R | Turn a closed area into a room |
 | Stair | T | Place a stair that climbs to the next floor up |
 | Furniture | P | Place furniture from the library |
+| Light strip | K | Draw a line of light, or light the steps of a stair |
 | Detect | D | Find walls, openings and rooms in the plan image for you |
 
 The status bar at the bottom shows the position of the cursor in metres and a short hint for the active tool. If a tool cannot do what you asked, the reason shows there in amber for a few seconds instead of in a dialog.
@@ -1298,6 +1299,42 @@ The checks look at the real objects that go into the FBX. A plain export runs th
 | FBX scale | After writing, Plynth reads the FBX files back and checks the walls' size over all of them and the object count. Skipped when nothing was written. | Report it. It means the file is wrong. |
 
 A ceiling set to "No material" fails the Materials check. Choose a material for it, or use **Export anyway...** if you want it plain.
+
+## Light strips
+
+A light strip is a line of light: an LED strip in a ceiling cove, under a cabinet or a shelf, along a wall or a slab edge, or under the nose of every step of a stair.
+
+### Drawing a light strip
+
+1. Pick the **Light strip** tool (key **K**). It needs a scale.
+2. Click along the line you want lit, one point for each bend. **Ctrl** places a point freely.
+3. Press **Enter**, right click, or click the last point again to end the strip. **Esc** stops.
+
+For step lights, click a stair instead. The strip follows the stair and lights under the nose of every step. Remove the stair and its step lights go too.
+
+| Kind | Where it goes |
+|---|---|
+| Cove | Along a ceiling edge, hanging just below its height and shining up onto the ceiling. |
+| Soffit | Under a cabinet, a shelf or an overhang, just above its height and shining down. |
+| Edge | Along a wall or a slab edge, centred on its height and shining to the right of the line as you drew it. |
+| Step | Under the nose of every step of a stair, shining down and forward. |
+
+With the tool active, drag a strip or its points to move them. Delete removes the strip.
+
+### The Light strip group
+
+Select a strip to see its group in the Properties panel:
+
+- **Kind** can change between the line kinds. Step lights cannot become a line, and a line cannot become step lights.
+- **Height** is the height of the line above the floor. Step lights have no height.
+- **Power** is in watts for each metre, from 0 to 200. **Total** is the power of the whole strip.
+- **Line** shows how many points the strip has and how long it is. **Stair** names the stair of step lights.
+
+If something is wrong, an amber line says what. Step lights whose stair is gone, for example, are left out of the build until you fix them.
+
+### In the build and the game
+
+The build makes a slim housing along the line and lights it with area lights, with the power spread along its length. Strips are in the exported FBX. With gameplay data on, every straight piece of a strip is listed in it for the Unreal Engine link, so a game can switch the lights.
 
 ## Collision
 
