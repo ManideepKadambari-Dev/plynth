@@ -179,7 +179,7 @@ TEST_CASE("the automatic groups of a project", "[core][exportgroups]") {
     CHECK(surfaces.name == "Floors");
     CHECK(surfaces.members == std::vector<ExportMember>{{"floor", "r1"}, {"ceiling", "r1"}, {"floor", "r2"}, {"ceiling", "r2"},
                                                         {"thresholds", "f1"}, {"slab", ""}, {"stair", ""}, {"roof", ""}, {"light", ""},
-                                                        {"railing", ""}, {"guard", ""}, {"deck", ""}, {"canopy", ""}, {"overhang", ""},
+                                                        {"railing", ""}, {"guard", ""}, {"deck", ""}, {"slat_screen", ""}, {"canopy", ""}, {"overhang", ""},
                                                         {"dormer", ""}, {"site", ""}, {"gate", ""}});
 
     CHECK(groups[2].name == "Furniture Living");

@@ -275,7 +275,7 @@ TEST_CASE("makeDeleteCommand removes a named deck and undoes as one step", "[dec
     DeleteBuild missing = makeDeleteCommand(p.plan, std::span<const Id>(unknown, 1));
     CHECK(missing.status.code == ErrorCode::NotFound);
     CHECK(missing.status.message == "There is no point, wall, room, opening, item, stair, light, light strip, canopy, "
-                                    "deck, railing, dormer, cladding zone or site element dk9.");
+                                    "deck, railing, dormer, cladding zone, slat screen or site element dk9.");
 }
 
 TEST_CASE("makeDeleteCommand removes a deck with the walls named beside it", "[decks][commands][delete]")
