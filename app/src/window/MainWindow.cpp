@@ -1044,7 +1044,7 @@ void MainWindow::buildCatalogMenu()
     importMaterialsAction_ = addMenuAction(menu, tr("Import &materials..."), tr("Open the Import materials window, which imports textures and .blend materials"),
                                            {});
     addSamplesAction_ = addMenuAction(menu, tr("Add the &sample materials"),
-                                      tr("Import the nine sample materials that come with Plynth"),
+                                      tr("Import the sample materials that come with Plynth"),
                                       {});
     addSampleItemsAction_ = addMenuAction(menu, tr("Add the sample &items"),
                                           tr("Add the sample models and materials with license CC0, and the sample shapes and generators"),

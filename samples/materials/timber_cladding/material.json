@@ -1,0 +1,22 @@
+{
+  "format": "plynth-material-source",
+  "version": 1,
+  "id": "timber_cladding",
+  "name": "Timber cladding",
+  "groups": [
+    "exterior",
+    "wall"
+  ],
+  "tags": [
+    "battens",
+    "boards",
+    "timber",
+    "vertical",
+    "wood"
+  ],
+  "tile_size": {
+    "width": 1.0,
+    "height": 1.0
+  },
+  "license": "cc0"
+}

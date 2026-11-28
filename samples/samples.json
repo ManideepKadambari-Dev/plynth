@@ -21,11 +21,15 @@
     {"id": "concrete", "folder": "materials/concrete"},
     {"id": "grass", "folder": "materials/grass"},
     {"id": "grey_tile", "folder": "materials/grey_tile"},
+    {"id": "light_render", "folder": "materials/light_render"},
     {"id": "oak_planks", "folder": "materials/oak_planks"},
     {"id": "painted_wood", "folder": "materials/painted_wood"},
     {"id": "red_brick", "folder": "materials/red_brick"},
     {"id": "roof_tiles", "folder": "materials/roof_tiles"},
-    {"id": "white_paint", "folder": "materials/white_paint"}
+    {"id": "stone_cladding", "folder": "materials/stone_cladding"},
+    {"id": "timber_cladding", "folder": "materials/timber_cladding"},
+    {"id": "white_paint", "folder": "materials/white_paint"},
+    {"id": "wood_soffit", "folder": "materials/wood_soffit"}
   ],
   "projects": [
     {"id": "apartment", "name": "Apartment", "description": "A furnished one floor apartment with two bedrooms, a bathroom, a kitchen and a living room.", "folder": "projects/apartment", "image": "projects/apartment/plans/apartment-01.png"},

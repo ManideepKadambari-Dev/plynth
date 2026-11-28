@@ -1,0 +1,21 @@
+{
+  "format": "plynth-material-source",
+  "version": 1,
+  "id": "light_render",
+  "name": "Light render",
+  "groups": [
+    "exterior",
+    "wall"
+  ],
+  "tags": [
+    "facade",
+    "plaster",
+    "render",
+    "sand"
+  ],
+  "tile_size": {
+    "width": 1.0,
+    "height": 1.0
+  },
+  "license": "cc0"
+}

@@ -1,0 +1,21 @@
+{
+  "format": "plynth-material-source",
+  "version": 1,
+  "id": "stone_cladding",
+  "name": "Stone cladding",
+  "groups": [
+    "exterior",
+    "wall"
+  ],
+  "tags": [
+    "blocks",
+    "grey",
+    "split face",
+    "stone"
+  ],
+  "tile_size": {
+    "width": 1.2,
+    "height": 0.6
+  },
+  "license": "cc0"
+}

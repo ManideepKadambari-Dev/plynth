@@ -1,0 +1,21 @@
+{
+  "format": "plynth-material-source",
+  "version": 1,
+  "id": "wood_soffit",
+  "name": "Wood soffit",
+  "groups": [
+    "ceiling",
+    "exterior"
+  ],
+  "tags": [
+    "overhang",
+    "soffit",
+    "timber",
+    "wood"
+  ],
+  "tile_size": {
+    "width": 1.0,
+    "height": 1.0
+  },
+  "license": "cc0"
+}
