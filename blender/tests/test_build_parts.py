@@ -192,15 +192,27 @@ class BuildPartsTests(BuildTest):
         self.assertEqual(self.result["output"]["counts"].get("lights"), 1)
         self.assertNotIn(STRIP_LIGHT, [o["name"] for o in self.materials_file()["objects"]])
 
-    # The housing's slot shows the neutral Light_Strip look, and the other part slots their own looks.
+    # The other part slots show their own neutral looks.
     def test_neutral_looks(self):
         written = {m["name"]: m for m in self.materials_file()["materials"]}
-        for name, surface in (("Light_Strip", "Light_Strip"), ("Box_Top", "Deck"), ("Box_Side", "Foundation"),
-                              ("Ground", "Ground")):
+        for name, surface in (("Box_Top", "Deck"), ("Box_Side", "Foundation"), ("Ground", "Ground")):
             self.assertEqual(written[name]["surface"], surface, name)
         housing = bpy.data.objects[HOUSING]
         self.assertEqual([m.name for m in housing.data.materials], ["Light_Strip"])
         self.assertEqual(housing["plynth_kind"], "light_strip")
+
+    # The housing's slot gets the built-in light strip material, not a neutral look: the strip's colour as its
+    # base color and glowing at one strength for every 2 W per metre, so the materials check does not flag it.
+    def test_light_strip_material(self):
+        written = {m["name"]: m for m in self.materials_file()["materials"]}
+        entry = written["Light_Strip"]
+        self.assertIsNone(entry["surface"])
+        self.assertIsNone(entry["material"])
+        self.assertTrue(os.path.isfile(entry["maps"]["base_color"]))
+        shader = next(n for n in bpy.data.materials["Light_Strip"].node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        self.assertAlmostEqual(shader.inputs["Emission Strength"].default_value, 6.0, places=5)
+        for got, want in zip(shader.inputs["Emission Color"].default_value, (1.0, 0.9, 0.8)):
+            self.assertAlmostEqual(got, want, places=5)
 
     # The along UVs of the beam run along its length: its top spans two metres in u and its width in v.
     def test_along_uvs(self):

@@ -3,11 +3,13 @@ from ..registry import check
 
 TOLERANCE_CM = 0.5
 # How far the walls group may reach past the walls (sills, frames) and the whole building past them (roof
-# overhangs, steps), in centimetres. A roof ridge can rise further than that above the walls, so the building
-# may also reach past them by the walls' own largest size. A wrong unit is a factor of 100, far outside both.
+# overhangs, steps), in centimetres. A roof ridge and the site's ground and garden reach further than that, so
+# the building may also reach past the walls by twice their own largest size. A wrong unit is a factor of 100,
+# far outside both.
 STRUCTURE_SLACK_CM = 50.0
 BUILDING_SLACK_CM = 300.0
 STRUCTURE_GROUP = "structure"
+SITE_REACH = 2.0
 
 
 # Checks the imported meshes have the size and place the walls' expected bounds give, in centimetres.
@@ -27,7 +29,7 @@ def run(ctx):
         box, slack, what = boxes[STRUCTURE_GROUP], STRUCTURE_SLACK_CM, "The walls group"
     else:
         box, what = union(list(boxes.values())), "The building"
-        slack = max(BUILDING_SLACK_CM, largest_size(bounds))
+        slack = max(BUILDING_SLACK_CM, SITE_REACH * largest_size(bounds))
     mirrored = to_unreal(bounds, True)
     if fits(box, mirrored, slack):
         return "pass", "%s spans %s cm, which holds the walls' %s cm." % (what, show(box), show(mirrored))
