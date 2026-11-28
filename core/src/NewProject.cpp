@@ -83,6 +83,9 @@ Status checkNewProjectFolder(const fs::path& location, std::string_view name)
     const fs::path target = location / pathFromUtf8(name);
     const std::string nameText(name);
     const fs::file_status status = fs::status(target, ec);
+    if (status.type() == fs::file_type::none || (ec && status.type() != fs::file_type::not_found)) {
+        return fail(ErrorCode::CannotRead, "The folder " + shown(target) + " could not be checked.");
+    }
     if (!fs::exists(status)) return {};
     if (!fs::is_directory(status)) {
         return fail(ErrorCode::AlreadyExists,
@@ -120,7 +123,8 @@ NewProjectResult createNewProject(Project& project, const fs::path& folder, cons
     out.status = checkNewProjectFolder(folder);
     if (!out.status.ok()) return out;
     std::error_code ec;
-    const bool existed = fs::exists(folder, ec);
+    // A failed check counts as "was there", so a folder that could not be read is never removed.
+    const bool existed = fs::status(folder, ec).type() != fs::file_type::not_found;
     out.status = createProject(project, folder, sourceFolder);
     if (!out.status.ok()) {
         // A folder this call made would block the next try, since a folder with files in it is refused.

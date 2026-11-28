@@ -145,7 +145,13 @@ Status prepareFetchFolder(const fs::path& folder)
     if (!(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
         return fail(ErrorCode::CannotWrite, kFolderNotSetUp);
     }
-    emptyFetchFolder(inside);
+    // A folder with files in it is emptied only when it is Plynth's own, so a folder the user named is never wiped.
+    if (!entriesOf(inside).empty()) {
+        if (Status own = checkLowIntegrityFolder(folder); !own.ok()) {
+            return fail(ErrorCode::CannotWrite, kFolderNotSetUp);
+        }
+        emptyFetchFolder(inside);
+    }
     if (entriesOf(inside).empty()) {
         if (!makeLowIntegrityFolder(folder).ok()) return fail(ErrorCode::CannotWrite, kFolderNotSetUp);
         return {};

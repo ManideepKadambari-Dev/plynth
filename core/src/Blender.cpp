@@ -540,7 +540,9 @@ std::vector<BlenderCandidate> findBlenderCandidates(const BlenderSearch& search)
         }
     }
     if (search.downloaded) {
-        for (const fs::path& p : discovery::downloadedBlenders(downloadedBlenderRoot())) found.add(p, BlenderSource::Downloaded);
+        for (const fs::path& root : downloadedBlenderRoots()) {
+            for (const fs::path& p : discovery::downloadedBlenders(root)) found.add(p, BlenderSource::Downloaded);
+        }
     }
     for (const fs::path& folder : search.extraFolders) found.addFolder(folder, BlenderSource::Extra);
     return found.take();

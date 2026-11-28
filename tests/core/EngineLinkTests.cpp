@@ -548,3 +548,24 @@ TEST_CASE("the link report reads back, and unlink forgets the target", "[core][l
     CHECK_FALSE(fs::exists(f.projectFolder / "export-options.json"));
     requireOk(unlinkEngine(f.projectFolder, kUnrealLinkId));
 }
+
+TEST_CASE("a send by hand does not go to another project unless that editor is chosen", "[core][link]")
+{
+    LinkFixture f("link-other-project", 6927);
+    f.openEditor("Cottage");
+    requireOk(runEngineLink(f.request).status);
+    REQUIRE(f.storedOptions().target);
+
+    f.openEditor("Castle");
+    const EngineLinkReport refused = runEngineLink(f.request);
+    CHECK(refused.status.code == ErrorCode::EngineNotFound);
+    CHECK(refused.status.message.find("Castle") != std::string::npos);
+    CHECK(refused.status.message.find("Cottage") != std::string::npos);
+    CHECK(f.editor->commands() == 0);
+    CHECK(f.storedOptions().target->projectName == "Cottage");
+
+    f.request.editor = "node-Castle";
+    requireOk(runEngineLink(f.request).status);
+    CHECK(f.editor->commands() == 1);
+    CHECK(f.storedOptions().target->projectName == "Castle");
+}

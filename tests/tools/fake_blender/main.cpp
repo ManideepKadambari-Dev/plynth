@@ -3,6 +3,8 @@
 // FAKE_BLENDER_MODE variable), and writes a result file that follows schema/blender-result.schema.json.
 // Modes: ok (default), fail, crash, hang, hang_version, bad_result, no_thumbnail, no_fbx, build_problem,
 // several_materials (a cleanup_material job on a .blend with no material named fails with that error),
+// no_library_fail (build_complete and materials fail only for the no library and neutral look reasons),
+// no_library_mixed (the same, with one more real error in build_complete),
 // quality_fail (an export job reports a failing naming check with a finding on w1), quality_warn (a warning),
 // empty_group (the last group of an export job gets no object, so it has no file),
 // unreadable (a probe job fails with preferences_unreadable).
@@ -560,6 +562,13 @@ Json exportOutput(const Json& params, const std::string& mode)
     Json checks = Json::array();
     checks.push_back(fakeCheck("build_current", "Build is up to date", "scene", "pass", "The build matches the plan."));
     checks.push_back(naming);
+    if (mode == "no_library_fail" || mode == "no_library_mixed") {
+        Json complete = Json::array({Json{{"object", ""}, {"plan_id", nullptr}, {"message", "No library is set, so the furniture is left out of the build."}}});
+        if (mode == "no_library_mixed") complete.push_back(Json{{"object", ""}, {"plan_id", nullptr}, {"message", "A wall could not be built."}});
+        checks.push_back(fakeCheck("build_complete", "Build is complete", "scene", "fail", "The last build had errors.", complete));
+        checks.push_back(fakeCheck("materials", "Materials and textures", "scene", "fail", "Some materials are not ready.",
+                                   Json::array({Json{{"object", "M_Wall"}, {"plan_id", nullptr}, {"message", "The slot M_Wall has no material, so it shows the neutral plaster look."}}})));
+    }
     checks.push_back(write ? fakeCheck("fbx_scale", "File scale", "file", "pass", "The files have the right size.")
                            : fakeCheck("fbx_scale", "File scale", "file", "skipped", "Nothing was written."));
 

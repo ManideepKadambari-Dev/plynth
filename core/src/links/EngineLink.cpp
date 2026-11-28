@@ -351,7 +351,12 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
             if (open.empty()) return skip(notOpen);
             return skip(name + " has another project open, not " + options.target->projectName + ", so the building was not updated.");
         }
-        if (!chosen && open.size() == 1) chosen = open.front();
+        if (!chosen && open.size() == 1) {
+            report.status = fail(ErrorCode::EngineNotFound,
+                                 name + " has another project open (" + open.front().target.projectName + "), not " +
+                                     options.target->projectName + ". Choose that editor to send to it anyway.");
+            return finish();
+        }
     } else if (open.size() == 1) {
         chosen = open.front();
     }

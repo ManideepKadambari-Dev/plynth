@@ -9,6 +9,7 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <vector>
 #include <string_view>
 
 namespace plynth {
@@ -40,7 +41,15 @@ inline constexpr std::string_view kDownloadedBlenderMarker = ".plynth-download";
 inline constexpr std::uint64_t kMaxBlenderZipBytes = 2ull * 1024 * 1024 * 1024;
 
 // The folder downloaded copies go into.
+// An installed copy uses <install folder>/portable-blender when that folder can be written, and
+// %LOCALAPPDATA%/Plynth/portable-blender when it cannot (Program Files).
 std::filesystem::path downloadedBlenderRoot();
+
+// The same choice for a given install folder (empty for none).
+std::filesystem::path downloadedBlenderRootFor(const std::filesystem::path& installFolder);
+
+// Every folder a downloaded copy may be in, so a copy made before the fallback is still found.
+std::vector<std::filesystem::path> downloadedBlenderRoots();
 
 // A portable Blender blender.org offers.
 struct BlenderOffer {

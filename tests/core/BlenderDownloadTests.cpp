@@ -396,3 +396,24 @@ TEST_CASE("a downloaded copy is unpacked, found and ranked", "[core][blender][do
     REQUIRE(both.size() == 1);
     REQUIRE(both[0].sources == std::vector<BlenderSource>{BlenderSource::Settings, BlenderSource::Downloaded});
 }
+
+TEST_CASE("an install folder that cannot be written falls back to the user folder, and both are searched", "[core][blender][download]") {
+    plynth::test::TempDir tmp("blender-download-root");
+    plynth::test::ScopedEnv local("LOCALAPPDATA", pathToUtf8(tmp.path() / "local"));
+    const fs::path user = tmp.path() / "local" / "Plynth" / "portable-blender";
+
+    const fs::path writable = tmp.path() / "install";
+    fs::create_directories(writable);
+    CHECK(downloadedBlenderRootFor(writable) == writable / "portable-blender");
+
+    // A file where the folder should be cannot be written into.
+    const fs::path blocked = tmp.path() / "locked";
+    fs::create_directories(blocked);
+    std::ofstream(blocked / "portable-blender") << "a file";
+    CHECK(downloadedBlenderRootFor(blocked) == user);
+    CHECK(downloadedBlenderRootFor({}) == user);
+
+    const std::vector<fs::path> roots = downloadedBlenderRoots();
+    REQUIRE_FALSE(roots.empty());
+    CHECK(std::find(roots.begin(), roots.end(), user) != roots.end());
+}

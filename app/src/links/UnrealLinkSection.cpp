@@ -783,6 +783,19 @@ void UnrealLinkSection::send(bool force)
     if (needsPicker())
         if (const std::optional<plynth::EngineEditor> chosen = chosenEditor())
             request.editor = chosen->id;
+    if (request.editor.empty() && options_.target) {
+        const std::optional<plynth::EngineEditor> other = chosenEditor();
+        if (other && !sameProject(*options_.target, other->target)) {
+            const QMessageBox::StandardButton answer = QMessageBox::question(
+                this, tr("Send to another project"),
+                tr("This building is linked to %1, but Unreal Engine has %2 open.\n\nSend the building into %2 and link it there?")
+                    .arg(projectOf(*options_.target), projectOf(other->target)),
+                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+            if (answer != QMessageBox::Yes)
+                return;
+            request.editor = other->id;
+        }
+    }
     error_.clear();
     progress_ = tr("Starting");
     runner_->send(std::move(request), std::move(context.settings));

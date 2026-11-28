@@ -1128,3 +1128,32 @@ TEST_CASE("an export into its own output folder leaves export/ alone", "[core][e
     REQUIRE(written["outputs"]["files"][0]["file"] == "Other.fbx");
     REQUIRE_FALSE(fs::exists(f.exportDir()));
 }
+
+TEST_CASE("with no library the furniture and neutral look failures are warnings for Unreal", "[core][export][run]") {
+    ExportFixture f("run-nolib");
+    f.request.settings.profile = ExportProfile::Unreal;
+    f.setMode("no_library_fail");
+    const ExportReport report = runExport(f.request);
+    plynth::test::requireOk(report.status);
+    REQUIRE(report.failCount() == 0);
+    int warned = 0;
+    for (const QualityCheckResult& c : report.checks) {
+        if (c.id == "build_complete" || c.id == "materials") {
+            REQUIRE(c.status == QualityStatus::Warning);
+            ++warned;
+        }
+    }
+    REQUIRE(warned == 2);
+
+    f.setMode("no_library_mixed");
+    const ExportReport mixed = runExport(f.request);
+    REQUIRE(mixed.status.code == ErrorCode::QualityFailed);
+    REQUIRE(mixed.failCount() == 1);
+    for (const QualityCheckResult& c : mixed.checks) {
+        if (c.id == "build_complete") REQUIRE(c.status == QualityStatus::Fail);
+    }
+
+    f.request.settings.profile = ExportProfile::Plain;
+    f.setMode("no_library_fail");
+    REQUIRE(runExport(f.request).status.code == ErrorCode::QualityFailed);
+}

@@ -415,16 +415,60 @@ BlenderDownload installBlenderZip(const fs::path& root, const fs::path& staging,
 
 }
 
-// The folder downloaded copies go into.
-fs::path downloadedBlenderRoot()
+namespace {
+
+// Says whether files can be made in a folder, by making and removing a small one.
+bool canWriteIn(const fs::path& folder)
 {
-    const Installation here = currentInstallation();
-    if (here.kind == InstallKind::Installed && !here.folder.empty()) return here.folder / L"portable-blender";
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    const fs::path probe = folder / L".plynth-write-test";
+    {
+        std::ofstream out(probe, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+    }
+    fs::remove(probe, ec);
+    return true;
+}
+
+// The per user folder for downloaded copies.
+fs::path userBlenderRoot()
+{
     if (const std::wstring local = blenderpaths::environmentText(L"LOCALAPPDATA"); !local.empty()) {
         return fs::path(local) / L"Plynth" / L"portable-blender";
     }
     std::error_code ec;
     return fs::temp_directory_path(ec) / L"Plynth" / L"portable-blender";
+}
+
+}
+
+// The folder downloaded copies go into when Plynth is installed in the given folder.
+fs::path downloadedBlenderRootFor(const fs::path& installFolder)
+{
+    if (!installFolder.empty()) {
+        const fs::path inside = installFolder / L"portable-blender";
+        if (canWriteIn(inside)) return inside;
+    }
+    return userBlenderRoot();
+}
+
+// The folder downloaded copies go into.
+fs::path downloadedBlenderRoot()
+{
+    const Installation here = currentInstallation();
+    return downloadedBlenderRootFor(here.kind == InstallKind::Installed ? here.folder : fs::path());
+}
+
+// Every folder a downloaded copy may be in, the install folder first.
+std::vector<fs::path> downloadedBlenderRoots()
+{
+    std::vector<fs::path> roots;
+    const Installation here = currentInstallation();
+    if (here.kind == InstallKind::Installed && !here.folder.empty()) roots.push_back(here.folder / L"portable-blender");
+    const fs::path user = userBlenderRoot();
+    if (std::find(roots.begin(), roots.end(), user) == roots.end()) roots.push_back(user);
+    return roots;
 }
 
 // Picks the highest Windows zip of the series linked in a release folder page.

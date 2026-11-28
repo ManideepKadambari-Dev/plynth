@@ -196,8 +196,8 @@ struct EngineLinkRequest {
     std::optional<LibraryPaths> library; // for the kit, as ExportRequest::library
     ExportSettings settings;             // force and write; profile is replaced by the link's
     // The editor to deliver into, by EngineEditor::id. Empty: the stored target's editor when it is open, else
-    // the only editor found; with several and no stored target, EngineNotFound naming them so the front end can
-    // ask which one.
+    // the only editor found when nothing is stored; with several, or with a stored target that the only open
+    // editor does not match, EngineNotFound so the front end can ask which one. Naming an editor overrides.
     std::string editor;
     bool sync = false;                   // a sync after a build: skip quietly when the target editor is not open
     // For the headless test ("plynth link <id> send --self-check [--screenshot <file>]"): the editor side checks
