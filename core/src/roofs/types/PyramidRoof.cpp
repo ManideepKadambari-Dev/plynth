@@ -84,15 +84,19 @@ public:
         std::vector<double> rates(count);
         std::vector<roofparts::Piece> pieces;
         std::vector<roofparts::BreakLine> breaks;
+        // Each wedge is the difference of two halves cut once, so neighbours share their ray exactly.
+        std::vector<std::vector<WorldPolygon>> leftOfRay(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            const Vec2 toA{ring[i].x - apex.x, ring[i].y - apex.y};
+            leftOfRay[i] = roofparts::keepHalf(input.eaves, apex, roofparts::leftOf(toA));
+        }
         for (std::size_t i = 0; i < count; ++i) {
             const Vec2 a = ring[i];
             const Vec2 b = ring[(i + 1) % count];
             const Vec2 toA{a.x - apex.x, a.y - apex.y};
-            const Vec2 toB{b.x - apex.x, b.y - apex.y};
             rates[i] = rise / (normals[i].x * apex.x + normals[i].y * apex.y - offsets[i]);
             breaks.push_back({apex, toA});
-            std::vector<WorldPolygon> area = roofparts::keepHalf(input.eaves, apex, roofparts::leftOf(toA));
-            if (!area.empty()) area = roofparts::keepHalf(area, apex, {toB.y, -toB.x});
+            std::vector<WorldPolygon> area = leftOfRay[i].empty() ? leftOfRay[i] : roofparts::without(leftOfRay[i], leftOfRay[(i + 1) % count]);
             if (area.empty()) continue;
             roofparts::Piece piece;
             piece.area = std::move(area);

@@ -12,6 +12,7 @@ namespace {
 constexpr double kStraightTolerance = 1e-3; // metres: a point this close to the line between its neighbours is dropped
 constexpr double kOnEaves = 1e-7;           // metres: a point this near an edge of the eaves lies on the eaves
 constexpr double kWeldDistance = 1e-4;      // metres: inner points this near each other, along a chain, are one point
+constexpr double kRimWeld = 5e-6;           // metres: points on the eaves this near each other are one point
 constexpr double kWeldReach = 2e-4;         // metres: a group of points spread wider than this is left as it is
 
 constexpr double kFacing = 1e-12;  // when 1 + nL . nR is under this, the two edges at a corner face each other
@@ -599,16 +600,14 @@ bool convexRing(const std::vector<Vec2>& ring)
 void weldInnerPoints(std::vector<roofparts::Piece>& pieces, const std::vector<WorldPolygon>& eaves)
 {
     std::vector<Vec2*> inner;
+    std::vector<Vec2*> rim;
     for (roofparts::Piece& piece : pieces) {
         for (WorldPolygon& poly : piece.area) {
-            for (Vec2& p : poly.outline) {
-                if (!onEaves(p, eaves)) inner.push_back(&p);
-            }
-            for (std::vector<Vec2>& hole : poly.holes) {
-                for (Vec2& p : hole) {
-                    if (!onEaves(p, eaves)) inner.push_back(&p);
-                }
-            }
+            const auto sort = [&](std::vector<Vec2>& ring) {
+                for (Vec2& p : ring) (onEaves(p, eaves) ? rim : inner).push_back(&p);
+            };
+            sort(poly.outline);
+            for (std::vector<Vec2>& hole : poly.holes) sort(hole);
         }
     }
     const std::size_t count = inner.size();
@@ -641,6 +640,49 @@ void weldInnerPoints(std::vector<roofparts::Piece>& pieces, const std::vector<Wo
         }
         if (!tight) continue;
         for (const std::size_t k : list) *inner[k] = mean;
+    }
+
+    // Where two eaves nearly meet, the pieces on each side end in points a hair apart on or just off the eaves.
+    // They become one point, a corner of the eaves when one is there, so the pieces share the end of their line.
+    std::vector<Vec2*> near;
+    for (std::size_t k = 0; k < inner.size();) {
+        bool close = false;
+        for (const Vec2* q : rim) close = close || std::hypot(q->x - inner[k]->x, q->y - inner[k]->y) < kRimWeld;
+        if (close) {
+            near.push_back(inner[k]);
+            inner.erase(inner.begin() + static_cast<std::ptrdiff_t>(k));
+        } else {
+            ++k;
+        }
+    }
+    const std::size_t exact = rim.size();
+    rim.insert(rim.end(), near.begin(), near.end());
+    std::vector<char> taken(rim.size(), 0);
+    for (std::size_t i = 0; i < exact; ++i) {
+        if (taken[i]) continue;
+        std::vector<std::size_t> list{i};
+        for (std::size_t j = 0; j < rim.size(); ++j) {
+            if (j != i && !taken[j] && std::hypot(rim[i]->x - rim[j]->x, rim[i]->y - rim[j]->y) < kRimWeld) list.push_back(j);
+        }
+        Vec2 target = *rim[i];
+        double nearest = 2.0 * kRimWeld;
+        for (const WorldPolygon& poly : eaves) {
+            const auto corners = [&](const std::vector<Vec2>& ring) {
+                for (const Vec2& c : ring) {
+                    const double d = std::hypot(c.x - rim[i]->x, c.y - rim[i]->y);
+                    if (d < nearest) {
+                        nearest = d;
+                        target = c;
+                    }
+                }
+            };
+            corners(poly.outline);
+            for (const std::vector<Vec2>& hole : poly.holes) corners(hole);
+        }
+        for (const std::size_t k : list) {
+            taken[k] = 1;
+            *rim[k] = target;
+        }
     }
 
     for (roofparts::Piece& piece : pieces) {

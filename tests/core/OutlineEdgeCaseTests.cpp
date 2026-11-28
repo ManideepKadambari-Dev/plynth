@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <random>
 #include <set>
@@ -613,7 +614,13 @@ void checkFace(Report& r, const RoofFace& face, bool strictFloat)
         flat32.push_back(std::move(two32));
     }
     r.expect(!ringsMeet(flat, false, strictFloat ? 0.0 : kTouchDepth), what + " crosses itself");
-    if (strictFloat) r.expect(!ringsMeet(flat32, false), what + " crosses itself in float32");
+    double largest = 0.0;
+    for (const std::vector<Vec2>& ring : flat) {
+        for (const Vec2& p : ring) largest = std::max({largest, std::fabs(p.x), std::fabs(p.y)});
+    }
+    // Rings that touch in double may cross by a rounding step in float32; two steps of the largest coordinate allow that.
+    const double steps32 = 2.0 * largest * std::numeric_limits<float>::epsilon();
+    if (strictFloat) r.expect(!ringsMeet(flat32, false, steps32), what + " crosses itself in float32");
 }
 
 // The convex outline round points seen from above.
@@ -1671,31 +1678,53 @@ TEST_CASE("edge cases eaves tips keep the mitre limit of 5", "[core][edges]")
 namespace {
 
 // Says whether a covering face lies over the position. A position on the seam where two covering faces meet, which
-// rounding may put just outside both, is covered too.
+// rounding may put just outside both, is covered too when the crack through it, its distance to the two nearest
+// faces, is under kSeamCrack: over the seams of clips at kDigits and under the narrowest slit, 1e-7 m.
 bool coveredByRoofs(const std::vector<RoofBuild>& roofs, const Vec2& p)
 {
-    constexpr double kOnSeam = 2e-8; // twice the rounding of clips (kDigits), under half the narrowest slit
-    int seams = 0;
+    constexpr double kSeamCrack = 7.5e-8;
+    double nearest = 1e18;
+    double second = 1e18;
     for (const RoofBuild& roof : roofs) {
         for (const RoofFace& face : roof.faces) {
             if (face.part != RoofPart::Covering) continue;
             int inside = 0;
-            bool onOutline = false;
+            double away = 1e18;
             for (const cl::PathD& path : seenFromAbove(face)) {
                 std::vector<Vec2> ring;
                 for (const cl::PointD& q : path) ring.push_back({q.x, q.y});
                 if (insidePolygon(p, ring)) ++inside;
-                for (std::size_t k = 0; k < ring.size(); ++k) {
-                    onOutline = onOutline || toSegment(p, ring[k], ring[(k + 1) % ring.size()]) <= kOnSeam;
-                }
+                for (std::size_t k = 0; k < ring.size(); ++k) away = std::min(away, toSegment(p, ring[k], ring[(k + 1) % ring.size()]));
             }
             if (inside % 2 == 1) return true;
-            if (onOutline) ++seams;
+            if (away < nearest) {
+                second = nearest;
+                nearest = away;
+            } else if (away < second) {
+                second = away;
+            }
         }
     }
-    return seams >= 2;
+    return nearest + second <= kSeamCrack;
 }
 
+}
+
+TEST_CASE("edge cases a crack as wide as the narrowest slit is not taken for a seam", "[core][edges]")
+{
+    // Two covering faces side by side, crack wide apart, and the place in the middle of the crack.
+    const auto covered = [](double crack) {
+        RoofBuild roof;
+        for (const double x0 : {0.0, 1.0 + crack}) {
+            RoofFace face;
+            face.part = RoofPart::Covering;
+            face.outline = {{x0, 0.0, 3.0}, {x0 + 1.0, 0.0, 3.0}, {x0 + 1.0, 1.0, 3.0}, {x0, 1.0, 3.0}};
+            roof.faces.push_back(face);
+        }
+        return coveredByRoofs({roof}, {1.0 + crack / 2.0, 0.5});
+    };
+    CHECK(covered(5.1e-8));
+    CHECK_FALSE(covered(1e-7));
 }
 
 TEST_CASE("edge cases a slit between two eaves is filled", "[core][edges]")
