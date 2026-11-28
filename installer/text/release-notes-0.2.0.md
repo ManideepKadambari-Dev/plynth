@@ -18,7 +18,8 @@ New building tools:
 - Check build lists the problems a build would have without running Blender.
 - Slat screens: timber slats or fins standing in front of a wall or window, with a tool, a Properties group and CLI commands.
 - New tool keys: L light, K light strip, C canopy, B deck, H railing, J slat screen, M dormer, Y site.
-- A tenth sample material, grass.
+- Five new sample materials: grass, stone cladding, timber cladding, a wood soffit and a light wall render. Light strips now get their own glowing material in the build.
+- A new sample project, `modern-villa`: a two floor villa with a glass wall, a timber deck, slat screens, stone and timber cladding and a landscaped site.
 
 Export and engines:
 - The plain FBX is now plain: applied transforms, plain object names, named material slots and textures, with no engine rules in it.
@@ -70,7 +71,7 @@ Plynth's own source code is the tag `v0.2.0` of this repository.
 
 ## Known issues
 
-None.
+- The glow of light strips does not show in Unreal Engine yet. The strips arrive with their material, but unlit.
 
 ## Notes
 
