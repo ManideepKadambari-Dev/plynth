@@ -54,7 +54,9 @@ function Get-Problems {
 
 # Every test blender/CMakeLists.txt registers is named blender_, and the real Unreal test unreal_. The labels cannot
 # be used: with tags as labels, the core tests tagged [blender] or [unreal] carry them too.
-$arguments = @('--preset', $Preset, '-E', '^(blender|unreal)_', '-LE', '^gpu$', '--timeout', '600', '--no-tests=error',
+# The sweeps that build a turned plan at every degree take about ten minutes in Debug on a hosted runner.
+$timeout = if ($Preset -eq 'debug') { '1500' } else { '600' }
+$arguments = @('--preset', $Preset, '-E', '^(blender|unreal)_', '-LE', '^gpu$', '--timeout', $timeout, '--no-tests=error',
                '-j', [string][Environment]::ProcessorCount,
                '--output-log', $log, '--output-junit', $junit)
 # The filter comes from the environment so its text is never part of a script line.
