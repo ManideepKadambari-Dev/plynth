@@ -437,6 +437,30 @@ Canopy readCanopy(const Json& j, const std::string& where)
     return c;
 }
 
+// Reads one slat screen.
+SlatScreen readSlatScreen(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"id", "wall", "side", "start", "end", "offset", "bottom", "top", "slat_width", "slat_depth", "gap",
+                            "direction", "material"});
+    SlatScreen s;
+    s.id = getString(j, "id", where);
+    s.wall = getString(j, "wall", where);
+    const auto side = wallSideFromName(getString(j, "side", where));
+    if (!side) refuse("The side must be \"left\" or \"right\".", child(where, "side"));
+    s.side = *side;
+    if (auto it = j.find("start"); it != j.end() && !it->is_null()) s.start = getNumber(j, "start", where);
+    if (auto it = j.find("end"); it != j.end() && !it->is_null()) s.end = getNumber(j, "end", where);
+    s.offset = getNumberOr(j, "offset", where, s.offset);
+    s.bottom = getNumberOr(j, "bottom", where, s.bottom);
+    if (auto it = j.find("top"); it != j.end() && !it->is_null()) s.top = getNumber(j, "top", where);
+    s.slatWidth = getNumberOr(j, "slat_width", where, s.slatWidth);
+    s.slatDepth = getNumberOr(j, "slat_depth", where, s.slatDepth);
+    s.gap = getNumberOr(j, "gap", where, s.gap);
+    if (j.contains("direction")) s.direction = getString(j, "direction", where);
+    s.material = getOptionalString(j, "material", where);
+    return s;
+}
+
 // Reads one dormer.
 Dormer readDormer(const Json& j, const std::string& where)
 {
@@ -655,6 +679,30 @@ Json canopiesToJson(const std::vector<Canopy>& canopies)
     return out;
 }
 
+// Writes the slat screens of a floor.
+Json slatScreensToJson(const std::vector<SlatScreen>& screens)
+{
+    Json out = Json::array();
+    for (const SlatScreen& s : screens) {
+        Json js = Json::object();
+        js["id"] = s.id;
+        js["wall"] = s.wall;
+        js["side"] = std::string(wallSideName(s.side));
+        js["start"] = s.start ? Json(*s.start) : Json(nullptr);
+        js["end"] = s.end ? Json(*s.end) : Json(nullptr);
+        js["offset"] = s.offset;
+        js["bottom"] = s.bottom;
+        js["top"] = s.top ? Json(*s.top) : Json(nullptr);
+        js["slat_width"] = s.slatWidth;
+        js["slat_depth"] = s.slatDepth;
+        js["gap"] = s.gap;
+        js["direction"] = s.direction;
+        js["material"] = optionalText(s.material);
+        out.push_back(std::move(js));
+    }
+    return out;
+}
+
 // Writes the dormers of a floor.
 Json dormersToJson(const std::vector<Dormer>& dormers)
 {
@@ -759,7 +807,7 @@ Floor readFloor(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"id", "name", "image", "ceiling_height", "points", "walls", "rooms", "openings", "items",
                          "slab_thickness", "image_offset", "stairs", "lights", "decks", "railings", "canopies", "dormers",
-                         "light_strips"});
+                         "light_strips", "slat_screens"});
     Floor f;
     f.id = getString(j, "id", where);
     f.name = j.contains("name") ? getString(j, "name", where) : f.id;
@@ -784,6 +832,7 @@ Floor readFloor(const Json& j, const std::string& where)
     f.canopies = readList<Canopy>(j, "canopies", where, readCanopy);
     f.dormers = readList<Dormer>(j, "dormers", where, readDormer);
     f.lightStrips = readList<LightStrip>(j, "light_strips", where, readLightStrip);
+    f.slatScreens = readList<SlatScreen>(j, "slat_screens", where, readSlatScreen);
     return f;
 }
 
@@ -982,6 +1031,7 @@ Json planToJson(const Plan& plan)
         jf["canopies"] = canopiesToJson(f.canopies);
         jf["dormers"] = dormersToJson(f.dormers);
         jf["light_strips"] = lightStripsToJson(f.lightStrips);
+        if (!f.slatScreens.empty()) jf["slat_screens"] = slatScreensToJson(f.slatScreens);
         floors.push_back(std::move(jf));
     }
     out["floors"] = std::move(floors);

@@ -882,7 +882,8 @@
         "uv": {
           "enum": [
             "world",
-            "along"
+            "along",
+            "grain"
           ]
         },
         "prisms": {

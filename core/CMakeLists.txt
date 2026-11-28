@@ -62,6 +62,7 @@ add_library(plynth_core STATIC
     src/roofs/Valleys.cpp
     src/roofs/Skeleton.cpp
     src/Canopies.cpp
+    src/SlatScreens.cpp
     src/BuildPreview.cpp
     src/parts/PartMakers.cpp
     src/parts/RoofCuts.cpp
@@ -131,6 +132,7 @@ add_library(plynth_core STATIC
     src/BuildFinish.cpp
     src/commands/LightCommands.cpp
     src/commands/CanopyCommands.cpp
+    src/commands/SlatScreenCommands.cpp
     src/commands/LightStripCommands.cpp
     src/LightStrips.cpp
     src/commands/FinishCommands.cpp

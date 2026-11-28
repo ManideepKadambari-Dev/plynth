@@ -442,6 +442,11 @@ std::optional<Vec2> problemPosition(const Plan& plan, const BuildProblem& proble
         return middleOfRing(ring);
     }
 
+    if (const SlatScreen* s = findSlatScreen(*floor, problem.object)) {
+        if (const Wall* w = findWall(*floor, s->wall)) return middleOfWall(*floor, *w);
+        return std::nullopt;
+    }
+
     if (const Point* p = findPoint(*floor, problem.object)) return positionOf(*p);
     if (const Wall* w = findWall(*floor, problem.object)) return middleOfWall(*floor, *w);
     if (const Opening* o = findOpening(*floor, problem.object)) {

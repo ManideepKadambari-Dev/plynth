@@ -549,6 +549,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
 
     paintLightStrips(painter);
     paintRailings(painter);
+    paintSlatScreens(painter);
     paintDormers(painter);
     paintLights(painter);
     paintDeckLabels(painter);
@@ -628,7 +629,7 @@ bool PlanCanvas::overRoofCover(const QPointF& scene) const
             return true;
     if (!stairAt(scene).isEmpty() || !lightAt(scene).isEmpty() || !lightStripAt(scene).isEmpty() ||
         !canopyAt(scene).isEmpty() || !deckAt(scene).isEmpty() || !railingAt(scene).isEmpty() ||
-        !dormerAt(scene).isEmpty() || !siteLineAt(scene).isEmpty())
+        !dormerAt(scene).isEmpty() || !siteLineAt(scene).isEmpty() || !slatScreenAt(scene).isEmpty())
         return true;
     const double radius = Theme::instance().pointDot() / zoom_;
     for (const OverlayPoint& point : overlay_.points)
@@ -995,6 +996,46 @@ QString PlanCanvas::dormerAt(const QPointF& scene) const
     return QString();
 }
 
+// The id of the slat screen whose footprint holds a scene point, within a few pixels. The one drawn last wins.
+QString PlanCanvas::slatScreenAt(const QPointF& scene) const
+{
+    const double reach = 3.0 / zoom_;
+    for (int i = static_cast<int>(overlay_.slatScreens.size()) - 1; i >= 0; --i) {
+        const OverlaySlatScreen& entry = overlay_.slatScreens[i];
+        if (!entry.area.boundingRect().adjusted(-reach, -reach, reach, reach).contains(scene))
+            continue;
+        if (entry.area.containsPoint(scene, Qt::OddEvenFill))
+            return entry.id;
+        for (const QPolygonF& slat : entry.slats)
+            if (slat.boundingRect().adjusted(-reach, -reach, reach, reach).contains(scene))
+                return entry.id;
+    }
+    return QString();
+}
+
+// Paints every slat screen of the shown floor: each slat as a small filled box, the selected screen amber.
+void PlanCanvas::paintSlatScreens(QPainter* painter)
+{
+    if (overlay_.slatScreens.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    const qreal dash = t.proposalDash();
+    for (const OverlaySlatScreen& entry : overlay_.slatScreens) {
+        const bool selected = selectionKind_ == SelectionKind::SlatScreen && entry.id == selectionId_;
+        const QColor accent = selected || entry.problem ? t.signalAmber() : t.signalBlue();
+        QColor fill = accent;
+        fill.setAlpha(t.roomFillAlpha() * (selected ? 3 : 2));
+        QPen pen(accent, selected ? 1.5 : 1.0);
+        if (entry.problem && !selected)
+            pen.setDashPattern({dash, dash});
+        painter->setPen(pen);
+        painter->setBrush(fill);
+        for (const QPolygonF& slat : entry.slats)
+            painter->drawPolygon(view.map(slat));
+    }
+}
+
 // The drawn dormer with an id.
 const OverlayDormer* PlanCanvas::dormer(const QString& id) const
 {
@@ -1225,6 +1266,10 @@ bool PlanCanvas::event(QEvent* event)
                 text = entry.tip;
         if (const OverlayDormer* over = dormer(dormerAt(scene)))
             text = over->tip;
+        const QString screen = slatScreenAt(scene);
+        for (const OverlaySlatScreen& entry : overlay_.slatScreens)
+            if (!screen.isEmpty() && entry.id == screen)
+                text = entry.tip;
         const QString light = lightAt(scene);
         for (const OverlayLight& entry : overlay_.lights)
             if (!light.isEmpty() && entry.id == light)

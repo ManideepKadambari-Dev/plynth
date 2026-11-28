@@ -147,7 +147,7 @@ Json buildPartToJson(const BuildPart& part)
     json["plynth_kind"] = part.kind;
     json["plynth_id"] = part.id;
     json["bevel"] = part.bevel;
-    json["uv"] = part.uv == PartUv::Along ? "along" : "world";
+    json["uv"] = part.uv == PartUv::Along ? "along" : part.uv == PartUv::Grain ? "grain" : "world";
     json["prisms"] = std::move(prisms);
     json["faces"] = std::move(faces);
     json["sweeps"] = std::move(sweeps);

@@ -202,7 +202,7 @@ int main(int argc, char* argv[])
                                       QStringLiteral("Open the terminal and type this text. For checks only."),
                                       QStringLiteral("text"));
     QCommandLineOption toolOption(QStringLiteral("tool"),
-                                  QStringLiteral("Activate a tool: select, scale, wall, opening, room, stair, light, light-strip, canopy, deck, railing, dormer, site, furniture or detect. For checks only."),
+                                  QStringLiteral("Activate a tool: select, scale, wall, opening, room, stair, light, light-strip, canopy, deck, railing, slat-screen, dormer, site, furniture or detect. For checks only."),
                                   QStringLiteral("name"));
     QCommandLineOption wallCheckOption(QStringLiteral("wall-check"),
                                        QStringLiteral("With --screenshot, drive the plan with the mouse: guides:x1,y1,x2,y2, join:point,x,y "
@@ -384,6 +384,11 @@ int main(int argc, char* argv[])
                                                       "roof type id last (flat when left out), as the Canopy tool does, and select it. "
                                                       "Repeat for several. For checks only."),
                                        QStringLiteral("x,y;x,y;x,y[;type]"));
+    QCommandLineOption addSlatScreenOption(QStringLiteral("add-slat-screen"),
+                                           QStringLiteral("Add a slat screen on the shown floor in front of a wall, given as wall-id,left or "
+                                                          "wall-id,right, as the Slat screen tool does, and select it. For checks only. "
+                                                          "May be given more than once."),
+                                           QStringLiteral("wall,side"));
     QCommandLineOption canopyDraftOption(QStringLiteral("canopy-draft"),
                                          QStringLiteral("Activate the Canopy tool and show an outline being drawn through x,y;x,y;... in metres, "
                                                         "the last place standing for the cursor. For checks only."),
@@ -414,6 +419,7 @@ int main(int argc, char* argv[])
     parser.addOption(addLightOption);
     parser.addOption(addCanopyOption);
     parser.addOption(canopyDraftOption);
+    parser.addOption(addSlatScreenOption);
     parser.addOption(lightStripToolOption);
     parser.addOption(addLightStripOption);
     parser.addOption(lightStripDraftOption);
@@ -622,7 +628,8 @@ int main(int argc, char* argv[])
                                 QStringLiteral("opening"), QStringLiteral("room"), QStringLiteral("stair"),
                                 QStringLiteral("furniture"), QStringLiteral("detect"), QStringLiteral("light"),
                                 QStringLiteral("light-strip"), QStringLiteral("canopy"), QStringLiteral("deck"),
-                                QStringLiteral("railing"), QStringLiteral("dormer"), QStringLiteral("site")};
+                                QStringLiteral("railing"), QStringLiteral("slat-screen"), QStringLiteral("dormer"),
+                                QStringLiteral("site")};
         if (!names.contains(parser.value(toolOption).toLower()))
             return kExitBadArguments;
     }
@@ -1093,6 +1100,11 @@ int main(int argc, char* argv[])
         window.addLightForCheck(place.x, place.y, place.kind);
     for (const CanopyPlace& place : canopyPlaces)
         window.addCanopyForCheck(place.outline, place.type);
+    for (const QString& value : parser.values(addSlatScreenOption)) {
+        const QStringList parts = value.split(QLatin1Char(','));
+        if (parts.size() == 2)
+            window.addSlatScreenForCheck(parts[0].trimmed(), parts[1].trimmed());
+    }
     if (!canopyDraft.empty())
         window.showCanopyDraftForCheck(canopyDraft);
     if (parser.isSet(lightStripToolOption))

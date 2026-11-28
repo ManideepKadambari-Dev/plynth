@@ -16,7 +16,8 @@ New building tools:
 - A modern facade: cladding zones with their own material, sliding doors, fixed windows, glass walls and corner glass.
 - Round, square and tapered column generators and a louvers generator.
 - Check build lists the problems a build would have without running Blender.
-- New tool keys: L light, K light strip, C canopy, B deck, H railing, M dormer, Y site.
+- Slat screens: timber slats or fins standing in front of a wall or window, with a tool, a Properties group and CLI commands.
+- New tool keys: L light, K light strip, C canopy, B deck, H railing, J slat screen, M dormer, Y site.
 - A tenth sample material, grass.
 
 Export and engines:

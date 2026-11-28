@@ -795,7 +795,7 @@ void MainWindow::buildMenus()
     const std::array<ToolId, kToolCount>& toolIds = kStripTools;
     const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
                                                    Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_K, Qt::Key_C, Qt::Key_B,
-                                                   Qt::Key_H, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D};
+                                                   Qt::Key_H, Qt::Key_J, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolStrip::toolName(id)),
@@ -1298,6 +1298,13 @@ bool MainWindow::addLightForCheck(double x, double y, const QString& kind)
 bool MainWindow::addCanopyForCheck(const std::vector<plynth::Vec2>& outline, const QString& roofType)
 {
     return tools_->placeCanopy(outline, roofType.toLower().toStdString());
+}
+
+// For checks only: adds a slat screen on a wall face of the shown floor, as the Slat screen tool does, and selects it.
+bool MainWindow::addSlatScreenForCheck(const QString& wall, const QString& side)
+{
+    const std::optional<plynth::WallSide> face = plynth::wallSideFromName(side.toStdString());
+    return face.has_value() && tools_->placeSlatScreen(wall.toStdString(), *face);
 }
 
 // For checks only: shows the Canopy tool with an outline being drawn.
@@ -2009,6 +2016,9 @@ void MainWindow::validateSelection()
         case SelectionKind::Dormer:
             found = plynth::findDormer(*floor, id) != nullptr;
             break;
+        case SelectionKind::SlatScreen:
+            found = plynth::findSlatScreen(*floor, id) != nullptr;
+            break;
         case SelectionKind::Site: {
             const plynth::Plan& plan = doc_.plan();
             const bool shown = plynth::groundLevelFloor(plan).id == floor->id;
@@ -2106,6 +2116,8 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Deck;
     else if (key == QStringLiteral("railing"))
         id = ToolId::Railing;
+    else if (key == QStringLiteral("slat-screen"))
+        id = ToolId::SlatScreen;
     else if (key == QStringLiteral("dormer"))
         id = ToolId::Dormer;
     else if (key == QStringLiteral("site"))
@@ -2158,6 +2170,8 @@ void MainWindow::selectById(const QString& id)
             kind = SelectionKind::Railing;
         if (plynth::findDormer(floor, key) != nullptr)
             kind = SelectionKind::Dormer;
+        if (plynth::findSlatScreen(floor, key) != nullptr)
+            kind = SelectionKind::SlatScreen;
         const plynth::Plan& plan = doc_.plan();
         if (plynth::groundLevelFloor(plan).id == floor.id &&
             (key == kGroundSelection || plynth::findBoundary(plan, key) != nullptr ||

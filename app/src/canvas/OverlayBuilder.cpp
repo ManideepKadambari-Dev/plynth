@@ -13,6 +13,7 @@
 #include <plynth/core/Roofs.h>
 #include <plynth/core/Storeys.h>
 #include <plynth/core/RoomTypes.h>
+#include <plynth/core/SlatScreens.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/catalog/ItemAssets.h>
@@ -232,6 +233,69 @@ void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double
     }
 }
 
+// Turns a slat screen into the footprints of its slats in image pixels.
+OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth::SlatScreen& screen, double ppm)
+{
+    OverlaySlatScreen out;
+    out.id = fromCore(screen.id);
+    const plynth::Wall* wall = plynth::findWall(floor, screen.wall);
+    const plynth::WallCurve curve = wall ? plynth::wallCurve(floor, *wall) : plynth::WallCurve{};
+    if (!wall || !curve.valid || !(curve.length > 0.0)) {
+        out.problem = true;
+        out.tip = QObject::tr("Slat screen %1. Its wall %2 is gone, so it is left out of the build.")
+                      .arg(out.id, fromCore(screen.wall));
+        return out;
+    }
+    const plynth::Status valid = plynth::checkSlatScreen(screen);
+    const plynth::SlatLayout layout = plynth::layoutSlats(screen, curve.length, plynth::wallHeight(floor, *wall));
+    const bool horizontal = screen.direction == "horizontal";
+    const double side = screen.side == plynth::WallSide::Right ? 1.0 : -1.0;
+    const double back = wall->thickness / 2.0 + screen.offset;
+    const double front = back + screen.slatDepth;
+    const auto place = [&](double u, double w) {
+        const double at = std::clamp(u, 0.0, curve.length);
+        const plynth::Vec2 base = plynth::pointAlong(curve, at);
+        const plynth::Vec2 away = plynth::rightOf(plynth::tangentAlong(curve, at));
+        return plynth::Vec2{base.x + away.x * side * w, base.y + away.y * side * w};
+    };
+    const auto strip = [&](double from, double to) {
+        const int count =
+            curve.curved ? plynth::arcSegmentCount(curve.radius, std::fabs(curve.sweep) * (to - from) / curve.length) : 1;
+        std::vector<plynth::Vec2> ring;
+        for (int k = 0; k <= count; ++k)
+            ring.push_back(place(from + (to - from) * k / count, back));
+        for (int k = count; k >= 0; --k)
+            ring.push_back(place(from + (to - from) * k / count, front));
+        return toPolygon(ring, ppm);
+    };
+    if (!layout.slats.empty()) {
+        if (horizontal) {
+            out.slats.append(strip(layout.from, layout.to));
+        } else {
+            for (const plynth::SlatLayout::Slat& slat : layout.slats)
+                out.slats.append(strip(slat.low, slat.high));
+        }
+        out.area = horizontal ? strip(layout.from, layout.to) : strip(layout.slats.front().low, layout.slats.back().high);
+    }
+    QStringList sentences{QObject::tr("Slat screen %1, %2 slats, %3 m wide, %4 m apart")
+                              .arg(out.id)
+                              .arg(layout.slats.size())
+                              .arg(screen.slatWidth, 0, 'f', 3)
+                              .arg(screen.gap, 0, 'f', 3)};
+    if (!valid.ok()) {
+        out.problem = true;
+        sentences << fromCore(valid.message);
+    }
+    if (layout.tooMany || layout.cut) {
+        out.problem = true;
+        sentences << (layout.tooMany ? QObject::tr("It would need too many slats, so it is left out of the build.")
+                      : layout.slats.empty() ? QObject::tr("There is no room for a slat, so it is left out of the build.")
+                                             : QObject::tr("It reaches past the wall and is cut to fit."));
+    }
+    out.tip = sentences.join(QLatin1Char('\n'));
+    return out;
+}
+
 // Turns a dormer into its cut, front and tip in image pixels. The placement is in world X and Y, so worldToPlan
 // turns it back into plan x and y.
 OverlayDormer makeOverlayDormer(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Dormer& dormer,
@@ -394,6 +458,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
     }
     for (const plynth::Railing& railing : floor.railings)
         overlay.railings.append(makeOverlayRailing(floor, railing, ppm));
+    for (const plynth::SlatScreen& screen : floor.slatScreens)
+        overlay.slatScreens.append(makeOverlaySlatScreen(floor, screen, ppm));
 
     if (!floor.dormers.empty()) {
         const std::vector<double> levels = plynth::floorElevations(plan);

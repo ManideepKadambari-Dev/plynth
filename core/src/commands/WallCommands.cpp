@@ -106,6 +106,9 @@ Status RemoveWallCommand::apply(Project& project)
     for (const Item& i : floor->items) {
         if (i.wall == wallId_) return fail(ErrorCode::InUse, "The wall " + wallId_ + " has the item " + i.id + " mounted on it.");
     }
+    for (const SlatScreen& s : floor->slatScreens) {
+        if (s.wall == wallId_) return fail(ErrorCode::InUse, "The wall " + wallId_ + " has the slat screen " + s.id + " before it.");
+    }
     const auto it = std::find_if(floor->walls.begin(), floor->walls.end(), [&](const Wall& w) { return w.id == wallId_; });
     floorId_ = floor->id;
     index_ = static_cast<std::size_t>(it - floor->walls.begin());

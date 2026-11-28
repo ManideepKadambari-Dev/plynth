@@ -1340,7 +1340,81 @@ An overhang that reaches more than 3 m past the walls of the floor below is stil
 
 | Code | Severity | Meaning |
 |---|---|---|
+| `slat_screen_wall_missing`, `slat_screen_outside_wall`, `slat_screen_too_many` | warning | The slat screen problems listed under `slat-screen list`. The `object` is the screen. |
 | `floor_overhang` | warning | The upper floor reaches further past the walls of the floor below than stands without posts or brackets. The `floor` and `object` are the upper floor. The message says how far. |
+
+### Slat screens
+
+A slat screen is a row of slats standing in front of one face of a wall, for example vertical timber battens beside a window or a glass balcony. It stands `--offset` metres out from the wall face, so it never cuts an opening. The slats are plain boxes joined into one object, `<floor>_<id>_SlatScreen`, with the grain running along each slat. In the unreal profile one simple collision box covers the screen. The slat screen commands follow the edit rules of every command that changes the plan; `slat-screen list` only reads.
+
+A slat screen entry looks like this:
+
+```json
+{"id":"sl1","floor":"f1","wall":"w1","side":"left","start":null,"end":null,"offset":0.1,"bottom":0.0,"top":null,"slat_width":0.06,"slat_depth":0.04,"gap":0.04,"direction":"vertical","material":null,"slats":40,"problems":[]}
+```
+
+| Field | Meaning |
+|---|---|
+| `wall`, `side` | The wall and the face of it the screen stands on, `left` or `right` seen from the wall's first point toward its second. |
+| `start`, `end` | The stretch of wall covered, in metres along the wall. `null` is the wall's start or end. |
+| `offset` | The gap from the wall face to the back of the slats. |
+| `bottom`, `top` | Heights above the floor's level. `top` `null` is the wall's height. |
+| `slat_width`, `slat_depth`, `gap` | The size of each slat across the screen and out from the wall, and the space between slats. |
+| `direction` | `vertical` (upright slats side by side) or `horizontal` (level slats stacked up the wall). |
+| `material` | A library material, or `null` for the project's deck default, a timber look. |
+| `slats` | How many slats fit. They are spread evenly and centred, so the first and last stay inside the range. |
+| `problems` | The build problems about this screen. |
+
+### slat-screen add
+
+Adds a screen in front of a wall.
+
+| Option | Meaning |
+|---|---|
+| `--wall <id>` | Required. The wall of the screen. |
+| `--side <left or right>` | The wall face. Default `right`. |
+| `--start <metres>`, `--end <metres>` | The stretch of wall covered. Default: the whole wall. |
+| `--offset <metres>` | Gap from the wall face, 0 to 2. Default 0.1. |
+| `--bottom <metres>`, `--top <metres>` | Heights above the floor, 0 to 20. Defaults: 0 and the wall's height. |
+| `--slat-width <metres>`, `--slat-depth <metres>`, `--gap <metres>` | 0.01 to 0.5, 0.01 to 0.5 and 0.005 to 1. Defaults 0.06, 0.04 and 0.04. |
+| `--direction <vertical or horizontal>` | Default `vertical`. |
+| `--material <id or none>` | A library material. |
+| `--library <folder>` | The library the material is checked in. Default: the one in the settings. |
+
+```
+plynth slat-screen add --wall w1 --side left
+plynth slat-screen add --wall w1 --side left --start 1 --end 3 --top 2.4 --slat-width 0.08 --gap 0.05
+```
+
+An unknown wall is `not_found`, a bad value `invalid_value`, a side that is not `left` or `right` `bad_arguments`. The answer is the screen entry.
+
+### slat-screen set
+
+Changes a screen. Give its id and at least one option of `slat-screen add`. What you leave out stays. `--full-length` clears `--start` and `--end`, `--full-height` clears `--top`, and `--material none` clears the material. All changes are one step. An unknown screen is `not_found`.
+
+```
+plynth slat-screen set sl1 --gap 0.1 --direction horizontal
+```
+
+### slat-screen remove
+
+Removes a screen. An unknown screen is `not_found`. `wall remove` refuses a screen id with `invalid_value` and points to `slat-screen remove`. It also refuses a wall that has a screen before it (`in_use`); `wall remove --cascade` removes the screens with the wall.
+
+```
+plynth slat-screen remove sl1
+```
+
+### slat-screen list
+
+Lists the screens of every floor, or of one floor with `--floor <id>`, as `{"slat_screens":[...]}`.
+
+**Slat screen problem codes.** The entry lists them, and `build --check` and the build report list them with the screen as the `object`.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `slat_screen_wall_missing` | warning | The wall of the screen is gone. The screen is left out. |
+| `slat_screen_outside_wall` | warning | The range or top reaches past the wall, so the screen is cut to fit, or nothing is left and it is left out. |
+| `slat_screen_too_many` | warning | More than 2000 slats would fit. The screen is left out. |
 
 ### Dormers
 

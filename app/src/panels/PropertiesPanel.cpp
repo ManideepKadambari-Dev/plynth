@@ -15,6 +15,7 @@
 #include "canvas/OverlayBuilder.h"
 #include "tools/LightStripTool.h"
 #include "panels/RailingGroup.h"
+#include "panels/SlatScreenGroup.h"
 #include "panels/SiteGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
@@ -141,6 +142,7 @@ constexpr int kRailingPage = 14;
 constexpr int kDormerPage = 15;
 constexpr int kSitePage = 16;
 constexpr int kCladdingPage = 17;
+constexpr int kSlatScreenPage = 18;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -179,6 +181,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildDormerPage();
     buildSitePage();
     buildCladdingPage();
+    buildSlatScreenPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -2022,6 +2025,10 @@ void PropertiesPanel::refresh()
         page = kRailingPage;
         railingGroup_->refresh();
         break;
+    case SelectionKind::SlatScreen:
+        page = kSlatScreenPage;
+        slatScreenGroup_->refresh();
+        break;
     case SelectionKind::Dormer:
         page = kDormerPage;
         refreshDormer();
@@ -2875,6 +2882,16 @@ void PropertiesPanel::buildRailingPage()
     makePage(&grid);
     railingGroup_ = new RailingGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : railingGroup_->editors())
+        editors_.push_back(editor);
+}
+
+// The page for a selected slat screen: the Slat screen group with its wall, range, heights, slats and material.
+void PropertiesPanel::buildSlatScreenPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    slatScreenGroup_ = new SlatScreenGroup(document_, controller_, selection_, grid, this);
+    for (QWidget* editor : slatScreenGroup_->editors())
         editors_.push_back(editor);
 }
 

@@ -74,6 +74,9 @@ public:
     // For checks: adds a canopy over an outline in metres with a roof type, as the Canopy tool does, and selects
     // it. False when it was refused.
     bool placeCanopy(const std::vector<plynth::Vec2>& outline, const std::string& roofType);
+    // For checks: adds a slat screen on the left or right face of a wall of the shown floor and selects it. False
+    // when it was refused.
+    bool placeSlatScreen(const plynth::Id& wall, plynth::WallSide side);
     // For checks: switches to the Deck tool and shows an outline being drawn, in metres, with the cursor at its
     // last corner. False when the tool is not available.
     bool showDeckDraft(const std::vector<plynth::Vec2>& corners);

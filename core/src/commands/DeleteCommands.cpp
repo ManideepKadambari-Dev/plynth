@@ -9,6 +9,7 @@
 #include "plynth/core/commands/PointCommands.h"
 #include "plynth/core/commands/RailingCommands.h"
 #include "plynth/core/commands/RoomCommands.h"
+#include "plynth/core/commands/SlatScreenCommands.h"
 #include "plynth/core/commands/SiteCommands.h"
 #include "plynth/core/commands/LightCommands.h"
 #include "plynth/core/commands/LightStripCommands.h"
@@ -47,6 +48,7 @@ struct FloorRemovals {
     std::set<Id> railings;
     std::set<Id> dormers;
     std::set<Id> cladding;
+    std::set<Id> slatScreens;
 };
 
 // Works out what goes with the named objects of one floor and adds their removals to the group in order.
@@ -90,6 +92,11 @@ void addFloorRemovals(const Floor& floor, FloorRemovals& named, DeleteSet& remov
         if (!named.lights.count(l.id)) continue;
         removes.lights.push_back(l.id);
         group.add(std::make_unique<RemoveLightCommand>(l.id));
+    }
+    for (const SlatScreen& s : floor.slatScreens) {
+        if (!named.slatScreens.count(s.id) && !named.walls.count(s.wall)) continue;
+        removes.slatScreens.push_back(s.id);
+        group.add(std::make_unique<RemoveSlatScreenCommand>(s.id));
     }
     for (const Canopy& c : floor.canopies) {
         if (!named.canopies.count(c.id)) continue;
@@ -205,7 +212,7 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
         const Floor* found = findFloorContaining(plan, id);
         if (!found)
             return refuse(ErrorCode::NotFound, "There is no point, wall, room, opening, item, stair, light, light strip, "
-                                               "canopy, deck, railing, dormer, cladding zone or site element " + id + ".");
+                                               "canopy, deck, railing, dormer, cladding zone, slat screen or site element " + id + ".");
         if (floor && floor != found) return refuse(ErrorCode::InvalidValue, "The items are on different floors.");
         floor = found;
         if (findPoint(*found, id)) {
@@ -234,10 +241,12 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
             named.dormers.insert(id);
         } else if (findCladding(*found, id)) {
             named.cladding.insert(id);
+        } else if (findSlatScreen(*found, id)) {
+            named.slatScreens.insert(id);
         } else {
             return refuse(ErrorCode::NotFound, "The id " + id +
                                                    " is not a point, wall, room, opening, item, stair, light, light strip, "
-                                                   "canopy, deck, railing, dormer, cladding zone or site element.");
+                                                   "canopy, deck, railing, dormer, cladding zone, slat screen or site element.");
         }
     }
 

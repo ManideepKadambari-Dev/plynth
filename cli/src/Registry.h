@@ -46,6 +46,7 @@ std::vector<CommandSpec> deckCommands();
 std::vector<CommandSpec> railingCommands();
 std::vector<CommandSpec> roofCommands();
 std::vector<CommandSpec> canopyCommands();
+std::vector<CommandSpec> slatScreenCommands();
 std::vector<CommandSpec> dormerCommands();
 std::vector<CommandSpec> roomCommands();
 std::vector<CommandSpec> detectCommands();
