@@ -28,14 +28,20 @@ std::vector<RoofFace> profileFaces(const RoofInput& input, Vec2 n, const std::ve
     std::vector<roofparts::Piece> pieces;
     std::vector<roofparts::BreakLine> breaks;
     const Vec2 along{-n.y, n.x};
+    // The strips are the differences of nested halves, so two strips share every point of the line between them
+    // and no hairline of rounding is left between them.
+    std::vector<std::vector<WorldPolygon>> halves(count + 1);
+    halves[0] = input.eaves;
+    for (std::size_t k = 1; k < count; ++k) {
+        halves[k] = halves[k - 1].empty() ? halves[k - 1]
+                                          : roofparts::keepHalf(input.eaves, {n.x * profile[k].s, n.y * profile[k].s}, n);
+    }
     for (std::size_t k = 0; k < count; ++k) {
         const ProfilePoint a = profile[k];
         const ProfilePoint b = profile[k + 1];
         const double m = (b.z - a.z) / (b.s - a.s);
         planes[k] = {m * n.x, m * n.y, a.z - m * a.s};
-        std::vector<WorldPolygon> area = input.eaves;
-        if (k > 0 && !area.empty()) area = roofparts::keepHalf(area, {n.x * a.s, n.y * a.s}, n);
-        if (k + 1 < count && !area.empty()) area = roofparts::keepHalf(area, {n.x * b.s, n.y * b.s}, {-n.x, -n.y});
+        std::vector<WorldPolygon> area = halves[k].empty() ? halves[k] : roofparts::without(halves[k], halves[k + 1]);
         if (k > 0) breaks.push_back({{n.x * a.s, n.y * a.s}, along});
         if (!area.empty()) pieces.push_back({std::move(area), planes[k]});
     }

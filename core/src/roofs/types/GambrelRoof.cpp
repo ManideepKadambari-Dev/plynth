@@ -63,13 +63,14 @@ public:
         const auto add = [&pieces](std::vector<WorldPolygon> area, const roofparts::Plane& plane) {
             if (!area.empty()) pieces.push_back({std::move(area), plane});
         };
-        const Vec2 back{-n.x, -n.y};
-        add(roofparts::keepHalf(input.eaves, acrossAt(n, hi - run), n), lowerA);
-        std::vector<WorldPolygon> sideA = roofparts::keepHalf(input.eaves, acrossAt(n, mid), n);
-        if (!sideA.empty()) add(roofparts::keepHalf(sideA, acrossAt(n, hi - run), back), upperA);
-        std::vector<WorldPolygon> sideB = roofparts::keepHalf(input.eaves, acrossAt(n, mid), back);
-        if (!sideB.empty()) add(roofparts::keepHalf(sideB, acrossAt(n, lo + run), n), upperB);
-        add(roofparts::keepHalf(input.eaves, acrossAt(n, lo + run), back), lowerB);
+        // Each piece is the difference of two halves cut once, so neighbours share the line between them exactly.
+        const std::vector<WorldPolygon> aboveLow = roofparts::keepHalf(input.eaves, acrossAt(n, lo + run), n);
+        const std::vector<WorldPolygon> aboveMid = roofparts::keepHalf(input.eaves, acrossAt(n, mid), n);
+        const std::vector<WorldPolygon> aboveHigh = roofparts::keepHalf(input.eaves, acrossAt(n, hi - run), n);
+        add(aboveHigh, lowerA);
+        if (!aboveMid.empty()) add(roofparts::without(aboveMid, aboveHigh), upperA);
+        if (!aboveLow.empty()) add(roofparts::without(aboveLow, aboveMid), upperB);
+        add(roofparts::without(input.eaves, aboveLow), lowerB);
 
         const std::vector<roofparts::BreakLine> breaks{{acrossAt(n, mid), input.direction},
                                                        {acrossAt(n, hi - run), input.direction},
