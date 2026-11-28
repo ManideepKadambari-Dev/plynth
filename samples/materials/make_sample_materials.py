@@ -460,7 +460,7 @@ MATERIALS = [
         "name": "Light render", "groups": ["exterior", "wall"], "tags": ["facade", "plaster", "render", "sand"],
         "tile_size": {"width": 1.0, "height": 1.0}}),
     ("stone_cladding", stone_cladding, {
-        "name": "Stone cladding", "groups": ["exterior", "wall"], "tags": ["blocks", "grey", "split face", "stone"],
+        "name": "Stone cladding", "groups": ["exterior", "wall"], "tags": ["blocks", "grey", "split_face", "stone"],
         "tile_size": {"width": 1.2, "height": 0.6}}),
     ("timber_cladding", timber_cladding, {
         "name": "Timber cladding", "groups": ["exterior", "wall"], "tags": ["battens", "boards", "timber", "vertical", "wood"],
