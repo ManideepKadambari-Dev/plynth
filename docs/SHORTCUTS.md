@@ -36,6 +36,7 @@ Setting the plan image can be undone. A new project from an image starts with th
 | O | Opening tool |
 | R | Room tool |
 | T | Stair tool, to place a stair |
+| L | Light tool, to place a ceiling light marker |
 | K | Light strip tool, to draw a line of light or light the steps of a stair |
 | C | Canopy tool, to draw a roof over an open area |
 | B | Deck tool, to draw a deck or terrace |
@@ -64,7 +65,7 @@ The menu shows the name of the change, for example "Undo Set plan image". The it
 
 The tool keys work when the canvas has focus. While you type in a box in the properties panel, or in the terminal, a letter is typed into it and does not switch tools, and Delete and Backspace edit the text instead of deleting a plan item.
 
-The Scale tool needs a plan image. The Wall, Opening, Room, Stair, Furniture and Detect tools also need a scale, and the tooltip then says "Set the scale first (S)". The Furniture tool needs a library folder too. While the command line is editing the project, the tools are disabled and the Select tool is used.
+The Scale tool needs a plan image. Every tool except Select also needs a scale, and the tooltip then says "Set the scale first (S)". The Furniture tool needs a library folder too. While the command line is editing the project, the tools are disabled and the Select tool is used.
 
 ## View
 
@@ -164,6 +165,7 @@ These keys and clicks work with the tools. The Select tool is the default.
 | Left click | Room | Make a room inside a closed area, or change the type of the room you click |
 | Left click on a wall | Opening | Add an opening where the amber outline is. |
 | Ctrl | Opening | Place freely instead of in steps of 5 cm. Hold it while you move and click. |
+| Left click | Light | Place a ceiling light marker. Ctrl places freely. Drag a marker to move it. |
 | Left click | Furniture | Mark a place and open the picker there. Pick an asset to place it. |
 | Esc or click outside the picker | Furniture | Close the picker and place nothing |
 | Enter | Detect | Accept the proposals as one undo step. Ctrl+Z takes them away again. |

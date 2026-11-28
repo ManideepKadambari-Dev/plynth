@@ -83,15 +83,20 @@ A strip of buttons sits at the left edge of the plan. The active tool is the one
 | Wall | W | Draw walls |
 | Opening | O | Place doors, windows and other openings on walls |
 | Room | R | Turn a closed area into a room |
-| Stair | T | Place a stair that climbs to the next floor up |
-| Canopy | C | Draw a roof over an open area, such as a porch or a carport |
-| Furniture | P | Place furniture from the library |
+| Stair | T | Place a stair that climbs to the next floor up, outside steps or a ramp |
+| Light | L | Place a ceiling light marker |
 | Light strip | K | Draw a line of light, or light the steps of a stair |
+| Canopy | C | Draw a roof over an open area, such as a porch or a carport |
+| Deck | B | Draw a deck, porch or terrace outside the walls |
+| Railing | H | Draw a railing along a line, or round a deck |
+| Dormer | M | Place a dormer on a pitched roof |
+| Site | Y | Draw the ground, paths, fences, boundary walls and gates round the building |
+| Furniture | P | Place furniture from the library |
 | Detect | D | Find walls, openings and rooms in the plan image for you |
 
 The status bar at the bottom shows the position of the cursor in metres and a short hint for the active tool. If a tool cannot do what you asked, the reason shows there in amber for a few seconds instead of in a dialog.
 
-The Scale tool needs a plan image. The Wall, Opening, Room, Stair, Furniture and Detect tools also need a scale, because without one a click cannot be turned into metres. Until the scale is set, their buttons are greyed and their tooltips say "Set the scale first (S)". The Furniture tool also needs a library folder, and says "No library folder is set." without one. While the command line is editing the project, the Scale, Wall, Opening, Room, Furniture and Detect tools are disabled and you can only select. You can still click to look at things.
+The Scale tool needs a plan image. Every tool except Select also needs a scale, because without one a click cannot be turned into metres. Until the scale is set, their buttons are greyed and their tooltips say "Set the scale first (S)". The Furniture tool also needs a library folder, and says "No library folder is set." without one. While the command line is editing the project, the Scale, Wall, Opening, Room, Furniture and Detect tools are disabled and you can only select. You can still click to look at things.
 
 ## The side panel and the app's windows
 
@@ -509,22 +514,41 @@ Turn on **View > Roof sections** (Alt+R) to see the roof sections of the shown f
 
 With nothing selected, the **Roof default** group in the Properties panel sets the default. With a section selected, the same fields set that section. Only the fields the type uses are shown.
 
-| Type | Pitch | Direction | Overhang | Parapet | Shape |
-|---|---|---|---|---|---|
-| Flat | no | no | yes, but not with a parapet | yes | A thin layer, with a low wall round the edge. |
-| Gable | yes | yes, the ridge | yes | no | Two slopes meeting at a ridge, with a vertical triangle at each end. |
-| Hip | yes | no | yes | no | A slope on every side, meeting at a ridge or a point. |
-| Shed | yes | yes, the way it falls | yes | no | One slope. |
-| Sawtooth | yes | yes, the ridges | yes | no | A row of 3 m wide slopes, each with a vertical glass face on its high side. |
+There are twenty types. The table says which settings each one uses and what it builds.
+
+| Type | Settings it uses | Shape |
+|---|---|---|
+| Flat | overhang, parapet | A thin layer, with a low wall round the edge. A flat roof with a parapet has no overhang. |
+| Green | overhang, parapet | A flat roof with a planting layer on top, edged by the parapet or a low strip along the eaves. |
+| Gable | pitch, direction, overhang | Two slopes meeting at a ridge, with a vertical triangle at each end. |
+| Hip | pitch, overhang | A slope on every side, meeting in hips, valleys and ridges. Works for any outline. |
+| Pyramid | pitch, overhang | Every edge rises to one point above the middle. |
+| Dutch gable | pitch, overhang, break ratio | A hip roof with a small gable at the top of each hip end. |
+| Jerkinhead | pitch, direction, overhang, break ratio | A gable whose ends are clipped by a small hip. |
+| Shed | pitch, direction, overhang | One slope. |
+| Sawtooth | pitch, direction, overhang | A row of 3 m wide slopes, each with a vertical glass face on its high side. |
+| Gambrel | pitch, direction, overhang, second pitch, break ratio | A barn roof: a gable with two slopes on each side, the lower steeper. |
+| Mansard | pitch, overhang, second pitch, break ratio | A hip roof with two slopes on every side. |
+| Saltbox | pitch, direction, overhang, ridge offset | A gable whose ridge is moved off the middle, so one side is longer. |
+| Butterfly | pitch, direction, overhang, ridge offset | Two slopes falling inward to a valley. |
+| Bonnet | pitch, overhang, second pitch, break ratio | A hip roof with a flatter kick at the eaves. |
+| Clerestory | pitch, direction, overhang, ridge offset, rise | Two sheds at different heights, with a band of glass between them. |
+| A-frame | pitch, direction, overhang | A steep gable whose slopes come down nearly to the ground. Needs a pitch of at least 45. |
+| M-shaped | pitch, direction, overhang | Two gables side by side, with a valley between them. |
+| Barrel | direction, overhang, rise | A vault along the direction. |
+| Dome | overhang, rise | A dome over the section. |
+| Bow | direction, overhang, rise | A curved shed. |
 
 - **Pitch** is the slope in degrees above level. A pitched roof needs at least 5 and at most 75.
 - **Direction** is in degrees, measured clockwise on the plan from the right. Tick **Automatic direction** to let Plynth run the ridge along the longer side of the section. A shed with automatic direction falls toward the bottom of the plan when the long side runs left to right.
 - **Overhang** is how far the roof reaches past the outer walls, up to 2 m. It stops at the walls of the floor above, so the roof of a low wing never pokes into the taller block.
-- **Parapet** is the height of the low wall round a flat roof, up to 3 m. Zero means none. The wall is 0.2 m thick. A flat roof with a parapet has no overhang.
+- **Parapet** is the height of the low wall round a flat or green roof, up to 3 m. Zero means none. The wall is 0.2 m thick.
+- **Second pitch** is the slope of the upper part of a gambrel, mansard or bonnet roof. **Break ratio** is where the slope changes, or how high a clipped end reaches, as a part of the height.
+- **Ridge offset** moves the ridge or the valley off the middle. **Rise** is how high a barrel, dome or bow curves, or how tall the glass band of a clerestory is.
 
 Roofs are 15 cm thick. A pitched roof that rises against a taller storey can cover its windows, because the slope does not turn away from the wall. For a low wing, choose a flat roof, or a shed that falls away from the wall.
 
-**Hip needs a convex section**, one with no inward corners and no holes. A section shaped like an L cannot have a hip roof. It is built as a gable roof instead, and the Build report window says "A hip roof needs a section without holes or inward corners, so it is built as a gable."
+**Some types need a plain section.** A pyramid, clerestory, A-frame and dome need a section with no inward corners and no holes. When a section does not fit its type, Plynth builds a fallback type instead: a pyramid becomes a hip, a mansard a gambrel, a bonnet a gable, a clerestory a shed, an A-frame a gable, and a barrel, dome or bow a flat roof. The Build report window says which one was built and why.
 
 ### Settings of one section
 
@@ -578,6 +602,140 @@ The Canopy group and the Build problems window list these:
 An upper floor overhangs where its walls reach past the walls of the floor below, for example a jettied storey or a first floor over a carport. There is nothing to set. Draw the outer walls of the upper floor where they belong. On the floor below, the outline of the upper floor shows as a dashed line where it reaches past. In the build, the slab gets a soffit underneath and a fascia along its free edges, and the roof below is cut back under it.
 
 An overhang of more than 3 m past the walls below is still built, but it is reported as a problem, since it needs posts or brackets to stand.
+
+## Decks and outside steps
+
+A deck is a floor outside the walls: a porch, a terrace or a timber deck. You draw its outline on the plan, and the build makes a slab whose top is a set height above the floor's level. Where the outline runs into an outer wall, the deck stops at the wall face.
+
+### Drawing a deck
+
+1. Pick the **Deck** tool (key **B**). It needs a scale.
+2. Click each corner of the deck. **Shift** keeps an edge straight. **Ctrl** places a corner freely. **Backspace** takes back the last corner.
+3. Click the first corner again, or press **Enter**, to add the deck. **Esc** stops.
+
+### The Deck group
+
+Select a deck to change it in the Properties panel:
+
+- **Top** is the height of the deck's top above the floor's level, from 0 to 10 m. It starts at 0.6 m.
+- **Thickness** is the depth of the boards or slab, from 0.05 to 1 m. It starts at 0.15 m.
+- **Skirt** closes the space under the deck down to the floor's level. It is on to start with, and it has its own material.
+- **Material** is the deck's own material. Without one, the project default for decks shows.
+
+Drag a corner to move it. Delete removes the deck. Railings that stood on it stay where they are and stand on their own base height instead.
+
+### Deck problems
+
+| Problem | What it means |
+|---|---|
+| Deck outline not valid | The outline crosses itself, has no area, or lies wholly on walls. The deck is left out. Redraw it. |
+| Deck inside the building | More than half of the deck lies inside the walls of its floor. It is built, so check that this is what you meant. |
+
+### Outside steps and ramps
+
+A stair does not have to climb to a floor above. With the Stair tool, click the bottom step and drag toward the top, onto a deck or to a door. The menu that opens at the end of the drag has **Outside steps** next to the stair types. Outside steps climb from their floor's level up to a deck, a porch or a door sill. They cut no hole in any slab and need no floor above. Plynth works out the rise from the deck or the sill. You can change it in the **Outside steps** group of the Properties panel: set the rise to the deck's **Top** and the steps meet it. Plynth warns when the top of the steps is more than 2 cm from the deck or the sill. **Side cheeks** add solid walls along both sides of a straight flight, and the stair's railings can be switched on or off.
+
+The stair types also include **Ramp**: one sloped walkway instead of steps, as steep as 15 percent. A ramp that is steeper is an error and is left out of the build. A stair can be up to 6 m wide.
+
+## Railings
+
+A railing runs along a line you draw: a balcony, terrace, porch or deck edge. Posts stand at every corner, at the ends and at most 1.5 m apart, and corners are mitred. The build makes the railing and gives it collision.
+
+### Drawing a railing
+
+1. Pick the **Railing** tool (key **H**). It needs a scale.
+2. Click along the edge. **Ctrl** places a point freely.
+3. Press **Enter**, right click, or click the last point again to end the railing. Click the first point to close it. **Esc** stops.
+
+To fence a deck, click the deck instead. Plynth puts railings along its open edges. **Ctrl** and a click on a deck starts a line there. Drag a railing or its points to move them. Delete removes it.
+
+### The Railing group
+
+- **Style**: posts and rails, wooden spindles, metal bars, glass panels, horizontal cables, or a solid half wall.
+- **Height**: from 0.3 to 3 m. Glass panels and half walls reach at most 1.5 m.
+- **Base** is the height of its foot above the floor's level. A railing on a deck stands on the deck's top and follows it when the deck changes.
+- **Material** is for the posts, rails and infill. **Glass material** is for the glass panels.
+
+If the style is not installed, the railing is built with posts and rails and an amber line says so. A railing whose deck was removed stands on its base height.
+
+Columns are not railings. They are generators. The sample generators include round, square and tapered columns. Place one like furniture, then change its height and size in the Properties panel.
+
+## Dormers
+
+A dormer is a small box with its own roof and a window in its front, standing out of a pitched roof. The build cuts it into the main roof, so the covering and its underside are open where it stands.
+
+1. Show the floor whose roof takes the dormer, and pick the **Dormer** tool (key **M**).
+2. Click the pitched roof where the middle of the dormer's front should be. The front stands on the roof face under the click and faces down its slope.
+
+Drag a dormer to move it along the eaves. **Ctrl** moves it freely. Drag the square handles at the ends of its front to change its width. Delete removes it.
+
+The **Dormer** group in the Properties panel sets:
+
+- **Kind**: gable, with a ridge running back into the roof, or shed, with one slope falling toward the front.
+- **Width** and **Depth**, the **Pitch** of the dormer's own roof, and the window's **Width**, **Height** and **Sill**.
+- The **Material** of the front and sides, and the **Roof material** of its own roof.
+
+A dormer must stay on the roof face it stands on: not past the ridge, a hip, a valley, the eaves or the edge of the roof section. When it does not fit, an amber line says why. The roof under it must be pitched. A flat roof takes no dormer.
+
+## The site and the foundation band
+
+The site is what lies round the building at ground level: the ground, paths and other flat surfaces, fences, boundary walls and gates. The foundation band is a low plinth round the bottom of the outer walls of the ground floor. All of it is drawn on the plan of the ground floor.
+
+Pick the **Site** tool (key **Y**). It has five modes, and a right click on the plan opens a menu to switch between them:
+
+| Mode | What you do |
+|---|---|
+| Path | Click the corners of a path, driveway, paving or lawn. Click the first corner, press Enter or right click to close it. |
+| Fence | Click along the line of a fence. Enter, a right click or a click on the last point ends it. A click on the first point closes it. |
+| Wall | The same, for a boundary wall. |
+| Gate | Click on a fence or boundary wall to put a gate there. Drag it along the line to move it. |
+| Ground | Click on the plan to turn on the ground plane and show its settings. |
+
+**Ctrl** places points freely. Drag a site element to move it. Delete removes it.
+
+Select an element to see the **Site** group in the Properties panel:
+
+- A **path** can be a path, driveway, paving or lawn. Its **Thickness** is how far it stands above the ground, from 0 to 0.5 m. Where a later surface overlaps an earlier one, the later one is built.
+- A **fence** has a **Style** from the railing styles, a **Height** and a **Thickness**. **Closed loop** runs it round a whole plot. A fence can become a boundary wall, and the other way round.
+- A **gate** has a **Width**, a **Place** along its line, and **Opens**: swinging, or sliding on a track beside the line. The fence or wall is left open for it.
+- The **Ground plane** is built round the building, cut where the building, decks and paths stand. **Margin** is how far it reaches past everything built.
+
+The **Foundation band** group sets the band's height and how far it steps out from the wall faces. It is cut where a door with no sill meets the ground. Ground, paving, fence, boundary wall and foundation each have a default material in the project materials. Lawns and the ground plane use `grass` to start with.
+
+## Floors below ground and ramps
+
+A basement is a floor below ground. To make one:
+
+1. Right click the lowest floor's tab, choose **Add floor below**, and draw its walls.
+2. Select the floor that is at street level, and tick **Ground floor** in the Floor section of the Properties panel. The floors under it are now below ground.
+
+Every floor keeps its heights. Only the levels move, so the **Level** of a floor below ground is below zero. The build cuts the ground round the walls of every floor below ground. A courtyard inside its walls is left open as a light well. A floor below ground with no walls gets a warning, because nothing holds back the ground. Untick **Ground floor** to put the lowest floor at ground level again.
+
+A stair or ramp from a floor below ground up to the ground floor may stand outside its floor's walls, in the cut. A ramp down to a sunken garage starts on the floor below ground and climbs to the ground floor. Its length is its rise divided by 0.15, so a basement 2.8 m deep gets a ramp 18.7 m long.
+
+## The facade
+
+Two features shape the look of a wall: cladding zones and opening fills.
+
+### Cladding
+
+A cladding zone covers part of one face of a wall with its own material: wood battens, metal panels or stone over a stretch of the facade, instead of the whole wall. It stands out from the face by its depth and is cut round every opening that passes through it. The wall face under it keeps its own material.
+
+Select a wall and press **Right side** or **Left side** in its **Cladding** group. Plynth adds a zone over the widest free stretch of that face. Select the zone to change its **Start** and **End** along the wall, its **Bottom** and **Top** heights, its **Depth** (from 5 mm to 0.2 m) and its **Material**. A zone that lies wholly off the wall face is left out of the build, and a zone that reaches past the ends or the top of the wall is cut to fit. Removing a wall removes its zones, and splitting a wall splits them.
+
+Louvers and fins are not cladding. They are generators: place louvers in front of a wall like furniture, then change the fins in the Properties panel.
+
+### Opening fills
+
+An opening with no catalog door or window fitted gets a built-in **Fill** from the Opening group in the Properties panel:
+
+| Fill | Fits | What it is |
+|---|---|---|
+| Fixed window | window | One pane in a slim frame |
+| Glass wall | window | Glass from the sill up, in a frame with mullions |
+| Sliding door | door | Leaves on a track |
+
+Tick **Corner glass** on a glass wall that meets another glass wall at a corner with the same sill and height. The two join into one corner of glass. With no fill chosen, the type's own fill is built.
 
 ## Curved walls
 
@@ -670,7 +828,7 @@ A save writes each file to a temporary name first and then renames it, so a cras
 
 ### Older projects
 
-Projects made with earlier versions of Plynth open as they are and upgrade by themselves. Nothing is asked and nothing is lost: doors and windows you already had get a hinge on the start of the wall and a swing to the right, the project gets the default sizes, every floor starts with no furniture, and the wall item centre is 1.2 m. Rooms get no wall material of their own, and the project gets the default materials listed under "Materials on walls, rooms and the project". Every floor gets a 0.2 m slab, no stairs and the default roof, so in a project with several floors each upper floor moves up by 0.2 m for every floor below it. The files are written in the new format the next time you save. A project saved by this version cannot be opened by an older version of Plynth, so keep a copy if you still need that.
+Projects made with earlier versions of Plynth open as they are and upgrade by themselves. Nothing is asked and nothing is lost: doors and windows you already had get a hinge on the start of the wall and a swing to the right, the project gets the default sizes, every floor starts with no furniture, and the wall item centre is 1.2 m. Rooms get no wall material of their own, and the project gets the default materials listed under "Materials on walls, rooms and the project". Every floor gets a 0.2 m slab, no stairs and the default roof, so in a project with several floors each upper floor moves up by 0.2 m for every floor below it. The files are written in the new format the next time you save, and the first save copies the old files once into the project's `backup` folder. A project saved by this version cannot be opened by an older version of Plynth. Every older project always opens in a newer one, and a project from a newer Plynth is refused with a message. See [Opening old projects](COMPATIBILITY.md).
 
 ### Autosave and recovery
 
@@ -979,7 +1137,7 @@ Removing a category takes it off every asset that has it. Removing a room type l
 
 The second catalog of the library holds materials: the paint, brick, wood, tile, metal and glass that walls, floors and doors are made of. You bring your own texture images or Blender materials. Plynth turns each one into the same set of image maps, draws a thumbnail, and keeps it in the library.
 
-Open it with **Catalog > Materials catalog** (Ctrl+Shift+M), or click **Materials** in the bar above the plan. It opens in a window of its own. With no library set, the window says "No library folder is set." and has an **Open setup check** button. With a library and no materials, it says "No materials yet." and has an **Add the sample materials** button. That button imports the nine samples that come with Plynth: `white_paint`, `red_brick`, `oak_planks`, `grey_tile`, `painted_wood`, `brushed_steel`, `clear_glass`, `roof_tiles` and `concrete`. New projects use them as their default materials, so add them before your first build. The same action is in **Catalog > Add the sample materials**. Running it twice does nothing the second time.
+Open it with **Catalog > Materials catalog** (Ctrl+Shift+M), or click **Materials** in the bar above the plan. It opens in a window of its own. With no library set, the window says "No library folder is set." and has an **Open setup check** button. With a library and no materials, it says "No materials yet." and has an **Add the sample materials** button. That button imports the ten samples that come with Plynth: `white_paint`, `red_brick`, `oak_planks`, `grey_tile`, `painted_wood`, `brushed_steel`, `clear_glass`, `roof_tiles`, `concrete` and `grass`. New projects use them as their default materials, so add them before your first build. The same action is in **Catalog > Add the sample materials**. Running it twice does nothing the second time.
 
 ### Finding materials
 
@@ -1586,7 +1744,7 @@ A generator is a small Blender script that makes a piece of the building from a 
 
 **Help > Help** (F1) opens the Help window. Its pages are the files in the `docs` folder that comes with Plynth, so the help in the app and the files are the same.
 
-- The list on the left holds the pages: Getting started, User guide, Keyboard shortcuts, CLI developer guide, AI integration guide, Writing generators, About and licenses, and Setup check. A page whose file is missing is left out.
+- The list on the left holds the pages: Getting started, User guide, Keyboard shortcuts, CLI developer guide, AI integration guide, Writing generators, Opening old projects, About and licenses, and Setup check. A page whose file is missing is left out.
 - Type in **Search help** to find words in every page. A hit in a heading comes first, then the other hits in page order. Each hit shows the page, the heading above it and the line. Click one to open the page at that heading.
 - Links to other pages open in the window. Links to web pages open in your browser.
 - **Back** (Alt+Left) and **Forward** (Alt+Right) step through the pages you saw.

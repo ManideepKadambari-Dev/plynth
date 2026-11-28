@@ -13,7 +13,7 @@ You can open the setup check again from **Help > Setup check**. See [Setting up 
 
 ## 2. Add the sample items
 
-The Apartment uses the sample sofa, bed, table and other models, and nine sample materials. Add them to your library once.
+The Apartment uses the sample sofa, bed, table and other models, and ten sample materials. Add them to your library once.
 
 1. Open the **Catalog** menu and choose **Add the sample items**.
 2. Wait a short while. Blender runs in the background and draws a thumbnail for each model and material.

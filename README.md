@@ -22,7 +22,7 @@
   <sub>A cottage drawn, furnished and built with Plynth, with BlenderKit furniture, doors and windows. The garden, porch roof, deck and steps were added in Blender for this picture.</sub>
 </p>
 
-Detect or draw walls, add rooms, doors, windows, stairs, roofs, furniture and materials, and Plynth builds it. Look at the result in the 3D view, then export FBX with textures and collision for your game engine. Unreal Engine is the main target: the export and its quality checks follow Unreal's rules for scale, naming, pivots and `UCX_` collision.
+Detect or draw walls, add rooms, doors, windows, stairs, roofs, furniture and materials, and Plynth builds it. Look at the result in the 3D view, then export a plain FBX with textures, or send it straight into Unreal Engine. Unreal Engine is the main target: the quality checks follow its rules for scale, pivots and naming, and the Unreal Engine link adds `SM_` names and `UCX_` collision.
 
 Everything the app does is also a command that answers in one line of JSON, so a script or your own AI coding assistant can make buildings without the window.
 
@@ -44,8 +44,9 @@ Everything the app does is also a command that answers in one line of JSON, so a
 - Detect walls, doors, windows and rooms from the image with a few sliders, then fix the result by hand. Or draw the walls yourself.
 - Points line up with nearby points while you draw, so walls come out straight. Curved walls and rounded corners too.
 - Rooms with types such as bedroom, kitchen and bathroom. A wall drawn across a room splits it in two.
-- Doors, windows and gaps, with opening shapes you can add, and a wall view to see each wall from the side.
-- Several floors, with straight, L shape, U shape and spiral stairs, and flat, gable, hip, shed and sawtooth roofs.
+- Doors, windows and gaps, with opening shapes you can add, and a wall view to see each wall from the side. Sliding doors, fixed windows, glass walls and corner glass, and cladding zones for a modern facade.
+- Several floors, with straight, L shape, U shape and spiral stairs, ramps and outside steps, and twenty roof types from flat, gable and hip to mansard, butterfly, dome and green roofs. Floors below ground make a basement.
+- Decks and terraces with outside steps, railings in six styles, canopies, dormers, light strips, and a site with ground, paths, fences, boundary walls, gates and a foundation band.
 
 **Build**
 - One click builds the whole building: walls, cut openings with doors and windows, floors, ceilings, slabs, stairs and roofs.
@@ -59,12 +60,12 @@ Everything the app does is also a command that answers in one line of JSON, so a
 - Generators for things such as columns and cabinets, plus set dressing, variations, light markers and trim.
 
 **Export for your game engine** (main target: Unreal Engine)
-- One FBX with applied transforms, named material slots such as `Living_Floor`, a `Textures` folder and `UCX_` collision shapes.
+- A plain FBX any 3D tool can open: applied transforms, plain object names, named material slots such as `Living_Floor` and a `Textures` folder. Engine rules such as `SM_` names and `UCX_` collision are added by the engine link.
 - Grouped export: one FBX for each group of walls, floors and room furniture, which you can rename, merge and rearrange.
 - Modular kit: each unique wall, corner and opening piece written once, with a layout file that says where every copy goes.
-- Quality checks run before anything is written: scale, transforms, naming, UVs, texture sharpness, triangles, materials, collision and more.
+- Quality checks run before anything is written: scale, transforms, naming, UVs, texture sharpness, triangles, materials and more.
 - Optional gameplay data: room volumes, door positions and light positions as JSON.
-- Unreal Engine link: send the building into the Unreal project you have open, under `Content/Plynth/`, and have it updated after every build. Your moves of furniture and groups in Unreal are kept.
+- Unreal Engine link: send the building into the Unreal project you have open, under `Content/Plynth/`, and have it updated after every build. Choose Pack with materials and Grouped. Your moves of furniture and groups in Unreal are kept. The link was tested headless against Unreal Engine 5.8.
 
 **Command line and automation**
 - `plynth` does everything the app does, from a terminal or a script. Every command prints one line of JSON.
@@ -107,7 +108,7 @@ The program is not code signed yet, so Windows SmartScreen may warn the first ti
 3. On the home screen, click **Apartment** under **Sample projects**.
 4. Press **Build**, or Ctrl+B. The 3D view opens when the building is ready.
 5. Press **Export**, or Ctrl+E. Plynth writes `Apartment.fbx`, a `Textures` folder and a report into the project's `export` folder.
-6. In Unreal Engine, import the FBX with Combine Meshes off and keep `Textures` beside it.
+6. In Unreal Engine, import the FBX with Combine Meshes off and keep `Textures` beside it, or use the Unreal Engine link in the Export window to send the building in for you.
 
 For your own drawing, press **New project**, set the plan image from the floor tab, set the scale with **S** and detect walls with **D**. [Getting started](docs/GETTING_STARTED.md) walks through both in about ten minutes.
 
@@ -125,7 +126,7 @@ plynth export --project D:\Work\Apartment
 Every command answers with one line of JSON, so a script can read the result. The `export` answer, shortened:
 
 ```json
-{"ok":true,"command":"export","result":{"ok":true,"exported":true,"exporter":"single","collision_objects":62,"outputs":{"files":[{"group":"building","name":"Apartment","file":"Apartment.fbx","objects":151,"triangles":8487}],"texture_count":101},"quality":{"passed":true,"fail_count":0,"warning_count":0}}}
+{"ok":true,"command":"export","result":{"ok":true,"exported":true,"exporter":"single","outputs":{"files":[{"group":"building","name":"Apartment","file":"Apartment.fbx","objects":151,"triangles":8487}],"texture_count":101},"quality":{"passed":true,"fail_count":0,"warning_count":0}}}
 ```
 
 A refusal has `"ok":false` and an error with a short `code` and a plain sentence:
@@ -150,7 +151,7 @@ The same pages open inside the app with F1.
 
 ## Status and roadmap
 
-Plynth is an early preview. It works from plan to export, but every release opens projects saved by older releases and keeps your old files in a backup folder (see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)), and import into Unreal Engine is untested for this release. Keep a copy of projects you care about.
+Plynth is an early preview. It works from plan to export, but every release opens projects saved by older releases and keeps your old files in a backup folder (see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)), and the Unreal Engine link was tested headless against Unreal Engine 5.8. Keep a copy of projects you care about.
 
 - Planned work and known problems are in the [issues](https://github.com/ManideepKadambari-Dev/plynth/issues) and [milestones](https://github.com/ManideepKadambari-Dev/plynth/milestones).
 - To report a bug, [open an issue](https://github.com/ManideepKadambari-Dev/plynth/issues/new/choose) with the Plynth version (Help, About Plynth, or `plynth version`), the steps, what you expected and what happened. A project or plan image that shows the problem helps a lot.
