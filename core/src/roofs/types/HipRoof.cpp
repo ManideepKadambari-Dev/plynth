@@ -18,6 +18,7 @@ constexpr double kPieceSlack = 1e-6;  // square metres the pieces may miss the e
 constexpr double kSideStretch = 1e-6; // metres: a gap's edge shorter than this tells nothing about its neighbours
 constexpr double kGapWidth = 5e-6;    // metres: a gap part narrower than twice this is a hairline
 constexpr double kOnSide = 2.0 * kGapWidth; // metres: a gap's side this near a piece lies on it, across a hairline
+constexpr double kEnlarge = 1000.0;  // gaps are worked on this many times larger, as the polygon tools drop small areas
 
 // The area of polygons, holes taken off.
 double areaOf(const std::vector<WorldPolygon>& polygons)
@@ -157,6 +158,19 @@ double toBoundary(Vec2 p, const WorldPolygon& poly)
     return best;
 }
 
+// The polygons with every coordinate multiplied by factor.
+std::vector<WorldPolygon> scaledBy(std::vector<WorldPolygon> polygons, double factor)
+{
+    const auto scale = [factor](std::vector<Vec2>& ring) {
+        for (Vec2& p : ring) p = {p.x * factor, p.y * factor};
+    };
+    for (WorldPolygon& poly : polygons) {
+        scale(poly.outline);
+        for (std::vector<Vec2>& hole : poly.holes) scale(hole);
+    }
+    return polygons;
+}
+
 // Says whether a gap and a piece share a stretch of outline, not only a point: the middle of some edge of the gap
 // lies on the piece's outline.
 bool sharesSide(const WorldPolygon& gap, const roofparts::Piece& piece)
@@ -187,15 +201,18 @@ void fillGaps(const RoofInput& input, const std::vector<HipEdge>& edges, const s
     std::vector<WorldPolygon> covered;
     for (const roofparts::Piece& piece : out.pieces) covered.insert(covered.end(), piece.area.begin(), piece.area.end());
     // Hairlines between pieces are rounding, which tidying the faces takes care of, so only what is left of the
-    // gaps once they are shrunk and grown again by kGapWidth is filled.
-    const std::vector<WorldPolygon> gaps = roofparts::without(input.eaves, covered);
+    // gaps once they are shrunk and grown again by kGapWidth is filled. Everything here is enlarged, so a gap that is
+    // wide but short is not taken for noise because of its small area.
+    const std::vector<WorldPolygon> gaps = roofparts::without(scaledBy(input.eaves, kEnlarge), scaledBy(covered, kEnlarge));
+    const double narrow = kGapWidth * kEnlarge;
     const std::vector<WorldPolygon> wide =
-        gaps.empty() ? gaps : roofparts::clippedTo(roofparts::inset(roofparts::inset(gaps, kGapWidth), -kGapWidth), gaps);
+        gaps.empty() ? gaps : roofparts::clippedTo(roofparts::inset(roofparts::inset(gaps, narrow), -narrow), gaps);
     std::vector<char> filled(out.pieces.size(), 0);
     for (const WorldPolygon& gap : wide) {
+        const std::vector<WorldPolygon> real = scaledBy({gap}, 1.0 / kEnlarge);
         std::vector<std::size_t> beside;
         for (std::size_t k = 0; k < out.pieces.size(); ++k) {
-            if (sharesSide(gap, out.pieces[k])) beside.push_back(k);
+            if (sharesSide(real.front(), out.pieces[k])) beside.push_back(k);
         }
         std::vector<std::vector<WorldPolygon>> parts;
         for (const std::size_t k : beside) {
@@ -212,10 +229,10 @@ void fillGaps(const RoofInput& input, const std::vector<HipEdge>& edges, const s
                     continue;
                 }
                 const Vec2 point{m.x * c / size2, m.y * c / size2};
-                part = roofparts::keepHalf(part, point, m);
+                part = roofparts::keepHalf(part, {point.x * kEnlarge, point.y * kEnlarge}, m);
                 if (j > k) out.breaks.push_back({point, {m.y, -m.x}});
             }
-            parts.push_back(std::move(part));
+            parts.push_back(scaledBy(std::move(part), 1.0 / kEnlarge));
         }
         for (std::size_t n = 0; n < beside.size(); ++n) {
             if (!parts[n].empty()) filled[beside[n]] = 1;
