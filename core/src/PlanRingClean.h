@@ -98,6 +98,9 @@ inline Clipper2Lib::PathsD offsetByTurning(const Clipper2Lib::PathsD& paths, dou
 // kRingMergeDistance it is noise and is filled. Otherwise its outline is broken: it is left out and recorded.
 inline void holeWithoutOutline(const std::vector<Vec2>& hole)
 {
+    // Shrinking never adds area, and Clipper grows a hairline ring it cannot turn, so a hole already under the
+    // limit is noise without asking it.
+    if (-ringAreaOf(hole) < kMinPlanAreaSize) return;
     Clipper2Lib::PathD alone;
     for (auto it = hole.rbegin(); it != hole.rend(); ++it) alone.emplace_back(it->x, it->y);
     double left = 0.0;

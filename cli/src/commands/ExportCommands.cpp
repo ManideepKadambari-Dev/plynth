@@ -1,10 +1,12 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../LinkCommon.h"
 #include "../SessionKeeper.h"
 
 #include <plynth/core/Blender.h>
 #include <plynth/core/Export.h>
 #include <plynth/core/ExportGroups.h>
+#include <plynth/core/ExportReady.h>
 #include <plynth/core/ProjectJson.h>
 #include <plynth/core/Settings.h>
 #include <plynth/core/catalog/LicensedItems.h>
@@ -62,7 +64,8 @@ std::string stageMessage(ExportStage stage) {
     return "Done";
 }
 
-// Answers with the last export report of the project.
+// Answers with the last export report of the project, with an out_of_date warning when it comes from an older
+// build than the last one, as the app's Export window marks it.
 Answer exportReport(const std::string& command, const ExportArgs& options, const RunContext& context) {
     if (options.check || options.force) {
         return failure(command, fail(ErrorCode::InvalidValue, "export report takes no --check or --force."));
@@ -77,32 +80,29 @@ Answer exportReport(const std::string& command, const ExportArgs& options, const
     if (!read.status.ok()) {
         return failure(command, read.status);
     }
-    return success(command, exportReportToJson(read.report));
+    Answer answer = success(command, exportReportToJson(read.report));
+    if (exportReportOutOfDate(read.report, folder)) {
+        answer.warnings.push_back({"out_of_date", "This export was made from an older build. Export again to bring the "
+                                                  "files up to date."});
+    }
+    return answer;
 }
 
-// Finds the library the export looks materials and licenses up in. An explicit --library must open its materials
-// catalog, or the export is refused. Without it the configured folder is passed on as it is. Gives false and
-// fills failed only for a refusal.
-bool kitLibrary(const std::string& command, const RunContext& context, const std::string& libraryOption,
-                std::optional<LibraryPaths>& library, Answer& failed) {
-    if (!libraryOption.empty()) {
-        OpenedMaterialCatalog opened;
-        if (!openMaterialCatalog(command, context, libraryOption, opened, failed)) {
-            return false;
-        }
-        library = opened.paths;
-        registerShapesOf(*library);
-        return true;
+// Refuses an export the app's Export window would not start, with core's first blocker and its error: no build
+// yet, a build or export running, no Blender, or no library for an export that makes the license report. The
+// --blender and --library options are passed on, so they are judged as the export would use them.
+bool refuseBlockedExport(const std::string& command, const RunContext& context, const ExportArgs& options,
+                         const std::filesystem::path& folder, const MachineSettings& settings, Answer& failed) {
+    ExportNeeds needs;
+    needs.blender = blenderOptionPath(context, options.blender);
+    if (!options.library.empty()) {
+        needs.library = userPath(context, options.library);
     }
-    const SettingsLoad loaded = loadSettings();
-    if (!loaded.status.ok()) {
-        failed = failure(command, loaded.status);
+    const std::vector<ExportBlocker> blockers = exportBlockers(folder, settings, needs);
+    if (blockers.empty()) {
         return false;
     }
-    if (loaded.settings.library) {
-        library = libraryPaths(*loaded.settings.library);
-        registerShapesOf(*library);
-    }
+    failed = failure(command, fail(blockers.front().error, blockers.front().message));
     return true;
 }
 
@@ -126,6 +126,9 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     if (!loaded.status.ok()) {
         return failure(command, loaded.status);
     }
+    if (refuseBlockedExport(command, context, options, folder, loaded.settings, failed)) {
+        return failed;
+    }
     const BlenderChoice choice = chooseBlender(blenderOptionPath(context, options.blender), loaded.settings);
     if (!choice.status.ok()) {
         return failure(command, choice.status);
@@ -135,7 +138,7 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     request.projectFolder = folder;
     request.project = document.project();
     request.blender = choice.install;
-    if (!kitLibrary(command, context, options.library, request.library, failed)) {
+    if (!linkLibrary(command, context, options.library, request.library, failed)) {
         return failed;
     }
     request.settings.force = options.force;
@@ -372,7 +375,8 @@ bool& exportSwitch(ExportOptions& options, const std::string& name) {
 std::string linkSwitchNote(const std::string& name) {
     const std::string what = name == "kit" ? "The modular kit" : "The gameplay data file";
     return what + " belongs to the Unreal Engine link. This switch is saved as links.unreal." + name +
-           " in export-options.json, and plain export does not write it.";
+           " in export-options.json, and plain export does not write it. 'link unreal set --" + name +
+           "' changes the same switch.";
 }
 
 // The license report of the last build, looked up in the library when there is one, or null with the reason.

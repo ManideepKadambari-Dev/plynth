@@ -99,11 +99,15 @@ TEST_CASE("stair remove removes and stair types lists the four types", "[cli][st
     REQUIRE(types.exitCode == kExitOk);
     std::vector<std::string> names;
     for (const auto& type : types.answer.at("result").at("types")) {
-        names.push_back(type.at("id").get<std::string>());
+        const std::string id = type.at("id").get<std::string>();
         CHECK(type.at("uses_turn").is_boolean());
         CHECK(type.at("name").is_string());
+        // Types a test registered for itself are left out.
+        if (id.rfind("test_", 0) != 0) {
+            names.push_back(id);
+        }
     }
-    CHECK(names == std::vector<std::string>{"straight", "l_shape", "u_shape", "spiral"});
+    CHECK(names == std::vector<std::string>{"straight", "l_shape", "u_shape", "spiral", "ramp"});
 }
 
 TEST_CASE("item, wall, point, room and opening remove refuse a stair id and name stair remove", "[cli][stair]") {
@@ -156,6 +160,112 @@ TEST_CASE("help lists the floor and stair commands", "[cli][stair]") {
     }
     for (const char* name : {"floor add", "floor remove", "floor list", "floor set", "stair add", "stair set",
                              "stair remove", "stair list", "stair types"}) {
+        CHECK(std::ranges::find(names, name) != names.end());
+    }
+}
+
+TEST_CASE("outside steps need no floor above and arrive on no floor", "[cli][stair][outside]") {
+    Sample sample("stair-outside");
+    const auto added = sample.run({"stair", "add", "--x", "6.5", "--y", "5.5", "--rise", "0.6", "--width", "1.2"});
+    INFO(added.text);
+    REQUIRE(added.exitCode == kExitOk);
+    const auto& entry = added.answer.at("result");
+    CHECK(entry.at("id") == "s1");
+    CHECK(entry.at("outside") == true);
+    CHECK(entry.at("to_floor").is_null());
+    CHECK(entry.at("cheeks") == false);
+    CHECK(entry.at("railing") == true);
+    CHECK_THAT(entry.at("rise").get<double>(), WithinAbs(0.6, 1e-9));
+    CHECK(entry.at("riser_count") == 4);
+    CHECK_THAT(entry.at("riser").get<double>(), WithinAbs(0.15, 1e-5));
+    CHECK(entry.at("arrival").size() == 2);
+    CHECK(entry.at("problems").empty());
+}
+
+TEST_CASE("outside steps refuse a rise out of range or not a number", "[cli][stair][outside]") {
+    Sample sample("stair-outside-bad");
+    const auto before = readFile(sample.folder / "plan.json");
+    CHECK(errorCode(sample.run({"stair", "add", "--x", "1", "--y", "1", "--rise", "0.05"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"stair", "add", "--x", "1", "--y", "1", "--rise", "7"})) == "invalid_value");
+    const auto word = sample.run({"stair", "add", "--x", "1", "--y", "1", "--rise", "high"});
+    CHECK(word.exitCode == kExitBadArguments);
+    CHECK(errorCode(word) == "bad_arguments");
+    CHECK(sample.run({"stair", "add", "--x", "1", "--y", "1", "--rise", "0.6", "--cheeks", "yes"}).exitCode ==
+          kExitBadArguments);
+    CHECK(readFile(sample.folder / "plan.json") == before);
+}
+
+TEST_CASE("outside steps that miss the deck top warn until the rise matches", "[cli][stair][outside]") {
+    Sample sample("stair-outside-deck");
+    REQUIRE(sample.run({"deck", "add", "--points", "6,6", "7,6", "7,8", "6,8", "--top", "0.6"}).exitCode == kExitOk);
+    const auto low = sample.run({"stair", "add", "--x", "6.5", "--y", "5.5", "--rise", "0.45"});
+    INFO(low.text);
+    REQUIRE(low.exitCode == kExitOk);
+    const auto& problems = low.answer.at("result").at("problems");
+    REQUIRE(problems.size() == 1);
+    CHECK(problems.at(0).at("code") == "stair_rise_mismatch");
+    CHECK(problems.at(0).at("severity") == "warning");
+    CHECK(problems.at(0).at("message").get<std::string>().find("dk1") != std::string::npos);
+
+    const auto matched = sample.run({"stair", "set", "s1", "--rise", "0.6"});
+    REQUIRE(matched.exitCode == kExitOk);
+    CHECK_THAT(matched.answer.at("result").at("rise").get<double>(), WithinAbs(0.6, 1e-9));
+    CHECK(matched.answer.at("result").at("problems").empty());
+}
+
+TEST_CASE("outside steps on an upper floor outside its walls do not reach the ground", "[cli][stair][outside]") {
+    Sample sample("stair-outside-upper");
+    REQUIRE(sample.run({"floor", "add"}).exitCode == kExitOk);
+    const auto added = sample.run({"stair", "add", "--floor", "f2", "--x", "3", "--y", "3", "--rise", "0.6"});
+    INFO(added.text);
+    REQUIRE(added.exitCode == kExitOk);
+    CHECK(added.answer.at("result").at("to_floor").is_null());
+    std::vector<std::string> codes;
+    for (const auto& problem : added.answer.at("result").at("problems")) {
+        codes.push_back(problem.at("code").get<std::string>());
+    }
+    CHECK(std::ranges::find(codes, "stair_off_ground") != codes.end());
+
+    const auto ground = sample.run({"stair", "add", "--floor", "f1", "--x", "3", "--y", "3", "--rise", "0.6"});
+    REQUIRE(ground.exitCode == kExitOk);
+    CHECK(ground.answer.at("result").at("to_floor").is_null());
+    const auto inside = sample.run({"stair", "set", "s2", "--rise", "none"});
+    REQUIRE(inside.exitCode == kExitOk);
+    CHECK(inside.answer.at("result").at("outside") == false);
+    CHECK(inside.answer.at("result").at("to_floor") == "f2");
+}
+
+TEST_CASE("stair cheeks and railing switch on and off, and cheeks warn off a straight flight", "[cli][stair][outside]") {
+    Sample sample("stair-outside-cheeks");
+    const auto added =
+        sample.run({"stair", "add", "--x", "3", "--y", "3", "--rise", "0.6", "--cheeks", "on", "--railing", "off"});
+    REQUIRE(added.exitCode == kExitOk);
+    CHECK(added.answer.at("result").at("cheeks") == true);
+    CHECK(added.answer.at("result").at("railing") == false);
+    CHECK(added.answer.at("result").at("problems").empty());
+
+    const auto spiral = sample.run({"stair", "set", "s1", "--type", "spiral"});
+    INFO(spiral.text);
+    REQUIRE(spiral.exitCode == kExitOk);
+    const auto& problems = spiral.answer.at("result").at("problems");
+    REQUIRE(problems.size() == 1);
+    CHECK(problems.at(0).at("code") == "stair_cheeks_not_straight");
+    CHECK(problems.at(0).at("severity") == "warning");
+
+    const auto plain = sample.run({"stair", "set", "s1", "--cheeks", "off", "--railing", "on"});
+    REQUIRE(plain.exitCode == kExitOk);
+    CHECK(plain.answer.at("result").at("cheeks") == false);
+    CHECK(plain.answer.at("result").at("railing") == true);
+    CHECK(plain.answer.at("result").at("problems").empty());
+}
+
+TEST_CASE("help lists the deck commands", "[cli][deck]") {
+    const auto outcome = runChecked({"help"});
+    std::vector<std::string> names;
+    for (const auto& command : outcome.answer.at("result").at("commands")) {
+        names.push_back(command.at("command").get<std::string>());
+    }
+    for (const char* name : {"deck add", "deck set", "deck remove", "deck list"}) {
         CHECK(std::ranges::find(names, name) != names.end());
     }
 }

@@ -108,7 +108,8 @@
         "railings": { "type": "array", "items": { "$ref": "#/definitions/railing" }, "default": [] },
         "canopies": { "type": "array", "items": { "$ref": "#/definitions/canopy" }, "default": [] },
         "dormers": { "description": "Dormers in the pitched roofs of this floor's roof sections.", "type": "array", "items": { "$ref": "#/definitions/dormer" }, "default": [] },
-        "light_strips": { "type": "array", "items": { "$ref": "#/definitions/lightStrip" }, "default": [] }
+        "light_strips": { "type": "array", "items": { "$ref": "#/definitions/lightStrip" }, "default": [] },
+        "slat_screens": { "description": "Screens of slats standing in front of walls of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/slatScreen" }, "default": [] }
       }
     },
     "xy": {
@@ -188,6 +189,27 @@
         "material": { "description": "The covering. null: the project's roof or flat_roof default.", "$ref": "#/definitions/optionalName", "default": null },
         "underside_material": { "description": "null: the neutral soffit look.", "$ref": "#/definitions/optionalName", "default": null },
         "fascia_material": { "description": "null: the neutral fascia look.", "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "slatScreen": {
+      "description": "A screen of vertical (or horizontal) slats standing in front of one face of a wall, in front of any opening without cutting it. start and end are measured along the wall like an opening's offset (null: the wall's ends). offset is the gap from the wall face to the back of the slats. bottom and top are above the floor's level (top null: the wall's height).",
+      "type": "object",
+      "required": ["id", "wall", "side"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "wall": { "$ref": "#/definitions/id" },
+        "side": { "enum": ["left", "right"] },
+        "start": { "oneOf": [ { "$ref": "#/definitions/nonNegativeMetres" }, { "type": "null" } ], "default": null },
+        "end": { "oneOf": [ { "$ref": "#/definitions/positiveMetres" }, { "type": "null" } ], "default": null },
+        "offset": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.1 },
+        "bottom": { "type": "number", "minimum": 0, "maximum": 20, "default": 0 },
+        "top": { "oneOf": [ { "type": "number", "minimum": 0, "maximum": 20 }, { "type": "null" } ], "default": null },
+        "slat_width": { "type": "number", "minimum": 0.01, "maximum": 0.5, "default": 0.06 },
+        "slat_depth": { "type": "number", "minimum": 0.01, "maximum": 0.5, "default": 0.04 },
+        "gap": { "description": "Between slats.", "type": "number", "minimum": 0.005, "maximum": 1, "default": 0.04 },
+        "direction": { "enum": ["vertical", "horizontal"], "default": "vertical" },
+        "material": { "description": "null: the project's deck default, a timber look.", "$ref": "#/definitions/optionalName", "default": null }
       }
     },
     "dormer": {
@@ -312,7 +334,7 @@
       }
     },
     "stair": {
-      "description": "A stair. The step count and footprint are worked out from the floor heights: the rise is ceiling_height plus slab_thickness of its floor, cut into equal risers of at most 0.19 m, with treads 0.27 m deep. A floor that is the top one cannot hold a working stair; Plynth reports it.",
+      "description": "A stair. The step count and footprint are worked out from the floor heights: the rise is ceiling_height plus slab_thickness of its floor, cut into equal risers of at most 0.19 m, with treads 0.27 m deep. A floor that is the top one cannot hold a working stair; Plynth reports it. Outside steps (rise set) climb their own rise instead and need no floor above.",
       "type": "object",
       "required": ["id", "x", "y"],
       "additionalProperties": false,
@@ -517,7 +539,7 @@
           "default": true
         },
         "fill": {
-          "description": "The kind of fill Plynth builds when no catalog door or window is fitted. Built in: sliding (doors), fixed and glass_wall (windows). null: a hinged door or a framed window. A reader without that fill should report it rather than refuse the file.",
+          "description": "The kind of fill Plynth builds when no catalog door or window is fitted. Built in: sliding_door (doors), fixed_window and glass_wall (windows). null: a hinged door or a framed window. A reader without that fill should report it rather than refuse the file.",
           "$ref": "#/definitions/optionalName",
           "default": null
         }

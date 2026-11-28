@@ -9,7 +9,18 @@
 
 #include <process.h>
 
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <knownfolders.h>
+#include <shlobj.h>
+
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -23,6 +34,22 @@ namespace {
 fs::path dataFile(const std::string& name)
 {
     return fs::path(PLYNTH_TEST_DATA_DIR) / name;
+}
+
+// The roaming AppData folder Windows gives this user, or %APPDATA% when Windows gives none.
+fs::path roamingAppData()
+{
+    PWSTR raw = nullptr;
+    fs::path folder;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, nullptr, &raw)) && raw) folder = raw;
+    CoTaskMemFree(raw);
+    if (folder.empty()) {
+        wchar_t* value = nullptr;
+        std::size_t size = 0;
+        if (_wdupenv_s(&value, &size, L"APPDATA") == 0 && value) folder = value;
+        free(value);
+    }
+    return folder;
 }
 
 }
@@ -301,8 +328,11 @@ TEST_CASE("PLYNTH_CONFIG_DIR changes the settings file", "[core][settings]") {
 TEST_CASE("without PLYNTH_CONFIG_DIR the folder is Plynth under the user's AppData", "[core][settings]") {
     plynth::test::ScopedEnv env("PLYNTH_CONFIG_DIR", "");
     const fs::path folder = settingsFolder();
-    REQUIRE(folder.filename() == "Plynth");
-    REQUIRE(folder.string().find("AppData") != std::string::npos);
+    INFO(pathToUtf8(folder));
+    const fs::path roaming = roamingAppData();
+    REQUIRE_FALSE(roaming.empty());
+    // The test program points APPDATA at a scratch folder, so the name AppData need not be in the path.
+    REQUIRE(folder == roaming / "Plynth");
 }
 
 TEST_CASE("default folders sit under Documents\\Plynth", "[core][settings]") {

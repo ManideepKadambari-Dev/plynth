@@ -109,6 +109,12 @@ bool Theme::load(const QString& resourcePath)
     wallViewMargin_ = spacing["wallViewMargin"].toInt(wallViewMargin_);
     handleSize_ = spacing["handleSize"].toInt(handleSize_);
     bendHandle_ = spacing["bendHandle"].toInt(bendHandle_);
+    railingLine_ = spacing["railingLine"].toInt(railingLine_);
+    railingPost_ = spacing["railingPost"].toInt(railingPost_);
+    railingGlassGap_ = spacing["railingGlassGap"].toInt(railingGlassGap_);
+    siteLine_ = spacing["siteLine"].toInt(siteLine_);
+    siteWallLine_ = spacing["siteWallLine"].toInt(siteWallLine_);
+    gateLine_ = spacing["gateLine"].toInt(gateLine_);
     proposalDash_ = spacing["proposalDash"].toInt(proposalDash_);
     pickerColumnWidth_ = spacing["pickerColumnWidth"].toInt(pickerColumnWidth_);
     pickerRowHeight_ = spacing["pickerRowHeight"].toInt(pickerRowHeight_);
@@ -120,6 +126,9 @@ bool Theme::load(const QString& resourcePath)
     buildBarHeight_ = spacing["buildBarHeight"].toInt(buildBarHeight_);
     problemMarker_ = spacing["problemMarker"].toInt(problemMarker_);
     lightMarker_ = spacing["lightMarker"].toInt(lightMarker_);
+    stripLine_ = spacing["stripLine"].toInt(stripLine_);
+    stripGlow_ = spacing["stripGlow"].toInt(stripGlow_);
+    deckBoardStep_ = spacing["deckBoardStep"].toInt(deckBoardStep_);
     qualityMark_ = spacing["qualityMark"].toInt(qualityMark_);
     markStroke_ = spacing["markStroke"].toDouble(markStroke_);
     previewButton_ = spacing["previewButton"].toInt(previewButton_);
@@ -130,6 +139,8 @@ bool Theme::load(const QString& resourcePath)
     overlay3dOpacity_ = opacity["overlay3d"].toDouble(overlay3dOpacity_);
     floorBelowOpacity_ = opacity["floorBelow"].toDouble(floorBelowOpacity_);
     roofAreaOpacity_ = opacity["roofArea"].toDouble(roofAreaOpacity_);
+    stripGlowOpacity_ = opacity["stripGlow"].toDouble(stripGlowOpacity_);
+    deckAreaOpacity_ = opacity["deckArea"].toDouble(deckAreaOpacity_);
     const QJsonObject preview = root["preview"].toObject();
     const QColor light(preview["lightColor"].toString());
     if (light.isValid())
@@ -155,6 +166,7 @@ bool Theme::load(const QString& resourcePath)
     proposalFillAlpha_ = effects["proposalFillAlpha"].toInt(proposalFillAlpha_);
     proposalLineAlpha_ = effects["proposalLineAlpha"].toInt(proposalLineAlpha_);
     itemFillAlpha_ = effects["itemFillAlpha"].toInt(itemFillAlpha_);
+    siteFillAlpha_ = effects["siteFillAlpha"].toInt(siteFillAlpha_);
     scrollHandleAlpha_ = effects["scrollHandleAlpha"].toInt(scrollHandleAlpha_);
 
     const QJsonArray ansi = root["terminal"].toObject()["ansi"].toArray();

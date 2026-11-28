@@ -18,7 +18,8 @@ namespace plynth {
 // Rooms.h, Items.h), so the plan view and the built building agree, and the Blender side only turns finished
 // outlines into meshes.
 //
-// World coordinates are Blender's, in metres: X = plan x, Y = -plan y, Z up from the first floor's level.
+// World coordinates are Blender's, in metres: X = plan x, Y = -plan y, Z up from the ground floor's level
+// (floorElevations).
 // Rings are seen from above (+Z): outer rings anticlockwise, holes clockwise, the first point not repeated,
 // no two points in a row closer than 1e-6. Turning y into -y reverses the direction of a polygon, so a plan
 // polygon with a positive signedArea has its points reversed to become an anticlockwise outer ring, and every
@@ -46,8 +47,12 @@ inline constexpr double kOpeningFrameWidth = 0.05;
 // A plan position in world X and Y.
 Vec2 planToWorld(Vec2 plan);
 
-// The level of each floor above the first floor's, in plan order: the sum of floorRise (ceiling height plus
-// slab thickness, Storeys.h) of the floors before it.
+// A world X and Y as a plan position, the other way round from planToWorld. Turns directions the same way.
+Vec2 worldToPlan(Vec2 world);
+
+// The level of each floor above the ground floor's (groundFloor in Plan.h), in plan order: the sum of floorRise
+// (ceiling height plus slab thickness, Storeys.h) of the floors between it and the ground floor, negative for a
+// floor below it. With no ground floor set the lowest floor is at 0, as before plan format 8.
 std::vector<double> floorElevations(const Plan& plan);
 
 // What one side face of a wall solid shows. The face stands on one edge of a ring.
@@ -107,6 +112,16 @@ struct OpeningCutter {
     bool operator==(const OpeningCutter&) const = default;
 };
 
+// Corner glass at one jamb of an opening (Facade.h, openingCorner).
+struct OpeningCorner {
+    Id opening;         // the opening it meets, on the other wall
+    Id point;           // the corner point
+    double u = 0.0;     // the corner point's u in this opening's own box
+    double reach = 0.0; // how far past the corner point, along this wall, its cut goes
+
+    bool operator==(const OpeningCorner&) const = default;
+};
+
 // One opening as the build makes it.
 // The opening's own box (OpeningShapes.h): u along the wall from -width / 2 at the Start jamb to width / 2,
 // v up from 0 at the sill. A point (u, v, w) of the box, with w across the wall toward its right side, is at
@@ -135,7 +150,14 @@ struct OpeningBuild {
     OpeningCutter cutter;
     // The cut through the wall band at floor level (OpeningPlacement::footprint) in world X and Y, when the
     // sill is 0, so the floor carries on through the doorway. Empty when the sill is above 0.
+    // For corner glass the opening of the pair with the lower id also covers the wall corner the two clear.
     std::vector<Vec2> threshold;
+    // The fill Plynth builds when no catalog asset is fitted (Facade.h, openingFill); empty for the type's own.
+    std::optional<std::string> fill;
+    // Corner glass at the Start and End jambs (Facade.h, openingCorner). The cutter then reaches reach past the
+    // corner point on that side.
+    std::optional<OpeningCorner> cornerStart;
+    std::optional<OpeningCorner> cornerEnd;
 
     bool operator==(const OpeningBuild&) const = default;
 };
@@ -196,12 +218,14 @@ struct ItemBuild {
     bool operator==(const ItemBuild&) const = default;
 };
 
-// One piece of a stair in world coordinates: the outline anticlockwise, bottom and top world Z.
+// One piece of a stair in world coordinates: the outline anticlockwise, bottom and top world Z. slopedTop is
+// StairStep::slopedTop in world Z, one per outline point in the same order; empty for a flat top.
 struct StairStepBuild {
     StairPart part = StairPart::Step;
     std::vector<Vec2> outline;
     double bottom = 0.0;
     double top = 0.0;
+    std::vector<double> slopedTop;
 
     bool operator==(const StairStepBuild&) const = default;
 };

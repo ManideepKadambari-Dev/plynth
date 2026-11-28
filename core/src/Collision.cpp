@@ -177,6 +177,22 @@ void addPieces(std::vector<CollisionPiece>& out, const std::vector<Vec2>& ring, 
     for (std::vector<Vec2>& piece : convexPieces(polygon)) out.push_back({std::move(piece), bottom, top});
 }
 
+// Adds a ramp's sloped solid as one hull: its outline at the bottom and at its top heights, a top point left out
+// where it meets the bottom. Nothing when the solid has no volume.
+void addSlopedHull(std::vector<std::vector<Vec3>>& out, const StairStepBuild& step)
+{
+    if (step.slopedTop.size() != step.outline.size() || step.outline.size() < 3) return;
+    std::vector<Vec3> hull;
+    for (const Vec2& p : step.outline) hull.push_back({p.x, p.y, step.bottom});
+    bool raised = false;
+    for (std::size_t i = 0; i < step.outline.size(); ++i) {
+        if (step.slopedTop[i] - step.bottom < 1e-6) continue;
+        hull.push_back({step.outline[i].x, step.outline[i].y, step.slopedTop[i]});
+        raised = true;
+    }
+    if (raised && hull.size() >= 4) out.push_back(std::move(hull));
+}
+
 // The cross section line at each interior point of the centre line, along the bisector of the two segments.
 // startEnd and endEnd are where the band's ends start, which the band's own cross sections are worked out from.
 std::vector<CutLine> vertexLines(const std::vector<Vec2>& line, const std::vector<double>& cumulative, double half,
@@ -593,8 +609,14 @@ std::vector<CollisionShape> floorCollision(const Floor& floor, const FloorBuild&
         CollisionShape stair;
         stair.kind = CollisionTargetKind::Stair;
         stair.id = built.id;
-        for (const StairStepBuild& step : built.steps) addPieces(stair.pieces, step.outline, step.bottom, step.top);
-        if (!stair.pieces.empty()) shapes.push_back(std::move(stair));
+        for (const StairStepBuild& step : built.steps) {
+            if (step.slopedTop.empty()) {
+                addPieces(stair.pieces, step.outline, step.bottom, step.top);
+            } else {
+                addSlopedHull(stair.hulls, step);
+            }
+        }
+        if (!stair.pieces.empty() || !stair.hulls.empty()) shapes.push_back(std::move(stair));
     }
 
     for (const RoofBuild& built : build.roofs) {

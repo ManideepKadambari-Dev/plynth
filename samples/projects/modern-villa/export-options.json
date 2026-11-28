@@ -1,0 +1,14 @@
+{
+  "format": "plynth-export-options",
+  "version": 4,
+  "groups": {
+    "added": [],
+    "renames": [],
+    "merges": [],
+    "moves": []
+  },
+  "licenses": {
+    "enabled": true
+  },
+  "links": {}
+}

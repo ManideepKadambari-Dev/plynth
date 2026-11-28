@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <random>
 #include <set>
@@ -613,7 +614,13 @@ void checkFace(Report& r, const RoofFace& face, bool strictFloat)
         flat32.push_back(std::move(two32));
     }
     r.expect(!ringsMeet(flat, false, strictFloat ? 0.0 : kTouchDepth), what + " crosses itself");
-    if (strictFloat) r.expect(!ringsMeet(flat32, false), what + " crosses itself in float32");
+    double largest = 0.0;
+    for (const std::vector<Vec2>& ring : flat) {
+        for (const Vec2& p : ring) largest = std::max({largest, std::fabs(p.x), std::fabs(p.y)});
+    }
+    // Rings that touch in double may cross by a rounding step in float32; two steps of the largest coordinate allow that.
+    const double steps32 = 2.0 * largest * std::numeric_limits<float>::epsilon();
+    if (strictFloat) r.expect(!ringsMeet(flat32, false, steps32), what + " crosses itself in float32");
 }
 
 // The convex outline round points seen from above.
@@ -649,11 +656,33 @@ Vec2 roofDirection(const RoofSettings& settings)
 
 // Where a section's covering must lie, worked out from the rule in Roofs.h with no cleaning.
 cl::PathsD wantedCovering(const RoofBuild& roof, const WorldPolygon& section, const cl::PathsD& above,
-                          const RoofSettings& settings)
+                          const RoofSettings& settings, double base = 0.0)
 {
-    const bool flat = roof.type == kFlatRoofId;
+    // An A-frame's slopes carry on across the ridge down to 0.3 m above the ground (Roofs.h), so its eaves are the
+    // section stretched across the ridge by that reach less the overhang, then grown by the overhang.
+    if (roof.type == "a_frame") {
+        const Vec2 d = roofDirection(settings);
+        const Vec2 n{-d.y, d.x};
+        const double reach = std::max(0.0, (base - 0.3) / std::tan(settings.pitch * std::numbers::pi / 180.0));
+        const double stretch = reach - settings.overhang;
+        if (stretch > 1e-9) {
+            std::vector<Vec3> points;
+            for (const Vec2& p : section.outline) {
+                points.push_back({p.x + n.x * stretch, p.y + n.y * stretch, 0.0});
+                points.push_back({p.x - n.x * stretch, p.y - n.y * stretch, 0.0});
+            }
+            cl::PathsD grown{pathOf(convexAround(points), true)};
+            if (settings.overhang > 0.0) {
+                grown = cl::InflatePaths(grown, settings.overhang, cl::JoinType::Miter, cl::EndType::Polygon, 5.0, kDigits);
+            }
+            return minus(united(grown), above);
+        }
+    }
+    // A type with a parapet (flat and green) covers only the section when one is set.
+    const RoofType* type = findRoofType(roof.type);
+    const bool walled = type && type->usesParapet();
     cl::PathsD out = united(pathsOf({section}));
-    if (flat && settings.parapet > 0.0) return out;
+    if (walled && settings.parapet > 0.0) return out;
     if (settings.overhang > 0.0) {
         // Each ring of the section grows by itself (Roofs.h). A hole is turned to an outline, shrunk and turned back.
         // Uniting the section first is not the same: rounding decides there whether touching corners give one ring.
@@ -747,6 +776,60 @@ void checkSides(Report& r, const SlabBuild& slab, const cl::PathsD& covered)
 }
 
 // Everything the rules of Storeys.h and Roofs.h promise of a plan, without saved numbers.
+// One roof's covering seen from above and where it must lie.
+struct JudgedRoof {
+    std::string type;
+    bool pitched = false;
+    cl::PathsD top;
+    cl::PathsD wanted;
+    double bound = 0.0;
+};
+
+// Expects each roof's covering where it must lie. Pitched roofs whose eaves overlap meet in valleys (Roofs.h): each
+// may carry on over its neighbour's eaves or give part of its own up, so those are judged as one group whose
+// coverings together lie where their eaves do, with no overlap between them.
+void expectCoverings(Report& r, const std::vector<JudgedRoof>& roofs)
+{
+    const std::size_t count = roofs.size();
+    std::vector<std::size_t> group(count);
+    for (std::size_t k = 0; k < count; ++k) group[k] = k;
+    const auto root = [&group](std::size_t k) {
+        while (group[k] != k) k = group[k];
+        return k;
+    };
+    for (std::size_t a = 0; a < count; ++a) {
+        for (std::size_t b = a + 1; b < count; ++b) {
+            if (!roofs[a].pitched || !roofs[b].pitched) continue;
+            if (areaOf(common(roofs[a].wanted, roofs[b].wanted)) > kLeastArea) group[root(b)] = root(a);
+        }
+    }
+    for (std::size_t g = 0; g < count; ++g) {
+        if (root(g) != g) continue;
+        cl::PathsD tops;
+        cl::PathsD wanted;
+        double bound = 0.0;
+        double summed = 0.0;
+        std::string types;
+        int members = 0;
+        for (std::size_t k = 0; k < count; ++k) {
+            if (root(k) != g) continue;
+            ++members;
+            tops.insert(tops.end(), roofs[k].top.begin(), roofs[k].top.end());
+            wanted.insert(wanted.end(), roofs[k].wanted.begin(), roofs[k].wanted.end());
+            bound += roofs[k].bound;
+            summed += areaOf(roofs[k].top);
+            if (types.find(roofs[k].type) == std::string::npos) types += (types.empty() ? "" : " and ") + roofs[k].type;
+        }
+        if (members == 1) {
+            expectSame(r, roofs[g].top, roofs[g].wanted, roofs[g].bound, roofs[g].type + " covering");
+            continue;
+        }
+        const cl::PathsD all = united(tops);
+        expectSame(r, all, united(wanted), bound, types + " joined covering");
+        r.expect(std::fabs(summed - areaOf(all)) <= bound, types + " joined coverings overlap");
+    }
+}
+
 void audit(Report& r, const Plan& plan, bool strictFloat = true)
 {
     RingFaultScope ringFaults;
@@ -808,6 +891,7 @@ void audit(Report& r, const Plan& plan, bool strictFloat = true)
             if (!storey.empty()) r.expect(areaOf(common(paths, storey)) <= 1e-7, what + " lies over the floor above");
         };
         r.expect(built.roofs.size() == sections.size(), "the roofs do not match the sections");
+        std::vector<JudgedRoof> judged;
         for (const RoofBuild& roof : built.roofs) {
             if (roof.index < 0 || static_cast<std::size_t>(roof.index) >= sections.size()) {
                 r.fail("a roof has no section");
@@ -833,11 +917,12 @@ void audit(Report& r, const Plan& plan, bool strictFloat = true)
                 into.insert(into.end(), seen.begin(), seen.end());
                 if (face.part == RoofPart::Covering) coveringSum += areaOf(seen);
             }
-            const cl::PathsD wanted = wantedCovering(roof, section, above, plan.roof);
+            const cl::PathsD wanted = wantedCovering(roof, section, above, plan.roof, floorElevations(plan)[i] + floorRise(floor));
             const cl::PathsD top = united(covering);
             const double roofBound = 2.0 * kMerge * (perimeterOf(covering) + perimeterOf(wanted)) +
                                      kLeastArea * static_cast<double>(4 + roof.faces.size());
-            expectSame(r, top, wanted, roofBound, roof.type + " covering");
+            const RoofType* builtType = findRoofType(roof.type);
+            judged.push_back({roof.type, builtType && builtType->usesPitch(), top, wanted, roofBound});
             expectSame(r, united(underside), top, roofBound, roof.type + " underside", false);
             r.expect(std::fabs(coveringSum - areaOf(top)) <= roofBound, roof.type + " covering faces overlap");
 
@@ -857,6 +942,7 @@ void audit(Report& r, const Plan& plan, bool strictFloat = true)
             notAbove(hulls, "a roof hull");
             expectSame(r, united(hulls), top, roofBound, roof.type + " collision", false);
         }
+        expectCoverings(r, judged);
 
         cl::PathsD slabPieces;
         for (const CollisionShape& shape : built.collision) {
@@ -1591,24 +1677,54 @@ TEST_CASE("edge cases eaves tips keep the mitre limit of 5", "[core][edges]")
 
 namespace {
 
-// Says whether a covering face lies over the position.
+// Says whether a covering face lies over the position. A position on the seam where two covering faces meet, which
+// rounding may put just outside both, is covered too when the crack through it, its distance to the two nearest
+// faces, is under kSeamCrack: over the seams of clips at kDigits and under the narrowest slit, 1e-7 m.
 bool coveredByRoofs(const std::vector<RoofBuild>& roofs, const Vec2& p)
 {
+    constexpr double kSeamCrack = 7.5e-8;
+    double nearest = 1e18;
+    double second = 1e18;
     for (const RoofBuild& roof : roofs) {
         for (const RoofFace& face : roof.faces) {
             if (face.part != RoofPart::Covering) continue;
             int inside = 0;
+            double away = 1e18;
             for (const cl::PathD& path : seenFromAbove(face)) {
                 std::vector<Vec2> ring;
                 for (const cl::PointD& q : path) ring.push_back({q.x, q.y});
                 if (insidePolygon(p, ring)) ++inside;
+                for (std::size_t k = 0; k < ring.size(); ++k) away = std::min(away, toSegment(p, ring[k], ring[(k + 1) % ring.size()]));
             }
             if (inside % 2 == 1) return true;
+            if (away < nearest) {
+                second = nearest;
+                nearest = away;
+            } else if (away < second) {
+                second = away;
+            }
         }
     }
-    return false;
+    return nearest + second <= kSeamCrack;
 }
 
+}
+
+TEST_CASE("edge cases a crack as wide as the narrowest slit is not taken for a seam", "[core][edges]")
+{
+    // Two covering faces side by side, crack wide apart, and the place in the middle of the crack.
+    const auto covered = [](double crack) {
+        RoofBuild roof;
+        for (const double x0 : {0.0, 1.0 + crack}) {
+            RoofFace face;
+            face.part = RoofPart::Covering;
+            face.outline = {{x0, 0.0, 3.0}, {x0 + 1.0, 0.0, 3.0}, {x0 + 1.0, 1.0, 3.0}, {x0, 1.0, 3.0}};
+            roof.faces.push_back(face);
+        }
+        return coveredByRoofs({roof}, {1.0 + crack / 2.0, 0.5});
+    };
+    CHECK(covered(5.1e-8));
+    CHECK_FALSE(covered(1e-7));
 }
 
 TEST_CASE("edge cases a slit between two eaves is filled", "[core][edges]")
@@ -2553,11 +2669,13 @@ TEST_CASE("edge cases the diamond roof covers the same turned and straight", "[c
 
 TEST_CASE("edge cases seed 20103 covers the same turned and straight", "[core][edges]")
 {
-    // The sweep makes it the diamond with a shed roof and an overhang of 0.6: eaves 5.4 m square less the diamond.
+    // The sweep makes it the diamond with an overhang of 0.6: eaves 5.4 m square less the diamond. It once had a shed
+    // roof; the sweep picks the type by its place among the registered types, which draws nothing from the dice, so
+    // the shed is set here.
     const double wanted = 5.4 * 5.4 - diamondArea();
     SeedBuilding building = seedBuilding(Kind::Corners, 20103, 103);
-    INFO(building.label);
-    REQUIRE(building.plan.roof.type == "shed");
+    building.plan.roof.type = "shed";
+    INFO(building.label << " as a shed");
     REQUIRE(building.plan.roof.overhang == 0.6);
     REQUIRE(building.plan.floors.size() == 2);
     const double bound = turningBound(building.plan);

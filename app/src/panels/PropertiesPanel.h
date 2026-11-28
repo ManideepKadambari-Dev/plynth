@@ -30,14 +30,26 @@ class QStackedWidget;
 namespace plynth {
 class Command;
 class Document;
+struct LightStrip;
+struct Deck;
+struct Dormer;
 struct Stair;
 }
 
 namespace plynth::app {
 
+class CanopyGroup;
+class CladdingList;
+class CladdingPage;
 class MaterialPicker;
 class MaterialRow;
+class OpeningFillGroup;
 class OpeningAssetPicker;
+class RailingGroup;
+class SlatScreenGroup;
+class FoundationGroup;
+class SiteGroup;
+struct MaterialHooks;
 class TrimGroup;
 class VariationGroup;
 class Selection;
@@ -66,11 +78,16 @@ public:
     // as "diameter=0.5". All calls before the next focus change share one undo step. False with the reason in
     // message when it is refused.
     bool setGeneratorParamText(const QString& assignment, QString* message);
+    // For checks only: picks a roof type by id in the Type box of the selected roof section, as a click would.
+    // False with the reason in message when no section is selected or the type is not registered.
+    bool setRoofTypeText(const QString& typeId, QString* message);
     // For checks only: opens the door and window picker of the selected opening and hovers an asset when one is
     // given. False when no door or window is selected.
     bool showOpeningAssetPicker(const QString& hoverAsset);
     // For checks only: scrolls the project page so the Trim group is at the top.
     void scrollToFinish();
+    // For checks only: previews the project's seed in the Variation group and scrolls the page to it.
+    void showVariationPreview();
     // For checks only: true when the picker is closed or its preview has its picture.
     bool pickerOpen() const;
 
@@ -97,11 +114,33 @@ private:
     void buildItemPage();
     void buildStairPage();
     void buildLightPage();
+    void buildCanopyPage();
+    void buildSitePage();
+    MaterialHooks materialHooks();
+    void showOwnMaterial(MaterialRow* row, const std::optional<std::string>& own, plynth::Surface fallback);
+    void pickOwnMaterial(QWidget* row, const std::optional<std::string>& current,
+                         std::function<void(const std::optional<std::string>&)> done);
+    void setRowMaterial(MaterialRow* row, const std::optional<std::string>& material, const QString& note);
+    void buildCladdingPage();
     void refreshLight();
     void editLight(bool place);
+    void buildLightStripPage();
+    void refreshLightStrip();
+    void editLightStrip(const std::function<void(plynth::LightStrip&)>& change, bool merge);
+    void buildRailingPage();
+    void buildSlatScreenPage();
+    void buildDormerPage();
+    void refreshDormer();
+    void editDormer(const std::function<void(plynth::Dormer&)>& change, bool merge);
+    void openDormerPicker(bool roof);
+    void applyDormerMaterial(bool roof, const std::optional<std::string>& material);
+    void showMaterialOn(MaterialRow* row, const plynth::ResolvedMaterial& resolved, const QString& note);
     void openAssetPicker();
     void refreshStair();
     void editStair(const std::function<void(plynth::Stair&)>& change);
+    void buildDeckPage();
+    void refreshDeck();
+    void editDeck(const std::function<void(plynth::Deck&)>& change);
     void buildFloorSection(QGridLayout* grid);
     void refreshUnusedRoofEntries();
     // The widgets of one roof settings group: the Roof default on the project page and the page of a section.
@@ -116,8 +155,20 @@ private:
         QDoubleSpinBox* overhang = nullptr;
         QLabel* parapetLabel = nullptr;
         QDoubleSpinBox* parapet = nullptr;
+        QLabel* secondPitchLabel = nullptr;
+        QDoubleSpinBox* secondPitch = nullptr;
+        QLabel* breakRatioLabel = nullptr;
+        QDoubleSpinBox* breakRatio = nullptr;
+        QLabel* ridgeOffsetLabel = nullptr;
+        QDoubleSpinBox* ridgeOffset = nullptr;
+        QLabel* riseLabel = nullptr;
+        QDoubleSpinBox* rise = nullptr;
+        bool section = false;
     };
     void buildRoofEditor(QGridLayout* grid, RoofEditor& editor, bool section);
+    void editRoofEditor(const RoofEditor& editor);
+    void chooseRoofType(RoofEditor& editor);
+    QString roofFallbackMessage(const plynth::RoofArea& area) const;
     void fillRoofEditor(const RoofEditor& editor, const plynth::RoofSettings& settings);
     plynth::RoofSettings readRoofEditor(const RoofEditor& editor) const;
     void buildRoofPage();
@@ -211,6 +262,9 @@ private:
     QCheckBox* wallOwnHeight_ = nullptr;
     QDoubleSpinBox* wallHeight_ = nullptr;
     QDoubleSpinBox* ceilingSpin_ = nullptr;
+    CladdingList* claddingList_ = nullptr;
+    CladdingPage* claddingPage_ = nullptr;
+    OpeningFillGroup* fillGroup_ = nullptr;
 
     QLabel* openingId_ = nullptr;
     QLabel* openingWall_ = nullptr;
@@ -235,6 +289,8 @@ private:
     QLabel* itemSize_ = nullptr;
     QLabel* itemRoom_ = nullptr;
     QLabel* itemWall_ = nullptr;
+    QLabel* itemOn_ = nullptr;
+    QPushButton* itemToFloor_ = nullptr;
     QLabel* itemState_ = nullptr;
     QLabel* itemProblems_ = nullptr;
     QPushButton* itemUpdate_ = nullptr;
@@ -260,6 +316,8 @@ private:
     QPushButton* genUpdate_ = nullptr;
     int genFocusKey_ = 0;
     std::string pickGeneratorParam_;
+    // Set while the picker chooses a material a group sets itself, such as a fence's or the foundation band's.
+    std::function<void(const std::optional<std::string>&)> pickOwn_;
     std::vector<QWidget*> assetOnly_;
     QDoubleSpinBox* itemX_ = nullptr;
     QDoubleSpinBox* itemY_ = nullptr;
@@ -285,6 +343,10 @@ private:
     std::vector<QDoubleSpinBox*> keyedSpins_;
 
     QLineEdit* floorName_ = nullptr;
+    QLabel* floorLevel_ = nullptr;
+    QCheckBox* groundFloor_ = nullptr;
+    QLabel* floorProblems_ = nullptr;
+    std::vector<QWidget*> floorProblemRows_;
     QDoubleSpinBox* slabSpin_ = nullptr;
     QLabel* floorImage_ = nullptr;
     QDoubleSpinBox* offsetX_ = nullptr;
@@ -302,7 +364,24 @@ private:
     QLabel* stairRiser_ = nullptr;
     QLabel* stairGoing_ = nullptr;
     QLabel* stairLength_ = nullptr;
+    QLabel* stairSlope_ = nullptr;
     QLabel* stairProblems_ = nullptr;
+    QCheckBox* stairOutside_ = nullptr;
+    QDoubleSpinBox* stairStepRise_ = nullptr;
+    QLabel* stairStepRiseLabel_ = nullptr;
+    QCheckBox* stairCheeks_ = nullptr;
+    QCheckBox* stairRailing_ = nullptr;
+
+    QLabel* deckId_ = nullptr;
+    QLabel* deckCorners_ = nullptr;
+    QLabel* deckArea_ = nullptr;
+    QDoubleSpinBox* deckTop_ = nullptr;
+    QDoubleSpinBox* deckThickness_ = nullptr;
+    QCheckBox* deckSkirt_ = nullptr;
+    MaterialRow* deckSkirtRow_ = nullptr;
+    QLabel* deckProblems_ = nullptr;
+    std::vector<QWidget*> stepRows_;
+    std::vector<QWidget*> rampRows_;
 
     RoofEditor roofDefault_;
     QWidget* unusedRoofBox_ = nullptr;
@@ -312,6 +391,7 @@ private:
     QLabel* roofArea_ = nullptr;
     QLabel* roofEntry_ = nullptr;
     QPushButton* roofUseDefault_ = nullptr;
+    QLabel* roofFallback_ = nullptr;
 
     QLabel* roomId_ = nullptr;
     QComboBox* roomType_ = nullptr;
@@ -321,6 +401,8 @@ private:
 
     TrimGroup* trimGroup_ = nullptr;
     VariationGroup* variationGroup_ = nullptr;
+    FoundationGroup* foundationGroup_ = nullptr;
+    SiteGroup* siteGroup_ = nullptr;
 
     QLabel* lightId_ = nullptr;
     QLabel* lightRoom_ = nullptr;
@@ -328,6 +410,38 @@ private:
     QDoubleSpinBox* lightHeight_ = nullptr;
     QDoubleSpinBox* lightX_ = nullptr;
     QDoubleSpinBox* lightY_ = nullptr;
+
+    CanopyGroup* canopyGroup_ = nullptr;
+    QLabel* stripId_ = nullptr;
+    QComboBox* stripKind_ = nullptr;
+    QLabel* stripHeightLabel_ = nullptr;
+    QDoubleSpinBox* stripHeight_ = nullptr;
+    QDoubleSpinBox* stripPower_ = nullptr;
+    QLabel* stripTotalLabel_ = nullptr;
+    QLabel* stripTotal_ = nullptr;
+    QLabel* stripLineLabel_ = nullptr;
+    QLabel* stripLine_ = nullptr;
+    QLabel* stripStairLabel_ = nullptr;
+    QLabel* stripStair_ = nullptr;
+    QLabel* stripProblems_ = nullptr;
+    RailingGroup* railingGroup_ = nullptr;
+    SlatScreenGroup* slatScreenGroup_ = nullptr;
+    QLabel* dormerId_ = nullptr;
+    QLabel* dormerRoof_ = nullptr;
+    QComboBox* dormerType_ = nullptr;
+    QDoubleSpinBox* dormerX_ = nullptr;
+    QDoubleSpinBox* dormerY_ = nullptr;
+    QDoubleSpinBox* dormerWidth_ = nullptr;
+    QDoubleSpinBox* dormerDepth_ = nullptr;
+    QDoubleSpinBox* dormerPitch_ = nullptr;
+    QDoubleSpinBox* dormerWindowWidth_ = nullptr;
+    QDoubleSpinBox* dormerWindowHeight_ = nullptr;
+    QDoubleSpinBox* dormerWindowSill_ = nullptr;
+    QLabel* dormerProblems_ = nullptr;
+    MaterialRow* dormerWalls_ = nullptr;
+    MaterialRow* dormerRoofMaterial_ = nullptr;
+    // Which dormer material the open picker sets: 0 none, 1 the walls, 2 the roof.
+    int pickDormer_ = 0;
 
     QSlider* thinSlider_ = nullptr;
     QLabel* thinValue_ = nullptr;

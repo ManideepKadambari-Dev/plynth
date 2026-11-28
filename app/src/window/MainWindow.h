@@ -3,9 +3,11 @@
 #include "tools/Tool.h"
 
 #include <plynth/core/Build.h>
+#include <plynth/core/BuildCheck.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/EditSession.h>
 #include <plynth/core/Export.h>
+#include <plynth/core/Geometry.h>
 #include <plynth/core/ProjectFiles.h>
 
 #include <QEvent>
@@ -13,12 +15,14 @@
 #include <QKeySequence>
 #include <QList>
 #include <QMainWindow>
+#include <QPointF>
 #include <QPointer>
 #include <QSize>
 #include <QStringList>
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 class QAction;
 class QDialog;
@@ -55,6 +59,7 @@ class StoreImports;
 class LibraryHost;
 class LibraryWatcher;
 class SetupCheckDialog;
+class SettingsDialog;
 class VariationsDialog;
 class ProjectWatcher;
 class OutsideJobWatch;
@@ -104,6 +109,11 @@ public:
     void showNewProjectDialogForCheck(const QString& name, const QString& location);
     // For checks only: opens the menu of a floor's tab without waiting. False for an unknown floor.
     bool showFloorMenuForCheck(const QString& floorId);
+    // For checks only: makes a floor the ground floor as its tab menu does. False for an unknown floor.
+    bool setGroundFloorForCheck(const QString& floorId);
+    // For checks only: adds a stair of a type such as "ramp" on the shown floor from one place to another in
+    // metres, as the Stair tool does, and selects it. False when it was refused.
+    bool addStairForCheck(double fromX, double fromY, double toX, double toY, const QString& type);
     // Sets the image of the shown floor with an undoable command.
     bool setPlanImage(const QString& path, QString* error);
     // True when the shown floor has an image that could not be opened.
@@ -127,6 +137,8 @@ public:
     void setRoofSectionsShown(bool on);
     // For checks only: shows the floor of a roof section ("<floor id>:<index>"), turns roof sections on and selects it.
     void selectRoof(const QString& id);
+    // For checks only: picks a roof type by id, such as saltbox, for the selected roof section. False when refused.
+    bool setRoofType(const QString& typeId);
     // For checks only: View > Show roofs in 3D and View > Cut 3D at the shown floor.
     void setShowRoofs3d(bool on);
     void setCutAtFloor(bool on);
@@ -252,6 +264,14 @@ public:
     bool terminalFailed() const;
     // Starts a build of the project in memory. Asks to save a project that was never saved.
     void startBuild();
+    // Lists the problems a build of the project in memory would have, as "plynth build --check" does, in the
+    // Build report window. Runs no Blender and writes nothing.
+    void checkBuild();
+    // For checks only: marks build/building.blend as written now, as a new build does, so the last export dates
+    // from an older build. Only the file time changes.
+    void touchBuildForCheck();
+    // For checks only: previews the project's seed in the Variation group of Properties.
+    void showVariationPreview();
     // For checks only: shows the plan at 100 percent.
     void setActualSize();
     // For checks only: turns the 3D overlay on the plan on or off.
@@ -264,9 +284,61 @@ public:
     void showExportTab();
     // Opens Build > Make variations. For checks it opens without waiting, so a screenshot shows it.
     void showVariationsDialog(bool wait = true);
+    // Opens File > Settings. For checks it opens without waiting, so a screenshot shows it, and first writes the
+    // skill file into skillsFolder when one is given, without asking about a file that is there.
+    void showSettingsDialog(bool wait = true, const QString& skillsFolder = QString());
     // For checks only: places a light marker of a kind ("ceiling", "wall" or "standing") on the shown floor at a
     // place in metres, as the Light tool does, and selects it. False when it was refused.
     bool addLightForCheck(double x, double y, const QString& kind);
+    // For checks only: adds a canopy over an outline in metres with a roof type id on the shown floor, as the
+    // Canopy tool does, and selects it. False when it was refused.
+    bool addCanopyForCheck(const std::vector<plynth::Vec2>& outline, const QString& roofType);
+    // For checks only: adds a slat screen on the left or right face of a wall of the shown floor and selects it.
+    bool addSlatScreenForCheck(const QString& wall, const QString& side);
+    // For checks only: switches to the Canopy tool and shows an outline being drawn through places in metres.
+    bool showCanopyDraftForCheck(const std::vector<plynth::Vec2>& corners);
+    // For checks only: adds a light strip on the shown floor as the Light strip tool does and selects it. kind is
+    // "cove", "soffit", "edge" with a line in metres, or "step" with a stair id. False when it was refused.
+    bool addLightStripForCheck(const QString& kind, const std::vector<plynth::Vec2>& points, const QString& stair);
+    // For checks only: shows the Light strip tool in the middle of drawing a line through these points, in metres.
+    bool showLightStripDraft(const std::vector<plynth::Vec2>& points);
+    // For checks only: adds a deck with an outline of corners in metres on the shown floor, as the Deck tool does,
+    // and selects it. False when it was refused.
+    bool addDeckForCheck(const QList<QPointF>& corners);
+    // For checks only: switches to the Deck tool and shows an outline being drawn, the cursor at its last corner.
+    bool showDeckDraft(const QList<QPointF>& corners);
+    // For checks only: adds outside steps on the shown floor as a Stair tool drag from one place toward another
+    // in metres would, with a rise when one is given, and selects them. False when it was refused.
+    bool addStepsForCheck(const QPointF& from, const QPointF& toward, std::optional<double> rise);
+    // For checks only: adds a railing of a style ("glass", "posts_rails" and so on) along a line in metres on the
+    // shown floor, as the Railing tool does, and selects it. False when it was refused.
+    bool addRailingForCheck(const QString& style, const std::vector<plynth::Vec2>& points, bool closed);
+    // For checks only: adds railings of a style round the open edges of a deck, as a click with the Railing tool
+    // does, and selects the first. False when it was refused.
+    bool addDeckRailingsForCheck(const QString& deckId, const QString& style);
+    // For checks only: shows the Railing tool in the middle of drawing a line through these points, in metres.
+    bool showRailingDraft(const std::vector<plynth::Vec2>& points);
+    // For checks only: places a dormer of a type ("gable" or "shed") with its front at a place in metres on the
+    // shown floor, as the Dormer tool does, and selects it. False when it was refused.
+    bool addDormerForCheck(double x, double y, const QString& type);
+    // For checks only: switches to the Dormer tool and shows where a new dormer would go at a place in metres.
+    bool showDormerPreview(double x, double y);
+    // For checks only: switches to the Site tool in a mode ("path", "fence", "wall", "gate" or "ground") and, with
+    // points in metres, shows a line being drawn through them. False when the tool or the mode is not available.
+    bool showSiteToolForCheck(const QString& mode, const std::vector<plynth::Vec2>& points);
+    // For checks only: adds a site element as the Site tool does and selects it. kind is "path", "driveway",
+    // "paving", "lawn", "wall" or "fence", style a railing style for a fence. False when it was refused.
+    bool addSiteForCheck(const QString& kind, const QString& style, const std::vector<plynth::Vec2>& points,
+                         bool closed);
+    // For checks only: puts a gate in the selected fence or boundary wall at a distance along its line, as a click
+    // with the Gate mode does, then selects the fence or wall again. False when it was refused.
+    bool addGateForCheck(double offset, bool sliding);
+    // For checks only: adds a cladding zone from "wall,side,start,end,bottom,top,material", side "right" or "left"
+    // and the wall "first-wall" for the plan's first wall, as Add cladding does. False when it was refused.
+    bool addCladdingForCheck(const QString& spec);
+    // For checks only: sets the fill of an opening from "opening=fill", with fill "none" for the type's own and
+    // the opening "first-window" or "first-door" for the first of that type on the shown floor. False when refused.
+    bool setOpeningFillForCheck(const QString& spec);
     // For checks only: opens the door and window picker of the selected opening, hovering an asset when given.
     bool showOpeningAssetPicker(const QString& hoverAsset);
     // For checks only: shows the project page of Properties scrolled to the Trim and Variation groups.
@@ -343,6 +415,7 @@ private:
     void addFloor(bool above, const QString& besideFloor);
     void renameFloor(const QString& floorId);
     void removeFloor(const QString& floorId);
+    void setGroundFloor(const QString& floorId);
     void stepFloor(int direction);
     void updateAlignAction();
     void refreshOverlay();
@@ -443,6 +516,8 @@ private:
     std::optional<plynth::ExportReport> exportReport_;
     QString exportError_;
     QAction* buildAction_ = nullptr;
+    QAction* checkBuildAction_ = nullptr;
+    std::optional<plynth::BuildCheck> buildCheck_;
     QAction* cancelBuildAction_ = nullptr;
     QAction* reportAction_ = nullptr;
     QAction* buildFolderAction_ = nullptr;
@@ -478,6 +553,7 @@ private:
     LibraryWatcher* libraryWatcher_ = nullptr;
     QPointer<SetupCheckDialog> setupDialog_;
     QPointer<VariationsDialog> variationsDialog_;
+    QPointer<SettingsDialog> settingsDialog_;
     QAction* variationsAction_ = nullptr;
     IntegrationsPanel* integrations_ = nullptr;
     StoreImports* storeImports_ = nullptr;

@@ -3,6 +3,7 @@
 #include "ClipperInclude.h"
 #include "PlanRingClean.h"
 #include "roofs/RoofParts.h"
+#include "roofs/Valleys.h"
 
 #include <algorithm>
 #include <cmath>
@@ -463,6 +464,17 @@ std::vector<WorldPolygon> without(const std::vector<WorldPolygon>& polygons, con
     return run(Clipper2Lib::ClipType::Difference, toPaths(polygons), toPaths(cut));
 }
 
+std::vector<WorldPolygon> united(const std::vector<WorldPolygon>& polygons)
+{
+    return run(Clipper2Lib::ClipType::Union, toPaths(polygons), {});
+}
+
+std::vector<WorldPolygon> clippedTo(const std::vector<WorldPolygon>& polygons, const std::vector<WorldPolygon>& clip)
+{
+    if (polygons.empty() || clip.empty()) return {};
+    return run(Clipper2Lib::ClipType::Intersection, toPaths(polygons), toPaths(clip));
+}
+
 std::vector<RoofFace> flatFaces(const std::vector<WorldPolygon>& polygons, double z, bool up, RoofPart part)
 {
     std::vector<RoofFace> faces;
@@ -780,13 +792,13 @@ Status checkRoofSettings(const RoofSettings& settings)
     if (!(std::isfinite(settings.secondPitch) && settings.secondPitch >= 0.0 && settings.secondPitch <= kMaxRoofPitch)) {
         return fail(ErrorCode::InvalidValue, "The second roof pitch must be from 0 to 75 degrees.");
     }
-    if (!(std::isfinite(settings.breakRatio) && settings.breakRatio >= 0.1 - 1e-9 && settings.breakRatio <= 0.9 + 1e-9)) {
+    if (!(std::isfinite(settings.breakRatio) && settings.breakRatio >= kMinRoofBreakRatio - 1e-9 && settings.breakRatio <= kMaxRoofBreakRatio + 1e-9)) {
         return fail(ErrorCode::InvalidValue, "The break ratio must be from 0.1 to 0.9.");
     }
-    if (!(std::isfinite(settings.ridgeOffset) && settings.ridgeOffset >= -0.45 - 1e-9 && settings.ridgeOffset <= 0.45 + 1e-9)) {
+    if (!(std::isfinite(settings.ridgeOffset) && settings.ridgeOffset >= -kMaxRoofRidgeOffset - 1e-9 && settings.ridgeOffset <= kMaxRoofRidgeOffset + 1e-9)) {
         return fail(ErrorCode::InvalidValue, "The ridge offset must be from -0.45 to 0.45.");
     }
-    if (!(std::isfinite(settings.rise) && settings.rise >= 0.1 - 1e-9 && settings.rise <= 10.0 + 1e-9)) {
+    if (!(std::isfinite(settings.rise) && settings.rise >= kMinRoofRise - 1e-9 && settings.rise <= kMaxRoofRise + 1e-9)) {
         return fail(ErrorCode::InvalidValue, "The roof rise must be from 0.1 to 10 metres.");
     }
     return {};
@@ -802,6 +814,7 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
     std::vector<WorldPolygon> above;
     if (floorIndex + 1 < plan.floors.size()) above = worldPolygons(floorFootprint(plan.floors[floorIndex + 1]));
 
+    std::vector<roofparts::JoinSection> sections;
     for (const RoofArea& area : areasOfFloor(plan, floorIndex)) {
         const RoofType* type = findRoofType(area.settings.type);
         if (!type) {
@@ -822,13 +835,23 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
         build.floor = floor.id;
         build.index = area.index;
         build.section = area.section;
+        roofparts::JoinSection section;
         if (type) {
             build.type = std::string(type->id());
-            for (const RoofFace& face : type->build(makeInput(area, *type, base, above))) {
-                for (RoofFace& piece : tidyRoofFace(face)) build.faces.push_back(std::move(piece));
-            }
+            section.pitched = type->usesPitch();
+            section.input = makeInput(area, *type, base, above);
+            section.faces = type->build(section.input);
         }
+        sections.push_back(std::move(section));
         out.roofs.push_back(std::move(build));
+    }
+
+    // Pitched sections that meet are joined before any face is tidied, so each face is tidied once.
+    roofparts::joinSections(sections, above);
+    for (std::size_t i = 0; i < sections.size(); ++i) {
+        for (const RoofFace& face : sections[i].faces) {
+            for (RoofFace& piece : tidyRoofFace(face)) out.roofs[i].faces.push_back(std::move(piece));
+        }
     }
 
     for (const Id& id : unusedRoofSections(plan)) {

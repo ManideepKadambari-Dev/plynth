@@ -30,8 +30,9 @@ private:
 };
 
 // Sets the ceiling height of a floor, which is also the height of every wall without its own height.
-// NotFound for an unknown floor. InvalidValue when the height is not finite and above zero, or when an opening
-// on a wall without its own height would then reach above it (the message names it). Changes with the same
+// NotFound for an unknown floor. InvalidValue when the height is not finite and above zero, when an opening
+// on a wall without its own height would then reach above it, or when a light strip would be above the ceiling
+// (the message names it). Changes with the same
 // non zero mergeKey and floor merge into one undo step.
 class SetCeilingHeightCommand : public Command {
 public:
@@ -51,6 +52,11 @@ private:
     int mergeKey_;
     double previous_ = 0.0;
 };
+
+// The name a new floor gets when the user gives none (issue 48): "Floor N" with N the floor count plus one, or
+// the next number above it that no floor of the plan has as its name, so a deleted floor never makes two floors
+// share a name. The app and "plynth floor add" both use it.
+std::string nextFloorName(const Plan& plan);
 
 // Adds an empty floor named name (InvalidValue when empty after trimming spaces) with the project's default
 // ceiling height, kDefaultSlabThickness and no image, at position in plan order (0 is below every floor; empty
@@ -77,7 +83,8 @@ private:
     Id id_;
 };
 
-// Removes a floor with everything on it, and the roof section entries tied to it. InvalidValue for the only
+// Removes a floor with everything on it, and the roof section entries tied to it. When it was the ground floor
+// (Plan::groundFloor), that is cleared, so the lowest floor is at ground level again. InvalidValue for the only
 // floor, NotFound for an unknown one. Stairs on the floor below then have no floor above or reach the next one
 // up; stairProblems reports it.
 class RemoveFloorCommand : public Command {
@@ -95,6 +102,7 @@ private:
     std::optional<Floor> removed_;
     std::size_t index_ = 0;
     std::vector<std::pair<std::size_t, RoofSection>> removedSections_;
+    bool clearedGround_ = false;
 };
 
 // Renames a floor. InvalidValue for a name that is empty after trimming spaces, NotFound for an unknown floor.

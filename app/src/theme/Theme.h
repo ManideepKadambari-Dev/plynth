@@ -74,6 +74,17 @@ public:
     int wallViewMargin() const { return wallViewMargin_; }
     int handleSize() const { return handleSize_; }
     int bendHandle() const { return bendHandle_; }
+    // A drawn railing on the plan: the width of its line, the side of a post mark and, for glass, the gap between
+    // the two thin lines of its panels, in canvas pixels.
+    int railingLine() const { return railingLine_; }
+    int railingPost() const { return railingPost_; }
+    int railingGlassGap() const { return railingGlassGap_; }
+    // Site elements on the plan: the width of a fence line, of a boundary wall and of a gate's leaf and arc, in
+    // canvas pixels, and how strongly paths and other site surfaces are filled.
+    int siteLine() const { return siteLine_; }
+    int siteWallLine() const { return siteWallLine_; }
+    int gateLine() const { return gateLine_; }
+    int siteFillAlpha() const { return siteFillAlpha_; }
     int pickerColumnWidth() const { return pickerColumnWidth_; }
     int pickerRowHeight() const { return pickerRowHeight_; }
     int materialSwatch() const { return materialSwatch_; }
@@ -88,6 +99,10 @@ public:
     int buildBarHeight() const { return buildBarHeight_; }
     int problemMarker() const { return problemMarker_; }
     int lightMarker() const { return lightMarker_; }
+    // A light strip on the plan: the width of its bright line and of the glow round it, in canvas pixels.
+    int stripLine() const { return stripLine_; }
+    int stripGlow() const { return stripGlow_; }
+    int deckBoardStep() const { return deckBoardStep_; }
     int qualityMark() const { return qualityMark_; }
     double markStroke() const { return markStroke_; }
     int previewButton() const { return previewButton_; }
@@ -96,6 +111,8 @@ public:
     double overlay3dOpacity() const { return overlay3dOpacity_; }
     double floorBelowOpacity() const { return floorBelowOpacity_; }
     double roofAreaOpacity() const { return roofAreaOpacity_; }
+    double stripGlowOpacity() const { return stripGlowOpacity_; }
+    double deckAreaOpacity() const { return deckAreaOpacity_; }
     double keyLightBrightness() const { return keyLightBrightness_; }
     double probeExposure() const { return probeExposure_; }
     int aoStrength() const { return aoStrength_; }
@@ -155,6 +172,13 @@ private:
     int wallViewMargin_ = 24;
     int handleSize_ = 8;
     int bendHandle_ = 10;
+    int railingLine_ = 2;
+    int railingPost_ = 6;
+    int railingGlassGap_ = 4;
+    int siteLine_ = 2;
+    int siteWallLine_ = 6;
+    int gateLine_ = 2;
+    int siteFillAlpha_ = 46;
     int pickerColumnWidth_ = 220;
     int pickerRowHeight_ = 28;
     int materialSwatch_ = 20;
@@ -169,6 +193,9 @@ private:
     int buildBarHeight_ = 40;
     int problemMarker_ = 12;
     int lightMarker_ = 14;
+    int stripLine_ = 2;
+    int stripGlow_ = 8;
+    int deckBoardStep_ = 6;
     int qualityMark_ = 14;
     int previewButton_ = 28;
     int helpListWidth_ = 240;
@@ -177,6 +204,8 @@ private:
     double overlay3dOpacity_ = 0.85;
     double floorBelowOpacity_ = 0.35;
     double roofAreaOpacity_ = 0.15;
+    double stripGlowOpacity_ = 0.35;
+    double deckAreaOpacity_ = 0.12;
     double markStroke_ = 1.4;
     double keyLightBrightness_ = 1.0;
     double probeExposure_ = 1.0;

@@ -126,6 +126,17 @@ def set_blend(mat, blend):
         mat.blend_method = "BLEND" if blend else "OPAQUE"
 
 
+# Gives a material the built-in look of a light strip: constant images of its colour written into the folder,
+# and the same colour glowing at the strength. Returns the maps.
+def apply_light_strip(mat, folder, colour, strength):
+    maps = write_neutral_maps(folder, "Light_Strip", (tuple(colour), 0.4, 0.0, 1.0))
+    apply_maps(mat, maps)
+    shader = next(node for node in mat.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
+    shader.inputs["Emission Color"].default_value = (colour[0], colour[1], colour[2], 1.0)
+    shader.inputs["Emission Strength"].default_value = strength
+    return maps
+
+
 # Gives a material the neutral look of a surface as constant images written into the folder. Returns the maps.
 def apply_neutral(mat, surface, folder):
     maps = write_neutral_maps(folder, surface, surfaces.LOOKS[surface])

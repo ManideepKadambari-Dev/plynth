@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace plynth {
 
@@ -34,5 +35,10 @@ struct BuildProblem {
 
     bool operator==(const BuildProblem&) const = default;
 };
+
+// The problems of how a floor stands, as the build reports them (step kCheckStep), for the build and the floor's
+// properties: below_ground_no_walls (warning: the floor lies below the ground floor and has no walls, so nothing
+// holds back the ground round it; object empty).
+std::vector<BuildProblem> floorProblems(const Plan& plan, const Floor& floor);
 
 }

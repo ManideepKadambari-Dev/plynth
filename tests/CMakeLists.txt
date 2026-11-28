@@ -26,6 +26,7 @@ add_executable(plynth_core_tests
     core/SettingsTests.cpp
     core/ProcessTests.cpp
     core/BlenderTests.cpp
+    core/BlenderDownloadTests.cpp
     core/BlenderJobTests.cpp
     core/SetupCheckTests.cpp
     core/ImporterTests.cpp
@@ -47,6 +48,7 @@ add_executable(plynth_core_tests
     core/GeneratorCommandsTests.cpp
     core/SampleGeneratorsTests.cpp
     core/ItemCommandTests.cpp
+    core/StackingTests.cpp
     core/SearchTests.cpp
     core/RescanTests.cpp
     core/PlanImageTests.cpp
@@ -61,6 +63,8 @@ add_executable(plynth_core_tests
     core/CommandTests.cpp
     core/CommandStackTests.cpp
     core/ProjectFilesTests.cpp
+    core/AgentFilesTests.cpp
+    core/NewProjectTests.cpp
     core/DocumentTests.cpp
     core/EditSessionTests.cpp
     core/GeometryTests.cpp
@@ -70,15 +74,33 @@ add_executable(plynth_core_tests
     core/OpeningTests.cpp
     core/OpeningCommandTests.cpp
     core/BuildGeometryTests.cpp
+    core/LowWallJoinTests.cpp
     core/BuildJobTests.cpp
     core/BuildTests.cpp
     core/BuildPreviewTests.cpp
+    core/BuildPartsTests.cpp
     core/StairsTests.cpp
     core/StairCommandTests.cpp
+    core/DeckTests.cpp
+    core/DeckCommandTests.cpp
+    core/DeckMaterialTests.cpp
+    core/RailingTests.cpp
+    core/RailingCommandTests.cpp
+    core/SiteTests.cpp
+    core/SiteCommandTests.cpp
+    core/OutsideStepsTests.cpp
+    core/BasementTests.cpp
     core/FloorCommandTests.cpp
     core/StoreysTests.cpp
     core/RoofsTests.cpp
     core/RoofCommandTests.cpp
+    core/RoofSkeletonTests.cpp
+    core/RoofValleyTests.cpp
+    core/RoofClipTests.cpp
+    core/RoofTwoPitchTests.cpp
+    core/RoofMoreTypesTests.cpp
+    core/DormerTests.cpp
+    core/DormerCommandTests.cpp
     core/CollisionTests.cpp
     core/MaterialSlotsTests.cpp
     core/ExportTests.cpp
@@ -120,9 +142,14 @@ add_executable(plynth_core_tests
     core/VariationTests.cpp
     core/FinishFormatTests.cpp
     core/PlanFormat8Tests.cpp
+    core/FacadeTests.cpp
     core/FormatFixtureTests.cpp
     core/BuildFinishTests.cpp
     core/LightCommandTests.cpp
+    core/CanopyTests.cpp
+    core/CanopyCommandTests.cpp
+    core/SlatScreenTests.cpp
+    core/LightStripTests.cpp
     core/GameplayExportTests.cpp
     core/LicenseExportTests.cpp
     core/SampleItemsTests.cpp
@@ -150,11 +177,21 @@ add_executable(plynth_core_tests
     core/FabPackTests.cpp
     core/StoreSourceTests.cpp
     core/StoreFetchFolderTests.cpp
+    core/StoreFetchChoiceTests.cpp
     core/LowIntegrityProcessTests.cpp
     core/BlenderKitAddressTests.cpp
     core/IdTests.cpp
     core/IdGroupTests.cpp
     core/IdTestListener.cpp
+    core/UnrealRemoteTests.cpp
+    core/EngineLinkTests.cpp
+    core/UnrealJobTests.cpp
+    core/BuildCheckTests.cpp
+    core/SettingsChecksTests.cpp
+    core/CatalogChecksTests.cpp
+    core/MaterialRescanTests.cpp
+    core/SampleItemRequestsTests.cpp
+    core/ExportReadyTests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core

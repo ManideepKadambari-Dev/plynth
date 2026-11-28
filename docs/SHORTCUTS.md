@@ -36,11 +36,20 @@ Setting the plan image can be undone. A new project from an image starts with th
 | O | Opening tool |
 | R | Room tool |
 | T | Stair tool, to place a stair |
+| L | Light tool, to place a ceiling light marker |
+| K | Light strip tool, to draw a line of light or light the steps of a stair |
+| C | Canopy tool, to draw a roof over an open area |
+| B | Deck tool, to draw a deck or terrace |
+| H | Railing tool, to draw a railing or put one round a deck |
+| J | Slat screen tool, to stand a screen of slats in front of a wall |
+| M | Dormer tool, to place a dormer on a pitched roof |
+| Y | Site tool, to draw paths, lawns, fences, boundary walls and gates round the building |
 | P | Furniture tool, to place furniture |
 | D | Detect tool |
 | ] | Turn the selected item 90 degrees clockwise |
 | [ | Turn the selected item 90 degrees counterclockwise |
 | Enter | Accept the proposed walls, openings and rooms, while the Detect tool is active |
+| Enter, Backspace, Esc | With the Canopy tool: close the outline, take back the last corner, drop the outline |
 | Delete or Backspace | Delete the selected point, wall, opening, item, room or stair, and what depends on it |
 
 These Edit menu items have no key. They work on the selected item, and are greyed when they do not apply:
@@ -57,7 +66,7 @@ The menu shows the name of the change, for example "Undo Set plan image". The it
 
 The tool keys work when the canvas has focus. While you type in a box in the properties panel, or in the terminal, a letter is typed into it and does not switch tools, and Delete and Backspace edit the text instead of deleting a plan item.
 
-The Scale tool needs a plan image. The Wall, Opening, Room, Stair, Furniture and Detect tools also need a scale, and the tooltip then says "Set the scale first (S)". The Furniture tool needs a library folder too. While the command line is editing the project, the tools are disabled and the Select tool is used.
+The Scale tool needs a plan image. Every tool except Select also needs a scale, and the tooltip then says "Set the scale first (S)". The Furniture tool needs a library folder too. While the command line is editing the project, the tools are disabled and the Select tool is used.
 
 ## View
 
@@ -90,6 +99,7 @@ E and F work when the canvas or the wall view has focus. F does something only w
 | Shortcut | Action |
 |---|---|
 | Ctrl+B | Build the building in Blender |
+| Ctrl+Alt+B | Check build: list the problems a build would have, without running Blender (Build > Check build) |
 | Ctrl+E | Export the last build as a plain FBX: the FBX, the textures and the report (Build > Export) |
 | Ctrl+Shift+E | Check the export: run the quality checks and write no FBX (Build > Check export) |
 | 3 | Switch between the plan and the 3D view (View > 3D view) |
@@ -156,6 +166,7 @@ These keys and clicks work with the tools. The Select tool is the default.
 | Left click | Room | Make a room inside a closed area, or change the type of the room you click |
 | Left click on a wall | Opening | Add an opening where the amber outline is. |
 | Ctrl | Opening | Place freely instead of in steps of 5 cm. Hold it while you move and click. |
+| Left click | Light | Place a ceiling light marker. Ctrl places freely. Drag a marker to move it. |
 | Left click | Furniture | Mark a place and open the picker there. Pick an asset to place it. |
 | Esc or click outside the picker | Furniture | Close the picker and place nothing |
 | Enter | Detect | Accept the proposals as one undo step. Ctrl+Z takes them away again. |

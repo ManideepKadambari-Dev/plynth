@@ -4,12 +4,14 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace plynth {
 
 // Adds a stair to a floor with the values of stair (its id is ignored; the new one is newId with
 // kStairIdPrefix, the same on redo). NotFound for an unknown floor. InvalidValue "Add a floor above before
-// placing a stair." when the floor is the top one, and whatever checkStair (Stairs.h) refuses.
+// placing a stair." when the floor is the top one and the stair has no rise (outside steps, Decks.h, need none),
+// and whatever checkStair (Stairs.h) refuses.
 class AddStairCommand : public Command {
 public:
     AddStairCommand(Id floorId, Stair stair);
@@ -73,7 +75,8 @@ private:
     Stair previous_;
 };
 
-// Removes a stair. NotFound for an unknown stair.
+// Removes a stair, in the same undo step the step light strips that name it (LightStrips.h), and clears the
+// stair of any other strip that names it. NotFound for an unknown stair.
 class RemoveStairCommand : public Command {
 public:
     explicit RemoveStairCommand(Id stairId);
@@ -81,7 +84,7 @@ public:
     std::string name() const override;
     Status apply(Project& project) override;
     void undo(Project& project) override;
-    // Stairs.
+    // Stairs, and Lights when step strips went with it.
     unsigned changes() const override;
     Id floorId() const override;
 
@@ -90,6 +93,8 @@ private:
     Id floorId_;
     Stair removed_;
     std::size_t index_ = 0;
+    bool stripsChanged_ = false;
+    std::vector<LightStrip> previousStrips_; // the floor's light strips before, when stripsChanged_
 };
 
 }

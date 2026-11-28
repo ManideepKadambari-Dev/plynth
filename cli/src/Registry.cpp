@@ -8,9 +8,9 @@ const std::vector<CommandSpec>& allCommands() {
     static const std::vector<CommandSpec> commands = [] {
         std::vector<CommandSpec> all;
         for (auto* group : {&versionCommands, &helpCommands, &projectCommands, &scaleCommands, &pointCommands,
-                             &wallCommands, &openingCommands, &floorCommands, &stairCommands, &roofCommands,
-                             &roomCommands, &lightCommands, &trimCommands, &variationCommands, &detectCommands, &sessionCommands, &settingsCommands,
-                             &libraryCommands, &assetCommands, &doctorCommands, &importCommands, &itemCommands, &buildCommands, &exportCommands, &materialCommands,
+                             &wallCommands, &claddingCommands, &openingCommands, &floorCommands, &stairCommands, &deckCommands, &railingCommands, &roofCommands, &canopyCommands, &slatScreenCommands, &dormerCommands,
+                             &roomCommands, &lightCommands, &lightStripCommands, &siteCommands, &foundationCommands, &trimCommands, &variationCommands, &detectCommands, &sessionCommands, &settingsCommands,
+                             &libraryCommands, &assetCommands, &doctorCommands, &blenderCommands, &importCommands, &itemCommands, &buildCommands, &exportCommands, &linkCommands, &materialCommands,
                              &materialCatalogCommands, &materialImportCommands, &generatorCommands, &renderCommands, &packCommands, &guideCommands, &agentGuideCommands, &updateCommands}) {
             for (auto& spec : group()) {
                 all.push_back(std::move(spec));

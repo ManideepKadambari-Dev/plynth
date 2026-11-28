@@ -520,8 +520,8 @@ ProcessResult runProcess(const ProcessSpec& spec, const std::function<void(std::
     return result;
 }
 
-// Makes a folder, or labels an empty one, so a low integrity program may write in it and in what it makes
-// there, then reads the label back to be sure it is set.
+// Makes a folder, or labels an empty one (making it again when Windows will not change its label), so a low
+// integrity program may write in it and in what it makes there, then reads the label back to be sure it is set.
 Status makeLowIntegrityFolder(const std::filesystem::path& folder)
 {
     namespace fs = std::filesystem;
@@ -564,6 +564,14 @@ Status makeLowIntegrityFolder(const std::filesystem::path& folder)
     if (!hasLowLabel(folder)) {
         std::wstring name = folder.wstring();
         SetNamedSecurityInfoW(name.data(), SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, acl);
+        // Changing a label needs the right to take ownership, which some drives do not give. The folder was
+        // checked to be an empty plain folder, so it is made again with the label in place. Removing works
+        // only while it is empty, and making it again fails if anything took its place in between.
+        if (!made && !hasLowLabel(folder) && RemoveDirectoryW(folder.c_str())) {
+            SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), &descriptor, FALSE};
+            if (!CreateDirectoryW(folder.c_str(), &attributes)) return refuse("could not be made.");
+            made = true;
+        }
         if (!hasLowLabel(folder)) {
             if (made) RemoveDirectoryW(folder.c_str());
             return refuse("could not be labelled for low integrity programs.");

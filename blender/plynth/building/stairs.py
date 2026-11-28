@@ -8,9 +8,12 @@ from ..registry import BUILD_STEPS
 
 ORDER = 40
 MIN_AREA = 1e-9
+SAME_HEIGHT = 1e-6
+FLAT_TOLERANCE = 1e-4
 
 
-# Builds every stair of every floor: one object per stair, each step a closed prism from its outline.
+# Builds every stair of every floor: one object per stair, each step a closed prism from its outline, or a
+# sloped solid when the step has a sloped top.
 def run(ctx):
     for floor in ctx.params["floors"]:
         for stair in floor["stairs"]:
@@ -35,11 +38,15 @@ def make_stair(ctx, floor, stair):
             area = meshes.polygon_area(outline)
             if abs(area) < MIN_AREA:
                 raise ValueError("a step has no area")
-            if step["top"] <= step["bottom"]:
-                raise ValueError("a step has no height")
-            if area < 0:
-                outline = outline[::-1]
-            for face, _, _ in meshes.add_prism(bm, [outline], step["bottom"], step["top"]):
+            if "sloped_top" in step:
+                faces = add_sloped(bm, outline, float(step["bottom"]), step["sloped_top"], area < 0)
+            else:
+                if step["top"] <= step["bottom"]:
+                    raise ValueError("a step has no height")
+                if area < 0:
+                    outline = outline[::-1]
+                faces = [face for face, _, _ in meshes.add_prism(bm, [outline], step["bottom"], step["top"])]
+            for face in faces:
                 face.material_index = 0
                 made.append(face)
         bm.normal_update()
@@ -52,6 +59,62 @@ def make_stair(ctx, floor, stair):
         raise
     meshes.add_slots(obj, [name])
     count(ctx, "stairs")
+
+
+# Adds one sloped solid and returns its faces: the outline at the bottom, each point raised to its own top height,
+# one flat top face through them. A point whose top is the bottom is shared, so the sides there become triangles
+# and a side with both ends on the bottom is left out. reverse turns a clockwise outline and its heights round.
+def add_sloped(bm, outline, bottom, heights, reverse):
+    heights = [float(h) for h in heights]
+    if len(heights) != len(outline) or not all(math.isfinite(h) for h in heights):
+        raise ValueError("a ramp step has bad top heights")
+    if any(h < bottom - SAME_HEIGHT for h in heights):
+        raise ValueError("a ramp step dips below its bottom")
+    if max(heights) - bottom <= SAME_HEIGHT:
+        raise ValueError("a step has no height")
+    if reverse:
+        outline = outline[::-1]
+        heights = heights[::-1]
+    if not top_is_flat(outline, heights):
+        raise ValueError("a ramp step has a top that is not flat")
+    low = [bm.verts.new((p[0], p[1], bottom)) for p in outline]
+    high = [low[i] if h - bottom <= SAME_HEIGHT else bm.verts.new((p[0], p[1], h))
+            for i, (p, h) in enumerate(zip(outline, heights))]
+    faces = [bm.faces.new(high)]
+    for a, b, c in meshes.triangulate(outline, []):
+        faces.append(bm.faces.new([low[a], low[c], low[b]]))
+    total = len(outline)
+    for i in range(total):
+        j = (i + 1) % total
+        ring = []
+        for vert in (low[i], low[j], high[j], high[i]):
+            if not ring or ring[-1] is not vert:
+                ring.append(vert)
+        if len(ring) > 1 and ring[-1] is ring[0]:
+            ring.pop()
+        if len(ring) >= 3:
+            faces.append(bm.faces.new(ring))
+    return faces
+
+
+# Tells whether the top points of a sloped step lie on one plane: the plane through the point heights fitted
+# over the outline, which every point must meet within FLAT_TOLERANCE.
+def top_is_flat(outline, heights):
+    n = len(outline)
+    cx = sum(p[0] for p in outline) / n
+    cy = sum(p[1] for p in outline) / n
+    cz = sum(heights) / n
+    sxx = sum((p[0] - cx) ** 2 for p in outline)
+    syy = sum((p[1] - cy) ** 2 for p in outline)
+    sxy = sum((p[0] - cx) * (p[1] - cy) for p in outline)
+    sxz = sum((p[0] - cx) * (h - cz) for p, h in zip(outline, heights))
+    syz = sum((p[1] - cy) * (h - cz) for p, h in zip(outline, heights))
+    det = sxx * syy - sxy * sxy
+    if abs(det) < 1e-18:
+        return False
+    gx = (sxz * syy - syz * sxy) / det
+    gy = (syz * sxx - sxz * sxy) / det
+    return all(abs(cz + gx * (p[0] - cx) + gy * (p[1] - cy) - h) <= FLAT_TOLERANCE for p, h in zip(outline, heights))
 
 
 BUILD_STEPS.register("stairs", Step(ORDER, "Building stairs", run))

@@ -1,6 +1,6 @@
 # Sample materials
 
-Nine materials drawn for Plynth by `make_sample_materials.py`. Nothing here was downloaded, and the drawing
+Thirteen materials drawn for Plynth by `make_sample_materials.py`. Nothing here was downloaded, and the drawing
 is the same every time it runs. Each folder is a texture set with a `material.json` that gives its id, name,
 groups, tags, license (`cc0`) and tile size.
 
@@ -15,6 +15,13 @@ groups, tags, license (`cc0`) and tile size.
 | `clear_glass` | 1.0 x 1.0 | values only: color, roughness 0.05, opacity 0.2 |
 | `roof_tiles` | 1.0 x 1.0 | base color, normal, roughness (four rounded clay tiles across, five courses) |
 | `concrete` | 2.0 x 2.0 | base color, roughness (panel joints 1 m apart) |
+| `light_render` | 1.0 x 1.0 | base color, normal, roughness (warm light grey sand render, darker than `white_paint` so sunlit facades do not burn out) |
+| `stone_cladding` | 1.2 x 0.6 | base color, normal, roughness (grey split-face blocks 0.6 x 0.3 m in running bond) |
+| `timber_cladding` | 1.0 x 1.0 | base color, normal, roughness (eight vertical boards with shadow gaps, also for slat screens) |
+| `wood_soffit` | 1.0 x 1.0 | base color, normal, roughness (smooth honey timber boards 0.1 m wide for the underside of overhangs) |
+
+`grass` (2.0 x 2.0, base color, normal, roughness) is drawn by its own script, `grass/make_grass.py`, which makes
+fourteen sample materials in all.
 
 The file names use different styles on purpose, so the name matching of the importer is exercised.
 

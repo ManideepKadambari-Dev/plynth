@@ -3,6 +3,7 @@
 #include "BandOutline.h"
 #include "RingClean.h"
 
+#include "plynth/core/Facade.h"
 #include "plynth/core/OpeningShapes.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/Rooms.h"
@@ -183,12 +184,12 @@ WallEdge tagEdge(Vec2 a, Vec2 b, const std::vector<const WallInfo*>& group, cons
     return edge;
 }
 
-// Makes a tagged ring from points that already have the right direction.
+// Makes a tagged ring from finished points: in the right direction, with every split point in place.
 WallRing makeRing(const std::vector<Vec2>& points, const std::vector<const WallInfo*>& group,
-                  const std::vector<Vec2>& vertices, const std::vector<RoomArea>& rooms)
+                  const std::vector<RoomArea>& rooms)
 {
     WallRing ring;
-    ring.points = splitAtVertices(points, vertices);
+    ring.points = points;
     for (std::size_t i = 0; i < ring.points.size(); ++i) {
         ring.edges.push_back(tagEdge(ring.points[i], ring.points[(i + 1) % ring.points.size()], group, rooms));
     }
@@ -224,6 +225,80 @@ struct AreaRing {
     std::vector<Vec2> points;
     double area = 0.0;
 };
+
+// A wall solid before its edges are tagged: the walls of its height and its rings in world X and Y.
+struct SolidRings {
+    double height = 0.0;
+    const std::vector<const WallInfo*>* group = nullptr;
+    std::vector<Vec2> outline;
+    std::vector<std::vector<Vec2>> holes;
+};
+
+// Every point of the rings of a solid.
+std::vector<Vec2> pointsOf(const SolidRings& solid)
+{
+    std::vector<Vec2> points = solid.outline;
+    for (const std::vector<Vec2>& hole : solid.holes) points.insert(points.end(), hole.begin(), hole.end());
+    return points;
+}
+
+// Moves each point of the ring onto the nearest given point closer than kClose, and says whether any moved.
+// Rounding in the cut of a lower solid leaves its corners a hair beside the taller solid's.
+bool snapRing(std::vector<Vec2>& ring, const std::vector<Vec2>& targets)
+{
+    bool moved = false;
+    for (Vec2& p : ring) {
+        double best = kClose;
+        const Vec2* nearest = nullptr;
+        for (const Vec2& q : targets) {
+            const double d = distance(p, q);
+            if (d < best) {
+                best = d;
+                nearest = &q;
+            }
+        }
+        if (nearest && !(*nearest == p)) {
+            p = *nearest;
+            moved = true;
+        }
+    }
+    return moved;
+}
+
+// Makes touching solids of different heights meet corner to corner, so no corner of one sits in the middle of
+// an edge of another (that breaks the Boolean cuts of the openings). Lower corners a hair beside a taller
+// corner become it, then every edge gets a point where a corner of another height lies on it. Solids come
+// tallest first; solids of one height are not changed.
+void conformTouchingSolids(std::vector<SolidRings>& solids)
+{
+    for (std::size_t i = 0; i < solids.size(); ++i) {
+        std::vector<Vec2> taller;
+        for (std::size_t j = 0; j < i; ++j) {
+            if (solids[j].height <= solids[i].height) continue;
+            const std::vector<Vec2> points = pointsOf(solids[j]);
+            taller.insert(taller.end(), points.begin(), points.end());
+        }
+        if (taller.empty()) continue;
+        const auto settle = [&](std::vector<Vec2>& ring) {
+            if (snapRing(ring, taller)) ring = detail::cleanedWallRing(withoutRepeats(ring));
+        };
+        settle(solids[i].outline);
+        for (std::vector<Vec2>& hole : solids[i].holes) settle(hole);
+    }
+
+    std::vector<std::vector<Vec2>> corners;
+    for (const SolidRings& solid : solids) corners.push_back(pointsOf(solid));
+    for (std::size_t i = 0; i < solids.size(); ++i) {
+        std::vector<Vec2> others;
+        for (std::size_t j = 0; j < solids.size(); ++j) {
+            if (solids[j].height == solids[i].height) continue;
+            others.insert(others.end(), corners[j].begin(), corners[j].end());
+        }
+        if (others.empty()) continue;
+        solids[i].outline = splitAtVertices(solids[i].outline, others);
+        for (std::vector<Vec2>& hole : solids[i].holes) hole = splitAtVertices(hole, others);
+    }
+}
 
 // Rotates a ring to start at the lowest point and runs it in the wanted direction.
 std::vector<Vec2> canonical(const std::vector<Vec2>& ring, bool anticlockwise)
@@ -346,7 +421,13 @@ Vec2 planToWorld(Vec2 plan)
     return {plan.x, -plan.y};
 }
 
-// The level of each floor.
+// Mirrors y back to the plan's.
+Vec2 worldToPlan(Vec2 world)
+{
+    return {world.x, -world.y};
+}
+
+// The level of each floor, measured from the ground floor's.
 std::vector<double> floorElevations(const Plan& plan)
 {
     std::vector<double> levels;
@@ -355,6 +436,10 @@ std::vector<double> floorElevations(const Plan& plan)
         levels.push_back(level);
         level += floorRise(floor);
     }
+    if (levels.empty()) return levels;
+    const std::optional<std::size_t> ground = floorIndex(plan, groundLevelFloor(plan).id);
+    const double base = ground ? levels[*ground] : 0.0;
+    for (double& l : levels) l -= base;
     return levels;
 }
 
@@ -391,7 +476,7 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
     std::map<double, std::vector<const WallInfo*>, std::greater<double>> byHeight;
     for (const WallInfo& info : infos) byHeight[info.height].push_back(&info);
 
-    std::vector<WallSolid> solids;
+    std::vector<SolidRings> pieces;
     for (const auto& [height, group] : byHeight) {
         Clipper2Lib::PathsD subject;
         std::vector<Vec2> vertices;
@@ -432,17 +517,32 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
         }
 
         for (std::size_t i = 0; i < outers.size(); ++i) {
-            WallSolid solid;
-            solid.height = height;
-            solid.outline = makeRing(canonical(outers[i].points, true), group, vertices, rooms);
+            SolidRings piece;
+            piece.height = height;
+            piece.group = &group;
+            piece.outline = splitAtVertices(canonical(outers[i].points, true), vertices);
             std::vector<std::vector<Vec2>> rings;
             for (const AreaRing& h : holesOf[i]) rings.push_back(canonical(h.points, false));
             std::sort(rings.begin(), rings.end(), [](const auto& a, const auto& b) {
                 return a.front().x != b.front().x ? a.front().x < b.front().x : a.front().y < b.front().y;
             });
-            for (const std::vector<Vec2>& ring : rings) solid.holes.push_back(makeRing(ring, group, vertices, rooms));
-            solids.push_back(std::move(solid));
+            for (const std::vector<Vec2>& ring : rings) piece.holes.push_back(splitAtVertices(ring, vertices));
+            pieces.push_back(std::move(piece));
         }
+    }
+
+    conformTouchingSolids(pieces);
+
+    std::vector<WallSolid> solids;
+    for (const SolidRings& piece : pieces) {
+        if (piece.outline.size() < 3) continue;
+        WallSolid solid;
+        solid.height = piece.height;
+        solid.outline = makeRing(piece.outline, *piece.group, rooms);
+        for (const std::vector<Vec2>& ring : piece.holes) {
+            if (ring.size() >= 3) solid.holes.push_back(makeRing(ring, *piece.group, rooms));
+        }
+        solids.push_back(std::move(solid));
     }
 
     std::stable_sort(solids.begin(), solids.end(), [](const WallSolid& a, const WallSolid& b) {
@@ -455,6 +555,70 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
         return p.x != q.x ? p.x < q.x : p.y < q.y;
     });
     return solids;
+}
+
+namespace {
+
+// The wall band an opening of corner glass clears, from reach past its corner point up to its jamb, on the plan.
+std::vector<Vec2> cornerStrip(const Floor& floor, const Opening& opening, HingeEnd end, double reach)
+{
+    const Wall* wall = findWall(floor, opening.wall);
+    if (!wall) return {};
+    const WallCurve curve = wallCurve(floor, *wall);
+    const bool atStart = end == HingeEnd::Start;
+    const Vec2 corner = pointAlong(curve, atStart ? 0.0 : curve.length);
+    Vec2 into = tangentAlong(curve, 0.0);
+    if (!atStart) into = {-into.x, -into.y};
+    const Vec2 side = rightOf(into);
+    const double jamb = atStart ? opening.offset - opening.width / 2.0 : curve.length - opening.offset - opening.width / 2.0;
+    const double half = wall->thickness / 2.0 + kClose;
+    const auto at = [&](double u, double w) {
+        return Vec2{corner.x + into.x * u + side.x * w, corner.y + into.y * u + side.y * w};
+    };
+    return {at(-reach, -half), at(jamb, -half), at(jamb, half), at(-reach, half)};
+}
+
+// The floor of a doorway at floor level, on the plan: the opening's own footprint and, at each corner of corner
+// glass where its id is the lower, the wall the two openings clear there, kept to the two walls' outlines.
+std::vector<Vec2> thresholdArea(const Floor& floor, const Opening& opening, const OpeningPlacement& placement,
+                                const std::optional<OpeningCorner>& start, const std::optional<OpeningCorner>& end)
+{
+    Clipper2Lib::PathsD pieces{toPath(placement.footprint)};
+    const auto addCorner = [&](const std::optional<OpeningCorner>& corner, HingeEnd side) {
+        if (!corner || !(opening.id < corner->opening)) return;
+        const Opening* partner = findOpening(floor, corner->opening);
+        const Wall* own = findWall(floor, opening.wall);
+        const Wall* other = partner ? findWall(floor, partner->wall) : nullptr;
+        if (!own || !other) return;
+        const HingeEnd partnerEnd = other->from == corner->point ? HingeEnd::Start : HingeEnd::End;
+        const std::optional<OpeningCorner> back = openingCorner(floor, *partner, partnerEnd);
+        if (!back) return;
+        const Clipper2Lib::PathsD strips{toPath(cornerStrip(floor, opening, side, corner->reach)),
+                                         toPath(cornerStrip(floor, *partner, partnerEnd, back->reach))};
+        Clipper2Lib::PathsD walls;
+        for (const std::vector<Vec2>& outline : wallOutline(floor, *own)) walls.push_back(toPath(outline));
+        for (const std::vector<Vec2>& outline : wallOutline(floor, *other)) walls.push_back(toPath(outline));
+        for (const Clipper2Lib::PathD& path :
+             Clipper2Lib::Intersect(strips, walls, Clipper2Lib::FillRule::NonZero, kPrecision)) {
+            pieces.push_back(path);
+        }
+    };
+    addCorner(start, HingeEnd::Start);
+    addCorner(end, HingeEnd::End);
+    if (pieces.size() == 1) return placement.footprint;
+    std::vector<Vec2> best;
+    double bestArea = 0.0;
+    for (const Clipper2Lib::PathD& path : Clipper2Lib::Union(pieces, Clipper2Lib::FillRule::NonZero, kPrecision)) {
+        std::vector<Vec2> ring = withoutRepeats(fromPath(path));
+        const double area = std::fabs(signedArea(ring));
+        if (ring.size() >= 3 && area > bestArea) {
+            best = std::move(ring);
+            bestArea = area;
+        }
+    }
+    return best.empty() ? placement.footprint : best;
+}
+
 }
 
 // Works out how one opening is built on a floor at a level.
@@ -480,6 +644,9 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
     out.hinge = opening.hinge;
     out.swing = opening.swing;
     out.frame = opening.frame;
+    out.fill = openingFill(opening);
+    out.cornerStart = openingCorner(floor, opening, HingeEnd::Start);
+    out.cornerEnd = openingCorner(floor, opening, HingeEnd::End);
     out.thickness = wall->thickness;
     out.curved = curve.curved;
 
@@ -499,7 +666,12 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
         const int count = arcSegmentCount(curve.radius, std::fabs(curve.sweep) * opening.width / curve.length);
         for (int k = 1; k < count; ++k) breaks.push_back(-opening.width / 2.0 + opening.width * k / count);
     }
-    const std::vector<Vec2> cutOutline = curve.curved ? withBreaks(out.outline, breaks) : out.outline;
+    std::vector<Vec2> cutOutline = curve.curved ? withBreaks(out.outline, breaks) : out.outline;
+    // Corner glass cuts on past the corner point, so the wall's corner goes (only on straight walls).
+    for (Vec2& uv : cutOutline) {
+        if (out.cornerStart && uv.x <= -opening.width / 2.0 + 1e-9) uv.x = out.cornerStart->u - out.cornerStart->reach;
+        if (out.cornerEnd && uv.x >= opening.width / 2.0 - 1e-9) uv.x = out.cornerEnd->u + out.cornerEnd->reach;
+    }
 
     const double wallTop = wallHeight(floor, *wall);
     const bool touchesTop = opening.sill + opening.height >= wallTop - 1e-9;
@@ -527,7 +699,9 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
 
     if (opening.sill <= 1e-9) {
         std::vector<Vec2> ring;
-        for (const Vec2& p : placement.footprint) ring.push_back(planToWorld(p));
+        for (const Vec2& p : thresholdArea(floor, opening, placement, out.cornerStart, out.cornerEnd)) {
+            ring.push_back(planToWorld(p));
+        }
         out.threshold = oriented(withoutRepeats(ring), true);
     }
     return result;
@@ -630,6 +804,34 @@ std::optional<RoomBuild> roomBuild(const Floor& floor, const Room& room, double 
     return out;
 }
 
+namespace {
+
+// A sloped step's outline in world X and Y with its top heights, both kept in step: repeated points dropped,
+// then both turned round together to run anticlockwise.
+void slopedRing(const StairStep& step, double elevation, StairStepBuild& built)
+{
+    std::vector<Vec2> points;
+    std::vector<double> heights;
+    for (std::size_t i = 0; i < step.outline.size(); ++i) {
+        const Vec2 p = planToWorld(step.outline[i]);
+        if (!points.empty() && distance(points.back(), p) < kClose) continue;
+        points.push_back(p);
+        heights.push_back(elevation + step.slopedTop[i]);
+    }
+    while (points.size() > 1 && distance(points.back(), points.front()) < kClose) {
+        points.pop_back();
+        heights.pop_back();
+    }
+    if (signedArea(points) < 0.0) {
+        std::reverse(points.begin(), points.end());
+        std::reverse(heights.begin(), heights.end());
+    }
+    built.outline = std::move(points);
+    built.slopedTop = std::move(heights);
+}
+
+}
+
 // Turns a stair layout into world coordinates at a floor level.
 StairBuild stairBuild(const StairLayout& layout, double elevation)
 {
@@ -647,9 +849,13 @@ StairBuild stairBuild(const StairLayout& layout, double elevation)
     for (const StairStep& step : layout.steps) {
         StairStepBuild built;
         built.part = step.part;
-        built.outline = ring(step.outline);
         built.bottom = elevation + step.bottom;
         built.top = elevation + step.top;
+        if (step.slopedTop.size() == step.outline.size() && !step.slopedTop.empty()) {
+            slopedRing(step, elevation, built);
+        } else {
+            built.outline = ring(step.outline);
+        }
         out.steps.push_back(std::move(built));
     }
     out.hole.outline = canonical(ring(layout.footprint), true);

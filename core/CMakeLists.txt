@@ -32,12 +32,15 @@ add_library(plynth_core STATIC
     src/Command.cpp
     src/CommandStack.cpp
     src/ProjectFiles.cpp
+    src/AgentFiles.cpp
+    src/NewProject.cpp
     src/Document.cpp
     src/EditSession.cpp
     src/FileIo.cpp
     src/Geometry.cpp
     src/Snapping.cpp
     src/Items.cpp
+    src/Stacking.cpp
     src/Generators.cpp
     src/Addons.cpp
     src/GeneratorBuild.cpp
@@ -52,9 +55,23 @@ add_library(plynth_core STATIC
     src/MaterialDefaults.cpp
     src/Materials.cpp
     src/Stairs.cpp
+    src/Decks.cpp
+    src/Site.cpp
     src/Storeys.cpp
     src/Roofs.cpp
+    src/roofs/Valleys.cpp
+    src/roofs/Skeleton.cpp
+    src/Canopies.cpp
+    src/SlatScreens.cpp
     src/BuildPreview.cpp
+    src/parts/PartMakers.cpp
+    src/parts/RoofCuts.cpp
+    src/railings/Railings.cpp
+    src/railings/RailingSupport.cpp
+    src/parts/DormerShape.cpp
+    src/Dormers.cpp
+    src/railings/RailingPlace.cpp
+    src/Facade.cpp
     src/Collision.cpp
     src/MaterialSlots.cpp
     src/Exporter.cpp
@@ -81,10 +98,17 @@ add_library(plynth_core STATIC
     src/commands/OpeningCommands.cpp
     src/commands/ItemCommands.cpp
     src/commands/GeneratorCommands.cpp
+    src/commands/StackCommands.cpp
     src/commands/MaterialCommands.cpp
     src/commands/StairCommands.cpp
+    src/commands/DeckCommands.cpp
+    src/commands/RailingCommands.cpp
+    src/commands/SiteCommands.cpp
+    src/commands/GroundCommands.cpp
     src/commands/RoofCommands.cpp
+    src/commands/DormerCommands.cpp
     src/commands/DetectionCommands.cpp
+    src/commands/FacadeCommands.cpp
     src/detection/Detection.cpp
     src/detection/Detector.cpp
     src/detection/GrayImage.cpp
@@ -107,16 +131,30 @@ add_library(plynth_core STATIC
     src/Variation.cpp
     src/BuildFinish.cpp
     src/commands/LightCommands.cpp
+    src/commands/CanopyCommands.cpp
+    src/commands/SlatScreenCommands.cpp
+    src/commands/LightStripCommands.cpp
+    src/LightStrips.cpp
     src/commands/FinishCommands.cpp
     src/trim/StairRailings.cpp
     src/BuildResolve.cpp
     src/catalog/BuildChoices.cpp
     src/VariationCopies.cpp
+    src/links/EngineLink.cpp
+    src/links/unreal/UnrealJob.cpp
+    src/BuildCheck.cpp
+    src/SettingsChecks.cpp
+    src/ExportReady.cpp
+    src/catalog/CatalogChecks.cpp
+    src/catalog/MaterialRescan.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)
     target_sources(plynth_core PRIVATE src/BlenderDiscovery_win.cpp)
-    target_link_libraries(plynth_core PUBLIC shell32 ole32 advapi32)
+    target_sources(plynth_core PRIVATE src/blender/BlenderDownload.cpp)
+    target_sources(plynth_core PRIVATE src/links/unreal/UnrealRemote_win.cpp)
+    target_link_libraries(plynth_core PUBLIC shell32 ole32 advapi32 ws2_32)
+    target_link_libraries(plynth_core PRIVATE bcrypt)
 endif()
 add_library(plynth::core ALIAS plynth_core)
 
@@ -143,6 +181,16 @@ else()
 endif()
 set_source_files_properties(src/Blender.cpp PROPERTIES
     COMPILE_DEFINITIONS "${PLYNTH_SOURCE_BLENDER_DEFINE}")
+# The source engines/unreal/ path follows the same switch, so a developer build finds the Unreal scripts.
+if(PLYNTH_DEV_SAMPLES STREQUAL "ON")
+    set(PLYNTH_SOURCE_UNREAL_DEFINE "PLYNTH_SOURCE_UNREAL_DIR=\"${PROJECT_SOURCE_DIR}/engines/unreal\"")
+elseif(PLYNTH_DEV_SAMPLES STREQUAL "OFF")
+    set(PLYNTH_SOURCE_UNREAL_DEFINE "")
+else()
+    set(PLYNTH_SOURCE_UNREAL_DEFINE "$<$<CONFIG:Debug>:PLYNTH_SOURCE_UNREAL_DIR=\"${PROJECT_SOURCE_DIR}/engines/unreal\">")
+endif()
+set_source_files_properties(src/links/unreal/UnrealJob.cpp PROPERTIES
+    COMPILE_DEFINITIONS "${PLYNTH_SOURCE_UNREAL_DEFINE}")
 set_source_files_properties(src/Library.cpp src/guide/Resources.cpp PROPERTIES
     COMPILE_DEFINITIONS PLYNTH_DEV_SAMPLES=${PLYNTH_DEV_SAMPLES_VALUE})
 set_source_files_properties(src/Version.cpp PROPERTIES
@@ -247,6 +295,36 @@ if(PLYNTH_ROOF_SOURCES)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_roof_types>)
 endif()
 
+# Part makers (BuildParts.h) register themselves the same way: one file each in src/parts/makers/.
+file(GLOB PLYNTH_PART_MAKER_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/parts/makers/*.cpp)
+if(PLYNTH_PART_MAKER_SOURCES)
+    add_library(plynth_part_makers OBJECT ${PLYNTH_PART_MAKER_SOURCES})
+    target_include_directories(plynth_part_makers PRIVATE include src)
+    target_compile_features(plynth_part_makers PUBLIC cxx_std_20)
+    target_link_libraries(plynth_part_makers PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_part_makers>)
+endif()
+
+# Railing styles (Railings.h) register themselves the same way: one file each in src/railings/styles/.
+file(GLOB PLYNTH_RAILING_STYLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/railings/styles/*.cpp)
+if(PLYNTH_RAILING_STYLE_SOURCES)
+    add_library(plynth_railing_styles OBJECT ${PLYNTH_RAILING_STYLE_SOURCES})
+    target_include_directories(plynth_railing_styles PRIVATE include src)
+    target_compile_features(plynth_railing_styles PUBLIC cxx_std_20)
+    target_link_libraries(plynth_railing_styles PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_railing_styles>)
+endif()
+
+# Opening fills (Facade.h) register themselves the same way: one file each in src/fills/.
+file(GLOB PLYNTH_FILL_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/fills/*.cpp)
+if(PLYNTH_FILL_SOURCES)
+    add_library(plynth_opening_fills OBJECT ${PLYNTH_FILL_SOURCES})
+    target_include_directories(plynth_opening_fills PRIVATE include src)
+    target_compile_features(plynth_opening_fills PUBLIC cxx_std_20)
+    target_link_libraries(plynth_opening_fills PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_opening_fills>)
+endif()
+
 # Exporters register themselves the same way, so they are built as an object library too.
 file(GLOB PLYNTH_EXPORTER_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/exporters/*.cpp)
 if(PLYNTH_EXPORTER_SOURCES)
@@ -255,6 +333,16 @@ if(PLYNTH_EXPORTER_SOURCES)
     target_compile_features(plynth_exporters PUBLIC cxx_std_20)
     target_link_libraries(plynth_exporters PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_exporters>)
+endif()
+
+# Engine links register themselves the same way, so they are built as an object library too.
+file(GLOB PLYNTH_ENGINE_LINK_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/links/engines/*.cpp)
+if(PLYNTH_ENGINE_LINK_SOURCES)
+    add_library(plynth_engine_links OBJECT ${PLYNTH_ENGINE_LINK_SOURCES})
+    target_include_directories(plynth_engine_links PRIVATE include src)
+    target_compile_features(plynth_engine_links PUBLIC cxx_std_20)
+    target_link_libraries(plynth_engine_links PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_engine_links>)
 endif()
 
 # Trim profiles and set dressing rules register themselves the same way, so each set is an object library too.

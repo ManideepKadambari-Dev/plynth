@@ -158,10 +158,11 @@ StairRailing stairSides(const Floor& floor, const Stair& stair, const StairLayou
             path.push_back({w.x, w.y, elevation + top + settings.railingHeight});
             if (hasColumn) far += distance(p, column);
         };
-        add(layout.walkLine.front(), nearestOn(layout.walkLine, layout.walkLine.front()).direction, steps.front()->top);
+        add(layout.walkLine.front(), nearestOn(layout.walkLine, layout.walkLine.front()).direction,
+            stairStepTopAt(*steps.front(), layout.walkLine.front()));
         for (const StairStep* s : steps) {
             const OnLine on = nearestOn(layout.walkLine, centroidOf(s->outline));
-            add(on.position, on.direction, s->top);
+            add(on.position, on.direction, stairStepTopAt(*s, on.position));
         }
         add(layout.walkLine.back(), nearestOn(layout.walkLine, layout.walkLine.back()).direction, layout.rise);
         const auto nearCount = std::count_if(planPoints.begin(), planPoints.end(), [&](Vec2 p) { return nearWall(floor, p); });
@@ -239,6 +240,7 @@ std::vector<StairRailing> stairRailings(const Plan& plan, const TrimSettings& se
     for (std::size_t i = 0; i < plan.floors.size() && i < elevations.size(); ++i) {
         const Floor& floor = plan.floors[i];
         for (const Stair& stair : floor.stairs) {
+            if (!stair.railing) continue;
             const StairLayout layout = stairLayout(plan, floor, stair);
             if (!layout.status.ok()) continue;
             StairRailing sides = stairSides(floor, stair, layout, elevations[i], settings, profile);

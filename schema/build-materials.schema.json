@@ -19,8 +19,8 @@
           "name": { "description": "The Blender and FBX material name: the slot name of a built surface (for example Living_Floor), or the material's name in the scene for furniture.", "type": "string", "minLength": 1 },
           "material": { "description": "The catalog material id, or null for a neutral look and for furniture.", "oneOf": [{ "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, { "type": "null" }] },
           "surface": {
-            "description": "The neutral surface, or null for a catalog material and for furniture.",
-            "enum": ["Wall_Inside", "Wall_Outside", "Wall_Top", "Reveal", "Threshold", "Floor", "Ceiling", "Door", "Frame", "Glass", "Handle", "Stair", "Roof", "Flat_Roof", "Soffit", "Fascia", "Generated", null]
+            "description": "The neutral surface, or null for a catalog material, for furniture and for the built-in light strip look, which glows in the colour of the job's strip lights.",
+            "enum": ["Wall_Inside", "Wall_Outside", "Wall_Top", "Reveal", "Threshold", "Floor", "Ceiling", "Door", "Frame", "Glass", "Handle", "Stair", "Roof", "Flat_Roof", "Soffit", "Fascia", "Generated", "Trim", "Railing", "Deck", "Foundation", "Ground", "Paving", "Fence", "Boundary_Wall", "Light_Strip", null]
           },
           "asset": { "description": "The asset id for a material of furniture. Left out for built surfaces, and in files written before milestone 10.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
           "maps": {

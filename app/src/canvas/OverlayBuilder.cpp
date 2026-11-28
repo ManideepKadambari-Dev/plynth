@@ -1,8 +1,19 @@
 #include "OverlayBuilder.h"
 
+#include "canvas/RailingPaint.h"
+#include "canvas/SitePaint.h"
+#include "tools/LightStripTool.h"
+
+#include <plynth/core/BuildGeometry.h>
+#include <plynth/core/Canopies.h>
+#include <plynth/core/Decks.h>
+#include <plynth/core/Geometry.h>
 #include <plynth/core/Items.h>
+#include <plynth/core/LightStrips.h>
 #include <plynth/core/Roofs.h>
+#include <plynth/core/Storeys.h>
 #include <plynth/core/RoomTypes.h>
+#include <plynth/core/SlatScreens.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/catalog/ItemAssets.h>
@@ -13,7 +24,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
+#include <optional>
 
 namespace plynth::app {
 
@@ -35,6 +48,59 @@ QPolygonF toPolygon(const std::vector<plynth::Vec2>& ring, double ppm)
     return polygon;
 }
 
+// Turns a light strip into the lines the canvas draws, with its tooltip and whether it has a problem.
+OverlayLightStrip makeOverlayLightStrip(const plynth::Plan& plan, const plynth::Floor& floor,
+                                        const plynth::LightStrip& strip, double ppm)
+{
+    OverlayLightStrip entry;
+    entry.id = fromCore(strip.id);
+    entry.step = strip.kind == plynth::LightStripKind::Step;
+    const QString problem = lightStripProblem(plan, floor, strip);
+    if (entry.step) {
+        const plynth::Stair* stair = strip.stair ? plynth::findStair(floor, *strip.stair) : nullptr;
+        if (stair != nullptr) {
+            const plynth::StairLayout layout = plynth::stairLayout(plan, floor, *stair);
+            for (const plynth::StairStep& step : layout.steps)
+                if (step.part == plynth::StairPart::Step)
+                    if (const std::optional<plynth::StepNose> nose = plynth::stepNose(step.outline, layout.walkLine))
+                        entry.pieces.append(QPolygonF({QPointF(nose->from.x * ppm, nose->from.y * ppm),
+                                                       QPointF(nose->to.x * ppm, nose->to.y * ppm)}));
+        }
+        entry.tip = QObject::tr("%1 %2 on stair %3, %4 W per metre")
+                        .arg(lightStripKindText(strip.kind), entry.id,
+                             strip.stair ? fromCore(*strip.stair) : QObject::tr("none"))
+                        .arg(strip.power, 0, 'f', 1);
+    } else {
+        QPolygonF line;
+        for (const plynth::PlanXY& point : strip.points)
+            line << QPointF(point.x * ppm, point.y * ppm);
+        entry.points = line;
+        if (line.size() >= 2)
+            entry.pieces.append(line);
+        entry.tip = QObject::tr("%1 %2, %3 m above the floor, %4 W per metre")
+                        .arg(lightStripKindText(strip.kind), entry.id)
+                        .arg(strip.z, 0, 'f', 2)
+                        .arg(strip.power, 0, 'f', 1);
+    }
+    entry.problem = !problem.isEmpty();
+    if (entry.problem)
+        entry.tip += QLatin1Char('\n') + problem;
+    return entry;
+}
+
+}
+
+// The problem of a light strip in one sentence, or an empty text.
+QString lightStripProblem(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::LightStrip& strip)
+{
+    const plynth::Status status = plynth::checkLightStrip(strip, floor);
+    if (!status.ok())
+        return fromCore(status.message);
+    if (strip.kind == plynth::LightStripKind::Step && strip.stair)
+        if (const plynth::Stair* stair = plynth::findStair(floor, *strip.stair))
+            if (!plynth::stairLayout(plan, floor, *stair).status.ok())
+                return QObject::tr("The stair cannot be built, so these step lights give no light.");
+    return QString();
 }
 
 // Turns a stair layout into polygons in image pixels.
@@ -53,7 +119,18 @@ OverlayStair makeOverlayStair(const plynth::StairLayout& layout, double ppm)
     stair.arrival = QPointF(layout.arrival.x * ppm, layout.arrival.y * ppm);
     if (!stair.walkLine.isEmpty())
         stair.origin = stair.walkLine.first();
+    stair.ramp = plynth::isRampLayout(layout);
+    stair.slope = rampSlopeText(layout);
     return stair;
+}
+
+// The rise of a ramp over its walk line, in percent with one decimal.
+QString rampSlopeText(const plynth::StairLayout& layout)
+{
+    const std::optional<double> slope = plynth::rampSlope(layout);
+    if (!slope)
+        return QString();
+    return QObject::tr("%1 %").arg(*slope * 100.0, 0, 'f', 1);
 }
 
 // Turns a roof section into the area, label and direction arrow the canvas draws, in image pixels.
@@ -117,6 +194,146 @@ OverlayRoof makeOverlayRoof(const plynth::RoofArea& roof, double ppm)
     return out;
 }
 
+// Turns every canopy of the floor into its outline, label and tip in image pixels, with the posts that hold it up
+// (canopyPosts) shown as its posts.
+void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double ppm)
+{
+    for (const plynth::Canopy& canopy : floor.canopies) {
+        if (canopy.outline.size() < 3)
+            continue;
+        OverlayCanopy entry;
+        entry.id = fromCore(canopy.id);
+        std::vector<plynth::Vec2> ring;
+        ring.reserve(canopy.outline.size());
+        for (const plynth::PlanXY& corner : canopy.outline)
+            ring.push_back(plynth::Vec2{corner.x, corner.y});
+        const QPolygonF polygon = toPolygon(ring, ppm);
+        entry.area.setFillRule(Qt::OddEvenFill);
+        entry.area.addPolygon(polygon);
+        entry.area.closeSubpath();
+        entry.labelPoint = polygon.boundingRect().center();
+        entry.label = entry.id;
+        const plynth::RoofType* type = plynth::findRoofType(canopy.roof.type);
+        const QString roof = type != nullptr ? fromCore(std::string(type->name()))
+                                             : QObject::tr("%1 (unknown type)").arg(fromCore(canopy.roof.type));
+        entry.tip = QObject::tr("Canopy %1: %2 roof, underside %3 m above the floor. Click it to select it.")
+                        .arg(entry.id, roof)
+                        .arg(canopy.height, 0, 'f', 2);
+        for (const plynth::Id& postId : plynth::canopyPosts(floor, canopy)) {
+            const plynth::Item* found = plynth::findItem(floor, postId);
+            if (found == nullptr)
+                continue;
+            const plynth::Item& item = *found;
+            QPolygonF post;
+            for (const plynth::Vec2& corner : plynth::itemFootprint(item).corners)
+                post << QPointF(corner.x * ppm, corner.y * ppm);
+            entry.posts.append(post);
+        }
+        overlay.canopies.append(entry);
+    }
+}
+
+// Turns a slat screen into the footprints of its slats in image pixels.
+OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth::SlatScreen& screen, double ppm)
+{
+    OverlaySlatScreen out;
+    out.id = fromCore(screen.id);
+    const plynth::Wall* wall = plynth::findWall(floor, screen.wall);
+    const plynth::WallCurve curve = wall ? plynth::wallCurve(floor, *wall) : plynth::WallCurve{};
+    if (!wall || !curve.valid || !(curve.length > 0.0)) {
+        out.problem = true;
+        out.tip = QObject::tr("Slat screen %1. Its wall %2 is gone, so it is left out of the build.")
+                      .arg(out.id, fromCore(screen.wall));
+        return out;
+    }
+    const plynth::Status valid = plynth::checkSlatScreen(screen);
+    const plynth::SlatLayout layout = plynth::layoutSlats(screen, curve.length, plynth::wallHeight(floor, *wall));
+    const bool horizontal = screen.direction == "horizontal";
+    const double side = screen.side == plynth::WallSide::Right ? 1.0 : -1.0;
+    const double back = wall->thickness / 2.0 + screen.offset;
+    const double front = back + screen.slatDepth;
+    const auto place = [&](double u, double w) {
+        const double at = std::clamp(u, 0.0, curve.length);
+        const plynth::Vec2 base = plynth::pointAlong(curve, at);
+        const plynth::Vec2 away = plynth::rightOf(plynth::tangentAlong(curve, at));
+        return plynth::Vec2{base.x + away.x * side * w, base.y + away.y * side * w};
+    };
+    const auto strip = [&](double from, double to) {
+        const int count =
+            curve.curved ? plynth::arcSegmentCount(curve.radius, std::fabs(curve.sweep) * (to - from) / curve.length) : 1;
+        std::vector<plynth::Vec2> ring;
+        for (int k = 0; k <= count; ++k)
+            ring.push_back(place(from + (to - from) * k / count, back));
+        for (int k = count; k >= 0; --k)
+            ring.push_back(place(from + (to - from) * k / count, front));
+        return toPolygon(ring, ppm);
+    };
+    if (!layout.slats.empty()) {
+        if (horizontal) {
+            out.slats.append(strip(layout.from, layout.to));
+        } else {
+            for (const plynth::SlatLayout::Slat& slat : layout.slats)
+                out.slats.append(strip(slat.low, slat.high));
+        }
+        out.area = horizontal ? strip(layout.from, layout.to) : strip(layout.slats.front().low, layout.slats.back().high);
+    }
+    QStringList sentences{QObject::tr("Slat screen %1, %2 slats, %3 m wide, %4 m apart")
+                              .arg(out.id)
+                              .arg(layout.slats.size())
+                              .arg(screen.slatWidth, 0, 'f', 3)
+                              .arg(screen.gap, 0, 'f', 3)};
+    if (!valid.ok()) {
+        out.problem = true;
+        sentences << fromCore(valid.message);
+    }
+    if (layout.tooMany || layout.cut) {
+        out.problem = true;
+        sentences << (layout.tooMany ? QObject::tr("It would need too many slats, so it is left out of the build.")
+                      : layout.slats.empty() ? QObject::tr("There is no room for a slat, so it is left out of the build.")
+                                             : QObject::tr("It reaches past the wall and is cut to fit."));
+    }
+    out.tip = sentences.join(QLatin1Char('\n'));
+    return out;
+}
+
+// Turns a dormer into its cut, front and tip in image pixels. The placement is in world X and Y, so worldToPlan
+// turns it back into plan x and y.
+OverlayDormer makeOverlayDormer(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Dormer& dormer,
+                                const std::vector<double>& levels, double ppm)
+{
+    OverlayDormer out;
+    out.id = fromCore(dormer.id);
+    out.front = QPointF(dormer.x * ppm, dormer.y * ppm);
+    out.width = dormer.width * ppm;
+    out.shed = dormer.type == plynth::kShedRoofId;
+    QStringList sentences;
+    const plynth::Status values = plynth::checkDormer(dormer);
+    if (!values.ok()) {
+        sentences << fromCore(values.message);
+    } else {
+        const plynth::DormerPlacement placement = plynth::dormerPlacement(plan, floor, dormer, levels);
+        for (const plynth::Vec2& corner : placement.footprint) {
+            const plynth::Vec2 at = plynth::worldToPlan(corner);
+            out.footprint << QPointF(at.x * ppm, at.y * ppm);
+        }
+        if (!placement.footprint.empty()) {
+            const plynth::Vec2 facing = plynth::worldToPlan(placement.facing);
+            out.facing = QPointF(facing.x, facing.y);
+        }
+        if (!placement.status.ok())
+            sentences << fromCore(placement.status.message);
+    }
+    out.problem = !sentences.isEmpty();
+    const QString kind = dormer.type == plynth::kGableRoofId ? QObject::tr("Gable dormer")
+                         : out.shed                          ? QObject::tr("Shed dormer")
+                                                             : QObject::tr("Dormer");
+    out.tip = out.id.isEmpty() ? kind : QObject::tr("%1 %2").arg(kind, out.id);
+    out.tip += QObject::tr(", %1 m wide").arg(dormer.width, 0, 'f', 2);
+    if (out.problem)
+        out.tip += QLatin1Char('\n') + sentences.join(QLatin1Char('\n'));
+    return out;
+}
+
 // Gives the canvas the points, walls and rooms of the first floor.
 OverlayData buildOverlay(const plynth::Plan& plan, const plynth::AssetCatalog* catalog,
                          const plynth::GeneratorLibrary* generators, const std::optional<plynth::AddonCache>* addons)
@@ -159,6 +376,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
                 entry.problem = true;
                 sentences << fromCore(problem.message);
             }
+        if (stair.rise)
+            sentences.prepend(QObject::tr("Outside steps %1, %2 m up").arg(entry.id).arg(layout.rise, 0, 'f', 2));
         entry.tip = sentences.join(QLatin1Char('\n'));
         overlay.stairs.append(entry);
     }
@@ -172,6 +391,23 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
     for (const plynth::RoofArea& roof : plynth::roofAreasOf(plan, floorId))
         overlay.roofs.append(makeOverlayRoof(roof, ppm));
 
+    addOverlayCanopies(overlay, floor, ppm);
+
+    if (const std::optional<std::size_t> index = plynth::floorIndex(plan, floorId)) {
+        overlay.overhang.setFillRule(Qt::OddEvenFill);
+        for (const plynth::PlanArea& area : plynth::overhangArea(plan, *index)) {
+            overlay.overhang.addPolygon(toPolygon(area.outline, ppm));
+            overlay.overhang.closeSubpath();
+            for (const std::vector<plynth::Vec2>& hole : area.holes) {
+                overlay.overhang.addPolygon(toPolygon(hole, ppm));
+                overlay.overhang.closeSubpath();
+            }
+        }
+        if (const plynth::Floor* above = plynth::floorAbove(plan, floorId))
+            overlay.overhangTip = QObject::tr("%1 reaches past this floor here. The build closes its underside with a soffit.")
+                                      .arg(fromCore(above->name.empty() ? above->id : above->name));
+    }
+
     for (const plynth::LightMarker& light : floor.lights) {
         OverlayLight entry;
         entry.id = fromCore(light.id);
@@ -183,6 +419,54 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         entry.tip = QObject::tr("%1 %2, %3 m above the floor").arg(kind, entry.id).arg(light.z, 0, 'f', 2);
         overlay.lights.append(entry);
     }
+    for (const plynth::LightStrip& strip : floor.lightStrips) {
+        OverlayLightStrip entry = makeOverlayLightStrip(plan, floor, strip, ppm);
+        if (!entry.pieces.isEmpty() || entry.problem)
+            overlay.lightStrips.append(entry);
+    }
+
+    for (const plynth::Deck& deck : floor.decks) {
+        if (deck.outline.size() < 3)
+            continue;
+        OverlayDeck entry;
+        entry.id = fromCore(deck.id);
+        QPointF sum;
+        double longest = -1.0;
+        for (std::size_t i = 0; i < deck.outline.size(); ++i) {
+            const plynth::PlanXY& a = deck.outline[i];
+            const plynth::PlanXY& b = deck.outline[(i + 1) % deck.outline.size()];
+            entry.outline << QPointF(a.x * ppm, a.y * ppm);
+            sum += QPointF(a.x * ppm, a.y * ppm);
+            const double length = std::hypot(b.x - a.x, b.y - a.y);
+            if (length > longest && length > 1e-9) {
+                longest = length;
+                entry.boards = QPointF((b.x - a.x) / length, (b.y - a.y) / length);
+            }
+        }
+        // The label goes at the average of the corners, or on the first corner when that falls outside.
+        entry.labelPoint = sum / static_cast<double>(deck.outline.size());
+        if (!entry.outline.containsPoint(entry.labelPoint, Qt::OddEvenFill))
+            entry.labelPoint = entry.outline.first();
+        QStringList sentences{QObject::tr("Deck %1, top %2 m above the floor").arg(entry.id).arg(deck.top, 0, 'f', 2)};
+        const plynth::Status valid = plynth::checkDeck(deck);
+        if (!valid.ok()) {
+            entry.problem = true;
+            sentences << fromCore(valid.message);
+        }
+        entry.tip = sentences.join(QLatin1Char('\n'));
+        overlay.decks.append(entry);
+    }
+    for (const plynth::Railing& railing : floor.railings)
+        overlay.railings.append(makeOverlayRailing(floor, railing, ppm));
+    for (const plynth::SlatScreen& screen : floor.slatScreens)
+        overlay.slatScreens.append(makeOverlaySlatScreen(floor, screen, ppm));
+
+    if (!floor.dormers.empty()) {
+        const std::vector<double> levels = plynth::floorElevations(plan);
+        for (const plynth::Dormer& dormer : floor.dormers)
+            overlay.dormers.append(makeOverlayDormer(plan, floor, dormer, levels, ppm));
+    }
+    addOverlaySite(overlay, plan, floor, ppm);
 
     for (const plynth::Point& point : floor.points)
         overlay.points.append({fromCore(point.id), QPointF(point.x * ppm, point.y * ppm)});

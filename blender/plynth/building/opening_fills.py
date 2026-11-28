@@ -16,6 +16,13 @@ def entry_for(opening_type):
     return None
 
 
+# Returns the fill entry of an opening: the one its fill names when that is registered, otherwise its type's own.
+def entry_of(opening):
+    fill = opening.get("fill")
+    entry = OPENING_FILLS.get(fill) if fill else None
+    return entry or entry_for(opening["type"])
+
+
 # Fits a door or a window into every opening of that type. Skipped when the settings say not to fill openings.
 # An opening whose catalog asset file is there is left for the opening_assets step, which builds this fill after
 # all when the asset does not load.
@@ -34,7 +41,7 @@ def run(ctx):
 
 # Builds the fill of one opening and counts it. Returns true when a fill was made.
 def build_fill(ctx, floor, opening):
-    entry = entry_for(opening["type"])
+    entry = entry_of(opening)
     if entry is None:
         return False
     if not opening["inner_outline"]:

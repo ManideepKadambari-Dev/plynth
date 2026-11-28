@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace plynth::cli {
@@ -92,11 +93,13 @@ Json pointEntry(const Floor& floor, const Point& point);
 Json wallEntry(const Floor& floor, const Wall& wall);
 
 // The floor entry shared by the floor commands: id, name, image, ceiling height, slab thickness, image offset,
-// elevation, rise, the ids of its stairs and the number of roof sections above it.
+// elevation, whether it is the ground floor or below ground, rise, the ids of its stairs and the number of roof
+// sections above it.
 Json floorEntry(const Plan& plan, const Floor& floor);
 
 // The opening entry shared by the opening commands: wall, offset, type, shape, size, sill, hinge, swing, frame,
-// auto_frame, centre on the plan, whether it fits its wall and the reason when it does not.
+// auto_frame, fill, the openings it meets as corner glass, centre on the plan, whether it fits its wall and the
+// reason when it does not.
 Json openingEntry(const Floor& floor, const Opening& opening);
 
 // The room entry shared by the room commands: type, type name, walls, whether it is closed, area, label spot and
@@ -124,5 +127,9 @@ std::optional<Answer> refuseStairId(const std::string& command, const std::strin
 // were removed. A detached item stays on the plan but is no longer on its removed wall.
 Json removedJson(const std::vector<Id>& items, const std::vector<Id>& detached, const std::vector<Id>& openings,
                  const std::vector<Id>& rooms, const std::vector<Id>& walls, const std::vector<Id>& points);
+
+// The problems the build's part maker makerId (for example "decks" or "stair_cheeks") reports for one object of a
+// floor, each as {code, severity, message}. Empty when there is no such maker.
+Json partMakerProblems(const Project& project, const Floor& floor, std::string_view makerId, const Id& object);
 
 }

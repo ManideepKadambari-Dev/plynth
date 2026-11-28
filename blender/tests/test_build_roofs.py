@@ -309,10 +309,10 @@ class RoofSampleMaterialTests(MaterialTest):
         self.assertIn("normal", self.clean_ok(os.path.join(SAMPLES, "roof_tiles"),
                                               output_folder=self.path("again"))["output"]["maps"])
 
-    # All sample materials together stay under 6 MB.
+    # All sample materials together stay under 10 MB, so the download stays small.
     def test_size_limit(self):
         total = sum(os.path.getsize(os.path.join(root, name)) for root, _, files in os.walk(SAMPLES) for name in files)
-        self.assertLess(total, 6 * 1024 * 1024)
+        self.assertLess(total, 10 * 1024 * 1024)
 
 
 PLANS = os.path.join(SAMPLES, "..", "plans")

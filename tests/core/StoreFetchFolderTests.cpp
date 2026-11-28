@@ -164,7 +164,7 @@ TEST_CASE("a junction in the fetch folder is removed, never followed", "[core][f
     FetchRig rig("fj");
     const fs::path outside = rig.tmp.path() / "outside";
     plynth::test::writeBytes(outside / "keep.txt", "keep");
-    fs::create_directories(rig.fetchFolder);
+    plynth::test::requireOk(rig.fetch().status);
     REQUIRE(plynth::test::makeJunction(rig.fetchFolder / "link", outside));
     plynth::test::requireOk(rig.fetch().status);
     CHECK(plynth::test::readTextFile(outside / "keep.txt") == "keep");
@@ -581,4 +581,27 @@ TEST_CASE("a fetch folder with files and another label fails the fetch and is no
     CHECK(run.status.message == "Plynth's fetch folder is not set up as expected. Delete it and try again.");
     CHECK(rig.starts() == 0);
     CHECK(plynth::test::readTextFile(rig.fetchFolder / "client" / "system_id") == "kept");
+}
+
+TEST_CASE("a folder of the user's own named as the fetch folder is refused and left unchanged", "[core][fetch][fetch_folder]")
+{
+    FetchRig rig("fu");
+    fs::remove_all(rig.fetchFolder);
+    plynth::test::writeBytes(rig.fetchFolder / "report.docx", "mine");
+    plynth::test::writeBytes(rig.fetchFolder / "sub" / "photo.jpg", "photo");
+    const int before = rig.starts();
+    const FetchRun run = rig.fetch();
+    CHECK_FALSE(run.status.ok());
+    CHECK(rig.starts() == before);
+    CHECK(plynth::test::readTextFile(rig.fetchFolder / "report.docx") == "mine");
+    CHECK(plynth::test::readTextFile(rig.fetchFolder / "sub" / "photo.jpg") == "photo");
+}
+
+TEST_CASE("an empty folder of the user's own is labelled and used as the fetch folder", "[core][fetch][fetch_folder]")
+{
+    FetchRig rig("fe");
+    fs::remove_all(rig.fetchFolder);
+    fs::create_directories(rig.fetchFolder);
+    plynth::test::requireOk(rig.fetch().status);
+    CHECK(rig.starts() == 1);
 }

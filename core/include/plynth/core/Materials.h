@@ -26,6 +26,8 @@ namespace plynth {
 //   side, then the floor default
 //   door leaves, frames, glass and handles: their defaults
 //   a stair (every step, landing and column): stair.material, then the stair default
+//   a deck's floor and sides: deck.material, then the deck default; its skirt: deck.skirtMaterial, then the deck
+//   default
 //   a roof section's covering: the section entry's material, then the roof default for pitched types or the
 //   flat_roof default for a flat roof; its underside: the ceiling default; its edges: the wall_top default;
 //   its gable fills and parapet: the wall_outside default; sawtooth glazing: the glass default
@@ -41,6 +43,7 @@ enum class MaterialOrigin {
     None,    // "none": nothing names one; the build uses the neutral look
     Stair,   // "stair": the stair names it
     Roof,    // "roof": the roof section entry names it
+    Deck,    // "deck": the deck names it
 };
 
 std::string_view materialOriginName(MaterialOrigin origin);
@@ -92,6 +95,10 @@ OpeningMaterials openingMaterials(const Project& project, const Floor& floor, co
 
 ResolvedMaterial stairMaterial(const Project& project, const Stair& stair);
 
+// The material of a deck's floor and sides, and of its skirt.
+ResolvedMaterial deckMaterial(const Project& project, const Deck& deck);
+ResolvedMaterial deckSkirtMaterial(const Project& project, const Deck& deck);
+
 // The material of one part of a roof section by the rules above (from is the section entry's id for Roof).
 ResolvedMaterial roofPartMaterial(const Project& project, const RoofArea& area, RoofPart part);
 
@@ -132,12 +139,13 @@ std::string_view roomSurfaceName(RoomSurface surface);
 std::optional<RoomSurface> roomSurfaceFromName(std::string_view name);
 
 // A place a material can be set, as the CLI writes it: "w12.inside", "w12.outside", "r3.floor", "r3.wall",
-// "r3.ceiling", "default.<surface>" such as "default.wall_outside", a stair id such as "s2" (its steps), or a
-// roof section entry id such as "rf1" (its covering). For a room, the part before the dot may also be a room
-// type when exactly one room of the plan has it ("hall.floor").
+// "r3.ceiling", "default.<surface>" such as "default.wall_outside", a stair id such as "s2" (its steps), a
+// roof section entry id such as "rf1" (its covering), a deck id such as "dk1" (its floor and sides) or
+// "dk1.skirt" (its skirt). For a room, the part before the dot may also be a room type when exactly one room of
+// the plan has it ("hall.floor").
 struct MaterialTarget {
-    enum class Kind { Wall, Room, Default, Stair, Roof } kind = Kind::Wall;
-    Id object;                          // the wall, room, stair or roof section entry id; empty for Default
+    enum class Kind { Wall, Room, Default, Stair, Roof, Deck, DeckSkirt } kind = Kind::Wall;
+    Id object;                          // the wall, room, stair, roof section entry or deck id; empty for Default
     WallFace wallFace = WallFace::Inside;
     RoomSurface roomSurface = RoomSurface::Floor;
     Surface surface = Surface::WallInside;

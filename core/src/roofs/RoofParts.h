@@ -44,6 +44,12 @@ std::vector<WorldPolygon> inset(const std::vector<WorldPolygon>& polygons, doubl
 // What is in the first set and not in the second.
 std::vector<WorldPolygon> without(const std::vector<WorldPolygon>& polygons, const std::vector<WorldPolygon>& cut);
 
+// The polygons joined where they touch or overlap.
+std::vector<WorldPolygon> united(const std::vector<WorldPolygon>& polygons);
+
+// What the two sets have in common.
+std::vector<WorldPolygon> clippedTo(const std::vector<WorldPolygon>& polygons, const std::vector<WorldPolygon>& clip);
+
 // Horizontal faces at z, one per polygon. Up faces look up, others look down.
 std::vector<RoofFace> flatFaces(const std::vector<WorldPolygon>& polygons, double z, bool up, RoofPart part);
 

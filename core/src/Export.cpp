@@ -127,6 +127,24 @@ bool moveInto(const fs::path& from, const fs::path& to)
 // Reads the export report in a folder.
 ExportReportRead readExportReportFrom(const fs::path& folder);
 
+// With no library, the furniture is left out and slots show the neutral look. Both are expected for a new user,
+// so a check that fails only for those reasons becomes a warning. Any other finding keeps the failure.
+void softenNoLibraryChecks(std::vector<QualityCheckResult>& checks)
+{
+    auto onlyFindings = [](const QualityCheckResult& c, std::string_view part) {
+        if (c.findings.empty()) return false;
+        return std::all_of(c.findings.begin(), c.findings.end(), [&](const QualityFinding& f) {
+            return f.message.find(part) != std::string::npos;
+        });
+    };
+    for (QualityCheckResult& c : checks) {
+        if (c.status != QualityStatus::Fail) continue;
+        const bool soft = (c.id == "build_complete" && onlyFindings(c, "No library is set, so the furniture is left out")) ||
+                          (c.id == "materials" && onlyFindings(c, "so it shows the neutral"));
+        if (soft) c.status = QualityStatus::Warning;
+    }
+}
+
 // Says which checks failed, for the message of a blocked export.
 std::string failedCheckNames(const std::vector<QualityCheckResult>& checks)
 {
@@ -403,6 +421,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.triangles = out.triangles;
     report.collisionObjects = out.collisionObjects;
     report.checks = out.checks;
+    if (!request.library && request.settings.profile == ExportProfile::Unreal) softenNoLibraryChecks(report.checks);
     report.steps.insert(report.steps.end(), out.steps.begin(), out.steps.end());
     report.emptyGroups = out.emptyGroups;
 
@@ -514,7 +533,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         Project built = request.project;
         built.plan = review.plan;
         const BuildPlan geometry = makeBuildPlan(built, {});
-        const GameplayData data = gameplayData(request.project.settings.name, built.plan, geometry.floors, planLights(built.plan));
+        std::vector<GameplayLight> lights = planLights(built.plan);
+        for (GameplayLight& strip : planStripLights(built.plan, geometry.stripLights)) lights.push_back(std::move(strip));
+        const GameplayData data = gameplayData(request.project.settings.name, built.plan, geometry.floors, lights);
         const std::string text = gameplayToJson(data).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
         if (const Status written = fileio::writeAtomic(gameplayFile, text); !written.ok()) {
             report.status = written;

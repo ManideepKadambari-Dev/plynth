@@ -3,6 +3,7 @@
 #include <plynth/core/PlanImage.h>
 #include <plynth/core/Stairs.h>
 #include <plynth/core/commands/FloorCommands.h>
+#include <plynth/core/commands/GroundCommands.h>
 
 #include <cmath>
 #include <memory>
@@ -34,6 +35,11 @@ struct SetOptions {
     std::string image;
     std::string imageOffset;
     bool keepMarks = false;
+};
+
+struct GroundOptions {
+    std::string project;
+    std::string floor; // an id, or none
 };
 
 struct RemoveOptions {
@@ -117,7 +123,7 @@ Answer floorAdd(const RunContext& context, const AddOptions& options) {
                 return failure(command, fail(ErrorCode::NotFound, "There is no floor " + options.below + "."));
             }
         }
-        const std::string name = options.name.empty() ? "Floor " + std::to_string(plan.floors.size() + 1) : options.name;
+        const std::string name = options.name.empty() ? nextFloorName(plan) : options.name;
         auto add = std::make_unique<AddFloorCommand>(name, position);
         const AddFloorCommand* raw = add.get();
         Answer failed;
@@ -231,6 +237,32 @@ Answer floorRemove(const RunContext& context, const RemoveOptions& options) {
     });
 }
 
+// Every floor entry of the plan, lowest first, with the id of the floor at ground level.
+Json floorsJson(const Plan& plan) {
+    Json floors = Json::array();
+    for (const Floor& floor : plan.floors) {
+        floors.push_back(floorEntry(plan, floor));
+    }
+    Json result = Json::object();
+    result["ground_floor"] = groundLevelFloor(plan).id;
+    result["floors"] = std::move(floors);
+    return result;
+}
+
+// Sets which floor is at ground level, so the floors listed before it sit below ground. none goes back to the
+// lowest floor.
+Answer floorGround(const RunContext& context, const GroundOptions& options) {
+    const std::string command = "floor ground";
+    std::optional<Id> floorId;
+    if (options.floor != "none") {
+        floorId = options.floor;
+    }
+    return edit(
+        command, context, options.project,
+        [&](const Plan&) { return std::make_unique<SetGroundFloorCommand>(floorId); },
+        [&](const Plan& plan, const SetGroundFloorCommand&) { return floorsJson(plan); });
+}
+
 // Lists the floors of the project.
 Answer floorList(const RunContext& context, const ListOptions& options) {
     const std::string command = "floor list";
@@ -239,13 +271,7 @@ Answer floorList(const RunContext& context, const ListOptions& options) {
     if (!openProject(command, resolveProjectFolder(context, options.project), document, failed, true)) {
         return failed;
     }
-    Json floors = Json::array();
-    for (const Floor& floor : document.plan().floors) {
-        floors.push_back(floorEntry(document.plan(), floor));
-    }
-    Json result = Json::object();
-    result["floors"] = std::move(floors);
-    return success(command, std::move(result));
+    return success(command, floorsJson(document.plan()));
 }
 
 }
@@ -257,7 +283,7 @@ std::vector<CommandSpec> floorCommands() {
     add.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<AddOptions>();
         addProjectOption(sub, options->project);
-        sub.add_option("--name", options->name, "Floor name. Default: Floor N.");
+        sub.add_option("--name", options->name, "Floor name. Default: the next free Floor N.");
         sub.add_option("--ceiling-height", options->ceilingHeight, "Ceiling height in metres. Default: the project's.")
             ->type_name("metres");
         sub.add_option("--slab-thickness", options->slabThickness, "Slab thickness above the floor in metres.")
@@ -302,7 +328,19 @@ std::vector<CommandSpec> floorCommands() {
         return [options](const RunContext& context) { return floorSet(context, *options); };
     };
 
-    return {add, remove, list, set};
+    CommandSpec ground;
+    ground.words = {"floor", "ground"};
+    ground.description = "Set the floor at ground level. Floors listed before it sit below ground.";
+    ground.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<GroundOptions>();
+        addProjectOption(sub, options->project);
+        sub.add_option("floor", options->floor, "Floor id, or none for the lowest floor.")
+            ->type_name("id|none")
+            ->required();
+        return [options](const RunContext& context) { return floorGround(context, *options); };
+    };
+
+    return {add, remove, list, set, ground};
 }
 
 }

@@ -26,6 +26,15 @@ Plynth never sends anything to the assistant or to anyone else. What the assista
 
 The full list of commands, options, answers and error codes, with worked examples for a flat, a house with two floors and a street of variations, is in the command line guide (`docs/CLI_GUIDE.md`, also in the app under Help). The assistant can also run `plynth help` at any time: it lists every command with its options, every error code and every exit code, always matching the installed version.
 
+## Installing the Plynth skill
+
+`AGENTS.md` helps once a project exists. To let your assistant start a new project from a plan image in an empty folder, install the Plynth skill once. It is a file named `SKILL.md` in the open Agent Skills format. It tells the assistant how to begin a project, the command order, the safety rules and the render check loop.
+
+- In a terminal: `plynth skill install --out <folder>`. After you update Plynth, run it again with `--force` to replace the old copy.
+- In the app: Settings, button "Set up my coding assistant". Choose the folder and the app does the same.
+
+Either way the skill lands in `<folder>/plynth/SKILL.md`. Pick the folder your assistant reads skills from. Its own documentation names it, and it is often a `skills` folder in your home folder or in a project. The installer also leaves a copy of `SKILL.md` in the Plynth folder. An existing file is never replaced without `--force`.
+
 ## Rules to give the assistant
 
 `plynth project new` writes these rules, with the command order and the check loop, into the project as `AGENTS.md`. Give `--no-agent-guide` to leave it out. For a project made without it, or after you update Plynth, `plynth agent-guide` writes the file or, with `--force`, replaces it. An `AGENTS.md` you changed is never overwritten without `--force`. You can edit the file to suit you.
@@ -58,15 +67,15 @@ You are working on a Plynth project. Plynth is driven only through the plynth co
 A plan is built in this order, because each step needs the one before it. The command line guide explains each step under "The script order".
 
 1. `plynth session begin --tool assistant`
-2. The project and the scale: `plynth project new --image plan.png`, then `plynth scale set` or `plynth scale from-points`.
+2. The project and the scale: `plynth project new --project <new or empty folder> --image <path to plan.png>`, then `plynth scale set` or `plynth scale from-points`.
 3. Walls: `plynth detect --apply` to find them in the plan image, then `plynth wall list` and the `wall`, `point` and `opening` commands to fix what detection missed.
    After detect, compare `plynth render --plan` with the plan image (see below), and do so again after each round of fixes.
 4. Rooms and their types: `plynth room find`, `plynth room add`, `plynth room set r3 --type bedroom`.
 5. Openings: `plynth opening add`, then `plynth opening list` and read `problems`.
-6. Furniture: `plynth assets search --room bedroom`, then `plynth place <asset> --room r3 --strict`.
+6. Furniture: `plynth assets search --room bedroom`, then `plynth place <asset> --room r3 --strict`. Put an item on another with `--on <id>` on `plynth place` or `plynth item move` (`--on none` keeps it on the floor), and read what it stands on with `plynth item show <id>`.
 7. Materials: `plynth materials search`, then `plynth material set r3.floor <material>`.
 8. More floors, stairs and roofs when the building has them: `plynth floor add`, `plynth stair add`, `plynth roof set`.
-9. Finishing touches: light markers with `plynth light add`, trim with `plynth trim set`, small props with `plynth room set r3 --dressing on`, catalog doors and windows with `plynth opening set --frame`.
+9. Finishing touches: light markers with `plynth light add`, light strips with `plynth light-strip add`, trim with `plynth trim set`, small props with `plynth room set r3 --dressing on`, catalog doors and windows with `plynth opening set --frame`.
 10. Build and look: `plynth build --check`, `plynth build`, then the render loop below.
 11. `plynth export` when you are happy with it. `plynth export gameplay on` adds the room, door and light data a game needs.
 12. `plynth session end`

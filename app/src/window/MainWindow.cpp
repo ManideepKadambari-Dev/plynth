@@ -27,6 +27,7 @@
 #include "update/UpdateDialog.h"
 #include "dialogs/NewProjectDialog.h"
 #include "dialogs/RoomTypesDialog.h"
+#include "dialogs/SettingsDialog.h"
 #include "dialogs/VariationsDialog.h"
 #include "home/HomeScreen.h"
 #include "home/ProjectThumbnail.h"
@@ -50,8 +51,12 @@
 #include "wallview/WallView.h"
 #include "theme/Theme.h"
 #include "guide/GuideHost.h"
+#include "canvas/SitePaint.h"
+#include "tools/SiteTool.h"
 
+#include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Items.h>
+#include <plynth/core/NewProject.h>
 #include <plynth/core/PlanImage.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/Resources.h>
@@ -60,13 +65,19 @@
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/Stairs.h>
+#include <plynth/core/commands/DeckCommands.h>
 #include <plynth/core/commands/DeleteCommands.h>
+#include <plynth/core/commands/DormerCommands.h>
+#include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/SetupCheck.h>
 #include <plynth/core/catalog/AssetImport.h>
 #include <plynth/core/catalog/AssetMaterials.h>
 #include <plynth/core/catalog/FabZip.h>
 #include <plynth/core/catalog/Integrations.h>
+#include <plynth/core/catalog/SampleItems.h>
 #include <plynth/core/commands/FloorCommands.h>
+#include <plynth/core/commands/GroundCommands.h>
+#include <plynth/core/commands/SiteCommands.h>
 
 #include <QEventLoop>
 #include <QSignalBlocker>
@@ -115,7 +126,6 @@
 #include <array>
 #include <chrono>
 #include <functional>
-#include <set>
 #include <utility>
 
 #ifdef Q_OS_WIN
@@ -264,6 +274,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(floorTabs_, &FloorTabs::addBelowRequested, this, [this](const QString& id) { addFloor(false, id); });
     connect(floorTabs_, &FloorTabs::renameRequested, this, &MainWindow::renameFloor);
     connect(floorTabs_, &FloorTabs::removeRequested, this, &MainWindow::removeFloor);
+    connect(floorTabs_, &FloorTabs::groundFloorRequested, this, &MainWindow::setGroundFloor);
     connect(floorTabs_, &FloorTabs::planImageRequested, this, &MainWindow::setFloorImageDialog);
     connect(tools_, &ToolController::alignImageChanged, this, [this]() { updateAlignAction(); });
     connect(panel_, &PropertiesPanel::planImageRequested, this, &MainWindow::setImageDialog);
@@ -280,6 +291,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(buildPanel_, &BuildPanel::problemActivated, this, &MainWindow::showProblem);
     connect(buildPanel_, &BuildPanel::openFolderRequested, this, &MainWindow::openBuildFolder);
     connect(buildPanel_, &BuildPanel::openBlenderRequested, this, &MainWindow::openInBlender);
+    connect(buildPanel_, &BuildPanel::checkRequested, this, &MainWindow::checkBuild);
     connect(exportPanel_, &ExportPanel::exportRequested, this, [this]() { startExport(true, false); });
     connect(exportPanel_, &ExportPanel::checkRequested, this, [this]() { startExport(false, false); });
     connect(exportPanel_, &ExportPanel::exportAnywayRequested, this, &MainWindow::exportAnyway);
@@ -510,7 +522,7 @@ void MainWindow::makeToolWindows()
          tr("Open the Sources window: import from BlenderKit, Fab and your own files (Ctrl+Shift+I)"), false},
         {"material-import", tr("Import materials"), materialImport_, QString(), QString(), true},
         {"build", tr("Build report"), buildPanel_, tr("Report"),
-         tr("Open the Build report window: summary, files, steps and problems of the last build (Ctrl+Shift+B)"), false},
+         tr("Open the Build report window: Check build and the summary, files, steps and problems of the last build (Ctrl+Shift+B)"), false},
         {"export", tr("Export"), exportPanel_, tr("Export"),
          tr("Open the Export window: the plain FBX export and its quality checks (Ctrl+Shift+X)"), false},
     };
@@ -759,6 +771,10 @@ void MainWindow::buildMenus()
                                           {});
     connect(unpackAction, &QAction::triggered, this, &MainWindow::unpackProjectDialog);
     file->addSeparator();
+    QAction* settingsAction = addMenuAction(file, tr("Se&ttings..."),
+                                            tr("Open the settings, such as setting up your coding assistant"), {});
+    connect(settingsAction, &QAction::triggered, this, [this]() { showSettingsDialog(true); });
+    file->addSeparator();
     exitAction_ = addMenuAction(file, tr("E&xit"), tr("Exit Plynth (Alt+F4)"),
                                         {QKeySequence(Qt::ALT | Qt::Key_F4)});
     connect(exitAction_, &QAction::triggered, this, &QWidget::close);
@@ -778,7 +794,8 @@ void MainWindow::buildMenus()
     edit->addSeparator();
     const std::array<ToolId, kToolCount>& toolIds = kStripTools;
     const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
-                                                   Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_P, Qt::Key_D};
+                                                   Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_K, Qt::Key_C, Qt::Key_B,
+                                                   Qt::Key_H, Qt::Key_J, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolStrip::toolName(id)),
@@ -926,12 +943,17 @@ void MainWindow::buildMenus()
     buildAction_ = addMenuAction(build, tr("&Build"), tr("Build the building in Blender (Ctrl+B)"),
                                  {QKeySequence(Qt::CTRL | Qt::Key_B)});
     connect(buildAction_, &QAction::triggered, this, &MainWindow::startBuild);
+    checkBuildAction_ = addMenuAction(build, tr("Chec&k build"),
+                                      tr("List the problems a build would have without running Blender, the same list as "
+                                         "plynth build --check gives (Ctrl+Alt+B)"),
+                                      {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_B)});
+    connect(checkBuildAction_, &QAction::triggered, this, &MainWindow::checkBuild);
     cancelBuildAction_ = addMenuAction(build, tr("&Cancel build"), tr("Stop the running build"),
                                        {});
     connect(cancelBuildAction_, &QAction::triggered, this, &MainWindow::cancelWork);
     build->addSeparator();
     reportAction_ = addMenuAction(build, tr("Build &report window"),
-                                  tr("Open the Build report window: summary, files, steps and problems of the last build (Ctrl+Shift+B)"),
+                                  tr("Open the Build report window: Check build and the summary, files, steps and problems of the last build (Ctrl+Shift+B)"),
                                   {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B)});
     connect(reportAction_, &QAction::triggered, this, [this]() { openToolWindow(QStringLiteral("build")); });
     buildFolderAction_ = addMenuAction(build, tr("&Open build folder"), tr("Open the build folder of the project in Explorer"),
@@ -1022,7 +1044,7 @@ void MainWindow::buildCatalogMenu()
     importMaterialsAction_ = addMenuAction(menu, tr("Import &materials..."), tr("Open the Import materials window, which imports textures and .blend materials"),
                                            {});
     addSamplesAction_ = addMenuAction(menu, tr("Add the &sample materials"),
-                                      tr("Import the nine sample materials that come with Plynth"),
+                                      tr("Import the sample materials that come with Plynth"),
                                       {});
     addSampleItemsAction_ = addMenuAction(menu, tr("Add the sample &items"),
                                           tr("Add the sample models and materials with license CC0, and the sample shapes and generators"),
@@ -1189,6 +1211,8 @@ QImage MainWindow::grabPicture()
         shownDialog = updateDialog_;
     else if (checkNewProjectDialog_ && checkNewProjectDialog_->isVisible())
         shownDialog = checkNewProjectDialog_;
+    else if (settingsDialog_ && settingsDialog_->isVisible())
+        shownDialog = settingsDialog_;
     if (shownDialog != nullptr) {
         const Theme& t = Theme::instance();
         const QImage dialog = shownDialog->grab().toImage();
@@ -1244,6 +1268,23 @@ void MainWindow::showVariationsDialog(bool wait)
     variationsDialog_->adjustSize();
 }
 
+// Opens the Settings window and waits until it is closed. For checks it stays open without waiting, after
+// writing the skill file into the given folder.
+void MainWindow::showSettingsDialog(bool wait, const QString& skillsFolder)
+{
+    if (settingsDialog_ == nullptr) {
+        settingsDialog_ = new SettingsDialog(dialogParent());
+        settingsDialog_->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    if (!skillsFolder.isEmpty())
+        settingsDialog_->installInto(skillsFolder, false);
+    if (wait) {
+        settingsDialog_->exec();
+        return;
+    }
+    settingsDialog_->open();
+}
+
 // For checks only: places a light as the Light tool does.
 bool MainWindow::addLightForCheck(double x, double y, const QString& kind)
 {
@@ -1251,6 +1292,140 @@ bool MainWindow::addLightForCheck(double x, double y, const QString& kind)
     if (!parsed.has_value())
         return false;
     return tools_->placeLight(plynth::Vec2{x, y}, *parsed, true);
+}
+
+// For checks only: adds a canopy over an outline on the shown floor, as the Canopy tool does, and selects it.
+bool MainWindow::addCanopyForCheck(const std::vector<plynth::Vec2>& outline, const QString& roofType)
+{
+    return tools_->placeCanopy(outline, roofType.toLower().toStdString());
+}
+
+// For checks only: adds a slat screen on a wall face of the shown floor, as the Slat screen tool does, and selects it.
+bool MainWindow::addSlatScreenForCheck(const QString& wall, const QString& side)
+{
+    const std::optional<plynth::WallSide> face = plynth::wallSideFromName(side.toStdString());
+    return face.has_value() && tools_->placeSlatScreen(wall.toStdString(), *face);
+}
+
+// For checks only: shows the Canopy tool with an outline being drawn.
+bool MainWindow::showCanopyDraftForCheck(const std::vector<plynth::Vec2>& corners)
+{
+    return tools_->showCanopyDraft(corners);
+}
+
+// For checks only: adds a light strip as the Light strip tool does. kind "step" takes a stair id, the others a
+// line of at least two points in metres.
+bool MainWindow::addLightStripForCheck(const QString& kind, const std::vector<plynth::Vec2>& points, const QString& stair)
+{
+    const std::optional<plynth::LightStripKind> parsed = plynth::lightStripKindFromName(kind.toLower().toStdString());
+    if (!parsed.has_value())
+        return false;
+    if (*parsed == plynth::LightStripKind::Step)
+        return tools_->placeStepStrip(stair.toStdString());
+    return tools_->placeLightStrip(*parsed, points);
+}
+
+// For checks only: shows the Light strip tool drawing a line through these points.
+bool MainWindow::showLightStripDraft(const std::vector<plynth::Vec2>& points)
+{
+    return tools_->showLightStripDraft(points);
+}
+
+// For checks only: adds a deck as the Deck tool does.
+bool MainWindow::addDeckForCheck(const QList<QPointF>& corners)
+{
+    std::vector<plynth::Vec2> outline;
+    for (const QPointF& corner : corners)
+        outline.push_back(plynth::Vec2{corner.x(), corner.y()});
+    return tools_->placeDeck(outline);
+}
+
+// For checks only: shows a deck outline being drawn with the Deck tool.
+bool MainWindow::showDeckDraft(const QList<QPointF>& corners)
+{
+    std::vector<plynth::Vec2> outline;
+    for (const QPointF& corner : corners)
+        outline.push_back(plynth::Vec2{corner.x(), corner.y()});
+    return tools_->showDeckDraft(outline);
+}
+
+// For checks only: adds outside steps as a Stair tool drag would.
+bool MainWindow::addStepsForCheck(const QPointF& from, const QPointF& toward, std::optional<double> rise)
+{
+    return tools_->placeOutsideSteps(plynth::Vec2{from.x(), from.y()}, plynth::Vec2{toward.x(), toward.y()}, rise);
+}
+
+// For checks only: adds a railing as the Railing tool does.
+bool MainWindow::addRailingForCheck(const QString& style, const std::vector<plynth::Vec2>& points, bool closed)
+{
+    return tools_->placeRailing(style.toLower().toStdString(), points, closed);
+}
+
+// For checks only: adds railings round a deck as a click with the Railing tool does.
+bool MainWindow::addDeckRailingsForCheck(const QString& deckId, const QString& style)
+{
+    return tools_->placeDeckRailings(deckId.toStdString(), style.toLower().toStdString());
+}
+
+// For checks only: shows the Railing tool drawing a line through these points.
+bool MainWindow::showRailingDraft(const std::vector<plynth::Vec2>& points)
+{
+    return tools_->showRailingDraft(points);
+}
+
+// For checks only: places a dormer as the Dormer tool does, with the default values and a type.
+bool MainWindow::addDormerForCheck(double x, double y, const QString& type)
+{
+    plynth::Dormer dormer;
+    dormer.x = x;
+    dormer.y = y;
+    dormer.type = type.toLower().toStdString();
+    return tools_->placeDormer(dormer);
+}
+
+// For checks only: shows the outline of a new dormer in the Dormer tool.
+bool MainWindow::showDormerPreview(double x, double y)
+{
+    return tools_->showDormerPreview(x, y);
+}
+
+// For checks only: shows the Site tool in a mode, drawing a line when points are given.
+bool MainWindow::showSiteToolForCheck(const QString& mode, const std::vector<plynth::Vec2>& points)
+{
+    for (SiteMode entry : kSiteModes)
+        if (siteModeName(entry).compare(mode, Qt::CaseInsensitive) == 0)
+            return tools_->showSiteTool(entry, points);
+    return false;
+}
+
+// For checks only: adds a site element as the Site tool does.
+bool MainWindow::addSiteForCheck(const QString& kind, const QString& style, const std::vector<plynth::Vec2>& points,
+                                 bool closed)
+{
+    const QString key = kind.toLower();
+    if (key == QStringLiteral("fence"))
+        return tools_->placeBoundary(plynth::BoundaryKind::Fence, style.toLower().toStdString(), points, closed);
+    if (key == QStringLiteral("wall"))
+        return tools_->placeBoundary(plynth::BoundaryKind::Wall, std::string(), points, closed);
+    const std::optional<plynth::SiteSurfaceKind> surface = plynth::siteSurfaceKindFromName(key.toStdString());
+    return surface.has_value() && tools_->placeSiteSurface(*surface, points);
+}
+
+// For checks only: puts a gate in the selected boundary at a distance along its line.
+bool MainWindow::addGateForCheck(double offset, bool sliding)
+{
+    if (selection_->kind() != SelectionKind::Site)
+        return false;
+    const QString selected = selection_->id();
+    const plynth::SiteBoundary* boundary = plynth::findBoundary(doc_.plan(), selected.toStdString());
+    if (boundary == nullptr)
+        return false;
+    const plynth::Id boundaryId = boundary->id;
+    const plynth::Vec2 at = plynth::linePointAt(plynth::boundaryLine(*boundary), offset);
+    if (!tools_->placeGate(boundaryId, at, sliding))
+        return false;
+    selection_->set(SelectionKind::Site, selected);
+    return true;
 }
 
 // For checks only: opens the door and window picker of the selected opening. With no opening selected, the first
@@ -1273,6 +1448,14 @@ void MainWindow::showProjectFinish()
     selection_->clear();
     tools_->setActive(ToolId::Select);
     panel_->scrollToFinish();
+}
+
+// For checks only: shows the project page of Properties with the preview of the project's seed.
+void MainWindow::showVariationPreview()
+{
+    selection_->clear();
+    tools_->setActive(ToolId::Select);
+    panel_->showVariationPreview();
 }
 
 // Asks for model files and queues each one.
@@ -1484,6 +1667,16 @@ void MainWindow::selectRoof(const QString& id)
     selection_->set(SelectionKind::RoofSection, id);
 }
 
+// For checks only: picks a roof type for the selected roof section as the Type box would.
+bool MainWindow::setRoofType(const QString& typeId)
+{
+    QString message;
+    const bool ok = panel_->setRoofTypeText(typeId, &message);
+    if (!ok)
+        statusBar_->showMessage(message);
+    return ok;
+}
+
 // For checks only: View > Show roofs in 3D.
 void MainWindow::setShowRoofs3d(bool on)
 {
@@ -1604,6 +1797,7 @@ void MainWindow::onDocumentChanged(unsigned changes)
     tools_->refreshAvailability();
     panel_->refresh();
     if (changes & plynth::Change::Folder) {
+        buildCheck_.reset();
         refreshPreview();
         loadExportReport();
         recoveryPending_ = false;
@@ -1743,6 +1937,16 @@ void MainWindow::deleteSelection()
     if (selection_->isEmpty() || selection_->kind() == SelectionKind::RoofSection || doc_.isReadOnly())
         return;
     const std::string id = selection_->id().toStdString();
+    // The ground has no id in the plan, so deleting it turns it off. Every other site element goes through the
+    // delete builder below.
+    if (selection_->kind() == SelectionKind::Site && id == kGroundSelection) {
+        plynth::SiteGround ground = doc_.plan().site.ground;
+        ground.enabled = false;
+        const plynth::Status status = doc_.execute(std::make_unique<plynth::SetSiteGroundCommand>(ground));
+        if (!status.ok())
+            statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
     plynth::DeleteBuild build = plynth::makeDeleteCommand(doc_.plan(), std::span<const plynth::Id>(&id, 1));
     if (!build.status.ok()) {
         statusBar_->showMessage(fromCore(build.status.message));
@@ -1796,6 +2000,34 @@ void MainWindow::validateSelection()
             break;
         case SelectionKind::Light:
             found = plynth::findLight(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Canopy:
+            found = plynth::findCanopy(*floor, id) != nullptr;
+            break;
+        case SelectionKind::LightStrip:
+            found = plynth::findLightStrip(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Deck:
+            found = plynth::findDeck(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Railing:
+            found = plynth::findRailing(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Dormer:
+            found = plynth::findDormer(*floor, id) != nullptr;
+            break;
+        case SelectionKind::SlatScreen:
+            found = plynth::findSlatScreen(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Site: {
+            const plynth::Plan& plan = doc_.plan();
+            const bool shown = plynth::groundLevelFloor(plan).id == floor->id;
+            found = shown && (id == kGroundSelection || plynth::findBoundary(plan, id) != nullptr ||
+                              plynth::findGate(plan, id) != nullptr || plynth::findSiteSurface(plan, id) != nullptr);
+            break;
+        }
+        case SelectionKind::Cladding:
+            found = plynth::findCladding(*floor, id) != nullptr;
             break;
         case SelectionKind::None:
             break;
@@ -1876,6 +2108,20 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Stair;
     else if (key == QStringLiteral("light"))
         id = ToolId::Light;
+    else if (key == QStringLiteral("canopy"))
+        id = ToolId::Canopy;
+    else if (key == QStringLiteral("light-strip"))
+        id = ToolId::LightStrip;
+    else if (key == QStringLiteral("deck"))
+        id = ToolId::Deck;
+    else if (key == QStringLiteral("railing"))
+        id = ToolId::Railing;
+    else if (key == QStringLiteral("slat-screen"))
+        id = ToolId::SlatScreen;
+    else if (key == QStringLiteral("dormer"))
+        id = ToolId::Dormer;
+    else if (key == QStringLiteral("site"))
+        id = ToolId::Site;
     else
         return false;
     tools_->setActive(id);
@@ -1888,7 +2134,8 @@ bool MainWindow::showFloor(const QString& id)
     return focus_->setFloorId(id);
 }
 
-// For checks only: selects a point, wall, room, opening, item, stair or light by its id, switching to its floor first.
+// For checks only: selects a point, wall, room, opening, item, stair, light, light strip, canopy, deck, railing,
+// dormer, site element or cladding zone by its id (or "ground"), switching to its floor first.
 void MainWindow::selectById(const QString& id)
 {
     selection_->clear();
@@ -1913,6 +2160,25 @@ void MainWindow::selectById(const QString& id)
                 kind = SelectionKind::Stair;
         if (plynth::findLight(floor, key) != nullptr)
             kind = SelectionKind::Light;
+        if (plynth::findCanopy(floor, key) != nullptr)
+            kind = SelectionKind::Canopy;
+        if (plynth::findLightStrip(floor, key) != nullptr)
+            kind = SelectionKind::LightStrip;
+        if (plynth::findDeck(floor, key) != nullptr)
+            kind = SelectionKind::Deck;
+        if (plynth::findRailing(floor, key) != nullptr)
+            kind = SelectionKind::Railing;
+        if (plynth::findDormer(floor, key) != nullptr)
+            kind = SelectionKind::Dormer;
+        if (plynth::findSlatScreen(floor, key) != nullptr)
+            kind = SelectionKind::SlatScreen;
+        const plynth::Plan& plan = doc_.plan();
+        if (plynth::groundLevelFloor(plan).id == floor.id &&
+            (key == kGroundSelection || plynth::findBoundary(plan, key) != nullptr ||
+             plynth::findGate(plan, key) != nullptr || plynth::findSiteSurface(plan, key) != nullptr))
+            kind = SelectionKind::Site;
+        if (plynth::findCladding(floor, key) != nullptr)
+            kind = SelectionKind::Cladding;
         if (!kind.has_value())
             continue;
         focus_->setFloorId(QString::fromStdString(floor.id));
@@ -1921,16 +2187,25 @@ void MainWindow::selectById(const QString& id)
     }
 }
 
-// Rebuilds the floor tabs from the plan.
+// Rebuilds the floor tabs from the plan, with each floor's level from the ground floor.
 void MainWindow::refreshFloorTabs()
 {
-    QList<QPair<QString, QString>> floors;
+    const plynth::Plan& plan = doc_.plan();
+    const std::vector<double> levels = plynth::floorElevations(plan);
+    const std::string ground = plan.floors.empty() ? std::string() : plynth::groundLevelFloor(plan).id;
+    QList<FloorTabInfo> floors;
     QSet<QString> withImage;
-    for (const plynth::Floor& floor : doc_.plan().floors) {
-        const QString id = fromCore(floor.id);
-        floors.append({id, floor.name.empty() ? id : fromCore(floor.name)});
+    for (std::size_t i = 0; i < plan.floors.size(); ++i) {
+        const plynth::Floor& floor = plan.floors[i];
+        FloorTabInfo info;
+        info.id = fromCore(floor.id);
+        info.name = floor.name.empty() ? info.id : fromCore(floor.name);
+        info.level = i < levels.size() ? levels[i] : 0.0;
+        info.ground = floor.id == ground;
+        info.belowGround = !info.ground && info.level < 0.0;
+        floors.append(info);
         if (floor.image.has_value())
-            withImage.insert(id);
+            withImage.insert(info.id);
     }
     floorTabs_->setImageFloors(withImage);
     floorTabs_->setFloors(floors);
@@ -1938,18 +2213,12 @@ void MainWindow::refreshFloorTabs()
 }
 
 // Adds an empty floor above the top one, or below the floor named, and shows it. The name is the next free
-// "Floor N".
+// "Floor N", as "plynth floor add" picks it.
 void MainWindow::addFloor(bool above, const QString& besideFloor)
 {
     if (doc_.isReadOnly())
         return;
     const plynth::Plan& plan = doc_.plan();
-    std::set<std::string> names;
-    for (const plynth::Floor& floor : plan.floors)
-        names.insert(floor.name);
-    int number = static_cast<int>(plan.floors.size()) + 1;
-    while (names.count(tr("Floor %1").arg(number).toStdString()) != 0)
-        ++number;
     std::optional<std::size_t> position;
     if (!above) {
         for (std::size_t i = 0; i < plan.floors.size(); ++i)
@@ -1958,7 +2227,7 @@ void MainWindow::addFloor(bool above, const QString& besideFloor)
         if (!position.has_value())
             return;
     }
-    auto command = std::make_unique<plynth::AddFloorCommand>(tr("Floor %1").arg(number).toStdString(), position);
+    auto command = std::make_unique<plynth::AddFloorCommand>(plynth::nextFloorName(plan), position);
     plynth::AddFloorCommand* raw = command.get();
     const plynth::Status status = doc_.execute(std::move(command));
     if (!status.ok()) {
@@ -1987,6 +2256,32 @@ void MainWindow::renameFloor(const QString& floorId)
     const plynth::Status status = doc_.execute(std::make_unique<plynth::SetFloorNameCommand>(floor->id, name.toStdString()));
     if (!status.ok())
         statusBar_->showMessage(fromCore(status.message));
+}
+
+// Makes a floor the one at ground level with SetGroundFloorCommand, so the floors under it go below ground.
+void MainWindow::setGroundFloor(const QString& floorId)
+{
+    if (doc_.isReadOnly() || plynth::findFloor(doc_.plan(), floorId.toStdString()) == nullptr)
+        return;
+    const plynth::Status status = doc_.execute(std::make_unique<plynth::SetGroundFloorCommand>(floorId.toStdString()));
+    if (!status.ok())
+        statusBar_->showMessage(fromCore(status.message));
+}
+
+// For checks only: makes a floor the ground floor as its tab menu does. False for an unknown floor.
+bool MainWindow::setGroundFloorForCheck(const QString& floorId)
+{
+    if (plynth::findFloor(doc_.plan(), floorId.toStdString()) == nullptr)
+        return false;
+    setGroundFloor(floorId);
+    return true;
+}
+
+// For checks only: adds a stair of a type on the shown floor as a drag of the Stair tool from one place to
+// another in metres and a pick in its type menu do, and selects it. False when it was refused.
+bool MainWindow::addStairForCheck(double fromX, double fromY, double toX, double toY, const QString& type)
+{
+    return tools_->placeStairForCheck(plynth::Vec2{fromX, fromY}, plynth::Vec2{toX, toY}, type.toStdString());
 }
 
 // Asks first, then removes the floor with everything on it as one undo step.
@@ -2125,58 +2420,62 @@ void MainWindow::showMaterialImport()
     openToolWindow(QStringLiteral("material-import"));
 }
 
-// Queues the sample materials, the same requests "plynth library add-sample-materials" runs.
+// Queues the sample materials the library does not have, with the samples license, as "Add the sample items"
+// queues them.
 void MainWindow::addSampleMaterials()
 {
-    if (!host_->hasLibrary())
+    if (!host_->hasLibrary() || host_->catalog() == nullptr || host_->materialCatalog() == nullptr)
         return;
-    const std::vector<plynth::MaterialImportRequest> requests = plynth::sampleMaterialRequests(plynth::sampleMaterialsFolder());
-    if (requests.empty()) {
-        statusBar_->showMessage(tr("The sample materials folder was not found next to the program."));
+    const std::filesystem::path samples = plynth::resourceFolder(plynth::ResourceKind::Samples);
+    if (samples.empty()) {
+        statusBar_->showMessage(tr("The samples were not found next to the program."));
+        return;
+    }
+    const plynth::SampleItemRequests requests = plynth::sampleItemRequests(*host_->catalog(), *host_->materialCatalog(), samples);
+    if (!requests.status.ok()) {
+        statusBar_->showMessage(fromCore(requests.status.message));
+        return;
+    }
+    if (requests.materials.empty()) {
+        statusBar_->showMessage(tr("The library has every sample material already."), false);
         return;
     }
     materialImportAsked_ = true;
     openToolWindow(QStringLiteral("materials"));
-    for (const plynth::MaterialImportRequest& request : requests)
+    for (const plynth::MaterialImportRequest& request : requests.materials)
         materialQueue_->enqueueImport(request);
-    statusBar_->showMessage(tr("Adding %1 sample materials.").arg(requests.size()), false);
+    statusBar_->showMessage(tr("Adding %1 sample materials.").arg(requests.materials.size()), false);
 }
 
-// Queues the sample models the library does not have, the sample materials, and copies the shapes and generators.
+// Queues the imports core lists for the sample items, the same ones "plynth samples add" runs, and copies the
+// sample shapes and generators. Items the library has already are left out.
 void MainWindow::addSampleItems()
 {
-    if (!host_->hasLibrary() || host_->catalog() == nullptr)
+    if (!host_->hasLibrary() || host_->catalog() == nullptr || host_->materialCatalog() == nullptr)
         return;
     const std::filesystem::path samples = plynth::resourceFolder(plynth::ResourceKind::Samples);
-    const plynth::SamplesRead read = samples.empty() ? plynth::SamplesRead{} : plynth::readSamples(samples);
-    if (samples.empty() || !read.status.ok()) {
+    if (samples.empty()) {
         statusBar_->showMessage(tr("The samples were not found next to the program."));
         return;
     }
-    int queued = 0;
-    int skipped = 0;
-    for (const plynth::SampleAsset& asset : read.index.assets) {
-        if (host_->catalog()->idTaken(asset.id)) {
-            ++skipped;
-            continue;
-        }
-        plynth::ImportRequest request;
-        request.source.file = samples / plynth::pathFromUtf8(asset.file);
-        request.id = asset.id;
-        request.name = asset.name;
-        request.categories = asset.categories;
-        request.tags = asset.tags;
-        request.license = read.index.license;
-        request.keepOriginal = true;
-        queue_->enqueueRequest(request);
-        ++queued;
+    const plynth::SampleItemRequests requests = plynth::sampleItemRequests(*host_->catalog(), *host_->materialCatalog(), samples);
+    if (!requests.status.ok()) {
+        statusBar_->showMessage(fromCore(requests.status.message));
+        return;
     }
+    for (const plynth::ImportRequest& request : requests.assets)
+        queue_->enqueueRequest(request);
     host_->addSampleShapes();
     host_->addSampleGenerators();
-    addSampleMaterials();
-    statusBar_->showMessage(tr("Adding %1 sample models and the sample materials. %2 models were in the library already.")
-                                .arg(queued)
-                                .arg(skipped),
+    if (!requests.materials.empty()) {
+        materialImportAsked_ = true;
+        openToolWindow(QStringLiteral("materials"));
+        for (const plynth::MaterialImportRequest& request : requests.materials)
+            materialQueue_->enqueueImport(request);
+    }
+    statusBar_->showMessage(tr("Adding %1 sample models and %2 sample materials. Items the library has already are left as they are.")
+                                .arg(requests.assets.size())
+                                .arg(requests.materials.size()),
                             false);
 }
 
@@ -2643,9 +2942,9 @@ plynth::Project MainWindow::newProjectContent(const QString& name, const QString
 // For checks only: does what Create in the New project dialog does for this folder, named after it.
 bool MainWindow::createProjectForCheck(const QString& folder, const QString& image)
 {
-    const QString why = NewProjectDialog::problem(QFileInfo(folder).absolutePath(), QFileInfo(folder).fileName());
-    if (!why.isEmpty()) {
-        statusBar_->showMessage(why);
+    const plynth::Status check = plynth::checkNewProjectFolder(toPath(QFileInfo(folder).absoluteFilePath()));
+    if (!check.ok()) {
+        statusBar_->showMessage(fromCore(check.message));
         return false;
     }
     return createAndOpen(newProjectContent(QFileInfo(folder).fileName(), image), QFileInfo(folder).absoluteFilePath());
@@ -2663,16 +2962,13 @@ bool MainWindow::askNewProject(const QString& baseName, QString* name, QString* 
     return true;
 }
 
-// Makes the folder, saves the project in it as a new project and opens it. Shows why when it cannot, and then
-// removes the folder again when it made it and it is still empty.
+// Makes the project through core, as "plynth project new" does: core checks the folder, saves the project in it,
+// adds AGENTS.md and removes a folder it made when saving fails. Then opens it, or shows why it cannot.
 bool MainWindow::createAndOpen(plynth::Project project, const QString& folder)
 {
-    const bool existed = QFileInfo(folder).isDir();
-    const plynth::Status status = plynth::createProject(project, toPath(folder), {});
-    if (!status.ok()) {
-        if (!existed)
-            QDir().rmdir(folder);
-        showError(tr("Cannot create project"), fromCore(status.message));
+    const plynth::NewProjectResult made = plynth::createNewProject(project, toPath(folder), {});
+    if (!made.status.ok()) {
+        showError(tr("Cannot create project"), fromCore(made.status.message));
         return false;
     }
     terminal_->shutdown();
@@ -2682,6 +2978,10 @@ bool MainWindow::createAndOpen(plynth::Project project, const QString& folder)
         return false;
     }
     lastFolder_ = QFileInfo(folder).absolutePath();
+    // A missing AGENTS.md does not stop the project, so it is only said in the status bar.
+    if (!made.agentGuide.status.ok())
+        statusBar_->showMessage(
+            tr("The project was made without AGENTS.md. %1").arg(fromCore(made.agentGuide.status.message)));
     return true;
 }
 

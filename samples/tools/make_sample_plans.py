@@ -555,10 +555,62 @@ HOUSE = {
     },
 }
 
+# The floors of villa-01, in image pixels at 100 per metre, in the same shape as HOUSE. The street is at the top of
+# the image. Both main floors are 14 by 8 m with the same outline; the upper floor gets a balcony over the front
+# from the project script. The tower floor is a small box on the left front corner above the upper floor.
+VILLA = {
+    "ground": {
+        "image": "villa-01-ground.png",
+        "size": (2000, 1500),
+        "rect": (515, 415, 1915, 1215),
+        "inner": [(1515, 415, 1515, 915), (1515, 915, 1515, 1215), (1515, 915, 1915, 915)],
+        "rooms": [(515, 415, 1515, 1215), (1515, 415, 1915, 915), (1515, 915, 1915, 1215)],
+        "gaps": [
+            ("window", "h", 415, 1100, 1500, OUTER_T),
+            ("door", "h", 415, 1580, 1670, OUTER_T, (1580, 415), (1, 0), (0, 1)),
+            ("window", "v", 515, 500, 900, OUTER_T),
+            ("window", "h", 1215, 650, 1350, OUTER_T), ("window", "h", 1215, 1600, 1800, OUTER_T),
+            ("window", "v", 1915, 500, 700, OUTER_T), ("window", "v", 1915, 950, 1150, OUTER_T),
+            ("plain", "v", 1515, 500, 700, INNER_T),
+            ("door", "h", 915, 1600, 1690, INNER_T, (1600, 915), (1, 0), (0, 1)),
+        ],
+        "frame": (500, 400, 1930, 1230),
+    },
+    "upper": {
+        "image": "villa-01-upper.png",
+        "size": (2000, 1500),
+        "rect": (515, 415, 1915, 1215),
+        "inner": [(1515, 415, 1515, 915), (1515, 915, 1515, 1215), (515, 915, 1115, 915), (1115, 915, 1515, 915),
+                  (1115, 915, 1115, 1215), (1515, 915, 1915, 915)],
+        "rooms": [(515, 415, 1515, 915), (515, 915, 1115, 1215), (1115, 915, 1515, 1215),
+                  (1515, 415, 1915, 915), (1515, 915, 1915, 1215)],
+        "gaps": [
+            ("window", "h", 415, 1100, 1500, OUTER_T), ("window", "h", 415, 1600, 1800, OUTER_T),
+            ("window", "v", 515, 500, 800, OUTER_T), ("window", "v", 515, 980, 1130, OUTER_T),
+            ("window", "h", 1215, 650, 850, OUTER_T), ("window", "h", 1215, 1200, 1400, OUTER_T),
+            ("window", "h", 1215, 1600, 1800, OUTER_T),
+            ("window", "v", 1915, 500, 700, OUTER_T), ("window", "v", 1915, 950, 1150, OUTER_T),
+            ("door", "v", 1515, 780, 870, INNER_T, (1515, 870), (0, -1), (-1, 0)),
+            ("door", "h", 915, 600, 690, INNER_T, (600, 915), (1, 0), (0, 1)),
+            ("door", "v", 1515, 1000, 1090, INNER_T, (1515, 1090), (0, -1), (-1, 0)),
+            ("door", "h", 915, 1600, 1690, INNER_T, (1600, 915), (1, 0), (0, 1)),
+        ],
+        "frame": (500, 400, 1930, 1230),
+    },
+    "tower": {
+        "image": "villa-01-tower.png",
+        "size": (2000, 1500),
+        "rect": (515, 415, 815, 815),
+        "inner": [],
+        "rooms": [(515, 415, 815, 815)],
+        "gaps": [],
+        "frame": (500, 400, 830, 830),
+    },
+}
 
 # Draws one floor of house-01.
 def build_house(level):
-    c = Canvas(HW, HH)
+    c = Canvas(*level.get("size", (HW, HH)))
     left, top, right, bottom = level["rect"]
     half = OUTER_T // 2
     c.rect(left - half, top - half, right + half, top + half)
@@ -696,6 +748,8 @@ def main():
         outputs.append((level["image"], build_house(level).png_bytes()))
         outputs.append((level["image"].replace(".png", ".expected.json"),
                         expected_json(expected_house(level)).encode("utf-8")))
+    for level in VILLA.values():
+        outputs.append((level["image"], build_house(level).png_bytes()))
     shape_dir = os.path.normpath(os.path.join(out_dir, "..", "shapes"))
     os.makedirs(shape_dir, exist_ok=True)
     with open(os.path.join(shape_dir, "keyhole.shape.json"), "wb") as f:

@@ -18,6 +18,15 @@ struct DeleteSet {
     std::vector<Id> points;
     std::vector<Id> stairs;    // stairs named in the list, removed first (RemoveStairCommand)
     std::vector<Id> lights;    // light markers named in the list, removed with them (RemoveLightCommand)
+    std::vector<Id> canopies;  // canopies named in the list, removed with them (RemoveCanopyCommand)
+    std::vector<Id> lightStrips; // light strips named in the list, removed before the stairs (RemoveLightStripCommand)
+    std::vector<Id> decks;     // decks named in the list, removed after the lights (RemoveDeckCommand); railings
+                               // on them stay and stand on their base
+    std::vector<Id> railings;  // drawn railings named in the list, removed with them (RemoveRailingCommand)
+    std::vector<Id> dormers;   // dormers named in the list, removed with them (RemoveDormerCommand)
+    std::vector<Id> site;      // gates, then fences and boundary walls, then site surfaces named in the list
+    std::vector<Id> cladding;  // cladding zones named in the list whose wall stays (RemoveCladdingCommand)
+    std::vector<Id> slatScreens; // slat screens named in the list or standing before a removed wall (RemoveSlatScreenCommand)
 };
 
 // A delete command ready to run, or the reason it cannot be built.
@@ -33,11 +42,18 @@ struct DeleteBuild {
 // never removed unless named: a wall item on a removed wall is taken off it (SetItemWallCommand with no wall)
 // and keeps its place and height, and items in a removed room lose their room (RemoveRoomCommand does that).
 // Points that had no wall to begin with stay unless named. Inside the group, named items go first
-// (RemoveItemCommand), then detached items, then openings (RemoveOpeningCommand), then rooms, then walls, then
-// points, each in the floor's list order. Build it on the plan it will run on and run it at once.
-// Named stairs are removed before everything else; removing walls never removes a stair.
+// (RemoveItemCommand), then detached items, then openings (RemoveOpeningCommand), then cladding zones
+// (RemoveCladdingCommand, in wall and zone order; a zone on a removed wall goes with its wall), then rooms, then
+// walls, then points, each in the floor's list order. Build it on the plan it will run on and run it at once.
+// A slat screen goes with its wall. Named light strips are removed first, then named stairs (with the step strips that name them). Named lights,
+// decks, canopies, railings and dormers follow the stairs; removing walls or a deck never removes a stair, a deck,
+// a canopy, a railing or a dormer. The build reports a dormer left with no roof under it.
+// Site ids (Site.h) may be named alone or with the ids of one floor; they go last: each gate is taken out of its
+// boundary (SetBoundaryCommand, one per boundary) unless that boundary is named too, then the boundaries with
+// their gates (RemoveBoundaryCommand), then the surfaces (RemoveSiteSurfaceCommand), each in the site's list order.
 // InvalidValue for an empty list or ids on different floors, NotFound for an unknown id or one that is not an
-// item, opening, point, wall, room or stair.
+// item, opening, point, wall, room, stair, light, light strip, canopy, deck, railing, dormer, cladding zone, slat screen
+// or site element.
 DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids);
 
 }

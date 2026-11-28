@@ -9,7 +9,7 @@ Everything here was drawn or written for Plynth. Nothing was downloaded from the
 | `materials/` | Texture sets for the materials catalog |
 | `shapes/` | A custom opening outline |
 | `generators/` | Generator scripts for the build |
-| `projects/` | Two finished sample projects, `apartment` and `house` |
+| `projects/` | Three finished sample projects, `apartment`, `house` and `modern-villa` |
 | `tools/` | The scripts that draw the plans and build the sample projects |
 
 `samples.json` lists the sample models, materials and projects, so the app and `plynth samples` can find them.
@@ -22,6 +22,7 @@ Each folder in `projects/` is a complete project: `project.json`, `plan.json`, `
 |---|---|
 | `apartment` | One floor with five rooms (two bedrooms, a bathroom, a kitchen and a living room), 16 walls, 9 doors and windows, 15 furniture items, 5 lights, and materials on every surface |
 | `house` | Two floors of four rooms each, with 12 openings on each floor, a stair between them, 17 furniture items, lights, a gable roof and a flat roof over the one storey strip |
+| `modern-villa` | Two floors, about 14 by 9 m: an open living room with a glass wall onto a timber deck, an upper floor that hangs 1.5 m over the deck, a balcony, a green roof strip, an entrance canopy, slat screens, stone and timber cladding, light strips and a landscaped site with a boundary wall and gate |
 
 To open a copy you can change, use either way:
 

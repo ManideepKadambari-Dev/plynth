@@ -197,9 +197,9 @@ TEST_CASE("missing samples of one kind do not stop the other", "[core][library][
 }
 
 #if PLYNTH_DEV_SAMPLES
-TEST_CASE("the six samples land in a new library and all read", "[core][library][samplegenerators]")
+TEST_CASE("the ten samples land in a new library and all read", "[core][library][samplegenerators]")
 {
-    SampleScratch s("samplegen-six");
+    SampleScratch s("samplegen-ten");
     const ScopedEnv variable("PLYNTH_SAMPLES", pathToUtf8(fs::path(PLYNTH_SAMPLES_DIR)));
     const fs::path root = s.root / "Library";
     requireOk(initLibrary(root));
@@ -207,8 +207,9 @@ TEST_CASE("the six samples land in a new library and all read", "[core][library]
     REQUIRE(library.refused.empty());
     std::vector<std::string> ids;
     for (const GeneratorInfo& info : library.generators) ids.push_back(info.id);
-    const std::vector<std::string> wanted{"archimesh_column", "bagapie_fence", "bool_tool_screen",
-                                          "column", "home_builder_cabinets", "railing"};
+    const std::vector<std::string> wanted{"archimesh_column", "bagapie_fence", "bool_tool_screen", "column",
+                                          "column_round", "column_square", "column_tapered",
+                                          "home_builder_cabinets", "louvers", "railing"};
     REQUIRE(ids == wanted);
 }
 #endif

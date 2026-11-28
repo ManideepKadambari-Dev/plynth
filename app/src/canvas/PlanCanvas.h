@@ -91,7 +91,7 @@ struct OverlayStairStep {
 
 // One stair, in scene units: its steps, the outline of the whole footprint, the walk line with its arrow and
 // the point where it reaches the floor above. For a stair of the shown floor id is its id; for one arriving from
-// below id is its id too and from names the floor it starts on.
+// below id is its id too and from names the floor it starts on. A ramp is drawn as a sloped arrow with its slope.
 struct OverlayStair {
     QString id;
     QString from;
@@ -102,6 +102,8 @@ struct OverlayStair {
     QPointF arrival;
     QString tip;     // the problem sentences, one per line
     bool problem = false;
+    bool ramp = false;
+    QString slope;   // a ramp's slope as text, such as "15.0 %"
 };
 
 // One roof section of the shown floor, in scene units. id is "<floor id>:<index>", the way Selection holds it.
@@ -128,6 +130,113 @@ struct OverlayLight {
     QString tip;
 };
 
+// One canopy of the shown floor, in scene units: its outline as drawn, where its id goes, and the generator items
+// standing inside it, which hold it up as posts. tip names it, its roof type and its height.
+struct OverlayCanopy {
+    QString id;
+    QPainterPath area;
+    QPointF labelPoint;
+    QString label;
+    QString tip;
+    QVector<QPolygonF> posts;
+};
+
+// One light strip of the shown floor, in scene units. pieces are the lines it is drawn as: its own line, or for
+// step lights the nose of every step of its stair. points are the points that can be dragged, empty for step
+// lights. tip is its kind, height and power for the tooltip, then its problem when it has one.
+struct OverlayLightStrip {
+    QString id;
+    QVector<QPolygonF> pieces;
+    QPolygonF points;
+    bool step = false;
+    bool problem = false;
+    QString tip;
+};
+
+// One dormer of the shown floor, in scene units. footprint is its cut in the roof, empty when it stands on no
+// pitched roof. front is the middle of its front, facing the unit direction its front faces on the plan (zero
+// without a roof under it) and width its width across the front. tip is its kind, id, width and problems.
+struct OverlayDormer {
+    QString id;
+    QPolygonF footprint;
+    QPointF front;
+    QPointF facing;
+    double width = 0.0;
+    bool shed = false;
+    bool problem = false;
+    QString tip;
+};
+
+// One drawn railing of the shown floor, in scene units. line is the line it is drawn as, closed back to its first
+// point when the railing is closed. points are its own points, the handles that can be dragged. posts are where its
+// style stands posts. Each joint is where two glass panels meet, from that place a short way along the run. tip is
+// its style, height and what it stands on for the tooltip, then its problems.
+struct OverlayRailing {
+    QString id;
+    QPolygonF line;
+    QPolygonF points;
+    QVector<QPointF> posts;
+    QVector<QLineF> joints;
+    bool glass = false;
+    bool problem = false;
+    QString tip;
+};
+
+// One slat screen of the shown floor, in scene units. slats are the plan footprints of its vertical slats, or the one
+// band of a horizontal screen, and area is the whole footprint. tip is its size and what is wrong with it.
+struct OverlaySlatScreen {
+    QString id;
+    QVector<QPolygonF> slats;
+    QPolygonF area;
+    bool problem = false;
+    QString tip;
+};
+
+// One deck of the shown floor, in scene units: its outline, where its id label goes, the direction its boards
+// run (a unit vector along its longest edge) and its top and problem sentences for the tooltip.
+struct OverlayDeck {
+    QString id;
+    QPolygonF outline;
+    QPointF labelPoint;
+    QPointF boards{1.0, 0.0};
+    QString tip;
+    bool problem = false;
+};
+
+// One flat site surface (a path, driveway, paving or lawn) on the plan of the ground floor, in scene units. kind is
+// 0 path, 1 driveway, 2 paving and 3 lawn. tip is its kind, thickness and problems for the tooltip.
+struct OverlaySiteSurface {
+    QString id;
+    QPolygonF outline;
+    int kind = 0;
+    bool problem = false;
+    QString tip;
+};
+
+// One gate of a site boundary, in scene units: from and to are the ends of its opening along the line, from
+// being the hinge side of a swinging gate. tip is its kind and width for the tooltip.
+struct OverlayGate {
+    QString id;
+    QPointF from;
+    QPointF to;
+    bool sliding = false;
+    QString tip;
+};
+
+// One fence or boundary wall on the plan of the ground floor, in scene units. line is closed back to its first
+// point when the boundary is closed, and runs are the pieces of it left between the gates. points are its own
+// points, the handles that can be dragged.
+struct OverlaySiteBoundary {
+    QString id;
+    QPolygonF line;
+    QVector<QPolygonF> runs;
+    QPolygonF points;
+    bool wall = false;
+    bool problem = false;
+    QVector<OverlayGate> gates;
+    QString tip;
+};
+
 // Everything the canvas draws over the plan image.
 struct OverlayData {
     QVector<OverlayItem> items;
@@ -146,6 +255,24 @@ struct OverlayData {
     QVector<OverlayRoof> roofs;
     // The light markers of the shown floor only. Other floors' lights are never drawn.
     QVector<OverlayLight> lights;
+    // The canopies of the shown floor.
+    QVector<OverlayCanopy> canopies;
+    // Where the floor above reaches past the shown floor, drawn as a dashed outline. Not selectable.
+    QPainterPath overhang;
+    QString overhangTip;
+    // The light strips of the shown floor only.
+    QVector<OverlayLightStrip> lightStrips;
+    // The decks of the shown floor, drawn under the rooms and walls with a board hatch and their id.
+    QVector<OverlayDeck> decks;
+    // The drawn railings of the shown floor only.
+    QVector<OverlayRailing> railings;
+    // The dormers of the shown floor.
+    QVector<OverlayDormer> dormers;
+    // The slat screens of the shown floor.
+    QVector<OverlaySlatScreen> slatScreens;
+    // The site round the building, only while the ground floor is shown.
+    QVector<OverlaySiteSurface> siteSurfaces;
+    QVector<OverlaySiteBoundary> siteBoundaries;
 };
 
 // One proposed wall, in scene units.
@@ -199,6 +326,32 @@ public:
     // The id of the light marker of the shown floor under a scene point, within the marker's drawn size, or an
     // empty string.
     QString lightAt(const QPointF& scene) const;
+    // The id of the canopy of the shown floor whose outline holds a scene point, or an empty string.
+    QString canopyAt(const QPointF& scene) const;
+    // The id of the light strip of the shown floor whose drawn line passes under a scene point, or an empty string.
+    QString lightStripAt(const QPointF& scene) const;
+    // The index of the point of a light strip under a scene point, within its handle, or -1.
+    int lightStripPointAt(const QString& id, const QPointF& scene) const;
+    // The id of the deck of the shown floor whose outline holds a scene point, or an empty string.
+    QString deckAt(const QPointF& scene) const;
+    // The id of the railing of the shown floor whose drawn line passes under a scene point, or an empty string.
+    QString railingAt(const QPointF& scene) const;
+    // The index of the point of a railing under a scene point, within its handle, or -1.
+    int railingPointAt(const QString& id, const QPointF& scene) const;
+    // The id of the dormer of the shown floor under a scene point, or an empty string. The one drawn last wins.
+    QString dormerAt(const QPointF& scene) const;
+    // The id of the slat screen of the shown floor whose footprint is under a scene point, or an empty string.
+    QString slatScreenAt(const QPointF& scene) const;
+    // The dormer of the shown floor with this id as drawn, or null.
+    const OverlayDormer* dormer(const QString& id) const;
+    // The id of the gate, fence or boundary wall whose drawn line passes under a scene point, gates first, or an
+    // empty string.
+    QString siteLineAt(const QPointF& scene) const;
+    // The id of the site surface whose outline holds a scene point, or an empty string.
+    QString siteSurfaceAt(const QPointF& scene) const;
+    // The index of the point of a fence, boundary wall or site surface under a scene point, within its handle,
+    // or -1.
+    int sitePointAt(const QString& id, const QPointF& scene) const;
     // Shows or hides the roof sections of the shown floor (hatch, label and direction arrow).
     void setRoofSectionsShown(bool shown);
     bool roofSectionsShown() const { return roofsShown_; }
@@ -280,11 +433,24 @@ private:
     void paintLabels(QPainter* painter);
     void paintItems(QPainter* painter);
     bool overRoofCover(const QPointF& scene) const;
+    bool roofsVisible() const;
     void paintRoofHatch(QPainter* painter);
     void paintRoofLabels(QPainter* painter);
     void paintProposals(QPainter* painter);
     void paintProblems(QPainter* painter);
     void paintLights(QPainter* painter);
+    void paintOverhang(QPainter* painter);
+    void paintCanopies(QPainter* painter);
+    void paintCanopyMarks(QPainter* painter);
+    void paintLightStrips(QPainter* painter);
+    void paintDecks(QPainter* painter);
+    void paintDeckLabels(QPainter* painter);
+    void paintRailings(QPainter* painter);
+    void paintSlatScreens(QPainter* painter);
+    void paintDormers(QPainter* painter);
+    void paintSiteSurfaces(QPainter* painter);
+    void paintSiteLines(QPainter* painter);
+    QString siteTip(const QPointF& scene) const;
     void applyFit();
     QRectF imageRect() const;
 

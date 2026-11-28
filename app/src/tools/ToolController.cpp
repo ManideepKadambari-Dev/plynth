@@ -4,30 +4,53 @@
 #include "catalog/LibraryHost.h"
 #include "document/FloorFocus.h"
 #include "canvas/OverlayBuilder.h"
+#include "canvas/SitePaint.h"
 #include "document/Selection.h"
 #include "detection/DetectionSession.h"
 #include "theme/Theme.h"
 #include "furniture/FurniturePicker.h"
+#include "tools/CanopyTool.h"
+#include "tools/DeckTool.h"
 #include "tools/DetectTool.h"
+#include "tools/DormerTool.h"
 #include "tools/FurnitureTool.h"
+#include "tools/LightStripTool.h"
 #include "tools/LightTool.h"
 #include "tools/OpeningTool.h"
+#include "tools/RailingTool.h"
+#include "tools/SlatScreenTool.h"
 #include "tools/RoomTool.h"
 #include "tools/ScaleTool.h"
 #include "tools/SelectTool.h"
+#include "tools/SiteTool.h"
 #include "tools/StairTool.h"
 #include "tools/WallTool.h"
 
 #include <plynth/core/Generators.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/Openings.h>
+#include <plynth/core/Railings.h>
+#include <plynth/core/Site.h>
 #include <plynth/core/Snapping.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/catalog/ItemAssets.h>
+#include <plynth/core/commands/DormerCommands.h>
 #include <plynth/core/commands/FloorCommands.h>
 #include <plynth/core/commands/ItemCommands.h>
+#include <plynth/core/LightStrips.h>
 #include <plynth/core/commands/LightCommands.h>
+#include <plynth/core/commands/LightStripCommands.h>
+#include <plynth/core/commands/RailingCommands.h>
+#include <plynth/core/commands/StackCommands.h>
+#include <plynth/core/Stacking.h>
 
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTimer>
+
+#include <plynth/core/commands/SiteCommands.h>
+
+#include <algorithm>
 #include <cmath>
 
 namespace plynth::app {
@@ -39,6 +62,53 @@ QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
+
+// Places a new item and stands the item it was dropped on onto it, as one undo step. The new item's id is only
+// known once it is placed, so the second command is made on the first apply and kept for redo.
+class PlaceUnderCommand : public plynth::Command {
+public:
+    PlaceUnderCommand(plynth::Id floorId, plynth::Item item, plynth::Id other)
+        : place_(std::move(floorId), std::move(item)), other_(std::move(other))
+    {
+    }
+
+    // The name in the Edit menu, the same as a plain placing.
+    std::string name() const override { return place_.name(); }
+
+    // Places the item, then puts the other item on it. Takes the placing back when the second step is refused.
+    plynth::Status apply(plynth::Project& project) override
+    {
+        const plynth::Status placed = place_.apply(project);
+        if (!placed.ok())
+            return placed;
+        if (under_ == nullptr)
+            under_ = std::make_unique<plynth::PutItemUnderCommand>(place_.itemId(), other_);
+        const plynth::Status under = under_->apply(project);
+        if (!under.ok())
+            place_.undo(project);
+        return under;
+    }
+
+    // Takes both steps back, the last one first.
+    void undo(plynth::Project& project) override
+    {
+        under_->undo(project);
+        place_.undo(project);
+    }
+
+    // Both steps change items only.
+    unsigned changes() const override { return place_.changes(); }
+    plynth::Id floorId() const override { return place_.floorId(); }
+    const plynth::Id& itemId() const { return place_.itemId(); }
+
+private:
+    plynth::PlaceItemCommand place_;
+    plynth::Id other_;
+    std::unique_ptr<plynth::PutItemUnderCommand> under_;
+};
+
+// How close to a deck's edge, in metres, a drawn railing must run to stand on that deck, at the least.
+constexpr double kDeckEdgeReach = 0.05;
 
 }
 
@@ -55,6 +125,13 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
     tools_[static_cast<size_t>(ToolId::Furniture)] = std::make_unique<FurnitureTool>(*this);
     tools_[static_cast<size_t>(ToolId::Stair)] = std::make_unique<StairTool>(*this);
     tools_[static_cast<size_t>(ToolId::Light)] = std::make_unique<LightTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Canopy)] = std::make_unique<CanopyTool>(*this);
+    tools_[static_cast<size_t>(ToolId::LightStrip)] = std::make_unique<LightStripTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Deck)] = std::make_unique<DeckTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Railing)] = std::make_unique<RailingTool>(*this);
+    tools_[static_cast<size_t>(ToolId::SlatScreen)] = std::make_unique<SlatScreenTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Dormer)] = std::make_unique<DormerTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Site)] = std::make_unique<SiteTool>(*this);
     detection_ = new DetectionSession(*this, this);
     tools_[static_cast<size_t>(ToolId::Detect)] = std::make_unique<DetectTool>(*this);
     connect(detection_, &DetectionSession::changed, this, [this]() {
@@ -139,6 +216,12 @@ QString ToolController::unavailableReason(ToolId id) const
         if (current == nullptr || plynth::floorAbove(document_.plan(), current->id) == nullptr)
             return tr("Add a floor above first.");
     }
+    if (id == ToolId::Site) {
+        const plynth::Floor* current = floor();
+        const plynth::Plan& plan = document_.plan();
+        if (current == nullptr || plan.floors.empty() || plynth::groundLevelFloor(plan).id != current->id)
+            return tr("Show the ground floor first. The site is drawn on its plan.");
+    }
     return QString();
 }
 
@@ -188,6 +271,53 @@ bool ToolController::showStairPreview(double fromX, double fromY, double toX, do
     return true;
 }
 
+// Switches to the Canopy tool and shows an outline being drawn, for checks.
+bool ToolController::showCanopyDraft(const std::vector<plynth::Vec2>& corners)
+{
+    if (!setActive(ToolId::Canopy))
+        return false;
+    static_cast<CanopyTool*>(tool(ToolId::Canopy))->previewOutline(corners);
+    return true;
+}
+
+// Adds a canopy as the Canopy tool does when its roof type is picked, for checks.
+bool ToolController::placeCanopy(const std::vector<plynth::Vec2>& outline, const std::string& roofType)
+{
+    if (!isAvailable(ToolId::Canopy))
+        return false;
+    return static_cast<CanopyTool*>(tool(ToolId::Canopy))->placeOutline(outline, roofType);
+}
+
+// For checks: switches to the Deck tool and shows an outline being drawn, in metres, with the cursor at its last
+// corner. False when the tool is not available.
+bool ToolController::showDeckDraft(const std::vector<plynth::Vec2>& corners)
+{
+    if (!setActive(ToolId::Deck))
+        return false;
+    static_cast<DeckTool*>(tool(ToolId::Deck))->previewOutline(corners);
+    return true;
+}
+
+// For checks: adds a deck with an outline in metres on the shown floor, as the Deck tool does, and selects it.
+bool ToolController::placeDeck(const std::vector<plynth::Vec2>& corners)
+{
+    return static_cast<DeckTool*>(tool(ToolId::Deck))->placeDeck(corners);
+}
+
+// For checks: adds outside steps on the shown floor, as the Stair tool does, and selects them.
+bool ToolController::placeOutsideSteps(plynth::Vec2 from, plynth::Vec2 toward, std::optional<double> rise)
+{
+    return static_cast<StairTool*>(tool(ToolId::Stair))->placeSteps(from, toward, rise);
+}
+
+// For checks: drags out a stair with the Stair tool and picks its type, as the mouse and the type menu do.
+bool ToolController::placeStairForCheck(plynth::Vec2 from, plynth::Vec2 to, const std::string& type)
+{
+    if (!showStairPreview(from.x, from.y, to.x, to.y))
+        return false;
+    return static_cast<StairTool*>(tool(ToolId::Stair))->placeAs(type);
+}
+
 // Rounds a light position to the grid step of the project.
 plynth::Vec2 ToolController::snapLight(plynth::Vec2 wanted, bool free) const
 {
@@ -214,6 +344,251 @@ bool ToolController::placeLight(plynth::Vec2 wanted, plynth::LightKind kind, boo
     if (!run(std::move(command)).ok())
         return false;
     selection_->set(SelectionKind::Light, QString::fromStdString(raw->newLightId()));
+    return true;
+}
+
+// Runs AddLightStripCommand with a line on the shown floor and selects the new strip.
+bool ToolController::placeLightStrip(plynth::LightStripKind kind, const std::vector<plynth::Vec2>& points)
+{
+    const plynth::Floor* current = floor();
+    if (current == nullptr || document_.isReadOnly())
+        return false;
+    plynth::LightStrip strip;
+    strip.kind = kind;
+    for (const plynth::Vec2& point : points)
+        strip.points.push_back(plynth::PlanXY{point.x, point.y});
+    strip.z = plynth::defaultStripHeight(kind, current->ceilingHeight);
+    auto command = std::make_unique<plynth::AddLightStripCommand>(current->id, strip);
+    plynth::AddLightStripCommand* raw = command.get();
+    if (!run(std::move(command)).ok())
+        return false;
+    selection_->set(SelectionKind::LightStrip, QString::fromStdString(raw->newStripId()));
+    return true;
+}
+
+// Runs AddLightStripCommand with step lights for a stair of the shown floor and selects them.
+bool ToolController::placeStepStrip(const plynth::Id& stairId)
+{
+    const plynth::Floor* current = floor();
+    if (current == nullptr || document_.isReadOnly())
+        return false;
+    plynth::LightStrip strip;
+    strip.kind = plynth::LightStripKind::Step;
+    strip.stair = stairId;
+    strip.z = plynth::defaultStripHeight(strip.kind, current->ceilingHeight);
+    auto command = std::make_unique<plynth::AddLightStripCommand>(current->id, strip);
+    plynth::AddLightStripCommand* raw = command.get();
+    if (!run(std::move(command)).ok())
+        return false;
+    selection_->set(SelectionKind::LightStrip, QString::fromStdString(raw->newStripId()));
+    return true;
+}
+
+// For checks: switches to the Light strip tool and shows a line being drawn.
+bool ToolController::showLightStripDraft(const std::vector<plynth::Vec2>& points)
+{
+    if (!setActive(ToolId::LightStrip))
+        return false;
+    static_cast<LightStripTool*>(tool(ToolId::LightStrip))->showDraft(points);
+    return true;
+}
+
+// Runs AddRailingCommand with a line on the shown floor, standing on the deck it runs along, and selects it.
+bool ToolController::placeRailing(const std::string& style, const std::vector<plynth::Vec2>& points, bool closed)
+{
+    const plynth::Floor* current = floor();
+    if (current == nullptr || document_.isReadOnly())
+        return false;
+    plynth::Railing railing;
+    railing.style = style;
+    railing.closed = closed;
+    for (const plynth::Vec2& point : points)
+        railing.points.push_back(plynth::PlanXY{point.x, point.y});
+    if (const plynth::RailingStyle* found = plynth::findRailingStyle(style))
+        railing.height = std::clamp(railing.height, found->minHeight(), found->maxHeight());
+    railing.host = deckUnder(*current, points, std::max(snapRadiusMetres(), kDeckEdgeReach));
+    auto command = std::make_unique<plynth::AddRailingCommand>(current->id, railing);
+    plynth::AddRailingCommand* raw = command.get();
+    if (!run(std::move(command)).ok())
+        return false;
+    selection_->set(SelectionKind::Railing, QString::fromStdString(raw->newRailingId()));
+    return true;
+}
+
+// Runs one AddRailingCommand for each open stretch of a deck's edge, grouped into one undo step.
+bool ToolController::placeDeckRailings(const plynth::Id& deckId, const std::string& style)
+{
+    const plynth::Floor* current = floor();
+    if (current == nullptr || document_.isReadOnly())
+        return false;
+    const plynth::Deck* deck = plynth::findDeck(*current, deckId);
+    if (deck == nullptr) {
+        showMessage(tr("There is no deck %1 on this floor.").arg(fromCore(deckId)));
+        return false;
+    }
+    const std::vector<std::vector<plynth::PlanXY>> lines = plynth::openDeckEdges(*current, *deck);
+    if (lines.empty()) {
+        showMessage(tr("Every edge of deck %1 is along a wall, so there is no open edge for a railing.").arg(fromCore(deckId)));
+        return false;
+    }
+    plynth::Railing railing;
+    railing.style = style;
+    railing.host = deckId;
+    if (const plynth::RailingStyle* found = plynth::findRailingStyle(style))
+        railing.height = std::clamp(railing.height, found->minHeight(), found->maxHeight());
+    auto group = std::make_unique<plynth::CommandGroup>(lines.size() == 1 ? "Add railing" : "Add railings");
+    const plynth::AddRailingCommand* first = nullptr;
+    for (const std::vector<plynth::PlanXY>& line : lines) {
+        plynth::Railing one = railing;
+        one.points = line;
+        auto add = std::make_unique<plynth::AddRailingCommand>(current->id, one);
+        if (first == nullptr)
+            first = add.get();
+        group->add(std::move(add));
+    }
+    if (!run(std::move(group)).ok())
+        return false;
+    selection_->set(SelectionKind::Railing, QString::fromStdString(first->newRailingId()));
+    return true;
+}
+
+// Adds a slat screen on a wall face as the Slat screen tool does when it is clicked, for checks.
+bool ToolController::placeSlatScreen(const plynth::Id& wall, plynth::WallSide side)
+{
+    if (!isAvailable(ToolId::SlatScreen))
+        return false;
+    return static_cast<SlatScreenTool*>(tool(ToolId::SlatScreen))->place(wall, side);
+}
+
+// For checks: switches to the Railing tool and shows a line being drawn.
+bool ToolController::showRailingDraft(const std::vector<plynth::Vec2>& points)
+{
+    if (!setActive(ToolId::Railing))
+        return false;
+    static_cast<RailingTool*>(tool(ToolId::Railing))->showDraft(points);
+    return true;
+}
+
+// Runs AddDormerCommand on the shown floor and selects the new dormer.
+bool ToolController::placeDormer(const plynth::Dormer& values)
+{
+    const plynth::Floor* current = floor();
+    if (current == nullptr || document_.isReadOnly())
+        return false;
+    auto command = std::make_unique<plynth::AddDormerCommand>(current->id, values);
+    plynth::AddDormerCommand* raw = command.get();
+    if (!run(std::move(command)).ok())
+        return false;
+    selection_->set(SelectionKind::Dormer, QString::fromStdString(raw->newDormerId()));
+    return true;
+}
+
+// For checks: switches to the Dormer tool and shows the outline of a new dormer at a place in metres.
+bool ToolController::showDormerPreview(double x, double y)
+{
+    if (!setActive(ToolId::Dormer))
+        return false;
+    static_cast<DormerTool*>(tool(ToolId::Dormer))->previewAt(plynth::Vec2{x, y});
+    return true;
+}
+
+// Runs AddBoundaryCommand with a line on the plan of the ground floor and selects the new boundary.
+bool ToolController::placeBoundary(plynth::BoundaryKind kind, const std::string& style,
+                                   const std::vector<plynth::Vec2>& points, bool closed)
+{
+    if (document_.isReadOnly())
+        return false;
+    plynth::SiteBoundary boundary;
+    boundary.kind = kind;
+    boundary.closed = closed;
+    if (kind == plynth::BoundaryKind::Fence && !style.empty())
+        boundary.style = style;
+    for (const plynth::Vec2& point : points)
+        boundary.points.push_back(plynth::PlanXY{point.x, point.y});
+    if (kind == plynth::BoundaryKind::Fence)
+        if (const plynth::RailingStyle* found = plynth::findRailingStyle(boundary.style))
+            boundary.height = std::clamp(boundary.height, found->minHeight(), found->maxHeight());
+    auto command = std::make_unique<plynth::AddBoundaryCommand>(boundary);
+    plynth::AddBoundaryCommand* raw = command.get();
+    if (!run(std::move(command)).ok())
+        return false;
+    selection_->set(SelectionKind::Site, QString::fromStdString(raw->newBoundaryId()));
+    return true;
+}
+
+// Runs AddSiteSurfaceCommand with an outline and selects the new surface.
+bool ToolController::placeSiteSurface(plynth::SiteSurfaceKind kind, const std::vector<plynth::Vec2>& outline)
+{
+    if (document_.isReadOnly())
+        return false;
+    plynth::SiteSurface surface;
+    surface.kind = kind;
+    for (const plynth::Vec2& point : outline)
+        surface.outline.push_back(plynth::PlanXY{point.x, point.y});
+    auto command = std::make_unique<plynth::AddSiteSurfaceCommand>(surface);
+    plynth::AddSiteSurfaceCommand* raw = command.get();
+    if (!run(std::move(command)).ok())
+        return false;
+    selection_->set(SelectionKind::Site, QString::fromStdString(raw->newSurfaceId()));
+    return true;
+}
+
+// Runs SetBoundaryCommand with one more gate and selects the gate the command named.
+bool ToolController::placeGate(const plynth::Id& boundaryId, plynth::Vec2 near, bool sliding)
+{
+    if (document_.isReadOnly())
+        return false;
+    const plynth::SiteBoundary* boundary = plynth::findBoundary(document_.plan(), boundaryId);
+    if (boundary == nullptr) {
+        showMessage(tr("There is no fence or boundary wall %1.").arg(fromCore(boundaryId)));
+        return false;
+    }
+    const plynth::LinePlace place = plynth::placeOnLine(plynth::boundaryLine(*boundary), near);
+    plynth::Gate gate;
+    gate.sliding = sliding;
+    gate.width = std::min(gate.width, place.pieceEnd - place.pieceStart);
+    gate.offset = std::clamp(place.offset, place.pieceStart + gate.width / 2.0, place.pieceEnd - gate.width / 2.0);
+    const std::vector<plynth::Gate> before = boundary->gates;
+    plynth::SiteBoundary values = *boundary;
+    values.gates.push_back(gate);
+    if (!run(std::make_unique<plynth::SetBoundaryCommand>(boundaryId, values)).ok())
+        return false;
+    const plynth::SiteBoundary* changed = plynth::findBoundary(document_.plan(), boundaryId);
+    if (changed == nullptr)
+        return true;
+    for (const plynth::Gate& added : changed->gates) {
+        const bool old = std::any_of(before.begin(), before.end(),
+                                     [&](const plynth::Gate& entry) { return entry.id == added.id; });
+        if (!old && !added.id.empty())
+            selection_->set(SelectionKind::Site, QString::fromStdString(added.id));
+    }
+    return true;
+}
+
+// Runs SetSiteGroundCommand when the ground is off, then selects the ground.
+bool ToolController::showGround()
+{
+    if (document_.isReadOnly())
+        return false;
+    plynth::SiteGround ground = document_.plan().site.ground;
+    if (!ground.enabled) {
+        ground.enabled = true;
+        if (!run(std::make_unique<plynth::SetSiteGroundCommand>(ground)).ok())
+            return false;
+    }
+    selection_->set(SelectionKind::Site, QString::fromLatin1(kGroundSelection));
+    return true;
+}
+
+// For checks: switches to the Site tool, picks the mode and shows the line.
+bool ToolController::showSiteTool(SiteMode mode, const std::vector<plynth::Vec2>& points)
+{
+    if (!setActive(ToolId::Site))
+        return false;
+    auto* site = static_cast<SiteTool*>(tool(ToolId::Site));
+    site->setMode(mode);
+    if (!points.empty())
+        site->showDraft(points);
     return true;
 }
 
@@ -503,12 +878,7 @@ bool ToolController::placeAsset(const QString& assetId, plynth::Vec2 wanted, boo
     const plynth::Vec2 at = snapItem(item, wanted, free);
     item.x = at.x;
     item.y = at.y;
-    auto command = std::make_unique<plynth::PlaceItemCommand>(current->id, item);
-    const plynth::PlaceItemCommand* raw = command.get();
-    if (!run(std::move(command)).ok())
-        return false;
-    selection_->set(SelectionKind::Item, QString::fromStdString(raw->itemId()));
-    return true;
+    return placeFloorItem(std::move(item));
 }
 
 // Makes the item a generator item would be at the default values and the floor's ceiling height.
@@ -555,12 +925,7 @@ bool ToolController::placeGenerator(const QString& generatorId, plynth::Vec2 wan
     const plynth::Vec2 at = snapItem(item, wanted, free);
     item.x = at.x;
     item.y = at.y;
-    auto command = std::make_unique<plynth::PlaceItemCommand>(current->id, item);
-    const plynth::PlaceItemCommand* raw = command.get();
-    if (!run(std::move(command)).ok())
-        return false;
-    selection_->set(SelectionKind::Item, QString::fromStdString(raw->itemId()));
-    return true;
+    return placeFloorItem(std::move(item));
 }
 
 // Turns the selected floor item with RotateItemCommand. Each key press is its own undo step.
@@ -573,6 +938,171 @@ bool ToolController::turnSelectedItem(double degrees)
     if (item == nullptr)
         return false;
     return run(std::make_unique<plynth::RotateItemCommand>(item->id, plynth::normalizeRotation(item->rotation + degrees))).ok();
+}
+
+// Finds the name of an item's asset or generator in the library.
+QString ToolController::itemName(const plynth::Item& item) const
+{
+    if (plynth::isGeneratorItem(item)) {
+        const plynth::GeneratorInfo* info =
+            library_ != nullptr ? library_->generators().find(item.generator->name) : nullptr;
+        return fromCore(info != nullptr ? info->name : item.generator->name);
+    }
+    if (plynth::AssetCatalog* assets = catalog())
+        if (const std::optional<plynth::AssetRecord> record = assets->asset(item.asset))
+            return fromCore(record->name);
+    return fromCore(item.asset);
+}
+
+// Shows the stacking question with its three answers. A flat dropped item, such as a rug, offers Under it first.
+StackChoice ToolController::askStack(const plynth::Item& dropped, const plynth::Item& other)
+{
+    const QString droppedName = itemName(dropped);
+    const QString otherName = itemName(other);
+    QMessageBox box(dialogParent_.data());
+    box.setIcon(QMessageBox::NoIcon);
+    box.setWindowTitle(tr("Stack items"));
+    box.setTextFormat(Qt::PlainText);
+    box.setText(tr("%1 is over %2. Where should it go?").arg(droppedName, otherName));
+    QPushButton* top = box.addButton(tr("On top"), QMessageBox::AcceptRole);
+    QPushButton* under = box.addButton(tr("Under it"), QMessageBox::AcceptRole);
+    QPushButton* both = box.addButton(tr("Both on the floor"), QMessageBox::RejectRole);
+    top->setToolTip(tr("Stand %1 on top of %2").arg(droppedName, otherName));
+    under->setToolTip(tr("Keep %1 on the floor and stand %2 on it").arg(droppedName, otherName));
+    both->setToolTip(tr("Keep both items on the floor. Neither stands on the other"));
+    box.setDefaultButton(dropped.size.height < plynth::kUnderlayHeight ? under : top);
+    box.setEscapeButton(both);
+    box.exec();
+    if (box.clickedButton() == top)
+        return StackChoice::OnTop;
+    if (box.clickedButton() == under)
+        return StackChoice::Under;
+    return StackChoice::Floor;
+}
+
+// Picks the stacking command for a choice from how the two items stand now.
+std::unique_ptr<plynth::Command> ToolController::stackCommand(const plynth::Id& item, const plynth::Id& other,
+                                                              StackChoice choice) const
+{
+    const plynth::Floor* current = floor();
+    const plynth::Item* moving = current != nullptr ? plynth::findItem(*current, item) : nullptr;
+    if (moving == nullptr)
+        return nullptr;
+    const plynth::Item* lower = other.empty() ? nullptr : plynth::findItem(*current, other);
+    switch (choice) {
+    case StackChoice::OnTop:
+        if (lower == nullptr || moving->on == other)
+            return nullptr;
+        return std::make_unique<plynth::SetItemOnCommand>(item, other);
+    case StackChoice::Under:
+        if (lower == nullptr || lower->on == item)
+            return nullptr;
+        return std::make_unique<plynth::PutItemUnderCommand>(item, other);
+    case StackChoice::Floor:
+        if (!moving->on.has_value())
+            return nullptr;
+        return std::make_unique<plynth::SetItemOnCommand>(item, std::nullopt);
+    }
+    return nullptr;
+}
+
+// Runs the command for a stack choice. Nothing runs when the items already stand that way.
+bool ToolController::stackItem(const plynth::Id& item, const plynth::Id& other, StackChoice choice)
+{
+    if (document_.isReadOnly())
+        return false;
+    std::unique_ptr<plynth::Command> command = stackCommand(item, other, choice);
+    if (command == nullptr)
+        return false;
+    return run(std::move(command)).ok();
+}
+
+// Looks at what is under a dragged item's centre once it is let go, and stacks it or asks.
+void ToolController::settleDroppedItem(const plynth::Id& itemId, bool moved)
+{
+    const plynth::Floor* current = floor();
+    const plynth::Item* found = current != nullptr ? plynth::findItem(*current, itemId) : nullptr;
+    if (found == nullptr || found->wall.has_value() || document_.isReadOnly())
+        return;
+    const plynth::Item item = *found;
+    std::unique_ptr<plynth::Command> stack;
+    if (const std::optional<plynth::Id> underlay = plynth::automaticStackTarget(*current, item.x, item.y, item.id)) {
+        if (item.on != *underlay)
+            stack = std::make_unique<plynth::SetItemOnCommand>(item.id, *underlay);
+    } else if (const std::optional<plynth::Id> other = plynth::stackTargetAt(*current, item.x, item.y, item.id)) {
+        const plynth::Item* lower = plynth::findItem(*current, *other);
+        if (lower == nullptr || item.on == *other)
+            return;
+        const plynth::Item below = *lower;
+        stack = stackCommand(item.id, below.id, askStack(item, below));
+    }
+    if (stack == nullptr)
+        return;
+    const plynth::Vec2 at{item.x, item.y};
+    if (moved && document_.canUndo() && document_.undoName() == plynth::MoveItemCommand(item.id, at).name()) {
+        // The drag is already one undo step. It runs again in one group with the choice, so one undo takes both
+        // back.
+        document_.undo();
+        auto group = std::make_unique<plynth::CommandGroup>(stack->name());
+        group->add(std::make_unique<plynth::MoveItemCommand>(item.id, at));
+        group->add(std::move(stack));
+        if (!run(std::move(group)).ok())
+            run(std::make_unique<plynth::MoveItemCommand>(item.id, at));
+        return;
+    }
+    run(std::move(stack));
+}
+
+// Stands a new item on the underlay under its centre, or asks once the drop has finished when it lands on
+// another item, so the question never opens inside a drag and drop.
+bool ToolController::placeFloorItem(plynth::Item item)
+{
+    const plynth::Floor* current = floor();
+    if (current == nullptr)
+        return false;
+    if (const std::optional<plynth::Id> underlay = plynth::automaticStackTarget(*current, item.x, item.y, {})) {
+        item.on = *underlay;
+    } else if (const std::optional<plynth::Id> other = plynth::stackTargetAt(*current, item.x, item.y, {})) {
+        const plynth::Id floorId = current->id;
+        const plynth::Id otherId = *other;
+        QTimer::singleShot(0, this, [this, floorId, item, otherId]() {
+            const plynth::Floor* shown = floor();
+            const plynth::Item* lower =
+                shown != nullptr && shown->id == floorId ? plynth::findItem(*shown, otherId) : nullptr;
+            if (lower == nullptr) {
+                placeStacked(floorId, item, {}, StackChoice::Floor);
+                return;
+            }
+            const plynth::Item below = *lower;
+            placeStacked(floorId, item, otherId, askStack(item, below));
+        });
+        return true;
+    }
+    return placeStacked(current->id, std::move(item), {}, StackChoice::Floor);
+}
+
+// Places the new item on top of the other one, under it, or on the floor beside it, as one undo step.
+bool ToolController::placeStacked(const plynth::Id& floorId, plynth::Item item, const plynth::Id& other,
+                                  StackChoice choice)
+{
+    plynth::Id placed;
+    if (choice == StackChoice::Under && !other.empty()) {
+        auto command = std::make_unique<PlaceUnderCommand>(floorId, std::move(item), other);
+        const PlaceUnderCommand* raw = command.get();
+        if (!run(std::move(command)).ok())
+            return false;
+        placed = raw->itemId();
+    } else {
+        if (choice == StackChoice::OnTop && !other.empty())
+            item.on = other;
+        auto command = std::make_unique<plynth::PlaceItemCommand>(floorId, std::move(item));
+        const plynth::PlaceItemCommand* raw = command.get();
+        if (!run(std::move(command)).ok())
+            return false;
+        placed = raw->itemId();
+    }
+    selection_->set(SelectionKind::Item, QString::fromStdString(placed));
+    return true;
 }
 
 // True when the picker is not open or its preview has no model waiting.

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <utility>
 
 namespace plynth {
@@ -104,6 +105,9 @@ Status RemoveWallCommand::apply(Project& project)
     }
     for (const Item& i : floor->items) {
         if (i.wall == wallId_) return fail(ErrorCode::InUse, "The wall " + wallId_ + " has the item " + i.id + " mounted on it.");
+    }
+    for (const SlatScreen& s : floor->slatScreens) {
+        if (s.wall == wallId_) return fail(ErrorCode::InUse, "The wall " + wallId_ + " has the slat screen " + s.id + " before it.");
     }
     const auto it = std::find_if(floor->walls.begin(), floor->walls.end(), [&](const Wall& w) { return w.id == wallId_; });
     floorId_ = floor->id;
@@ -236,10 +240,49 @@ Status SplitWallCommand::apply(Project& project)
         return fail(ErrorCode::AlreadyExists, "The id " + secondId + " is already used.");
     }
 
+    std::vector<CladdingZone> firstZones;
+    std::vector<CladdingZone> secondZones;
+    std::vector<Id> zoneIds;
+    std::optional<Plan> scratch;
+    for (const CladdingZone& zone : wall->cladding) {
+        if (zone.end <= offset_ + 1e-9) {
+            firstZones.push_back(zone);
+            continue;
+        }
+        CladdingZone tail = zone;
+        tail.start = std::max(0.0, zone.start - offset_);
+        tail.end = zone.end - offset_;
+        if (zone.start < offset_ - 1e-9) {
+            CladdingZone head = zone;
+            head.end = offset_;
+            firstZones.push_back(head);
+            Id id;
+            if (zoneIds.size() < newCladdingIds_.size()) {
+                id = newCladdingIds_[zoneIds.size()];
+                if (idInUse(project.plan, id)) return fail(ErrorCode::AlreadyExists, "The id " + id + " is already used.");
+            } else {
+                // A copy of the plan that holds the ids made so far, so the next new id differs from them.
+                if (!scratch) scratch = project.plan;
+                id = newId(*scratch, kCladdingIdPrefix);
+                if (Floor* f = findFloor(*scratch, floor->id)) {
+                    if (Wall* w = findWall(*f, wallId_)) {
+                        CladdingZone mark;
+                        mark.id = id;
+                        w->cladding.push_back(mark);
+                    }
+                }
+            }
+            tail.id = id;
+            zoneIds.push_back(id);
+        }
+        secondZones.push_back(tail);
+    }
+
     previous_ = *floor;
     floorId_ = floor->id;
     newPointId_ = pointId;
     newWallId_ = secondId;
+    newCladdingIds_ = zoneIds;
 
     const Vec2 splitAt = pointAlong(curve, offset_);
     Point middle;
@@ -251,7 +294,9 @@ Status SplitWallCommand::apply(Project& project)
     Wall second = *wall;
     second.id = secondId;
     second.from = pointId;
+    second.cladding = std::move(secondZones);
     wall->to = pointId;
+    wall->cladding = std::move(firstZones);
     if (curve.curved) {
         // Each part stays on the same circle: its bulge is the signed sagitta of its own sweep.
         const double sign = curve.bulge > 0.0 ? 1.0 : -1.0;

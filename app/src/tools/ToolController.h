@@ -21,12 +21,14 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class QWidget;
 
 namespace plynth::app {
 
 class DetectionSession;
+enum class SiteMode;
 class FurniturePicker;
 class LibraryHost;
 
@@ -38,6 +40,10 @@ struct OpeningToolSettings {
     plynth::HingeEnd hinge = plynth::HingeEnd::Start;
     plynth::WallSide swing = plynth::WallSide::Right;
 };
+
+// The answers to the question asked when an item lands on another item: stand it on top of that item, keep it
+// on the floor and stand the other item on it, or keep both on the floor.
+enum class StackChoice { OnTop, Under, Floor };
 
 // Owns the tools, says which one is active, and gives them the document, the selection and the canvas.
 class ToolController : public QObject {
@@ -60,8 +66,29 @@ public:
 
     QString hint() const;
     // For checks: switches to the Stair tool and shows the live preview of a drag from one place to another,
-    // in metres. False when the tool is not available (no scale, or the shown floor is the top one).
+    // in metres. False when the tool is not available (no scale).
     bool showStairPreview(double fromX, double fromY, double toX, double toY);
+    // For checks: switches to the Canopy tool and shows an outline being drawn through places in metres, the last
+    // one standing for the cursor. False when the tool is not available.
+    bool showCanopyDraft(const std::vector<plynth::Vec2>& corners);
+    // For checks: adds a canopy over an outline in metres with a roof type, as the Canopy tool does, and selects
+    // it. False when it was refused.
+    bool placeCanopy(const std::vector<plynth::Vec2>& outline, const std::string& roofType);
+    // For checks: adds a slat screen on the left or right face of a wall of the shown floor and selects it. False
+    // when it was refused.
+    bool placeSlatScreen(const plynth::Id& wall, plynth::WallSide side);
+    // For checks: switches to the Deck tool and shows an outline being drawn, in metres, with the cursor at its
+    // last corner. False when the tool is not available.
+    bool showDeckDraft(const std::vector<plynth::Vec2>& corners);
+    // For checks: adds a deck with an outline in metres on the shown floor and selects it. False when refused.
+    bool placeDeck(const std::vector<plynth::Vec2>& corners);
+    // For checks: adds straight outside steps on the shown floor as a Stair tool drag from one place toward
+    // another, in metres, and selects them. Without a rise they climb to the deck the drag ends on, or to the
+    // start rise. False when refused.
+    bool placeOutsideSteps(plynth::Vec2 from, plynth::Vec2 toward, std::optional<double> rise);
+    // For checks: adds a stair of a type as a drag from one place to another in metres and a pick in the type
+    // menu do, and selects it. False when the tool is not available or the command is refused.
+    bool placeStairForCheck(plynth::Vec2 from, plynth::Vec2 to, const std::string& type);
 
     plynth::Document& document() { return document_; }
     const plynth::Document& document() const { return document_; }
@@ -104,8 +131,59 @@ public:
     // Adds a light marker of a kind on the shown floor at a place, snapped unless free, at the kind's start
     // height, and selects it. Refusals show as messages. Returns true when placed.
     bool placeLight(plynth::Vec2 wanted, plynth::LightKind kind, bool free);
+    // Adds a light strip of a kind along a line on the shown floor, at the kind's start height, and selects it.
+    // The points are already snapped. Refusals show as messages. Returns true when added.
+    bool placeLightStrip(plynth::LightStripKind kind, const std::vector<plynth::Vec2>& points);
+    // Adds step lights to a stair of the shown floor and selects them. Refusals show as messages.
+    bool placeStepStrip(const plynth::Id& stairId);
+    // For checks: switches to the Light strip tool and shows a line being drawn through these points, in metres.
+    // False when the tool is not available.
+    bool showLightStripDraft(const std::vector<plynth::Vec2>& points);
+    // Adds a railing of a style along a line on the shown floor and selects it. The points are already snapped.
+    // The height is 1 m, or the nearest the style allows. A line along a deck's edge stands on that deck.
+    // Refusals show as messages. Returns true when added.
+    bool placeRailing(const std::string& style, const std::vector<plynth::Vec2>& points, bool closed);
+    // Adds railings of a style along every edge of a deck of the shown floor that no wall covers, as one undo
+    // step, and selects the first. Refusals show as messages. Returns true when added.
+    bool placeDeckRailings(const plynth::Id& deckId, const std::string& style);
+    // For checks: switches to the Railing tool and shows a line being drawn through these points, in metres.
+    // False when the tool is not available.
+    bool showRailingDraft(const std::vector<plynth::Vec2>& points);
+    // Adds a dormer with these values (its id is ignored) on the shown floor and selects it. Refusals, such as a
+    // place on no pitched roof, show as messages. Returns true when placed.
+    bool placeDormer(const plynth::Dormer& values);
+    // For checks: switches to the Dormer tool and shows where a new dormer would go with its front at a place in
+    // metres. False when the tool is not available.
+    bool showDormerPreview(double x, double y);
+    // Adds a fence of a railing style, or a boundary wall, along a line in metres on the plan of the ground floor,
+    // and selects it. The points are already snapped. A fence's height is the plan's start height, or the nearest
+    // its style allows. Refusals show as messages. Returns true when added.
+    bool placeBoundary(plynth::BoundaryKind kind, const std::string& style, const std::vector<plynth::Vec2>& points,
+                       bool closed);
+    // Adds a path, driveway, paving or lawn with this outline in metres and selects it. Refusals show as messages.
+    bool placeSiteSurface(plynth::SiteSurfaceKind kind, const std::vector<plynth::Vec2>& outline);
+    // Puts a 1 m gate in a fence or boundary wall where a plan point is nearest to its line, kept on the straight
+    // piece it lands on and narrowed to fit a shorter piece, and selects the gate. Refusals show as messages.
+    bool placeGate(const plynth::Id& boundaryId, plynth::Vec2 near, bool sliding);
+    // Turns the ground plane on when it is off and selects it, so Properties shows its settings.
+    bool showGround();
+    // For checks: switches to the Site tool in a mode and, with points, shows a line being drawn through them, in
+    // metres. False when the tool is not available.
+    bool showSiteTool(SiteMode mode, const std::vector<plynth::Vec2>& points);
     // Turns the selected floor item by degrees (positive is clockwise). Refusals show as messages.
     bool turnSelectedItem(double degrees);
+    // The name shown for an item: the name of its asset or generator, or its asset id when the library does not
+    // know it.
+    QString itemName(const plynth::Item& item) const;
+    // Asks where a dropped item goes when it lands on another item. Closing the question keeps both on the floor.
+    StackChoice askStack(const plynth::Item& dropped, const plynth::Item& other);
+    // Applies a stack choice between an item and another item of the shown floor as one undo step. other may be
+    // empty for the Floor choice. Refusals show as messages.
+    bool stackItem(const plynth::Id& item, const plynth::Id& other, StackChoice choice);
+    // Called when a drag of an item ends: an item over a rug or another underlay goes on it by itself, and one
+    // over another item asks with askStack. moved says the drag ran moves; the drag and the choice then become
+    // one undo step.
+    void settleDroppedItem(const plynth::Id& item, bool moved);
     // For checks: switches to the Furniture tool and opens its picker at a place in metres, then hovers an
     // asset when an id is given. False when the tool is not available.
     bool showFurniturePicker(double x, double y, const QString& hoverAsset);
@@ -166,6 +244,14 @@ signals:
 private:
     Tool* tool(ToolId id) const;
     void floorChanged();
+    // Places a new floor item on the shown floor and selects it. Stands it on an underlay under its centre by
+    // itself, or asks first when it lands on another item.
+    bool placeFloorItem(plynth::Item item);
+    // Runs the place command for a new item after a stack choice with the item it landed on, and selects it.
+    bool placeStacked(const plynth::Id& floorId, plynth::Item item, const plynth::Id& other, StackChoice choice);
+    // The command for a stack choice between two items of the shown floor, or null when nothing would change.
+    std::unique_ptr<plynth::Command> stackCommand(const plynth::Id& item, const plynth::Id& other,
+                                                  StackChoice choice) const;
     // Runs SetFloorImageOffsetCommand to the floor's start offset plus a distance in metres.
     void moveImageTo(double dx, double dy);
     void nudgeImage(const QPoint& direction, bool big);

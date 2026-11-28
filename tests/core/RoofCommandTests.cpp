@@ -68,9 +68,9 @@ TEST_CASE("a roof default that breaks the rules is refused and changes nothing",
     SetRoofDefaultCommand low(gable(2.0));
     CHECK(low.apply(p).code == ErrorCode::InvalidValue);
     RoofSettings unknown;
-    unknown.type = "dome";
-    SetRoofDefaultCommand dome(unknown);
-    CHECK(dome.apply(p).code == ErrorCode::InvalidValue);
+    unknown.type = "nonesuch";
+    SetRoofDefaultCommand nonesuch(unknown);
+    CHECK(nonesuch.apply(p).code == ErrorCode::InvalidValue);
     CHECK(p.plan == before);
 }
 

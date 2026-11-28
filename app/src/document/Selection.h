@@ -8,9 +8,15 @@
 
 namespace plynth::app {
 
-// A stair is held by its id. A roof section is held as "<floor id>:<index>", the index being its place in
-// roofAreasOf for that floor.
-enum class SelectionKind { None, Point, Wall, Room, Opening, Item, Stair, RoofSection, Light };
+// A stair and a deck are held by their ids. A roof section is held as "<floor id>:<index>", the index being its
+// place in roofAreasOf for that floor. A canopy, a railing and a dormer are held by their ids. A site element (a
+// fence, boundary wall, gate or site surface) is held by its id, and the ground plane by kGroundSelection. A
+// slat screen and a cladding zone are held by their ids; the wall view shows the wall that holds it.
+enum class SelectionKind { None, Point, Wall, Room, Opening, Item, Stair, RoofSection, Light, LightStrip, Canopy, Deck,
+                           Railing, Dormer, Site, Cladding, SlatScreen };
+
+// The id Selection holds for the ground plane, which has no id of its own in the plan.
+inline constexpr const char* kGroundSelection = "ground";
 
 // The one item the user has selected on the plan. It is app state, not plan data, and holds an id only.
 class Selection : public QObject {

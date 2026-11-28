@@ -7,16 +7,21 @@ target_include_directories(plynth_cli_words PUBLIC include)
 target_compile_features(plynth_cli_words PUBLIC cxx_std_20)
 
 add_library(plynth_cli STATIC
-    src/AgentGuide.cpp
     src/Answer.cpp
     src/CatalogCommon.cpp
     src/Cli.cpp
     src/Common.cpp
     src/ErrorList.cpp
+    src/ItemStacking.cpp
     src/Registry.cpp
     src/commands/AgentGuideCommands.cpp
     src/commands/AssetCommands.cpp
+    src/commands/BlenderCommands.cpp
     src/commands/BuildCommands.cpp
+    src/commands/CanopyCommands.cpp
+    src/commands/SlatScreenCommands.cpp
+    src/commands/DeckCommands.cpp
+    src/commands/CladdingCommands.cpp
     src/commands/FloorCommands.cpp
     src/commands/GeneratorCommands.cpp
     src/commands/LibraryCommands.cpp
@@ -28,8 +33,10 @@ add_library(plynth_cli STATIC
     src/commands/RenderCommands.cpp
     src/commands/PointCommands.cpp
     src/commands/DetectCommands.cpp
+    src/commands/DormerCommands.cpp
     src/commands/DoctorCommands.cpp
     src/commands/ExportCommands.cpp
+    src/commands/LinkCommands.cpp
     src/commands/HelpCommand.cpp
     src/commands/ImportCommands.cpp
     src/commands/ItemCommands.cpp
@@ -39,11 +46,14 @@ add_library(plynth_cli STATIC
     src/commands/ScaleCommands.cpp
     src/commands/SessionCommands.cpp
     src/commands/SettingsCommands.cpp
+    src/commands/SiteCommands.cpp
     src/commands/StairCommands.cpp
+    src/commands/RailingCommands.cpp
     src/commands/UpdateCommands.cpp
     src/commands/VersionCommand.cpp
     src/commands/WallCommands.cpp
     src/commands/LightCommands.cpp
+    src/commands/LightStripCommands.cpp
     src/commands/TrimCommands.cpp
     src/commands/VariationCommands.cpp
     src/commands/GuideCommands.cpp

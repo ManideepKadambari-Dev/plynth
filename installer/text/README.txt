@@ -1,4 +1,4 @@
-Plynth 0.1.0 preview
+Plynth 0.2.0 preview
 
 Plynth turns a 2D floor plan image into a game-ready 3D building. You load a
 plan, mark walls, rooms, openings and furniture, and press Build. Blender
@@ -42,7 +42,8 @@ Help
   docs folder, so you can also read them in any text editor. Start with
   docs\GETTING_STARTED.md. docs\CLI_GUIDE.md lists every command.
   docs\AI_INTEGRATION.md explains how to connect your own coding
-  assistant to the command line.
+  assistant to the command line. SKILL.md in this folder is the Plynth
+  skill for such an assistant; that page says where to put it.
 
 License
   See LICENSE. The code is GPL-3.0-or-later. The sample art and sample

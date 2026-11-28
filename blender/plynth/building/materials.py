@@ -11,6 +11,11 @@ from ..registry import BUILD_STEPS
 ORDER = 80
 NEUTRAL_TILE = (1.0, 1.0)
 GENERATED = "Generated"
+LIGHT_STRIP = "Light_Strip"
+# Warm white and 10 W per metre, for a light strip slot in a job without strip lights.
+STRIP_COLOUR = (1.0, 0.85, 0.66)
+STRIP_POWER = 10.0
+WATTS_PER_STRENGTH = 2.0
 
 
 # Returns the objects the build made, which are the mesh objects with a plynth kind other than items and
@@ -73,6 +78,8 @@ def run(ctx):
                 report(ctx, "material_failed", "warning", "The material %s could not be loaded: %s" % (
                     slot["material"], error), None, None)
                 maps = None
+        if maps is None and is_light_strip(slot):
+            maps = shading.apply_light_strip(mat, folder, *strip_glow(ctx))
         if maps is None:
             surface = slot["surface"] if slot["surface"] in surfaces.LOOKS else "Wall_Inside"
             maps = shading.apply_neutral(mat, surface, folder)
@@ -126,6 +133,8 @@ def finish_late_objects(ctx, objects):
                     report(ctx, "material_failed", "warning", "The material %s could not be loaded: %s" % (
                         slot["material"], error), None, None)
                     maps = None
+            if maps is None and is_light_strip(slot):
+                maps = shading.apply_light_strip(mat, folder, *strip_glow(ctx))
             if maps is None:
                 surface = slot["surface"] if slot["surface"] in surfaces.LOOKS else "Wall_Inside"
                 maps = shading.apply_neutral(mat, surface, folder)
@@ -143,6 +152,22 @@ def finish_late_objects(ctx, objects):
     for obj in sorted(objects, key=lambda o: o.name):
         listed.append({"name": obj.name, "slots": [m.name if m else "" for m in obj.data.materials]})
     listed.sort(key=lambda entry: entry["name"])
+
+
+# Returns True for a light strip slot with no material of its own, which gets the built-in light strip look.
+def is_light_strip(slot):
+    return slot["surface"] == LIGHT_STRIP and not slot["material"]
+
+
+# Returns the colour and glow strength of the light strip look from the job's strips: their mean colour, warm
+# white when there is none, and a strength of one for every 2 W per metre of their mean power.
+def strip_glow(ctx):
+    strips = [light for floor in ctx.params.get("floors", []) for light in floor.get("strip_lights", [])]
+    if not strips:
+        return STRIP_COLOUR, STRIP_POWER / WATTS_PER_STRENGTH
+    colour = tuple(sum(float(light["colour"][i]) for light in strips) / len(strips) for i in range(3))
+    power = sum(float(light["power"]) for light in strips) / len(strips)
+    return colour, power / WATTS_PER_STRENGTH
 
 
 # Returns the entry of a slot the table does not list: no material and the Wall_Inside look, or the Generated

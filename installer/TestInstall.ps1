@@ -36,6 +36,8 @@ function Invoke-Setup([string]$file, [string[]]$arguments) {
     # Not -Wait: in PowerShell 7 that also waits for every program the setup starts, such as a reopened Plynth.
     # The uninstaller hands its work to a copy of itself and ends at once, so the helpers it starts are
     # followed by parent id until all of them have ended.
+    # A test install never downloads Blender. An update leaves the tick box as it is, because it must skip it.
+    if ($arguments -notcontains '/PLYNTHUPDATE=1') { $arguments += '/MERGETASKS=!getblender' }
     $started = (Get-Date).AddSeconds(-2)
     $p = Start-Process -FilePath $file -ArgumentList $arguments -PassThru
     $null = $p.Handle
@@ -154,10 +156,13 @@ try {
 
     $stale = Join-Path $app 'blender\stale_script.py'
     'stale' | Out-File $stale
+    $staleUnreal = Join-Path $app 'unreal\stale_script.py'
+    'stale' | Out-File $staleUnreal
     $log = Join-Path $scratch 'install-2.log'
     $code = Invoke-Setup $Setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log")
     if ($code -ne 0) { Add-Failure "the second install ended with code $code" }
     if (Test-Path $stale) { Add-Failure 'a stale script in blender survived the second install' }
+    if (Test-Path $staleUnreal) { Add-Failure 'a stale script in unreal survived the second install' }
     $count = Get-CliCount
     if ($count -ne 1) { Add-Failure "the cli folder is on the path $count times after the second install" }
     if ((Get-Content -Raw (Join-Path $scratch 'install-2.log')) -match 'runtime is missing') {

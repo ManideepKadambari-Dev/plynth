@@ -1,7 +1,9 @@
 #include "Common.h"
 
 #include <plynth/core/BuildGeometry.h>
+#include <plynth/core/BuildParts.h>
 #include <plynth/core/EditSession.h>
+#include <plynth/core/Facade.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/WallGeometry.h>
@@ -131,8 +133,10 @@ Json projectInfoJson(const std::filesystem::path& folder, const Project& project
     } else {
         plan["pixels_per_metre"] = nullptr;
     }
+    const std::vector<double> levels = floorElevations(project.plan);
     Json floors = Json::array();
-    for (const Floor& floor : project.plan.floors) {
+    for (std::size_t index = 0; index < project.plan.floors.size(); ++index) {
+        const Floor& floor = project.plan.floors[index];
         Json item = Json::object();
         item["id"] = floor.id;
         item["name"] = floor.name;
@@ -146,6 +150,10 @@ Json projectInfoJson(const std::filesystem::path& folder, const Project& project
         }
         item["image_found"] = found;
         item["ceiling_height"] = floor.ceilingHeight;
+        const double elevation = index < levels.size() ? levels[index] : 0.0;
+        item["elevation"] = std::round(elevation * 1e6) / 1e6;
+        item["ground"] = groundLevelFloor(project.plan).id == floor.id;
+        item["below_ground"] = elevation < -1e-9;
         item["points"] = floor.points.size();
         item["walls"] = floor.walls.size();
         item["rooms"] = floor.rooms.size();
@@ -153,6 +161,7 @@ Json projectInfoJson(const std::filesystem::path& folder, const Project& project
         floors.push_back(std::move(item));
     }
     plan["floors"] = std::move(floors);
+    plan["ground_floor"] = project.plan.floors.empty() ? Json(nullptr) : Json(groundLevelFloor(project.plan).id);
 
     Json result = Json::object();
     result["folder"] = pathToUtf8(folder);
@@ -289,6 +298,18 @@ Json openingEntry(const Floor& floor, const Opening& opening) {
         entry["frame"] = nullptr;
     }
     entry["auto_frame"] = opening.autoFrame;
+    if (opening.fill) {
+        entry["fill"] = *opening.fill;
+    } else {
+        entry["fill"] = nullptr;
+    }
+    Json cornerGlass = Json::array();
+    for (const HingeEnd end : {HingeEnd::Start, HingeEnd::End}) {
+        if (const std::optional<OpeningCorner> corner = openingCorner(floor, opening, end)) {
+            cornerGlass.push_back(corner->opening);
+        }
+    }
+    entry["corner_glass"] = std::move(cornerGlass);
     entry["centre"] = std::move(centre);
     entry["fits"] = fit.ok();
     if (fit.ok()) {
@@ -318,6 +339,8 @@ Json floorEntry(const Plan& plan, const Floor& floor) {
     const std::vector<double> levels = floorElevations(plan);
     const double elevation = index && *index < levels.size() ? levels[*index] : 0.0;
     entry["elevation"] = std::round(elevation * 1e6) / 1e6;
+    entry["ground"] = groundLevelFloor(plan).id == floor.id;
+    entry["below_ground"] = elevation < -1e-9;
     entry["rise"] = std::round(floorRise(floor) * 1e6) / 1e6;
     Json stairs = Json::array();
     for (const Stair& stair : floor.stairs) {
@@ -348,11 +371,18 @@ Answer removeCascade(const std::string& command, const std::string& kind, const 
                 actual = "opening";
             } else if (findLight(*floor, id) != nullptr) {
                 actual = "light";
+            } else if (findCanopy(*floor, id) != nullptr) {
+                actual = "canopy";
+            } else if (findLightStrip(*floor, id) != nullptr) {
+                actual = "light strip";
+            } else if (findSlatScreen(*floor, id) != nullptr) {
+                actual = "slat screen";
             }
             if (actual != kind) {
                 const auto article = [](const std::string& word) { return word == "item" || word == "opening" ? "an " : "a "; };
+                const std::string word = actual == "light strip" ? "light-strip" : actual == "slat screen" ? "slat-screen" : actual;
                 return failure(command, fail(ErrorCode::InvalidValue, id + " is " + article(actual) + actual + ", not " +
-                                                                          article(kind) + kind + ". Use " + actual +
+                                                                          article(kind) + kind + ". Use " + word +
                                                                           " remove."));
             }
         }
@@ -397,6 +427,35 @@ Json removedJson(const std::vector<Id>& items, const std::vector<Id>& detached, 
     Json result = Json::object();
     result["removed"] = std::move(removed);
     return result;
+}
+
+// Runs one part maker on a floor, as the build does, and keeps the problems it reports for the object.
+Json partMakerProblems(const Project& project, const Floor& floor, std::string_view makerId, const Id& object) {
+    Json problems = Json::array();
+    for (const PartMaker* maker : allPartMakers()) {
+        if (maker->id() != makerId) {
+            continue;
+        }
+        PartInput input;
+        input.project = &project;
+        input.floor = &floor;
+        for (std::size_t index = 0; index < project.plan.floors.size(); ++index) {
+            if (project.plan.floors[index].id == floor.id) {
+                input.floorIndex = index;
+            }
+        }
+        for (const BuildProblem& problem : maker->floorParts(input).problems) {
+            if (problem.object != object) {
+                continue;
+            }
+            Json item = Json::object();
+            item["code"] = problem.code;
+            item["severity"] = std::string(buildSeverityName(problem.severity));
+            item["message"] = problem.message;
+            problems.push_back(std::move(item));
+        }
+    }
+    return problems;
 }
 
 }

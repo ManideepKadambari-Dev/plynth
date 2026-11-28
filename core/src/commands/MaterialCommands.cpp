@@ -1,5 +1,9 @@
 #include "plynth/core/commands/MaterialCommands.h"
 
+#include "plynth/core/commands/DeckCommands.h"
+#include "plynth/core/commands/RoofCommands.h"
+#include "plynth/core/commands/StairCommands.h"
+
 #include "CommandSupport.h"
 
 #include <utility>
@@ -154,6 +158,54 @@ void SetDefaultMaterialCommand::undo(Project& project)
 unsigned SetDefaultMaterialCommand::changes() const
 {
     return Change::Settings;
+}
+
+// Picks the command that sets a target's material.
+std::unique_ptr<Command> makeMaterialCommand(const Plan& plan, const MaterialTarget& target, std::optional<std::string> material)
+{
+    switch (target.kind) {
+    case MaterialTarget::Kind::Default:
+        return std::make_unique<SetDefaultMaterialCommand>(target.surface, std::move(material));
+    case MaterialTarget::Kind::Wall:
+        for (const Floor& floor : plan.floors) {
+            if (findWall(floor, target.object)) {
+                return std::make_unique<SetWallMaterialCommand>(target.object, target.wallFace, std::move(material));
+            }
+        }
+        return nullptr;
+    case MaterialTarget::Kind::Room:
+        for (const Floor& floor : plan.floors) {
+            if (findRoom(floor, target.object)) {
+                return std::make_unique<SetRoomMaterialCommand>(target.object, target.roomSurface, std::move(material));
+            }
+        }
+        return nullptr;
+    case MaterialTarget::Kind::Stair:
+        for (const Floor& floor : plan.floors) {
+            if (const Stair* stair = findStair(floor, target.object)) {
+                Stair values = *stair;
+                values.material = std::move(material);
+                return std::make_unique<SetStairCommand>(target.object, std::move(values));
+            }
+        }
+        return nullptr;
+    case MaterialTarget::Kind::Roof:
+        if (const RoofSection* entry = findRoofSection(plan, target.object)) {
+            return std::make_unique<SetRoofSectionCommand>(target.object, entry->settings, std::move(material));
+        }
+        return nullptr;
+    case MaterialTarget::Kind::Deck:
+    case MaterialTarget::Kind::DeckSkirt:
+        for (const Floor& floor : plan.floors) {
+            if (const Deck* deck = findDeck(floor, target.object)) {
+                Deck values = *deck;
+                (target.kind == MaterialTarget::Kind::Deck ? values.material : values.skirtMaterial) = std::move(material);
+                return std::make_unique<SetDeckCommand>(target.object, std::move(values));
+            }
+        }
+        return nullptr;
+    }
+    return nullptr;
 }
 
 }

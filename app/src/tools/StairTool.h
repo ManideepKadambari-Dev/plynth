@@ -53,7 +53,9 @@ private:
 };
 
 // Places stairs: click the bottom step and drag toward the top. A live preview follows, snapping to 15 degrees
-// (Alt for free). On release a small menu lists the stair types, and picking one adds the stair.
+// (Alt for free). On release a small menu lists the stair types and Outside steps, and picking one adds it. A
+// stair type needs a floor above. Outside steps need none: they climb to what the drag leads to, the deck it
+// ends on or the deck or door it points at (outsideStepHeight in Decks.h).
 class StairTool : public Tool {
 public:
     explicit StairTool(ToolController& host) : Tool(host) {}
@@ -77,13 +79,18 @@ public:
 
     // Shows the live preview of a drag from one place to another, in metres, as the mouse would. For checks.
     void previewDrag(plynth::Vec2 from, plynth::Vec2 to);
-    // Adds the stair being dragged with a type. False when nothing is being dragged or the command is refused.
-    bool placeAs(const std::string& type);
+    // Adds the stair being dragged with a type, or as straight outside steps. False when nothing is being dragged
+    // or the command is refused.
+    bool placeAs(const std::string& type, bool outside = false);
+    // Adds straight outside steps from a bottom step place toward a place, in metres, as a drag would, and selects
+    // them. A rise overrides the one the drag would give. False when the command is refused.
+    bool placeSteps(plynth::Vec2 from, plynth::Vec2 toward, std::optional<double> rise);
 
 private:
     plynth::Vec2 snapStart(const ToolMouse& mouse) const;
     void updateEnd(const ToolMouse& mouse);
-    std::optional<plynth::Stair> stairNow(const std::string& type) const;
+    std::optional<plynth::Stair> stairNow(const std::string& type, bool outside) const;
+    double stepRise() const;
     void chooseType(const QPoint& global);
     void cancel();
 
@@ -92,6 +99,7 @@ private:
     std::optional<plynth::Vec2> end_;
     bool free_ = false;
     std::string previewType_ = "straight";
+    bool previewOutside_ = false;
     bool menuOpen_ = false;
 };
 

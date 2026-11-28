@@ -83,13 +83,21 @@ A strip of buttons sits at the left edge of the plan. The active tool is the one
 | Wall | W | Draw walls |
 | Opening | O | Place doors, windows and other openings on walls |
 | Room | R | Turn a closed area into a room |
-| Stair | T | Place a stair that climbs to the next floor up |
+| Stair | T | Place a stair that climbs to the next floor up, outside steps or a ramp |
+| Light | L | Place a ceiling light marker |
+| Light strip | K | Draw a line of light, or light the steps of a stair |
+| Canopy | C | Draw a roof over an open area, such as a porch or a carport |
+| Deck | B | Draw a deck, porch or terrace outside the walls |
+| Railing | H | Draw a railing along a line, or round a deck |
+| Slat screen | J | Stand a screen of timber slats in front of a wall |
+| Dormer | M | Place a dormer on a pitched roof |
+| Site | Y | Draw the ground, paths, fences, boundary walls and gates round the building |
 | Furniture | P | Place furniture from the library |
 | Detect | D | Find walls, openings and rooms in the plan image for you |
 
 The status bar at the bottom shows the position of the cursor in metres and a short hint for the active tool. If a tool cannot do what you asked, the reason shows there in amber for a few seconds instead of in a dialog.
 
-The Scale tool needs a plan image. The Wall, Opening, Room, Stair, Furniture and Detect tools also need a scale, because without one a click cannot be turned into metres. Until the scale is set, their buttons are greyed and their tooltips say "Set the scale first (S)". The Furniture tool also needs a library folder, and says "No library folder is set." without one. While the command line is editing the project, the Scale, Wall, Opening, Room, Furniture and Detect tools are disabled and you can only select. You can still click to look at things.
+The Scale tool needs a plan image. Every tool except Select also needs a scale, because without one a click cannot be turned into metres. Until the scale is set, their buttons are greyed and their tooltips say "Set the scale first (S)". The Furniture tool also needs a library folder, and says "No library folder is set." without one. While the command line is editing the project, the Scale, Wall, Opening, Room, Furniture and Detect tools are disabled and you can only select. You can still click to look at things.
 
 ## The side panel and the app's windows
 
@@ -333,6 +341,7 @@ Hold **Ctrl** to move freely with no snapping. The snap distance is about 10 scr
 | Centre height | How far the middle is above the floor. It edits the same value as the bottom height. |
 | Room | The room it stands in. Read only. It follows the item when you move it. |
 | Wall | For a wall item, its wall, and **Take off wall**. For a floor item, **Mount on wall**. |
+| Stands on | The item this one stands on, with **Put on floor**. Floor items only. See "Items on other items". |
 | Swap asset... | Pick another asset, see below. |
 | Delete | Remove the item. |
 
@@ -341,6 +350,19 @@ Change a number and press Enter. Each box is one undo step per visit.
 **Swapping.** Press **Swap asset...** (or Edit > Swap item asset...). The picker opens at the item, starting at its room's categories. Pick another asset. The new one takes the item's place, turn, id and room. Its size is the new asset's size. A wall item stays flat on its wall and keeps the height of its centre. Esc cancels. Swapping works for a missing asset too, and is how you fix one.
 
 **Deleting.** Select the item and press Delete or Backspace, or use Edit > Delete or the Delete button. One undo brings it back. Deleting a room does not delete the furniture in it. The items stay and show no room. Adding a room gives it the items that stand inside it and have none, so rooms found by detection pick up their furniture. Deleting a wall does not delete the wall items on it either. They stay where they were, as floor items. See "Deleting".
+
+## Items on other items
+
+An item can stand on another item: a lamp on a table, a sofa on a rug, a cup on a shelf unit. The upper item sits at the top of the lower one, and it moves with it.
+
+- **Dropping onto a rug.** Drag an item, or drop one from the Assets window, so its centre is over a rug. It stands on the rug by itself.
+- **Dropping onto another item.** Plynth asks what you mean, with three choices: **On top**, **Under it** and **Both on the floor**. The choice is one undo step. Under it is for a rug that you put below a table or a bed.
+- **Right click an item** to choose later. The menu has **Put on top of ...**, **Put under ...** and **Keep both on the floor**, named after the item beneath the pointer.
+- **The Properties panel** shows **Stands on** for an item that stands on another. Press **Put on floor** to bring it down to the floor where it is.
+
+When you move or turn the lower item, the items on it go with it. When you remove it, they are let down to the floor where they stood. Each of these is one undo step with the lower item. An item dragged so that its centre leaves the lower item goes back on the floor.
+
+Items that stand on each other are not reported as overlapping. See "Furniture warnings". The command line does the same with `--on`. See the [Command line guide](CLI_GUIDE.md).
 
 ## Wall-mounted items
 
@@ -493,22 +515,41 @@ Turn on **View > Roof sections** (Alt+R) to see the roof sections of the shown f
 
 With nothing selected, the **Roof default** group in the Properties panel sets the default. With a section selected, the same fields set that section. Only the fields the type uses are shown.
 
-| Type | Pitch | Direction | Overhang | Parapet | Shape |
-|---|---|---|---|---|---|
-| Flat | no | no | yes, but not with a parapet | yes | A thin layer, with a low wall round the edge. |
-| Gable | yes | yes, the ridge | yes | no | Two slopes meeting at a ridge, with a vertical triangle at each end. |
-| Hip | yes | no | yes | no | A slope on every side, meeting at a ridge or a point. |
-| Shed | yes | yes, the way it falls | yes | no | One slope. |
-| Sawtooth | yes | yes, the ridges | yes | no | A row of 3 m wide slopes, each with a vertical glass face on its high side. |
+There are twenty types. The table says which settings each one uses and what it builds.
+
+| Type | Settings it uses | Shape |
+|---|---|---|
+| Flat | overhang, parapet | A thin layer, with a low wall round the edge. A flat roof with a parapet has no overhang. |
+| Green | overhang, parapet | A flat roof with a planting layer on top, edged by the parapet or a low strip along the eaves. |
+| Gable | pitch, direction, overhang | Two slopes meeting at a ridge, with a vertical triangle at each end. |
+| Hip | pitch, overhang | A slope on every side, meeting in hips, valleys and ridges. Works for any outline. |
+| Pyramid | pitch, overhang | Every edge rises to one point above the middle. |
+| Dutch gable | pitch, overhang, break ratio | A hip roof with a small gable at the top of each hip end. |
+| Jerkinhead | pitch, direction, overhang, break ratio | A gable whose ends are clipped by a small hip. |
+| Shed | pitch, direction, overhang | One slope. |
+| Sawtooth | pitch, direction, overhang | A row of 3 m wide slopes, each with a vertical glass face on its high side. |
+| Gambrel | pitch, direction, overhang, second pitch, break ratio | A barn roof: a gable with two slopes on each side, the lower steeper. |
+| Mansard | pitch, overhang, second pitch, break ratio | A hip roof with two slopes on every side. |
+| Saltbox | pitch, direction, overhang, ridge offset | A gable whose ridge is moved off the middle, so one side is longer. |
+| Butterfly | pitch, direction, overhang, ridge offset | Two slopes falling inward to a valley. |
+| Bonnet | pitch, overhang, second pitch, break ratio | A hip roof with a flatter kick at the eaves. |
+| Clerestory | pitch, direction, overhang, ridge offset, rise | Two sheds at different heights, with a band of glass between them. |
+| A-frame | pitch, direction, overhang | A steep gable whose slopes come down nearly to the ground. Needs a pitch of at least 45. |
+| M-shaped | pitch, direction, overhang | Two gables side by side, with a valley between them. |
+| Barrel | direction, overhang, rise | A vault along the direction. |
+| Dome | overhang, rise | A dome over the section. |
+| Bow | direction, overhang, rise | A curved shed. |
 
 - **Pitch** is the slope in degrees above level. A pitched roof needs at least 5 and at most 75.
 - **Direction** is in degrees, measured clockwise on the plan from the right. Tick **Automatic direction** to let Plynth run the ridge along the longer side of the section. A shed with automatic direction falls toward the bottom of the plan when the long side runs left to right.
 - **Overhang** is how far the roof reaches past the outer walls, up to 2 m. It stops at the walls of the floor above, so the roof of a low wing never pokes into the taller block.
-- **Parapet** is the height of the low wall round a flat roof, up to 3 m. Zero means none. The wall is 0.2 m thick. A flat roof with a parapet has no overhang.
+- **Parapet** is the height of the low wall round a flat or green roof, up to 3 m. Zero means none. The wall is 0.2 m thick.
+- **Second pitch** is the slope of the upper part of a gambrel, mansard or bonnet roof. **Break ratio** is where the slope changes, or how high a clipped end reaches, as a part of the height.
+- **Ridge offset** moves the ridge or the valley off the middle. **Rise** is how high a barrel, dome or bow curves, or how tall the glass band of a clerestory is.
 
 Roofs are 15 cm thick. A pitched roof that rises against a taller storey can cover its windows, because the slope does not turn away from the wall. For a low wing, choose a flat roof, or a shed that falls away from the wall.
 
-**Hip needs a convex section**, one with no inward corners and no holes. A section shaped like an L cannot have a hip roof. It is built as a gable roof instead, and the Build report window says "A hip roof needs a section without holes or inward corners, so it is built as a gable."
+**Some types need a plain section.** A pyramid, clerestory, A-frame and dome need a section with no inward corners and no holes. When a section does not fit its type, Plynth builds a fallback type instead: a pyramid becomes a hip, a mansard a gambrel, a bonnet a gable, a clerestory a shed, an A-frame a gable, and a barrel, dome or bow a flat roof. The Build report window says which one was built and why.
 
 ### Settings of one section
 
@@ -520,6 +561,211 @@ If you later change the walls so that the point is no longer in that section, th
 
 Pitched roofs use the project default **Roofs** (clay tiles to start with), flat roofs use **Flat roofs** (concrete) and stairs use **Stairs** (oak planks). They are three more rows in the default materials, and `roof_tiles` and `concrete` come with the sample materials. Undersides use the ceiling default, roof edges the wall top default, and gables, parapets and slab bands the outside wall default.
 
+
+## Canopies and overhangs
+
+A canopy is a roof over an open area with no walls under it: a porch roof, a veranda, a carport or a deep slab over a terrace. You draw its outline on the plan. The build makes a slab with a soffit underneath and a fascia round the edges, and puts the roof type you chose on top. Where the outline meets the building it stops at the outer wall face. Where it meets the main roof it is cut back to the eaves, so the two join without a gap.
+
+### Drawing a canopy
+
+1. Pick the **Canopy** tool (key **C**). It needs a scale.
+2. Click the corners of the canopy. **Shift** keeps a line straight and **Ctrl** places a corner freely.
+3. Close the outline by clicking the first corner, or press **Enter**. A small menu opens with the roof types.
+4. Pick a roof type. The canopy is added to the floor you are on, and one undo takes it away.
+
+**Backspace** takes back the last corner. **Esc** drops the outline. With the Select tool, drag a corner of a canopy to move it.
+
+### The Canopy group
+
+Select a canopy to see the **Canopy** group in the Properties panel:
+
+- **Height** is how high the underside is above the floor, from 1 to 20 m.
+- **Thickness** is how deep the slab is, from 0.05 to 1 m.
+- **Roof** has the settings of a roof section: type, pitch, direction, overhang and parapet, plus the extra settings of the two pitch and curved types.
+- **Materials** are the covering, the underside and the fascia. Without one, the project defaults show.
+
+### Posts
+
+Items from a generator, such as columns, that stand within 0.3 m of the outline hold the canopy up. So do walls and decks there. Place posts as you place any other item.
+
+### Canopy problems
+
+The Canopy group and the Build problems window list these:
+
+| Problem | What it means |
+|---|---|
+| Outline not valid | The outline crosses itself, or nothing of it lies outside the building and under the roof. The canopy is left out. Redraw it. |
+| Roof type fell back | The roof type is unknown or does not fit the outline. The build used another type and says which. |
+| No support | No post, wall or deck lies within 0.3 m of the outline. The canopy is built anyway, hanging free. Add posts if it should not. |
+
+### Overhanging upper floors
+
+An upper floor overhangs where its walls reach past the walls of the floor below, for example a jettied storey or a first floor over a carport. There is nothing to set. Draw the outer walls of the upper floor where they belong. On the floor below, the outline of the upper floor shows as a dashed line where it reaches past. In the build, the slab gets a soffit underneath and a fascia along its free edges, and the roof below is cut back under it.
+
+An overhang of more than 3 m past the walls below is still built, but it is reported as a problem, since it needs posts or brackets to stand.
+
+## Decks and outside steps
+
+A deck is a floor outside the walls: a porch, a terrace or a timber deck. You draw its outline on the plan, and the build makes a slab whose top is a set height above the floor's level. Where the outline runs into an outer wall, the deck stops at the wall face.
+
+### Drawing a deck
+
+1. Pick the **Deck** tool (key **B**). It needs a scale.
+2. Click each corner of the deck. **Shift** keeps an edge straight. **Ctrl** places a corner freely. **Backspace** takes back the last corner.
+3. Click the first corner again, or press **Enter**, to add the deck. **Esc** stops.
+
+### The Deck group
+
+Select a deck to change it in the Properties panel:
+
+- **Top** is the height of the deck's top above the floor's level, from 0 to 10 m. It starts at 0.6 m.
+- **Thickness** is the depth of the boards or slab, from 0.05 to 1 m. It starts at 0.15 m.
+- **Skirt** closes the space under the deck down to the floor's level. It is on to start with, and it has its own material.
+- **Material** is the deck's own material. Without one, the project default for decks shows.
+
+Drag a corner to move it. Delete removes the deck. Railings that stood on it stay where they are and stand on their own base height instead.
+
+### Deck problems
+
+| Problem | What it means |
+|---|---|
+| Deck outline not valid | The outline crosses itself, has no area, or lies wholly on walls. The deck is left out. Redraw it. |
+| Deck inside the building | More than half of the deck lies inside the walls of its floor. It is built, so check that this is what you meant. |
+
+### Outside steps and ramps
+
+A stair does not have to climb to a floor above. With the Stair tool, click the bottom step and drag toward the top, onto a deck or to a door. The menu that opens at the end of the drag has **Outside steps** next to the stair types. Outside steps climb from their floor's level up to a deck, a porch or a door sill. They cut no hole in any slab and need no floor above. Plynth works out the rise from the deck or the sill. You can change it in the **Outside steps** group of the Properties panel: set the rise to the deck's **Top** and the steps meet it. Plynth warns when the top of the steps is more than 2 cm from the deck or the sill. **Side cheeks** add solid walls along both sides of a straight flight, and the stair's railings can be switched on or off.
+
+The stair types also include **Ramp**: one sloped walkway instead of steps, as steep as 15 percent. A ramp that is steeper is an error and is left out of the build. A stair can be up to 6 m wide.
+
+## Railings
+
+A railing runs along a line you draw: a balcony, terrace, porch or deck edge. Posts stand at every corner, at the ends and at most 1.5 m apart, and corners are mitred. The build makes the railing and gives it collision.
+
+### Drawing a railing
+
+1. Pick the **Railing** tool (key **H**). It needs a scale.
+2. Click along the edge. **Ctrl** places a point freely.
+3. Press **Enter**, right click, or click the last point again to end the railing. Click the first point to close it. **Esc** stops.
+
+To fence a deck, click the deck instead. Plynth puts railings along its open edges. **Ctrl** and a click on a deck starts a line there. Drag a railing or its points to move them. Delete removes it.
+
+### The Railing group
+
+- **Style**: posts and rails, wooden spindles, metal bars, glass panels, horizontal cables, or a solid half wall.
+- **Height**: from 0.3 to 3 m. Glass panels and half walls reach at most 1.5 m.
+- **Base** is the height of its foot above the floor's level. A railing on a deck stands on the deck's top and follows it when the deck changes.
+- **Material** is for the posts, rails and infill. **Glass material** is for the glass panels.
+
+If the style is not installed, the railing is built with posts and rails and an amber line says so. A railing whose deck was removed stands on its base height.
+
+Columns are not railings. They are generators. The sample generators include round, square and tapered columns. Place one like furniture, then change its height and size in the Properties panel.
+
+## Slat screens
+
+A slat screen is a row of slats standing in front of a wall or a window, as on modern villas: a tall screen of vertical wooden battens beside a glass balcony, or fins along a facade. The screen stands clear of the wall, so it never cuts a window or door. The build makes each slat as a plain box, joins them into one object, and sets the texture so the grain runs along each slat.
+
+### Placing a screen
+
+1. Pick the **Slat screen** tool (key **J**). It needs a scale.
+2. Click beside a wall, on the face where the screen should stand. A preview shows it first.
+3. The screen covers the whole wall. Change its range and size in the Properties panel.
+
+With the Select tool, click a screen to select it. Delete removes it. Deleting a wall removes its screens.
+
+### The Slat screen group
+
+- **Side** is the wall face the screen stands on, seen from the wall's first point toward its second.
+- **Whole wall**, **Start** and **End** set the stretch of wall the screen covers.
+- **Offset** is the gap between the wall face and the back of the slats.
+- **Bottom** and **Top** are heights above the floor. **Up to wall height** runs the slats to the top of the wall.
+- **Direction** is vertical or horizontal. **Slat width**, **Slat depth** and **Gap** set the slats. As many slats as fit are spread evenly and centred, so the first and last stay inside the range.
+- The material is the project's deck material, a timber look, unless the plan names another.
+
+### Slat screen problems
+
+| Problem | What it means |
+|---|---|
+| Wall gone | The wall of the screen was removed. The screen is left out. |
+| Reaches past the wall | The range or top goes past the wall. The screen is cut to fit, or left out when nothing is left. |
+| Too many slats | More than 2000 slats would fit. The screen is left out. Use wider slats or a shorter range. |
+
+## Dormers
+
+A dormer is a small box with its own roof and a window in its front, standing out of a pitched roof. The build cuts it into the main roof, so the covering and its underside are open where it stands.
+
+1. Show the floor whose roof takes the dormer, and pick the **Dormer** tool (key **M**).
+2. Click the pitched roof where the middle of the dormer's front should be. The front stands on the roof face under the click and faces down its slope.
+
+Drag a dormer to move it along the eaves. **Ctrl** moves it freely. Drag the square handles at the ends of its front to change its width. Delete removes it.
+
+The **Dormer** group in the Properties panel sets:
+
+- **Kind**: gable, with a ridge running back into the roof, or shed, with one slope falling toward the front.
+- **Width** and **Depth**, the **Pitch** of the dormer's own roof, and the window's **Width**, **Height** and **Sill**.
+- The **Material** of the front and sides, and the **Roof material** of its own roof.
+
+A dormer must stay on the roof face it stands on: not past the ridge, a hip, a valley, the eaves or the edge of the roof section. When it does not fit, an amber line says why. The roof under it must be pitched. A flat roof takes no dormer.
+
+## The site and the foundation band
+
+The site is what lies round the building at ground level: the ground, paths and other flat surfaces, fences, boundary walls and gates. The foundation band is a low plinth round the bottom of the outer walls of the ground floor. All of it is drawn on the plan of the ground floor.
+
+Pick the **Site** tool (key **Y**). It has five modes, and a right click on the plan opens a menu to switch between them:
+
+| Mode | What you do |
+|---|---|
+| Path | Click the corners of a path, driveway, paving or lawn. Click the first corner, press Enter or right click to close it. |
+| Fence | Click along the line of a fence. Enter, a right click or a click on the last point ends it. A click on the first point closes it. |
+| Wall | The same, for a boundary wall. |
+| Gate | Click on a fence or boundary wall to put a gate there. Drag it along the line to move it. |
+| Ground | Click on the plan to turn on the ground plane and show its settings. |
+
+**Ctrl** places points freely. Drag a site element to move it. Delete removes it.
+
+Select an element to see the **Site** group in the Properties panel:
+
+- A **path** can be a path, driveway, paving or lawn. Its **Thickness** is how far it stands above the ground, from 0 to 0.5 m. Where a later surface overlaps an earlier one, the later one is built.
+- A **fence** has a **Style** from the railing styles, a **Height** and a **Thickness**. **Closed loop** runs it round a whole plot. A fence can become a boundary wall, and the other way round.
+- A **gate** has a **Width**, a **Place** along its line, and **Opens**: swinging, or sliding on a track beside the line. The fence or wall is left open for it.
+- The **Ground plane** is built round the building, cut where the building, decks and paths stand. **Margin** is how far it reaches past everything built.
+
+The **Foundation band** group sets the band's height and how far it steps out from the wall faces. It is cut where a door with no sill meets the ground. Ground, paving, fence, boundary wall and foundation each have a default material in the project materials. Lawns and the ground plane use `grass` to start with.
+
+## Floors below ground and ramps
+
+A basement is a floor below ground. To make one:
+
+1. Right click the lowest floor's tab, choose **Add floor below**, and draw its walls.
+2. Select the floor that is at street level, and tick **Ground floor** in the Floor section of the Properties panel. The floors under it are now below ground.
+
+Every floor keeps its heights. Only the levels move, so the **Level** of a floor below ground is below zero. The build cuts the ground round the walls of every floor below ground. A courtyard inside its walls is left open as a light well. A floor below ground with no walls gets a warning, because nothing holds back the ground. Untick **Ground floor** to put the lowest floor at ground level again.
+
+A stair or ramp from a floor below ground up to the ground floor may stand outside its floor's walls, in the cut. A ramp down to a sunken garage starts on the floor below ground and climbs to the ground floor. Its length is its rise divided by 0.15, so a basement 2.8 m deep gets a ramp 18.7 m long.
+
+## The facade
+
+Two features shape the look of a wall: cladding zones and opening fills.
+
+### Cladding
+
+A cladding zone covers part of one face of a wall with its own material: wood battens, metal panels or stone over a stretch of the facade, instead of the whole wall. It stands out from the face by its depth and is cut round every opening that passes through it. The wall face under it keeps its own material.
+
+Select a wall and press **Right side** or **Left side** in its **Cladding** group. Plynth adds a zone over the widest free stretch of that face. Select the zone to change its **Start** and **End** along the wall, its **Bottom** and **Top** heights, its **Depth** (from 5 mm to 0.2 m) and its **Material**. A zone that lies wholly off the wall face is left out of the build, and a zone that reaches past the ends or the top of the wall is cut to fit. Removing a wall removes its zones, and splitting a wall splits them.
+
+Louvers and fins are not cladding. They are generators: place louvers in front of a wall like furniture, then change the fins in the Properties panel.
+
+### Opening fills
+
+An opening with no catalog door or window fitted gets a built-in **Fill** from the Opening group in the Properties panel:
+
+| Fill | Fits | What it is |
+|---|---|---|
+| Fixed window | window | One pane in a slim frame |
+| Glass wall | window | Glass from the sill up, in a frame with mullions |
+| Sliding door | door | Leaves on a track |
+
+Tick **Corner glass** on a glass wall that meets another glass wall at a corner with the same sill and height. The two join into one corner of glass. With no fill chosen, the type's own fill is built.
 
 ## Curved walls
 
@@ -612,7 +858,7 @@ A save writes each file to a temporary name first and then renames it, so a cras
 
 ### Older projects
 
-Projects made with earlier versions of Plynth open as they are and upgrade by themselves. Nothing is asked and nothing is lost: doors and windows you already had get a hinge on the start of the wall and a swing to the right, the project gets the default sizes, every floor starts with no furniture, and the wall item centre is 1.2 m. Rooms get no wall material of their own, and the project gets the default materials listed under "Materials on walls, rooms and the project". Every floor gets a 0.2 m slab, no stairs and the default roof, so in a project with several floors each upper floor moves up by 0.2 m for every floor below it. The files are written in the new format the next time you save. A project saved by this version cannot be opened by an older version of Plynth, so keep a copy if you still need that.
+Projects made with earlier versions of Plynth open as they are and upgrade by themselves. Nothing is asked and nothing is lost: doors and windows you already had get a hinge on the start of the wall and a swing to the right, the project gets the default sizes, every floor starts with no furniture, and the wall item centre is 1.2 m. Rooms get no wall material of their own, and the project gets the default materials listed under "Materials on walls, rooms and the project". Every floor gets a 0.2 m slab, no stairs and the default roof, so in a project with several floors each upper floor moves up by 0.2 m for every floor below it. The files are written in the new format the next time you save, and the first save copies the old files once into the project's `backup` folder. A project saved by this version cannot be opened by an older version of Plynth. Every older project always opens in a newer one, and a project from a newer Plynth is refused with a message. See [Opening old projects](COMPATIBILITY.md).
 
 ### Autosave and recovery
 
@@ -694,6 +940,23 @@ The overlay on the plan draws only the shown floor.
 
 Before the first build the 3D view says "Build the plan to see it in 3D. (Ctrl+B)". That is not an error. When a project is opened again, the 3D view shows the last build, with the files in `preview` when they are there and `building.fbx` when they are not.
 
+## Check build
+
+**Build > Check build** (Ctrl+Alt+B) lists the problems a build would have, without running Blender. It is quick, so use it while you work. It gives the same list as `plynth build --check`. The result shows in the Build report window, and the status bar says "Check build found no problems." or how many errors and warnings it found.
+
+The Build report window has a **Check build** button at the top too. Under the heading **Check build**, it lists:
+
+- the counts, "Errors: 2. Warnings: 1.", or "No problems found."
+- one row for each problem, such as a missing asset, a material that is not in the library, or a roof that cannot be built as chosen. Click a row that names something on the plan to select it.
+- a note when no library is open: every item is then listed as having no library.
+- a note when you changed the plan after the check: "The plan changed since this check. Press Check build again."
+
+Under **Last build** the window still shows the report of the last real build. A check changes nothing in the project and writes no files.
+
+### Previewing a variation
+
+With nothing selected, the **Variation** group in the Properties panel has a **This seed** row with a **Preview** button. It lists what the project's seed would pick, without building: the furniture and materials it swaps, the catalog doors and windows, and the props it adds. A line such as "Seed 7: 3 changes, 2 catalog doors and windows, 5 props." comes first, then one line for each change. With no library open it says so, since nothing can be picked then. If you change the project afterwards, the list says "The project changed since this preview. Press Preview again." This is the same list as `plynth variation preview`.
+
 ## Build problems
 
 A build always finishes with a list of problems, even when it worked. Each problem points at something in the plan.
@@ -759,9 +1022,11 @@ While the Graphics driver row says Missing, the Build button opens the setup che
 
 ## Setup check and the library
 
-Before you import models, Plynth needs Blender, a library folder and a projects folder. **Help > Setup check** shows what is ready and what is not, and it opens by itself on the first run. Plynth never installs anything: if Blender is missing, you install it from blender.org yourself. Every item is explained in [Setting up Plynth](SETUP.md). The Graphics driver item is checked by the app when it starts, and it decides whether Build is allowed.
+Before you import models, Plynth needs Blender, a library folder and a projects folder. **Help > Setup check** shows what is ready and what is not, and it opens by itself on the first run. If Blender is missing, press **Get Blender for me** to download the official portable Blender from blender.org (checked against its checksum and kept in the Plynth folder), or install Blender yourself. Every item is explained in [Setting up Plynth](SETUP.md). The Graphics driver item is checked by the app when it starts, and it decides whether Build is allowed.
 
 The **library** is one folder on your computer that holds your assets catalog. It is shared by all projects. Choose or create it in the setup check. **Catalog > Open library folder** opens it in Explorer.
+
+When you pick a folder that is not a library yet, the setup check says why and asks "Make a new library in this folder?". **Yes** sets the folder up as a new library. **Cancel** leaves things as they were, so a wrong pick does no harm.
 
 ## Updates
 
@@ -902,7 +1167,7 @@ Removing a category takes it off every asset that has it. Removing a room type l
 
 The second catalog of the library holds materials: the paint, brick, wood, tile, metal and glass that walls, floors and doors are made of. You bring your own texture images or Blender materials. Plynth turns each one into the same set of image maps, draws a thumbnail, and keeps it in the library.
 
-Open it with **Catalog > Materials catalog** (Ctrl+Shift+M), or click **Materials** in the bar above the plan. It opens in a window of its own. With no library set, the window says "No library folder is set." and has an **Open setup check** button. With a library and no materials, it says "No materials yet." and has an **Add the sample materials** button. That button imports the nine samples that come with Plynth: `white_paint`, `red_brick`, `oak_planks`, `grey_tile`, `painted_wood`, `brushed_steel`, `clear_glass`, `roof_tiles` and `concrete`. New projects use them as their default materials, so add them before your first build. The same action is in **Catalog > Add the sample materials**. Running it twice does nothing the second time.
+Open it with **Catalog > Materials catalog** (Ctrl+Shift+M), or click **Materials** in the bar above the plan. It opens in a window of its own. With no library set, the window says "No library folder is set." and has an **Open setup check** button. With a library and no materials, it says "No materials yet." and has an **Add the sample materials** button. That button imports the fourteen samples that come with Plynth: `white_paint`, `light_render`, `red_brick`, `stone_cladding`, `timber_cladding`, `wood_soffit`, `oak_planks`, `grey_tile`, `painted_wood`, `brushed_steel`, `clear_glass`, `roof_tiles`, `concrete` and `grass`. New projects use them as their default materials, so add them before your first build. The same action is in **Catalog > Add the sample materials**. Running it twice does nothing the second time.
 
 ### Finding materials
 
@@ -948,7 +1213,7 @@ One image covers one tile. The tile size says how big that tile is in the real w
 
 ### Rescan
 
-**Catalog > Rescan materials**, or the **Rescan** button, reads the library's `materials` folder again and updates the index. Use it after you add, remove or change material folders by hand. It runs no Blender. A folder that has images and no `info.json` is listed as needing a refresh ("Not cleaned yet."), and so is one whose image changed. A material whose map file was deleted is Broken. Use **Retry render** on a material that needs a refresh. Plynth also watches the library while it runs and rescans by itself a couple of seconds after the folders change.
+**Catalog > Rescan materials**, or the **Rescan** button, reads the library's `materials` folder again and updates the index. Use it after you add, remove or change material folders by hand. It runs no Blender. Rescan also draws the thumbnails again for the materials that need it, so a folder you filled by hand shows its pictures when the rescan ends. A folder that has images and no `info.json` is listed as needing a refresh ("Not cleaned yet."), and so is one whose image changed. A material whose map file was deleted is Broken. Use **Retry render** on a material that needs a refresh. Plynth also watches the library while it runs and rescans by itself a couple of seconds after the folders change.
 
 ## Importing materials
 
@@ -1183,7 +1448,7 @@ The FBX holds only relative texture paths. You can copy or move the whole `expor
 
 **Open folder** in the Export window, or **Build > Open export folder**, shows the folder in Explorer. The folder can be deleted at any time. A new export replaces the old files. An export that is blocked by a failed check leaves the old files exactly as they were, so check the time in the tab to know which export is on disk.
 
-The Export window shows the last export: when it ran, how long it took, the result, the number of objects and triangles, and the file paths. A grouped export lists each file with its group's name. If the plan changed after the last build, the "Build is up to date" check fails. Build again, then export. The window shows the last export again when you open the project later. If you built again since that export, an amber line says the export was made from an older build; export again to bring the files up to date.
+The Export window shows the last export: when it ran, how long it took, the result, the number of objects and triangles, and the file paths. A grouped export lists each file with its group's name. If the plan changed after the last build, the "Build is up to date" check fails. Build again, then export. The window shows the last export again when you open the project later. If you built again since that export, an amber line says the export was made from an older build; export again to bring the files up to date. The window decides this the same way `plynth export` does, so the line also shows when the last build is newer than the export report.
 
 ### Export anyway
 
@@ -1245,7 +1510,7 @@ A refused edit shows its reason in amber under the list. Group edits are export 
 
 ### Modular kit
 
-The modular kit is not part of the plain export. It belongs to the Unreal Engine link, which is coming. The link will send the kit with the building when you switch it on. From the command line the switch is `plynth export kit on`, and it is saved under `links.unreal` in `export-options.json`. Plain export never writes the kit files. The rest of this section describes what the kit is.
+The modular kit is not part of the plain export. It belongs to the Unreal Engine link (see "Unreal Engine link"), which sends the kit with the building when you switch it on. From the command line the switch is `plynth export kit on`, and it is saved under `links.unreal` in `export-options.json`. Plain export never writes the kit files. The rest of this section describes what the kit is.
 
 Instead of one large mesh of walls, the kit gives you the few unique wall pieces the building is made of, each once, and a layout file that says where each copy goes. The kit needs the library, because its pieces use the same material slot names as the building. A plan with no walls gives no kit.
 
@@ -1277,9 +1542,59 @@ Floors, ceilings, thresholds, slabs, stairs, roofs and furniture are not in the 
 
 To check the signs, import the walls file (or the single file) and the kit file with the same import settings, place one corner piece and one wall piece from the layout, and see whether they sit on the walls. If they are mirrored or turned, change the signs once. The same signs then hold for every placement, because every file shares one origin.
 
+## Unreal Engine link
+
+The Unreal Engine link puts your building into the Unreal project you have open, and updates it after every build. It is in the Export window, in the **Unreal Engine** section. It works with Unreal Engine 5.x on Windows.
+
+The plain export does not change. The link is a separate step that sends the building straight into Unreal, so you do not import an FBX by hand.
+
+### One-time setup in Unreal
+
+Do this once for each Unreal project:
+
+1. Open the project in Unreal. In **Edit > Plugins**, turn on **Python Editor Script Plugin**. Restart Unreal when it asks.
+2. Open **Edit > Project Settings**, go to **Plugins > Python**, and turn on **Enable Remote Execution**.
+
+Leave the settings at their defaults. Plynth finds the open editor on your own PC.
+
+### Sending the building
+
+Open the Export window and find the **Unreal Engine** section. It shows the status: which Unreal project Plynth found, or that none is open. Open your Unreal project first, then press **Send to Unreal**. If more than one editor is open, the first send asks which one.
+
+Build first. The link sends the last build, like Export does. Plynth runs the quality checks for the building (the same ones as a plain export), and nothing is sent if one fails.
+
+The building lands in your Unreal project under `Content/Plynth/<building name>/`. Plynth makes the `Plynth` folder when it is not there. A project called "My Flat" gives `Content/Plynth/My_Flat/`. Inside are folders for the meshes, textures, materials and data files. Everything of the building stays in its own folder, so you can find it and delete it as one.
+
+The meshes are named `SM_<building name>`, with collision shapes Unreal reads. The building is also placed in the open level, at the origin. Plynth does not save your level. Unreal marks it as changed, so save it when you are happy.
+
+### The two choices
+
+- **Pack with materials.** On by default. The materials and textures go to Unreal as ready material assets, already set on the meshes. Off: only the meshes go, with their named material slots and Unreal's default material, so you can assign your own. Switching it off removes the texture and material assets of an earlier send.
+- **Grouped.** Off: one building asset. On: the furniture, walls and floors arrive as separate assets, each placed in the level, so you can move them in Unreal. It starts from the project's export mode (see "Export mode") and you can change it here without changing the project. See "Grouped export" for how the groups are made.
+
+Two more switches are in the section, for the **Modular kit** (see "Modular kit") and the **Gameplay data** files. They are off until you turn them on. The kit pieces go to `Kit/`. The gameplay data files are copied into `Data/` as files, next to the assets.
+
+### Updates after a build
+
+After the first send, Plynth remembers which Unreal project you sent to. After every good build it sends the building again by itself, and the assets are updated in place. Anything in your level that uses them keeps working. A mesh or material the building no longer has is removed from its folder.
+
+**Your moves are kept.** When a send finds a mesh already in the level, it leaves it where you put it. Move a sofa or a whole group in Unreal, build again in Plynth, and it stays where you moved it. A mesh that is no longer in the building is removed from the level. Only things of this building are touched. Your own assets and actors in Unreal are never changed or deleted.
+
+**When Unreal is closed.** The update is skipped, with the line "Unreal Engine is not open, so the building was not updated." The same happens when another Unreal project is open. Nothing is wrong. Open the project and press **Send to Unreal**, or build again.
+
+**One building folder, one project.** A building folder in Unreal belongs to the Plynth project that made it. If a different Plynth project would write into it, for example two projects with the same name, the send stops and tells you to rename the project. Nothing in that folder is changed.
+
+### Unlink
+
+**Unlink** makes Plynth forget the Unreal project. Later builds no longer update it, and the Export window goes back to asking which editor to use. Everything already in Unreal stays as it is. Press **Send to Unreal** to link again.
+
+### The last report
+
+The section shows the report of the last send: when it ran, how long it took, the Unreal project and version, the assets it made, updated or removed, and the actors in the level. It is also saved in the project as `build\links\unreal\link_report.json`, with the editor's own messages in `editor.log` beside it. Look there when a send fails. A skipped update does not replace the last report.
+
 ## The quality gate
 
-The checks look at the real objects that go into the FBX. A plain export runs the eleven checks below. The checks for collision and the modular kit belong to the Unreal Engine link, which is coming. The Export window lists them in a column. Each row has the check's name, a sentence and a mark: blue for pass, an amber outline for a warning, filled amber for a fail, grey for skipped. Click a row to see what it found. Click a finding that names something on the plan, and Plynth switches to the plan and selects it.
+The checks look at the real objects that go into the FBX. A plain export runs the eleven checks below. The checks for collision and the modular kit belong to the Unreal Engine link. The Export window lists them in a column. Each row has the check's name, a sentence and a mark: blue for pass, an amber outline for a warning, filled amber for a fail, grey for skipped. Click a row to see what it found. Click a finding that names something on the plan, and Plynth switches to the plan and selects it.
 
 "Build is up to date" is judged against the plan of the last successful build, saved in `build\built-plan.json`. A build that failed does not change what counts as built.
 
@@ -1299,9 +1614,45 @@ The checks look at the real objects that go into the FBX. A plain export runs th
 
 A ceiling set to "No material" fails the Materials check. Choose a material for it, or use **Export anyway...** if you want it plain.
 
+## Light strips
+
+A light strip is a line of light: an LED strip in a ceiling cove, under a cabinet or a shelf, along a wall or a slab edge, or under the nose of every step of a stair.
+
+### Drawing a light strip
+
+1. Pick the **Light strip** tool (key **K**). It needs a scale.
+2. Click along the line you want lit, one point for each bend. **Ctrl** places a point freely.
+3. Press **Enter**, right click, or click the last point again to end the strip. **Esc** stops.
+
+For step lights, click a stair instead. The strip follows the stair and lights under the nose of every step. Remove the stair and its step lights go too.
+
+| Kind | Where it goes |
+|---|---|
+| Cove | Along a ceiling edge, hanging just below its height and shining up onto the ceiling. |
+| Soffit | Under a cabinet, a shelf or an overhang, just above its height and shining down. |
+| Edge | Along a wall or a slab edge, centred on its height and shining to the right of the line as you drew it. |
+| Step | Under the nose of every step of a stair, shining down and forward. |
+
+With the tool active, drag a strip or its points to move them. Delete removes the strip.
+
+### The Light strip group
+
+Select a strip to see its group in the Properties panel:
+
+- **Kind** can change between the line kinds. Step lights cannot become a line, and a line cannot become step lights.
+- **Height** is the height of the line above the floor. Step lights have no height.
+- **Power** is in watts for each metre, from 0 to 200. **Total** is the power of the whole strip.
+- **Line** shows how many points the strip has and how long it is. **Stair** names the stair of step lights.
+
+If something is wrong, an amber line says what. Step lights whose stair is gone, for example, are left out of the build until you fix them.
+
+### In the build and the game
+
+The build makes a slim housing along the line and lights it with area lights, with the power spread along its length. Strips are in the exported FBX. With gameplay data on, every straight piece of a strip is listed in it for the Unreal Engine link, so a game can switch the lights.
+
 ## Collision
 
-The build makes simple shapes that stop the player walking through things. Each is a closed convex mesh named `<object name>_Collision_<NN>`, for example `f1_Walls_Collision_00`. They are in `building.blend`. The plain export leaves them out, because most tools have no use for them. The Unreal Engine link, which is coming, will send them with the `UCX_` names Unreal reads.
+The build makes simple shapes that stop the player walking through things. Each is a closed convex mesh named `<object name>_Collision_<NN>`, for example `f1_Walls_Collision_00`. They are in `building.blend`. The plain export leaves them out, because most tools have no use for them. The Unreal Engine link sends them with the `UCX_` names Unreal reads.
 
 - **Walls** are cut into pieces. A piece is convex, so a wall with a doorway becomes a piece left of the door, a piece right of it and a piece over it. You can walk through the doorway. A plain opening gets a piece under it. A **window** does not cut the wall: the glass area stays blocked.
 - **Floors and ceilings** get a collision slab 10 cm thick, under the floor and above the ceiling, or as thin as the slab between the floors when that is thinner, so nothing pokes into the next floor. Rooms that are not rectangles are split into several slabs. Columns and holes stay open.
@@ -1352,7 +1703,7 @@ This is advice, since Plynth does not run your tool. Import `<Name>.fbx`, or eve
 - Each object stays its own mesh, named as in the file, for example `f1_Walls` or `sofa_i1`. Keep them separate if your tool offers a combine option.
 - The group files all share the building's origin, so import them at the same location and they line up.
 
-Repeated furniture becomes separate meshes in the FBX. Ten identical chairs are ten meshes. The Unreal Engine link, which is coming, will do the Unreal import for you and use the Unreal naming rules (`SM_` meshes, `UCX_` collision, `T_` textures).
+Repeated furniture becomes separate meshes in the FBX. Ten identical chairs are ten meshes. The Unreal Engine link (see "Unreal Engine link") does the Unreal import for you and uses the Unreal naming rules (`SM_` meshes, `UCX_` collision, `T_` textures).
 
 ## Furniture materials
 
@@ -1423,7 +1774,7 @@ A generator is a small Blender script that makes a piece of the building from a 
 
 **Help > Help** (F1) opens the Help window. Its pages are the files in the `docs` folder that comes with Plynth, so the help in the app and the files are the same.
 
-- The list on the left holds the pages: Getting started, User guide, Keyboard shortcuts, CLI developer guide, AI integration guide, Writing generators, About and licenses, and Setup check. A page whose file is missing is left out.
+- The list on the left holds the pages: Getting started, User guide, Keyboard shortcuts, CLI developer guide, AI integration guide, Writing generators, Opening old projects, About and licenses, and Setup check. A page whose file is missing is left out.
 - Type in **Search help** to find words in every page. A hit in a heading comes first, then the other hits in page order. Each hit shows the page, the heading above it and the line. Click one to open the page at that heading.
 - Links to other pages open in the window. Links to web pages open in your browser.
 - **Back** (Alt+Left) and **Forward** (Alt+Right) step through the pages you saw.

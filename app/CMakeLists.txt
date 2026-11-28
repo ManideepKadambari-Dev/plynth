@@ -28,6 +28,11 @@ add_executable(plynth WIN32
     src/canvas/OpeningPaint.cpp
     src/canvas/LightPaint.h
     src/canvas/LightPaint.cpp
+    src/canvas/RailingPaint.h
+    src/canvas/RailingPaint.cpp
+    src/canvas/PlanCanvasSite.cpp
+    src/canvas/SitePaint.h
+    src/canvas/SitePaint.cpp
     src/canvas/StairPaint.h
     src/canvas/StairPaint.cpp
     src/canvas/OverlayBuilder.h
@@ -71,6 +76,8 @@ add_executable(plynth WIN32
     src/dialogs/RoomTypesDialog.cpp
     src/dialogs/ScaleDialog.h
     src/dialogs/ScaleDialog.cpp
+    src/dialogs/SettingsDialog.h
+    src/dialogs/SettingsDialog.cpp
     src/dialogs/VariationsDialog.h
     src/dialogs/VariationsDialog.cpp
     src/document/FloorFocus.h
@@ -105,26 +112,50 @@ add_executable(plynth WIN32
     src/panels/MaterialsPanel.cpp
     src/panels/ImportQueueView.h
     src/panels/ImportQueueView.cpp
+    src/panels/FacadeGroups.h
+    src/panels/FacadeGroups.cpp
     src/panels/FinishGroups.h
     src/panels/FinishGroups.cpp
+    src/panels/SlatScreenGroup.h
+    src/panels/SlatScreenGroup.cpp
+    src/panels/CanopyGroup.h
+    src/panels/CanopyGroup.cpp
+    src/panels/SiteGroup.h
+    src/panels/SiteGroup.cpp
     src/panels/OpeningAssetPicker.h
     src/panels/OpeningAssetPicker.cpp
     src/panels/IntegrationsPanel.h
     src/panels/IntegrationsPanel.cpp
     src/panels/PropertiesPanel.h
     src/panels/PropertiesPanel.cpp
+    src/panels/RailingGroup.h
+    src/panels/RailingGroup.cpp
     src/panels/RightPanel.h
     src/panels/RightPanel.cpp
     src/panels/ToolStrip.h
     src/panels/ToolStrip.cpp
     src/tools/FurnitureTool.h
     src/tools/FurnitureTool.cpp
+    src/tools/SlatScreenTool.h
+    src/tools/SlatScreenTool.cpp
+    src/tools/CanopyTool.h
+    src/tools/CanopyTool.cpp
+    src/tools/DeckTool.h
+    src/tools/DeckTool.cpp
     src/tools/DetectTool.h
     src/tools/DetectTool.cpp
+    src/tools/DormerTool.h
+    src/tools/DormerTool.cpp
     src/tools/LightTool.h
     src/tools/LightTool.cpp
+    src/tools/LightStripTool.h
+    src/tools/LightStripTool.cpp
+    src/tools/SiteTool.h
+    src/tools/SiteTool.cpp
     src/tools/OpeningTool.h
     src/tools/OpeningTool.cpp
+    src/tools/RailingTool.h
+    src/tools/RailingTool.cpp
     src/tools/RoomTool.h
     src/tools/RoomTool.cpp
     src/tools/SnapGuides.h
@@ -168,6 +199,7 @@ add_executable(plynth WIN32
     src/window/MainWindow.cpp
     src/window/MainWindowBuild.cpp
     src/window/MainWindowExport.cpp
+    src/window/MainWindowFacade.cpp
     src/window/MainWindowPack.cpp
     src/window/MainWindowUpdate.cpp
     src/window/MainWindowWallCheck.cpp
@@ -182,6 +214,19 @@ add_executable(plynth WIN32
     resources/app.qrc
     resources/plynth.rc
 )
+
+# The engine links of the Export window, the Unreal Engine link first.
+target_sources(plynth PRIVATE
+    src/links/LinkRunner.h
+    src/links/LinkRunner.cpp
+    src/links/UnrealLinkSection.h
+    src/links/UnrealLinkSection.cpp)
+if(WIN32)
+    # The stand in Unreal editor of the screenshot check flags.
+    target_sources(plynth PRIVATE
+        src/links/CheckEditor.h
+        src/links/CheckEditor_win.cpp)
+endif()
 
 if(WIN32)
     target_sources(plynth PRIVATE

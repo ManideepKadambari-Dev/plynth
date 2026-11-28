@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <aclapi.h>
 #include <sddl.h>
 
 #include <chrono>
@@ -187,16 +188,76 @@ namespace {
 
 const char* const kNotSetUp = "Plynth's fetch folder is not set up as expected. Delete it and try again.";
 
-// Gives a folder an explicit medium integrity label, which is not the low one a fetch folder needs.
-bool labelMedium(const fs::path& folder)
+// Makes a folder with an explicit medium integrity label, which is not the low one a fetch folder needs.
+// The label is given as the folder is made, because changing it later needs a right some drives do not give.
+bool makeMediumFolder(const fs::path& folder)
 {
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"S:(ML;OICI;NW;;;ME)", SDDL_REVISION_1, &descriptor, nullptr)) {
         return false;
     }
-    const BOOL ok = SetFileSecurityW(folder.c_str(), LABEL_SECURITY_INFORMATION, descriptor);
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+    const BOOL made = CreateDirectoryW(folder.c_str(), &attributes);
     LocalFree(descriptor);
-    return ok != FALSE;
+    if (!made) return false;
+    // Read back, so the test never runs on a folder that silently got no label at all.
+    PACL sacl = nullptr;
+    PSECURITY_DESCRIPTOR read = nullptr;
+    std::wstring name = folder.wstring();
+    if (GetNamedSecurityInfoW(name.data(), SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, &sacl,
+                              &read) != ERROR_SUCCESS) {
+        return false;
+    }
+    bool medium = false;
+    void* ace = nullptr;
+    if (sacl && sacl->AceCount == 1 && GetAce(sacl, 0, &ace) &&
+        static_cast<ACE_HEADER*>(ace)->AceType == SYSTEM_MANDATORY_LABEL_ACE_TYPE) {
+        const PSID sid = &static_cast<SYSTEM_MANDATORY_LABEL_ACE*>(ace)->SidStart;
+        medium = *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1) == SECURITY_MANDATORY_MEDIUM_RID;
+    }
+    LocalFree(read);
+    return medium;
+}
+
+// Makes a folder that only this user may use, with every right except taking ownership, which changing
+// a label needs. Some drives give folders no more than that.
+bool makeFolderWithoutOwnership(const fs::path& folder)
+{
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    DWORD size = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+    std::vector<unsigned char> buffer(size);
+    LPWSTR sidText = nullptr;
+    const bool named = size > 0 && GetTokenInformation(token, TokenUser, buffer.data(), size, &size) &&
+                       ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(buffer.data())->User.Sid, &sidText);
+    CloseHandle(token);
+    if (!named) return false;
+    const std::wstring sddl = L"D:P(A;OICI;0x1701FF;;;" + std::wstring(sidText) + L")";
+    LocalFree(sidText);
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr)) return false;
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+    const BOOL made = CreateDirectoryW(folder.c_str(), &attributes);
+    LocalFree(descriptor);
+    return made != FALSE;
+}
+
+// Says whether a folder's permissions are its own and not taken from the folder above it.
+bool permissionsProtected(const fs::path& folder)
+{
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    PACL dacl = nullptr;
+    std::wstring name = folder.wstring();
+    if (GetNamedSecurityInfoW(name.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr,
+                              &descriptor) != ERROR_SUCCESS) {
+        return false;
+    }
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    const bool isProtected = GetSecurityDescriptorControl(descriptor, &control, &revision) && (control & SE_DACL_PROTECTED);
+    LocalFree(descriptor);
+    return isProtected;
 }
 
 // Whether a low integrity program can write a file in a folder.
@@ -223,8 +284,8 @@ TEST_CASE("checkLowIntegrityFolder refuses a folder with another label and chang
 {
     plynth::test::TempDir tmp("cm");
     const fs::path folder = tmp.path() / "fetch";
+    REQUIRE(makeMediumFolder(folder));
     fs::create_directories(folder / "client");
-    REQUIRE(labelMedium(folder));
     const Status status = checkLowIntegrityFolder(folder);
     CHECK(status.code == ErrorCode::CannotWrite);
     CHECK(status.message == kNotSetUp);
@@ -255,6 +316,31 @@ TEST_CASE("checkLowIntegrityFolder refuses an older empty folder without a label
     CHECK(status.message == kNotSetUp);
     CHECK_FALSE(lowCanWrite(folder));
     CHECK(checkLowIntegrityFolder(tmp.path() / "missing").code == ErrorCode::NotFound);
+}
+
+TEST_CASE("makeLowIntegrityFolder makes an empty folder again when its label cannot be changed", "[core][process][check_folder]")
+{
+    plynth::test::TempDir tmp("cw");
+    const fs::path folder = tmp.path() / "fetch";
+    REQUIRE(makeFolderWithoutOwnership(folder));
+    REQUIRE(permissionsProtected(folder));
+    const HANDLE owning = CreateFileW(folder.c_str(), WRITE_OWNER, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (owning != INVALID_HANDLE_VALUE) {
+        CloseHandle(owning);
+        SKIP("this account may take ownership of any folder, so the label is never refused");
+    }
+    plynth::test::requireOk(makeLowIntegrityFolder(folder));
+    plynth::test::requireOk(checkLowIntegrityFolder(folder));
+    CHECK_FALSE(permissionsProtected(folder));
+    CHECK(lowCanWrite(folder));
+
+    const fs::path full = tmp.path() / "full";
+    REQUIRE(makeFolderWithoutOwnership(full));
+    plynth::test::writeBytes(full / "keep.txt", "keep");
+    CHECK(makeLowIntegrityFolder(full).code == ErrorCode::CannotWrite);
+    CHECK(plynth::test::readTextFile(full / "keep.txt") == "keep");
+    CHECK(permissionsProtected(full));
 }
 
 // S-R 7, real Blender, hidden. Run alone on the owner's PC with PLYNTH_TEST_BLENDER naming blender.exe:

@@ -2,10 +2,13 @@
 
 #include "theme/Theme.h"
 
+#include <QFontMetricsF>
 #include <QPainter>
 #include <QPolygonF>
 
+#include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace plynth::app {
 
@@ -42,9 +45,56 @@ void paintArrowHead(QPainter& painter, const QPolygonF& line, const QColor& colo
     painter.drawPolygon(head);
 }
 
+// Draws the two slope lines of a ramp, from the corners of its bottom edge to the top of the arrow, so the
+// footprint narrows toward where it climbs to.
+void paintRampSlope(QPainter& painter, const QPolygonF& footprint, const QPolygonF& walk, const QColor& color)
+{
+    if (footprint.size() < 3 || walk.size() < 2)
+        return;
+    const QPointF bottom = walk.first();
+    QList<QPointF> corners = footprint;
+    if (corners.size() > 1 && corners.first() == corners.last())
+        corners.removeLast();
+    std::sort(corners.begin(), corners.end(), [&](const QPointF& a, const QPointF& b) {
+        return std::hypot(a.x() - bottom.x(), a.y() - bottom.y()) < std::hypot(b.x() - bottom.x(), b.y() - bottom.y());
+    });
+    painter.setPen(QPen(color, 1.0));
+    painter.setBrush(Qt::NoBrush);
+    for (int i = 0; i < 2 && i < corners.size(); ++i)
+        painter.drawLine(corners[i], walk.last());
 }
 
-// Paints the steps, the footprint and the walk line of a stair.
+// Writes a ramp's slope along the middle of its arrow, turned to read along it and kept upright. Left out when
+// the arrow is too short on screen to hold it.
+void paintRampLabel(QPainter& painter, const QPolygonF& walk, const QString& text, const QColor& color)
+{
+    if (walk.size() < 2 || text.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QPointF from = walk.first();
+    const QPointF to = walk.last();
+    const double length = std::hypot(to.x() - from.x(), to.y() - from.y());
+    const QFont font = t.monoFont(t.sizeSmall());
+    const QFontMetricsF metrics(font);
+    const double width = metrics.horizontalAdvance(text);
+    if (length < width + t.unit() * 8)
+        return;
+    double degrees = std::atan2(to.y() - from.y(), to.x() - from.x()) * 180.0 / std::numbers::pi;
+    if (degrees > 90.0 || degrees < -90.0)
+        degrees += 180.0;
+    painter.save();
+    painter.translate((from + to) / 2.0);
+    painter.rotate(degrees);
+    painter.setFont(font);
+    painter.setPen(color);
+    painter.drawText(QPointF(-width / 2.0, -t.unit() * 2.0), text);
+    painter.restore();
+}
+
+}
+
+// Paints the steps, the footprint and the walk line of a stair. A ramp gets slope lines and its slope instead of
+// step lines.
 void paintStair(QPainter& painter, const OverlayStair& stair, const QTransform& view, StairLook look)
 {
     const Theme& t = Theme::instance();
@@ -78,6 +128,8 @@ void paintStair(QPainter& painter, const OverlayStair& stair, const QTransform& 
     painter.drawPolygon(mapped(stair.footprint, view));
 
     const QPolygonF walk = mapped(stair.walkLine, view);
+    if (stair.ramp)
+        paintRampSlope(painter, mapped(stair.footprint, view), walk, stepLine);
     if (walk.size() >= 2) {
         painter.setPen(QPen(accent, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         painter.setBrush(Qt::NoBrush);
@@ -87,6 +139,8 @@ void paintStair(QPainter& painter, const OverlayStair& stair, const QTransform& 
         const double radius = t.pointDot() / 2.0 - 1.0;
         painter.drawEllipse(walk.first(), radius, radius);
         paintArrowHead(painter, walk, accent);
+        if (stair.ramp)
+            paintRampLabel(painter, walk, stair.slope, accent);
     }
     painter.restore();
 }

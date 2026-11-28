@@ -1,4 +1,4 @@
-r"""Draws the nine sample materials of Plynth into the folders next to this file.
+r"""Draws the sample materials of Plynth into the folders next to this file.
 
 Run it with Blender in the background. First point all five user variables at a private folder, so the run
 cannot touch your own Blender settings or add-ons (PowerShell):
@@ -314,6 +314,113 @@ def concrete(folder):
     save_grey(os.path.join(folder, "concrete_roughness.png"), np.clip(roughness, 0, 1))
 
 
+# Stone block cladding: a tile 1.2 m wide and 0.6 m high with two blocks across and two courses in running
+# bond. Grey split-face stone with a rough, uneven face and a recessed joint.
+def stone_cladding(folder):
+    size = 1024
+    rng = np.random.RandomState(97)
+    x = (np.arange(size) + 0.5) / size * 1.2
+    y = (np.arange(size) + 0.5) / size * 0.6
+    block_length, course = 0.6, 0.3
+    row = np.floor(y / course).astype(int)
+    shifted = x[None, :] + (row[:, None] % 2) * block_length / 2.0
+    column = np.floor(shifted / block_length).astype(int) % 2
+    local_x = shifted % block_length
+    local_y = (y % course)[:, None] * np.ones((1, size))
+    edge = np.minimum(np.minimum(local_x, block_length - local_x), np.minimum(local_y, course - local_y))
+    block = smoothstep(0.004, 0.012, edge)
+    tone = rng.rand(2, 2)
+    per_block = tone[row[:, None] % 2, column]
+    cloud = fbm(rng, size, 6, 6, 4)
+    face = fbm(rng, size, 20, 20, 4)
+    fine = fbm(rng, size, 140, 140, 2)
+    speckle = smoothstep(0.62, 0.80, fbm(rng, size, 200, 200, 2))
+    grey = 0.44 + 0.09 * per_block + 0.07 * cloud + 0.05 * face + 0.025 * fine - 0.07 * speckle
+    stone = np.stack([grey, grey * 1.005, grey * 1.02], axis=2)
+    joint = np.stack([0.26 + 0.04 * fine] * 3, axis=2)
+    color = joint * (1 - block[:, :, None]) + stone * block[:, :, None]
+    color *= (0.82 + 0.18 * smoothstep(0.0, 0.05, edge))[:, :, None]
+    height = block * (0.55 + 0.35 * face + 0.10 * fine)
+    roughness = np.where(block > 0.5, 0.74 + 0.16 * face + 0.05 * speckle, 0.95)
+    save_jpeg(os.path.join(folder, "stone_basecolor.jpg"), np.clip(color, 0, 1))
+    save_rgb(os.path.join(folder, "stone_normal.png"), normal_from_height(blur(height, 1), 12.0))
+    save_grey(os.path.join(folder, "stone_roughness.png"), np.clip(roughness, 0, 1))
+
+
+# Timber cladding: a tile 1 m square with eight vertical boards 0.125 m wide and a dark shadow gap between
+# them. Warm larch tone with long grain, each board a little different.
+def timber_cladding(folder):
+    size = 1024
+    rng = np.random.RandomState(103)
+    x = (np.arange(size) + 0.5) / size
+    board = np.floor(x / 0.125).astype(int)
+    across = x % 0.125
+    gap_x = np.minimum(across, 0.125 - across)[None, :] * np.ones((size, 1))
+    gap = 1.0 - smoothstep(0.0025, 0.0065, gap_x)
+    tint = rng.rand(8)[board][None, :] * np.ones((size, 1))
+    shift = rng.rand(8)[board][None, :]
+    streak = fbm(rng, size, 3, 120, 4)
+    warp = fbm(rng, size, 2, 24, 3)
+    fine = fbm(rng, size, 8, 260, 2)
+    rings = 0.5 + 0.5 * np.sin(2 * np.pi * (across[None, :] / 0.125 * 3.0 + 4.0 * warp + 5.0 * streak + 3.0 * shift))
+    grain = 0.40 * rings + 0.35 * streak + 0.25 * fine
+    dark = np.array([0.45, 0.27, 0.13])
+    light = np.array([0.74, 0.51, 0.29])
+    color = dark[None, None, :] * (1 - grain[:, :, None]) + light[None, None, :] * grain[:, :, None]
+    color *= (0.86 + 0.24 * tint)[:, :, None]
+    color *= (1 - 0.82 * gap[:, :, None])
+    height = 0.10 * grain + 0.04 * fine - 0.9 * gap
+    roughness = 0.58 + 0.16 * fine + 0.20 * gap
+    save_jpeg(os.path.join(folder, "timber_Color.jpg"), np.clip(color, 0, 1))
+    save_rgb(os.path.join(folder, "timber_Normal.png"), normal_from_height(blur(height, 1), 8.0))
+    save_grey(os.path.join(folder, "timber_Roughness.png"), np.clip(roughness, 0, 1))
+
+
+# Wood soffit: a tile 1 m square with ten smooth tongue and groove boards 0.1 m wide, light honey timber with
+# faint grain and a thin groove between boards.
+def wood_soffit(folder):
+    size = 512
+    rng = np.random.RandomState(109)
+    x = (np.arange(size) + 0.5) / size
+    board = np.floor(x / 0.1).astype(int)
+    across = x % 0.1
+    groove_x = np.minimum(across, 0.1 - across)[None, :] * np.ones((size, 1))
+    groove = 1.0 - smoothstep(0.0015, 0.0035, groove_x)
+    tint = rng.rand(10)[board][None, :]
+    streak = fbm(rng, size, 3, 70, 4)
+    warp = fbm(rng, size, 2, 20, 3)
+    rings = 0.5 + 0.5 * np.sin(2 * np.pi * (across[None, :] / 0.1 * 2.0 + 3.0 * warp + 4.0 * streak))
+    grain = 0.30 * rings + 0.45 * streak + 0.25 * fbm(rng, size, 6, 180, 2)
+    dark = np.array([0.58, 0.38, 0.20])
+    light = np.array([0.80, 0.60, 0.38])
+    color = dark[None, None, :] * (1 - grain[:, :, None]) + light[None, None, :] * grain[:, :, None]
+    color *= (0.93 + 0.12 * tint)[:, :, None]
+    color *= (1 - 0.55 * groove[:, :, None])
+    height = 0.04 * grain - 0.8 * groove
+    roughness = 0.42 + 0.10 * grain + 0.15 * groove
+    save_jpeg(os.path.join(folder, "soffit_albedo.jpg"), np.clip(color, 0, 1))
+    normal = normal_from_height(blur(height, 1), 5.0)
+    save_rgb(os.path.join(folder, "soffit_nor_gl.png"), normal)
+    save_grey(os.path.join(folder, "soffit_rgh.png"), np.clip(roughness, 0, 1))
+
+
+# Light render: a tile 1 m square of warm light grey sand render with a fine trowelled texture. Darker than
+# white paint, so facades in sunlight do not burn out.
+def light_render(folder):
+    size = 512
+    rng = np.random.RandomState(127)
+    soft = fbm(rng, size, 5, 5, 4)
+    sweep = fbm(rng, size, 12, 12, 3)
+    grain = fbm(rng, size, 110, 110, 2)
+    tone = 0.78 + 0.035 * soft + 0.02 * sweep + 0.03 * (grain - 0.5)
+    color = np.stack([tone, tone * 0.975, tone * 0.935], axis=2)
+    height = 0.5 * sweep + 0.5 * grain
+    roughness = 0.88 + 0.08 * grain
+    save_jpeg(os.path.join(folder, "render_albedo.jpg"), np.clip(color, 0, 1))
+    save_rgb(os.path.join(folder, "render_nor_gl.png"), normal_from_height(blur(height, 1), 3.0))
+    save_grey(os.path.join(folder, "render_rgh.png"), np.clip(roughness, 0, 1))
+
+
 # Clear glass has no images, only values in material.json.
 def clear_glass(folder):
     pass
@@ -349,6 +456,18 @@ MATERIALS = [
     ("concrete", concrete, {
         "name": "Concrete", "groups": ["exterior", "floor", "wall"], "tags": ["cast", "concrete", "grey"],
         "tile_size": {"width": 2.0, "height": 2.0}}),
+    ("light_render", light_render, {
+        "name": "Light render", "groups": ["exterior", "wall"], "tags": ["facade", "plaster", "render", "sand"],
+        "tile_size": {"width": 1.0, "height": 1.0}}),
+    ("stone_cladding", stone_cladding, {
+        "name": "Stone cladding", "groups": ["exterior", "wall"], "tags": ["blocks", "grey", "split_face", "stone"],
+        "tile_size": {"width": 1.2, "height": 0.6}}),
+    ("timber_cladding", timber_cladding, {
+        "name": "Timber cladding", "groups": ["exterior", "wall"], "tags": ["battens", "boards", "timber", "vertical", "wood"],
+        "tile_size": {"width": 1.0, "height": 1.0}}),
+    ("wood_soffit", wood_soffit, {
+        "name": "Wood soffit", "groups": ["ceiling", "exterior"], "tags": ["overhang", "soffit", "timber", "wood"],
+        "tile_size": {"width": 1.0, "height": 1.0}}),
 ]
 
 

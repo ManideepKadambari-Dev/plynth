@@ -33,6 +33,8 @@ public:
     void setSide(plynth::WallSide side);
     // Shows the other side of the wall.
     void flip();
+    // Adds a cladding zone to the widest free stretch of the face shown and selects it.
+    void addCladding();
 
 signals:
     void targetChanged(bool hasTarget);
@@ -50,9 +52,12 @@ private:
     QLabel* height_ = nullptr;
     QLabel* sideLabel_ = nullptr;
     QPushButton* flipButton_ = nullptr;
+    QPushButton* claddingButton_ = nullptr;
     bool hasTarget_ = false;
     plynth::WallSide side_ = plynth::WallSide::Right;
     plynth::Id sideWall_;
+    QString sideZone_;
+    plynth::WallSide zoneSide_ = plynth::WallSide::Right;
 };
 
 }
