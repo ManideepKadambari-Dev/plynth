@@ -12,70 +12,59 @@
       "ceiling_height": 3.0,
       "points": [
         {
-          "id": "p1kj7kfhp",
+          "id": "p1q5satt9",
           "x": 5.15,
-          "y": 3.15,
+          "y": 4.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p6xd0dv6w",
-          "x": 14.15,
-          "y": 3.15,
+          "id": "p67qb2dry",
+          "x": 15.15,
+          "y": 4.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p5nfbthqg",
+          "id": "p4c09g73x",
           "x": 19.15,
-          "y": 3.15,
+          "y": 4.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p7j1m6h9n",
+          "id": "p63rvh7rq",
           "x": 5.15,
           "y": 12.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p1ztby4ks",
-          "x": 14.15,
+          "id": "p1m89pkxn",
+          "x": 15.15,
           "y": 12.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p6d9nm7pa",
+          "id": "p586yqtxk",
           "x": 19.15,
           "y": 12.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p6910bg2n",
-          "x": 14.15,
-          "y": 7.15,
+          "id": "p1r4zcc4r",
+          "x": 15.15,
+          "y": 9.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p00kxqe9k",
+          "id": "p61gkvf5j",
           "x": 19.15,
-          "y": 7.15,
+          "y": 9.15,
           "corner_radius": 0.0
         }
       ],
       "walls": [
         {
-          "id": "w898cjtna",
-          "from": "p1kj7kfhp",
-          "to": "p6xd0dv6w",
-          "thickness": 0.3,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w71s5mjfx",
-          "from": "p6xd0dv6w",
-          "to": "p5nfbthqg",
+          "id": "w5j1z29p9",
+          "from": "p1q5satt9",
+          "to": "p67qb2dry",
           "thickness": 0.3,
           "height": null,
           "bulge": 0.0,
@@ -83,10 +72,10 @@
           "material_outside": null,
           "cladding": [
             {
-              "id": "cz5ae5t60q",
+              "id": "cz3qngpgz9",
               "side": "left",
               "start": 0.0,
-              "end": 4.999999999999998,
+              "end": 3.0,
               "bottom": 0.0,
               "top": 3.0,
               "depth": 0.04,
@@ -95,9 +84,9 @@
           ]
         },
         {
-          "id": "w26n6nn8h",
-          "from": "p7j1m6h9n",
-          "to": "p1ztby4ks",
+          "id": "w8wgw53xb",
+          "from": "p67qb2dry",
+          "to": "p4c09g73x",
           "thickness": 0.3,
           "height": null,
           "bulge": 0.0,
@@ -106,9 +95,9 @@
           "cladding": []
         },
         {
-          "id": "w5m4veb7q",
-          "from": "p1ztby4ks",
-          "to": "p6d9nm7pa",
+          "id": "w5gdhd6dc",
+          "from": "p63rvh7rq",
+          "to": "p1m89pkxn",
           "thickness": 0.3,
           "height": null,
           "bulge": 0.0,
@@ -117,9 +106,20 @@
           "cladding": []
         },
         {
-          "id": "w27wtfajc",
-          "from": "p6910bg2n",
-          "to": "p00kxqe9k",
+          "id": "w8kqpwtcz",
+          "from": "p1m89pkxn",
+          "to": "p586yqtxk",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w234wgb9j",
+          "from": "p1r4zcc4r",
+          "to": "p61gkvf5j",
           "thickness": 0.12,
           "height": null,
           "bulge": 0.0,
@@ -128,53 +128,9 @@
           "cladding": []
         },
         {
-          "id": "w83dsp143",
-          "from": "p1kj7kfhp",
-          "to": "p7j1m6h9n",
-          "thickness": 0.3,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w77qta2nn",
-          "from": "p6xd0dv6w",
-          "to": "p6910bg2n",
-          "thickness": 0.12,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w32bzrs81",
-          "from": "p6910bg2n",
-          "to": "p1ztby4ks",
-          "thickness": 0.12,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w8er7t9ej",
-          "from": "p5nfbthqg",
-          "to": "p00kxqe9k",
-          "thickness": 0.3,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w91byz73q",
-          "from": "p00kxqe9k",
-          "to": "p6d9nm7pa",
+          "id": "w3kzgmyzd",
+          "from": "p1q5satt9",
+          "to": "p63rvh7rq",
           "thickness": 0.3,
           "height": null,
           "bulge": 0.0,
@@ -182,28 +138,72 @@
           "material_outside": null,
           "cladding": [
             {
-              "id": "cz8xg669r5",
-              "side": "left",
+              "id": "cz98ntw1zp",
+              "side": "right",
               "start": 0.0,
-              "end": 5.0,
+              "end": 4.0,
               "bottom": 0.0,
               "top": 3.0,
-              "depth": 0.05,
+              "depth": 0.04,
               "material": "stone_cladding"
             }
           ]
+        },
+        {
+          "id": "w0my4g6tq",
+          "from": "p67qb2dry",
+          "to": "p1r4zcc4r",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w2qwkq12m",
+          "from": "p1r4zcc4r",
+          "to": "p1m89pkxn",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w1wk3rmcq",
+          "from": "p4c09g73x",
+          "to": "p61gkvf5j",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w1t1ewffk",
+          "from": "p61gkvf5j",
+          "to": "p586yqtxk",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
         }
       ],
       "rooms": [
         {
-          "id": "r3v4nz902",
+          "id": "r14cbk7te",
           "type": "living",
           "walls": [
-            "w26n6nn8h",
-            "w83dsp143",
-            "w898cjtna",
-            "w77qta2nn",
-            "w32bzrs81"
+            "w0my4g6tq",
+            "w2qwkq12m",
+            "w5gdhd6dc",
+            "w3kzgmyzd",
+            "w5j1z29p9"
           ],
           "floor_material": "oak_planks",
           "wall_material": null,
@@ -211,13 +211,13 @@
           "dressing": true
         },
         {
-          "id": "r1wy0zhv4",
+          "id": "r462wzd0c",
           "type": "hall",
           "walls": [
-            "w27wtfajc",
-            "w77qta2nn",
-            "w71s5mjfx",
-            "w8er7t9ej"
+            "w0my4g6tq",
+            "w8wgw53xb",
+            "w1wk3rmcq",
+            "w234wgb9j"
           ],
           "floor_material": "grey_tile",
           "wall_material": null,
@@ -225,13 +225,13 @@
           "dressing": true
         },
         {
-          "id": "r8c3nmjw0",
+          "id": "r64jr3t99",
           "type": "bedroom",
           "walls": [
-            "w27wtfajc",
-            "w91byz73q",
-            "w5m4veb7q",
-            "w32bzrs81"
+            "w1t1ewffk",
+            "w8kqpwtcz",
+            "w2qwkq12m",
+            "w234wgb9j"
           ],
           "floor_material": "oak_planks",
           "wall_material": null,
@@ -241,39 +241,24 @@
       ],
       "openings": [
         {
-          "id": "o93jdkqzq",
-          "wall": "w898cjtna",
-          "offset": 2.8499999999999996,
-          "type": "window",
+          "id": "o4dn3bxfy",
+          "wall": "w5j1z29p9",
+          "offset": 7.8500000000000005,
+          "type": "door",
           "shape": "rectangle",
-          "width": 2.0,
+          "width": 4.0,
           "height": 1.2,
           "sill": 0.9,
           "hinge": "start",
           "swing": "right",
           "frame": null,
           "auto_frame": true,
-          "fill": "fixed_window"
+          "fill": "sliding_door"
         },
         {
-          "id": "o6wb0f1df",
-          "wall": "w898cjtna",
-          "offset": 5.8500000000000005,
-          "type": "window",
-          "shape": "rectangle",
-          "width": 2.0,
-          "height": 1.2,
-          "sill": 0.9,
-          "hinge": "start",
-          "swing": "right",
-          "frame": null,
-          "auto_frame": true,
-          "fill": "fixed_window"
-        },
-        {
-          "id": "o8j984j30",
-          "wall": "w71s5mjfx",
-          "offset": 2.4999999999999982,
+          "id": "o12jhyart",
+          "wall": "w8wgw53xb",
+          "offset": 1.0999999999999996,
           "type": "door",
           "shape": "rectangle",
           "width": 0.9,
@@ -286,9 +271,9 @@
           "fill": null
         },
         {
-          "id": "o7xngzh28",
-          "wall": "w26n6nn8h",
-          "offset": 4.5,
+          "id": "o9fngw960",
+          "wall": "w5gdhd6dc",
+          "offset": 4.85,
           "type": "window",
           "shape": "rectangle",
           "width": 7.0,
@@ -301,12 +286,12 @@
           "fill": "glass_wall"
         },
         {
-          "id": "o4824w1wh",
-          "wall": "w5m4veb7q",
-          "offset": 2.3499999999999996,
+          "id": "o90ktv9ds",
+          "wall": "w8kqpwtcz",
+          "offset": 1.8499999999999994,
           "type": "window",
           "shape": "rectangle",
-          "width": 3.0,
+          "width": 2.0,
           "height": 1.2,
           "sill": 0.9,
           "hinge": "start",
@@ -316,9 +301,9 @@
           "fill": null
         },
         {
-          "id": "o0f4s18yt",
-          "wall": "w27wtfajc",
-          "offset": 1.5,
+          "id": "o4nysvbj8",
+          "wall": "w234wgb9j",
+          "offset": 1.2999999999999987,
           "type": "door",
           "shape": "rectangle",
           "width": 0.9,
@@ -331,9 +316,9 @@
           "fill": null
         },
         {
-          "id": "o5vk3esyg",
-          "wall": "w83dsp143",
-          "offset": 4.35,
+          "id": "o8vv3fsbs",
+          "wall": "w3kzgmyzd",
+          "offset": 2.8499999999999996,
           "type": "window",
           "shape": "rectangle",
           "width": 4.0,
@@ -346,9 +331,9 @@
           "fill": "fixed_window"
         },
         {
-          "id": "o9xykp50h",
-          "wall": "w77qta2nn",
-          "offset": 1.85,
+          "id": "o2jx91mjb",
+          "wall": "w0my4g6tq",
+          "offset": 1.8499999999999996,
           "type": "plain",
           "shape": "rectangle",
           "width": 2.0,
@@ -361,12 +346,12 @@
           "fill": null
         },
         {
-          "id": "o0qzmgfn6",
-          "wall": "w8er7t9ej",
-          "offset": 1.5500000000000003,
+          "id": "o9rfm3h6e",
+          "wall": "w1wk3rmcq",
+          "offset": 1.8499999999999996,
           "type": "window",
           "shape": "rectangle",
-          "width": 1.8,
+          "width": 2.0,
           "height": 1.2,
           "sill": 0.9,
           "hinge": "start",
@@ -376,12 +361,12 @@
           "fill": null
         },
         {
-          "id": "o870578tg",
-          "wall": "w91byz73q",
-          "offset": 2.5999999999999996,
+          "id": "o3gkj8epj",
+          "wall": "w1t1ewffk",
+          "offset": 1.3499999999999996,
           "type": "window",
           "shape": "rectangle",
-          "width": 2.5,
+          "width": 2.0,
           "height": 1.2,
           "sill": 0.9,
           "hinge": "start",
@@ -393,14 +378,14 @@
       ],
       "items": [
         {
-          "id": "i26we3tap",
+          "id": "i51wrcmeq",
           "asset": "tv",
-          "room": "r3v4nz902",
-          "x": 12.8,
-          "y": 3.33,
+          "room": "r14cbk7te",
+          "x": 15.06,
+          "y": 7.65,
           "z": 0.845,
-          "rotation": 0.0,
-          "wall": "w898cjtna",
+          "rotation": 90.0,
+          "wall": "w0my4g6tq",
           "size": {
             "width": 1.23,
             "depth": 0.06,
@@ -410,13 +395,13 @@
           "on": null
         },
         {
-          "id": "i7erm5gr5",
+          "id": "i015470pw",
           "asset": "sofa",
-          "room": "r3v4nz902",
-          "x": 12.2,
-          "y": 6.53,
+          "room": "r14cbk7te",
+          "x": 12.46,
+          "y": 7.65,
           "z": 0.0,
-          "rotation": 180.0,
+          "rotation": 270.0,
           "wall": null,
           "size": {
             "width": 2.0,
@@ -427,11 +412,11 @@
           "on": null
         },
         {
-          "id": "i64w5bcyt",
+          "id": "i6ckgndyp",
           "asset": "table",
-          "room": "r3v4nz902",
-          "x": 9.695,
-          "y": 7.65,
+          "room": "r14cbk7te",
+          "x": 10.195,
+          "y": 8.15,
           "z": 0.0,
           "rotation": 0.0,
           "wall": null,
@@ -444,11 +429,11 @@
           "on": null
         },
         {
-          "id": "i9ywx94xv",
+          "id": "i6vfgncb4",
           "asset": "chair",
-          "room": "r3v4nz902",
-          "x": 9.395,
-          "y": 6.95,
+          "room": "r14cbk7te",
+          "x": 9.895,
+          "y": 7.45,
           "z": 0.0,
           "rotation": 0.0,
           "wall": null,
@@ -461,11 +446,11 @@
           "on": null
         },
         {
-          "id": "i0bx901g5",
+          "id": "i7zjefmsb",
           "asset": "chair",
-          "room": "r3v4nz902",
-          "x": 9.995,
-          "y": 8.35,
+          "room": "r14cbk7te",
+          "x": 10.495,
+          "y": 8.85,
           "z": 0.0,
           "rotation": 180.0,
           "wall": null,
@@ -478,11 +463,11 @@
           "on": null
         },
         {
-          "id": "i575zgcnd",
+          "id": "i9jt6j7c5",
           "asset": "vase",
-          "room": "r3v4nz902",
-          "x": 9.695,
-          "y": 7.65,
+          "room": "r14cbk7te",
+          "x": 10.195,
+          "y": 8.15,
           "z": 0.75,
           "rotation": 0.0,
           "wall": null,
@@ -495,11 +480,11 @@
           "on": null
         },
         {
-          "id": "i6wejetwx",
+          "id": "i8hf2jc12",
           "asset": "shelf",
-          "room": "r3v4nz902",
+          "room": "r14cbk7te",
           "x": 5.48,
-          "y": 4.605,
+          "y": 9.69,
           "z": 0.0,
           "rotation": 270.0,
           "wall": null,
@@ -512,14 +497,14 @@
           "on": null
         },
         {
-          "id": "i19e7mcb5",
+          "id": "i8mwfrgww",
           "asset": "picture",
-          "room": "r3v4nz902",
+          "room": "r14cbk7te",
           "x": 5.315,
-          "y": 4.95,
+          "y": 9.75,
           "z": 0.975,
           "rotation": 270.0,
-          "wall": "w83dsp143",
+          "wall": "w3kzgmyzd",
           "size": {
             "width": 0.6,
             "depth": 0.03,
@@ -529,14 +514,14 @@
           "on": null
         },
         {
-          "id": "i6vv9mkjz",
+          "id": "i2sf38btz",
           "asset": "picture",
-          "room": "r1wy0zhv4",
+          "room": "r462wzd0c",
           "x": 18.985,
-          "y": 5.949999999999999,
+          "y": 7.65,
           "z": 0.975,
           "rotation": 90.0,
-          "wall": "w8er7t9ej",
+          "wall": "w1wk3rmcq",
           "size": {
             "width": 0.6,
             "depth": 0.03,
@@ -546,11 +531,11 @@
           "on": null
         },
         {
-          "id": "i4fhre957",
+          "id": "i1tk9y3kb",
           "asset": "bed",
-          "room": "r8c3nmjw0",
-          "x": 15.29,
-          "y": 9.605,
+          "room": "r64jr3t99",
+          "x": 17.3,
+          "y": 11.0,
           "z": 0.0,
           "rotation": 270.0,
           "wall": null,
@@ -558,23 +543,6 @@
             "width": 1.6,
             "depth": 2.1,
             "height": 1.0
-          },
-          "generator": null,
-          "on": null
-        },
-        {
-          "id": "i13704yfe",
-          "asset": "shelf",
-          "room": "r8c3nmjw0",
-          "x": 18.82,
-          "y": 7.928,
-          "z": 0.0,
-          "rotation": 90.0,
-          "wall": null,
-          "size": {
-            "width": 0.8,
-            "depth": 0.3,
-            "height": 1.8
           },
           "generator": null,
           "on": null
@@ -587,10 +555,10 @@
       },
       "stairs": [
         {
-          "id": "s7g1gh890",
-          "type": "spiral",
-          "x": 17.66,
-          "y": 5.42,
+          "id": "s3esk71qv",
+          "type": "u_shape",
+          "x": 18.3,
+          "y": 5.4,
           "rotation": 0.0,
           "width": 0.9,
           "turn": "right",
@@ -602,33 +570,59 @@
       ],
       "lights": [
         {
-          "id": "l7ysavmb5",
+          "id": "l8dmynzeq",
           "kind": "ceiling",
-          "room": "r3v4nz902",
-          "x": 9.695,
-          "y": 7.65,
+          "room": "r14cbk7te",
+          "x": 10.195,
+          "y": 8.15,
           "z": 2.9
         },
         {
-          "id": "l178y159w",
+          "id": "l1mdsznqw",
           "kind": "ceiling",
-          "room": "r1wy0zhv4",
-          "x": 16.605,
-          "y": 5.195,
+          "room": "r462wzd0c",
+          "x": 17.105,
+          "y": 6.695,
           "z": 2.9
         },
         {
-          "id": "l0he6a37a",
+          "id": "l4qst5g7x",
           "kind": "ceiling",
-          "room": "r8c3nmjw0",
-          "x": 16.605,
-          "y": 9.605,
+          "room": "r64jr3t99",
+          "x": 17.105,
+          "y": 10.605,
           "z": 2.9
         }
       ],
       "decks": [
         {
-          "id": "dk6snth8ra",
+          "id": "dk7bq8ktg4",
+          "outline": [
+            {
+              "x": 10.8,
+              "y": 2.0
+            },
+            {
+              "x": 19.5,
+              "y": 2.0
+            },
+            {
+              "x": 19.5,
+              "y": 4.15
+            },
+            {
+              "x": 10.8,
+              "y": 4.15
+            }
+          ],
+          "top": 0.02,
+          "thickness": 0.1,
+          "material": "grey_tile",
+          "skirt": false,
+          "skirt_material": null
+        },
+        {
+          "id": "dk8krgw1ma",
           "outline": [
             {
               "x": 5.6,
@@ -656,7 +650,7 @@
       ],
       "railings": [
         {
-          "id": "rl9bw99pjn",
+          "id": "rl4prctay1",
           "points": [
             {
               "x": 14.2,
@@ -676,7 +670,7 @@
             }
           ],
           "closed": false,
-          "host": "dk6snth8ra",
+          "host": "dk8krgw1ma",
           "base": 0.0,
           "height": 1.0,
           "style": "glass",
@@ -684,58 +678,20 @@
           "glass_material": "clear_glass"
         }
       ],
-      "canopies": [
-        {
-          "id": "cn528ks89w",
-          "outline": [
-            {
-              "x": 15.0,
-              "y": 0.8
-            },
-            {
-              "x": 18.4,
-              "y": 0.8
-            },
-            {
-              "x": 18.4,
-              "y": 3.0
-            },
-            {
-              "x": 15.0,
-              "y": 3.0
-            }
-          ],
-          "height": 2.7,
-          "thickness": 0.2,
-          "roof": {
-            "type": "shed",
-            "pitch": 6.0,
-            "overhang": 0.1,
-            "parapet": 0.0,
-            "direction": null,
-            "second_pitch": 15.0,
-            "break_ratio": 0.5,
-            "ridge_offset": 0.0,
-            "rise": 1.0
-          },
-          "material": "concrete",
-          "underside_material": "wood_soffit",
-          "fascia_material": "brushed_steel"
-        }
-      ],
+      "canopies": [],
       "dormers": [],
       "light_strips": [
         {
-          "id": "ls0pqs1pwm",
+          "id": "ls61797pgw",
           "kind": "soffit",
           "points": [
             {
-              "x": 6.0,
-              "y": 13.4
+              "x": 10.9,
+              "y": 2.1
             },
             {
-              "x": 13.8,
-              "y": 13.4
+              "x": 19.4,
+              "y": 2.1
             }
           ],
           "z": 3.0,
@@ -743,19 +699,19 @@
           "power": 10.0
         },
         {
-          "id": "ls224av0sr",
+          "id": "ls6bgwsmjv",
           "kind": "cove",
           "points": [
             {
               "x": 5.6,
-              "y": 3.6
+              "y": 4.6
             },
             {
-              "x": 13.7,
-              "y": 3.6
+              "x": 14.7,
+              "y": 4.6
             },
             {
-              "x": 13.7,
+              "x": 14.7,
               "y": 11.7
             },
             {
@@ -764,7 +720,7 @@
             },
             {
               "x": 5.6,
-              "y": 3.6
+              "y": 4.6
             }
           ],
           "z": 2.95,
@@ -772,171 +728,110 @@
           "power": 10.0
         },
         {
-          "id": "ls1akev9qv",
-          "kind": "edge",
-          "points": [
-            {
-              "x": 15.0,
-              "y": 0.9
-            },
-            {
-              "x": 18.4,
-              "y": 0.9
-            }
-          ],
-          "z": 2.6,
-          "stair": null,
-          "power": 10.0
-        },
-        {
-          "id": "ls2vw6pxvs",
+          "id": "ls8a6dc658",
           "kind": "step",
           "points": [],
           "z": 0.0,
-          "stair": "s7g1gh890",
+          "stair": "s3esk71qv",
           "power": 10.0
+        }
+      ],
+      "slat_screens": [
+        {
+          "id": "sl5cjdpd3w",
+          "wall": "w8wgw53xb",
+          "side": "left",
+          "start": 1.9,
+          "end": 3.6,
+          "offset": 0.12,
+          "bottom": 0.0,
+          "top": 2.8,
+          "slat_width": 0.07,
+          "slat_depth": 0.04,
+          "gap": 0.05,
+          "direction": "vertical",
+          "material": "timber_cladding"
         }
       ]
     },
     {
-      "id": "f2x951qk8",
+      "id": "f8r2bb73x",
       "name": "Upper floor",
       "image": "plans/villa-01-upper.png",
       "ceiling_height": 3.0,
       "points": [
         {
-          "id": "p418wgp10",
+          "id": "p75jafzbd",
           "x": 5.15,
           "y": 4.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p60c1xk01",
-          "x": 9.65,
+          "id": "p1fyjzdzm",
+          "x": 15.15,
           "y": 4.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p8xx6p0h9",
-          "x": 14.15,
-          "y": 4.15,
-          "corner_radius": 0.0
-        },
-        {
-          "id": "p3ebj2nk6",
+          "id": "p13mrjd8d",
           "x": 19.15,
           "y": 4.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p0cmg3x73",
+          "id": "p6y9sxv07",
           "x": 5.15,
-          "y": 8.15,
+          "y": 9.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p52amdama",
-          "x": 9.65,
-          "y": 8.15,
+          "id": "p77pbq3mn",
+          "x": 11.15,
+          "y": 9.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p14mhkvxe",
-          "x": 14.15,
-          "y": 8.15,
+          "id": "p6k2zvzy1",
+          "x": 15.15,
+          "y": 9.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p2g89wkn8",
+          "id": "p9yj1av7v",
+          "x": 19.15,
+          "y": 9.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p251fa41z",
           "x": 5.15,
-          "y": 13.65,
+          "y": 12.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p97w596vt",
-          "x": 14.15,
-          "y": 13.65,
+          "id": "p6snyf784",
+          "x": 11.15,
+          "y": 12.15,
           "corner_radius": 0.0
         },
         {
-          "id": "p5kfrt0rf",
+          "id": "p34tccsfd",
+          "x": 15.15,
+          "y": 12.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p82cfy10t",
           "x": 19.15,
-          "y": 13.65,
-          "corner_radius": 0.0
-        },
-        {
-          "id": "p2tn1j7vh",
-          "x": 14.15,
-          "y": 10.15,
-          "corner_radius": 0.0
-        },
-        {
-          "id": "p9z0kgd3f",
-          "x": 19.15,
-          "y": 10.15,
+          "y": 12.15,
           "corner_radius": 0.0
         }
       ],
       "walls": [
         {
-          "id": "w3pa1brkq",
-          "from": "p418wgp10",
-          "to": "p60c1xk01",
-          "thickness": 0.3,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w7hg9hr03",
-          "from": "p60c1xk01",
-          "to": "p8xx6p0h9",
-          "thickness": 0.3,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w5et02k70",
-          "from": "p8xx6p0h9",
-          "to": "p3ebj2nk6",
-          "thickness": 0.3,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w1q80p9an",
-          "from": "p0cmg3x73",
-          "to": "p52amdama",
-          "thickness": 0.12,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w9y2aknbv",
-          "from": "p52amdama",
-          "to": "p14mhkvxe",
-          "thickness": 0.12,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w3adheqbc",
-          "from": "p2g89wkn8",
-          "to": "p97w596vt",
+          "id": "w14nys6d8",
+          "from": "p75jafzbd",
+          "to": "p1fyjzdzm",
           "thickness": 0.3,
           "height": null,
           "bulge": 0.0,
@@ -944,143 +839,187 @@
           "material_outside": null,
           "cladding": [
             {
-              "id": "cz22qaasg8",
-              "side": "right",
-              "start": 0.0,
-              "end": 9.0,
-              "bottom": 0.0,
-              "top": 3.0,
-              "depth": 0.04,
-              "material": "timber_cladding"
-            }
-          ]
-        },
-        {
-          "id": "w47gzc204",
-          "from": "p97w596vt",
-          "to": "p5kfrt0rf",
-          "thickness": 0.3,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": [
-            {
-              "id": "cz6dqxtzsk",
-              "side": "right",
-              "start": 0.0,
-              "end": 4.999999999999998,
-              "bottom": 0.0,
-              "top": 3.0,
-              "depth": 0.04,
-              "material": "timber_cladding"
-            }
-          ]
-        },
-        {
-          "id": "w6m3smrkr",
-          "from": "p2tn1j7vh",
-          "to": "p9z0kgd3f",
-          "thickness": 0.12,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w17xe296m",
-          "from": "p418wgp10",
-          "to": "p0cmg3x73",
-          "thickness": 0.3,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w5zakwhpb",
-          "from": "p0cmg3x73",
-          "to": "p2g89wkn8",
-          "thickness": 0.3,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w45k28xkq",
-          "from": "p60c1xk01",
-          "to": "p52amdama",
-          "thickness": 0.12,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w423sfj62",
-          "from": "p8xx6p0h9",
-          "to": "p14mhkvxe",
-          "thickness": 0.12,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w437522yk",
-          "from": "p14mhkvxe",
-          "to": "p2tn1j7vh",
-          "thickness": 0.12,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w4gb0bfav",
-          "from": "p2tn1j7vh",
-          "to": "p97w596vt",
-          "thickness": 0.12,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": []
-        },
-        {
-          "id": "w6971bn4j",
-          "from": "p3ebj2nk6",
-          "to": "p9z0kgd3f",
-          "thickness": 0.3,
-          "height": null,
-          "bulge": 0.0,
-          "material_inside": null,
-          "material_outside": null,
-          "cladding": [
-            {
-              "id": "cz4fqwdwzk",
+              "id": "cz51prq0er",
               "side": "left",
               "start": 0.0,
-              "end": 6.0,
+              "end": 3.0,
               "bottom": 0.0,
               "top": 3.0,
-              "depth": 0.05,
+              "depth": 0.04,
               "material": "stone_cladding"
             }
           ]
         },
         {
-          "id": "w2f89k3p1",
-          "from": "p9z0kgd3f",
-          "to": "p5kfrt0rf",
+          "id": "w2xhfxz58",
+          "from": "p1fyjzdzm",
+          "to": "p13mrjd8d",
           "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": [
+            {
+              "id": "cz6a01naqm",
+              "side": "left",
+              "start": 0.3,
+              "end": 3.6999999999999984,
+              "bottom": 0.0,
+              "top": 3.0,
+              "depth": 0.04,
+              "material": "timber_cladding"
+            }
+          ]
+        },
+        {
+          "id": "w9r2zwpmy",
+          "from": "p6y9sxv07",
+          "to": "p77pbq3mn",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w9q6wyzsf",
+          "from": "p77pbq3mn",
+          "to": "p6k2zvzy1",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w223yp1d2",
+          "from": "p6k2zvzy1",
+          "to": "p9yj1av7v",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w24x6yf51",
+          "from": "p251fa41z",
+          "to": "p6snyf784",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w56y4b1sw",
+          "from": "p6snyf784",
+          "to": "p34tccsfd",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w61s0keas",
+          "from": "p34tccsfd",
+          "to": "p82cfy10t",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w65b6tnp2",
+          "from": "p75jafzbd",
+          "to": "p6y9sxv07",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": [
+            {
+              "id": "cz4xxahdz8",
+              "side": "right",
+              "start": 0.0,
+              "end": 4.0,
+              "bottom": 0.0,
+              "top": 3.0,
+              "depth": 0.04,
+              "material": "stone_cladding"
+            }
+          ]
+        },
+        {
+          "id": "w38109n9g",
+          "from": "p6y9sxv07",
+          "to": "p251fa41z",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w91hcbhf5",
+          "from": "p1fyjzdzm",
+          "to": "p6k2zvzy1",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w5d4prc2y",
+          "from": "p6k2zvzy1",
+          "to": "p34tccsfd",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w2bktw1p3",
+          "from": "p13mrjd8d",
+          "to": "p9yj1av7v",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w8n44zbbv",
+          "from": "p9yj1av7v",
+          "to": "p82cfy10t",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w32em4sv9",
+          "from": "p77pbq3mn",
+          "to": "p6snyf784",
+          "thickness": 0.12,
           "height": null,
           "bulge": 0.0,
           "material_inside": null,
@@ -1090,27 +1029,14 @@
       ],
       "rooms": [
         {
-          "id": "r69j26jjf",
-          "type": "bathroom",
-          "walls": [
-            "w17xe296m",
-            "w3pa1brkq",
-            "w45k28xkq",
-            "w1q80p9an"
-          ],
-          "floor_material": "grey_tile",
-          "wall_material": null,
-          "ceiling_material": null,
-          "dressing": true
-        },
-        {
-          "id": "r617ng499",
+          "id": "r23zwvb76",
           "type": "bedroom",
           "walls": [
-            "w423sfj62",
-            "w9y2aknbv",
-            "w45k28xkq",
-            "w7hg9hr03"
+            "w14nys6d8",
+            "w91hcbhf5",
+            "w9q6wyzsf",
+            "w9r2zwpmy",
+            "w65b6tnp2"
           ],
           "floor_material": "oak_planks",
           "wall_material": null,
@@ -1118,14 +1044,13 @@
           "dressing": true
         },
         {
-          "id": "r12cyas9b",
+          "id": "r55th1am0",
           "type": "hall",
           "walls": [
-            "w423sfj62",
-            "w5et02k70",
-            "w6971bn4j",
-            "w6m3smrkr",
-            "w437522yk"
+            "w223yp1d2",
+            "w91hcbhf5",
+            "w2xhfxz58",
+            "w2bktw1p3"
           ],
           "floor_material": "grey_tile",
           "wall_material": null,
@@ -1133,15 +1058,27 @@
           "dressing": true
         },
         {
-          "id": "r2xe96et6",
+          "id": "r6prv0prd",
+          "type": "bathroom",
+          "walls": [
+            "w24x6yf51",
+            "w38109n9g",
+            "w9r2zwpmy",
+            "w32em4sv9"
+          ],
+          "floor_material": "grey_tile",
+          "wall_material": null,
+          "ceiling_material": null,
+          "dressing": true
+        },
+        {
+          "id": "r09cfgenh",
           "type": "bedroom",
           "walls": [
-            "w1q80p9an",
-            "w9y2aknbv",
-            "w437522yk",
-            "w4gb0bfav",
-            "w3adheqbc",
-            "w5zakwhpb"
+            "w32em4sv9",
+            "w9q6wyzsf",
+            "w5d4prc2y",
+            "w56y4b1sw"
           ],
           "floor_material": "oak_planks",
           "wall_material": null,
@@ -1149,13 +1086,13 @@
           "dressing": true
         },
         {
-          "id": "r1v8wyhvb",
+          "id": "r1qy9s9b8",
           "type": "bedroom",
           "walls": [
-            "w2f89k3p1",
-            "w47gzc204",
-            "w4gb0bfav",
-            "w6m3smrkr"
+            "w223yp1d2",
+            "w8n44zbbv",
+            "w61s0keas",
+            "w5d4prc2y"
           ],
           "floor_material": "oak_planks",
           "wall_material": null,
@@ -1165,132 +1102,12 @@
       ],
       "openings": [
         {
-          "id": "o8mxrnxcp",
-          "wall": "w3pa1brkq",
-          "offset": 1.8499999999999999,
-          "type": "window",
-          "shape": "rectangle",
-          "width": 2.0,
-          "height": 1.2,
-          "sill": 0.9,
-          "hinge": "start",
-          "swing": "right",
-          "frame": null,
-          "auto_frame": true,
-          "fill": "fixed_window"
-        },
-        {
-          "id": "o4fcqbzcb",
-          "wall": "w7hg9hr03",
-          "offset": 2.3499999999999996,
-          "type": "window",
-          "shape": "rectangle",
-          "width": 2.0,
-          "height": 1.2,
-          "sill": 0.9,
-          "hinge": "start",
-          "swing": "right",
-          "frame": null,
-          "auto_frame": true,
-          "fill": "fixed_window"
-        },
-        {
-          "id": "o6xsap68r",
-          "wall": "w5et02k70",
-          "offset": 2.5499999999999985,
-          "type": "window",
-          "shape": "rectangle",
-          "width": 1.8,
-          "height": 1.2,
-          "sill": 0.9,
-          "hinge": "start",
-          "swing": "right",
-          "frame": null,
-          "auto_frame": true,
-          "fill": null
-        },
-        {
-          "id": "o3kt11p5n",
-          "wall": "w1q80p9an",
-          "offset": 1.2999999999999998,
+          "id": "o222jt0ew",
+          "wall": "w14nys6d8",
+          "offset": 7.8500000000000005,
           "type": "door",
           "shape": "rectangle",
-          "width": 0.9,
-          "height": 2.1,
-          "sill": 0.0,
-          "hinge": "start",
-          "swing": "left",
-          "frame": null,
-          "auto_frame": true,
-          "fill": null
-        },
-        {
-          "id": "o7kgj4wqj",
-          "wall": "w3adheqbc",
-          "offset": 4.35,
-          "type": "window",
-          "shape": "rectangle",
-          "width": 6.0,
-          "height": 1.2,
-          "sill": 0.0,
-          "hinge": "start",
-          "swing": "right",
-          "frame": null,
-          "auto_frame": true,
-          "fill": "glass_wall"
-        },
-        {
-          "id": "o22k97gsr",
-          "wall": "w47gzc204",
-          "offset": 2.3499999999999996,
-          "type": "window",
-          "shape": "rectangle",
-          "width": 3.0,
-          "height": 1.2,
-          "sill": 0.9,
-          "hinge": "start",
-          "swing": "right",
-          "frame": null,
-          "auto_frame": true,
-          "fill": null
-        },
-        {
-          "id": "o31r8dey9",
-          "wall": "w6m3smrkr",
-          "offset": 1.6999999999999993,
-          "type": "door",
-          "shape": "rectangle",
-          "width": 0.9,
-          "height": 2.1,
-          "sill": 0.0,
-          "hinge": "start",
-          "swing": "right",
-          "frame": null,
-          "auto_frame": true,
-          "fill": null
-        },
-        {
-          "id": "o9fbw7wre",
-          "wall": "w17xe296m",
-          "offset": 1.6500000000000004,
-          "type": "window",
-          "shape": "rectangle",
-          "width": 2.0,
-          "height": 1.2,
-          "sill": 0.9,
-          "hinge": "start",
-          "swing": "right",
-          "frame": null,
-          "auto_frame": true,
-          "fill": null
-        },
-        {
-          "id": "o11796d2c",
-          "wall": "w5zakwhpb",
-          "offset": 2.8499999999999996,
-          "type": "door",
-          "shape": "rectangle",
-          "width": 3.0,
+          "width": 4.0,
           "height": 1.2,
           "sill": 0.9,
           "hinge": "start",
@@ -1300,38 +1117,68 @@
           "fill": "sliding_door"
         },
         {
-          "id": "o6a9jzeys",
-          "wall": "w423sfj62",
-          "offset": 1.0999999999999996,
-          "type": "door",
+          "id": "o7mm8h5bc",
+          "wall": "w2xhfxz58",
+          "offset": 1.8499999999999994,
+          "type": "window",
           "shape": "rectangle",
-          "width": 0.9,
-          "height": 2.1,
-          "sill": 0.0,
-          "hinge": "end",
+          "width": 2.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
           "swing": "right",
           "frame": null,
           "auto_frame": true,
           "fill": null
         },
         {
-          "id": "o19bwkzey",
-          "wall": "w437522yk",
-          "offset": 1.0999999999999996,
+          "id": "o19ngp65r",
+          "wall": "w9r2zwpmy",
+          "offset": 1.2999999999999998,
           "type": "door",
           "shape": "rectangle",
           "width": 0.9,
           "height": 2.1,
           "sill": 0.0,
-          "hinge": "end",
+          "hinge": "start",
           "swing": "right",
           "frame": null,
           "auto_frame": true,
           "fill": null
         },
         {
-          "id": "o5esa9qvb",
-          "wall": "w6971bn4j",
+          "id": "o3nnsc0sr",
+          "wall": "w223yp1d2",
+          "offset": 1.2999999999999987,
+          "type": "door",
+          "shape": "rectangle",
+          "width": 0.9,
+          "height": 2.1,
+          "sill": 0.0,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o2pp1xw7z",
+          "wall": "w24x6yf51",
+          "offset": 2.3499999999999996,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 2.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o7sd6rrry",
+          "wall": "w56y4b1sw",
           "offset": 1.8499999999999996,
           "type": "window",
           "shape": "rectangle",
@@ -1345,9 +1192,99 @@
           "fill": null
         },
         {
-          "id": "o8qd95m28",
-          "wall": "w2f89k3p1",
+          "id": "o05cbsc5v",
+          "wall": "w61s0keas",
+          "offset": 1.8499999999999994,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 2.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o3v5ebqx4",
+          "wall": "w65b6tnp2",
+          "offset": 2.3499999999999996,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 3.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": "fixed_window"
+        },
+        {
+          "id": "o39y36836",
+          "wall": "w38109n9g",
+          "offset": 1.4000000000000004,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 1.5,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o4s0jg260",
+          "wall": "w91hcbhf5",
+          "offset": 4.1,
+          "type": "door",
+          "shape": "rectangle",
+          "width": 0.9,
+          "height": 2.1,
+          "sill": 0.0,
+          "hinge": "end",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o8zd3c2bc",
+          "wall": "w5d4prc2y",
+          "offset": 1.3000000000000007,
+          "type": "door",
+          "shape": "rectangle",
+          "width": 0.9,
+          "height": 2.1,
+          "sill": 0.0,
+          "hinge": "end",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o8ka28my0",
+          "wall": "w2bktw1p3",
           "offset": 1.8499999999999996,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 2.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o5cn3gcve",
+          "wall": "w8n44zbbv",
+          "offset": 1.3499999999999996,
           "type": "window",
           "shape": "rectangle",
           "width": 2.0,
@@ -1362,28 +1299,11 @@
       ],
       "items": [
         {
-          "id": "i8hcf7g60",
+          "id": "i7js705rw",
           "asset": "bed",
-          "room": "r2xe96et6",
-          "x": 12.0,
-          "y": 10.3,
-          "z": 0.0,
-          "rotation": 0.0,
-          "wall": null,
-          "size": {
-            "width": 1.6,
-            "depth": 2.1,
-            "height": 1.0
-          },
-          "generator": null,
-          "on": null
-        },
-        {
-          "id": "i1akxgm66",
-          "asset": "bed",
-          "room": "r1v8wyhvb",
-          "x": 15.3,
-          "y": 11.9,
+          "room": "r1qy9s9b8",
+          "x": 17.3,
+          "y": 11.0,
           "z": 0.0,
           "rotation": 270.0,
           "wall": null,
@@ -1396,11 +1316,11 @@
           "on": null
         },
         {
-          "id": "i0p275ay2",
+          "id": "i1qa99v0q",
           "asset": "shelf",
-          "room": "r2xe96et6",
-          "x": 13.91,
-          "y": 10.855,
+          "room": "r23zwvb76",
+          "x": 14.91,
+          "y": 6.695,
           "z": 0.0,
           "rotation": 90.0,
           "wall": null,
@@ -1413,14 +1333,14 @@
           "on": null
         },
         {
-          "id": "i9rbzz0e3",
+          "id": "i9tknhya1",
           "asset": "picture",
-          "room": "r2xe96et6",
-          "x": 7.4,
-          "y": 8.225,
+          "room": "r23zwvb76",
+          "x": 10.15,
+          "y": 4.315,
           "z": 0.975,
           "rotation": 0.0,
-          "wall": "w1q80p9an",
+          "wall": "w14nys6d8",
           "size": {
             "width": 0.6,
             "depth": 0.03,
@@ -1430,11 +1350,11 @@
           "on": null
         },
         {
-          "id": "i7s0zngdc",
+          "id": "i1w5bt1v5",
           "asset": "shelf",
-          "room": "r1v8wyhvb",
-          "x": 17.563,
-          "y": 10.39,
+          "room": "r1qy9s9b8",
+          "x": 17.863,
+          "y": 9.39,
           "z": 0.0,
           "rotation": 0.0,
           "wall": null,
@@ -1447,14 +1367,14 @@
           "on": null
         },
         {
-          "id": "i3q0ecz7m",
+          "id": "i7bpm5tps",
           "asset": "picture",
-          "room": "r1v8wyhvb",
-          "x": 16.65,
-          "y": 10.225,
+          "room": "r1qy9s9b8",
+          "x": 17.55,
+          "y": 9.225,
           "z": 0.975,
           "rotation": 0.0,
-          "wall": "w6m3smrkr",
+          "wall": "w223yp1d2",
           "size": {
             "width": 0.6,
             "depth": 0.03,
@@ -1464,11 +1384,11 @@
           "on": null
         },
         {
-          "id": "i5ec4zwsn",
+          "id": "i5zhfz2dw",
           "asset": "table",
-          "room": "r617ng499",
-          "x": 11.9,
-          "y": 4.73,
+          "room": "r09cfgenh",
+          "x": 13.15,
+          "y": 9.64,
           "z": 0.0,
           "rotation": 0.0,
           "wall": null,
@@ -1481,11 +1401,11 @@
           "on": null
         },
         {
-          "id": "i0tc1yt66",
+          "id": "i6rzsxjcy",
           "asset": "shelf",
-          "room": "r617ng499",
-          "x": 9.89,
-          "y": 6.195,
+          "room": "r09cfgenh",
+          "x": 11.39,
+          "y": 10.605,
           "z": 0.0,
           "rotation": 270.0,
           "wall": null,
@@ -1498,14 +1418,14 @@
           "on": null
         },
         {
-          "id": "i0ajhvrah",
+          "id": "i2r530rwm",
           "asset": "picture",
-          "room": "r12cyas9b",
+          "room": "r55th1am0",
           "x": 18.985,
-          "y": 7.75,
+          "y": 7.65,
           "z": 0.975,
           "rotation": 90.0,
-          "wall": "w6971bn4j",
+          "wall": "w2bktw1p3",
           "size": {
             "width": 0.6,
             "depth": 0.03,
@@ -1523,97 +1443,97 @@
       "stairs": [],
       "lights": [
         {
-          "id": "l3s07zyz3",
+          "id": "l3r6azfcw",
           "kind": "ceiling",
-          "room": "r69j26jjf",
-          "x": 7.445,
-          "y": 6.195,
+          "room": "r23zwvb76",
+          "x": 10.195,
+          "y": 6.695,
           "z": 2.9
         },
         {
-          "id": "l8mftd0c4",
+          "id": "l8mdb6q4t",
           "kind": "ceiling",
-          "room": "r617ng499",
-          "x": 11.9,
-          "y": 6.195,
+          "room": "r6prv0prd",
+          "x": 8.195,
+          "y": 10.605,
           "z": 2.9
         },
         {
-          "id": "l2hp8xpqm",
+          "id": "l3mwy28eh",
           "kind": "ceiling",
-          "room": "r2xe96et6",
-          "x": 9.695,
-          "y": 10.855,
+          "room": "r09cfgenh",
+          "x": 13.15,
+          "y": 10.605,
           "z": 2.9
         },
         {
-          "id": "l8p46zxpy",
+          "id": "l1zjpz3cb",
           "kind": "ceiling",
-          "room": "r12cyas9b",
-          "x": 16.605,
-          "y": 7.195,
+          "room": "r55th1am0",
+          "x": 17.105,
+          "y": 6.695,
           "z": 2.9
         },
         {
-          "id": "l2dpg7byv",
+          "id": "l86zc8484",
           "kind": "ceiling",
-          "room": "r1v8wyhvb",
-          "x": 16.605,
-          "y": 11.855,
+          "room": "r1qy9s9b8",
+          "x": 17.105,
+          "y": 10.605,
           "z": 2.9
         }
       ],
       "decks": [
         {
-          "id": "dk7e9rwqgz",
+          "id": "dk669h19nj",
           "outline": [
             {
-              "x": 3.4,
-              "y": 9.5
+              "x": 11.0,
+              "y": 2.0
             },
             {
-              "x": 5.0,
-              "y": 9.5
+              "x": 19.3,
+              "y": 2.0
             },
             {
-              "x": 5.0,
-              "y": 12.9
+              "x": 19.3,
+              "y": 4.0
             },
             {
-              "x": 3.4,
-              "y": 12.9
+              "x": 11.0,
+              "y": 4.0
             }
           ],
           "top": 0.0,
-          "thickness": 0.15,
-          "material": "oak_planks",
+          "thickness": 0.3,
+          "material": "light_render",
           "skirt": false,
           "skirt_material": null
         }
       ],
       "railings": [
         {
-          "id": "rl287b710k",
+          "id": "rl95n56nq3",
           "points": [
             {
-              "x": 5.0,
-              "y": 12.9
+              "x": 11.0,
+              "y": 4.0
             },
             {
-              "x": 3.4,
-              "y": 12.9
+              "x": 11.0,
+              "y": 2.0
             },
             {
-              "x": 3.4,
-              "y": 9.5
+              "x": 19.3,
+              "y": 2.0
             },
             {
-              "x": 5.0,
-              "y": 9.5
+              "x": 19.3,
+              "y": 3.9999999999999964
             }
           ],
           "closed": false,
-          "host": "dk7e9rwqgz",
+          "host": "dk669h19nj",
           "base": 0.0,
           "height": 1.05,
           "style": "glass",
@@ -1621,46 +1541,245 @@
           "glass_material": "clear_glass"
         }
       ],
-      "canopies": [],
+      "canopies": [
+        {
+          "id": "cn8kx00x4r",
+          "outline": [
+            {
+              "x": 10.8,
+              "y": 1.8
+            },
+            {
+              "x": 19.5,
+              "y": 1.8
+            },
+            {
+              "x": 19.5,
+              "y": 4.15
+            },
+            {
+              "x": 10.8,
+              "y": 4.15
+            }
+          ],
+          "height": 3.0,
+          "thickness": 0.4,
+          "roof": {
+            "type": "green",
+            "pitch": 30.0,
+            "overhang": 0.05,
+            "parapet": 0.0,
+            "direction": null,
+            "second_pitch": 15.0,
+            "break_ratio": 0.5,
+            "ridge_offset": 0.0,
+            "rise": 1.0
+          },
+          "material": "grass",
+          "underside_material": "wood_soffit",
+          "fascia_material": "light_render"
+        }
+      ],
       "dormers": [],
       "light_strips": [
         {
-          "id": "ls8cyesvpa",
+          "id": "ls1ggx1jpv",
           "kind": "soffit",
           "points": [
             {
-              "x": 4.7,
-              "y": 3.6
+              "x": 10.9,
+              "y": 1.95
             },
             {
-              "x": 19.6,
-              "y": 3.6
+              "x": 19.4,
+              "y": 1.95
             },
             {
-              "x": 19.6,
-              "y": 14.4
-            },
-            {
-              "x": 4.7,
-              "y": 14.4
-            },
-            {
-              "x": 4.7,
-              "y": 3.6
+              "x": 19.4,
+              "y": 4.0
             }
           ],
-          "z": 3.0,
+          "z": 2.95,
           "stair": null,
-          "power": 14.0
+          "power": 16.0
+        }
+      ],
+      "slat_screens": [
+        {
+          "id": "sl0xkmsn0k",
+          "wall": "w14nys6d8",
+          "side": "left",
+          "start": 3.2,
+          "end": 5.9,
+          "offset": 0.12,
+          "bottom": 0.0,
+          "top": 2.9,
+          "slat_width": 0.07,
+          "slat_depth": 0.04,
+          "gap": 0.05,
+          "direction": "vertical",
+          "material": "timber_cladding"
         }
       ]
+    },
+    {
+      "id": "f3de79xfm",
+      "name": "Tower",
+      "image": "plans/villa-01-tower.png",
+      "ceiling_height": 1.8,
+      "points": [
+        {
+          "id": "p0an4cdtf",
+          "x": 5.15,
+          "y": 4.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p9ym2142t",
+          "x": 8.15,
+          "y": 4.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p339dgd4h",
+          "x": 5.15,
+          "y": 8.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p1bds6t6t",
+          "x": 8.15,
+          "y": 8.15,
+          "corner_radius": 0.0
+        }
+      ],
+      "walls": [
+        {
+          "id": "w6bksb8gv",
+          "from": "p0an4cdtf",
+          "to": "p9ym2142t",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": [
+            {
+              "id": "cz03aqfwab",
+              "side": "left",
+              "start": 0.0,
+              "end": 3.0,
+              "bottom": 0.0,
+              "top": 1.8,
+              "depth": 0.04,
+              "material": "stone_cladding"
+            }
+          ]
+        },
+        {
+          "id": "w4n6zge7y",
+          "from": "p339dgd4h",
+          "to": "p1bds6t6t",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": [
+            {
+              "id": "cz3c1eskfr",
+              "side": "right",
+              "start": 0.0,
+              "end": 3.0,
+              "bottom": 0.0,
+              "top": 1.8,
+              "depth": 0.04,
+              "material": "stone_cladding"
+            }
+          ]
+        },
+        {
+          "id": "w2dgd0vky",
+          "from": "p0an4cdtf",
+          "to": "p339dgd4h",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": [
+            {
+              "id": "cz7jtbpkye",
+              "side": "right",
+              "start": 0.0,
+              "end": 4.0,
+              "bottom": 0.0,
+              "top": 1.8,
+              "depth": 0.04,
+              "material": "stone_cladding"
+            }
+          ]
+        },
+        {
+          "id": "w2qp2928m",
+          "from": "p9ym2142t",
+          "to": "p1bds6t6t",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": [
+            {
+              "id": "cz518vtv6t",
+              "side": "left",
+              "start": 0.0,
+              "end": 4.0,
+              "bottom": 0.0,
+              "top": 1.8,
+              "depth": 0.04,
+              "material": "stone_cladding"
+            }
+          ]
+        }
+      ],
+      "rooms": [
+        {
+          "id": "r28z7bkkj",
+          "type": null,
+          "walls": [
+            "w2dgd0vky",
+            "w6bksb8gv",
+            "w2qp2928m",
+            "w4n6zge7y"
+          ],
+          "floor_material": null,
+          "wall_material": null,
+          "ceiling_material": null,
+          "dressing": true
+        }
+      ],
+      "openings": [],
+      "items": [],
+      "slab_thickness": 0.2,
+      "image_offset": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "stairs": [],
+      "lights": [],
+      "decks": [],
+      "railings": [],
+      "canopies": [],
+      "dormers": [],
+      "light_strips": []
     }
   ],
   "roof": {
     "type": "flat",
     "pitch": 30.0,
     "overhang": 0.15,
-    "parapet": 0.45,
+    "parapet": 0.4,
     "direction": null,
     "second_pitch": 15.0,
     "break_ratio": 0.5,
@@ -1669,15 +1788,15 @@
   },
   "roof_sections": [
     {
-      "id": "rf078kfr9c",
-      "floor": "f1",
+      "id": "rf743jp037",
+      "floor": "f8r2bb73x",
       "x": 12.15,
-      "y": 3.5,
+      "y": 9.0,
       "settings": {
-        "type": "green",
+        "type": "flat",
         "pitch": 30.0,
         "overhang": 0.15,
-        "parapet": 0.3,
+        "parapet": 0.4,
         "direction": null,
         "second_pitch": 15.0,
         "break_ratio": 0.5,
@@ -1687,15 +1806,15 @@
       "material": null
     },
     {
-      "id": "rf8c109ehs",
-      "floor": "f2x951qk8",
-      "x": 12.15,
-      "y": 9.0,
+      "id": "rf28mk4h82",
+      "floor": "f3de79xfm",
+      "x": 6.65,
+      "y": 6.15,
       "settings": {
         "type": "flat",
         "pitch": 30.0,
-        "overhang": 0.9,
-        "parapet": 0.5,
+        "overhang": 0.1,
+        "parapet": 0.3,
         "direction": null,
         "second_pitch": 15.0,
         "break_ratio": 0.5,
@@ -1714,7 +1833,7 @@
     },
     "boundaries": [
       {
-        "id": "sb9bfv1v8f",
+        "id": "sb1t0re82f",
         "kind": "wall",
         "points": [
           {
@@ -1727,22 +1846,89 @@
           }
         ],
         "closed": false,
-        "height": 1.0,
-        "thickness": 0.25,
+        "height": 1.6,
+        "thickness": 0.2,
         "style": "posts_rails",
-        "material": "concrete",
+        "material": "light_render",
         "gates": [
           {
-            "id": "g7bt0mc1x",
-            "offset": 15.65,
-            "width": 1.4,
+            "id": "g9ng3qqes",
+            "offset": 12.3,
+            "width": 3.6,
+            "sliding": true,
+            "material": "timber_cladding"
+          },
+          {
+            "id": "g80avmcvk",
+            "offset": 15.15,
+            "width": 1.1,
             "sliding": false,
             "material": "timber_cladding"
           }
         ]
       },
       {
-        "id": "sb5mvkkyqf",
+        "id": "sb10fz82ha",
+        "kind": "wall",
+        "points": [
+          {
+            "x": 10.95,
+            "y": -1.5
+          },
+          {
+            "x": 11.35,
+            "y": -1.5
+          }
+        ],
+        "closed": false,
+        "height": 2.0,
+        "thickness": 0.5,
+        "style": "posts_rails",
+        "material": "light_render",
+        "gates": []
+      },
+      {
+        "id": "sb6xm7a0ak",
+        "kind": "wall",
+        "points": [
+          {
+            "x": 15.35,
+            "y": -1.5
+          },
+          {
+            "x": 15.75,
+            "y": -1.5
+          }
+        ],
+        "closed": false,
+        "height": 2.0,
+        "thickness": 0.5,
+        "style": "posts_rails",
+        "material": "light_render",
+        "gates": []
+      },
+      {
+        "id": "sb5nq11rgs",
+        "kind": "wall",
+        "points": [
+          {
+            "x": 16.95,
+            "y": -1.5
+          },
+          {
+            "x": 17.349999999999998,
+            "y": -1.5
+          }
+        ],
+        "closed": false,
+        "height": 2.0,
+        "thickness": 0.5,
+        "style": "posts_rails",
+        "material": "light_render",
+        "gates": []
+      },
+      {
+        "id": "sb8j4dmwdj",
         "kind": "fence",
         "points": [
           {
@@ -1772,11 +1958,11 @@
     ],
     "surfaces": [
       {
-        "id": "ss759awntt",
-        "kind": "path",
+        "id": "ss9rdznqke",
+        "kind": "driveway",
         "outline": [
           {
-            "x": 16.1,
+            "x": 10.8,
             "y": -1.5
           },
           {
@@ -1785,27 +1971,51 @@
           },
           {
             "x": 17.2,
-            "y": 3.0
+            "y": 2.0
           },
           {
-            "x": 16.1,
-            "y": 3.0
+            "x": 10.8,
+            "y": 2.0
           }
         ],
-        "thickness": 0.04,
+        "thickness": 0.03,
         "material": "concrete"
       },
       {
-        "id": "ss7qm3131n",
+        "id": "ss58gj7pbz",
+        "kind": "path",
+        "outline": [
+          {
+            "x": 15.6,
+            "y": -1.5
+          },
+          {
+            "x": 16.7,
+            "y": -1.5
+          },
+          {
+            "x": 16.7,
+            "y": 3.95
+          },
+          {
+            "x": 15.6,
+            "y": 3.95
+          }
+        ],
+        "thickness": 0.04,
+        "material": "grey_tile"
+      },
+      {
+        "id": "ss7py70yxw",
         "kind": "paving",
         "outline": [
           {
             "x": 19.6,
-            "y": 3.2
+            "y": 4.2
           },
           {
             "x": 20.8,
-            "y": 3.2
+            "y": 4.2
           },
           {
             "x": 20.8,
@@ -1820,7 +2030,7 @@
         "material": "grey_tile"
       },
       {
-        "id": "ss38hrq482",
+        "id": "ss9v3e9xj2",
         "kind": "paving",
         "outline": [
           {
@@ -1842,102 +2052,6 @@
         ],
         "thickness": 0.04,
         "material": "grey_tile"
-      },
-      {
-        "id": "ss83p6ch8h",
-        "kind": "lawn",
-        "outline": [
-          {
-            "x": 2.0,
-            "y": 0.4
-          },
-          {
-            "x": 9.5,
-            "y": 0.4
-          },
-          {
-            "x": 9.5,
-            "y": 2.2
-          },
-          {
-            "x": 2.0,
-            "y": 2.2
-          }
-        ],
-        "thickness": 0.18,
-        "material": "grass"
-      },
-      {
-        "id": "ss1y39sk4a",
-        "kind": "lawn",
-        "outline": [
-          {
-            "x": 12.0,
-            "y": 0.4
-          },
-          {
-            "x": 14.4,
-            "y": 0.4
-          },
-          {
-            "x": 14.4,
-            "y": 2.2
-          },
-          {
-            "x": 12.0,
-            "y": 2.2
-          }
-        ],
-        "thickness": 0.18,
-        "material": "grass"
-      },
-      {
-        "id": "ss6k3nvtjd",
-        "kind": "lawn",
-        "outline": [
-          {
-            "x": 1.8,
-            "y": 15.0
-          },
-          {
-            "x": 4.6,
-            "y": 15.0
-          },
-          {
-            "x": 4.6,
-            "y": 18.2
-          },
-          {
-            "x": 1.8,
-            "y": 18.2
-          }
-        ],
-        "thickness": 0.18,
-        "material": "grass"
-      },
-      {
-        "id": "ss5pbtf8d7",
-        "kind": "lawn",
-        "outline": [
-          {
-            "x": 15.4,
-            "y": 15.6
-          },
-          {
-            "x": 21.0,
-            "y": 15.6
-          },
-          {
-            "x": 21.0,
-            "y": 18.2
-          },
-          {
-            "x": 15.4,
-            "y": 18.2
-          }
-        ],
-        "thickness": 0.18,
-        "material": "grass"
       }
     ]
   },

@@ -555,52 +555,58 @@ HOUSE = {
     },
 }
 
-# The two floors of villa-01, in image pixels at 100 per metre, in the same shape as HOUSE. The ground floor is
-# 14 by 9 m with an open living room along the garden side (the bottom of the image), a stair hall at the back
-# right and a guest room. The upper floor is set back 1 m at the street side (the top of the image) and reaches
-# 1.5 m past the ground floor over the garden, so it hangs over the deck. Both floors share their left and
-# right outer walls.
+# The floors of villa-01, in image pixels at 100 per metre, in the same shape as HOUSE. The street is at the top of
+# the image. Both main floors are 14 by 8 m with the same outline; the upper floor gets a balcony over the front
+# from the project script. The tower floor is a small box on the left front corner above the upper floor.
 VILLA = {
     "ground": {
         "image": "villa-01-ground.png",
         "size": (2000, 1500),
-        "rect": (515, 315, 1915, 1215),
-        "inner": [(1415, 315, 1415, 715), (1415, 715, 1415, 1215), (1415, 715, 1915, 715)],
-        "rooms": [(515, 315, 1415, 1215), (1415, 315, 1915, 715), (1415, 715, 1915, 1215)],
+        "rect": (515, 415, 1915, 1215),
+        "inner": [(1515, 415, 1515, 915), (1515, 915, 1515, 1215), (1515, 915, 1915, 915)],
+        "rooms": [(515, 415, 1515, 1215), (1515, 415, 1915, 915), (1515, 915, 1915, 1215)],
         "gaps": [
-            ("window", "h", 315, 700, 900, OUTER_T), ("window", "h", 315, 1000, 1200, OUTER_T),
-            ("door", "h", 315, 1610, 1720, OUTER_T, (1610, 315), (1, 0), (0, 1)),
-            ("window", "v", 515, 550, 950, OUTER_T),
-            ("window", "h", 1215, 615, 1315, OUTER_T), ("window", "h", 1215, 1500, 1800, OUTER_T),
-            ("window", "v", 1915, 380, 560, OUTER_T), ("window", "v", 1915, 850, 1100, OUTER_T),
-            ("plain", "v", 1415, 400, 600, INNER_T),
-            ("door", "h", 715, 1520, 1610, INNER_T, (1520, 715), (1, 0), (0, 1)),
+            ("window", "h", 415, 1100, 1500, OUTER_T),
+            ("door", "h", 415, 1580, 1670, OUTER_T, (1580, 415), (1, 0), (0, 1)),
+            ("window", "v", 515, 500, 900, OUTER_T),
+            ("window", "h", 1215, 650, 1350, OUTER_T), ("window", "h", 1215, 1600, 1800, OUTER_T),
+            ("window", "v", 1915, 500, 700, OUTER_T), ("window", "v", 1915, 950, 1150, OUTER_T),
+            ("plain", "v", 1515, 500, 700, INNER_T),
+            ("door", "h", 915, 1600, 1690, INNER_T, (1600, 915), (1, 0), (0, 1)),
         ],
-        "frame": (500, 300, 1930, 1230),
+        "frame": (500, 400, 1930, 1230),
     },
     "upper": {
         "image": "villa-01-upper.png",
         "size": (2000, 1500),
-        "rect": (515, 415, 1915, 1365),
-        "inner": [(1415, 415, 1415, 815), (1415, 815, 1415, 1015), (1415, 1015, 1415, 1365),
-                  (515, 815, 965, 815), (965, 815, 1415, 815), (965, 415, 965, 815), (1415, 1015, 1915, 1015)],
-        "rooms": [(515, 415, 965, 815), (965, 415, 1415, 815), (515, 815, 1415, 1365),
-                  (1415, 415, 1915, 1015), (1415, 1015, 1915, 1365)],
+        "rect": (515, 415, 1915, 1215),
+        "inner": [(1515, 415, 1515, 915), (1515, 915, 1515, 1215), (515, 915, 1115, 915), (1115, 915, 1515, 915),
+                  (1115, 915, 1115, 1215), (1515, 915, 1915, 915)],
+        "rooms": [(515, 415, 1515, 915), (515, 915, 1115, 1215), (1115, 915, 1515, 1215),
+                  (1515, 415, 1915, 915), (1515, 915, 1915, 1215)],
         "gaps": [
-            ("window", "h", 415, 600, 800, OUTER_T), ("window", "h", 415, 1100, 1300, OUTER_T),
-            ("window", "h", 415, 1580, 1760, OUTER_T),
-            ("window", "v", 515, 480, 680, OUTER_T), ("window", "v", 515, 950, 1250, OUTER_T),
-            ("window", "h", 1365, 650, 1250, OUTER_T), ("window", "h", 1365, 1500, 1800, OUTER_T),
-            ("window", "v", 1915, 500, 700, OUTER_T), ("window", "v", 1915, 1100, 1300, OUTER_T),
-            ("door", "v", 1415, 480, 570, INNER_T, (1415, 570), (0, -1), (-1, 0)),
-            ("door", "v", 1415, 880, 970, INNER_T, (1415, 970), (0, -1), (-1, 0)),
-            ("door", "h", 1015, 1540, 1630, INNER_T, (1540, 1015), (1, 0), (0, 1)),
-            ("door", "h", 815, 600, 690, INNER_T, (600, 815), (1, 0), (0, -1)),
+            ("window", "h", 415, 1100, 1500, OUTER_T), ("window", "h", 415, 1600, 1800, OUTER_T),
+            ("window", "v", 515, 500, 800, OUTER_T), ("window", "v", 515, 980, 1130, OUTER_T),
+            ("window", "h", 1215, 650, 850, OUTER_T), ("window", "h", 1215, 1200, 1400, OUTER_T),
+            ("window", "h", 1215, 1600, 1800, OUTER_T),
+            ("window", "v", 1915, 500, 700, OUTER_T), ("window", "v", 1915, 950, 1150, OUTER_T),
+            ("door", "v", 1515, 780, 870, INNER_T, (1515, 870), (0, -1), (-1, 0)),
+            ("door", "h", 915, 600, 690, INNER_T, (600, 915), (1, 0), (0, 1)),
+            ("door", "v", 1515, 1000, 1090, INNER_T, (1515, 1090), (0, -1), (-1, 0)),
+            ("door", "h", 915, 1600, 1690, INNER_T, (1600, 915), (1, 0), (0, 1)),
         ],
-        "frame": (500, 400, 1930, 1380),
+        "frame": (500, 400, 1930, 1230),
+    },
+    "tower": {
+        "image": "villa-01-tower.png",
+        "size": (2000, 1500),
+        "rect": (515, 415, 815, 815),
+        "inner": [],
+        "rooms": [(515, 415, 815, 815)],
+        "gaps": [],
+        "frame": (500, 400, 830, 830),
     },
 }
-
 
 # Draws one floor of house-01.
 def build_house(level):

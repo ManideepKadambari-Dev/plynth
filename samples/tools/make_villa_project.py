@@ -26,13 +26,12 @@ RENDER = "light_render"
 METAL = "brushed_steel"
 SOFFIT = "wood_soffit"
 GATE = "timber_cladding"
-
-# Two vertical timber slat screens belong beside the balcony (about 3.4,9.5) and beside the entrance (about 14.6,1.0).
-# They are left out until the slat screen feature is in the build.
+# The face of the front wall the slat screens stand on, seen from the wall start toward its end.
+SCREEN_SIDE = "left"
 
 PROJECT = {"id": "modern-villa", "name": "Modern Villa",
-           "description": "A two floor villa with a glass wall, an upper floor that hangs over a timber deck, "
-                          "a balcony, a green roof, an entrance canopy, light strips and a landscaped site.",
+           "description": "A modern two floor villa with a stone tower, a glass balcony under a thick green roof frame, "
+                          "timber slat screens, sliding glass doors, a timber gate, light strips and a landscaped site.",
            "image": "villa-01-ground.png"}
 
 
@@ -74,68 +73,116 @@ def detect_floor(plynth, floor, types):
             for key, value in found.items()}
 
 
+# Runs a step that only dresses the rooms and goes on when it finds no clear place.
+def optional(step, *args, **kwargs):
+    try:
+        return step(*args, **kwargs)
+    except SystemExit as stop:
+        print("  skipped: %s" % stop)
+        return None
+
+
+# Clads the first stretch of a wall, counted from the wall's end that lies at the building corner.
+def clad_corner(plynth, floor, wall, length, corner_is_first, material):
+    start, end = (0.0, length) if corner_is_first else (wall["length"] - length, wall["length"])
+    plynth.run("cladding add", "--wall", wall["id"], "--side", "outside", "--from", start, "--to", end,
+               "--material", material, "--depth", 0.04, library=True)
+
+
+# Adds a U stair along the right wall of the stair hall, at the first place that reports no problem.
+def add_stair(plynth):
+    for x, y in ((18.3, 5.4), (18.3, 5.8), (18.2, 6.2), (17.15, 5.0)):
+        stair = plynth.run("stair add", "--floor", "f1", "--x", x, "--y", y, "--rot", 0, "--type", "u_shape",
+                           "--width", 0.9)
+        if not stair["problems"]:
+            return stair
+        plynth.run("stair remove", stair["id"])
+    raise SystemExit("No stair fits the hall.")
+
+
+# Places an asset at the first of some places that the build accepts, and goes on when none does.
+def place_any(plynth, asset, floor, room, places):
+    for x, y, rot in places:
+        done = plynth.run("place", asset, "--floor", floor, "--room", room, "--x", x, "--y", y, "--rot", rot,
+                          "--strict", allow_refusal=True, library=True)
+        if done:
+            return done
+    print("  skipped: no place for %s in %s" % (asset, room))
+
+
 # Makes the villa in the project folder.
 def make_villa(plynth, folder, sizes):
     base.new_project(plynth, folder, PROJECT["name"], "villa-01-ground.png")
     plynth.run("floor set", "--floor", "f1", "--name", "Ground floor")
-    ground = detect_floor(plynth, "f1", [((9.65, 7.65), "living", "living"), ((16.65, 5.15), "hall", "hall"),
-                                         ((16.65, 9.65), "guest", "bedroom")])
+    ground = detect_floor(plynth, "f1", [((10.15, 8.15), "living", "living"), ((17.15, 6.65), "hall", "hall"),
+                                         ((17.15, 10.15), "guest", "bedroom")])
     upper_id = plynth.run("floor add", "--name", "Upper floor",
                           "--image", os.path.join(base.PLANS, "villa-01-upper.png"))["id"]
-    upper = detect_floor(plynth, upper_id, [((7.4, 6.15), "bath", "bathroom"), ((11.9, 6.15), "study", "bedroom"),
-                                            ((9.65, 11.4), "master", "bedroom"), ((16.65, 7.15), "landing", "hall"),
-                                            ((16.65, 11.9), "bed3", "bedroom")])
-    base.add_stair(plynth, base.Room(plynth, "f1", ground["hall"], sizes))
+    upper = detect_floor(plynth, upper_id, [((10.15, 6.65), "master", "bedroom"), ((8.15, 10.65), "bath", "bathroom"),
+                                            ((13.15, 10.65), "study", "bedroom"), ((17.15, 6.65), "landing", "hall"),
+                                            ((17.15, 10.65), "bed3", "bedroom")])
+    tower_id = plynth.run("floor add", "--name", "Tower", "--ceiling-height", 1.8,
+                          "--image", os.path.join(base.PLANS, "villa-01-tower.png"))["id"]
+    plynth.run("detect", "--floor", tower_id, "--apply")
+    add_stair(plynth)
 
-    glass_wall(plynth, "f1", 9.65, 12.15)
-    glass_wall(plynth, upper_id, 9.5, 13.65)
-    for floor, kind, x, y in (("f1", "window", 8.0, 3.15), ("f1", "window", 11.0, 3.15), ("f1", "window", 5.15, 7.5),
-                              (upper_id, "window", 12.0, 4.15), (upper_id, "window", 6.9, 4.15)):
-        plynth.run("opening set", opening_at(plynth, floor, kind, x, y)["id"], "--fill", "fixed_window", library=True)
-    balcony_door = opening_at(plynth, upper_id, "window", 5.15, 11.0)
-    plynth.run("opening set", balcony_door["id"], "--type", "door", "--fill", "sliding_door", library=True)
-    front = base.catalog_door(plynth, "f1")
-    plynth.run("opening resize", front, "--width", 0.9)
+    glass_wall(plynth, "f1", 10.15, 12.15)
+    for floor in ("f1", upper_id):
+        door = opening_at(plynth, floor, "window", 13.0, 4.15)
+        plynth.run("opening set", door["id"], "--type", "door", "--fill", "sliding_door", library=True)
+    for floor, x, y in (("f1", 5.15, 7.0), (upper_id, 5.15, 6.5)):
+        plynth.run("opening set", opening_at(plynth, floor, "window", x, y)["id"], "--fill", "fixed_window",
+                   library=True)
+    front = opening_at(plynth, "f1", "door", 16.25, 4.15)["id"]
+    plynth.run("opening set", front, "--frame", "door", library=True)
 
     plynth.run("material set", "default.wall_outside", RENDER, library=True)
     plynth.run("material set", "default.wall_inside", PAINT, library=True)
-    entrance = wall_at(plynth, "f1", 16.65, 3.15)
-    plynth.run("cladding add", "--wall", entrance["id"], "--side", "outside", "--material", STONE,
-               "--depth", 0.04, library=True)
-    for x in (16.65, 9.65):
-        wall = wall_at(plynth, upper_id, x, 13.65)
-        plynth.run("cladding add", "--wall", wall["id"], "--side", "outside", "--bottom", 0.0, "--top", 3.0,
-                   "--material", TIMBER, "--depth", 0.04, library=True)
     for floor in ("f1", upper_id):
-        plynth.run("cladding add", "--wall", wall_at(plynth, floor, 19.15, 8.0)["id"], "--side", "outside",
-                   "--material", STONE, "--depth", 0.05, library=True)
+        points = {p["id"]: p for p in plynth.run("point list", "--floor", floor)["points"]}
+        front_wall = wall_at(plynth, floor, 8.15, 4.15)
+        clad_corner(plynth, floor, front_wall, 3.0, points[front_wall["from"]]["x"] < 6.0, STONE)
+        left = wall_at(plynth, floor, 5.15, 6.15)
+        clad_corner(plynth, floor, left, 4.0, points[left["from"]]["y"] < 6.0, STONE)
+    upper_front = wall_at(plynth, upper_id, 17.15, 4.15)
+    plynth.run("cladding add", "--wall", upper_front["id"], "--side", "outside", "--from", 0.3,
+               "--to", upper_front["length"] - 0.3, "--material", TIMBER, "--depth", 0.04, library=True)
+    for wall in plynth.run("wall list", "--floor", tower_id)["walls"]:
+        plynth.run("cladding add", "--wall", wall["id"], "--side", "outside", "--material", STONE, "--depth", 0.04,
+                   library=True)
 
-    plynth.run("roof set", "default", "--type", "flat", "--parapet", 0.45, "--overhang", 0.15, library=True)
-    plynth.run("roof set", "--floor", "f1", "--at", "12.15,3.5", "--type", "green", "--parapet", 0.3, library=True)
-    plynth.run("roof set", "--floor", upper_id, "--at", "12.15,9", "--type", "flat", "--parapet", 0.5,
-               "--overhang", 0.9, library=True)
-    plynth.run("canopy add", "--floor", "f1", "--points", "15.0,0.8", "18.4,0.8", "18.4,3.0", "15.0,3.0",
-               "--height", 2.7, "--thickness", 0.2, "--type", "shed", "--pitch", 6, "--overhang", 0.1,
-               "--material", "concrete", "--underside-material", SOFFIT, "--fascia-material", METAL,
-               library=True)
+    plynth.run("roof set", "default", "--type", "flat", "--parapet", 0.4, "--overhang", 0.15, library=True)
+    plynth.run("roof set", "--floor", upper_id, "--at", "12.15,9", "--type", "flat", "--parapet", 0.4,
+               "--overhang", 0.15, library=True)
+    plynth.run("roof set", "--floor", tower_id, "--at", "6.65,6.15", "--type", "flat", "--parapet", 0.3,
+               "--overhang", 0.1, library=True)
+    balcony = plynth.run("deck add", "--floor", upper_id, "--points", "11.0,2.0", "19.3,2.0", "19.3,4.0", "11.0,4.0",
+                         "--top", 0.0, "--thickness", 0.3, "--material", RENDER, "--skirt", "off", library=True)
+    plynth.run("railing add", "--around", balcony["id"], "--style", "glass", "--height", 1.05,
+               "--glass-material", "clear_glass", "--material", METAL, library=True)
+    plynth.run("canopy add", "--floor", upper_id, "--points", "10.8,1.8", "19.5,1.8", "19.5,4.15", "10.8,4.15",
+               "--height", 3.0, "--thickness", 0.4, "--type", "green", "--parapet", 0.0, "--overhang", 0.05,
+               "--material", "grass", "--underside-material", SOFFIT, "--fascia-material", RENDER, library=True)
 
+    plynth.run("deck add", "--floor", "f1", "--points", "10.8,2.0", "19.5,2.0", "19.5,4.15", "10.8,4.15",
+               "--top", 0.02, "--thickness", 0.1, "--material", "grey_tile", "--skirt", "off", library=True)
     deck = plynth.run("deck add", "--floor", "f1", "--points", "5.6,12.3", "14.2,12.3", "14.2,15.6", "5.6,15.6",
                       "--top", 0.05, "--thickness", 0.12, "--material", "oak_planks", "--skirt", "on",
                       "--skirt-material", "concrete", library=True)
     plynth.run("railing add", "--around", deck["id"], "--style", "glass", "--height", 1.0,
                "--glass-material", "clear_glass", "--material", METAL, library=True)
-    balcony = plynth.run("deck add", "--floor", upper_id, "--points", "3.4,9.5", "5.0,9.5", "5.0,12.9", "3.4,12.9",
-                         "--top", 0.0, "--thickness", 0.15, "--material", "oak_planks", "--skirt", "off",
-                         library=True)
-    plynth.run("railing add", "--around", balcony["id"], "--style", "glass", "--height", 1.05,
-               "--glass-material", "clear_glass", "--material", METAL, library=True)
 
-    plynth.run("light-strip add", "--floor", "f1", "--kind", "soffit", "--points", "6.0,13.4,13.8,13.4")
+    for floor, x, start, end, top in (("f1", 17.15, 1.9, 3.6, 2.8), (upper_id, 8.15, 3.2, 5.9, 2.9)):
+        wall = wall_at(plynth, floor, x, 4.15)
+        plynth.run("slat-screen add", "--wall", wall["id"], "--side", SCREEN_SIDE, "--start", start, "--end", end,
+                   "--top", top, "--offset", 0.12, "--slat-width", 0.07, "--gap", 0.05, "--material", TIMBER,
+                   library=True)
+
+    plynth.run("light-strip add", "--floor", "f1", "--kind", "soffit", "--points", "10.9,2.1,19.4,2.1")
+    plynth.run("light-strip add", "--floor", upper_id, "--kind", "soffit", "--z", 2.95, "--power", 16,
+               "--points", "10.9,1.95,19.4,1.95,19.4,4.0")
     plynth.run("light-strip add", "--floor", "f1", "--kind", "cove", "--points",
-               "5.6,3.6,13.7,3.6,13.7,11.7,5.6,11.7,5.6,3.6")
-    plynth.run("light-strip add", "--floor", upper_id, "--kind", "soffit", "--points",
-               "4.7,3.6,19.6,3.6,19.6,14.4,4.7,14.4,4.7,3.6", "--power", 14)
-    plynth.run("light-strip add", "--floor", "f1", "--kind", "edge", "--z", 2.6, "--points", "15.0,0.9,18.4,0.9")
+               "5.6,4.6,14.7,4.6,14.7,11.7,5.6,11.7,5.6,4.6")
     stair = plynth.run("stair list", "--floor", "f1")["stairs"][0]
     plynth.run("light-strip add", "--floor", "f1", "--kind", "step", "--stair", stair["id"])
 
@@ -143,48 +190,52 @@ def make_villa(plynth, folder, sizes):
     plynth.run("material set", "%s.floor" % ground["hall"]["id"], "grey_tile", library=True)
     plynth.run("material set", "%s.floor" % ground["guest"]["id"], "oak_planks", library=True)
     plynth.run("material set", "%s.floor" % upper["bath"]["id"], "grey_tile", library=True)
+    plynth.run("material set", "%s.floor" % upper["landing"]["id"], "grey_tile", library=True)
     for key in ("study", "master", "bed3"):
         plynth.run("material set", "%s.floor" % upper[key]["id"], "oak_planks", library=True)
-    plynth.run("material set", "%s.floor" % upper["landing"]["id"], "grey_tile", library=True)
 
     plynth.run("foundation set", "--height", 0.25, "--step-out", 0.03, "--material", "concrete", library=True)
     plynth.run("site ground set", "--margin", 12, "--material", "grass", library=True)
-    plynth.run("site surface add", "--kind", "path", "--points", "16.1,-1.5", "17.2,-1.5", "17.2,3.0", "16.1,3.0",
-               "--material", "concrete", "--thickness", 0.04, library=True)
-    plynth.run("site surface add", "--kind", "paving", "--points", "19.6,3.2", "20.8,3.2", "20.8,13.0", "19.6,13.0",
+    plynth.run("site surface add", "--kind", "driveway", "--points", "10.8,-1.5", "17.2,-1.5", "17.2,2.0", "10.8,2.0",
+               "--material", "concrete", "--thickness", 0.03, library=True)
+    plynth.run("site surface add", "--kind", "path", "--points", "15.6,-1.5", "16.7,-1.5", "16.7,3.95", "15.6,3.95",
+               "--material", "grey_tile", "--thickness", 0.04, library=True)
+    plynth.run("site surface add", "--kind", "paving", "--points", "19.6,4.2", "20.8,4.2", "20.8,13.0", "19.6,13.0",
                "--material", "grey_tile", "--thickness", 0.04, library=True)
     plynth.run("site surface add", "--kind", "paving", "--points", "14.4,12.3", "20.8,12.3", "20.8,13.0", "14.4,13.0",
                "--material", "grey_tile", "--thickness", 0.04, library=True)
-    for points in (("2.0,0.4", "9.5,0.4", "9.5,2.2", "2.0,2.2"), ("12.0,0.4", "14.4,0.4", "14.4,2.2", "12.0,2.2"),
-                   ("1.8,15.0", "4.6,15.0", "4.6,18.2", "1.8,18.2"), ("15.4,15.6", "21.0,15.6", "21.0,18.2", "15.4,18.2")):
-        plynth.run("site surface add", "--kind", "lawn", "--points", *points, "--material", "grass",
-                   "--thickness", 0.18, library=True)
-    wall = plynth.run("site wall add", "--points", "1.0,-1.5", "22.0,-1.5", "--height", 1.0, "--thickness", 0.25,
-                      "--material", "concrete", library=True)
-    plynth.run("site gate add", "--boundary", wall["id"], "--offset", 15.65, "--width", 1.4, "--kind", "swing",
+    wall = plynth.run("site wall add", "--points", "1.0,-1.5", "22.0,-1.5", "--height", 1.6, "--thickness", 0.2,
+                      "--material", RENDER, library=True)
+    plynth.run("site gate add", "--boundary", wall["id"], "--offset", 12.3, "--width", 3.6, "--kind", "slide",
                "--material", GATE, library=True)
+    plynth.run("site gate add", "--boundary", wall["id"], "--offset", 15.15, "--width", 1.1, "--kind", "swing",
+               "--material", GATE, library=True)
+    for x in (10.95, 15.35, 16.95):
+        plynth.run("site wall add", "--points", "%s,-1.5" % x, "%s,-1.5" % (x + 0.4), "--height", 2.0,
+                   "--thickness", 0.5, "--material", RENDER, library=True)
     plynth.run("site fence add", "--points", "1.0,-1.5", "1.0,19.0", "22.0,19.0", "22.0,-1.5", "--height", 1.6,
                "--style", "flat_bars", "--material", METAL, library=True)
 
     down = {key: base.Room(plynth, "f1", room, sizes) for key, room in ground.items()}
-    down["living"].lounge(["top", "right", "left"])
-    down["living"].dining()
-    down["living"].against("shelf", ["left", "top"])
-    down["living"].on_wall("picture", ["left", "top"])
-    down["hall"].on_wall("picture", ["right", "top"])
-    down["guest"].against("bed", ["right", "bottom", "top", "left"], spots=(0.5, 0.3, 0.7, 0.15, 0.85, 0.1, 0.9))
-    down["guest"].against("shelf", ["bottom", "right"])
+    for step, args in ((down["living"].lounge, (["right", "left", "top", "bottom"],)),
+                       (down["living"].dining, ()),
+                       (down["living"].against, ("shelf", ["left", "right", "top"])),
+                       (down["living"].on_wall, ("picture", ["left", "right", "top"])),
+                       (down["hall"].on_wall, ("picture", ["right", "top"])),
+                       (down["guest"].against, ("shelf", ["bottom", "right"]))):
+        optional(step, *args)
     up = {key: base.Room(plynth, upper_id, room, sizes) for key, room in upper.items()}
-    plynth.run("place", "bed", "--floor", upper_id, "--room", upper["master"]["id"], "--x", 12.0, "--y", 10.3,
-               "--rot", 0, "--strict", library=True)
-    plynth.run("place", "bed", "--floor", upper_id, "--room", upper["bed3"]["id"], "--x", 15.3, "--y", 11.9,
-               "--rot", 270, "--strict", library=True)
+    place_any(plynth, "bed", upper_id, upper["master"]["id"], [(7.0, 5.3, 0), (7.5, 5.3, 0), (8.0, 5.3, 0)])
+    place_any(plynth, "bed", upper_id, upper["bed3"]["id"],
+              [(17.3, 11.0, 270), (17.0, 11.0, 270), (17.6, 10.9, 270), (16.9, 10.9, 90)])
+    place_any(plynth, "bed", "f1", ground["guest"]["id"],
+              [(17.3, 11.0, 270), (17.0, 11.0, 270), (17.6, 10.9, 270), (16.9, 10.9, 90)])
     for key in ("master", "bed3"):
-        up[key].against("shelf", ["right", "top", "left", "bottom"])
-        up[key].on_wall("picture", ["top", "right", "left", "bottom"])
-    up["study"].against("table", ["top", "left"])
-    up["study"].against("shelf", ["left", "right"])
-    up["landing"].on_wall("picture", ["right", "top"])
+        optional(up[key].against, "shelf", ["right", "top", "left", "bottom"])
+        optional(up[key].on_wall, "picture", ["top", "right", "left", "bottom"])
+    optional(up["study"].against, "table", ["top", "left"])
+    optional(up["study"].against, "shelf", ["left", "right"])
+    optional(up["landing"].on_wall, "picture", ["right", "top"])
     for place in list(down.values()) + list(up.values()):
         place.light()
 
