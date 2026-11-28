@@ -1,0 +1,1950 @@
+{
+  "format": "plynth-plan",
+  "version": 8,
+  "scale": {
+    "pixels_per_metre": 100.0
+  },
+  "floors": [
+    {
+      "id": "f1",
+      "name": "Ground floor",
+      "image": "plans/villa-01-ground.png",
+      "ceiling_height": 3.0,
+      "points": [
+        {
+          "id": "p1kj7kfhp",
+          "x": 5.15,
+          "y": 3.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p6xd0dv6w",
+          "x": 14.15,
+          "y": 3.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p5nfbthqg",
+          "x": 19.15,
+          "y": 3.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p7j1m6h9n",
+          "x": 5.15,
+          "y": 12.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p1ztby4ks",
+          "x": 14.15,
+          "y": 12.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p6d9nm7pa",
+          "x": 19.15,
+          "y": 12.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p6910bg2n",
+          "x": 14.15,
+          "y": 7.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p00kxqe9k",
+          "x": 19.15,
+          "y": 7.15,
+          "corner_radius": 0.0
+        }
+      ],
+      "walls": [
+        {
+          "id": "w898cjtna",
+          "from": "p1kj7kfhp",
+          "to": "p6xd0dv6w",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w71s5mjfx",
+          "from": "p6xd0dv6w",
+          "to": "p5nfbthqg",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": [
+            {
+              "id": "cz5ae5t60q",
+              "side": "left",
+              "start": 0.0,
+              "end": 4.999999999999998,
+              "bottom": 0.0,
+              "top": 3.0,
+              "depth": 0.04,
+              "material": "stone_cladding"
+            }
+          ]
+        },
+        {
+          "id": "w26n6nn8h",
+          "from": "p7j1m6h9n",
+          "to": "p1ztby4ks",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w5m4veb7q",
+          "from": "p1ztby4ks",
+          "to": "p6d9nm7pa",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w27wtfajc",
+          "from": "p6910bg2n",
+          "to": "p00kxqe9k",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w83dsp143",
+          "from": "p1kj7kfhp",
+          "to": "p7j1m6h9n",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w77qta2nn",
+          "from": "p6xd0dv6w",
+          "to": "p6910bg2n",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w32bzrs81",
+          "from": "p6910bg2n",
+          "to": "p1ztby4ks",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w8er7t9ej",
+          "from": "p5nfbthqg",
+          "to": "p00kxqe9k",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w91byz73q",
+          "from": "p00kxqe9k",
+          "to": "p6d9nm7pa",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": [
+            {
+              "id": "cz8xg669r5",
+              "side": "left",
+              "start": 0.0,
+              "end": 5.0,
+              "bottom": 0.0,
+              "top": 3.0,
+              "depth": 0.05,
+              "material": "stone_cladding"
+            }
+          ]
+        }
+      ],
+      "rooms": [
+        {
+          "id": "r3v4nz902",
+          "type": "living",
+          "walls": [
+            "w26n6nn8h",
+            "w83dsp143",
+            "w898cjtna",
+            "w77qta2nn",
+            "w32bzrs81"
+          ],
+          "floor_material": "oak_planks",
+          "wall_material": null,
+          "ceiling_material": null,
+          "dressing": true
+        },
+        {
+          "id": "r1wy0zhv4",
+          "type": "hall",
+          "walls": [
+            "w27wtfajc",
+            "w77qta2nn",
+            "w71s5mjfx",
+            "w8er7t9ej"
+          ],
+          "floor_material": "grey_tile",
+          "wall_material": null,
+          "ceiling_material": null,
+          "dressing": true
+        },
+        {
+          "id": "r8c3nmjw0",
+          "type": "bedroom",
+          "walls": [
+            "w27wtfajc",
+            "w91byz73q",
+            "w5m4veb7q",
+            "w32bzrs81"
+          ],
+          "floor_material": "oak_planks",
+          "wall_material": null,
+          "ceiling_material": null,
+          "dressing": true
+        }
+      ],
+      "openings": [
+        {
+          "id": "o93jdkqzq",
+          "wall": "w898cjtna",
+          "offset": 2.8499999999999996,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 2.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": "fixed_window"
+        },
+        {
+          "id": "o6wb0f1df",
+          "wall": "w898cjtna",
+          "offset": 5.8500000000000005,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 2.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": "fixed_window"
+        },
+        {
+          "id": "o8j984j30",
+          "wall": "w71s5mjfx",
+          "offset": 2.4999999999999982,
+          "type": "door",
+          "shape": "rectangle",
+          "width": 0.9,
+          "height": 2.1,
+          "sill": 0.0,
+          "hinge": "start",
+          "swing": "right",
+          "frame": "door",
+          "auto_frame": false,
+          "fill": null
+        },
+        {
+          "id": "o7xngzh28",
+          "wall": "w26n6nn8h",
+          "offset": 4.5,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 7.0,
+          "height": 1.2,
+          "sill": 0.0,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": "glass_wall"
+        },
+        {
+          "id": "o4824w1wh",
+          "wall": "w5m4veb7q",
+          "offset": 2.3499999999999996,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 3.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o0f4s18yt",
+          "wall": "w27wtfajc",
+          "offset": 1.5,
+          "type": "door",
+          "shape": "rectangle",
+          "width": 0.9,
+          "height": 2.1,
+          "sill": 0.0,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o5vk3esyg",
+          "wall": "w83dsp143",
+          "offset": 4.35,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 4.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": "fixed_window"
+        },
+        {
+          "id": "o9xykp50h",
+          "wall": "w77qta2nn",
+          "offset": 1.85,
+          "type": "plain",
+          "shape": "rectangle",
+          "width": 2.0,
+          "height": 2.1,
+          "sill": 0.0,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o0qzmgfn6",
+          "wall": "w8er7t9ej",
+          "offset": 1.5500000000000003,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 1.8,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o870578tg",
+          "wall": "w91byz73q",
+          "offset": 2.5999999999999996,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 2.5,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        }
+      ],
+      "items": [
+        {
+          "id": "i26we3tap",
+          "asset": "tv",
+          "room": "r3v4nz902",
+          "x": 12.8,
+          "y": 3.33,
+          "z": 0.845,
+          "rotation": 0.0,
+          "wall": "w898cjtna",
+          "size": {
+            "width": 1.23,
+            "depth": 0.06,
+            "height": 0.71
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i7erm5gr5",
+          "asset": "sofa",
+          "room": "r3v4nz902",
+          "x": 12.2,
+          "y": 6.53,
+          "z": 0.0,
+          "rotation": 180.0,
+          "wall": null,
+          "size": {
+            "width": 2.0,
+            "depth": 0.9,
+            "height": 0.85
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i64w5bcyt",
+          "asset": "table",
+          "room": "r3v4nz902",
+          "x": 9.695,
+          "y": 7.65,
+          "z": 0.0,
+          "rotation": 0.0,
+          "wall": null,
+          "size": {
+            "width": 1.2,
+            "depth": 0.8,
+            "height": 0.75
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i9ywx94xv",
+          "asset": "chair",
+          "room": "r3v4nz902",
+          "x": 9.395,
+          "y": 6.95,
+          "z": 0.0,
+          "rotation": 0.0,
+          "wall": null,
+          "size": {
+            "width": 0.45,
+            "depth": 0.5,
+            "height": 0.9
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i0bx901g5",
+          "asset": "chair",
+          "room": "r3v4nz902",
+          "x": 9.995,
+          "y": 8.35,
+          "z": 0.0,
+          "rotation": 180.0,
+          "wall": null,
+          "size": {
+            "width": 0.45,
+            "depth": 0.5,
+            "height": 0.9
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i575zgcnd",
+          "asset": "vase",
+          "room": "r3v4nz902",
+          "x": 9.695,
+          "y": 7.65,
+          "z": 0.75,
+          "rotation": 0.0,
+          "wall": null,
+          "size": {
+            "width": 0.15,
+            "depth": 0.15,
+            "height": 0.3
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i6wejetwx",
+          "asset": "shelf",
+          "room": "r3v4nz902",
+          "x": 5.48,
+          "y": 4.605,
+          "z": 0.0,
+          "rotation": 270.0,
+          "wall": null,
+          "size": {
+            "width": 0.8,
+            "depth": 0.3,
+            "height": 1.8
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i19e7mcb5",
+          "asset": "picture",
+          "room": "r3v4nz902",
+          "x": 5.315,
+          "y": 4.95,
+          "z": 0.975,
+          "rotation": 270.0,
+          "wall": "w83dsp143",
+          "size": {
+            "width": 0.6,
+            "depth": 0.03,
+            "height": 0.45
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i6vv9mkjz",
+          "asset": "picture",
+          "room": "r1wy0zhv4",
+          "x": 18.985,
+          "y": 5.949999999999999,
+          "z": 0.975,
+          "rotation": 90.0,
+          "wall": "w8er7t9ej",
+          "size": {
+            "width": 0.6,
+            "depth": 0.03,
+            "height": 0.45
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i4fhre957",
+          "asset": "bed",
+          "room": "r8c3nmjw0",
+          "x": 15.29,
+          "y": 9.605,
+          "z": 0.0,
+          "rotation": 270.0,
+          "wall": null,
+          "size": {
+            "width": 1.6,
+            "depth": 2.1,
+            "height": 1.0
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i13704yfe",
+          "asset": "shelf",
+          "room": "r8c3nmjw0",
+          "x": 18.82,
+          "y": 7.928,
+          "z": 0.0,
+          "rotation": 90.0,
+          "wall": null,
+          "size": {
+            "width": 0.8,
+            "depth": 0.3,
+            "height": 1.8
+          },
+          "generator": null,
+          "on": null
+        }
+      ],
+      "slab_thickness": 0.2,
+      "image_offset": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "stairs": [
+        {
+          "id": "s7g1gh890",
+          "type": "spiral",
+          "x": 17.66,
+          "y": 5.42,
+          "rotation": 0.0,
+          "width": 0.9,
+          "turn": "right",
+          "material": null,
+          "rise": null,
+          "cheeks": false,
+          "railing": true
+        }
+      ],
+      "lights": [
+        {
+          "id": "l7ysavmb5",
+          "kind": "ceiling",
+          "room": "r3v4nz902",
+          "x": 9.695,
+          "y": 7.65,
+          "z": 2.9
+        },
+        {
+          "id": "l178y159w",
+          "kind": "ceiling",
+          "room": "r1wy0zhv4",
+          "x": 16.605,
+          "y": 5.195,
+          "z": 2.9
+        },
+        {
+          "id": "l0he6a37a",
+          "kind": "ceiling",
+          "room": "r8c3nmjw0",
+          "x": 16.605,
+          "y": 9.605,
+          "z": 2.9
+        }
+      ],
+      "decks": [
+        {
+          "id": "dk6snth8ra",
+          "outline": [
+            {
+              "x": 5.6,
+              "y": 12.3
+            },
+            {
+              "x": 14.2,
+              "y": 12.3
+            },
+            {
+              "x": 14.2,
+              "y": 15.6
+            },
+            {
+              "x": 5.6,
+              "y": 15.6
+            }
+          ],
+          "top": 0.05,
+          "thickness": 0.12,
+          "material": "oak_planks",
+          "skirt": true,
+          "skirt_material": "concrete"
+        }
+      ],
+      "railings": [
+        {
+          "id": "rl9bw99pjn",
+          "points": [
+            {
+              "x": 14.2,
+              "y": 12.3
+            },
+            {
+              "x": 14.2,
+              "y": 15.6
+            },
+            {
+              "x": 5.6,
+              "y": 15.6
+            },
+            {
+              "x": 5.6,
+              "y": 12.3
+            }
+          ],
+          "closed": false,
+          "host": "dk6snth8ra",
+          "base": 0.0,
+          "height": 1.0,
+          "style": "glass",
+          "material": "brushed_steel",
+          "glass_material": "clear_glass"
+        }
+      ],
+      "canopies": [
+        {
+          "id": "cn528ks89w",
+          "outline": [
+            {
+              "x": 15.0,
+              "y": 0.8
+            },
+            {
+              "x": 18.4,
+              "y": 0.8
+            },
+            {
+              "x": 18.4,
+              "y": 3.0
+            },
+            {
+              "x": 15.0,
+              "y": 3.0
+            }
+          ],
+          "height": 2.7,
+          "thickness": 0.2,
+          "roof": {
+            "type": "shed",
+            "pitch": 6.0,
+            "overhang": 0.1,
+            "parapet": 0.0,
+            "direction": null,
+            "second_pitch": 15.0,
+            "break_ratio": 0.5,
+            "ridge_offset": 0.0,
+            "rise": 1.0
+          },
+          "material": "concrete",
+          "underside_material": "wood_soffit",
+          "fascia_material": "brushed_steel"
+        }
+      ],
+      "dormers": [],
+      "light_strips": [
+        {
+          "id": "ls0pqs1pwm",
+          "kind": "soffit",
+          "points": [
+            {
+              "x": 6.0,
+              "y": 13.4
+            },
+            {
+              "x": 13.8,
+              "y": 13.4
+            }
+          ],
+          "z": 3.0,
+          "stair": null,
+          "power": 10.0
+        },
+        {
+          "id": "ls224av0sr",
+          "kind": "cove",
+          "points": [
+            {
+              "x": 5.6,
+              "y": 3.6
+            },
+            {
+              "x": 13.7,
+              "y": 3.6
+            },
+            {
+              "x": 13.7,
+              "y": 11.7
+            },
+            {
+              "x": 5.6,
+              "y": 11.7
+            },
+            {
+              "x": 5.6,
+              "y": 3.6
+            }
+          ],
+          "z": 2.95,
+          "stair": null,
+          "power": 10.0
+        },
+        {
+          "id": "ls1akev9qv",
+          "kind": "edge",
+          "points": [
+            {
+              "x": 15.0,
+              "y": 0.9
+            },
+            {
+              "x": 18.4,
+              "y": 0.9
+            }
+          ],
+          "z": 2.6,
+          "stair": null,
+          "power": 10.0
+        },
+        {
+          "id": "ls2vw6pxvs",
+          "kind": "step",
+          "points": [],
+          "z": 0.0,
+          "stair": "s7g1gh890",
+          "power": 10.0
+        }
+      ]
+    },
+    {
+      "id": "f2x951qk8",
+      "name": "Upper floor",
+      "image": "plans/villa-01-upper.png",
+      "ceiling_height": 3.0,
+      "points": [
+        {
+          "id": "p418wgp10",
+          "x": 5.15,
+          "y": 4.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p60c1xk01",
+          "x": 9.65,
+          "y": 4.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p8xx6p0h9",
+          "x": 14.15,
+          "y": 4.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p3ebj2nk6",
+          "x": 19.15,
+          "y": 4.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p0cmg3x73",
+          "x": 5.15,
+          "y": 8.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p52amdama",
+          "x": 9.65,
+          "y": 8.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p14mhkvxe",
+          "x": 14.15,
+          "y": 8.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p2g89wkn8",
+          "x": 5.15,
+          "y": 13.65,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p97w596vt",
+          "x": 14.15,
+          "y": 13.65,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p5kfrt0rf",
+          "x": 19.15,
+          "y": 13.65,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p2tn1j7vh",
+          "x": 14.15,
+          "y": 10.15,
+          "corner_radius": 0.0
+        },
+        {
+          "id": "p9z0kgd3f",
+          "x": 19.15,
+          "y": 10.15,
+          "corner_radius": 0.0
+        }
+      ],
+      "walls": [
+        {
+          "id": "w3pa1brkq",
+          "from": "p418wgp10",
+          "to": "p60c1xk01",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w7hg9hr03",
+          "from": "p60c1xk01",
+          "to": "p8xx6p0h9",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w5et02k70",
+          "from": "p8xx6p0h9",
+          "to": "p3ebj2nk6",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w1q80p9an",
+          "from": "p0cmg3x73",
+          "to": "p52amdama",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w9y2aknbv",
+          "from": "p52amdama",
+          "to": "p14mhkvxe",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w3adheqbc",
+          "from": "p2g89wkn8",
+          "to": "p97w596vt",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": [
+            {
+              "id": "cz22qaasg8",
+              "side": "right",
+              "start": 0.0,
+              "end": 9.0,
+              "bottom": 0.0,
+              "top": 3.0,
+              "depth": 0.04,
+              "material": "timber_cladding"
+            }
+          ]
+        },
+        {
+          "id": "w47gzc204",
+          "from": "p97w596vt",
+          "to": "p5kfrt0rf",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": [
+            {
+              "id": "cz6dqxtzsk",
+              "side": "right",
+              "start": 0.0,
+              "end": 4.999999999999998,
+              "bottom": 0.0,
+              "top": 3.0,
+              "depth": 0.04,
+              "material": "timber_cladding"
+            }
+          ]
+        },
+        {
+          "id": "w6m3smrkr",
+          "from": "p2tn1j7vh",
+          "to": "p9z0kgd3f",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w17xe296m",
+          "from": "p418wgp10",
+          "to": "p0cmg3x73",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w5zakwhpb",
+          "from": "p0cmg3x73",
+          "to": "p2g89wkn8",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w45k28xkq",
+          "from": "p60c1xk01",
+          "to": "p52amdama",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w423sfj62",
+          "from": "p8xx6p0h9",
+          "to": "p14mhkvxe",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w437522yk",
+          "from": "p14mhkvxe",
+          "to": "p2tn1j7vh",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w4gb0bfav",
+          "from": "p2tn1j7vh",
+          "to": "p97w596vt",
+          "thickness": 0.12,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        },
+        {
+          "id": "w6971bn4j",
+          "from": "p3ebj2nk6",
+          "to": "p9z0kgd3f",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": [
+            {
+              "id": "cz4fqwdwzk",
+              "side": "left",
+              "start": 0.0,
+              "end": 6.0,
+              "bottom": 0.0,
+              "top": 3.0,
+              "depth": 0.05,
+              "material": "stone_cladding"
+            }
+          ]
+        },
+        {
+          "id": "w2f89k3p1",
+          "from": "p9z0kgd3f",
+          "to": "p5kfrt0rf",
+          "thickness": 0.3,
+          "height": null,
+          "bulge": 0.0,
+          "material_inside": null,
+          "material_outside": null,
+          "cladding": []
+        }
+      ],
+      "rooms": [
+        {
+          "id": "r69j26jjf",
+          "type": "bathroom",
+          "walls": [
+            "w17xe296m",
+            "w3pa1brkq",
+            "w45k28xkq",
+            "w1q80p9an"
+          ],
+          "floor_material": "grey_tile",
+          "wall_material": null,
+          "ceiling_material": null,
+          "dressing": true
+        },
+        {
+          "id": "r617ng499",
+          "type": "bedroom",
+          "walls": [
+            "w423sfj62",
+            "w9y2aknbv",
+            "w45k28xkq",
+            "w7hg9hr03"
+          ],
+          "floor_material": "oak_planks",
+          "wall_material": null,
+          "ceiling_material": null,
+          "dressing": true
+        },
+        {
+          "id": "r12cyas9b",
+          "type": "hall",
+          "walls": [
+            "w423sfj62",
+            "w5et02k70",
+            "w6971bn4j",
+            "w6m3smrkr",
+            "w437522yk"
+          ],
+          "floor_material": "grey_tile",
+          "wall_material": null,
+          "ceiling_material": null,
+          "dressing": true
+        },
+        {
+          "id": "r2xe96et6",
+          "type": "bedroom",
+          "walls": [
+            "w1q80p9an",
+            "w9y2aknbv",
+            "w437522yk",
+            "w4gb0bfav",
+            "w3adheqbc",
+            "w5zakwhpb"
+          ],
+          "floor_material": "oak_planks",
+          "wall_material": null,
+          "ceiling_material": null,
+          "dressing": true
+        },
+        {
+          "id": "r1v8wyhvb",
+          "type": "bedroom",
+          "walls": [
+            "w2f89k3p1",
+            "w47gzc204",
+            "w4gb0bfav",
+            "w6m3smrkr"
+          ],
+          "floor_material": "oak_planks",
+          "wall_material": null,
+          "ceiling_material": null,
+          "dressing": true
+        }
+      ],
+      "openings": [
+        {
+          "id": "o8mxrnxcp",
+          "wall": "w3pa1brkq",
+          "offset": 1.8499999999999999,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 2.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": "fixed_window"
+        },
+        {
+          "id": "o4fcqbzcb",
+          "wall": "w7hg9hr03",
+          "offset": 2.3499999999999996,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 2.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": "fixed_window"
+        },
+        {
+          "id": "o6xsap68r",
+          "wall": "w5et02k70",
+          "offset": 2.5499999999999985,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 1.8,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o3kt11p5n",
+          "wall": "w1q80p9an",
+          "offset": 1.2999999999999998,
+          "type": "door",
+          "shape": "rectangle",
+          "width": 0.9,
+          "height": 2.1,
+          "sill": 0.0,
+          "hinge": "start",
+          "swing": "left",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o7kgj4wqj",
+          "wall": "w3adheqbc",
+          "offset": 4.35,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 6.0,
+          "height": 1.2,
+          "sill": 0.0,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": "glass_wall"
+        },
+        {
+          "id": "o22k97gsr",
+          "wall": "w47gzc204",
+          "offset": 2.3499999999999996,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 3.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o31r8dey9",
+          "wall": "w6m3smrkr",
+          "offset": 1.6999999999999993,
+          "type": "door",
+          "shape": "rectangle",
+          "width": 0.9,
+          "height": 2.1,
+          "sill": 0.0,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o9fbw7wre",
+          "wall": "w17xe296m",
+          "offset": 1.6500000000000004,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 2.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o11796d2c",
+          "wall": "w5zakwhpb",
+          "offset": 2.8499999999999996,
+          "type": "door",
+          "shape": "rectangle",
+          "width": 3.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": "sliding_door"
+        },
+        {
+          "id": "o6a9jzeys",
+          "wall": "w423sfj62",
+          "offset": 1.0999999999999996,
+          "type": "door",
+          "shape": "rectangle",
+          "width": 0.9,
+          "height": 2.1,
+          "sill": 0.0,
+          "hinge": "end",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o19bwkzey",
+          "wall": "w437522yk",
+          "offset": 1.0999999999999996,
+          "type": "door",
+          "shape": "rectangle",
+          "width": 0.9,
+          "height": 2.1,
+          "sill": 0.0,
+          "hinge": "end",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o5esa9qvb",
+          "wall": "w6971bn4j",
+          "offset": 1.8499999999999996,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 2.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        },
+        {
+          "id": "o8qd95m28",
+          "wall": "w2f89k3p1",
+          "offset": 1.8499999999999996,
+          "type": "window",
+          "shape": "rectangle",
+          "width": 2.0,
+          "height": 1.2,
+          "sill": 0.9,
+          "hinge": "start",
+          "swing": "right",
+          "frame": null,
+          "auto_frame": true,
+          "fill": null
+        }
+      ],
+      "items": [
+        {
+          "id": "i8hcf7g60",
+          "asset": "bed",
+          "room": "r2xe96et6",
+          "x": 12.0,
+          "y": 10.3,
+          "z": 0.0,
+          "rotation": 0.0,
+          "wall": null,
+          "size": {
+            "width": 1.6,
+            "depth": 2.1,
+            "height": 1.0
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i1akxgm66",
+          "asset": "bed",
+          "room": "r1v8wyhvb",
+          "x": 15.3,
+          "y": 11.9,
+          "z": 0.0,
+          "rotation": 270.0,
+          "wall": null,
+          "size": {
+            "width": 1.6,
+            "depth": 2.1,
+            "height": 1.0
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i0p275ay2",
+          "asset": "shelf",
+          "room": "r2xe96et6",
+          "x": 13.91,
+          "y": 10.855,
+          "z": 0.0,
+          "rotation": 90.0,
+          "wall": null,
+          "size": {
+            "width": 0.8,
+            "depth": 0.3,
+            "height": 1.8
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i9rbzz0e3",
+          "asset": "picture",
+          "room": "r2xe96et6",
+          "x": 7.4,
+          "y": 8.225,
+          "z": 0.975,
+          "rotation": 0.0,
+          "wall": "w1q80p9an",
+          "size": {
+            "width": 0.6,
+            "depth": 0.03,
+            "height": 0.45
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i7s0zngdc",
+          "asset": "shelf",
+          "room": "r1v8wyhvb",
+          "x": 17.563,
+          "y": 10.39,
+          "z": 0.0,
+          "rotation": 0.0,
+          "wall": null,
+          "size": {
+            "width": 0.8,
+            "depth": 0.3,
+            "height": 1.8
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i3q0ecz7m",
+          "asset": "picture",
+          "room": "r1v8wyhvb",
+          "x": 16.65,
+          "y": 10.225,
+          "z": 0.975,
+          "rotation": 0.0,
+          "wall": "w6m3smrkr",
+          "size": {
+            "width": 0.6,
+            "depth": 0.03,
+            "height": 0.45
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i5ec4zwsn",
+          "asset": "table",
+          "room": "r617ng499",
+          "x": 11.9,
+          "y": 4.73,
+          "z": 0.0,
+          "rotation": 0.0,
+          "wall": null,
+          "size": {
+            "width": 1.2,
+            "depth": 0.8,
+            "height": 0.75
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i0tc1yt66",
+          "asset": "shelf",
+          "room": "r617ng499",
+          "x": 9.89,
+          "y": 6.195,
+          "z": 0.0,
+          "rotation": 270.0,
+          "wall": null,
+          "size": {
+            "width": 0.8,
+            "depth": 0.3,
+            "height": 1.8
+          },
+          "generator": null,
+          "on": null
+        },
+        {
+          "id": "i0ajhvrah",
+          "asset": "picture",
+          "room": "r12cyas9b",
+          "x": 18.985,
+          "y": 7.75,
+          "z": 0.975,
+          "rotation": 90.0,
+          "wall": "w6971bn4j",
+          "size": {
+            "width": 0.6,
+            "depth": 0.03,
+            "height": 0.45
+          },
+          "generator": null,
+          "on": null
+        }
+      ],
+      "slab_thickness": 0.2,
+      "image_offset": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "stairs": [],
+      "lights": [
+        {
+          "id": "l3s07zyz3",
+          "kind": "ceiling",
+          "room": "r69j26jjf",
+          "x": 7.445,
+          "y": 6.195,
+          "z": 2.9
+        },
+        {
+          "id": "l8mftd0c4",
+          "kind": "ceiling",
+          "room": "r617ng499",
+          "x": 11.9,
+          "y": 6.195,
+          "z": 2.9
+        },
+        {
+          "id": "l2hp8xpqm",
+          "kind": "ceiling",
+          "room": "r2xe96et6",
+          "x": 9.695,
+          "y": 10.855,
+          "z": 2.9
+        },
+        {
+          "id": "l8p46zxpy",
+          "kind": "ceiling",
+          "room": "r12cyas9b",
+          "x": 16.605,
+          "y": 7.195,
+          "z": 2.9
+        },
+        {
+          "id": "l2dpg7byv",
+          "kind": "ceiling",
+          "room": "r1v8wyhvb",
+          "x": 16.605,
+          "y": 11.855,
+          "z": 2.9
+        }
+      ],
+      "decks": [
+        {
+          "id": "dk7e9rwqgz",
+          "outline": [
+            {
+              "x": 3.4,
+              "y": 9.5
+            },
+            {
+              "x": 5.0,
+              "y": 9.5
+            },
+            {
+              "x": 5.0,
+              "y": 12.9
+            },
+            {
+              "x": 3.4,
+              "y": 12.9
+            }
+          ],
+          "top": 0.0,
+          "thickness": 0.15,
+          "material": "oak_planks",
+          "skirt": false,
+          "skirt_material": null
+        }
+      ],
+      "railings": [
+        {
+          "id": "rl287b710k",
+          "points": [
+            {
+              "x": 5.0,
+              "y": 12.9
+            },
+            {
+              "x": 3.4,
+              "y": 12.9
+            },
+            {
+              "x": 3.4,
+              "y": 9.5
+            },
+            {
+              "x": 5.0,
+              "y": 9.5
+            }
+          ],
+          "closed": false,
+          "host": "dk7e9rwqgz",
+          "base": 0.0,
+          "height": 1.05,
+          "style": "glass",
+          "material": "brushed_steel",
+          "glass_material": "clear_glass"
+        }
+      ],
+      "canopies": [],
+      "dormers": [],
+      "light_strips": [
+        {
+          "id": "ls8cyesvpa",
+          "kind": "soffit",
+          "points": [
+            {
+              "x": 4.7,
+              "y": 3.6
+            },
+            {
+              "x": 19.6,
+              "y": 3.6
+            },
+            {
+              "x": 19.6,
+              "y": 14.4
+            },
+            {
+              "x": 4.7,
+              "y": 14.4
+            },
+            {
+              "x": 4.7,
+              "y": 3.6
+            }
+          ],
+          "z": 3.0,
+          "stair": null,
+          "power": 14.0
+        }
+      ]
+    }
+  ],
+  "roof": {
+    "type": "flat",
+    "pitch": 30.0,
+    "overhang": 0.15,
+    "parapet": 0.45,
+    "direction": null,
+    "second_pitch": 15.0,
+    "break_ratio": 0.5,
+    "ridge_offset": 0.0,
+    "rise": 1.0
+  },
+  "roof_sections": [
+    {
+      "id": "rf078kfr9c",
+      "floor": "f1",
+      "x": 12.15,
+      "y": 3.5,
+      "settings": {
+        "type": "green",
+        "pitch": 30.0,
+        "overhang": 0.15,
+        "parapet": 0.3,
+        "direction": null,
+        "second_pitch": 15.0,
+        "break_ratio": 0.5,
+        "ridge_offset": 0.0,
+        "rise": 1.0
+      },
+      "material": null
+    },
+    {
+      "id": "rf8c109ehs",
+      "floor": "f2x951qk8",
+      "x": 12.15,
+      "y": 9.0,
+      "settings": {
+        "type": "flat",
+        "pitch": 30.0,
+        "overhang": 0.9,
+        "parapet": 0.5,
+        "direction": null,
+        "second_pitch": 15.0,
+        "break_ratio": 0.5,
+        "ridge_offset": 0.0,
+        "rise": 1.0
+      },
+      "material": null
+    }
+  ],
+  "ground_floor": null,
+  "site": {
+    "ground": {
+      "enabled": true,
+      "margin": 12.0,
+      "material": "grass"
+    },
+    "boundaries": [
+      {
+        "id": "sb9bfv1v8f",
+        "kind": "wall",
+        "points": [
+          {
+            "x": 1.0,
+            "y": -1.5
+          },
+          {
+            "x": 22.0,
+            "y": -1.5
+          }
+        ],
+        "closed": false,
+        "height": 1.0,
+        "thickness": 0.25,
+        "style": "posts_rails",
+        "material": "concrete",
+        "gates": [
+          {
+            "id": "g7bt0mc1x",
+            "offset": 15.65,
+            "width": 1.4,
+            "sliding": false,
+            "material": "timber_cladding"
+          }
+        ]
+      },
+      {
+        "id": "sb5mvkkyqf",
+        "kind": "fence",
+        "points": [
+          {
+            "x": 1.0,
+            "y": -1.5
+          },
+          {
+            "x": 1.0,
+            "y": 19.0
+          },
+          {
+            "x": 22.0,
+            "y": 19.0
+          },
+          {
+            "x": 22.0,
+            "y": -1.5
+          }
+        ],
+        "closed": false,
+        "height": 1.6,
+        "thickness": 0.1,
+        "style": "flat_bars",
+        "material": "brushed_steel",
+        "gates": []
+      }
+    ],
+    "surfaces": [
+      {
+        "id": "ss759awntt",
+        "kind": "path",
+        "outline": [
+          {
+            "x": 16.1,
+            "y": -1.5
+          },
+          {
+            "x": 17.2,
+            "y": -1.5
+          },
+          {
+            "x": 17.2,
+            "y": 3.0
+          },
+          {
+            "x": 16.1,
+            "y": 3.0
+          }
+        ],
+        "thickness": 0.04,
+        "material": "concrete"
+      },
+      {
+        "id": "ss7qm3131n",
+        "kind": "paving",
+        "outline": [
+          {
+            "x": 19.6,
+            "y": 3.2
+          },
+          {
+            "x": 20.8,
+            "y": 3.2
+          },
+          {
+            "x": 20.8,
+            "y": 13.0
+          },
+          {
+            "x": 19.6,
+            "y": 13.0
+          }
+        ],
+        "thickness": 0.04,
+        "material": "grey_tile"
+      },
+      {
+        "id": "ss38hrq482",
+        "kind": "paving",
+        "outline": [
+          {
+            "x": 14.4,
+            "y": 12.3
+          },
+          {
+            "x": 20.8,
+            "y": 12.3
+          },
+          {
+            "x": 20.8,
+            "y": 13.0
+          },
+          {
+            "x": 14.4,
+            "y": 13.0
+          }
+        ],
+        "thickness": 0.04,
+        "material": "grey_tile"
+      },
+      {
+        "id": "ss83p6ch8h",
+        "kind": "lawn",
+        "outline": [
+          {
+            "x": 2.0,
+            "y": 0.4
+          },
+          {
+            "x": 9.5,
+            "y": 0.4
+          },
+          {
+            "x": 9.5,
+            "y": 2.2
+          },
+          {
+            "x": 2.0,
+            "y": 2.2
+          }
+        ],
+        "thickness": 0.18,
+        "material": "grass"
+      },
+      {
+        "id": "ss1y39sk4a",
+        "kind": "lawn",
+        "outline": [
+          {
+            "x": 12.0,
+            "y": 0.4
+          },
+          {
+            "x": 14.4,
+            "y": 0.4
+          },
+          {
+            "x": 14.4,
+            "y": 2.2
+          },
+          {
+            "x": 12.0,
+            "y": 2.2
+          }
+        ],
+        "thickness": 0.18,
+        "material": "grass"
+      },
+      {
+        "id": "ss6k3nvtjd",
+        "kind": "lawn",
+        "outline": [
+          {
+            "x": 1.8,
+            "y": 15.0
+          },
+          {
+            "x": 4.6,
+            "y": 15.0
+          },
+          {
+            "x": 4.6,
+            "y": 18.2
+          },
+          {
+            "x": 1.8,
+            "y": 18.2
+          }
+        ],
+        "thickness": 0.18,
+        "material": "grass"
+      },
+      {
+        "id": "ss5pbtf8d7",
+        "kind": "lawn",
+        "outline": [
+          {
+            "x": 15.4,
+            "y": 15.6
+          },
+          {
+            "x": 21.0,
+            "y": 15.6
+          },
+          {
+            "x": 21.0,
+            "y": 18.2
+          },
+          {
+            "x": 15.4,
+            "y": 18.2
+          }
+        ],
+        "thickness": 0.18,
+        "material": "grass"
+      }
+    ]
+  },
+  "foundation": {
+    "enabled": true,
+    "height": 0.25,
+    "step_out": 0.03,
+    "material": "concrete"
+  }
+}
