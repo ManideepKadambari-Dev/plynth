@@ -111,6 +111,9 @@ def make_part(ctx, part, collection):
             direction = along_direction(part)
             for face in plain:
                 along_uv(face, uv, direction)
+        elif part["uv"] == "grain":
+            for face in plain + swept:
+                grain_uv(face, uv)
         else:
             for face in plain + swept:
                 meshes.project_face(face, uv)
@@ -249,6 +252,21 @@ def centre(ring):
     for p in ring:
         total += Vector(p[:3])
     return total / len(ring)
+
+
+# Gives one face UVs in metres for the grain mode: u along the face's longest edge and v across it in the face's
+# plane, so the grain of a wood material runs along each slat. A face with no usable edge is projected as usual.
+def grain_uv(face, layer):
+    longest = max(face.edges, key=lambda edge: edge.calc_length())
+    direction = longest.verts[1].co - longest.verts[0].co
+    if direction.length <= MIN_LENGTH:
+        meshes.project_face(face, layer)
+        return
+    direction.normalize()
+    across = face.normal.cross(direction)
+    for loop in face.loops:
+        co = loop.vert.co
+        loop[layer].uv = (co.dot(direction), co.dot(across))
 
 
 # Gives one face UVs in metres for the along mode: flat faces get u along the direction and v across it; the

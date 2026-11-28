@@ -35,7 +35,8 @@ inline constexpr int kPlanFormatVersion = 8;
 inline constexpr std::string_view kProjectFormatName = "plynth-project";
 inline constexpr int kProjectFormatVersion = 7;
 
-// Turns a plan into its plan.json form. Every field is written, absent values as null.
+// Turns a plan into its plan.json form. Every field is written, absent values as null. A floor's "slat_screens" list is written
+// only when it has screens, so files of plans without them stay as they were.
 Json planToJson(const Plan& plan);
 
 // The answer from reading a plan: the plan, or an error saying what is wrong and where.

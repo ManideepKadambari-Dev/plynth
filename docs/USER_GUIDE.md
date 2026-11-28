@@ -89,6 +89,7 @@ A strip of buttons sits at the left edge of the plan. The active tool is the one
 | Canopy | C | Draw a roof over an open area, such as a porch or a carport |
 | Deck | B | Draw a deck, porch or terrace outside the walls |
 | Railing | H | Draw a railing along a line, or round a deck |
+| Slat screen | J | Stand a screen of timber slats in front of a wall |
 | Dormer | M | Place a dormer on a pitched roof |
 | Site | Y | Draw the ground, paths, fences, boundary walls and gates round the building |
 | Furniture | P | Place furniture from the library |
@@ -659,6 +660,35 @@ To fence a deck, click the deck instead. Plynth puts railings along its open edg
 If the style is not installed, the railing is built with posts and rails and an amber line says so. A railing whose deck was removed stands on its base height.
 
 Columns are not railings. They are generators. The sample generators include round, square and tapered columns. Place one like furniture, then change its height and size in the Properties panel.
+
+## Slat screens
+
+A slat screen is a row of slats standing in front of a wall or a window, as on modern villas: a tall screen of vertical wooden battens beside a glass balcony, or fins along a facade. The screen stands clear of the wall, so it never cuts a window or door. The build makes each slat as a plain box, joins them into one object, and sets the texture so the grain runs along each slat.
+
+### Placing a screen
+
+1. Pick the **Slat screen** tool (key **J**). It needs a scale.
+2. Click beside a wall, on the face where the screen should stand. A preview shows it first.
+3. The screen covers the whole wall. Change its range and size in the Properties panel.
+
+With the Select tool, click a screen to select it. Delete removes it. Deleting a wall removes its screens.
+
+### The Slat screen group
+
+- **Side** is the wall face the screen stands on, seen from the wall's first point toward its second.
+- **Whole wall**, **Start** and **End** set the stretch of wall the screen covers.
+- **Offset** is the gap between the wall face and the back of the slats.
+- **Bottom** and **Top** are heights above the floor. **Up to wall height** runs the slats to the top of the wall.
+- **Direction** is vertical or horizontal. **Slat width**, **Slat depth** and **Gap** set the slats. As many slats as fit are spread evenly and centred, so the first and last stay inside the range.
+- The material is the project's deck material, a timber look, unless the plan names another.
+
+### Slat screen problems
+
+| Problem | What it means |
+|---|---|
+| Wall gone | The wall of the screen was removed. The screen is left out. |
+| Reaches past the wall | The range or top goes past the wall. The screen is cut to fit, or left out when nothing is left. |
+| Too many slats | More than 2000 slats would fit. The screen is left out. Use wider slats or a shorter range. |
 
 ## Dormers
 

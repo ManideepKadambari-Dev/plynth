@@ -1,6 +1,7 @@
 #include "plynth/core/Plan.h"
 
 #include "plynth/core/Roofs.h"
+#include "plynth/core/SlatScreens.h"
 #include "plynth/core/Stairs.h"
 
 #include "IdSource.h"
@@ -542,6 +543,19 @@ Status checkDormers(const Floor& floor, const std::string& floorPath, IdSet& see
     return {};
 }
 
+// Checks the slat screens of one floor. A screen whose wall is gone is allowed: the build reports it.
+Status checkSlatScreens(const Floor& floor, const std::string& floorPath, IdSet& seen)
+{
+    for (std::size_t i = 0; i < floor.slatScreens.size(); ++i) {
+        const SlatScreen& s = floor.slatScreens[i];
+        const std::string base = floorPath + "/slat_screens/" + std::to_string(i);
+        if (auto st = checkId(s.id, seen, base + "/id"); !st.ok()) return st;
+        if (!isValidId(s.wall)) return fail(ErrorCode::InvalidValue, "The slat screen wall id \"" + s.wall + "\" is not valid.", base + "/wall");
+        if (auto st = checkSlatScreenValues(s, base); !st.ok()) return st;
+    }
+    return {};
+}
+
 // Checks the light strips of one floor.
 Status checkLightStrips(const Floor& floor, const std::string& floorPath, IdSet& seen)
 {
@@ -679,7 +693,8 @@ Status checkFloor(const Floor& floor, std::size_t index, IdSet& seen)
     if (auto s = checkRailings(floor, base, seen); !s.ok()) return s;
     if (auto s = checkCanopies(floor, base, seen); !s.ok()) return s;
     if (auto s = checkDormers(floor, base, seen); !s.ok()) return s;
-    return checkLightStrips(floor, base, seen);
+    if (auto s = checkLightStrips(floor, base, seen); !s.ok()) return s;
+    return checkSlatScreens(floor, base, seen);
 }
 
 }
@@ -705,7 +720,7 @@ Floor* findFloorContaining(Plan& plan, std::string_view objectId)
     for (auto& f : plan.floors) {
         if (findPoint(f, objectId) || findWall(f, objectId) || findRoom(f, objectId) || findOpening(f, objectId) || findItem(f, objectId) || findStair(f, objectId) || findLight(f, objectId)) return &f;
         if (findCladding(f, objectId) || findDeck(f, objectId) || findRailing(f, objectId) || findCanopy(f, objectId)
-            || findDormer(f, objectId) || findLightStrip(f, objectId)) {
+            || findDormer(f, objectId) || findLightStrip(f, objectId) || findSlatScreen(f, objectId)) {
             return &f;
         }
     }
@@ -781,6 +796,8 @@ Dormer* findDormer(Floor& floor, std::string_view id) { return findById(floor.do
 const Dormer* findDormer(const Floor& floor, std::string_view id) { return findById(floor.dormers, id); }
 LightStrip* findLightStrip(Floor& floor, std::string_view id) { return findById(floor.lightStrips, id); }
 const LightStrip* findLightStrip(const Floor& floor, std::string_view id) { return findById(floor.lightStrips, id); }
+SlatScreen* findSlatScreen(Floor& floor, std::string_view id) { return findById(floor.slatScreens, id); }
+const SlatScreen* findSlatScreen(const Floor& floor, std::string_view id) { return findById(floor.slatScreens, id); }
 
 // Looks through the walls of a floor for a cladding zone.
 CladdingZone* findCladding(Floor& floor, std::string_view id, Wall** wall)
@@ -869,6 +886,7 @@ static Id countedId(const Plan& plan, std::string_view prefix)
         for (const auto& c : f.canopies) consider(c.id);
         for (const auto& d : f.dormers) consider(d.id);
         for (const auto& l : f.lightStrips) consider(l.id);
+        for (const auto& l : f.slatScreens) consider(l.id);
     }
     for (const auto& r : plan.roofSections) consider(r.id);
     for (const auto& b : plan.site.boundaries) {

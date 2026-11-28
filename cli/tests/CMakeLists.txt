@@ -29,6 +29,7 @@ add_executable(plynth_cli_tests
     BasementCliTests.cpp
     RoofCliTests.cpp
     CanopyCliTests.cpp
+    SlatScreenCliTests.cpp
     DormerCliTests.cpp
     ExportCliTests.cpp
     ExportGroupsCliTests.cpp

@@ -24,7 +24,7 @@
         "plynth_kind": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
         "plynth_id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
         "bevel": { "type": "boolean" },
-        "uv": { "enum": ["world", "along"] },
+        "uv": { "enum": ["world", "along", "grain"] },
         "prisms": {
           "type": "array",
           "items": {

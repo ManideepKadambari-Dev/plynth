@@ -17,7 +17,7 @@ inline constexpr std::array<ToolId, kToolCount> kStripTools{ToolId::Select,     
                                                             ToolId::Opening,    ToolId::Room,   ToolId::Stair,
                                                             ToolId::Light,      ToolId::LightStrip,
                                                             ToolId::Canopy,     ToolId::Deck,   ToolId::Railing,
-                                                            ToolId::Dormer,     ToolId::Site,   ToolId::Furniture,
+                                                            ToolId::SlatScreen, ToolId::Dormer,     ToolId::Site,   ToolId::Furniture,
                                                             ToolId::Detect};
 
 // One square tool button with an icon drawn in code.

@@ -36,8 +36,8 @@ private:
     Wall wall_;
 };
 
-// Removes a wall. NotFound for an unknown wall, InUse while a room lists it, an opening sits on it or an item
-// is mounted on it.
+// Removes a wall. NotFound for an unknown wall, InUse while a room lists it, an opening sits on it, a slat screen
+// stands before it or an item is mounted on it.
 // Undo puts it back at the same place in the list.
 class RemoveWallCommand : public Command {
 public:

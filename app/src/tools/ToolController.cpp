@@ -18,6 +18,7 @@
 #include "tools/LightTool.h"
 #include "tools/OpeningTool.h"
 #include "tools/RailingTool.h"
+#include "tools/SlatScreenTool.h"
 #include "tools/RoomTool.h"
 #include "tools/ScaleTool.h"
 #include "tools/SelectTool.h"
@@ -128,6 +129,7 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
     tools_[static_cast<size_t>(ToolId::LightStrip)] = std::make_unique<LightStripTool>(*this);
     tools_[static_cast<size_t>(ToolId::Deck)] = std::make_unique<DeckTool>(*this);
     tools_[static_cast<size_t>(ToolId::Railing)] = std::make_unique<RailingTool>(*this);
+    tools_[static_cast<size_t>(ToolId::SlatScreen)] = std::make_unique<SlatScreenTool>(*this);
     tools_[static_cast<size_t>(ToolId::Dormer)] = std::make_unique<DormerTool>(*this);
     tools_[static_cast<size_t>(ToolId::Site)] = std::make_unique<SiteTool>(*this);
     detection_ = new DetectionSession(*this, this);
@@ -448,6 +450,14 @@ bool ToolController::placeDeckRailings(const plynth::Id& deckId, const std::stri
         return false;
     selection_->set(SelectionKind::Railing, QString::fromStdString(first->newRailingId()));
     return true;
+}
+
+// Adds a slat screen on a wall face as the Slat screen tool does when it is clicked, for checks.
+bool ToolController::placeSlatScreen(const plynth::Id& wall, plynth::WallSide side)
+{
+    if (!isAvailable(ToolId::SlatScreen))
+        return false;
+    return static_cast<SlatScreenTool*>(tool(ToolId::SlatScreen))->place(wall, side);
 }
 
 // For checks: switches to the Railing tool and shows a line being drawn.

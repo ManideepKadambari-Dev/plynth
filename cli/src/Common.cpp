@@ -375,10 +375,12 @@ Answer removeCascade(const std::string& command, const std::string& kind, const 
                 actual = "canopy";
             } else if (findLightStrip(*floor, id) != nullptr) {
                 actual = "light strip";
+            } else if (findSlatScreen(*floor, id) != nullptr) {
+                actual = "slat screen";
             }
             if (actual != kind) {
                 const auto article = [](const std::string& word) { return word == "item" || word == "opening" ? "an " : "a "; };
-                const std::string word = actual == "light strip" ? "light-strip" : actual;
+                const std::string word = actual == "light strip" ? "light-strip" : actual == "slat screen" ? "slat-screen" : actual;
                 return failure(command, fail(ErrorCode::InvalidValue, id + " is " + article(actual) + actual + ", not " +
                                                                           article(kind) + kind + ". Use " + word +
                                                                           " remove."));

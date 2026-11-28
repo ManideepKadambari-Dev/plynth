@@ -127,6 +127,12 @@ void ToolButton::paintEvent(QPaintEvent*)
         p.drawLine(c + QPointF(-11, 9) * u, c + QPointF(11, 9) * u);
         break;
     }
+    case ToolId::SlatScreen: {
+        for (double x : {-9.0, -4.5, 0.0, 4.5, 9.0})
+            p.drawLine(c + QPointF(x, -9) * u, c + QPointF(x, 9) * u);
+        p.drawLine(c + QPointF(-11, 9) * u, c + QPointF(11, 9) * u);
+        break;
+    }
     case ToolId::LightStrip: {
         p.drawLine(c + QPointF(-10, -4) * u, c + QPointF(10, -4) * u);
         for (double x : {-7.0, 0.0, 7.0})
@@ -247,6 +253,7 @@ QString ToolStrip::toolName(ToolId id)
     case ToolId::Railing: return tr("Railing");
     case ToolId::Dormer: return tr("Dormer");
     case ToolId::Site: return tr("Site");
+    case ToolId::SlatScreen: return tr("Slat screen");
     case ToolId::Furniture: return tr("Furniture");
     case ToolId::Detect: return tr("Detect");
     }
@@ -270,6 +277,7 @@ QString ToolStrip::toolKey(ToolId id)
     case ToolId::Railing: return QStringLiteral("H");
     case ToolId::Dormer: return QStringLiteral("M");
     case ToolId::Site: return QStringLiteral("Y");
+    case ToolId::SlatScreen: return QStringLiteral("J");
     case ToolId::Furniture: return QStringLiteral("P");
     case ToolId::Detect: return QStringLiteral("D");
     }

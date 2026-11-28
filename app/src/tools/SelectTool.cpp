@@ -108,6 +108,10 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         return;
     if (railings_.pressBody(mouse))
         return;
+    if (const QString screen = host_.canvas().slatScreenAt(mouse.scene); !screen.isEmpty()) {
+        host_.selection().set(SelectionKind::SlatScreen, screen);
+        return;
+    }
     if (site_.pressLine(mouse))
         return;
     const plynth::Vec2 at{mouse.scene.x() / *ppm, mouse.scene.y() / *ppm};

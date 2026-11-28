@@ -35,6 +35,7 @@ inline constexpr std::string_view kDeckIdPrefix = "dk";
 inline constexpr std::string_view kRailingIdPrefix = "rl";
 inline constexpr std::string_view kCanopyIdPrefix = "cn";
 inline constexpr std::string_view kDormerIdPrefix = "dm";
+inline constexpr std::string_view kSlatScreenIdPrefix = "sl";
 inline constexpr std::string_view kLightStripIdPrefix = "ls";
 inline constexpr std::string_view kBoundaryIdPrefix = "sb";
 inline constexpr std::string_view kGateIdPrefix = "g";
@@ -405,6 +406,31 @@ struct Dormer {
     bool operator==(const Dormer&) const = default;
 };
 
+// A screen of slats standing in front of a wall (plan format 8): vertical timber battens or fins as on modern
+// villas, beside a window or a glass balcony. wall is a wall of this floor and side the face it stands before.
+// start and end are measured along the wall like an opening's offset; empty means from the start and to the end of
+// the wall. offset is the gap from the wall face to the back of the slats. bottom and top are heights above the
+// floor's level, top empty means the wall's height. Slats are slatWidth across and slatDepth out from the wall,
+// gap apart, standing upright (direction "vertical") or lying level (direction "horizontal"). Material empty: the
+// project's deck default, a timber look.
+struct SlatScreen {
+    Id id;
+    Id wall;
+    WallSide side = WallSide::Right;
+    std::optional<double> start;
+    std::optional<double> end;
+    double offset = 0.1;
+    double bottom = 0.0;
+    std::optional<double> top;
+    double slatWidth = 0.06;
+    double slatDepth = 0.04;
+    double gap = 0.04;
+    std::string direction = "vertical";
+    std::optional<std::string> material;
+
+    bool operator==(const SlatScreen&) const = default;
+};
+
 // A strip of light along a line (plan format 8): a cove, a soffit or an overhang edge, a slab edge, or the steps
 // of a stair. points is the line, at least two points, z the height above the floor's level. For kind Step,
 // stair names a stair of this floor and the strip runs under the nose of every step; points is then empty.
@@ -444,6 +470,7 @@ struct Floor {
     std::vector<Canopy> canopies;
     std::vector<Dormer> dormers;
     std::vector<LightStrip> lightStrips;
+    std::vector<SlatScreen> slatScreens; // written to the file only when there are some
 
     bool operator==(const Floor&) const = default;
 };
@@ -566,7 +593,7 @@ Floor* findFloor(Plan& plan, std::string_view floorId);
 const Floor* findFloor(const Plan& plan, std::string_view floorId);
 
 // Finds the floor that holds the point, wall, room, opening, item, stair or light with this id, and from plan
-// format 8 the cladding zone, deck, railing, canopy, dormer or light strip. Null when there is none.
+// format 8 the cladding zone, deck, railing, canopy, dormer, light strip or slat screen. Null when there is none.
 Floor* findFloorContaining(Plan& plan, std::string_view objectId);
 const Floor* findFloorContaining(const Plan& plan, std::string_view objectId);
 
@@ -647,7 +674,7 @@ bool isValidId(std::string_view id);
 // on its boundary's line (offset from 0 to the line's length) with width from 0.5 to 6. Dormers: type well
 // formed, width and depth from 0.5 to 6, pitch from kMinPitchedRoofPitch to kMaxRoofPitch, the window from
 // 0.2 m on each side and inside the front. Light strips: at least two points except kind step, which needs a
-// stair of the same floor; z from 0 to the floor's ceiling height; power from 0 to 200. groundFloor a floor of
+// stair of the same floor; z from 0 to the floor's ceiling height; power from 0 to 200. Slat screens: checkSlatScreenValues (SlatScreens.h); the wall may be gone, the build reports it. groundFloor a floor of
 // the plan when set. Site ground margin from 0 to 500; foundation height from 0.05 to 2 and stepOut from 0 to
 // 0.3. Whether an outline crosses itself, a railing or deck fits, a dormer lies on a pitched roof, or a fill,
 // railing style or roof type is registered is not part of the format; the build reports it.
@@ -664,6 +691,8 @@ Dormer* findDormer(Floor& floor, std::string_view id);
 const Dormer* findDormer(const Floor& floor, std::string_view id);
 LightStrip* findLightStrip(Floor& floor, std::string_view id);
 const LightStrip* findLightStrip(const Floor& floor, std::string_view id);
+SlatScreen* findSlatScreen(Floor& floor, std::string_view id);
+const SlatScreen* findSlatScreen(const Floor& floor, std::string_view id);
 
 // Finds a cladding zone by its id, with the wall that holds it. Null when there is none.
 CladdingZone* findCladding(Floor& floor, std::string_view id, Wall** wall = nullptr);

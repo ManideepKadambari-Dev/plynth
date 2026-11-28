@@ -17,17 +17,17 @@ namespace plynth::app {
 class ToolController;
 
 enum class ToolId { Select, Scale, Wall, Opening, Room, Furniture, Detect, Stair, Light, LightStrip, Canopy, Deck,
-                    Railing, Dormer, Site };
+                    Railing, Dormer, Site, SlatScreen };
 
 // How many tools exist.
-inline constexpr std::size_t kToolCount = 15;
+inline constexpr std::size_t kToolCount = 16;
 
 // Every tool. The tool strip and the Edit menu use their own order (kStripTools in ToolStrip.h).
 inline constexpr std::array<ToolId, kToolCount> kAllTools{ToolId::Select,    ToolId::Scale,  ToolId::Wall, ToolId::Opening,
                                                           ToolId::Room,      ToolId::Furniture, ToolId::Detect,
                                                           ToolId::Stair,     ToolId::Light,     ToolId::LightStrip,
                                                           ToolId::Canopy,    ToolId::Deck,      ToolId::Railing,
-                                                          ToolId::Dormer,    ToolId::Site};
+                                                          ToolId::Dormer,    ToolId::Site,      ToolId::SlatScreen};
 
 // A mouse event handed to a tool. scene is in image pixels, view in canvas pixels.
 struct ToolMouse {

@@ -46,6 +46,7 @@ class MaterialRow;
 class OpeningFillGroup;
 class OpeningAssetPicker;
 class RailingGroup;
+class SlatScreenGroup;
 class FoundationGroup;
 class SiteGroup;
 struct MaterialHooks;
@@ -127,6 +128,7 @@ private:
     void refreshLightStrip();
     void editLightStrip(const std::function<void(plynth::LightStrip&)>& change, bool merge);
     void buildRailingPage();
+    void buildSlatScreenPage();
     void buildDormerPage();
     void refreshDormer();
     void editDormer(const std::function<void(plynth::Dormer&)>& change, bool merge);
@@ -423,6 +425,7 @@ private:
     QLabel* stripStair_ = nullptr;
     QLabel* stripProblems_ = nullptr;
     RailingGroup* railingGroup_ = nullptr;
+    SlatScreenGroup* slatScreenGroup_ = nullptr;
     QLabel* dormerId_ = nullptr;
     QLabel* dormerRoof_ = nullptr;
     QComboBox* dormerType_ = nullptr;

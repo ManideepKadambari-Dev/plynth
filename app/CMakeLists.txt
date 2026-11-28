@@ -116,6 +116,8 @@ add_executable(plynth WIN32
     src/panels/FacadeGroups.cpp
     src/panels/FinishGroups.h
     src/panels/FinishGroups.cpp
+    src/panels/SlatScreenGroup.h
+    src/panels/SlatScreenGroup.cpp
     src/panels/CanopyGroup.h
     src/panels/CanopyGroup.cpp
     src/panels/SiteGroup.h
@@ -134,6 +136,8 @@ add_executable(plynth WIN32
     src/panels/ToolStrip.cpp
     src/tools/FurnitureTool.h
     src/tools/FurnitureTool.cpp
+    src/tools/SlatScreenTool.h
+    src/tools/SlatScreenTool.cpp
     src/tools/CanopyTool.h
     src/tools/CanopyTool.cpp
     src/tools/DeckTool.h

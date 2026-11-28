@@ -41,6 +41,7 @@ Setting the plan image can be undone. A new project from an image starts with th
 | C | Canopy tool, to draw a roof over an open area |
 | B | Deck tool, to draw a deck or terrace |
 | H | Railing tool, to draw a railing or put one round a deck |
+| J | Slat screen tool, to stand a screen of slats in front of a wall |
 | M | Dormer tool, to place a dormer on a pitched roof |
 | Y | Site tool, to draw paths, lawns, fences, boundary walls and gates round the building |
 | P | Furniture tool, to place furniture |

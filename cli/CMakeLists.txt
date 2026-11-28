@@ -19,6 +19,7 @@ add_library(plynth_cli STATIC
     src/commands/BlenderCommands.cpp
     src/commands/BuildCommands.cpp
     src/commands/CanopyCommands.cpp
+    src/commands/SlatScreenCommands.cpp
     src/commands/DeckCommands.cpp
     src/commands/CladdingCommands.cpp
     src/commands/FloorCommands.cpp

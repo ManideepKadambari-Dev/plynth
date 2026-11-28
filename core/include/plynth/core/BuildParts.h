@@ -66,8 +66,9 @@ struct PartSweep {
 
 // How the worker sets UVs on a part: World projects each face on the world plane its normal is closest to, in
 // metres divided by the tile size (as the build's other faces); Along runs u along the part's longest sweep or
-// prism side and v up.
-enum class PartUv { World, Along };
+// prism side and v up; Grain runs u along the longest edge of each face and v across it, so the grain of a wood
+// material runs along each slat or board of a part made of many.
+enum class PartUv { World, Along, Grain };
 
 // One object a maker gives.
 struct BuildPart {
@@ -178,7 +179,7 @@ PartSlot partSlot(std::string_view name, std::string_view look, const std::optio
 
 // The job form, written by makeBuildJob into each floor as "parts", "strip_lights", and once at the top level as
 // "site_parts", each left out when empty (schema/blender-job-parts.schema.json):
-//   part: {"object", "plynth_kind", "plynth_id", "bevel": true, "uv": "world" | "along",
+//   part: {"object", "plynth_kind", "plynth_id", "bevel": true, "uv": "world" | "along" | "grain",
 //          "prisms": [{"outline": [[x, y], ...], "holes": [[[x, y], ...], ...], "bottom", "top", "slot",
 //                      "side_slot": null or slot}],
 //          "faces": [{"outline": [[x, y, z], ...], "holes": [[[x, y, z], ...], ...], "slot"}],

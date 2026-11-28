@@ -58,6 +58,10 @@ OverlayOpening makeOverlayOpening(const plynth::Floor& floor, const plynth::Open
 // Adds every opening of the floor to the overlay, marking the ones that no longer fit their wall.
 void addOverlayOpenings(OverlayData& overlay, const plynth::Floor& floor, double ppm);
 
+// A slat screen as what the canvas draws, in image pixels: each vertical slat's footprint, or the one band of a
+// horizontal screen, and a tooltip with the number of slats and what is wrong.
+OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth::SlatScreen& screen, double ppm);
+
 // Adds every canopy of the floor to the overlay: its outline as drawn, its id and the generator items standing
 // inside it as its posts.
 void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double ppm);
