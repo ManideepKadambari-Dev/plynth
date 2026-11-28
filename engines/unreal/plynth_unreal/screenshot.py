@@ -10,46 +10,78 @@ from .steps.level import has_tag
 WIDTH = 1280
 HEIGHT = 720
 FIELD_OF_VIEW = 50.0
+CAPTURES = 16
+STREET_FIELD_OF_VIEW = 75.0
+EYE_HEIGHT_CM = 170.0
+# How far in front of the front walls the street picture is taken: past the front garden and across the road.
+STREET_DISTANCE_CM = 1600.0
 
 
 # Saves a picture of the building in the open level to the path with a scene capture placed to see all of
-# its actors, and returns the path, or None when no picture could be made. The capture actor is removed.
+# its actors, and returns the path, or None when no picture could be made. When the job gives the walls'
+# bounds it also saves a street picture beside it, named with -street. The capture actors are removed.
 def take(ctx, path):
-    world = ue.editor_world()
     tag = ctx.job["level"]["tag"]
     ours = [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag)]
     if not ours:
         ue.warn("no actor of the building is in the level, so there is no picture")
         return None
     center, radius = view_of(ours)
+    wait_for_rendering()
+    direction = view_direction()
+    distance = radius / math.sin(math.radians(FIELD_OF_VIEW) / 2.0) * 1.05
+    location = [center[axis] + direction[axis] * distance for axis in range(3)]
+    made = capture(path, location, center, FIELD_OF_VIEW)
+    bounds = (ctx.job.get("checks") or {}).get("expected_bounds")
+    if made and bounds is not None:
+        stem, extension = os.path.splitext(path)
+        eye, target = street_view(bounds)
+        capture(stem + "-street" + extension, eye, target, STREET_FIELD_OF_VIEW)
+    return made
+
+
+# Returns where a person standing across the road stands and the point they look at, in centimetres. The
+# front is the side at the top of the plan drawing, which is the smallest Y in Unreal.
+def street_view(bounds):
+    low = [value * 100.0 for value in bounds["min"]]
+    high = [value * 100.0 for value in bounds["max"]]
+    front = -high[1]
+    middle_x = (low[0] + high[0]) / 2.0
+    target = [middle_x, front, min(high[2], low[2] + 400.0)]
+    eye = [middle_x, front - STREET_DISTANCE_CM, low[2] + EYE_HEIGHT_CM]
+    return eye, target
+
+
+# Saves what a camera at the location sees looking at the target to the path, and returns the path, or None.
+def capture(path, location, target, field_of_view):
+    world = ue.editor_world()
     folder, name = os.path.split(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     if os.path.isfile(path):
         os.remove(path)
-    wait_for_rendering()
-    direction = view_direction()
-    distance = radius / math.sin(math.radians(FIELD_OF_VIEW) / 2.0) * 1.05
-    location = unreal.Vector(center[0] + direction[0] * distance, center[1] + direction[1] * distance,
-                             center[2] + direction[2] * distance)
-    rotation = unreal.MathLibrary.find_look_at_rotation(location, unreal.Vector(*center))
-    capture = None
+    rotation = unreal.MathLibrary.find_look_at_rotation(unreal.Vector(*location), unreal.Vector(*target))
+    actor = None
     try:
-        target = unreal.RenderingLibrary.create_render_target2d(
+        texture = unreal.RenderingLibrary.create_render_target2d(
             world, WIDTH, HEIGHT, unreal.TextureRenderTargetFormat.RTF_RGBA8)
-        capture = ue.actors().spawn_actor_from_class(unreal.SceneCapture2D, location, rotation)
-        component = capture.get_editor_property("capture_component2d")
-        component.set_editor_property("texture_target", target)
-        component.set_editor_property("fov_angle", FIELD_OF_VIEW)
+        actor = ue.actors().spawn_actor_from_class(unreal.SceneCapture2D, unreal.Vector(*location), rotation)
+        component = actor.get_editor_property("capture_component2d")
+        component.set_editor_property("texture_target", texture)
+        component.set_editor_property("fov_angle", field_of_view)
         component.set_editor_property("capture_every_frame", False)
         component.set_editor_property("capture_on_movement", False)
         component.set_editor_property("capture_source", capture_source())
-        component.capture_scene()
-        unreal.RenderingLibrary.export_render_target(world, target, folder, name)
+        # Lumen lighting and the exposure need a rendering state kept between captures, and Lumen builds up its
+        # light over several frames, so the scene is captured a few times and the last one is kept.
+        ue.try_set(component, "always_persist_rendering_state", True)
+        for _ in range(CAPTURES):
+            component.capture_scene()
+        unreal.RenderingLibrary.export_render_target(world, texture, folder, name)
     except Exception as error:
         ue.warn("the picture of the level could not be made: %s" % error)
     finally:
-        if capture is not None:
-            ue.actors().destroy_actor(capture)
+        if actor is not None:
+            ue.actors().destroy_actor(actor)
     return path if os.path.isfile(path) else None
 
 

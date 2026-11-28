@@ -34,6 +34,6 @@
   "projects": [
     {"id": "apartment", "name": "Apartment", "description": "A furnished one floor apartment with two bedrooms, a bathroom, a kitchen and a living room.", "folder": "projects/apartment", "image": "projects/apartment/plans/apartment-01.png"},
     {"id": "house", "name": "House", "description": "A two floor house with a stair, a gable roof and a flat roof over the one storey strip.", "folder": "projects/house", "image": "projects/house/plans/house-01-ground.png"},
-    {"id": "modern-villa", "name": "Modern Villa", "description": "A modern two floor villa with a stone tower, a glass balcony under a thick green roof frame, timber slat screens, sliding glass doors, a timber gate, light strips and a landscaped site.", "folder": "projects/modern-villa", "image": "projects/modern-villa/plans/villa-01-ground.png"}
+    {"id": "modern_villa", "name": "Modern Villa", "description": "A modern two floor villa with a stone tower, a glass balcony under a thick green roof frame, timber slat screens, sliding glass doors, a timber gate, light strips and a landscaped site.", "folder": "projects/modern-villa", "image": "projects/modern-villa/plans/villa-01-ground.png"}
   ]
 }

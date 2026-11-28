@@ -480,6 +480,9 @@ try {
         throw 'stop'
     }
     Add-Step 'the editor answers on the test group' $true "node $($script:nodeId) after $waited"
+    $lit = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
+        (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+    Add-Step 'the test level is set up for golden hour pictures' $lit ''
 
     $first = @{}
     foreach ($sample in $Samples) { $first[$sample] = Copy-Sample $sample $sample }

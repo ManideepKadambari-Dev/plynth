@@ -29,7 +29,8 @@ GATE = "timber_cladding"
 # The face of the front wall the slat screens stand on, seen from the wall start toward its end.
 SCREEN_SIDE = "left"
 
-PROJECT = {"id": "modern-villa", "name": "Modern Villa",
+# Sample ids use only a to z, digits and "_", so the folder keeps the dash and the id does not.
+PROJECT = {"id": "modern_villa", "folder": "modern-villa", "name": "Modern Villa",
            "description": "A modern two floor villa with a stone tower, a glass balcony under a thick green roof frame, "
                           "timber slat screens, sliding glass doors, a timber gate, light strips and a landscaped site.",
            "image": "villa-01-ground.png"}
@@ -255,7 +256,7 @@ def main():
         plynth.run("library init", plynth.library, project=False)
         plynth.run("samples add", library=True, project=False)
     sizes = base.asset_sizes(plynth)
-    folder = os.path.join(scratch, PROJECT["id"])
+    folder = os.path.join(scratch, PROJECT["folder"])
     if os.path.exists(folder):
         raise SystemExit("%s already exists. Use an empty scratch folder." % folder)
     make_villa(plynth, folder, sizes)
@@ -264,14 +265,14 @@ def main():
     print("build check: %s" % json.dumps(problems.get("problems", problems))[:1500])
     if args.no_copy:
         return
-    base.copy_project(folder, os.path.join(base.SAMPLES, "projects", PROJECT["id"]))
+    base.copy_project(folder, os.path.join(base.SAMPLES, "projects", PROJECT["folder"]))
     index = json.load(open(os.path.join(base.SAMPLES, "samples.json"), encoding="utf-8"))
     entries = [p for p in index["projects"] if p["id"] != PROJECT["id"]]
     entries.append({"id": PROJECT["id"], "name": PROJECT["name"], "description": PROJECT["description"],
-                    "folder": "projects/%s" % PROJECT["id"],
-                    "image": "projects/%s/plans/%s" % (PROJECT["id"], PROJECT["image"])})
+                    "folder": "projects/%s" % PROJECT["folder"],
+                    "image": "projects/%s/plans/%s" % (PROJECT["folder"], PROJECT["image"])})
     base.write_index(entries)
-    print("Wrote samples/projects/%s and samples.json." % PROJECT["id"])
+    print("Wrote samples/projects/%s and samples.json." % PROJECT["folder"])
 
 
 if __name__ == "__main__":
