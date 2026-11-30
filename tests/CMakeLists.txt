@@ -105,6 +105,7 @@ add_executable(plynth_core_tests
     core/MaterialSlotsTests.cpp
     core/ExportTests.cpp
     core/RenderTests.cpp
+    core/RenderCameraTests.cpp
     core/PlanPictureTests.cpp
     core/StatusTests.cpp
     core/PackTests.cpp
