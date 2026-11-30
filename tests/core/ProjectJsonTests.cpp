@@ -242,7 +242,7 @@ TEST_CASE("settings keys are in schema order and defaults apply", "[core][json]"
     std::vector<std::string> keys;
     for (auto it = j.begin(); it != j.end(); ++it) keys.push_back(it.key());
     REQUIRE(keys == std::vector<std::string>{"format", "version", "name", "export_mode", "grid_size", "defaults", "materials",
-                                             "trim", "variation", "lighting"});
+                                             "trim", "variation", "lighting", "budget"});
 
     const SettingsRead r = settingsFromJson(Json::parse(R"({"format":"plynth-project","version":8,"name":"A"})"));
     plynth::test::requireOk(r.status);

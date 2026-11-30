@@ -1256,6 +1256,50 @@ Lighting readLighting(const Json& j, const std::string& where)
     return l;
 }
 
+// Turns the game budget into its project.json form.
+Json budgetToJson(const ExportBudget& b)
+{
+    Json out = Json::object();
+    out["materials"] = b.materials;
+    out["texture_size"] = b.textureSize;
+    out["small_item_texture_size"] = b.smallItemTextureSize;
+    out["building_triangles"] = b.buildingTriangles;
+    out["item_triangles"] = b.itemTriangles;
+    return out;
+}
+
+// Reads one whole number of the budget, missing keeping the fallback.
+long long budgetWholeNumber(const Json& j, const char* key, const std::string& where, long long fallback)
+{
+    auto it = j.find(key);
+    if (it == j.end()) return fallback;
+    if (!it->is_number_integer()) refuse(std::string("The field \"") + key + "\" must be a whole number.", child(where, key));
+    return it->get<long long>();
+}
+
+// Reads the game budget, missing fields keeping their defaults.
+ExportBudget readBudget(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"materials", "texture_size", "small_item_texture_size", "building_triangles", "item_triangles"});
+    ExportBudget b;
+    const long long materials = budgetWholeNumber(j, "materials", where, b.materials);
+    const long long size = budgetWholeNumber(j, "texture_size", where, b.textureSize);
+    const long long small = budgetWholeNumber(j, "small_item_texture_size", where, b.smallItemTextureSize);
+    // Values far outside the range are refused here so the narrowing below never wraps.
+    if (materials < 0 || materials > 1000000) refuse("The material budget must be a whole number from 1 to 1000.", child(where, "materials"));
+    if (size < 0 || size > 1000000) refuse("The texture size must be a power of two from 128 to 8192.", child(where, "texture_size"));
+    if (small < 0 || small > 1000000) {
+        refuse("The small item texture size must be a power of two from 128 to 8192.", child(where, "small_item_texture_size"));
+    }
+    b.materials = static_cast<int>(materials);
+    b.textureSize = static_cast<int>(size);
+    b.smallItemTextureSize = static_cast<int>(small);
+    b.buildingTriangles = budgetWholeNumber(j, "building_triangles", where, b.buildingTriangles);
+    b.itemTriangles = budgetWholeNumber(j, "item_triangles", where, b.itemTriangles);
+    if (Status s = checkExportBudget(b); !s.ok()) refuse(s.message, where);
+    return b;
+}
+
 // Turns the default materials into their project.json form, every surface written.
 Json materialsToJson(const MaterialDefaults& defaults)
 {
@@ -1283,6 +1327,7 @@ Json settingsToJson(const ProjectSettings& settings)
     out["trim"] = trimToJson(settings.trim);
     out["variation"] = variationToJson(settings.variation);
     out["lighting"] = lightingToJson(settings.lighting);
+    out["budget"] = budgetToJson(settings.budget);
     return out;
 }
 
@@ -1294,7 +1339,7 @@ SettingsRead settingsFromJson(const Json& json)
         Json copy = json;
         prepare(copy, kProjectFormatName, kProjectFormatVersion, projectMigrations(), result.fileVersion, result.migrated);
         expectObject(copy, "", {"format", "version", "name", "export_mode", "grid_size", "defaults", "materials", "trim",
-                                "variation", "lighting"});
+                                "variation", "lighting", "budget"});
 
         ProjectSettings settings;
         settings.name = getString(copy, "name", "");
@@ -1359,6 +1404,7 @@ SettingsRead settingsFromJson(const Json& json)
             settings.variation.materials = getBoolOr(*vit, "materials", "/variation", true);
         }
         if (auto lit = copy.find("lighting"); lit != copy.end()) settings.lighting = readLighting(*lit, "/lighting");
+        if (auto bit = copy.find("budget"); bit != copy.end()) settings.budget = readBudget(*bit, "/budget");
         result.settings = std::move(settings);
     } catch (const ReadError& e) {
         result.status = e.status;
@@ -1657,10 +1703,12 @@ Status migratePlan8To9(Json& json)
     return {};
 }
 
-// Version 7 to 8: the project gets the lighting defaults.
+// Version 7 to 8: the project gets the lighting and game budget defaults.
 Status migrateProject7To8(Json& json)
 {
-    if (json.is_object()) addMissing(json, "lighting", lightingToJson(Lighting{}));
+    if (!json.is_object()) return {};
+    addMissing(json, "lighting", lightingToJson(Lighting{}));
+    addMissing(json, "budget", budgetToJson(ExportBudget{}));
     return {};
 }
 

@@ -88,5 +88,12 @@
       "enabled": true,
       "strength": 1.0
     }
+  },
+  "budget": {
+    "materials": 24,
+    "texture_size": 4096,
+    "small_item_texture_size": 512,
+    "building_triangles": 5000000,
+    "item_triangles": 200000
   }
 }

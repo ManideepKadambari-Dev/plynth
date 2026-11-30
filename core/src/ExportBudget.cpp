@@ -1,0 +1,47 @@
+#include "plynth/core/ExportBudget.h"
+
+namespace plynth {
+
+namespace {
+
+// True for a whole number that is a power of two.
+bool isPowerOfTwo(int value)
+{
+    return value > 0 && (value & (value - 1)) == 0;
+}
+
+// Checks one texture size, giving a refusal sentence or an empty status.
+Status checkTextureSize(int size, const char* what)
+{
+    if (!isPowerOfTwo(size) || size < kMinBudgetTextureSize || size > kMaxBudgetTextureSize) {
+        return fail(ErrorCode::InvalidValue,
+                    std::string("The ") + what + " must be a power of two from " + std::to_string(kMinBudgetTextureSize) +
+                        " to " + std::to_string(kMaxBudgetTextureSize) + ".");
+    }
+    return {};
+}
+
+}
+
+// Checks the five numbers of a budget.
+Status checkExportBudget(const ExportBudget& budget)
+{
+    if (budget.materials < 1 || budget.materials > 1000) {
+        return fail(ErrorCode::InvalidValue, "The material budget must be a whole number from 1 to 1000.");
+    }
+    if (Status s = checkTextureSize(budget.textureSize, "texture size"); !s.ok()) return s;
+    if (Status s = checkTextureSize(budget.smallItemTextureSize, "small item texture size"); !s.ok()) return s;
+    if (budget.smallItemTextureSize > budget.textureSize) {
+        return fail(ErrorCode::InvalidValue, "The small item texture size must not be larger than the texture size.");
+    }
+    if (budget.buildingTriangles < 1000 || budget.buildingTriangles > 1000000000LL) {
+        return fail(ErrorCode::InvalidValue, "The building triangle budget must be a whole number from 1000 to 1000000000.");
+    }
+    if (budget.itemTriangles < 100 || budget.itemTriangles > budget.buildingTriangles) {
+        return fail(ErrorCode::InvalidValue,
+                    "The item triangle budget must be at least 100 and not above the building triangle budget.");
+    }
+    return {};
+}
+
+}
