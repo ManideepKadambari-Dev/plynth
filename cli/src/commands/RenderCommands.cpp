@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace plynth::cli {
 
@@ -30,6 +31,14 @@ struct RenderCliOptions {
     std::optional<double> time;
     std::optional<double> sunAzimuth;
     std::optional<double> sunElevation;
+    std::string target;
+    std::optional<double> distance;
+    std::string frame;
+    std::string inside;
+    std::string at;
+    std::optional<double> eyeHeight;
+    std::optional<double> fov;
+    std::string isolate;
     CLI::Option* viewOption = nullptr;
     CLI::Option* yawOption = nullptr;
     CLI::Option* pitchOption = nullptr;
@@ -54,6 +63,33 @@ bool readSize(const std::string& text, int& width, int& height) {
            readNumber(std::string_view(text).substr(cross + 1), height);
 }
 
+// Reads a number such as 1.5 and nothing else. False when the text is not one.
+bool readDouble(std::string_view text, double& value) {
+    if (text.empty()) {
+        return false;
+    }
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    return error == std::errc() && end == text.data() + text.size();
+}
+
+// Reads exactly count numbers separated by commas, such as "1.5,2,0.9".
+bool readNumbers(std::string_view text, std::vector<double>& values, std::size_t count) {
+    values.clear();
+    while (true) {
+        const auto comma = text.find(',');
+        double value = 0.0;
+        if (!readDouble(text.substr(0, comma), value)) {
+            return false;
+        }
+        values.push_back(value);
+        if (comma == std::string_view::npos) {
+            break;
+        }
+        text.remove_prefix(comma + 1);
+    }
+    return values.size() == count;
+}
+
 // Says whether an option was given on the command line.
 bool given(const CLI::Option* option) {
     return option != nullptr && option->count() > 0;
@@ -70,6 +106,12 @@ Answer renderPlan(const RunContext& context, const RenderCliOptions& o) {
     if (o.time || o.sunAzimuth || o.sunElevation) {
         return badArguments(command, "bad_arguments",
                             "--time, --sun-azimuth and --sun-elevation are for pictures of the build, not with --plan.");
+    }
+    if (!o.target.empty() || o.distance || !o.frame.empty() || !o.inside.empty() || !o.at.empty() || o.eyeHeight ||
+        o.fov || !o.isolate.empty()) {
+        return badArguments(command, "bad_arguments",
+                            "--target, --distance, --frame, --inside, --at, --eye-height, --fov and --isolate are for "
+                            "pictures of the build, not with --plan.");
     }
     PlanRenderOptions options;
     if (!o.size.empty() && !readNumber(o.size, options.picture.longSide)) {
@@ -153,6 +195,45 @@ Answer renderProject(const RunContext& context, const RenderCliOptions& o) {
         }
         options.lighting = lighting;
     }
+    if (!o.target.empty()) {
+        const auto colon = o.target.find(':');
+        std::vector<double> numbers;
+        if (colon == std::string::npos || colon == 0 || !readNumbers(std::string_view(o.target).substr(colon + 1), numbers, 3)) {
+            return badArguments(command, "bad_arguments",
+                                "--target is <floor>:<x>,<y>,<z>, for example f1:4.2,3,1.2, not '" + o.target + "'.");
+        }
+        options.target = RenderTarget{o.target.substr(0, colon), numbers[0], numbers[1], numbers[2]};
+    }
+    if (!o.frame.empty()) {
+        options.frame = o.frame;
+    }
+    if (!o.isolate.empty()) {
+        options.isolate = o.isolate;
+    }
+    if (o.distance) {
+        options.distance = *o.distance;
+    }
+    if (o.fov) {
+        options.fieldOfView = *o.fov;
+    }
+    if (!o.inside.empty()) {
+        RenderInside inside;
+        inside.room = o.inside;
+        if (o.eyeHeight) {
+            inside.eyeHeight = *o.eyeHeight;
+        }
+        if (!o.at.empty()) {
+            std::vector<double> numbers;
+            if (!readNumbers(o.at, numbers, 2)) {
+                return badArguments(command, "bad_arguments", "--at is <x>,<y>, for example 2.5,3, not '" + o.at + "'.");
+            }
+            inside.x = numbers[0];
+            inside.y = numbers[1];
+        }
+        options.inside = inside;
+    } else if (!o.at.empty() || o.eyeHeight) {
+        return badArguments(command, "bad_arguments", "--at and --eye-height go with --inside <room>.");
+    }
 
     const SceneRenderer renderer = context.host != nullptr ? context.host->render : SceneRenderer{};
     const RenderReport report = renderBuilding(folder, document.project(), options, renderer, stopToken(context));
@@ -190,7 +271,8 @@ std::vector<CommandSpec> renderCommands() {
         options->yawOption = sub.add_option("--yaw", options->yaw,
                                             "Turn around the building in degrees, 0 to below 360. Default: the view's.");
         options->pitchOption = sub.add_option("--pitch", options->pitch,
-                                              "Look down in degrees, 2 to 89.9. Default: the view's.");
+                                              "Look down in degrees, 2 to 89.9. Default: the view's. With --inside: tilt "
+                                              "below level, -60 to 60, default 0.");
         sub.add_option("--floor", options->floor,
                        "Cut the building at this floor: show it and the floors below, without its roofs. With --plan: "
                        "the floor to draw (default: the first).");
@@ -206,6 +288,37 @@ std::vector<CommandSpec> renderCommands() {
         sub.add_option("--sun-elevation", options->sunElevation,
                        "The sun's height above the horizon for this picture, 2 to 90. Needs --sun-azimuth.")
             ->type_name("degrees");
+        sub.add_option("--target", options->target,
+                       "Look at one point from --distance away, <floor>:<x>,<y>,<z>: x and y on that floor's plan in "
+                       "metres, z above its level. For example f1:4.2,3,1.2. Uses --yaw and --pitch.")
+            ->type_name("floor:x,y,z");
+        sub.add_option("--distance", options->distance,
+                       "How far the camera stands from the point looked at, 0.3 to 1000 metres. Goes with --target, "
+                       "--frame or --isolate. Default: close enough to fill the picture, 6 for a target.")
+            ->type_name("metres");
+        sub.add_option("--frame", options->frame,
+                       "Look at one item or opening of the last build, close enough that it fills about two thirds of "
+                       "the picture. Uses --yaw and --pitch.")
+            ->type_name("id");
+        sub.add_option("--inside", options->inside,
+                       "Stand inside this room and look around, with the walls and ceiling closing the view. Uses "
+                       "--yaw to turn and --pitch to tilt.")
+            ->type_name("room");
+        sub.add_option("--at", options->at,
+                       "With --inside: where to stand, <x>,<y> on the plan in metres, inside the room. Default: the "
+                       "point of the room farthest from its walls.")
+            ->type_name("x,y");
+        sub.add_option("--eye-height", options->eyeHeight,
+                       "With --inside: the camera's height above the room's floor, above 0 and below the ceiling "
+                       "height. Default 1.6.")
+            ->type_name("metres");
+        sub.add_option("--fov", options->fov,
+                       "The camera's field of view up and down, 10 to 120 degrees. Default 45, or 75 with --inside.")
+            ->type_name("degrees");
+        sub.add_option("--isolate", options->isolate,
+                       "Show only this item with the walls and floor faces of its floor, framed like --frame unless "
+                       "--target or --inside is given.")
+            ->type_name("item");
         sub.add_flag("--no-image", options->noImage, "With --plan: leave the plan image out and draw the marks only.");
         sub.add_flag("--no-labels", options->noLabels, "With --plan: leave the id labels out.");
         sub.add_flag("--grid", options->grid, "With --plan: add a 1 m grid and a scale bar.");
