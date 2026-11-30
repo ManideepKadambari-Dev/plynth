@@ -395,3 +395,124 @@ TEST_CASE("JoinPointCommand merges the walls that meet when asked to", "[core][w
         CHECK(p.plan.floors[0].walls.size() == 2);
     }
 }
+
+namespace {
+
+// One wall w1 from p1 (0, 0) to p2 (2, 0), 0.3 thick, and a loose point p3 at (5, 0) that a wall can reach.
+Project singleWallProject()
+{
+    Project p = makeNewProject();
+    p.plan.floors[0].points = {{"p1", 0.0, 0.0, 0.0}, {"p2", 2.0, 0.0, 0.0}, {"p3", 5.0, 0.0, 0.0}};
+    addWall(p, "w1", "p1", "p2");
+    return p;
+}
+
+}
+
+TEST_CASE("AddWallCommand merges a wall drawn on in a straight line", "[core][wall][join]")
+{
+    Project p = singleWallProject();
+    AddWallCommand add("p2", "p3", 0.3);
+    add.setMergeWalls(true);
+    applyOk(add, p);
+    const Floor& f = p.plan.floors[0];
+    REQUIRE(f.walls.size() == 1);
+    CHECK(add.wallId() == "w1");
+    CHECK(add.mergedAwayPointIds() == std::vector<Id>{"p2"});
+    CHECK(f.walls[0].from == "p1");
+    CHECK(f.walls[0].to == "p3");
+
+    add.undo(p);
+    REQUIRE(f.walls.size() == 1);
+    CHECK(f.walls[0].to == "p2");
+    CHECK(findPoint(f, "p2") != nullptr);
+
+    applyOk(add, p);
+    CHECK(f.walls.size() == 1);
+    CHECK(f.walls[0].to == "p3");
+}
+
+TEST_CASE("AddWallCommand does not merge unless asked, at an angle or with another thickness", "[core][wall][join]")
+{
+    SECTION("merging off")
+    {
+        Project p = singleWallProject();
+        AddWallCommand add("p2", "p3", 0.3);
+        applyOk(add, p);
+        CHECK(p.plan.floors[0].walls.size() == 2);
+    }
+    SECTION("at an angle")
+    {
+        Project p = singleWallProject();
+        p.plan.floors[0].points[2].y = 2.0;
+        AddWallCommand add("p2", "p3", 0.3);
+        add.setMergeWalls(true);
+        applyOk(add, p);
+        CHECK(p.plan.floors[0].walls.size() == 2);
+        CHECK(add.mergedAwayWallIds().empty());
+    }
+    SECTION("different thickness")
+    {
+        Project p = singleWallProject();
+        AddWallCommand add("p2", "p3", 0.2);
+        add.setMergeWalls(true);
+        applyOk(add, p);
+        CHECK(p.plan.floors[0].walls.size() == 2);
+    }
+    SECTION("a third wall at the point")
+    {
+        Project p = singleWallProject();
+        p.plan.floors[0].points.push_back({"p4", 2.0, 3.0, 0.0});
+        addWall(p, "w9", "p2", "p4");
+        AddWallCommand add("p2", "p3", 0.3);
+        add.setMergeWalls(true);
+        applyOk(add, p);
+        CHECK(p.plan.floors[0].walls.size() == 3);
+    }
+}
+
+TEST_CASE("a wall that bridges two straight walls makes all three one wall", "[core][wall][join]")
+{
+    Project p = lineProject();
+    p.plan.floors[0].points.push_back({"p4", 8.0, 0.0, 0.0});
+    p.plan.floors[0].points.push_back({"p5", 11.0, 0.0, 0.0});
+    addWall(p, "w3", "p4", "p5");
+    AddWallCommand add("p3", "p4", 0.3);
+    add.setMergeWalls(true);
+    applyOk(add, p);
+    const Floor& f = p.plan.floors[0];
+    REQUIRE(f.walls.size() == 1);
+    CHECK(add.wallId() == "w1");
+    CHECK(add.mergedAwayWallIds().size() == 2);
+    CHECK(f.walls[0].from == "p1");
+    CHECK(f.walls[0].to == "p5");
+
+    add.undo(p);
+    CHECK(f.walls.size() == 2);
+    CHECK(findPoint(f, "p3") != nullptr);
+    CHECK(findPoint(f, "p4") != nullptr);
+}
+
+TEST_CASE("DrawWallCommand merges at an existing end and undoes in one step", "[core][wall][join]")
+{
+    Project p = singleWallProject();
+    DrawWallCommand draw(p.plan.floors[0].id, WallEnd::atPoint("p2"), WallEnd::atPoint("p3"), 0.3);
+    draw.setMergeWalls(true);
+    applyOk(draw, p);
+    const Floor& f = p.plan.floors[0];
+    REQUIRE(f.walls.size() == 1);
+    CHECK(draw.wallId() == "w1");
+    CHECK(f.walls[0].to == "p3");
+
+    draw.undo(p);
+    REQUIRE(f.walls.size() == 1);
+    CHECK(f.walls[0].to == "p2");
+    applyOk(draw, p);
+    CHECK(f.walls.size() == 1);
+    CHECK(f.walls[0].to == "p3");
+
+    Project q = singleWallProject();
+    DrawWallCommand plain(q.plan.floors[0].id, WallEnd::atPoint("p2"), WallEnd::atPoint("p3"), 0.3);
+    applyOk(plain, q);
+    CHECK(q.plan.floors[0].walls.size() == 2);
+}

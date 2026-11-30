@@ -15,6 +15,40 @@
 
 namespace plynth {
 
+namespace {
+
+// Merges a new wall with the straight walls it meets at the end points that already existed. At each such end
+// exactly one other wall must end there and checkJoinWalls must accept the pair; the older wall is kept. The
+// applied joins are added to joins. Returns the id of the wall that remains.
+Id mergeAtEnds(Project& project, const Floor& floor, const Id& newWall, const Id& fromId, bool fromExisting,
+               const Id& toId, bool toExisting, std::vector<std::unique_ptr<Command>>& joins,
+               std::vector<Id>& removedWalls, std::vector<Id>& removedPoints)
+{
+    Id current = newWall;
+    const auto mergeAt = [&](const Id& pointId) {
+        std::vector<Id> others;
+        for (const Wall& w : floor.walls) {
+            if (w.id != current && (w.from == pointId || w.to == pointId)) others.push_back(w.id);
+        }
+        if (others.size() != 1) return;
+        const bool currentIsNew = current == newWall;
+        const Id keep = currentIsNew ? others[0] : current;
+        const Id drop = currentIsNew ? current : others[0];
+        if (!checkJoinWalls(floor, keep, drop).ok()) return;
+        auto join = std::make_unique<JoinWallsCommand>(keep, drop);
+        if (!join->apply(project).ok()) return;
+        removedWalls.push_back(join->removedWallId());
+        removedPoints.push_back(join->removedPointId());
+        joins.push_back(std::move(join));
+        current = keep;
+    };
+    if (fromExisting) mergeAt(fromId);
+    if (toExisting) mergeAt(toId);
+    return current;
+}
+
+}
+
 AddWallCommand::AddWallCommand(Id fromPointId, Id toPointId, double thickness, std::optional<double> height)
 {
     wall_.from = std::move(fromPointId);
@@ -26,7 +60,25 @@ AddWallCommand::AddWallCommand(Id fromPointId, Id toPointId, double thickness, s
 // The id of the new wall, empty until the first apply.
 const Id& AddWallCommand::wallId() const
 {
-    return wall_.id;
+    return resultId_.empty() ? wall_.id : resultId_;
+}
+
+// Turns merging with straight walls at the ends on or off.
+void AddWallCommand::setMergeWalls(bool merge)
+{
+    mergeWalls_ = merge;
+}
+
+// The walls removed by merging in the last apply.
+const std::vector<Id>& AddWallCommand::mergedAwayWallIds() const
+{
+    return mergedWallIds_;
+}
+
+// The points removed by merging in the last apply.
+const std::vector<Id>& AddWallCommand::mergedAwayPointIds() const
+{
+    return mergedPointIds_;
 }
 
 std::string AddWallCommand::name() const
@@ -62,12 +114,28 @@ Status AddWallCommand::apply(Project& project)
     wall_.id = w.id;
     floorId_ = fromFloor->id;
     fromFloor->walls.push_back(std::move(w));
+
+    for (std::size_t i = 0; i < joins_.size(); ++i) {
+        if (!joins_[i]->apply(project).ok()) {
+            for (std::size_t j = i; j-- > 0;) joins_[j]->undo(project);
+            std::erase_if(fromFloor->walls, [&](const Wall& x) { return x.id == wall_.id; });
+            return fail(ErrorCode::InvalidValue, "The merged walls could not be joined again.");
+        }
+    }
+    if (joins_.empty() && mergeWalls_ && resultId_.empty()) {
+        mergedWallIds_.clear();
+        mergedPointIds_.clear();
+        resultId_ = mergeAtEnds(project, *fromFloor, wall_.id, wall_.from, true, wall_.to, true, joins_,
+                                mergedWallIds_, mergedPointIds_);
+        if (joins_.empty()) resultId_.clear();
+    }
     return {};
 }
 
-// Removes the wall that apply added.
+// Removes the wall that apply added, after undoing any merge.
 void AddWallCommand::undo(Project& project)
 {
+    for (std::size_t i = joins_.size(); i-- > 0;) joins_[i]->undo(project);
     Floor* floor = findFloor(project.plan, floorId_);
     if (!floor) return;
     std::erase_if(floor->walls, [&](const Wall& w) { return w.id == wall_.id; });
@@ -581,10 +649,20 @@ Status DrawWallCommand::apply(Project& project)
         s = run(std::move(roomStep));
         if (s.ok()) newRooms = ref->newRoomIds();
     }
+    std::vector<Id> mergedWalls;
+    std::vector<Id> mergedPoints;
+    std::vector<std::unique_ptr<Command>> joins;
+    if (s.ok() && mergeWalls_) {
+        newWall = mergeAtEnds(project, *floor, newWall, fromId, from_.kind == WallEnd::Kind::Point, toId,
+                              to_.kind == WallEnd::Kind::Point, joins, mergedWalls, mergedPoints);
+    }
     if (!s.ok()) {
         for (std::size_t j = steps.size(); j-- > 0;) steps[j]->undo(project);
         return s;
     }
+    for (std::unique_ptr<Command>& join : joins) steps.push_back(std::move(join));
+    mergedWallIds_ = std::move(mergedWalls);
+    mergedPointIds_ = std::move(mergedPoints);
     wallId_ = newWall;
     fromPointId_ = fromId;
     toPointId_ = toId;
@@ -593,6 +671,24 @@ Status DrawWallCommand::apply(Project& project)
     newRoomIds_ = std::move(newRooms);
     steps_ = std::move(steps);
     return {};
+}
+
+// Turns merging with straight walls at the ends on or off.
+void DrawWallCommand::setMergeWalls(bool merge)
+{
+    mergeWalls_ = merge;
+}
+
+// The walls removed by merging in the last apply.
+const std::vector<Id>& DrawWallCommand::mergedAwayWallIds() const
+{
+    return mergedWallIds_;
+}
+
+// The points removed by merging in the last apply.
+const std::vector<Id>& DrawWallCommand::mergedAwayPointIds() const
+{
+    return mergedPointIds_;
 }
 
 // Undoes the steps in reverse order.

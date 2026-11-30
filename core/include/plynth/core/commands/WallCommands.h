@@ -17,13 +17,20 @@ namespace plynth {
 // the first apply and is kept for redo. NotFound for an unknown point, InvalidValue when the points are
 // the same, on different floors, or thickness or height is not finite and above zero, AlreadyExists when
 // a wall already joins the two points in either direction.
+// When setMergeWalls(true) was called, an end where exactly one other wall ends is merged with that wall as
+// DrawWallCommand describes, in the same step. wallId() is then the wall that remains.
 class AddWallCommand : public Command {
 public:
     AddWallCommand(Id fromPointId, Id toPointId, double thickness = kDefaultWallThickness,
                    std::optional<double> height = {});
 
-    // The id of the new wall. Empty until apply has succeeded once.
+    // The id of the new wall, or of the wall it was merged into. Empty until apply has succeeded once.
     const Id& wallId() const;
+    // Asks for the new wall to be merged with straight walls it meets end to end. Off by default.
+    void setMergeWalls(bool merge);
+    // The walls and points removed by merging in the last apply, empty when nothing was merged.
+    const std::vector<Id>& mergedAwayWallIds() const;
+    const std::vector<Id>& mergedAwayPointIds() const;
 
     std::string name() const override;
     Status apply(Project& project) override;
@@ -34,6 +41,11 @@ public:
 private:
     Id floorId_;
     Wall wall_;
+    Id resultId_;
+    bool mergeWalls_ = false;
+    std::vector<Id> mergedWallIds_;
+    std::vector<Id> mergedPointIds_;
+    std::vector<std::unique_ptr<Command>> joins_;
 };
 
 // Removes a wall. NotFound for an unknown wall, InUse while a room lists it, an opening sits on it, a slat screen
@@ -196,6 +208,11 @@ WallEnd wallEndFromSnap(const SnapResult& snap);
 // NotFound for an unknown floor, point or wall. InvalidValue when an end is on another floor, a position is not
 // finite, both ends come to the same point, both ends are on the same wall (a wall cannot run along another
 // one), or as for SplitWallCommand and AddWallCommand. AlreadyExists when a wall already joins the two ends.
+// When setMergeWalls(true) was called, an end that is an existing point where exactly one other wall ends is
+// merged with that wall as JoinWallsCommand does, in the same step, if checkJoinWalls accepts the pair (straight
+// line, same thickness and height and materials, no third wall there). The older wall keeps its id and a wall
+// drawn between two such walls makes all three one wall. Ends that cannot join are left as they are. After a
+// merge wallId() is the wall that remains and a point id that was merged away (the joint) no longer exists.
 class DrawWallCommand : public Command {
 public:
     DrawWallCommand(Id floorId, WallEnd from, WallEnd to, std::optional<double> thickness = {},
@@ -210,6 +227,11 @@ public:
     const std::vector<Id>& splitWallIds() const;
     // The rooms made by splitting a room the new wall cuts in two.
     const std::vector<Id>& newRoomIds() const;
+    // Asks for the new wall to be merged with straight walls it meets end to end. Off by default.
+    void setMergeWalls(bool merge);
+    // The walls and points removed by merging in the last apply, empty when nothing was merged.
+    const std::vector<Id>& mergedAwayWallIds() const;
+    const std::vector<Id>& mergedAwayPointIds() const;
 
     std::string name() const override;
     Status apply(Project& project) override;
@@ -220,6 +242,9 @@ public:
 
 private:
     Id floorId_;
+    bool mergeWalls_ = false;
+    std::vector<Id> mergedWallIds_;
+    std::vector<Id> mergedPointIds_;
     WallEnd from_;
     WallEnd to_;
     std::optional<double> thickness_;
