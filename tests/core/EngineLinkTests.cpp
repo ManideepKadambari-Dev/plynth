@@ -84,9 +84,20 @@ struct FakeLinkScript {
                 const bool kept = !actors.insert(label).second;
                 result["actors"].push_back(Json{{"label", label}, {"asset", path}, {"action", kept ? "kept" : "spawned"}});
             }
-            for (const Json& texture : job["textures"]) asset(content + "/Textures/" + texture["asset"].get<std::string>(), "texture");
-            for (const Json& material : job["materials"]) {
-                asset(content + "/Materials/" + material["asset"].get<std::string>(), "material_instance");
+            // The textures of the export's Textures folder stand for what the module imports from the materials file.
+            if (job["materials_file"].is_string()) {
+                std::set<std::string> stems;
+                std::error_code ec;
+                for (const auto& entry : fs::directory_iterator(pathFromUtf8(job["source_folder"].get<std::string>()) / "Textures", ec)) {
+                    stems.insert(pathToUtf8(entry.path().stem()));
+                }
+                for (const std::string& stem : stems) asset(content + "/Textures/" + stem, "texture");
+            }
+            if (job["checks"].is_object() && job["checks"]["swap_probe"].is_string()) {
+                result["user_slots"] = Json::array({Json{{"mesh", content + "/Meshes/" + job["meshes"][0]["asset"].get<std::string>()},
+                                                         {"slot", job["checks"]["swap_probe"]},
+                                                         {"material", "/Engine/BasicShapes/BasicShapeMaterial"},
+                                                         {"state", "kept"}}});
             }
             if (job["checks"].is_object()) {
                 result["checks"].push_back(Json{{"id", "scale"}, {"status", "pass"}, {"message", "The building has the size of its walls."}});
@@ -469,8 +480,7 @@ TEST_CASE("the link's own switches give a grouped send without materials", "[cor
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
     CHECK(job["grouped"] == true);
     CHECK(job["pack_materials"] == false);
-    CHECK(job["textures"].empty());
-    CHECK(job["materials"].empty());
+    CHECK(job["materials_file"].is_null());
     REQUIRE(job["meshes"].size() >= 2);
     bool structure = false;
     for (const auto& mesh : job["meshes"]) structure = structure || mesh["group"] == "structure";
@@ -504,6 +514,60 @@ TEST_CASE("a self check send asks the script for checks and keeps them in the re
     requireOk(read.status);
     CHECK(read.report.checks == report.checks);
     CHECK(read.report.screenshot == report.screenshot);
+}
+
+TEST_CASE("a send names the materials file in its job and report", "[core][link][materials]")
+{
+    LinkFixture f("link-materials-file", 6932);
+    f.openEditor("Cottage");
+    const EngineLinkReport report = runEngineLink(f.request);
+    requireOk(report.status);
+
+    const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
+    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+    CHECK(job["version"] == 2);
+    CHECK(job["materials_file"] == "Square_materials.json");
+    CHECK(job["checks"].is_null());
+    CHECK(fs::is_regular_file(f.work() / "out" / "Square_materials.json"));
+    CHECK(report.exported.materialsFile.filename() == "Square_materials.json");
+    CHECK(report.userSlots.empty());
+
+    const nlohmann::json materials = nlohmann::json::parse(readTextFile(f.work() / "out" / "Square_materials.json"));
+    INFO(schemaProblem("export-materials.schema.json", materials));
+    CHECK(schemaProblem("export-materials.schema.json", materials).empty());
+    CHECK(materials["building"] == "Square");
+
+    const EngineLinkReportRead read = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
+    requireOk(read.status);
+    CHECK(read.report.exported.materialsFile == report.exported.materialsFile);
+}
+
+TEST_CASE("a swap probe reaches the job and the slots the script kept come back in the report", "[core][link][materials]")
+{
+    LinkFixture f("link-swap-probe", 6933);
+    f.openEditor("Cottage");
+    f.request.selfCheck = true;
+    f.request.swapProbe = "Wall_w3_Left";
+    const EngineLinkReport report = runEngineLink(f.request);
+    requireOk(report.status);
+
+    const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
+    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+    CHECK(job["checks"]["swap_probe"] == "Wall_w3_Left");
+
+    REQUIRE(report.userSlots.size() == 1);
+    CHECK(report.userSlots[0] == EngineSlotResult{"/Game/Plynth/Square/Meshes/SM_Square", "Wall_w3_Left",
+                                                  "/Engine/BasicShapes/BasicShapeMaterial", "kept"});
+    INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    const EngineLinkReportRead read = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
+    requireOk(read.status);
+    CHECK(read.report.userSlots == report.userSlots);
+
+    // Without a self check the probe is not sent.
+    f.request.selfCheck = false;
+    requireOk(runEngineLink(f.request).status);
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["checks"].is_null());
 }
 
 TEST_CASE("the link report reads back, and unlink forgets the target", "[core][link]")

@@ -25,7 +25,16 @@ class Context:
         self.expected = set()      # package paths of every asset this job keeps
         self.mesh_assets = {}      # mesh asset name to its package path, for the job's meshes and kit pieces
         self.parents = {}          # blend to the parent material
-        self.instances = {}        # slot name, lower case, to its material instance
+        self.class_instances = {}  # class instance asset name to the class instance
+        self.instances = {}        # materials file key to its material instance
+        self.doc = None            # the materials file, read when Pack with materials is on
+        self.texture_list = []     # the textures to import, from the materials file
+        self.texture_assets = {}   # texture file in the materials file to its asset name
+        self.slot_keys = {}        # slot name, lower case, to the materials file key it shows
+        self.remembered = []       # the user's own slot materials noted before a mesh is imported again
+        self.force_meshes = set()  # mesh paths imported again whatever their fingerprint says
+        self.probe = None          # what the headless swap probe did, or None
+        self.edited = []           # package paths of material instances the user changed, left as they are
         self.ownership_checked = False
 
     # Returns the absolute path of a file the job names inside source_folder.

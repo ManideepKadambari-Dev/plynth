@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -214,6 +215,9 @@ struct BuiltMaterial {
     std::string asset;                // the asset id for a material of furniture; empty for a built surface
     std::optional<TileSize> tileSize; // what the build divided a catalog material's UVs by (tile_size in the file);
                                       // empty for a neutral look, for furniture and when the file has none
+    // The glow of the light strip look, linear colour and Blender emission strength; empty for others.
+    std::optional<std::array<double, 3>> emissionColour;
+    double emissionStrength = 0.0;
 
     bool operator==(const BuiltMaterial&) const = default;
 };

@@ -226,7 +226,7 @@ TEST_CASE("runExport through the fake Blender exports and writes the report", "[
     REQUIRE(fs::is_regular_file(f.projectFolder / "build" / "export_work" / "job.json"));
     REQUIRE(fs::is_regular_file(f.projectFolder / "build" / "export_work" / "result.json"));
     REQUIRE(fs::is_regular_file(f.projectFolder / "build" / "export_work" / "blender.log"));
-    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json"});
+    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json", "Square_materials.json"});
 
     INFO(reportProblem(f.reportFile()));
     REQUIRE(reportProblem(f.reportFile()).empty());
@@ -262,7 +262,7 @@ TEST_CASE("a second export replaces the files and removes an old fbx the report 
     REQUIRE_FALSE(fs::exists(f.exportDir() / "Textures" / "T_Old.png"));
     REQUIRE(fs::exists(f.exportDir() / "Textures" / "T_Fake_BaseColor.png"));
     REQUIRE(fs::exists(f.exportDir() / "Notes.txt"));
-    REQUIRE(f.exportEntries() == std::set<std::string>{"Other.fbx", "Textures", "Notes.txt", "export_report.json"});
+    REQUIRE(f.exportEntries() == std::set<std::string>{"Other.fbx", "Textures", "Notes.txt", "export_report.json", "Other_materials.json"});
     REQUIRE(reportProblem(f.reportFile()).empty());
 
     // The same name again replaces the file in place.
@@ -645,7 +645,7 @@ TEST_CASE("a grouped project exports one file per group", "[core][export][run]")
     REQUIRE(report.exporter == "grouped");
     REQUIRE(report.exported);
     REQUIRE(f.exportEntries() == std::set<std::string>{"Square_Walls.fbx", "Square_Floors.fbx", "Square_Furniture_Living.fbx",
-                                                       "Square_Furniture_Bedroom.fbx", "Textures", "export_report.json"});
+                                                       "Square_Furniture_Bedroom.fbx", "Textures", "export_report.json", "Square_materials.json"});
     REQUIRE(report.fileOutputs.size() == 4);
     REQUIRE(report.fileOutputs[0].group == "structure");
     REQUIRE(report.fileOutputs[0].name == "Walls");
@@ -699,7 +699,7 @@ TEST_CASE("saved group edits rename the file and the next export removes the old
     const ExportReport second = runExport(f.request);
     plynth::test::requireOk(second.status);
     REQUIRE(f.exportEntries() == std::set<std::string>{"Square_Walls.fbx", "Square_Floors.fbx", "Square_Lounge_props.fbx", "Textures",
-                                                       "export_report.json"});
+                                                       "export_report.json", "Square_materials.json"});
     REQUIRE(second.fileOutputs[2].name == "Lounge props");
     // The structure members as before and the two members of the merged bedroom group.
     REQUIRE(lastJob(f)["params"]["groups"][0]["members"].size() == 3 + structureMakerMembers().size() + 2);
@@ -760,7 +760,7 @@ TEST_CASE("a single project job and files are as in milestone 10", "[core][expor
     REQUIRE(groups[0]["name"] == "Square");
     REQUIRE(groups[0]["members"].empty());
     REQUIRE(groups[0]["rest"] == false);
-    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json"});
+    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json", "Square_materials.json"});
 }
 
 TEST_CASE("a milestone 10 report still reads", "[core][export][run]") {
@@ -808,7 +808,7 @@ TEST_CASE("the kit is written with its layout when the options switch it on", "[
 
     const ExportReport report = runExport(f.request);
     plynth::test::requireOk(report.status);
-    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Square_Kit.fbx", "Square_Kit_layout.json", "Textures", "export_report.json"});
+    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Square_Kit.fbx", "Square_Kit_layout.json", "Textures", "export_report.json", "Square_materials.json"});
 
     const Json job = lastJob(f);
     INFO(jobSchemaProblem(job));
@@ -851,7 +851,7 @@ TEST_CASE("without a library the export goes on and says why the kit was left ou
     REQUIRE(report.kit.asked);
     REQUIRE_FALSE(report.kit.written);
     REQUIRE(report.kit.skipped == "No library is set, so the kit was left out.");
-    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json"});
+    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json", "Square_materials.json"});
     REQUIRE(lastJob(f)["params"]["kit"].is_null());
     REQUIRE(reportProblem(f.reportFile()).empty());
 }
@@ -869,7 +869,7 @@ TEST_CASE("switching the kit off removes the old kit files at the next export", 
     plynth::test::requireOk(report.status);
     REQUIRE_FALSE(report.kit.asked);
     REQUIRE_FALSE(report.kit.written);
-    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json"});
+    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json", "Square_materials.json"});
 }
 
 TEST_CASE("a blocked export leaves the old kit files", "[core][export][run][kit]") {
@@ -1062,7 +1062,7 @@ TEST_CASE("a plain export never makes the kit or the gameplay data, even when as
     REQUIRE(jobSchemaProblem(job).empty());
     REQUIRE(job["params"]["profile"] == "plain");
     REQUIRE(job["params"]["kit"].is_null());
-    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json"});
+    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json", "Square_materials.json"});
     REQUIRE(reportProblem(f.reportFile()).empty());
     const ExportReportRead read = readExportReport(f.projectFolder);
     plynth::test::requireOk(read.status);
@@ -1083,7 +1083,7 @@ TEST_CASE("an Unreal export writes the kit and gameplay data it is asked for", "
     REQUIRE(report.gameplay.enabled);
     REQUIRE(lastJob(f)["params"]["kit"].is_object());
     REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Square_Kit.fbx", "Square_Kit_layout.json", "Square_gameplay.json",
-                                                       "Textures", "export_report.json"});
+                                                       "Textures", "export_report.json", "Square_materials.json"});
     const nlohmann::json written = nlohmann::json::parse(plynth::test::readTextFile(f.reportFile()));
     REQUIRE(written["profile"] == "unreal");
     REQUIRE(reportProblem(f.reportFile()).empty());
@@ -1091,7 +1091,7 @@ TEST_CASE("an Unreal export writes the kit and gameplay data it is asked for", "
     // The same request with the plain profile removes them again.
     f.request.settings.profile = ExportProfile::Plain;
     plynth::test::requireOk(runExport(f.request).status);
-    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json"});
+    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json", "Square_materials.json"});
 }
 
 TEST_CASE("an export into its own output folder leaves export/ alone", "[core][export][run][profile]") {

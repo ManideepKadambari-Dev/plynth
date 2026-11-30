@@ -1,0 +1,27 @@
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import fake_engine  # noqa: E402,F401
+from plynth_unreal import checks, steps  # noqa: E402
+from plynth_unreal.registry import CHECKS, STEPS, discover  # noqa: E402
+
+
+class RegistryTests(unittest.TestCase):
+    def test_every_step_and_check_loads_in_the_planned_order(self):
+        discover(steps)
+        discover(checks)
+        names = [entry.name for entry in STEPS.ordered()]
+        planned = ["ownership", "materials_file", "folders", "swap_probe", "meshes", "kit", "textures", "parents",
+                   "classes", "instances", "slots", "data_files", "level", "cleanup", "save"]
+        self.assertEqual(names, planned)
+        ids = [entry.id for entry in CHECKS.ordered()]
+        self.assertIn("user_slots", ids)
+        self.assertLess(ids.index("parents"), ids.index("material_slots"))
+
+
+if __name__ == "__main__":
+    unittest.main()

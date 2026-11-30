@@ -962,6 +962,23 @@ BuiltMaterialsRead readBuiltMaterials(const fs::path& projectFolder)
                 };
                 built.tileSize = TileSize{number("width"), number("height")};
             }
+            if (m.contains("emission")) {
+                const Json& glow = m["emission"];
+                const std::string glowWhere = where + "/emission";
+                if (!glow.is_object() || !glow.contains("colour") || !glow["colour"].is_array() || glow["colour"].size() != 3) {
+                    throw std::string(glowWhere + "/colour");
+                }
+                std::array<double, 3> colour{};
+                for (std::size_t c = 0; c < 3; ++c) {
+                    if (!glow["colour"][c].is_number()) throw std::string(glowWhere + "/colour");
+                    colour[c] = glow["colour"][c].get<double>();
+                }
+                if (!glow.contains("strength") || !glow["strength"].is_number() || !(glow["strength"].get<double>() >= 0.0)) {
+                    throw std::string(glowWhere + "/strength");
+                }
+                built.emissionColour = colour;
+                built.emissionStrength = glow["strength"].get<double>();
+            }
             result.materials.push_back(std::move(built));
         }
         const Json& objects = array(json, "objects");
