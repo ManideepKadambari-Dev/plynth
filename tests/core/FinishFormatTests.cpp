@@ -81,7 +81,7 @@ TEST_CASE("plan 7 keeps lights, dressing and automatic frames", "[core][json][fi
     const Plan plan = litPlan();
     test::requirePlanValid(plan);
     const Json json = planToJson(plan);
-    CHECK(json["version"] == 8);
+    CHECK(json["version"] == 9);
     CHECK(json["floors"][0]["lights"].size() == 2);
     CHECK(json["floors"][0]["lights"][1]["kind"] == "standing");
     CHECK(json["floors"][0]["lights"][1]["room"].is_null());
@@ -112,10 +112,10 @@ TEST_CASE("a version 6 plan opens at 7 with the finishing defaults", "[core][jso
     CHECK(read.plan.floors[0].lights.empty());
     CHECK(read.plan.floors[0].rooms[0].dressing);
     CHECK(read.plan.floors[0].openings[0].autoFrame);
-    CHECK(planToJson(read.plan)["version"] == 8);
+    CHECK(planToJson(read.plan)["version"] == 9);
 
     Json newer = planToJson(litPlan());
-    newer["version"] = 9;
+    newer["version"] = 10;
     CHECK(planFromJson(newer).status.code == ErrorCode::UnsupportedVersion);
 }
 
@@ -162,7 +162,7 @@ TEST_CASE("project 6 keeps trim, variation and the trim and railing materials", 
 {
     const ProjectSettings s = finishSettings();
     const Json json = settingsToJson(s);
-    CHECK(json["version"] == 7);
+    CHECK(json["version"] == 8);
     CHECK(json["trim"]["casing"]["enabled"] == false);
     CHECK(json["trim"]["railing_height"] == 1.0);
     CHECK(json["variation"]["seed"] == 4294967295u);
@@ -204,6 +204,6 @@ TEST_CASE("a version 5 project opens at 6 with the finishing defaults", "[core][
     CHECK(read.settings.materials.railing == std::optional<std::string>("brushed_steel"));
 
     Json newer = settingsToJson(ProjectSettings{});
-    newer["version"] = 8;
+    newer["version"] = 9;
     CHECK(settingsFromJson(newer).status.code == ErrorCode::UnsupportedVersion);
 }

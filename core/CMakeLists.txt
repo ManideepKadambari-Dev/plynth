@@ -122,6 +122,7 @@ add_library(plynth_core STATIC
     src/catalog/SampleItems.cpp
     src/SeededChoice.cpp
     src/FinishSettings.cpp
+    src/Lighting.cpp
     src/catalog/AssetSupports.cpp
     src/trim/TrimProfiles.cpp
     src/GameplayData.cpp

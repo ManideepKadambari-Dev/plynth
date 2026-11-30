@@ -152,6 +152,34 @@ enum class OpeningType { Door, Window, Plain };
 // nearer its to point.
 enum class HingeEnd { Start, End };
 
+// How a catalog door or window is fitted into its opening (plan format 9). Names in files:
+//   "stretch"           width and height stretched to the opening, depth kept (what every older plan does)
+//   "keep_proportions"  scaled the same on all three axes to the largest size that fits inside the opening,
+//                       centred across it and standing on the sill
+//   "repeat"            windows only: copies side by side across the opening, as many as round(opening width /
+//                       asset width), at least 1, each stretched to its share of the width and to the height
+//   "leaf_only"         the asset is only a leaf or a sash: it is stretched to the opening's inner outline (the
+//                       opening less kOpeningFrameWidth, BuildGeometry.h) and Plynth builds its own frame round it
+enum class OpeningFit { Stretch, KeepProportions, Repeat, LeafOnly };
+
+// Plynth's own frame and trim of one opening, each empty to follow the default (plan format 9).
+// frame: Plynth's frame round a fitted catalog door or window. Empty: on for leaf_only, off otherwise. The fill
+//   Plynth builds when no asset is fitted always has its frame.
+// casing and sill: this opening's door casing and window sill. Empty: the project's trim settings (TrimSettings).
+// casingProfile: a trim profile id (TrimProfiles.h) for this opening's casing. Empty: the project's.
+struct OpeningTrim {
+    std::optional<bool> frame;
+    std::optional<bool> casing;
+    std::optional<bool> sill;
+    std::optional<std::string> casingProfile;
+
+    bool operator==(const OpeningTrim&) const = default;
+};
+
+// The furthest an opening's depth may be from the wall's centre line, as a plan format rule, in metres. Commands
+// also keep it within half the wall's thickness (checkOpeningFitting, OpeningAssets.h).
+inline constexpr double kMaxOpeningDepth = 1.0;
+
 // A door, window or plain cutout in a wall.
 // offset is measured along the wall's true centre line (along the arc for a curved wall) from its "from"
 // point to the centre of the opening, and width along the same line. sill is the height of the bottom of
@@ -179,6 +207,13 @@ struct Opening {
     // runs floor to ceiling. Empty: the type's own fill, a hinged door or a framed window. Kept when the fill is
     // not registered.
     std::optional<std::string> fill;
+
+    // Plan format 9. fit and trim as above. depth is where the middle of the door, window or built fill sits
+    // across the wall: metres from the wall's centre line toward its right side (WallSide). Empty: on the centre
+    // line, as before.
+    OpeningFit fit = OpeningFit::Stretch;
+    OpeningTrim trim;
+    std::optional<double> depth;
 
     bool operator==(const Opening&) const = default;
 };
@@ -216,6 +251,17 @@ struct GeneratorUse {
     bool operator==(const GeneratorUse&) const = default;
 };
 
+// A library material put on one material slot of a placed asset (plan format 9). slot is the material's name in
+// the asset (AssetInfo::materials), material a materials catalog id.
+struct ItemMaterial {
+    std::string slot;
+    std::string material;
+
+    bool operator==(const ItemMaterial&) const = default;
+};
+
+inline constexpr std::size_t kMaxItemSlotLength = 128;
+
 // A catalog asset placed on a floor (DESIGN.md section 7.6), or a generator placed like one (DESIGN.md 7.10).
 // A generator item has generator set and asset empty; its size comes from its parameters (generatorSize in
 // Generators.h). Everything else below means the same for both kinds.
@@ -244,6 +290,12 @@ struct Item {
     // z is then the top of that item (its z plus its height), and the item commands keep it so when the lower item
     // moves or changes size. Empty: it stands on the floor, or hangs on its wall. Stacking.h has the rules.
     std::optional<Id> on;
+
+    // Plan format 9, asset items only (both empty for a generator item). materials puts library materials on
+    // slots of the asset, sorted by slot, each slot once. hiddenParts are object names of the asset
+    // (AssetInfo::parts) the build leaves out, sorted, each once. Swapping the asset clears both.
+    std::vector<ItemMaterial> materials;
+    std::vector<std::string> hiddenParts;
 
     bool operator==(const Item&) const = default;
 };
@@ -361,6 +413,12 @@ struct Railing {
     std::string style = "posts_rails";
     std::optional<std::string> material;
     std::optional<std::string> glassMaterial;
+
+    // Plan format 9. Catalog assets repeated along the railing (RailingAssets.h): postAsset stands at every post
+    // place instead of the style's posts, panelAsset fills each gap between posts instead of the style's infill and
+    // glass. The style's rails stay. Empty: the style's own pieces.
+    std::optional<std::string> postAsset;
+    std::optional<std::string> panelAsset;
 
     bool operator==(const Railing&) const = default;
 };
@@ -678,6 +736,12 @@ bool isValidId(std::string_view id);
 // the plan when set. Site ground margin from 0 to 500; foundation height from 0.05 to 2 and stepOut from 0 to
 // 0.3. Whether an outline crosses itself, a railing or deck fits, a dormer lies on a pitched roof, or a fill,
 // railing style or roof type is registered is not part of the format; the build reports it.
+// Format 9: opening fit any of the four, repeat only on a window; trim casingProfile a well formed lower case name
+// when set; depth finite and from -kMaxOpeningDepth to kMaxOpeningDepth when set. Item materials: slot 1 to
+// kMaxItemSlotLength characters with no control characters, sorted and each once, material a well formed name;
+// hiddenParts well formed lower case names, sorted and each once; both empty on a generator item. Railing
+// postAsset and panelAsset well formed names when set. Whether a slot or part is in the asset, or an asset is in
+// the library, is not part of the format; the build reports it.
 Status checkPlan(const Plan& plan);
 
 // Find one plan format 8 object on a floor by its id. Null when there is none.
@@ -744,5 +808,9 @@ std::string_view stairTurnName(StairTurn turn);
 
 // The stair turn for a name used in files. Empty when the name is unknown.
 std::optional<StairTurn> stairTurnFromName(std::string_view name);
+
+// The name used in files for an opening fit, and the fit for a name. Empty for an unknown name.
+std::string_view openingFitName(OpeningFit fit);
+std::optional<OpeningFit> openingFitFromName(std::string_view name);
 
 }
