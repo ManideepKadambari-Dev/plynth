@@ -115,6 +115,7 @@ add_executable(plynth_core_tests
     core/RenderTests.cpp
     core/RenderCameraTests.cpp
     core/PlanPictureTests.cpp
+    core/PlanSheetTests.cpp
     core/StatusTests.cpp
     core/PackTests.cpp
     core/UnpackTests.cpp
@@ -139,9 +140,13 @@ add_executable(plynth_core_tests
     core/FakeDetector.cpp
     core/DetectionModelTests.cpp
     core/DetectionCommandTests.cpp
+    core/SymbolDetectionTests.cpp
+    core/SymbolLineTests.cpp
+    core/SymbolCommandTests.cpp
     core/GrayImageTests.cpp
     core/OrthogonalDetectorTests.cpp
     core/DetectionPerfTests.cpp
+    core/DetectionScoreTests.cpp
     core/FinishHeadersTests.cpp
     core/SeededChoiceTests.cpp
     core/AssetSupportsTests.cpp
@@ -209,6 +214,9 @@ add_executable(plynth_core_tests
     core/MaterialRescanTests.cpp
     core/SampleItemRequestsTests.cpp
     core/ExportReadyTests.cpp
+    core/StyleTests.cpp
+    core/FurnishTests.cpp
+    core/SelectionTests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core
@@ -221,7 +229,8 @@ target_compile_definitions(plynth_core_tests PRIVATE
     PLYNTH_SCHEMA_DIR="${PROJECT_SOURCE_DIR}/schema"
     PLYNTH_SAMPLES_DIR="${PROJECT_SOURCE_DIR}/samples"
     PLYNTH_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/core/data"
-    PLYNTH_FORMATS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/formats")
+    PLYNTH_FORMATS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/formats"
+    PLYNTH_DETECTION_SET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/detection")
 
 if(PLYNTH_DEV_SAMPLES STREQUAL "ON")
     set(PLYNTH_TEST_DEV_SAMPLES 1)

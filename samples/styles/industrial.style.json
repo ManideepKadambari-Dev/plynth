@@ -1,0 +1,62 @@
+{
+  "format": "plynth-style",
+  "version": 1,
+  "id": "industrial",
+  "name": "Industrial",
+  "description": "Brick outside, bare concrete inside, steel frames and railings, a sawtooth roof, plain square trim with no cornice or casing and flat bar railings.",
+  "materials": {
+    "wall_inside": "concrete",
+    "wall_outside": "red_brick",
+    "wall_top": "concrete",
+    "floor": "concrete",
+    "ceiling": "concrete",
+    "frame": "brushed_steel",
+    "door": "brushed_steel",
+    "roof": "concrete",
+    "flat_roof": "concrete",
+    "trim": "brushed_steel",
+    "railing": "brushed_steel",
+    "fence": "brushed_steel",
+    "stair": "brushed_steel"
+  },
+  "trim": {
+    "skirting": {
+      "enabled": true,
+      "profile": "square",
+      "height": 0.12,
+      "depth": 0.012
+    },
+    "cornice": {
+      "enabled": false
+    },
+    "casing": {
+      "enabled": false
+    },
+    "sill": {
+      "enabled": true,
+      "profile": "square",
+      "height": 0.04,
+      "depth": 0.05
+    },
+    "railing": {
+      "enabled": true,
+      "profile": "square",
+      "height": 0.05,
+      "depth": 0.05
+    }
+  },
+  "roof": {
+    "type": "sawtooth",
+    "pitch": 30,
+    "overhang": 0.2
+  },
+  "railing": {
+    "style": "flat_bars"
+  },
+  "windows": {
+    "frame": true,
+    "casing": false,
+    "sill": true,
+    "casing_profile": "square"
+  }
+}

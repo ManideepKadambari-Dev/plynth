@@ -33,6 +33,8 @@ add_executable(plynth_cli_tests
     CanopyCliTests.cpp
     SlatScreenCliTests.cpp
     ItemLookCliTests.cpp
+    PlanToolsCliTests.cpp
+    DetectSymbolsCliTests.cpp
     DormerCliTests.cpp
     ExportCliTests.cpp
     ExportBudgetCliTests.cpp
@@ -51,6 +53,7 @@ add_executable(plynth_cli_tests
     RenderCliTests.cpp
     RenderProcessTests.cpp
     PlanRenderCliTests.cpp
+    SheetCliTests.cpp
     GapCliTests.cpp
     PackCliTests.cpp
     SessionKeeperTests.cpp

@@ -1,0 +1,136 @@
+{
+ "format": "plynth-detection-set",
+ "version": 1,
+ "image": "doors.png",
+ "pixels_per_metre": 100,
+ "walls": [
+  {
+   "from": [
+    50,
+    120
+   ],
+   "to": [
+    700,
+    120
+   ],
+   "thickness": 20
+  },
+  {
+   "from": [
+    50,
+    270
+   ],
+   "to": [
+    700,
+    270
+   ],
+   "thickness": 20
+  },
+  {
+   "from": [
+    50,
+    420
+   ],
+   "to": [
+    700,
+    420
+   ],
+   "thickness": 20
+  },
+  {
+   "from": [
+    50,
+    570
+   ],
+   "to": [
+    700,
+    570
+   ],
+   "thickness": 20
+  },
+  {
+   "from": [
+    850,
+    50
+   ],
+   "to": [
+    850,
+    650
+   ],
+   "thickness": 20
+  }
+ ],
+ "rooms": [],
+ "openings": [
+  {
+   "type": "door",
+   "x": 345,
+   "y": 120,
+   "width": 90,
+   "hinge": [
+    300,
+    120
+   ],
+   "swing_point": [
+    345,
+    142.5
+   ]
+  },
+  {
+   "type": "door",
+   "x": 345,
+   "y": 270,
+   "width": 90,
+   "hinge": [
+    390,
+    270
+   ],
+   "swing_point": [
+    345,
+    247.5
+   ]
+  },
+  {
+   "type": "door",
+   "x": 345,
+   "y": 420,
+   "width": 90,
+   "hinge": [
+    300,
+    420
+   ],
+   "swing_point": [
+    345,
+    442.5
+   ]
+  },
+  {
+   "type": "door",
+   "x": 345,
+   "y": 570,
+   "width": 90,
+   "hinge": [
+    390,
+    570
+   ],
+   "swing_point": [
+    345,
+    592.5
+   ]
+  },
+  {
+   "type": "door",
+   "x": 850,
+   "y": 345,
+   "width": 90,
+   "hinge": [
+    850,
+    300
+   ],
+   "swing_point": [
+    827.5,
+    345
+   ]
+  }
+ ]
+}

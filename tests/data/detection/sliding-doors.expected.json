@@ -1,0 +1,82 @@
+{
+ "format": "plynth-detection-set",
+ "version": 1,
+ "image": "sliding-doors.png",
+ "pixels_per_metre": 100,
+ "walls": [
+  {
+   "from": [
+    50,
+    120
+   ],
+   "to": [
+    700,
+    120
+   ],
+   "thickness": 20
+  },
+  {
+   "from": [
+    50,
+    320
+   ],
+   "to": [
+    700,
+    320
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    850,
+    50
+   ],
+   "to": [
+    850,
+    650
+   ],
+   "thickness": 20
+  },
+  {
+   "from": [
+    50,
+    520
+   ],
+   "to": [
+    700,
+    520
+   ],
+   "thickness": 20
+  }
+ ],
+ "rooms": [],
+ "openings": [
+  {
+   "type": "door",
+   "x": 350,
+   "y": 120,
+   "width": 200,
+   "fill": "sliding_door"
+  },
+  {
+   "type": "door",
+   "x": 320,
+   "y": 320,
+   "width": 240,
+   "fill": "sliding_door"
+  },
+  {
+   "type": "door",
+   "x": 850,
+   "y": 350,
+   "width": 200,
+   "fill": "sliding_door"
+  },
+  {
+   "type": "plain",
+   "x": 370,
+   "y": 520,
+   "width": 140
+  }
+ ]
+}

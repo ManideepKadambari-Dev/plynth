@@ -1,5 +1,7 @@
 #include "OrthogonalDetection.h"
 
+#include "OpeningClassify.h"
+
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
 
@@ -386,83 +388,18 @@ Vec2 crossing(const Piece& h, const Piece& v)
     return {x, h.c0 + sh * (x - h.a0)};
 }
 
-// What a closed gap is. For a door, hingeAtLow says the swing arc starts at the end of the gap with the smaller
-// coordinate along the wall (g0), and side is +1 when the arc lies toward larger cross coordinates, -1 toward
-// smaller ones.
-struct GapClass {
-    OpeningType type = OpeningType::Plain;
-    bool hingeAtLow = true;
-    double side = 1.0;
-};
-
-// Tells whether thin ink forms a quarter circle of the given radius around a hinge.
-bool hasArc(const cv::Mat& thin, const Piece& wall, double hingeAlong, double direction, double side, double radius)
-{
-    int hits = 0;
-    int samples = 0;
-    for (int deg = 20; deg <= 70; deg += 10) {
-        const double theta = deg * std::numbers::pi / 180.0;
-        const double along = hingeAlong + direction * radius * std::sin(theta);
-        const double cross = wall.crossAt(along) + side * radius * std::cos(theta);
-        const double x = wall.axis == 0 ? along : cross;
-        const double y = wall.axis == 0 ? cross : along;
-        ++samples;
-        bool hit = false;
-        for (int dy = -3; dy <= 3 && !hit; ++dy) {
-            for (int dx = -3; dx <= 3 && !hit; ++dx) {
-                if (dx * dx + dy * dy > 10) continue;
-                const int px = static_cast<int>(std::floor(x)) + dx;
-                const int py = static_cast<int>(std::floor(y)) + dy;
-                if (px < 0 || py < 0 || px >= thin.cols || py >= thin.rows) continue;
-                if (thin.at<std::uint8_t>(py, px) != 0) hit = true;
-            }
-        }
-        if (hit) ++hits;
-    }
-    return hits >= samples - 1;
-}
-
-// Decides whether a closed gap is a window (two or more thin lines inside the wall), a door (a quarter arc
-// starting at one end, which end and which side are reported) or a plain opening.
-GapClass classifyGap(const cv::Mat& thin, const Piece& wall, double g0, double g1)
-{
-    const double width = g1 - g0;
-    const double from = g0 + 0.15 * width;
-    const double to = g1 - 0.15 * width;
-    const int along = std::max(4, static_cast<int>((to - from) / 2.0));
-    int groups = 0;
-    bool inLine = false;
-    for (double o = -wall.thickness / 2.0 + 1.0; o <= wall.thickness / 2.0 - 1.0 + 1e-9; o += 1.0) {
-        int hits = 0;
-        for (int i = 0; i < along; ++i) {
-            const double a = from + (to - from) * (i + 0.5) / along;
-            const double c = wall.crossAt(a) + o;
-            const int x = static_cast<int>(std::floor(wall.axis == 0 ? a : c));
-            const int y = static_cast<int>(std::floor(wall.axis == 0 ? c : a));
-            if (x >= 0 && y >= 0 && x < thin.cols && y < thin.rows && thin.at<std::uint8_t>(y, x) != 0) ++hits;
-        }
-        const bool line = hits >= 0.7 * along;
-        if (line && !inLine) ++groups;
-        inLine = line;
-    }
-    if (groups >= 2) return {OpeningType::Window, true, 1.0};
-
-    for (double scale : {1.0, 0.96, 1.04}) {
-        const double radius = width * scale;
-        for (double side : {1.0, -1.0}) {
-            if (hasArc(thin, wall, g0, 1.0, side, radius)) return {OpeningType::Door, true, side};
-            if (hasArc(thin, wall, g1, -1.0, side, radius)) return {OpeningType::Door, false, side};
-        }
-    }
-    return {OpeningType::Plain, true, 1.0};
-}
-
 // Rounds a length in metres to a whole centimetre, at least one.
 double roundThickness(double metres)
 {
     return std::max(0.01, std::round(metres * 100.0) / 100.0);
 }
 
+}
+
+// Gives the ink level to other detectors that start from the same black and white picture.
+int orthogonalInkLevel(const GrayImage& image, double sensitivity)
+{
+    return inkLevel(image, sensitivity);
 }
 
 // Runs all the steps from the grey image to points, walls and openings.
@@ -675,7 +612,8 @@ DetectionResult detectOrthogonal(const GrayImage& image, double pixelsPerMetre, 
                         : 0.0;
                     ProposedOpening o;
                     o.wall = s.index;
-                    const GapClass gap = classifyGap(thin, walls[w], g0, g1);
+                    const GapClass gap = classifyGap(thin, {walls[w].axis, walls[w].thickness, walls[w].a0, walls[w].c0, walls[w].slope()}, g0, g1);
+                    o.fill = gap.fill;
                     o.type = gap.type;
                     if (gap.type == OpeningType::Door) {
                         // Which way the proposed wall runs along the piece, and which way its right side faces.

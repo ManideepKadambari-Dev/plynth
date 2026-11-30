@@ -108,6 +108,10 @@ SampleShapesCopy addSampleShapes(const LibraryPaths& library, const std::filesys
 // The samples/generators folder, found like sampleShapesFolder(). Empty when none exists.
 std::filesystem::path sampleGeneratorsFolder();
 
+// The samples/styles folder (the style presets that ship with Plynth, Styles.h), found like sampleShapesFolder().
+// Empty when none exists.
+std::filesystem::path sampleStylesFolder();
+
 struct LibraryChoice {
     Status status; // NoLibrary when none is set or the folder is not a library, with a sentence naming
                    // "plynth library init" and the setup check

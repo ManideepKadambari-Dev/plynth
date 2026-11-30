@@ -1,6 +1,7 @@
 #include "DetectionSession.h"
 
 #include "detection/DetectionRunner.h"
+#include "detection/SymbolSession.h"
 #include "tools/ToolController.h"
 
 #include <plynth/core/Document.h>
@@ -41,6 +42,14 @@ DetectionSession::DetectionSession(ToolController& host, QObject* parent)
     timer_->setSingleShot(true);
     connect(timer_, &QTimer::timeout, this, &DetectionSession::launch);
     connect(runner_, &DetectionRunner::finished, this, &DetectionSession::onFinished);
+    symbols_ = new SymbolSession(host, this);
+    connect(symbols_, &SymbolSession::changed, this, &DetectionSession::changed);
+}
+
+// Walls and symbols are both done.
+bool DetectionSession::settled() const
+{
+    return state_ != State::Running && symbols_->settled();
 }
 
 // Stops the runner first, so no result arrives while the session is being taken apart.
@@ -55,6 +64,7 @@ void DetectionSession::setActive(bool active)
     if (active_ == active)
         return;
     active_ = active;
+    symbols_->setActive(active);
     if (active_) {
         restart(0);
         return;
@@ -163,8 +173,15 @@ void DetectionSession::remark()
     found << counted(counts.walls, tr("wall"), tr("walls"));
     if (marked_.params.rooms)
         found << counted(counts.rooms, tr("room"), tr("rooms"));
-    if (marked_.params.openings)
+    if (marked_.params.openings) {
         found << counted(counts.openings, tr("opening"), tr("openings"));
+        std::size_t sliding = 0;
+        for (const plynth::ProposedOpening& opening : marked_.openings)
+            if (opening.fill.has_value() && *opening.fill == "sliding_door")
+                ++sliding;
+        if (sliding > 0)
+            found << tr("%1 of them sliding").arg(sliding);
+    }
     QString text = tr("%1 in %2 ms").arg(found.join(QStringLiteral(", "))).arg(std::lround(marked_.elapsedMs));
     if (counts.existingWalls > 0)
         text += QLatin1Char('\n') + tr("%1 already drawn").arg(counted(counts.existingWalls, tr("wall"), tr("walls")));
@@ -214,6 +231,7 @@ bool DetectionSession::accept()
 ProposalOverlay DetectionSession::overlay() const
 {
     ProposalOverlay out;
+    symbols_->addToOverlay(out);
     if (!active_ || state_ == State::Failed || raw_ == nullptr)
         return out;
     const double ppm = marked_.pixelsPerMetre;
@@ -268,6 +286,7 @@ ProposalOverlay DetectionSession::overlay() const
 // Starts again on the image of the floor that is shown now.
 void DetectionSession::floorChanged()
 {
+    symbols_->floorChanged();
     if (!active_)
         return;
     clearResult();
@@ -277,6 +296,7 @@ void DetectionSession::floorChanged()
 // A new image or scale runs detection again. Any other edit only re-checks what the floor already has.
 void DetectionSession::documentChanged(unsigned changes)
 {
+    symbols_->documentChanged(changes);
     if (!active_)
         return;
     if (changes & (plynth::Change::FloorImage | plynth::Change::Scale | plynth::Change::Floors | plynth::Change::Folder)) {

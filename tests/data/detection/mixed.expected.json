@@ -1,0 +1,174 @@
+{
+ "format": "plynth-detection-set",
+ "version": 1,
+ "image": "mixed.png",
+ "pixels_per_metre": 100,
+ "walls": [
+  {
+   "from": [
+    100,
+    100
+   ],
+   "to": [
+    500,
+    100
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    500,
+    100
+   ],
+   "to": [
+    900,
+    100
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    100,
+    600
+   ],
+   "to": [
+    500,
+    600
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    500,
+    600
+   ],
+   "to": [
+    900,
+    600
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    100,
+    100
+   ],
+   "to": [
+    100,
+    600
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    900,
+    100
+   ],
+   "to": [
+    900,
+    350
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    900,
+    350
+   ],
+   "to": [
+    900,
+    600
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    500,
+    100
+   ],
+   "to": [
+    500,
+    350
+   ],
+   "thickness": 12
+  },
+  {
+   "from": [
+    500,
+    350
+   ],
+   "to": [
+    500,
+    600
+   ],
+   "thickness": 12
+  },
+  {
+   "from": [
+    500,
+    350
+   ],
+   "to": [
+    900,
+    350
+   ],
+   "thickness": 12
+  }
+ ],
+ "rooms": [],
+ "openings": [
+  {
+   "type": "window",
+   "x": 250,
+   "y": 100,
+   "width": 120
+  },
+  {
+   "type": "window",
+   "x": 240,
+   "y": 600,
+   "width": 120
+  },
+  {
+   "type": "door",
+   "x": 740,
+   "y": 600,
+   "width": 200,
+   "fill": "sliding_door"
+  },
+  {
+   "type": "plain",
+   "x": 100,
+   "y": 390,
+   "width": 120
+  },
+  {
+   "type": "door",
+   "x": 500,
+   "y": 225,
+   "width": 90,
+   "hinge": [
+    500,
+    180
+   ],
+   "swing_point": [
+    522.5,
+    225
+   ]
+  },
+  {
+   "type": "door",
+   "x": 695,
+   "y": 350,
+   "width": 90,
+   "hinge": [
+    740,
+    350
+   ],
+   "swing_point": [
+    695,
+    327.5
+   ]
+  }
+ ]
+}

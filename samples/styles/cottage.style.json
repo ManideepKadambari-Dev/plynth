@@ -1,0 +1,68 @@
+{
+  "format": "plynth-style",
+  "version": 1,
+  "id": "cottage",
+  "name": "Cottage",
+  "description": "Red brick outside, painted wood and oak inside, a steep gable roof with tiles and a deep overhang, classic skirting and cornices, turned spindle railings and framed windows with casings.",
+  "materials": {
+    "wall_inside": "white_paint",
+    "wall_outside": "red_brick",
+    "wall_top": "white_paint",
+    "floor": "oak_planks",
+    "ceiling": "white_paint",
+    "frame": "painted_wood",
+    "door": "painted_wood",
+    "roof": "roof_tiles",
+    "flat_roof": "concrete",
+    "trim": "painted_wood",
+    "railing": "painted_wood",
+    "fence": "painted_wood",
+    "stair": "oak_planks"
+  },
+  "trim": {
+    "skirting": {
+      "enabled": true,
+      "profile": "classic",
+      "height": 0.14,
+      "depth": 0.02
+    },
+    "cornice": {
+      "enabled": true,
+      "profile": "cove",
+      "height": 0.1,
+      "depth": 0.1
+    },
+    "casing": {
+      "enabled": true,
+      "profile": "bevel",
+      "height": 0.09,
+      "depth": 0.02
+    },
+    "sill": {
+      "enabled": true,
+      "profile": "rounded",
+      "height": 0.04,
+      "depth": 0.05
+    },
+    "railing": {
+      "enabled": true,
+      "profile": "round",
+      "height": 0.06,
+      "depth": 0.06
+    }
+  },
+  "roof": {
+    "type": "gable",
+    "pitch": 40,
+    "overhang": 0.5
+  },
+  "railing": {
+    "style": "spindles"
+  },
+  "windows": {
+    "frame": true,
+    "casing": true,
+    "sill": true,
+    "casing_profile": "bevel"
+  }
+}

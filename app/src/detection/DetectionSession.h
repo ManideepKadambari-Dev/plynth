@@ -15,6 +15,7 @@ class QTimer;
 namespace plynth::app {
 
 class DetectionRunner;
+class SymbolSession;
 class ToolController;
 
 // The state of the Detect tool: the settings, the running detection, the proposals and the status text.
@@ -38,8 +39,11 @@ public:
     void setDetectorId(const std::string& id);
 
     State state() const { return state_; }
-    // True when no detection is running or waiting to start.
-    bool settled() const { return state_ != State::Running; }
+    // True when no detection is running or waiting to start, for walls and for symbols.
+    bool settled() const;
+    // The furniture, railings and stairs proposed beside the walls.
+    SymbolSession& symbols() { return *symbols_; }
+    const SymbolSession& symbols() const { return *symbols_; }
     // The status line of the panel, and whether it is a refusal.
     QString statusText() const { return statusText_; }
     bool statusIsRefusal() const { return state_ == State::Failed; }
@@ -68,6 +72,7 @@ private:
 
     ToolController& host_;
     DetectionRunner* runner_ = nullptr;
+    SymbolSession* symbols_ = nullptr;
     QTimer* timer_ = nullptr;
     plynth::DetectionParams params_;
     std::string detectorId_;

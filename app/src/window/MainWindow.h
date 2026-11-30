@@ -62,6 +62,8 @@ class LibraryWatcher;
 class SetupCheckDialog;
 class SettingsDialog;
 class VariationsDialog;
+class StyleDialog;
+class ChangeManyDialog;
 class ProjectWatcher;
 class OutsideJobWatch;
 class TerminalDock;
@@ -289,6 +291,14 @@ public:
     void showExportTab();
     // Opens Build > Make variations. For checks it opens without waiting, so a screenshot shows it.
     void showVariationsDialog(bool wait = true);
+    // Opens Edit > Style. For checks it opens without waiting, so a screenshot shows it.
+    void showStyleDialog(bool wait = true);
+    // Opens Edit > Change many on a kind of part (0 walls, 1 openings, 2 items, 3 rooms). For checks it opens without
+    // waiting, so a screenshot shows it.
+    void showChangeManyDialog(bool wait = true, int kindIndex = 0);
+    // For checks only: selects a room of the shown floor and furnishes it with a preset (empty for the one that suits
+    // its type) and a seed, as the Furnish group of Properties does.
+    bool furnishRoomForCheck(const QString& roomId, const QString& preset, int seed);
     // Opens File > Settings. For checks it opens without waiting, so a screenshot shows it, and first writes the
     // skill file into skillsFolder when one is given, without asking about a file that is there.
     void showSettingsDialog(bool wait = true, const QString& skillsFolder = QString());
@@ -449,6 +459,7 @@ private:
     void loadExportReport();
     void updateExportUi();
     void openExportFolder();
+    void exportSheets(const QString& format);
     void cancelWork();
     bool workRunning() const;
     void outsideJobEnded(const QString& kind, const QString& jobId);
@@ -526,6 +537,8 @@ private:
     QAction* checkExportAction_ = nullptr;
     QAction* exportAnywayAction_ = nullptr;
     QAction* exportFolderAction_ = nullptr;
+    QAction* sheetsPdfAction_ = nullptr;
+    QAction* sheetsSvgAction_ = nullptr;
     std::optional<plynth::ExportReport> exportReport_;
     QString exportError_;
     QAction* buildAction_ = nullptr;
@@ -568,6 +581,8 @@ private:
     QPointer<VariationsDialog> variationsDialog_;
     QPointer<SettingsDialog> settingsDialog_;
     QAction* variationsAction_ = nullptr;
+    QAction* styleAction_ = nullptr;
+    QAction* changeManyAction_ = nullptr;
     IntegrationsPanel* integrations_ = nullptr;
     StoreImports* storeImports_ = nullptr;
     QPointer<FabImportDialog> fabDialog_;

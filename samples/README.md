@@ -8,6 +8,7 @@ Everything here was drawn or written for Plynth. Nothing was downloaded from the
 | `models/` | Small furniture models for the assets catalog |
 | `materials/` | Texture sets for the materials catalog |
 | `shapes/` | A custom opening outline |
+| `styles/` | Three style presets, `modern`, `cottage` and `industrial`, each one file that changes the materials, trim, roof type, railing style and window frames of a whole house |
 | `generators/` | Generator scripts for the build |
 | `projects/` | Three finished sample projects, `apartment`, `house` and `modern-villa` |
 | `tools/` | The scripts that draw the plans and build the sample projects |

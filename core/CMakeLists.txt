@@ -80,6 +80,8 @@ add_library(plynth_core STATIC
     src/Collision.cpp
     src/MaterialSlots.cpp
     src/Exporter.cpp
+    src/PlanSheet.cpp
+    src/PlanSheetExport.cpp
     src/ExportJob.cpp
     src/PartSlots.cpp
     src/ExportMaterials.cpp
@@ -120,10 +122,23 @@ add_library(plynth_core STATIC
     src/commands/DormerCommands.cpp
     src/commands/DetectionCommands.cpp
     src/commands/FacadeCommands.cpp
+    src/commands/StyleCommands.cpp
+    src/Styles.cpp
+    src/Furnish.cpp
+    src/commands/FurnishCommands.cpp
+    src/Selection.cpp
+    src/commands/SelectionCommands.cpp
     src/detection/Detection.cpp
+    src/detection/PlanSymbols.cpp
+    src/detection/SymbolDetect.cpp
+    src/detection/SymbolMatch.cpp
+    src/detection/SymbolLines.cpp
+    src/commands/SymbolCommands.cpp
+    src/catalog/SymbolAssets.cpp
     src/detection/Detector.cpp
     src/detection/GrayImage.cpp
     src/detection/OrthogonalDetection.cpp
+    src/detection/OpeningClassify.cpp
     src/guide/Resources.cpp
     src/guide/HelpPages.cpp
     src/guide/About.cpp
@@ -353,6 +368,16 @@ if(PLYNTH_EXPORTER_SOURCES)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_exporters>)
 endif()
 
+# Plan sheet formats (PlanSheet.h) register themselves the same way, so they are built as an object library too.
+file(GLOB PLYNTH_SHEET_FORMAT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/sheets/*.cpp)
+if(PLYNTH_SHEET_FORMAT_SOURCES)
+    add_library(plynth_sheet_formats OBJECT ${PLYNTH_SHEET_FORMAT_SOURCES})
+    target_include_directories(plynth_sheet_formats PRIVATE include src)
+    target_compile_features(plynth_sheet_formats PUBLIC cxx_std_20)
+    target_link_libraries(plynth_sheet_formats PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_sheet_formats>)
+endif()
+
 # Engine links register themselves the same way, so they are built as an object library too.
 file(GLOB PLYNTH_ENGINE_LINK_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/links/engines/*.cpp)
 if(PLYNTH_ENGINE_LINK_SOURCES)
@@ -380,4 +405,14 @@ if(PLYNTH_DRESSING_SOURCES)
     target_compile_features(plynth_dressing_rules PUBLIC cxx_std_20)
     target_link_libraries(plynth_dressing_rules PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_dressing_rules>)
+endif()
+
+# Furnish presets (Furnish.h) register themselves the same way: one file each in src/furnish/presets/.
+file(GLOB PLYNTH_FURNISH_PRESET_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/furnish/presets/*.cpp)
+if(PLYNTH_FURNISH_PRESET_SOURCES)
+    add_library(plynth_furnish_presets OBJECT ${PLYNTH_FURNISH_PRESET_SOURCES})
+    target_include_directories(plynth_furnish_presets PRIVATE include src)
+    target_compile_features(plynth_furnish_presets PUBLIC cxx_std_20)
+    target_link_libraries(plynth_furnish_presets PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_furnish_presets>)
 endif()

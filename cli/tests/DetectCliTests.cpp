@@ -122,6 +122,7 @@ TEST_CASE("detect lists the proposals with the documented fields", "[cli][detect
     CHECK(opening.at("hinge") == "start");
     CHECK(opening.at("swing") == "right");
     CHECK(opening.at("state") == "new");
+    CHECK(opening.at("fill").is_null());
     CHECK_THAT(opening.at("x").get<double>(), WithinAbs(2.5, 1e-9));
     CHECK_THAT(opening.at("y").get<double>(), WithinAbs(1.0, 1e-9));
     REQUIRE(result.at("rooms").size() == 2);

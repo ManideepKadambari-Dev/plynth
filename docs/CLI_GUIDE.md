@@ -27,7 +27,7 @@ To open a folder that is literally named after a command word, such as `project`
 
 ### Which project a command works on
 
-Like git, a command works on the project in the current folder. Add `--project <folder>` to use another one. It works on every command except `version`, `help`, `doctor`, `blender get`, `settings`, `update`, `library`, `assets`, `project recent` and `trim profiles`, which are about the machine and never open a project.
+Like git, a command works on the project in the current folder. Add `--project <folder>` to use another one. It works on every command except `version`, `help`, `doctor`, `blender get`, `settings`, `update`, `library`, `assets`, `project recent`, `trim profiles`, `room presets`, `style list`, `style show` and `style remove`, which are about the machine and never open a project.
 
 ```
 cd D:\Plans\MyApartment
@@ -2018,6 +2018,40 @@ plynth room list
 
 The example is a plan with no rooms yet. Each room in the list is a room entry.
 
+### room furnish
+
+Fills a room with a preset set of furniture from the library in one step. The planner picks assets that are measured and in the categories the preset asks for, and puts each one where it fits: against a wall face, in a corner, in front of another piece, with free floor in front of it. It keeps clear of the room's walls and openings (the 0.9 m in front of a door, and the 0.4 m in front of a window for anything taller than its sill) and of everything already standing in the room. Everything it places is an ordinary item, so each one can be moved, turned, swapped or removed with `item`, and the whole step undoes at once.
+
+```
+plynth room furnish r1
+plynth room furnish r2 --preset bedroom
+plynth room furnish r1 --preset living_room --seed 3
+```
+
+- The room is the positional argument. `--preset` names a preset; without it the one that suits the room's type is used. A room with no type, or a type no preset suits, needs `--preset`.
+- `--seed` starts the choice of assets at another one of the same kind. The same seed always gives the same result. The default is 0, which takes the first fitting asset of each kind by id.
+- `--library <folder>` names the library. Without it the settings decide. The command needs a library with measured assets.
+
+```json
+{"ok":true,"command":"room furnish","result":{"room":"r1","floor":"f1","preset":"living_room","placed":[{"id":"i1","slot":"tv","asset":"tv_a","x":3.0,"y":3.13,"rotation":0.0,"width":1.23,"depth":0.06,"height":0.71}],"skipped":[{"slot":"sofa","reason":"No place in the room fits the sofa with its free space."}]}}
+```
+
+`placed` lists the new items with the preset slot each one fills. `skipped` lists the required slots that could not be filled and why: the library has no asset of that category, or nothing fits. Slots that only suit a bigger room, such as the desk of the bedroom preset, are left out of a small room without a note. A room that gets nothing at all is `invalid_value` with the reasons in the message, and nothing changes. An unknown room or preset is `not_found`, a room whose walls do not close is `invalid_value`, and a missing library is `no_library`.
+
+### room presets
+
+Lists the furnishing presets with their slots. It needs no project.
+
+```
+plynth room presets
+```
+
+```json
+{"ok":true,"command":"room presets","result":{"presets":[{"id":"bedroom","name":"Bedroom","room_type":"bedroom","slots":[{"id":"bed","categories":["bed"],"where":"wall","target":null,"count":1,"required":true,"min_room_area":0.0}]}]}}
+```
+
+The four built-in presets are `bedroom` (a bed on the longest wall, a wardrobe in a corner, and in a bigger room a desk with its chair), `living_room` (a TV on the longest wall, a sofa facing it, a coffee table, and in a bigger room an armchair and a shelf), `kitchen` (a row of kitchen units on the longest wall, a fridge in a corner, and in a bigger room a table with chairs) and `office` (a desk away from the door with its chair, a shelf and a cabinet). `where` says how a slot is placed: `wall`, `corner`, `in_front`, `beside` or `centre`.
+
 ### room types
 
 Lists the room types. With a library set, this is the library's list, including room types you added (see `assets room add`). Without one, it is the built-in list. It needs no project, so it does not take `--project`.
@@ -2842,12 +2876,14 @@ Looks at the plan image of a floor and proposes walls, rooms, and doors, windows
 
 The built-in detector (`orthogonal`, "Straight walls") finds horizontal and vertical walls. Walls a few degrees off, such as a slightly crooked scan, are found and drawn straight. Diagonal and curved walls are not found. Draw those with `wall draw`. It works best on a clean plan with dark, solid walls. Thin lines (text, dimension lines, door arcs, window lines, furniture) are ignored.
 
+The second detector, `area` ("Wall area"), fills walls that are drawn as two thin outlines first and then finds the straight walls from the solid area, so such a wall is found as one wall. Use `--detector area` for plans drawn that way. `plynth detect symbols` finds furniture, railings and stairs instead. See the next section.
+
 The `detect` word is a command, so a project folder named `detect` has to be given as `--project .\detect`.
 
 | Option | Meaning |
 |---|---|
 | `--floor <id>` | Default: the first floor. |
-| `--detector <id>` | Which detector to use. Default: `orthogonal`. An unknown id is `invalid_value`, and the message lists the ids. |
+| `--detector <id>` | Which detector to use, for example `orthogonal` or `area`. Default: `orthogonal`. An unknown id is `invalid_value`, and the message lists the ids. |
 | `--min-thickness <metres>` | Dark strokes thinner than this are not walls. Default: 0.08. |
 | `--max-thickness <metres>` | Dark areas thicker than this are not walls, for example a filled block. Default: 0.5. Must be above `--min-thickness`. |
 | `--sensitivity <0..1>` | Higher counts lighter grey as ink. Default: 0.5. |
@@ -2874,7 +2910,7 @@ The answer has these fields.
 - `counts` says how many proposals there are. `walls` is the total. `new_walls` are the ones `--apply` would add. `existing_walls` are already in the plan. `overlapping_walls` run partly along a wall that is already there. `new_rooms` are rooms not yet in the plan. `openings` is the total number of openings found, `new_openings` the ones `--apply` would add, and `existing_openings` the ones the plan already has.
 - `points` are the proposed corners and junctions, in metres, numbered by `index`.
 - `walls` join two points by their `index` (`from` and `to`). `thickness` and `length` are in metres. `state` is `new`, `existing` or `overlaps`.
-- `openings` sit on a wall (`wall` is a wall `index`). `type` is `door`, `window` or `plain`. `offset` is the distance from the wall's `from` point to the centre of the opening, `width` is its width, and `x` and `y` are its centre in metres. `hinge` and `swing` say how a door is hung, relative to the proposed wall: the jamb the leaf hangs on (`start` or `end`) and the side it opens toward (`left` or `right`, see "Left and right"). Windows and plain openings carry the default values. `state` is `new` or `existing`.
+- `openings` sit on a wall (`wall` is a wall `index`). `type` is `door`, `window` or `plain`. `fill` is the opening fill the symbol showed, for example `sliding_door` for two overlapping panels, or `null` for the type's own fill. `offset` is the distance from the wall's `from` point to the centre of the opening, `width` is its width, and `x` and `y` are its centre in metres. `hinge` and `swing` say how a door is hung, relative to the proposed wall: the jamb the leaf hangs on (`start` or `end`) and the side it opens toward (`left` or `right`, see "Left and right"). Windows and plain openings carry the default values. `state` is `new` or `existing`.
 - `rooms` are the closed areas of the proposed walls. `walls` lists wall `index` numbers. `inside` is a position surely inside the area. `centre_line_area` is measured between the wall centre lines, in square metres, rounded to 4 decimals. `state` is `new` or `existing`.
 - `applied` appears only with `--apply`. See below.
 
@@ -2911,6 +2947,58 @@ Errors:
 | `invalid_value` | The plan has no scale ("Set the scale first. Run 'scale from-points' or 'scale set'."), the detector id is unknown, or a setting is out of range: a number that is not finite, a thickness or length of 0 or less, a negative opening width, `--min-thickness` not below `--max-thickness`, or `--sensitivity` outside 0 to 1. |
 | `image_error` | The image cannot be decoded, or is too large to process. |
 | `locked` | With `--apply` only: the project is open in the app and no edit session is active. Plain `detect` is never refused. |
+
+### detect symbols
+
+Looks at the plan image of a floor and proposes furniture, railings and stairs. It is `detect` with the word `symbols` after it. It needs a plan image and a scale. Without `--apply` it only reads: nothing in the project changes. With `--apply` it adds the chosen proposals to the plan and saves, as one undoable step.
+
+It finds symbols by their drawn shapes, with no learning: beds, sofas, tables with chairs, toilets, basins, baths, showers, kitchen counters, stoves and fridges, plain footprints for closed shapes inside rooms that match nothing, thin lines along the open edges of balconies and decks (railings), and evenly spaced tread lines (stairs).
+
+Every proposal has an id: `f1`, `f2` for furniture, `r1` for railings and `s1` for stairs, numbered in the order listed. The ids belong to one run. They change when the plan image, the scale or the options change, so list again before choosing.
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | Default: the first floor. |
+| `--kinds <list>` | What to look for: any of `furniture`, `railings`, `stairs`, separated by commas. Default: all three. |
+| `--min-score <0..1>` | The lowest match that is listed. Default: 0.55. |
+| `--sensitivity <0..1>` | Higher counts lighter grey as ink. Default: 0.5. |
+| `--railing-height <metres>` | The height proposed railings get, 0.3 to 3. Default: 1. |
+| `--no-footprints` | Do not list closed shapes that match no furniture symbol. |
+| `--no-assets` | Do not pick library assets for the furniture. |
+| `--library <folder>` | The library to pick assets from. Default: the one in the settings. Without a library, furniture is listed with no asset. |
+| `--asset <id=asset>` | With a library: the asset for one piece of furniture, for example `f2=sofa_01`. Its size replaces the detected size. Repeat for more. |
+| `--only <ids>` | With `--apply`: accept only these proposals, for example `f1,f3,s1`. |
+| `--skip <ids>` | With `--apply`: leave these proposals out. |
+| `--apply` | Add the new, accepted proposals to the plan and save. |
+
+```
+plynth detect symbols --project D:\Plans\MyApartment
+plynth detect symbols --kinds stairs,railings --project D:\Plans\MyApartment
+plynth detect symbols --apply --skip f4 --project D:\Plans\MyApartment
+plynth detect symbols --apply --only f1,f2,s1 --asset f2=sofa_01 --project D:\Plans\MyApartment
+```
+
+The answer has these fields.
+
+- `floor`, `pixels_per_metre`, `image`, `params` (the settings that were used), `library` (true when assets were picked from a library) and `elapsed_ms`.
+- `counts`: `furniture`, `new_furniture`, `footprints`, `furniture_with_asset` (new, accepted and with an asset), `railings`, `new_railings`, `stairs` and `new_stairs`.
+- `furniture`: `id`, `kind` (`bed`, `sofa`, `table`, `toilet`, `basin`, `bath`, `shower`, `kitchen_counter`, `stove`, `fridge` or `footprint`), `symbol`, the centre `x` and `y` in metres, `width`, `depth` and `height`, `rotation` in degrees, `score` from 0 to 1, `asset` (an asset id or `null`), `state` and `accepted`.
+- `railings`: `id`, `points` in metres, `closed`, `length`, `height`, `style`, `double_line`, `dashed`, `posts`, `score`, `state` and `accepted`.
+- `stairs`: `id`, the start `x` and `y` (the middle of the bottom step), `rotation`, `width`, `length`, `treads`, `going`, `arrow`, `direction_known` (false when the climb direction is a guess to check), `score`, `state` and `accepted`.
+- `state` is `new` or `existing`. A proposal is `existing` when the floor already has an item within 0.25 m, a railing along the same line, or a stair starting within 0.5 m. `--apply` adds only new ones, so running it twice adds nothing the second time.
+- `applied` appears only with `--apply`: `items`, `railings` and `stairs` (the ids created), `skipped_furniture`, `skipped_railings` and `skipped_stairs` (proposals the plan refused), and `needs_asset`, the ids of new, accepted furniture that has no asset.
+
+**Furniture needs an asset.** A piece of furniture becomes an item of a library asset. One with no asset, because the library has none of that kind or because it is a plain footprint, is not added. It is named in `needs_asset`. Pick one with `--asset f2=<asset id>` (find ids with `asset list`) or leave it out with `--skip`. Railings are added with no deck and the style `posts_rails`. Stairs are added as straight stairs; set the type, turn and rise afterwards with `stair set`. A stair proposal on the top floor is refused as when placed by hand and counted in `skipped_stairs`.
+
+Errors:
+
+| Code | When |
+|---|---|
+| `not_found` | The floor does not exist, has no plan image, or the image is missing, or an `--asset` id is not in the library. |
+| `invalid_value` | No scale is set, a setting is out of range, `--kinds` names something else, `--only`, `--skip` or `--asset` names a proposal that is not in the list, or an asset is broken or not measured. |
+| `no_library` | `--asset` is used and there is no library. |
+| `image_error` | The image cannot be decoded, or is too large to process. |
+| `locked` | With `--apply` only: the project is open in the app and no edit session is active. |
 
 ### material set
 
@@ -3026,6 +3114,125 @@ plynth trim set railing --railing-height 1.0
 ```
 
 The answer has the shape of `trim show`. An unknown kind and a size out of range are `invalid_value`, an unknown profile `not_found`. No option, both `--on` and `--off`, and `--railing-height` with another kind are `bad_arguments`. Nothing changes after a refusal. `trim set` follows the edit rules of every command that changes the project.
+
+### Style presets
+
+A style preset changes the look of the whole house with one choice: the default materials for walls, floors, ceilings, roofs and the rest, the trim profiles and sizes, the roof type and its shape, the style of every drawn railing and fence, and the frames of every window. Three ship with Plynth, `modern`, `cottage` and `industrial`, as files in `samples/styles/`. You can save the look of a project as your own style and apply it to other projects. A style is one file, `<id>.style.json`, described by `schema/style.schema.json`. Whatever a style leaves out stays as it is.
+
+By default applying a style also clears the material set on single walls, rooms, roof sections, stairs, decks and railings for the surfaces the style sets, so the whole house follows it. `--keep-overrides` changes only the project defaults. The whole change is one undo step in the app.
+
+### style list
+
+Lists the styles: the ones that ship with Plynth, then the ones saved in the library (`<library>/styles/`). It needs no project.
+
+```
+plynth style list
+```
+
+```json
+{"ok":true,"command":"style list","result":{"styles":[{"id":"cottage","name":"Cottage","description":"Red brick outside, painted wood and oak inside.","materials":{"wall_inside":"white_paint"},"trim":{"skirting":{"enabled":true,"profile":"classic","height":0.14,"depth":0.02}},"roof":{"type":"gable","pitch":40,"overhang":0.5},"railing":{"style":"spindles"},"windows":{"frame":true,"casing":true,"sill":true,"casing_profile":"bevel"},"sample":true,"usable":true,"problem":null}],"refused":[]}}
+```
+
+`sample` is true for the styles that ship. `usable` is false and `problem` says why when the style names a roof type, railing style or trim profile this machine does not have. `refused` lists style files that could not be read or reuse an id, each with `file`, `code` and `message`. `--library <folder>` names the library.
+
+### style show
+
+Shows one style, in the shape of one entry of `style list`.
+
+```
+plynth style show modern
+```
+
+An unknown id is `not_found`.
+
+### style apply
+
+Puts a style on the whole project as one undo step.
+
+```
+plynth style apply modern
+plynth style apply cottage --keep-overrides
+```
+
+```json
+{"ok":true,"command":"style apply","result":{"style":"cottage","name":"Cottage","cleared_overrides":true,"materials_set":11,"trim_kinds_set":5,"roof_type":"gable","railing_style":"spindles","windows_changed":4,"railings_changed":2}}
+```
+
+`windows_changed` and `railings_changed` count the windows and drawn railings of the project the style reached. The style's roof type and numbers go on the default roof and on every roof section entry. A style that names a roof type, railing style or trim profile that is not registered is `not_found`, a value out of range is `invalid_value`, and the project is left as it was.
+
+### style save
+
+Saves the look of the project as a style in the library: every default material, all five trim kinds, the default roof type with its pitch, overhang and parapet, the style of the first drawn railing and the frame settings of the first window that has any.
+
+```
+plynth style save my_house --name "My house" --description "Brick and slate, deep eaves."
+plynth style save my_house --overwrite
+```
+
+The id is the positional argument: lower case letters, digits and `_`, starting with a letter. `--name` defaults to the id. The answer is the saved style, in the shape of `style show`, with the `file` that was written. An id that ships with Plynth, or one you saved before without `--overwrite`, is `already_exists`. It needs a library, so without one it is `no_library`.
+
+### style remove
+
+Removes a style you saved in the library. The ones that ship with Plynth cannot be removed (`invalid_value`). An id that is not saved is `not_found`.
+
+```
+plynth style remove my_house
+```
+
+### select list
+
+Lists the walls, openings, items or rooms that match a rule, so a whole group of parts can be found before it is changed. It does not change the project.
+
+```
+plynth select list --kind opening --side south
+plynth select list --kind opening --type window --floor f1
+plynth select list --kind wall --side west
+plynth select list --kind item --room r1 --asset sofa_a
+```
+
+| Option | Meaning |
+|---|---|
+| `--kind` | What to select: `wall`, `opening`, `item` or `room`. Required. |
+| `--floor <id>` | Only parts of this floor. |
+| `--room <id>` | Walls and openings on a wall of the room, items standing in it, or that room itself. |
+| `--side <side>` | Walls and openings on this side of the house: `north`, `north_east`, `east`, `south_east`, `south`, `south_west`, `west` or `north_west`. Not for items and rooms. |
+| `--type <type>` | Openings: `door`, `window` or `plain`. Rooms: the room type. |
+| `--asset <id>` | Items: the asset id. Openings: the asset id of the door or window. |
+| `--id <id>` | Only these parts. Repeat it for more. |
+
+The side of the house uses the project's north (the sun's `north` in the project's lighting settings): the plan direction `north` degrees clockwise from the top of the plan image points north, so with 0 the top of the image is north. A wall is on a side when its outward face points that way, which means the face that looks into no room, on a wall with a room on one side only. A wall between two rooms, or one that stands free, has no side. An opening is on the side of its wall. A cardinal side takes bearings within 45 degrees of it and an intercardinal side within 22.5 degrees, both ends included.
+
+```json
+{"ok":true,"command":"select list","result":{"kind":"opening","north":0.0,"count":1,"parts":[{"id":"o2","floor":"f1","wall":"w3","type":"window","shape":"rectangle","width":1.2,"height":1.2,"sill":0.9,"asset":null,"bearing":180.0,"side":"south"}]}}
+```
+
+Each part has its `id` and `floor` and the values of its kind. Walls and openings also have `bearing` and `side` (the nearest of the eight sides), or `null` when the wall faces no side. A filter that does not fit the kind, such as `--side` for items, is `invalid_value`. An unknown floor, room or id is `not_found`.
+
+### select set
+
+Changes every part a rule selects in one undo step. The filter options are those of `select list`; the change options say what to set, and each one belongs to some kinds only.
+
+```
+plynth select set --kind opening --side south --type window --width 1.8 --sill 0.6
+plynth select set --kind opening --type window --to-asset window_b
+plynth select set --kind wall --side north --material-outside brick --thickness 0.3
+plynth select set --kind room --type living --floor-material oak_planks
+plynth select set --kind item --asset sofa_a --to-asset sofa_b
+plynth select set --kind opening --side west --width 1 --dry-run
+```
+
+| Option | Kinds | Meaning |
+|---|---|---|
+| `--thickness`, `--height`, `--clear-height` | wall | Thickness and height in metres, or the height back to the floor's ceiling height. |
+| `--material-inside`, `--material-outside` | wall | A materials catalog id. Empty text clears it. |
+| `--width`, `--height`, `--sill` | opening | Size in metres. The opening keeps its centre. |
+| `--to-type` | opening, room | Opening: `door`, `window` or `plain`. Room: the room type. |
+| `--shape` | opening | An opening shape, for example `rectangle`. |
+| `--to-asset` | opening, item | The catalog door or window of an opening (empty text clears it) or the asset of an item (its size comes from the library). |
+| `--floor-material`, `--wall-material`, `--ceiling-material` | room | A materials catalog id. Empty text clears it. |
+| `--dry-run` | all | Only list what would change. Nothing is changed or saved. |
+
+Every part changes through the same rules as its own command, so a change that one part refuses, for example a window that no longer fits its wall, refuses the whole step and nothing is changed or saved. The answer is the selection of `select list` plus `changed`, with the values after the change. A change that sets nothing, or one the kind does not take, is `bad_arguments`. A rule that matches nothing is `not_found`. A material or asset that is not in the library is `not_found`, and without a library `no_library`.
 
 ### Variations
 
@@ -3380,6 +3587,42 @@ At least one option is needed, or the answer is `bad_arguments`. The numbers mus
 ```
 
 The example is shortened and written by hand from the code and the tests. It was not run.
+
+### export sheets
+
+Writes each floor as a measured plan sheet, as PDF or SVG: the walls with their doors and windows cut out, the stairs, every room's name with its floor area (and its width and depth when it is a plain rectangle), dimension lines along the top and the left, and a title block with the project name, the floor, the scale and the list of rooms. It needs no build and no Blender, only reads the project, and so works while the app has the project open and during an edit session. The app's **Build > Export plan sheets** does the same thing.
+
+```
+plynth export sheets
+plynth export sheets --floor f1 --format svg
+plynth export sheets --paper a4 --out D:\Plans\Sheets
+plynth export sheets --floor f1 --out sheets\ground.pdf
+```
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | The floor to write. Default: every floor, one file each. |
+| `--format pdf\|svg` | The file type. Default: `pdf`. |
+| `--paper a3\|a4` | The paper. Default: `a3`. The sheet is turned to portrait or landscape and the scale is picked from the usual 1:10 to 1:5000 so the whole floor fits. |
+| `--out <path>` | A folder, or with one floor a file name that ends in the format's extension. A relative path is inside the project. Default: `export\sheets`. It may not be inside `plans`, `build` or `pack`. |
+| `--no-dimensions` | Leaves the dimension lines out. |
+| `--project <folder>` | The project. Default: the current folder. |
+
+Files in a folder are named `<Name>_<floor>.<format>`, for example `My_Flat_2_f1.pdf`. Every floor and the output path are checked and every sheet is drawn before the first file is written, so a refusal changes nothing, and a file is replaced through a temporary file. A floor with no walls cannot be drawn, so the command is refused when it is among the floors asked for. The PDF is one page with vector lines and the standard Helvetica fonts, and the SVG is in millimetres, so both print at the scale written in the title block.
+
+```json
+{"ok":true,"command":"export sheets","result":{"files":[{"floor":"f1","name":"Floor 1","file":"D:/Plans/MyApartment/export/sheets/MyApartment_f1.pdf","format":"pdf","paper":"a3","paper_mm":{"width":420.0,"height":297.0},"scale":"1:50","rooms":[{"id":"r1","name":"Living room","area":14.44,"width":3.8,"depth":3.8}],"total_area":14.44,"dimensions":2,"bytes":9120}]}}
+```
+
+`scale` is the sheet's scale. `rooms` lists the rooms with closed walls: `area` is the floor inside the walls in square metres, `width` and `depth` are the sides of its bounding box in metres. `dimensions` counts the dimension lines drawn. The numbers in the example are shortened and vary with the plan.
+
+| Code | When |
+|---|---|
+| `not_a_project` | The folder has no `project.json`. |
+| `not_found` | The plan has no floor with the `--floor` id. |
+| `invalid_value` | The format is not `pdf` or `svg`, the paper is not `a3` or `a4`, a floor has no walls, the output breaks the rules above, or a file name was given for several floors. |
+| `bad_arguments` | `--check`, `--force`, `--blender`, `--library` or a group option was given. Exit 2. The sheet options are also refused on the other forms of `export`. |
+| `cannot_write` | A sheet file or its folder could not be written. |
 
 ### export groups
 
