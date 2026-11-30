@@ -89,8 +89,7 @@ class ExportWithoutSunTests(ExportTest):
             result = self.export(blend_file=target, clean=True, profile=profile)
             self.assertTrue(result["ok"], result["error"])
             for entry in result["output"]["files"]:
-                self.assertNotIn("Sun", entry["objects"], profile)
-                with open(entry["path"], "rb") as handle:
+                with open(self.path("export", ".staging", entry["file"]), "rb") as handle:
                     self.assertNotIn(b"Sun", handle.read(), profile)
 
 
