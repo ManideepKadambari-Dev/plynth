@@ -42,6 +42,12 @@ struct SplitOptions {
     double offset = 0.0;
 };
 
+struct JoinOptions {
+    std::string project;
+    std::string id;
+    std::string other;
+};
+
 struct SetOptions {
     std::string project;
     std::string id;
@@ -153,6 +159,19 @@ Answer wallSplit(const RunContext& context, const SplitOptions& options) {
             Json result = Json::object();
             result["point"] = pointEntry(*floor, *findPoint(*floor, split.newPointId()));
             result["walls"] = std::move(walls);
+            return result;
+        });
+}
+
+// Joins two straight walls that meet end to end into one wall.
+Answer wallJoin(const RunContext& context, const JoinOptions& options) {
+    return edit(
+        "wall join", context, options.project,
+        [&](const Plan&) { return std::make_unique<JoinWallsCommand>(options.id, options.other); },
+        [&](const Plan& plan, const JoinWallsCommand& join) {
+            Json result = entryFor(plan, join.keptWallId());
+            result["removed_wall"] = join.removedWallId();
+            result["removed_point"] = join.removedPointId();
             return result;
         });
 }
@@ -305,6 +324,17 @@ std::vector<CommandSpec> wallCommands() {
         return [options](const RunContext& context) { return wallSplit(context, *options); };
     };
 
+    CommandSpec join;
+    join.words = {"wall", "join"};
+    join.description = "Join two straight walls that meet end to end into one wall.";
+    join.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<JoinOptions>();
+        addProjectOption(sub, options->project);
+        sub.add_option("id", options->id, "Id of the wall that is kept.")->type_name("id")->required();
+        sub.add_option("other", options->other, "Id of the wall that is merged into it.")->type_name("id")->required();
+        return [options](const RunContext& context) { return wallJoin(context, *options); };
+    };
+
     CommandSpec set;
     set.words = {"wall", "set"};
     set.description = "Change a wall.";
@@ -343,7 +373,7 @@ std::vector<CommandSpec> wallCommands() {
         return [options](const RunContext& context) { return wallList(context, *options); };
     };
 
-    return {add, draw, split, set, remove, list};
+    return {add, draw, split, join, set, remove, list};
 }
 
 }

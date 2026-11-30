@@ -427,3 +427,68 @@ TEST_CASE("point join refuses bad targets and leaves plan.json unchanged", "[cli
     CHECK(errorCode(sample.run({"point", "join", "p1", "--wall", "w1", "--offset", "1"})) == "invalid_value");
     CHECK(readFile(sample.folder / "plan.json") == before);
 }
+
+TEST_CASE("wall join merges two walls in a line and refuses a corner", "[cli][wall]") {
+    Sample sample("wall-join");
+    REQUIRE(sample.draw({"--from-x", "1", "--from-y", "1", "--to-x", "5", "--to-y", "1"}).exitCode == kExitOk);
+    REQUIRE(sample.draw({"--from", "p2", "--to-x", "9", "--to-y", "1"}).exitCode == kExitOk);
+    REQUIRE(sample.draw({"--from", "p3", "--to-x", "9", "--to-y", "5"}).exitCode == kExitOk);
+
+    const auto before = readFile(sample.folder / "plan.json");
+    const auto corner = sample.run({"wall", "join", "w2", "w3"});
+    CHECK(corner.exitCode == kExitFailed);
+    CHECK(errorCode(corner) == "invalid_value");
+    CHECK(errorCode(sample.run({"wall", "join", "w1", "w3"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"wall", "join", "w1", "w1"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"wall", "join", "w1", "w9"})) == "not_found");
+    CHECK(readFile(sample.folder / "plan.json") == before);
+
+    const auto joined = sample.run({"wall", "join", "w1", "w2"});
+    REQUIRE(joined.exitCode == kExitOk);
+    const auto& result = joined.answer.at("result");
+    CHECK(result.at("id") == "w1");
+    CHECK(result.at("from") == "p1");
+    CHECK(result.at("to") == "p3");
+    CHECK(result.at("removed_wall") == "w2");
+    CHECK(result.at("removed_point") == "p2");
+    CHECK_THAT(result.at("length").get<double>(), WithinAbs(8.0, 1e-9));
+    CHECK(sample.run({"wall", "list"}).answer.at("result").at("walls").size() == 2);
+    CHECK(sample.run({"point", "list"}).answer.at("result").at("points").size() == 3);
+}
+
+TEST_CASE("wall join refuses walls with different thickness", "[cli][wall]") {
+    Sample sample("wall-join-thick");
+    REQUIRE(sample.draw({"--from-x", "1", "--from-y", "1", "--to-x", "5", "--to-y", "1", "--thickness", "0.3"})
+                .exitCode == kExitOk);
+    REQUIRE(sample.draw({"--from", "p2", "--to-x", "9", "--to-y", "1", "--thickness", "0.2"}).exitCode == kExitOk);
+    const auto before = readFile(sample.folder / "plan.json");
+    const auto refused = sample.run({"wall", "join", "w1", "w2"});
+    CHECK(errorCode(refused) == "invalid_value");
+    CHECK(refused.answer.at("error").at("message").get<std::string>().find("thickness") != std::string::npos);
+    CHECK(readFile(sample.folder / "plan.json") == before);
+}
+
+TEST_CASE("point join merges the walls that end up in a line unless told not to", "[cli][point]") {
+    const auto build = [](Sample& sample) {
+        REQUIRE(sample.draw({"--from-x", "1", "--from-y", "1", "--to-x", "5", "--to-y", "1"}).exitCode == kExitOk);
+        REQUIRE(sample.draw({"--from-x", "5", "--from-y", "2", "--to-x", "9", "--to-y", "1"}).exitCode == kExitOk);
+    };
+    {
+        Sample sample("join-merge");
+        build(sample);
+        const auto outcome = sample.run({"point", "join", "p3", "--to", "p2"});
+        REQUIRE(outcome.exitCode == kExitOk);
+        CHECK(outcome.answer.at("result").at("merged_wall") == "w1");
+        CHECK(outcome.answer.at("result").at("id") == "w1");
+        CHECK(sample.run({"wall", "list"}).answer.at("result").at("walls").size() == 1);
+    }
+    {
+        Sample sample("join-no-merge");
+        build(sample);
+        const auto outcome = sample.run({"point", "join", "p3", "--to", "p2", "--no-merge"});
+        REQUIRE(outcome.exitCode == kExitOk);
+        CHECK(outcome.answer.at("result").at("merged_wall").is_null());
+        CHECK(outcome.answer.at("result").at("id") == "p2");
+        CHECK(sample.run({"wall", "list"}).answer.at("result").at("walls").size() == 2);
+    }
+}
