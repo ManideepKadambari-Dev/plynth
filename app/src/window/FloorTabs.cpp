@@ -8,7 +8,6 @@
 #include <QContextMenuEvent>
 #include <QEvent>
 #include <QHBoxLayout>
-#include <QLabel>
 #include <QMenu>
 #include <QPainter>
 #include <QPushButton>
@@ -44,7 +43,7 @@ FloorTabs::FloorTabs(FloorFocus& focus, QWidget* parent) : QWidget(parent), focu
     row_->addStretch(1);
 }
 
-// Replaces the tabs, keeping the plus button last. Each tab holds the floor name and its level.
+// Replaces the tabs, keeping the plus button last. Each tab shows the floor name and its level as plain button text.
 void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
 {
     const Theme& t = Theme::instance();
@@ -63,47 +62,21 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
         const QString where = info.ground        ? tr("at ground level, %1").arg(level)
                               : info.belowGround ? tr("below ground, %1").arg(level)
                                                  : tr("%1 above ground").arg(level);
-        QPushButton* tab = makeTabButton(QString(), QString(), this, 0, 0);
+        QPushButton* tab = makeTabButton(info.name + QStringLiteral("  ") + level, QString(), this,
+                                         t.unit() * 2, t.unit() * 4);
         tab->setProperty("floorId", id);
         tab->setChecked(id == shown_);
         tab->setToolTip(tr("Show floor %1 (%2), %3. Double click to rename it, right click for more").arg(info.name, id, where));
         if (info.belowGround)
             tab->setStyleSheet(tab->styleSheet() + QStringLiteral("QPushButton { border-bottom-style: dashed; }"));
-        auto* inside = new QHBoxLayout(tab);
-        inside->setContentsMargins(t.unit() * 4, t.unit() * 2, t.unit() * 4, t.unit() * 2 + 2);
-        inside->setSpacing(t.unit() * 2);
-        auto* name = new QLabel(info.name, tab);
-        name->setObjectName(QStringLiteral("floorName"));
-        name->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-        auto* height = new QLabel(level, tab);
-        height->setObjectName(QStringLiteral("floorLevel"));
-        height->setFont(t.monoFont(t.sizeSmall()));
-        for (QLabel* label : {name, height}) {
-            label->setTextFormat(Qt::PlainText);
-            label->setAttribute(Qt::WA_TransparentForMouseEvents);
-            inside->addWidget(label, 0, Qt::AlignVCenter);
-        }
         tab->installEventFilter(this);
         connect(tab, &QPushButton::clicked, this, [this, id]() {
             focus_.setFloorId(id);
             setShown(focus_.floorId());
         });
-        connect(tab, &QPushButton::toggled, this, [this, tab]() { styleTabText(tab); });
         row_->insertWidget(at++, tab);
         tabs_.append(tab);
-        styleTabText(tab);
     }
-}
-
-// Colors the name of a tab bright when it is shown or under the mouse and muted otherwise. The level stays muted.
-void FloorTabs::styleTabText(QPushButton* tab) const
-{
-    const Theme& t = Theme::instance();
-    const bool bright = tab->isChecked() || tab->underMouse();
-    if (auto* name = tab->findChild<QLabel*>(QStringLiteral("floorName")))
-        name->setStyleSheet(QStringLiteral("color: %1;").arg((bright ? t.text() : t.muted()).name()));
-    if (auto* level = tab->findChild<QLabel*>(QStringLiteral("floorLevel")))
-        level->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
 }
 
 // Checks the tab of the floor in view.
@@ -197,8 +170,7 @@ bool FloorTabs::eventFilter(QObject* watched, QEvent* event)
             return true;
         }
         if (event->type() == QEvent::Enter || event->type() == QEvent::Leave)
-            styleTabText(tab);
-        if (event->type() == QEvent::MouseButtonDblClick) {
+            if (event->type() == QEvent::MouseButtonDblClick) {
             if (editable_)
                 emit renameRequested(tab->property("floorId").toString());
             return true;
