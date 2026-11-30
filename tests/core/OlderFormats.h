@@ -8,9 +8,35 @@
 
 namespace plynth::test {
 
+// Removes the fields plan format 9 added from a plan file's JSON and marks it version 8.
+inline void planBackTo8(Json& plan)
+{
+    plan["version"] = 8;
+    for (Json& floor : plan["floors"]) {
+        for (Json& opening : floor["openings"]) {
+            for (const char* key : {"fit", "trim", "depth"}) opening.erase(key);
+        }
+        for (Json& item : floor["items"]) {
+            for (const char* key : {"materials", "hidden_parts"}) item.erase(key);
+        }
+        if (!floor.contains("railings")) continue;
+        for (Json& railing : floor["railings"]) {
+            for (const char* key : {"post_asset", "panel_asset"}) railing.erase(key);
+        }
+    }
+}
+
+// Removes the field project format 8 added from a project file's JSON and marks it version 7.
+inline void projectBackTo7(Json& project)
+{
+    project["version"] = 7;
+    project.erase("lighting");
+}
+
 // Removes the fields plan format 8 added from a plan file's JSON and marks it version 7.
 inline void planBackTo7(Json& plan)
 {
+    planBackTo8(plan);
     plan["version"] = 7;
     for (Json& floor : plan["floors"]) {
         for (const char* key : {"decks", "railings", "canopies", "dormers", "light_strips"}) floor.erase(key);
@@ -34,6 +60,7 @@ inline void planBackTo7(Json& plan)
 // Removes the fields project format 7 added from a project file's JSON and marks it version 6.
 inline void projectBackTo6(Json& project)
 {
+    projectBackTo7(project);
     project["version"] = 6;
     if (!project.contains("materials")) return;
     for (const char* key : {"deck", "foundation", "ground", "paving", "fence", "boundary_wall"}) project["materials"].erase(key);

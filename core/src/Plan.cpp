@@ -260,6 +260,56 @@ Status checkOpenings(const Floor& floor, const std::string& floorPath, IdSet& se
         if (!nonNegative(o.sill)) return fail(ErrorCode::InvalidValue, "The opening sill must be zero or more.", base + "/sill");
         if (auto s = checkOptionalName(o.frame, "frame", base + "/frame"); !s.ok()) return s;
         if (auto s = checkOptionalName(o.fill, "fill", base + "/fill"); !s.ok()) return s;
+        if (o.fit == OpeningFit::Repeat && o.type != OpeningType::Window) {
+            return fail(ErrorCode::InvalidValue, "Only a window can repeat its asset across the opening.", base + "/fit");
+        }
+        if (auto s = checkOptionalName(o.trim.casingProfile, "casing profile", base + "/trim/casing_profile"); !s.ok()) return s;
+        if (o.depth && (!std::isfinite(*o.depth) || std::abs(*o.depth) > kMaxOpeningDepth + 1e-9)) {
+            return fail(ErrorCode::InvalidValue, "The opening depth must be from -1 to 1 metre.", base + "/depth");
+        }
+    }
+    return {};
+}
+
+// Says whether a slot name has no control characters.
+bool plainText(std::string_view text)
+{
+    for (char c : text) {
+        const auto u = static_cast<unsigned char>(c);
+        if (u < 0x20 || u == 0x7f) return false;
+    }
+    return true;
+}
+
+// Checks the library materials and hidden parts of one asset item.
+Status checkItemLook(const Item& it, const std::string& base)
+{
+    if (isGeneratorItem(it) && (!it.materials.empty() || !it.hiddenParts.empty())) {
+        return fail(ErrorCode::InvalidValue, "A generator item has no materials or hidden parts.",
+                    base + (it.materials.empty() ? "/hidden_parts" : "/materials"));
+    }
+    for (std::size_t i = 0; i < it.materials.size(); ++i) {
+        const ItemMaterial& m = it.materials[i];
+        const std::string at = base + "/materials/" + std::to_string(i);
+        if (m.slot.empty() || m.slot.size() > kMaxItemSlotLength || !plainText(m.slot)) {
+            return fail(ErrorCode::InvalidValue, "The material slot must be 1 to 128 characters with no control characters.",
+                        at + "/slot");
+        }
+        if (!isValidName(m.material)) {
+            return fail(ErrorCode::InvalidValue, "The material \"" + m.material + "\" is not a valid name.", at + "/material");
+        }
+        if (i > 0 && !(it.materials[i - 1].slot < m.slot)) {
+            return fail(ErrorCode::InvalidValue, "The item materials must be sorted by slot, each slot once.", at + "/slot");
+        }
+    }
+    for (std::size_t i = 0; i < it.hiddenParts.size(); ++i) {
+        const std::string at = base + "/hidden_parts/" + std::to_string(i);
+        if (!isValidName(it.hiddenParts[i])) {
+            return fail(ErrorCode::InvalidValue, "The hidden part \"" + it.hiddenParts[i] + "\" is not a valid name.", at);
+        }
+        if (i > 0 && !(it.hiddenParts[i - 1] < it.hiddenParts[i])) {
+            return fail(ErrorCode::InvalidValue, "The hidden parts must be sorted, each once.", at);
+        }
     }
     return {};
 }
@@ -357,6 +407,7 @@ Status checkItems(const Floor& floor, const std::string& floorPath, IdSet& seen)
         if (!positive(it.size.height)) {
             return fail(ErrorCode::InvalidValue, "The item height must be a number above zero.", base + "/size/height");
         }
+        if (auto s = checkItemLook(it, base); !s.ok()) return s;
         if (it.on) {
             if (*it.on == it.id) {
                 return fail(ErrorCode::InvalidValue, "The item " + it.id + " cannot stand on itself.", base + "/on");
@@ -486,6 +537,8 @@ Status checkRailings(const Floor& floor, const std::string& floorPath, IdSet& se
         if (!isValidName(r.style)) return fail(ErrorCode::InvalidValue, "The railing style is not a valid name.", base + "/style");
         if (auto s = checkOptionalName(r.material, "material", base + "/material"); !s.ok()) return s;
         if (auto s = checkOptionalName(r.glassMaterial, "material", base + "/glass_material"); !s.ok()) return s;
+        if (auto s = checkOptionalName(r.postAsset, "post asset", base + "/post_asset"); !s.ok()) return s;
+        if (auto s = checkOptionalName(r.panelAsset, "panel asset", base + "/panel_asset"); !s.ok()) return s;
     }
     return {};
 }
@@ -957,6 +1010,28 @@ std::optional<OpeningType> openingTypeFromName(std::string_view name)
     if (name == "door") return OpeningType::Door;
     if (name == "window") return OpeningType::Window;
     if (name == "plain") return OpeningType::Plain;
+    return std::nullopt;
+}
+
+// The name used in files for an opening fit.
+std::string_view openingFitName(OpeningFit fit)
+{
+    switch (fit) {
+    case OpeningFit::Stretch: return "stretch";
+    case OpeningFit::KeepProportions: return "keep_proportions";
+    case OpeningFit::Repeat: return "repeat";
+    case OpeningFit::LeafOnly: return "leaf_only";
+    }
+    return "stretch";
+}
+
+// The opening fit for a name used in files.
+std::optional<OpeningFit> openingFitFromName(std::string_view name)
+{
+    if (name == "stretch") return OpeningFit::Stretch;
+    if (name == "keep_proportions") return OpeningFit::KeepProportions;
+    if (name == "repeat") return OpeningFit::Repeat;
+    if (name == "leaf_only") return OpeningFit::LeafOnly;
     return std::nullopt;
 }
 

@@ -158,14 +158,14 @@ TEST_CASE("a plan with every format 8 field is valid, matches the schema and rou
     const Plan plan = everyFieldPlan();
     test::requirePlanValid(plan);
     const Json j = planToJson(plan);
-    CHECK(j["version"] == 8);
+    CHECK(j["version"] == 9);
     CHECK(schemaProblem("plan.schema.json", plain(j)) == "");
     CHECK(schemaProblem("plan.v7.schema.json", plain(j)) != "");
 
     const PlanRead read = planFromJson(Json::parse(j.dump(2)));
     test::requireOk(read.status);
     CHECK(read.plan == plan);
-    CHECK(read.fileVersion == 8);
+    CHECK(read.fileVersion == 9);
     CHECK_FALSE(read.migrated);
 }
 
@@ -189,7 +189,7 @@ TEST_CASE("format 8 fields are written in schema order with their values", "[cor
     CHECK(keysOf(f1["decks"][0]) == std::vector<std::string>{"id", "outline", "top", "thickness", "material", "skirt", "skirt_material"});
     CHECK(f1["decks"][0]["outline"][1] == Json{{"x", 8.0}, {"y", 0.0}});
     CHECK(keysOf(f1["railings"][0])
-          == std::vector<std::string>{"id", "points", "closed", "host", "base", "height", "style", "material", "glass_material"});
+          == std::vector<std::string>{"id", "points", "closed", "host", "base", "height", "style", "material", "glass_material", "post_asset", "panel_asset"});
     CHECK(f1["railings"][0]["host"] == "dk1");
     CHECK(keysOf(f1["canopies"][0])
           == std::vector<std::string>{"id", "outline", "height", "thickness", "roof", "material", "underside_material", "fascia_material"});
@@ -265,7 +265,7 @@ TEST_CASE("a version 7 file reads, upgrades and writes as version 8", "[core][pl
     }
 
     const Json written = planToJson(read.plan);
-    CHECK(written["version"] == 8);
+    CHECK(written["version"] == 9);
     CHECK(schemaProblem("plan.schema.json", plain(written)) == "");
     CHECK(schemaProblem("plan.v7.schema.json", plain(written)) != "");
     const PlanRead again = planFromJson(written);
@@ -683,7 +683,7 @@ TEST_CASE("project format 7 writes the new default materials", "[core][json][for
 {
     const ProjectSettings defaults{};
     const Json j = settingsToJson(defaults);
-    CHECK(j["version"] == 7);
+    CHECK(j["version"] == 8);
     CHECK(j["materials"]["deck"] == "oak_planks");
     CHECK(j["materials"]["foundation"] == "concrete");
     CHECK(j["materials"]["ground"] == "grass");
@@ -723,7 +723,7 @@ TEST_CASE("a version 6 project reads, upgrades and writes as version 7", "[core]
     CHECK(read.settings.materials.ground == "grass");
     CHECK(read.settings.materials.boundaryWall == "red_brick");
     const Json written = settingsToJson(read.settings);
-    CHECK(written["version"] == 7);
+    CHECK(written["version"] == 8);
     CHECK(schemaProblem("project.schema.json", plain(written)) == "");
 
     Json older = settingsToJson(ProjectSettings{});
