@@ -18,6 +18,16 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plan format 9 and project format 8
+
+Plynth 0.3.0 saves the plan as format 9 and the project file as format 8. They add:
+
+- Openings: how a door or window asset fits its opening, whether Plynth builds its own frame, casing and sill, and how deep the fill sits in the wall.
+- Items: the look of an item, and railing assets.
+- The project: the lighting, including the sun and sky.
+
+An older project gets sensible defaults for all of these, so it looks as it did before until you change a setting. Formats 8 and 7 open and upgrade like any other older format. A project saved in format 9 does not open in Plynth 0.2.0 or older.
+
 ## A file from a newer Plynth
 
 If a project was saved by a newer Plynth than the one you run, Plynth refuses to open it. It tells you to update Plynth. It changes nothing in the project, so you can open it later with a newer release.
