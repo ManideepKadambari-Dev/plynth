@@ -8,8 +8,9 @@ from ..registry import QUALITY_CHECKS
 ORDER = 70
 
 
-# Adds the UV area and the real area of the faces of one mesh to the totals of each material.
-def collect(mesh, totals):
+# Adds the UV area and the real area of the faces of one mesh to the totals of each material. key_of gives the
+# key a material counts under: the copy a part slot shows counts as its shared slot.
+def collect(mesh, totals, key_of=None):
     areas = polygon_areas(mesh)
     if areas is None:
         return
@@ -21,7 +22,8 @@ def collect(mesh, totals):
         chosen = (indices == slot) & (uv_area > 0.0) & (area > 0.0)
         if not chosen.any():
             continue
-        total = totals.setdefault(material.name, [0.0, 0.0])
+        key = key_of(material.name) if key_of else material.name
+        total = totals.setdefault(key, [0.0, 0.0])
         total[0] += float(uv_area[chosen].sum())
         total[1] += float(area[chosen].sum())
 
@@ -31,10 +33,12 @@ def collect(mesh, totals):
 def run(ctx):
     limits = ctx.params["limits"]
     totals = {}
+    keys = {name: info.get("base") or name for name, info in ctx.state["materials"].items()}
     for obj in ctx.state["meshes"]:
-        collect(obj.data, totals)
+        collect(obj.data, totals, lambda name: keys.get(name, name))
     densities = {}
-    for name, info in sorted(ctx.state["materials"].items()):
+    for final, info in sorted(ctx.state["materials"].items()):
+        name = keys[final]
         kind, image = base_color_source(info["material"])
         if kind != "image" or max(image.size[0], image.size[1]) <= CONSTANT_SIZE or name not in totals:
             continue

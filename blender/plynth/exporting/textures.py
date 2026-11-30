@@ -32,7 +32,8 @@ def stem_for(final, info, node, source, prefix=""):
     return "%s%s_%s" % (prefix, owner, channel or file_part)
 
 
-# Works out which source file gets which name, each starting with the prefix. Only images wired into the
+# Works out which source file gets which name, each starting with the prefix. A part slot's copy is named like
+# its shared slot's material, so the same images give the same files as before. Only images wired into the
 # material are planned: the FBX writes those alone, so an occlusion map held in a loose node is not copied.
 # Returns a list of plan entries (source, name, nodes) in a fixed order and a list of missing files as
 # (material name, path).
@@ -41,8 +42,9 @@ def plan_textures(materials, prefix=""):
     by_source = {}
     plan = []
     missing = []
-    for final in sorted(materials):
+    for final in sorted(materials, key=lambda name: (materials[name].get("base") or name, name)):
         info = materials[final]
+        owner_name = info.get("base") or final
         tree = info["material"].node_tree
         if tree is None:
             continue
@@ -53,13 +55,13 @@ def plan_textures(materials, prefix=""):
                 continue
             source = bpy.path.abspath(node.image.filepath)
             if not os.path.isfile(source):
-                missing.append((final, source))
+                missing.append((owner_name, source))
                 continue
             key = normal_path(source)
             if key not in by_source:
                 extension = os.path.splitext(source)[1].lower()
                 keep = extension in EXTENSIONS
-                stem = unique_name(stem_for(final, info, node, source, prefix), taken)
+                stem = unique_name(stem_for(owner_name, info, node, source, prefix), taken)
                 entry = {"source": source, "name": stem + (extension if keep else ".png"), "convert": not keep,
                          "images": []}
                 by_source[key] = entry
