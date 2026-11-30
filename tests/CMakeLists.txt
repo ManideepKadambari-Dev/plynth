@@ -135,6 +135,7 @@ add_executable(plynth_core_tests
     core/RoomTypesTests.cpp
     core/WallCommandTests.cpp
     core/WallJoinTests.cpp
+    core/JoinWallsTests.cpp
     core/RoomsTests.cpp
     core/RoomCommandTests.cpp
     core/DeleteCommandTests.cpp

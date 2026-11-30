@@ -650,6 +650,17 @@ int JoinPointCommand::mergeKey() const
     return mergeKey_;
 }
 
+void JoinPointCommand::setMergeWalls(bool merge)
+{
+    mergeWalls_ = merge;
+}
+
+// The wall that remains when two walls were merged by the last apply, empty when none were.
+Id JoinPointCommand::mergedWallId() const
+{
+    return merge_ ? merge_->keptWallId() : Id();
+}
+
 // The rooms made by the room splits of the last apply.
 std::vector<Id> JoinPointCommand::newRoomIds() const
 {
@@ -750,6 +761,21 @@ Status JoinPointCommand::apply(Project& project)
     for (SplitRoomsByWallCommand& split : roomSplits_) {
         if (const Status s = split.apply(project); !s.ok()) return refuse(s);
     }
+    merge_.reset();
+    if (mergeWalls_ && target_.kind == WallEnd::Kind::Point) {
+        // Two walls left at the target, one of them moved there: try to make them one wall. The wall that was
+        // already there is kept. A pair that cannot join stays as two walls.
+        std::vector<Id> meeting;
+        for (const Wall& w : floor->walls) {
+            if (w.from == target || w.to == target) meeting.push_back(w.id);
+        }
+        const auto wasMoved = [&](const Id& id) { return std::find(moved.begin(), moved.end(), id) != moved.end(); };
+        if (meeting.size() == 2 && (wasMoved(meeting[0]) || wasMoved(meeting[1]))) {
+            const bool firstMoved = wasMoved(meeting[0]);
+            JoinWallsCommand join(firstMoved ? meeting[1] : meeting[0], firstMoved ? meeting[0] : meeting[1]);
+            if (join.apply(project).ok()) merge_ = std::move(join);
+        }
+    }
     targetPointId_ = target;
     return {};
 }
@@ -762,7 +788,8 @@ void JoinPointCommand::undo(Project& project)
 
 unsigned JoinPointCommand::changes() const
 {
-    return Change::Points | Change::Walls | Change::Rooms | Change::Openings | Change::Items | Change::Lights;
+    return Change::Points | Change::Walls | Change::Rooms | Change::Openings | Change::Items | Change::Lights |
+           Change::Outdoor;
 }
 
 Id JoinPointCommand::floorId() const
@@ -905,6 +932,281 @@ bool SetWallHeightCommand::mergeWith(const Command& next)
     if (!other || mergeKey_ == 0 || other->mergeKey_ != mergeKey_ || other->wallId_ != wallId_) return false;
     height_ = other->height_;
     return true;
+}
+
+}
+
+namespace plynth {
+
+namespace {
+
+// What a join of two walls needs, worked out once by planJoin.
+struct JoinPlan {
+    const Wall* keep = nullptr;
+    const Wall* drop = nullptr;
+    Id joint;             // the shared point
+    Id outer;             // the far end of the dropped wall, which becomes an end of the merged wall
+    double keepLength = 0.0;
+    double dropLength = 0.0;
+    bool keepFirst = true;     // the kept wall runs into the joint, so it is the first part of the merged wall
+    bool dropReversed = false; // the dropped wall runs against the merged wall's direction
+};
+
+// The text of an optional material for a message.
+std::string materialText(const std::optional<std::string>& material)
+{
+    return material ? "\"" + *material + "\"" : std::string("none");
+}
+
+// Checks that two walls of a floor can be joined and works out how.
+Status planJoin(const Floor& floor, const Id& aId, const Id& bId, JoinPlan& out)
+{
+    if (aId == bId) return fail(ErrorCode::InvalidValue, "A wall cannot be joined to itself.");
+    const Wall* a = findWall(floor, aId);
+    if (!a) return fail(ErrorCode::NotFound, "There is no wall " + aId + ".");
+    const Wall* b = findWall(floor, bId);
+    if (!b) return fail(ErrorCode::NotFound, "There is no wall " + bId + ".");
+
+    const std::string both = "The walls " + aId + " and " + bId;
+    std::vector<Id> shared;
+    for (const Id& pa : {a->from, a->to}) {
+        for (const Id& pb : {b->from, b->to}) {
+            if (pa == pb) shared.push_back(pa);
+        }
+    }
+    if (shared.empty()) return fail(ErrorCode::InvalidValue, both + " do not meet end to end.");
+    if (shared.size() > 1) return fail(ErrorCode::InvalidValue, both + " join the same two points.");
+    const Id joint = shared.front();
+    for (const Wall& w : floor.walls) {
+        if (w.id == aId || w.id == bId) continue;
+        if (w.from == joint || w.to == joint) {
+            return fail(ErrorCode::InvalidValue, "The wall " + w.id + " also ends where " + aId + " and " + bId +
+                                                     " meet, so they cannot be joined.");
+        }
+    }
+
+    const WallCurve curveA = wallCurve(floor, *a);
+    const WallCurve curveB = wallCurve(floor, *b);
+    if (!curveA.valid) return fail(ErrorCode::NotFound, "The wall " + aId + " has a missing point.");
+    if (!curveB.valid) return fail(ErrorCode::NotFound, "The wall " + bId + " has a missing point.");
+    if (curveA.curved || curveB.curved) {
+        return fail(ErrorCode::InvalidValue, "Only straight walls can be joined. " + (curveA.curved ? aId : bId) +
+                                                 " is curved.");
+    }
+    if (std::fabs(a->thickness - b->thickness) > 1e-6) {
+        return fail(ErrorCode::InvalidValue, both + " have different thicknesses, so they cannot be joined.");
+    }
+    if (a->height.has_value() != b->height.has_value() ||
+        (a->height && std::fabs(*a->height - *b->height) > 1e-6)) {
+        return fail(ErrorCode::InvalidValue, both + " have different heights, so they cannot be joined.");
+    }
+    if (a->materialInside != b->materialInside) {
+        return fail(ErrorCode::InvalidValue, both + " have different inside materials (" + materialText(a->materialInside) +
+                                                 " and " + materialText(b->materialInside) +
+                                                 "). Give them the same material first.");
+    }
+    if (a->materialOutside != b->materialOutside) {
+        return fail(ErrorCode::InvalidValue, both + " have different outside materials (" + materialText(a->materialOutside) +
+                                                 " and " + materialText(b->materialOutside) +
+                                                 "). Give them the same material first.");
+    }
+
+    // The kept wall is a; it is the first part of the merged wall when it runs into the joint.
+    const bool keepFirst = a->to == joint;
+    const Id outerA = a->from == joint ? a->to : a->from;
+    const Id outer = b->from == joint ? b->to : b->from;
+    if (outerA == outer) return fail(ErrorCode::InvalidValue, both + " form a loop, so they cannot be joined.");
+    for (const Wall& w : floor.walls) {
+        if (w.id == aId || w.id == bId) continue;
+        if ((w.from == outerA && w.to == outer) || (w.from == outer && w.to == outerA)) {
+            return fail(ErrorCode::AlreadyExists,
+                        "The wall " + w.id + " already joins the far ends of " + aId + " and " + bId + ".");
+        }
+    }
+
+    const Vec2 pa = positionOf(*findPoint(floor, outerA));
+    const Vec2 pj = positionOf(*findPoint(floor, joint));
+    const Vec2 pb = positionOf(*findPoint(floor, outer));
+    const Vec2 u{pj.x - pa.x, pj.y - pa.y};
+    const Vec2 v{pb.x - pj.x, pb.y - pj.y};
+    const double cross = u.x * v.y - u.y * v.x;
+    const double dot = u.x * v.x + u.y * v.y;
+    const double angle = std::atan2(std::fabs(cross), dot);
+    if (!(angle <= kJoinWallsAngle)) {
+        char text[32];
+        std::snprintf(text, sizeof text, "%.1f", angle * 180.0 / 3.14159265358979323846);
+        return fail(ErrorCode::InvalidValue, both + " are not in a straight line (they turn by " + text +
+                                                 " degrees), so they cannot be joined.");
+    }
+
+    out.keep = a;
+    out.drop = b;
+    out.joint = joint;
+    out.outer = outer;
+    out.keepLength = curveA.length;
+    out.dropLength = curveB.length;
+    out.keepFirst = keepFirst;
+    out.dropReversed = keepFirst ? b->to == joint : b->from == joint;
+    return {};
+}
+
+WallSide flipped(WallSide side)
+{
+    return side == WallSide::Left ? WallSide::Right : WallSide::Left;
+}
+
+}
+
+Status checkJoinWalls(const Floor& floor, const Id& wallId, const Id& otherWallId)
+{
+    JoinPlan plan;
+    return planJoin(floor, wallId, otherWallId, plan);
+}
+
+JoinWallsCommand::JoinWallsCommand(Id wallId, Id otherWallId)
+    : wallId_(std::move(wallId)), otherWallId_(std::move(otherWallId))
+{
+}
+
+// The wall that remains, empty until the first apply.
+const Id& JoinWallsCommand::keptWallId() const
+{
+    return floorId_.empty() ? floorId_ : wallId_;
+}
+
+// The wall that was removed, empty until the first apply.
+const Id& JoinWallsCommand::removedWallId() const
+{
+    return floorId_.empty() ? floorId_ : otherWallId_;
+}
+
+// The point that was removed, empty until the first apply.
+const Id& JoinWallsCommand::removedPointId() const
+{
+    return removedPointId_;
+}
+
+std::string JoinWallsCommand::name() const
+{
+    return "Join walls";
+}
+
+// Merges the second wall into the first: moves its openings, items, screens and cladding over with their
+// offsets moved along, fixes the rooms, then removes the second wall and the shared point.
+Status JoinWallsCommand::apply(Project& project)
+{
+    Floor* floor = detail::floorOfWall(project.plan, wallId_);
+    if (!floor) return fail(ErrorCode::NotFound, "There is no wall " + wallId_ + ".");
+    if (!findWall(*floor, otherWallId_)) {
+        if (findFloorContaining(project.plan, otherWallId_)) {
+            return fail(ErrorCode::InvalidValue,
+                        "The walls " + wallId_ + " and " + otherWallId_ + " are on different floors.");
+        }
+        return fail(ErrorCode::NotFound, "There is no wall " + otherWallId_ + ".");
+    }
+    JoinPlan plan;
+    if (const Status s = planJoin(*floor, wallId_, otherWallId_, plan); !s.ok()) return s;
+
+    previous_ = *floor;
+    floorId_ = floor->id;
+    removedPointId_ = plan.joint;
+
+    const double keepShift = plan.keepFirst ? 0.0 : plan.dropLength;
+    const double dropBase = plan.keepFirst ? plan.keepLength : 0.0;
+    const double dropLength = plan.dropLength;
+    const bool reversed = plan.dropReversed;
+    const auto mapDrop = [&](double offset) { return dropBase + (reversed ? dropLength - offset : offset); };
+
+    for (Opening& o : floor->openings) {
+        if (o.wall == wallId_) {
+            o.offset += keepShift;
+        } else if (o.wall == otherWallId_) {
+            o.wall = wallId_;
+            o.offset = mapDrop(o.offset);
+            if (reversed) {
+                o.hinge = o.hinge == HingeEnd::Start ? HingeEnd::End : HingeEnd::Start;
+                o.swing = flipped(o.swing);
+                if (o.depth) o.depth = -*o.depth;
+            }
+        }
+    }
+    for (Item& item : floor->items) {
+        if (item.wall == otherWallId_) item.wall = wallId_;
+    }
+    for (SlatScreen& s : floor->slatScreens) {
+        if (s.wall == wallId_) {
+            if (!plan.keepFirst) s.start = s.start.value_or(0.0) + keepShift;
+            s.end = s.end ? *s.end + keepShift : keepShift + plan.keepLength;
+        } else if (s.wall == otherWallId_) {
+            const double start = s.start.value_or(0.0);
+            const double end = s.end.value_or(dropLength);
+            s.wall = wallId_;
+            if (reversed) {
+                s.start = mapDrop(end);
+                s.end = mapDrop(start);
+                s.side = flipped(s.side);
+            } else {
+                s.start = mapDrop(start);
+                s.end = mapDrop(end);
+            }
+        }
+    }
+    for (Room& r : floor->rooms) {
+        const auto dropped = std::find(r.walls.begin(), r.walls.end(), otherWallId_);
+        if (dropped == r.walls.end()) continue;
+        if (std::find(r.walls.begin(), r.walls.end(), wallId_) == r.walls.end()) {
+            *dropped = wallId_;
+        } else {
+            r.walls.erase(dropped);
+        }
+    }
+
+    Wall* keep = findWall(*floor, wallId_);
+    const Wall* drop = findWall(*floor, otherWallId_);
+    std::vector<CladdingZone> zones;
+    for (CladdingZone z : keep->cladding) {
+        z.start += keepShift;
+        z.end += keepShift;
+        zones.push_back(std::move(z));
+    }
+    for (CladdingZone z : drop->cladding) {
+        const double start = z.start;
+        const double end = z.end;
+        if (reversed) {
+            z.start = mapDrop(end);
+            z.end = mapDrop(start);
+            z.side = flipped(z.side);
+        } else {
+            z.start = mapDrop(start);
+            z.end = mapDrop(end);
+        }
+        zones.push_back(std::move(z));
+    }
+    keep->cladding = std::move(zones);
+    if (plan.keepFirst) {
+        keep->to = plan.outer;
+    } else {
+        keep->from = plan.outer;
+    }
+    std::erase_if(floor->walls, [&](const Wall& w) { return w.id == otherWallId_; });
+    std::erase_if(floor->points, [&](const Point& p) { return p.id == plan.joint; });
+    return {};
+}
+
+// Puts the whole floor back as it was.
+void JoinWallsCommand::undo(Project& project)
+{
+    if (Floor* floor = findFloor(project.plan, floorId_)) *floor = previous_;
+}
+
+unsigned JoinWallsCommand::changes() const
+{
+    return Change::Points | Change::Walls | Change::Rooms | Change::Openings | Change::Items | Change::Outdoor;
+}
+
+Id JoinWallsCommand::floorId() const
+{
+    return floorId_;
 }
 
 }
