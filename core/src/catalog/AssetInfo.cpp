@@ -191,7 +191,7 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
 {
     objectAt(json, "", {"format", "version", "id", "name", "categories", "tags", "license", "source", "size",
                         "triangles", "objects", "materials", "textures", "blend", "thumbnail", "cleanup"},
-              {"material_maps", "supports", "author"});
+              {"material_maps", "supports", "author", "parts"});
     if (!json.at("format").is_string() || json.at("format").get<std::string>() != kAssetInfoFormat) {
         throw ReadProblem{"/format", "This is not a Plynth asset file."};
     }
@@ -252,14 +252,31 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
         if (!list.is_array()) throw ReadProblem{"/material_maps", "Must be a list."};
         for (std::size_t i = 0; i < list.size(); ++i) {
             const std::string where = "/material_maps/" + std::to_string(i);
-            const Json& entry = objectAt(list[i], where, {"name", "maps", "preview_maps"});
+            const Json& entry = objectAt(list[i], where, {"name", "maps", "preview_maps"}, {"uv_map"});
             AssetMaterial material;
             material.name = textAt(entry, "name", where);
             if (material.name.empty()) throw ReadProblem{where + "/name", "The name is empty."};
             material.maps = assetMapsAt(entry.at("maps"), where + "/maps");
             material.previewMaps = assetMapsAt(entry.at("preview_maps"), where + "/preview_maps");
+            if (entry.contains("uv_map") && !entry.at("uv_map").is_null()) material.uvMap = textAt(entry, "uv_map", where);
             info.materialMaps.push_back(std::move(material));
         }
+    }
+    if (json.contains("parts")) {
+        const Json& list = json.at("parts");
+        if (!list.is_array()) throw ReadProblem{"/parts", "Must be a list."};
+        std::vector<AssetPart> parts;
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const std::string where = "/parts/" + std::to_string(i);
+            const Json& entry = objectAt(list[i], where, {"name", "materials", "triangles"});
+            AssetPart part;
+            part.name = textAt(entry, "name", where);
+            part.materials = textListAt(entry, "materials", where);
+            part.triangles = countAt(entry, "triangles", where);
+            parts.push_back(std::move(part));
+        }
+        require(checkAssetParts(parts), "/parts");
+        info.parts = std::move(parts);
     }
     if (json.contains("supports")) {
         const auto supports = assetSupportsFromJson(json.at("supports"));
@@ -358,6 +375,21 @@ bool hasMaterialMaps(const AssetInfo& info)
     return true;
 }
 
+// Checks the names of a list of parts.
+Status checkAssetParts(const std::vector<AssetPart>& parts)
+{
+    std::set<std::string> seen;
+    for (const AssetPart& part : parts) {
+        bool plain = !part.name.empty() && isLower(part.name.front());
+        for (const char c : part.name) plain = plain && (isLower(c) || isDigit(c) || c == '_');
+        if (!plain) {
+            return fail(ErrorCode::BadFile, "The part name \"" + part.name + "\" must be lower case letters, digits and underscores, starting with a letter.");
+        }
+        if (!seen.insert(part.name).second) return fail(ErrorCode::BadFile, "The part \"" + part.name + "\" is listed twice.");
+    }
+    return {};
+}
+
 // Writes info.json through a temporary file and a rename.
 Status writeAssetInfo(const fs::path& file, const AssetInfo& info)
 {
@@ -379,10 +411,17 @@ Status writeAssetInfo(const fs::path& file, const AssetInfo& info)
     json["materials"] = info.materials;
     Json materialMaps = Json::array();
     for (const AssetMaterial& m : info.materialMaps) {
-        materialMaps.push_back(Json{{"name", m.name}, {"maps", assetMapsToJson(m.maps)}, {"preview_maps", assetMapsToJson(m.previewMaps)}});
+        Json entry = Json{{"name", m.name}, {"maps", assetMapsToJson(m.maps)}, {"preview_maps", assetMapsToJson(m.previewMaps)}};
+        if (!m.uvMap.empty()) entry["uv_map"] = m.uvMap;
+        materialMaps.push_back(std::move(entry));
     }
     json["material_maps"] = std::move(materialMaps);
     if (info.supports) json["supports"] = assetSupportsToJson(*info.supports);
+    if (info.parts) {
+        Json parts = Json::array();
+        for (const AssetPart& p : *info.parts) parts.push_back(Json{{"name", p.name}, {"materials", p.materials}, {"triangles", p.triangles}});
+        json["parts"] = std::move(parts);
+    }
     json["textures"] = info.textures;
     json["blend"] = Json{{"file", std::string(kAssetBlendFileName)},
                          {"bytes", info.blendBytes},

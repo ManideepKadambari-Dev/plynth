@@ -177,6 +177,20 @@
         "textures": { "type": "array", "items": { "type": "string" } },
         "missing_textures": { "description": "Image files the model names that were not found.", "type": "array", "items": { "type": "string" } },
         "thumbnail": { "$ref": "#/definitions/thumbnail" },
+        "parts": {
+          "description": "One per mesh object of asset.blend, by name, with the material names of its slots in slot order. Missing from workers before 0.3.0.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "materials", "triangles"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "materials": { "type": "array", "items": { "type": "string" } },
+              "triangles": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
         "supports": {
           "description": "The flat places set dressing may use, as asset-supports.schema.json. Missing from workers before milestone 15.",
           "type": "array",
@@ -338,7 +352,8 @@
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "maps": { "$ref": "#/definitions/assetMaps" },
-        "preview_maps": { "$ref": "#/definitions/assetMaps" }
+        "preview_maps": { "$ref": "#/definitions/assetMaps" },
+        "uv_map": { "description": "PlynthBake when the maps were baked over the model's own surface; null or missing: the model's first UV map.", "type": ["string", "null"] }
       }
     },
     "qualityCheck": {

@@ -108,8 +108,20 @@ struct AssetMaterial {
     std::string name;        // the material's name in asset.blend, one of AssetInfo::materials
     MaterialMaps maps;       // files under kAssetMapsFolder
     MaterialMaps previewMaps;
+    std::string uvMap; // "PlynthBake" when the maps were baked over the surface; empty: the first UV map
 
     bool operator==(const AssetMaterial&) const = default;
+};
+
+// One mesh object of a cleaned asset (info.json "parts", optional): its object name in asset.blend and the
+// material names of its slots. Placed items hide parts and put library materials on slots by these names
+// (Plan.h, Item::hiddenParts and Item::materials).
+struct AssetPart {
+    std::string name;
+    std::vector<std::string> materials;
+    long long triangles = 0;
+
+    bool operator==(const AssetPart&) const = default;
 };
 
 struct AssetInfo {
@@ -136,12 +148,18 @@ struct AssetInfo {
     // info.json "supports" (AssetSupports.h): the flat places set dressing may use. Empty (no value) when the
     // asset was not measured for them yet; rescan then lists it in needsRefresh so it is cleaned once more.
     std::optional<std::vector<AssetSupport>> supports;
+    // info.json "parts". Empty (no value) in files written before 0.3.0; rescan then lists the asset in
+    // needsRefresh so it is cleaned once more and gets them.
+    std::optional<std::vector<AssetPart>> parts;
 
     bool operator==(const AssetInfo&) const = default;
 };
 
 // True when every material of the asset has its maps (materialMaps matches materials by name and order).
 bool hasMaterialMaps(const AssetInfo& info);
+
+// Checks a list of parts: every name lower case letters, digits and underscores starting with a letter, no name twice.
+Status checkAssetParts(const std::vector<AssetPart>& parts);
 
 struct AssetInfoRead {
     Status status;

@@ -97,6 +97,7 @@ add_library(plynth_core STATIC
     src/commands/DeleteCommands.cpp
     src/commands/OpeningCommands.cpp
     src/commands/ItemCommands.cpp
+    src/commands/ItemSizeCommands.cpp
     src/commands/GeneratorCommands.cpp
     src/commands/StackCommands.cpp
     src/commands/MaterialCommands.cpp
