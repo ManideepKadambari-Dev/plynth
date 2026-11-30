@@ -92,7 +92,7 @@ void drawSofaTwo(SymbolCanvas& c)
 // A table with two chairs on each long side.
 void drawTableFour(SymbolCanvas& c)
 {
-    c.box(0.05, 0.2, 0.9, 0.6);
+    c.box(0.0, 0.2, 1.0, 0.6);
     c.box(0.18, 0.0, 0.2, 0.14);
     c.box(0.62, 0.0, 0.2, 0.14);
     c.box(0.18, 0.86, 0.2, 0.14);
@@ -102,7 +102,7 @@ void drawTableFour(SymbolCanvas& c)
 // A table with three chairs on each long side.
 void drawTableSix(SymbolCanvas& c)
 {
-    c.box(0.04, 0.2, 0.92, 0.6);
+    c.box(0.0, 0.2, 1.0, 0.6);
     for (double x : {0.08, 0.4, 0.72}) {
         c.box(x, 0.0, 0.2, 0.14);
         c.box(x, 0.86, 0.2, 0.14);

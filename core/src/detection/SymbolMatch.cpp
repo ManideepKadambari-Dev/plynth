@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <complex>
 #include <numbers>
 #include <string>
 
@@ -21,6 +22,9 @@ constexpr double kMaxFurnitureSide = 4.5;
 constexpr double kMinFootprintSide = 0.25;
 constexpr double kMaxFootprintSide = 3.5;
 constexpr double kFootprintScore = 0.5;     // what a plain footprint is given as a score
+constexpr double kMirrorPenalty = 0.02;     // a mirrored pose must beat the plain one by this much
+constexpr double kMinCoherence = 0.15;      // how much strokes must agree on a direction to align a frame to it
+constexpr int kAlignSteps = 12;             // half degree steps tried each side of the stroke direction
 
 // A symbol drawn on the comparison grid.
 class GridCanvas : public SymbolCanvas {
@@ -154,10 +158,73 @@ struct Match {
     bool mirrored = false;
 };
 
+// The turned rectangle round a group, lined up with the direction most of its strokes run in. A symbol with
+// chairs on every side is a cross, and the smallest rectangle round a cross is a diamond, so the plain smallest
+// rectangle would read its size and direction wrongly. Groups with no common direction use the smallest rectangle.
+StrokeFrame alignedFrame(const std::vector<cv::Point>& pixels)
+{
+    const cv::Rect box = cv::boundingRect(pixels);
+    cv::Mat mask = cv::Mat::zeros(box.height + 6, box.width + 6, CV_32F);
+    for (const cv::Point& p : pixels) mask.at<float>(p.y - box.y + 3, p.x - box.x + 3) = 1.f;
+    cv::Mat gx;
+    cv::Mat gy;
+    cv::Sobel(mask, gx, CV_32F, 1, 0, 3);
+    cv::Sobel(mask, gy, CV_32F, 0, 1, 3);
+    std::complex<double> sum(0.0, 0.0);
+    double total = 0.0;
+    for (int y = 0; y < mask.rows; ++y) {
+        for (int x = 0; x < mask.cols; ++x) {
+            const std::complex<double> z(gx.at<float>(y, x), gy.at<float>(y, x));
+            const double w = std::norm(z);
+            if (w <= 0.0) continue;
+            const std::complex<double> z2 = z * z;
+            sum += z2 * z2 / w;
+            total += w;
+        }
+    }
+    if (total <= 0.0 || std::abs(sum) / total < kMinCoherence) return strokeFrame(pixels, false);
+
+    const double base = std::arg(sum) / 4.0;
+    double bestArea = 0.0;
+    StrokeFrame best;
+    bool have = false;
+    for (int k = -kAlignSteps; k <= kAlignSteps; ++k) {
+        const double t = base + (0.5 * k) * std::numbers::pi / 180.0;
+        const cv::Point2f e1(static_cast<float>(std::cos(t)), static_cast<float>(std::sin(t)));
+        const cv::Point2f e2(-e1.y, e1.x);
+        double minU = 1e18;
+        double maxU = -1e18;
+        double minV = 1e18;
+        double maxV = -1e18;
+        for (const cv::Point& p : pixels) {
+            const double u = p.x * e1.x + p.y * e1.y;
+            const double v = p.x * e2.x + p.y * e2.y;
+            minU = std::min(minU, u);
+            maxU = std::max(maxU, u);
+            minV = std::min(minV, v);
+            maxV = std::max(maxV, v);
+        }
+        const double area = (maxU - minU) * (maxV - minV);
+        if (!have || area < bestArea - 1e-9) {
+            have = true;
+            bestArea = area;
+            const double cu = (minU + maxU) / 2.0;
+            const double cv2 = (minV + maxV) / 2.0;
+            best.e1 = e1;
+            best.e2 = e2;
+            best.centre = cv::Point2f(static_cast<float>(cu * e1.x + cv2 * e2.x), static_cast<float>(cu * e1.y + cv2 * e2.y));
+            best.a = static_cast<float>(maxU - minU) + 1.f;
+            best.b = static_cast<float>(maxV - minV) + 1.f;
+        }
+    }
+    return best;
+}
+
 // Tries every symbol in every pose and keeps the best fit whose size is believable.
 Match bestMatch(const StrokeGroup& group, const StrokeFrame& f, double ppm)
 {
     Match best;
+    double bestEffective = 0.0;
     const cv::Mat candidate = gridOf(group, f);
     const int cells = cv::countNonZero(candidate);
     const cv::Mat candidateDist = distanceTo(candidate);
@@ -172,7 +239,9 @@ Match bestMatch(const StrokeGroup& group, const StrokeFrame& f, double ppm)
             if (depth < s.minDepth() / kSizeSlack || depth > s.maxDepth() * kSizeSlack) continue;
             for (int mirror = 0; mirror < 2; ++mirror) {
                 const double score = agreement(candidate, candidateDist, cells, d.pose[k][mirror], d.cells[k][mirror]);
-                if (score > best.score + 1e-9) {
+                const double effective = score - (mirror ? kMirrorPenalty : 0.0);
+                if (effective > bestEffective + 1e-9) {
+                    bestEffective = effective;
                     best.symbol = &s;
                     best.score = score;
                     best.quarterTurns = k;
@@ -272,16 +341,17 @@ std::vector<ProposedFurniture> findFurniture(const SymbolLayers& layers, std::ve
         if (shortSide < kMinFurnitureSide || longSide > kMaxFurnitureSide) continue;
 
         if (params.furniture) {
-            const Match m = bestMatch(group, f, ppm);
+            const StrokeFrame fa = alignedFrame(group.pixels);
+            const Match m = bestMatch(group, fa, ppm);
             if (m.symbol && m.score >= params.minScore) {
                 ProposedFurniture p;
                 p.kind = std::string(m.symbol->kind());
                 p.symbol = std::string(m.symbol->id());
-                p.centre = toMetres(f.centre, ppm);
-                p.width = (m.quarterTurns % 2 == 0) ? a : b;
-                p.depth = (m.quarterTurns % 2 == 0) ? b : a;
+                p.centre = toMetres(fa.centre, ppm);
+                p.width = ((m.quarterTurns % 2 == 0) ? fa.a : fa.b) / ppm;
+                p.depth = ((m.quarterTurns % 2 == 0) ? fa.b : fa.a) / ppm;
                 p.height = m.symbol->height();
-                p.rotation = rotationFor(f, m.quarterTurns);
+                p.rotation = rotationFor(fa, m.quarterTurns);
                 p.score = std::min(1.0, m.score);
                 out.push_back(std::move(p));
                 group.claimed = true;
