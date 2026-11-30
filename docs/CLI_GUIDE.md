@@ -263,7 +263,7 @@ plynth project recent
 
 - Most recent first, at most 30.
 - `exists` is false when the folder is gone. The entry stays until you remove it. Nothing is pruned by itself.
-- Only the app adds to the list, when it opens or saves a project. Opening or saving through the command line does not add anything.
+- The app adds a project when it opens or saves it. On the command line, `project new`, `project save-as`, `samples open` and `session begin` put the project at the top of the list. Other commands do not, so a script does not write the settings file on every edit. When the settings file cannot be written, the command still succeeds and the answer carries a warning.
 
 ```
 plynth project recent --remove D:/Plans/OldFlat
@@ -283,7 +283,7 @@ Saves the project into another folder with its plan images, as File > Save as do
 plynth project save-as D:\Plans\MyApartment-copy
 ```
 
-The answer is the same as `project info` for the new folder. A relative folder is taken from the current folder. `already_exists` when the new folder already holds a project, `not_found` when a plan image is missing. Images the save could not find are listed as `image_missing` warnings.
+The answer is the same as `project info` for the new folder, and the new folder goes to the top of the recent list. A relative folder is taken from the current folder. `already_exists` when the new folder already holds a project, `not_found` when a plan image is missing. Images the save could not find are listed as `image_missing` warnings.
 
 ### project recover
 
@@ -2256,13 +2256,16 @@ plynth site wall add --points 12,-2 12,6 --height 1.8 --thickness 0.2
 
 ### site fence set, site wall set
 
-`site fence set <id>` and `site wall set <id>` change what you give of `--points`, `--closed`, `--height`, `--thickness`, `--style` (fences only) and `--material`, as one step. Give at least one. The gates stay, so a new line must still hold them. The answer is the entry.
+`site fence set <id>` and `site wall set <id>` change what you give of `--points`, `--closed`, `--height`, `--thickness`, `--style` (fences only), `--kind` and `--material`, as one step. Give at least one. The gates stay, so a new line must still hold them. The answer is the entry.
 
 ```
 plynth site fence set sb1 --style cables --height 1.1
+plynth site fence set sb1 --kind wall --height 1.8
 ```
 
-An unknown id is `not_found`. An id of the other kind is `invalid_value`, and the message names the right command: "sb2 is a boundary wall. Use site wall set."
+`--kind fence|wall` turns the fence into a boundary wall or the other way. The id, line and gates stay. With `--kind` either command word takes an id of either kind. Turning a wall into a fence keeps its height within the fence style's range unless you give `--height`, and `--style` goes with `--kind fence`. `--style` with a boundary wall is `bad_arguments`. `site fence add` and `site wall add` take `--kind` too, to add the other kind.
+
+An unknown id is `not_found`. Without `--kind`, an id of the other kind is `invalid_value`, and the message names the right command: "sb2 is a boundary wall. Use site wall set."
 
 ### site fence remove, site wall remove
 
@@ -2643,6 +2646,16 @@ Takes an item off its wall. It keeps its place, rotation and height, and becomes
 ```
 plynth item detach i4
 ```
+
+### item put-under
+
+`item put-under <dropped> <other>` puts the other item on the dropped one, as dropping an item "under it" does in the app. The dropped item stays where it is. The other item stands on its top and comes along with what stands on it.
+
+```
+plynth item put-under i1 i2
+```
+
+The answer is the entry of `<other>` as `item` and the entry of `<dropped>` as `dropped`. If the dropped item stood on the other one, it first takes the other item's place (what it stands on and its height), so the two change places. Both items must be on the same floor and the other item must not hang on a wall. An unknown id is `not_found`, the same id twice, another floor, a loop or a wall item is `invalid_value`. Nothing is changed when it is refused, and `item move --on` does the same one item at a time.
 
 ### item params
 
@@ -3568,6 +3581,26 @@ plynth build cancel
 
 `requested` is false when nothing was running. It takes only `--project`.
 
+### build open
+
+`plynth build open` opens `builduilding.blend` of the project in Blender, in a normal window with your own Blender settings, and returns at once. Plynth does not wait for Blender, and Blender keeps running when the command ends. It is the same as "Open in Blender" in the app.
+
+| Option | Meaning |
+|---|---|
+| `--blender <exe>` | The Blender to use. Default: the one the settings choose. |
+| `--dry-run` | Start nothing and say what would open. |
+| `--project <folder>` | Default: the current folder. |
+
+```
+plynth build open --dry-run
+```
+
+```json
+{"ok":true,"command":"build open","result":{"blend_file":"D:/Plans/MyApartment/build/building.blend","blender":"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe","started":false,"dry_run":true}}
+```
+
+`not_found` with "There is no build yet. Build the project first." when the project has no `builduilding.blend`. `not_a_project` when the folder holds no project. `blender_not_found` and the other Blender errors of `build` when no usable Blender is found. `blender_failed` when the program does not start.
+
 ### pack
 
 Copies the library items the project uses into the project's `pack` folder, so the project can move to another machine and be unpacked into the library there. The project keeps pointing to its items by id, as it always does.
@@ -3660,7 +3693,7 @@ plynth session begin --tool my-script
 {"ok":true,"command":"session begin","result":{"state":"active","tool":"my-script","pid":4242,"started":"2026-11-21T10:00:00Z","last_activity":"2026-11-21T10:00:00Z","expires_at":"2026-11-21T10:05:00Z","already_active":false,"app_open":true,"app_modified":false}}
 ```
 
-Running it again while a session is active keeps `started`, refreshes `last_activity` and gives `already_active: true`. Times are UTC. `app_open` says whether the app has the project open. `app_modified` says whether the app has unsaved changes.
+The project goes to the top of the recent list (`project recent`). Running it again while a session is active keeps `started`, refreshes `last_activity` and gives `already_active: true`. Times are UTC. `app_open` says whether the app has the project open. `app_modified` says whether the app has unsaved changes.
 
 ### session end
 
@@ -3749,6 +3782,8 @@ Lists what comes in the `samples` folder beside the program (or where `PLYNTH_SA
 plynth samples list
 ```
 
+Each project has `id`, `name`, `description`, `folder`, `image` (the picture shown on the home screen) and `plan_image`: the plan image of its first floor that has one, as an absolute path, or `null` when the sample has no plan image.
+
 ### samples open
 
 Copies a sample project into a new folder, so you can change it and the sample stays as it was. The copy goes into the projects folder of the settings, or into the folder `--to` names, under the sample's name: "Apartment", then "Apartment (2)". Only the project files and the plan images are copied, never build output. The copy also gets an `AGENTS.md`, see `agent-guide`.
@@ -3762,7 +3797,7 @@ plynth samples open house --to D:\Work
 {"ok":true,"command":"samples open","result":{"id":"apartment","project_folder":"D:/Work/Apartment"}}
 ```
 
-An unknown sample is `not_found`. A `--to` folder inside the samples folder is `invalid_value`.
+The copy goes to the top of the recent list (`project recent`). An unknown sample is `not_found`. A `--to` folder inside the samples folder is `invalid_value`.
 
 ### agent-guide
 

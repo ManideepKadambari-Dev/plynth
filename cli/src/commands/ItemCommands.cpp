@@ -12,6 +12,7 @@
 #include <plynth/core/catalog/MaterialRescan.h>
 #include <plynth/core/commands/GeneratorCommands.h>
 #include <plynth/core/commands/ItemCommands.h>
+#include <plynth/core/commands/StackCommands.h>
 
 #include <algorithm>
 #include <cmath>
@@ -105,6 +106,13 @@ struct DetachOptions {
     std::string project;
     std::string library;
     std::string id;
+};
+
+struct PutUnderOptions {
+    std::string project;
+    std::string library;
+    std::string dropped;
+    std::string other;
 };
 
 struct ParamsOptions {
@@ -886,6 +894,33 @@ Answer itemDetach(const RunContext& context, const DetachOptions& options) {
     });
 }
 
+// Puts the other item on the dropped one. When the dropped item stood on the other one, the two change places.
+Answer itemPutUnder(const RunContext& context, const PutUnderOptions& options) {
+    const std::string command = "item put-under";
+    if (options.dropped == options.other) {
+        return failure(command, fail(ErrorCode::InvalidValue, "The item " + options.dropped + " cannot go under itself."));
+    }
+    return editProject(command, context, options.project, [&](Document& document) {
+        Answer failed;
+        if (resolveItem(command, document.plan(), options.dropped, failed) == nullptr ||
+            resolveItem(command, document.plan(), options.other, failed) == nullptr) {
+            return failed;
+        }
+        ItemLibrary lib;
+        if (!openItemLibrary(command, context, options.library, lib, failed)) {
+            return failed;
+        }
+        if (!runCommand(command, document, std::make_unique<PutItemUnderCommand>(options.dropped, options.other),
+                        failed)) {
+            return failed;
+        }
+        Answer answer = itemAnswer(command, document, options.other, lib, false);
+        const Floor* floor = findFloorContaining(document.plan(), options.dropped);
+        answer.result["dropped"] = itemEntry(*floor, *findItem(*floor, options.dropped), lib);
+        return answer;
+    });
+}
+
 // Changes the values of a generator item, puts its defaults back, or fits them to the generator as it is now.
 Answer itemParams(const RunContext& context, const ParamsOptions& options) {
     const std::string command = "item params";
@@ -1120,6 +1155,18 @@ std::vector<CommandSpec> itemCommands() {
         return [options](const RunContext& context) { return itemDetach(context, *options); };
     };
 
+    CommandSpec putUnder;
+    putUnder.words = {"item", "put-under"};
+    putUnder.description = "Put the other item on the dropped one. If the dropped one stood on it, they change places.";
+    putUnder.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<PutUnderOptions>();
+        addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
+        sub.add_option("dropped", options->dropped, "Id of the item that stays where it is.")->type_name("id")->required();
+        sub.add_option("other", options->other, "Id of the item that goes on top of it.")->type_name("id")->required();
+        return [options](const RunContext& context) { return itemPutUnder(context, *options); };
+    };
+
     CommandSpec remove;
     remove.words = {"item", "remove"};
     remove.description = "Remove an item.";
@@ -1130,7 +1177,7 @@ std::vector<CommandSpec> itemCommands() {
         return [options](const RunContext& context) { return itemRemove(context, *options); };
     };
 
-    return {place, list, show, move, rotate, swap, params, attach, detach, remove};
+    return {place, list, show, move, rotate, swap, params, attach, detach, putUnder, remove};
 }
 
 }

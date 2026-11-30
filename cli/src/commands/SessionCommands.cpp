@@ -1,6 +1,8 @@
 #include "../Common.h"
 
 #include <plynth/core/EditSession.h>
+#include <plynth/core/RecentProjects.h>
+#include <plynth/core/ProjectFiles.h>
 
 #include <chrono>
 #include <memory>
@@ -8,6 +10,19 @@
 namespace plynth::cli {
 
 namespace {
+
+// Puts the project on the recent list of the settings file. A failure becomes a warning.
+void noteRecent(Answer& answer, const std::filesystem::path& folder) {
+    std::string name = pathToUtf8(folder.filename());
+    const ProjectLoad loaded = loadProject(folder);
+    if (loaded.status.ok() && !loaded.project.settings.name.empty()) {
+        name = loaded.project.settings.name;
+    }
+    const Status noted = noteRecentProject(settingsFile(), folder, name, sessionNow());
+    if (!noted.ok()) {
+        answer.warnings.push_back({std::string(errorCodeName(noted.code)), noted.message});
+    }
+}
 
 struct BeginOptions {
     std::string project;
@@ -60,7 +75,9 @@ Answer sessionBegin(const RunContext& context, const BeginOptions& options) {
     result["expires_at"] = formatSessionTime(lock.lastActivity + std::chrono::seconds(kSessionExpirySeconds));
     result["already_active"] = already;
     addAppFields(result, folder);
-    return success(command, std::move(result));
+    Answer answer = success(command, std::move(result));
+    noteRecent(answer, folder);
+    return answer;
 }
 
 // Ends the edit session.

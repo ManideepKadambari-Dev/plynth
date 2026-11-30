@@ -52,6 +52,7 @@ struct BoundaryOptions {
     std::optional<double> height;
     std::optional<double> thickness;
     std::string style;
+    std::string kind;
     std::string material;
 };
 
@@ -401,6 +402,12 @@ Answer boundaryAdd(const RunContext& context, const BoundaryOptions& options, Bo
     }
     SiteBoundary boundary;
     boundary.kind = kind;
+    if (!options.kind.empty()) {
+        boundary.kind = options.kind == "wall" ? BoundaryKind::Wall : BoundaryKind::Fence;
+    }
+    if (boundary.kind == BoundaryKind::Wall && !options.style.empty()) {
+        return badArguments(command, "bad_arguments", "A boundary wall has no --style.");
+    }
     applyBoundaryOptions(options, points, boundary);
     return editProject(command, context, options.project, [&](Document& document) {
         auto add = std::make_unique<AddBoundaryCommand>(boundary);
@@ -418,11 +425,10 @@ Answer boundaryAdd(const RunContext& context, const BoundaryOptions& options, Bo
 Answer boundarySet(const RunContext& context, const BoundaryOptions& options, BoundaryKind kind) {
     const std::string command = "site " + kindWord(kind) + " set";
     if (options.points.empty() && options.closed.empty() && !options.height && !options.thickness &&
-        options.style.empty() && options.material.empty()) {
-        const std::string list = kind == BoundaryKind::Fence
-                                     ? "--points, --closed, --height, --thickness, --style and --material"
-                                     : "--points, --closed, --height, --thickness and --material";
-        return badArguments(command, "bad_arguments", "Give at least one of " + list + ".");
+        options.style.empty() && options.kind.empty() && options.material.empty()) {
+        return badArguments(command, "bad_arguments",
+                            "Give at least one of --points, --closed, --height, --thickness, --style, --kind and "
+                            "--material.");
     }
     Answer failed;
     std::vector<PlanXY> points;
@@ -432,12 +438,32 @@ Answer boundarySet(const RunContext& context, const BoundaryOptions& options, Bo
     }
     return editProject(command, context, options.project, [&](Document& document) {
         Answer refused;
-        const SiteBoundary* current = boundaryOfKind(command, document.plan(), options.id, kind, refused);
+        const SiteBoundary* current = nullptr;
+        if (options.kind.empty()) {
+            current = boundaryOfKind(command, document.plan(), options.id, kind, refused);
+        } else {
+            current = findBoundary(document.plan(), options.id);
+            if (current == nullptr) {
+                return failure(command, fail(ErrorCode::NotFound, "There is no fence or boundary wall " + options.id + "."));
+            }
+        }
         if (current == nullptr) {
             return refused;
         }
         SiteBoundary values = *current;
+        const BoundaryKind finalKind = options.kind.empty() ? current->kind
+                                       : options.kind == "wall" ? BoundaryKind::Wall
+                                                                : BoundaryKind::Fence;
+        if (finalKind == BoundaryKind::Wall && !options.style.empty()) {
+            return badArguments(command, "bad_arguments", "A boundary wall has no --style.");
+        }
+        values.kind = finalKind;
         applyBoundaryOptions(options, points, values);
+        if (finalKind == BoundaryKind::Fence && current->kind == BoundaryKind::Wall && !options.height) {
+            if (const RailingStyle* style = findRailingStyle(values.style)) {
+                values.height = std::clamp(values.height, style->minHeight(), style->maxHeight());
+            }
+        }
         if (!runCommand(command, document, std::make_unique<SetBoundaryCommand>(options.id, values), refused)) {
             return refused;
         }
@@ -691,10 +717,17 @@ void addBoundaryOptions(CLI::App& sub, BoundaryOptions& options, BoundaryKind ki
         ->type_name("metres");
     sub.add_option("--thickness", options.thickness, described("Thickness in metres, from 0.02 to 1.", adding, "0.1"))
         ->type_name("metres");
-    if (kind == BoundaryKind::Fence) {
-        sub.add_option("--style", options.style, described("Railing style.", adding, "posts_rails"))
+    if (kind == BoundaryKind::Fence || !adding) {
+        sub.add_option("--style", options.style,
+                       kind == BoundaryKind::Fence ? described("Railing style.", adding, "posts_rails")
+                                                   : "Railing style. Only for a fence, so give --kind fence with it.")
             ->type_name(styleNames());
     }
+    sub.add_option("--kind", options.kind,
+                   adding ? "Make this a fence or a boundary wall, whatever the command word. Default: the command's own kind."
+                          : "Turn this into a fence or a boundary wall. The line, gates and id stay. Any id of either kind is accepted.")
+        ->type_name("fence|wall")
+        ->check(CLI::IsMember({"fence", "wall"}));
     addMaterialOptions(sub, options.material, options.library,
                        kind == BoundaryKind::Fence ? "the fence" : "the boundary wall");
 }
@@ -733,8 +766,7 @@ std::vector<CommandSpec> boundaryCommands(BoundaryKind kind) {
 
     CommandSpec set;
     set.words = {"site", word, "set"};
-    set.description = "Change the line, sizes" + std::string(kind == BoundaryKind::Fence ? ", style" : "") +
-                      " or material of a " + thing + ". Its gates stay.";
+    set.description = "Change the line, sizes, style, kind or material of a " + thing + ". Its gates stay.";
     set.setup = [kind, thing](CLI::App& sub) -> Handler {
         auto options = std::make_shared<BoundaryOptions>();
         sub.add_option("id", options->id, "Id of the " + thing + ".")->type_name("id")->required();

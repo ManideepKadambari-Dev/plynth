@@ -4,6 +4,7 @@
 #include <plynth/core/NewProject.h>
 #include <plynth/core/PlanImage.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/RecentProjects.h>
 #include <plynth/core/Settings.h>
 #include <plynth/core/commands/FloorCommands.h>
 #include <plynth/core/commands/SettingsCommands.h>
@@ -15,6 +16,14 @@
 namespace plynth::cli {
 
 namespace {
+
+// Puts the project on the recent list of the settings file. A failure becomes a warning: the command's own work is done.
+void noteRecent(Answer& answer, const std::filesystem::path& folder, const std::string& name) {
+    const Status noted = noteRecentProject(settingsFile(), folder, name, sessionNow());
+    if (!noted.ok()) {
+        answer.warnings.push_back({std::string(errorCodeName(noted.code)), noted.message});
+    }
+}
 
 struct NewOptions {
     std::string project;
@@ -83,6 +92,7 @@ Answer projectNew(const RunContext& context, const NewOptions& options) {
     if (warning) {
         answer.warnings.push_back(*warning);
     }
+    noteRecent(answer, folder, toSave.settings.name);
     return answer;
 }
 
@@ -117,6 +127,7 @@ Answer projectSaveAs(const RunContext& context, const std::string& projectOption
     }
     Answer answer = success(command, projectInfoJson(document.folder(), document.project()));
     addSaveWarnings(answer, report);
+    noteRecent(answer, document.folder(), document.project().settings.name);
     return answer;
 }
 
@@ -155,8 +166,7 @@ Json recentEntry(const RecentProject& recent) {
     return entry;
 }
 
-// Lists the projects the app opened or saved lately, newest first, or takes one off the list. The CLI
-// never adds to the list; only the app does. Nothing on disk is touched.
+// Lists the recent projects, newest first, or takes one off the list. Nothing but the settings file is touched.
 Answer projectRecent(const RunContext& context, const std::string& removePath) {
     const std::string command = "project recent";
     const SettingsLoad loaded = loadSettings();

@@ -265,3 +265,43 @@ TEST_CASE("The shipped samples index lists every sample model and material", "[s
     CHECK(listedModels == modelFolders);
     CHECK(listedMaterials == materialFolders);
 }
+
+TEST_CASE("The plan image of a sample is the first floor image that exists", "[samples]")
+{
+    SampleFolder f;
+    const SampleProject sample{"apartment", "Apartment", "", "projects/apartment", ""};
+    writeFile(f.project / "plan.json", R"({"floors": [{"id": "f1"}, {"id": "f2", "image": "plans/floor1.png"}]})");
+    const std::filesystem::path image = samplePlanImage(f.samples, sample);
+    CHECK(image.is_absolute());
+    CHECK(std::filesystem::equivalent(image, f.project / "plans" / "floor1.png"));
+}
+
+TEST_CASE("A sample with no usable plan image gives an empty path", "[samples]")
+{
+    SampleFolder f;
+    const SampleProject sample{"apartment", "Apartment", "", "projects/apartment", ""};
+    writeFile(f.project / "plan.json", R"({"floors": [{"id": "f1"}]})");
+    CHECK(samplePlanImage(f.samples, sample).empty());
+    writeFile(f.project / "plan.json", R"({"floors": [{"id": "f1", "image": "plans/missing.png"}]})");
+    CHECK(samplePlanImage(f.samples, sample).empty());
+    writeFile(f.project / "plan.json", R"({"floors": [{"id": "f1", "image": "../../samples.json"}]})");
+    CHECK(samplePlanImage(f.samples, sample).empty());
+    writeFile(f.project / "plan.json", "not json");
+    CHECK(samplePlanImage(f.samples, sample).empty());
+    std::filesystem::remove(f.project / "plan.json");
+    CHECK(samplePlanImage(f.samples, sample).empty());
+}
+
+TEST_CASE("The shipped samples give their plan images", "[samples]")
+{
+    const std::filesystem::path samples = PLYNTH_SAMPLES_DIR;
+    const SamplesRead read = readSamples(samples);
+    REQUIRE(read.status.ok());
+    int withImage = 0;
+    for (const SampleProject& project : read.index.projects) {
+        const std::filesystem::path image = samplePlanImage(samples, project);
+        if (!image.empty()) ++withImage;
+        if (project.id == "house") CHECK(image.filename() == "house-01-ground.png");
+    }
+    CHECK(withImage == static_cast<int>(read.index.projects.size()));
+}

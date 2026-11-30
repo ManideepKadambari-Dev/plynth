@@ -148,9 +148,11 @@ add_library(plynth_core STATIC
     src/ExportReady.cpp
     src/catalog/CatalogChecks.cpp
     src/catalog/MaterialRescan.cpp
+    src/RecentProjects.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)
+    target_sources(plynth_core PRIVATE src/OpenInBlender_win.cpp)
     target_sources(plynth_core PRIVATE src/BlenderDiscovery_win.cpp)
     target_sources(plynth_core PRIVATE src/blender/BlenderDownload.cpp)
     target_sources(plynth_core PRIVATE src/links/unreal/UnrealRemote_win.cpp)

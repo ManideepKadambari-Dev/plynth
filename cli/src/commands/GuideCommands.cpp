@@ -5,6 +5,7 @@
 #include <plynth/core/HelpPages.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/Resources.h>
+#include <plynth/core/RecentProjects.h>
 #include <plynth/core/Samples.h>
 #include <plynth/core/Settings.h>
 #include <plynth/core/catalog/MaterialCatalog.h>
@@ -143,9 +144,11 @@ Answer samplesList(const RunContext&) {
     if (!read.status.ok()) return failure(command, read.status);
     Json projects = Json::array();
     for (const SampleProject& p : read.index.projects) {
+        const std::filesystem::path planImage = samplePlanImage(samples, p);
         projects.push_back({{"id", p.id}, {"name", p.name}, {"description", p.description},
                             {"folder", pathToUtf8(samples / pathFromUtf8(p.folder))},
-                            {"image", pathToUtf8(samples / pathFromUtf8(p.image))}});
+                            {"image", pathToUtf8(samples / pathFromUtf8(p.image))},
+                            {"plan_image", planImage.empty() ? Json(nullptr) : Json(pathToUtf8(planImage))}});
     }
     Json assets = Json::array();
     for (const SampleAsset& a : read.index.assets) {
@@ -188,7 +191,17 @@ Answer samplesOpen(const RunContext& context, const SamplesOpenOptions& options)
     Json result = Json::object();
     result["id"] = options.id;
     result["project_folder"] = pathToUtf8(copy.projectFolder);
-    return success(command, std::move(result));
+    Answer answer = success(command, std::move(result));
+    std::string name = pathToUtf8(copy.projectFolder.filename());
+    const ProjectLoad copied = loadProject(copy.projectFolder);
+    if (copied.status.ok() && !copied.project.settings.name.empty()) {
+        name = copied.project.settings.name;
+    }
+    const Status noted = noteRecentProject(settingsFile(), copy.projectFolder, name, sessionNow());
+    if (!noted.ok()) {
+        answer.warnings.push_back({std::string(errorCodeName(noted.code)), noted.message});
+    }
+    return answer;
 }
 
 // Imports the sample models and materials and copies the sample shapes and generators into the library.

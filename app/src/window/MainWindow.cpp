@@ -959,8 +959,8 @@ void MainWindow::buildMenus()
     buildFolderAction_ = addMenuAction(build, tr("&Open build folder"), tr("Open the build folder of the project in Explorer"),
                                        {});
     connect(buildFolderAction_, &QAction::triggered, this, &MainWindow::openBuildFolder);
-    openBlenderAction_ = addMenuAction(build, tr("Open building.&blend in Blender"),
-                                       tr("Open the built Blender file in Blender"),
+    openBlenderAction_ = addMenuAction(build, tr("Open last build in &Blender"),
+                                       tr("Open the last build, building.blend, in Blender"),
                                        {});
     connect(openBlenderAction_, &QAction::triggered, this, &MainWindow::openInBlender);
     save3dPictureAction_ = addMenuAction(build, tr("Save 3D &picture..."),
