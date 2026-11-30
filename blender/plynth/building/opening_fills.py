@@ -105,7 +105,6 @@ def build_frame(ctx, floor, opening):
     except Exception as error:
         report(ctx, "fill_failed", "warning", "The frame could not be made: %s" % error, floor["id"], opening["id"])
         return False
-    count(ctx, "frames")
     return True
 
 

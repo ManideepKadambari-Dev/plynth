@@ -89,7 +89,6 @@ class OpeningFitTests(unittest.TestCase):
         self.assertEqual(calls["slot"], 0)
         self.assertEqual(calls["at"], (2.0, 0.05, 0.0))
         self.assertEqual(finish.call_args[0][4:], ("Frame", "door", ["Frame_White"]))
-        self.assertEqual(ctx.state["counts"]["frames"], 1)
 
     # A window frame gets the window kind, and an opening with no inner outline gives a warning and no frame.
     def test_frame_of_a_window_and_of_a_tiny_opening(self):
