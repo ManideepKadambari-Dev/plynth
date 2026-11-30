@@ -167,7 +167,7 @@ TEST_CASE("the Unreal job lists the moving pieces file and carries the starter l
     CHECK(std::find(files.begin(), files.end(), "My_Flat_openings.json") != files.end());
     // Only the data file is listed; the pieces' FBX file is found through it and is never a building mesh.
     REQUIRE(job["meshes"].size() == 1);
-    CHECK(job["meshes"][0]["asset"] == "SM_My_Flat");
+    CHECK(job["meshes"][0]["assets"][0]["asset"] == "SM_My_Flat");
     CHECK(job["level"]["starter_level"] == true);
 
     f.delivery.options.starterLevel = false;
@@ -238,6 +238,7 @@ TEST_CASE("the version 1 job schema is kept for older fixtures", "[core][link][u
     old["version"] = 1;
     old.erase("materials_file");
     old.erase("instances");
+    old["level"].erase("starter_level");
     for (nlohmann::json& mesh : old["meshes"]) {
         mesh["asset"] = mesh["assets"][0]["asset"];
         mesh.erase("assets");

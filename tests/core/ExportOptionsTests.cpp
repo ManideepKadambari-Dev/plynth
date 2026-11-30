@@ -178,11 +178,11 @@ TEST_CASE("the starter level switch is on by default and round trips", "[core][e
     CHECK(schemaProblem("export-options.schema.json", written).empty());
     // A link file that does not name the switch reads with it on.
     const ExportOptionsRead plain = exportOptionsFromJson(Json::parse(
-        R"({"format": "plynth-export-options", "version": 4, "groups": [], "links": {"unreal": {"gameplay": true}}})"));
+        R"({"format": "plynth-export-options", "version": 4, "groups": {}, "links": {"unreal": {"gameplay": true}}})"));
     plynth::test::requireOk(plain.status);
     CHECK(unrealOf(plain.options).starterLevel);
     CHECK(exportOptionsFromJson(Json::parse(
-        R"({"format": "plynth-export-options", "version": 4, "groups": [], "links": {"unreal": {"starter_level": 1}}})")).status.ok() == false);
+        R"({"format": "plynth-export-options", "version": 4, "groups": {}, "links": {"unreal": {"starter_level": 1}}})")).status.ok() == false);
 }
 
 TEST_CASE("the schema takes English group names only", "[core][exportoptions]") {

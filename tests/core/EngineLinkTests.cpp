@@ -261,9 +261,9 @@ TEST_CASE("a send prepares the unreal export, runs the script in the editor and 
     CHECK_FALSE(fs::exists(f.lockFile()));
 
     REQUIRE(report.assets.size() == 2);
-    CHECK(report.assets[0] == EngineAssetResult{"/Game/Plynth/Square/Meshes/SM_Square", "static_mesh", "created"});
+    CHECK(report.assets[0] == EngineAssetResult{"/Game/Plynth/Square/Meshes/SM_Square_f1", "static_mesh", "created"});
     CHECK(report.assets[1] == EngineAssetResult{"/Game/Plynth/Square/Textures/T_Fake_BaseColor", "texture", "created"});
-    CHECK(report.actors == std::vector<EngineActorResult>{{"Square", "/Game/Plynth/Square/Meshes/SM_Square", "spawned"}});
+    CHECK(report.actors == std::vector<EngineActorResult>{{"Square", "/Game/Plynth/Square/Meshes/SM_Square_f1", "spawned"}});
     CHECK(report.checks.empty());
 
     REQUIRE(f.editor->commands() == 1);
@@ -303,7 +303,7 @@ TEST_CASE("a second send updates the assets in place and keeps the actors", "[co
     CHECK(second.jobId != first.jobId);
     CHECK(f.editor->commands() == 2);
     REQUIRE(second.assets.size() == 2);
-    CHECK(second.assets[0].path == "/Game/Plynth/Square/Meshes/SM_Square");
+    CHECK(second.assets[0].path == "/Game/Plynth/Square/Meshes/SM_Square_f1");
     CHECK(second.assets[0].action == "updated");
     REQUIRE(second.actors.size() == 1);
     CHECK(second.actors[0].action == "kept");
@@ -556,7 +556,7 @@ TEST_CASE("a swap probe reaches the job and the slots the script kept come back 
     CHECK(job["checks"]["swap_probe"] == "Wall_w3_Left");
 
     REQUIRE(report.userSlots.size() == 1);
-    CHECK(report.userSlots[0] == EngineSlotResult{"/Game/Plynth/Square/Meshes/SM_Square", "Wall_w3_Left",
+    CHECK(report.userSlots[0] == EngineSlotResult{"/Game/Plynth/Square/Meshes/SM_Square_f1", "Wall_w3_Left",
                                                   "/Engine/BasicShapes/BasicShapeMaterial", "kept"});
     INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
     CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
