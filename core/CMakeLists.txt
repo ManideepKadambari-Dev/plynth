@@ -14,6 +14,7 @@ add_library(plynth_core STATIC
     src/catalog/Staging.cpp
     src/catalog/AssetImport.cpp
     src/catalog/AssetInfo.cpp
+    src/catalog/ItemOverrides.cpp
     src/catalog/CatalogNames.cpp
     src/catalog/AssetCatalog.cpp
     src/catalog/MaterialInfo.cpp
@@ -99,6 +100,7 @@ add_library(plynth_core STATIC
     src/commands/OpeningCommands.cpp
     src/commands/ItemCommands.cpp
     src/commands/ItemSizeCommands.cpp
+    src/commands/ItemOverrideCommands.cpp
     src/commands/GeneratorCommands.cpp
     src/commands/StackCommands.cpp
     src/commands/MaterialCommands.cpp

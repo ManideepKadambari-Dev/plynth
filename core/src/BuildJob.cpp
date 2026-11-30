@@ -11,6 +11,7 @@
 #include "plynth/core/Storeys.h"
 #include "plynth/core/catalog/AssetInfo.h"
 #include "railings/RailingAssetUse.h"
+#include "plynth/core/catalog/ItemOverrides.h"
 
 #include "PlanRingClean.h"
 #include "parts/RoofCuts.h"
@@ -395,6 +396,18 @@ Json itemJson(const ItemBuild& i)
     json["rotation_z"] = i.rotationZ;
     json["size"] = std::move(size);
     json["wall"] = i.wall ? Json(*i.wall) : Json(nullptr);
+    if (!i.materials.empty()) {
+        Json list = Json::array();
+        for (const ItemMaterialBuild& m : i.materials) {
+            Json entry = Json::object();
+            entry["slot"] = m.slot;
+            entry["material"] = textOrNull(m.material);
+            entry["build_slot"] = m.buildSlot;
+            list.push_back(std::move(entry));
+        }
+        json["materials"] = std::move(list);
+    }
+    if (!i.hiddenParts.empty()) json["hidden_parts"] = i.hiddenParts;
     return json;
 }
 
@@ -1253,6 +1266,23 @@ void registerPartSlots(const Project& project, std::vector<BuildPart>& parts, co
     }
 }
 
+// The plain slot name of a library material put on an asset's slot.
+constexpr std::string_view kItemSlotName = "Furniture";
+
+// Checks the library material of every slot an item puts a material on and registers its build slot, so the slot
+// can be named once every surface has its slot.
+void registerItemSlots(FloorBuild& floor, MaterialChecker& checker, SlotNamer& namer, std::vector<PartSlotUse>& uses)
+{
+    for (ItemBuild& item : floor.items) {
+        for (ItemMaterialBuild& m : item.materials) {
+            m.material = checker.useForItem(m.material, item.id, floor.id);
+            m.buildSlot = partSlot(kItemSlotName, kGeneratedSurface, m.material.empty() ? std::nullopt : std::optional<std::string>(m.material)).slot;
+            namer.use(std::string(kItemSlotName), m.material, kGeneratedSurface);
+            uses.push_back({&m.buildSlot, std::string(kItemSlotName), m.material});
+        }
+    }
+}
+
 // Reads one problem of a result.
 BuildProblem readProblem(const Json& json, const std::string& where)
 {
@@ -1456,6 +1486,22 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
         if (assets) {
             for (ItemProblem& problem : itemProblems(floor)) itemWarnings[problem.item].push_back(std::move(problem));
         }
+        // Adds the item's problems about its look and puts the look the asset still has into the build.
+        const auto addLook = [&](const Item& item, const Floor& onFloor, const BuildAssetState& state, ItemBuild& built) {
+            AssetInfo info;
+            info.id = item.asset;
+            info.materials = state.materialNames;
+            info.parts = state.parts;
+            for (BuildProblem& problem : itemLookProblems(onFloor, item, info)) plan.problems.push_back(std::move(problem));
+            for (const ItemMaterial& m : item.materials) {
+                if (!checkItemSlot(info, m.slot).ok()) continue;
+                built.materials.push_back({m.slot, m.material, std::string()});
+            }
+            for (const std::string& part : item.hiddenParts) {
+                if (state.parts && !checkItemPart(info, part).ok()) continue;
+                built.hiddenParts.push_back(part);
+            }
+        };
         const auto addWarnings = [&](const Item& item) {
             for (const ItemProblem& problem : itemWarnings[item.id]) {
                 plan.problems.push_back(checkProblem(std::string(itemProblemName(problem.kind)), BuildSeverity::Warning,
@@ -1503,8 +1549,9 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
             built.rotationZ = placement.rotationZ;
             built.size = item.size;
             built.wall = item.wall;
-            build.items.push_back(std::move(built));
             addWarnings(item);
+            addLook(item, floor, *state, built);
+            build.items.push_back(std::move(built));
         }
         while (nextProblem < made.problems.size() && made.problems[nextProblem].floor == floor.id) {
             plan.problems.push_back(made.problems[nextProblem++]);
@@ -1682,10 +1729,15 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
         registerPartSlots(project, plan.floorParts[i], plan.floors[i].id, checker, namer, partSlotUses);
     }
     registerPartSlots(project, plan.siteParts, Id(), checker, namer, partSlotUses);
+    std::vector<PartSlotUse> itemSlotUses;
+    for (std::size_t i = 0; i < plan.floors.size(); ++i) {
+        registerItemSlots(plan.floors[i], checker, namer, itemSlotUses);
+    }
     // A caller that gives an assets source has a library; the materials source then speaks for itself.
     checker.finish(plan, noLibrary || static_cast<bool>(assets));
     finishSlots(plan, namer);
     for (const PartSlotUse& use : partSlotUses) *use.field = namer.name(use.name, use.material);
+    for (const PartSlotUse& use : itemSlotUses) *use.field = namer.name(use.name, use.material);
     nameGeneratorSlots(plan, namer);
     return plan;
 }

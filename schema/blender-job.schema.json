@@ -1272,7 +1272,22 @@
                   "height": { "type": "number", "exclusiveMinimum": 0 }
                 }
               },
-              "wall": { "oneOf": [{ "$ref": "#/definitions/planId" }, { "type": "null" }] }
+              "wall": { "oneOf": [{ "$ref": "#/definitions/planId" }, { "type": "null" }] },
+              "materials": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": ["slot", "material", "build_slot"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "slot": { "description": "The material's name in the asset.", "type": "string", "minLength": 1, "maxLength": 128 },
+                    "material": { "oneOf": [ { "$ref": "#/definitions/catalogId" }, { "type": "null" } ] },
+                    "build_slot": { "$ref": "#/definitions/slotRef" }
+                  }
+                }
+              },
+              "hidden_parts": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/definitions/catalogId" } }
             }
           }
         },

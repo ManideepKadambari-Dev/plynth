@@ -2669,6 +2669,70 @@ plynth item params i4 --fit
 
 The answer is the item entry, as `item list` gives it, with its new `size`.
 
+### item look
+
+Shows how a placed asset looks: each material slot of the asset with the library material set on it, and each part with whether it is hidden. These are the same slots, parts and settings as the Look group in Properties. With `--reset` it takes every material and every hidden part off the item in one step ("Reset look"). Only items that place an asset have a look: a generator item is refused with `invalid_value`.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The item. |
+| `--reset` | Take every material and every hidden part off the item. Needs no library when the asset is gone from it. |
+| `--library <folder>` | Default: the library in the settings. The slots and parts are read from the asset's entry in it. |
+
+```
+plynth item look i1
+```
+
+```json
+{"ok":true,"command":"item look","result":{"item":"i1","asset":"sofa","parts_known":true,"slots":[{"slot":"Fabric","material":"red_brick","in_asset":true},{"slot":"Wood","material":null,"in_asset":true}],"parts":[{"part":"sofa_01","hidden":false,"materials":["Fabric"],"in_asset":true},{"part":"sofa_02","hidden":false,"materials":["Wood"],"in_asset":true},{"part":"sofa_03","hidden":true,"materials":["Fabric"],"in_asset":true}],"customised":true}}
+```
+
+- `slots`: the asset's material slots. `material` is the library material id set on the slot, or `null` when the slot shows the asset's own material.
+- `parts`: the asset's parts, with the slots each one uses in `materials` and whether it is `hidden`. `parts_known` is false for an asset imported before parts were listed: `parts` is then empty (or holds only the parts the item hides), and `item hide` is refused until the asset is refreshed in the Assets window.
+- `in_asset` is false for a slot or part the item mentions but the asset no longer has. It stays listed so you can clear it, and the answer carries a warning `item_slot_missing` or `item_part_missing`. The build ignores it.
+- `customised` is true when the item has any material or hidden part.
+
+An unknown item is `not_found`; an asset that is not in the library is `not_found` too.
+
+### item material
+
+Puts a library material on one material slot of an asset item, or takes it off again with `--material none`, so the slot shows the asset's own material. The answer is the look, as `item look` gives it. A swap to another asset or a generator clears the looks.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The item. |
+| `--slot <name>` | Required. A material slot of the asset, as `item look` lists it. Names are case sensitive. |
+| `--material <id\|none>` | Required. A material of the library that is not broken, or `none`. |
+| `--library <folder>` | Default: the library in the settings. |
+
+```
+plynth item material i1 --slot Fabric --material red_brick
+```
+
+```json
+{"ok":true,"command":"item material","result":{"item":"i1","asset":"sofa","parts_known":true,"slots":[{"slot":"Fabric","material":"red_brick","in_asset":true},{"slot":"Wood","material":null,"in_asset":true}],"parts":[{"part":"sofa_01","hidden":false,"materials":["Fabric"],"in_asset":true},{"part":"sofa_02","hidden":false,"materials":["Wood"],"in_asset":true},{"part":"sofa_03","hidden":false,"materials":["Fabric"],"in_asset":true}],"customised":true}}
+```
+
+A slot the asset does not have is `not_found` and the message lists the slots it has. A material that is not in the library or is broken is refused as it is for any material. Setting the material a slot already has changes nothing and adds no undo step.
+
+### item hide
+
+Hides one part of an asset item, or shows it again with `--show`. A hidden part is left out of the build, with its collision. The answer is the look, as `item look` gives it.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The item. |
+| `--part <name>` | Required. A part of the asset, as `item look` lists it. |
+| `--show` | Show the part again. A part the asset no longer has can still be shown. |
+| `--library <folder>` | Default: the library in the settings. |
+
+```
+plynth item hide i1 --part sofa_03
+plynth item hide i1 --part sofa_03 --show
+```
+
+A part the asset does not have is `not_found` and the message lists its parts. An asset whose parts are not known is `invalid_value` with the advice to refresh it in the Assets window. Hiding a hidden part, or showing a shown one, changes nothing.
+
 ### item remove
 
 Removes an item. What stood on it goes down to where it stood: onto the item it stood on, or onto the floor. The answer is the extended `removed` shape described under `point remove`.
