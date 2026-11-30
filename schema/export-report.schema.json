@@ -55,7 +55,23 @@
               "name": { "description": "The group's name as the user sees it. May be missing in older reports.", "type": "string", "minLength": 1 },
               "file": { "type": "string", "minLength": 1 },
               "objects": { "type": "integer", "minimum": 0 },
-              "triangles": { "type": "integer", "minimum": 0 }
+              "triangles": { "type": "integer", "minimum": 0 },
+              "slots": { "description": "Material slots over the file's meshes. Missing means 0. May be missing in older reports.", "type": "integer", "minimum": 0 },
+              "meshes": {
+                "description": "Each mesh of the file in file order, as the worker reported it. The engine links name their assets from it. Missing means none.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "slots", "triangles", "translucent"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": { "type": "string", "minLength": 1 },
+                    "slots": { "type": "integer", "minimum": 0 },
+                    "triangles": { "type": "integer", "minimum": 0 },
+                    "translucent": { "type": "boolean" }
+                  }
+                }
+              }
             }
           }
         },

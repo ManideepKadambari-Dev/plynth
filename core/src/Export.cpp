@@ -755,6 +755,17 @@ Json exportReportToJson(const ExportReport& report)
         entry["file"] = f.file;
         entry["objects"] = f.objects;
         entry["triangles"] = f.triangles;
+        if (f.slotCount > 0) entry["slots"] = f.slotCount;
+        if (!f.meshes.empty()) {
+            Json meshes = Json::array();
+            for (const ExportMeshOutput& mesh : f.meshes) {
+                meshes.push_back(Json{{"name", mesh.name},
+                                      {"slots", mesh.slotCount},
+                                      {"triangles", mesh.triangles},
+                                      {"translucent", mesh.translucent}});
+            }
+            entry["meshes"] = std::move(meshes);
+        }
         files.push_back(std::move(entry));
     }
     outputs["files"] = std::move(files);
@@ -945,6 +956,19 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
             if (files[i].contains("name")) f.name = text(files[i], "name", where);
             f.objects = whole(files[i], "objects", where);
             f.triangles = whole(files[i], "triangles", where);
+            if (files[i].contains("slots")) f.slotCount = static_cast<int>(whole(files[i], "slots", where));
+            if (files[i].contains("meshes")) {
+                const Json& meshes = array(files[i], "meshes", where);
+                for (std::size_t k = 0; k < meshes.size(); ++k) {
+                    const std::string at = where + "/meshes/" + std::to_string(k);
+                    ExportMeshOutput mesh;
+                    mesh.name = text(meshes[k], "name", at);
+                    mesh.slotCount = static_cast<int>(whole(meshes[k], "slots", at));
+                    mesh.triangles = whole(meshes[k], "triangles", at);
+                    mesh.translucent = flag(meshes[k], "translucent", at);
+                    f.meshes.push_back(std::move(mesh));
+                }
+            }
             report.files.push_back(folder / pathFromUtf8(f.file));
             report.fileOutputs.push_back(std::move(f));
         }
