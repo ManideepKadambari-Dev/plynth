@@ -19,7 +19,7 @@
     "preview_texture_size": 1024,
     "plan": {
       "format": "plynth-plan",
-      "version": 8,
+      "version": 9,
       "scale": {
         "pixels_per_metre": null
       },
@@ -144,7 +144,9 @@
                   "sides": 24.0
                 }
               },
-              "on": null
+              "on": null,
+              "materials": [],
+              "hidden_parts": []
             },
             {
               "id": "g2",
@@ -171,7 +173,9 @@
                   "sides": 24.0
                 }
               },
-              "on": null
+              "on": null,
+              "materials": [],
+              "hidden_parts": []
             },
             {
               "id": "g3",
@@ -196,7 +200,9 @@
                   "spacing": 0.9
                 }
               },
-              "on": null
+              "on": null,
+              "materials": [],
+              "hidden_parts": []
             }
           ],
           "slab_thickness": 0.2,
@@ -332,7 +338,9 @@
                   "sides": 24.0
                 }
               },
-              "on": null
+              "on": null,
+              "materials": [],
+              "hidden_parts": []
             }
           ],
           "slab_thickness": 0.2,
