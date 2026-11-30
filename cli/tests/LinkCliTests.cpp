@@ -90,11 +90,16 @@ public:
             result["assets"].push_back({{"path", path}, {"kind", kind}, {"action", known ? "updated" : "created"}});
         };
         for (const nlohmann::json& mesh : job.at("meshes")) {
-            const std::string path = content + "/Meshes/" + mesh.at("asset").get<std::string>();
-            asset(path, "static_mesh");
-            const std::string label = mesh.at("actor").get<std::string>();
-            const bool kept = !actors_.insert(label).second;
-            result["actors"].push_back({{"label", label}, {"asset", path}, {"action", kept ? "kept" : "spawned"}});
+            bool first = true;
+            for (const nlohmann::json& entry : mesh.at("assets")) {
+                const std::string name = entry.at("asset").get<std::string>();
+                const std::string path = content + "/Meshes/" + name;
+                asset(path, "static_mesh");
+                const std::string label = first ? mesh.at("actor").get<std::string>() : name;
+                first = false;
+                const bool kept = !actors_.insert(label).second;
+                result["actors"].push_back({{"label", label}, {"asset", path}, {"action", kept ? "kept" : "spawned"}});
+            }
         }
         result["user_slots"] = nlohmann::json::array();
         if (job.at("materials_file").is_string()) {
@@ -113,7 +118,7 @@ public:
             result["screenshot"] = job.at("checks").at("screenshot");
             if (job.at("checks").at("swap_probe").is_string()) {
                 const std::string slot = job.at("checks").at("swap_probe").get<std::string>();
-                const std::string mesh = content + "/Meshes/" + job.at("meshes").at(0).at("asset").get<std::string>();
+                const std::string mesh = content + "/Meshes/" + job.at("meshes").at(0).at("assets").at(0).at("asset").get<std::string>();
                 result["user_slots"].push_back({{"mesh", mesh}, {"slot", slot},
                                                 {"material", "/Engine/BasicShapes/BasicShapeMaterial"},
                                                 {"state", slot.starts_with("Gone") ? "gone" : "kept"}});
