@@ -82,6 +82,7 @@ add_executable(plynth_core_tests
     core/LowWallJoinTests.cpp
     core/BuildJobTests.cpp
     core/BuildTests.cpp
+    core/BuildPartialTests.cpp
     core/BuildPreviewTests.cpp
     core/BuildPartsTests.cpp
     core/StairAssetBuildTests.cpp
@@ -202,6 +203,7 @@ add_executable(plynth_core_tests
     core/StoreFetchChoiceTests.cpp
     core/LowIntegrityProcessTests.cpp
     core/BlenderKitAddressTests.cpp
+    core/OpenStoreTests.cpp
     core/IdTests.cpp
     core/IdGroupTests.cpp
     core/IdTestListener.cpp

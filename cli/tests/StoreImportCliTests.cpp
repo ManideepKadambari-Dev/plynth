@@ -192,7 +192,7 @@ TEST_CASE("a bare id that names a file is a file", "[cli][store_import]") {
     CHECK(file.answer.at("ok") == false);
 }
 
-TEST_CASE("library integrations lists local, blenderkit and fab in order", "[cli][store_import]") {
+TEST_CASE("library integrations lists local, blenderkit, fab, polyhaven and ambientcg in order", "[cli][store_import]") {
     MaterialSettingsReset reset;
     TempFolder temp("store-list");
     const PrivateUser user(temp);
@@ -202,10 +202,12 @@ TEST_CASE("library integrations lists local, blenderkit and fab in order", "[cli
     const auto outcome = runChecked({"library", "integrations", "--no-addons", "--blender", utf8(fake)});
     REQUIRE(outcome.exitCode == kExitOk);
     const auto& list = outcome.answer.at("result").at("integrations");
-    REQUIRE(list.size() == 3);
+    REQUIRE(list.size() == 5);
     CHECK(list.at(0).at("id") == "local");
     CHECK(list.at(1).at("id") == "blenderkit");
     CHECK(list.at(2).at("id") == "fab");
+    CHECK(list.at(3).at("id") == "polyhaven");
+    CHECK(list.at(4).at("id") == "ambientcg");
     CHECK(list.at(1).at("state") == "not_checked");
     CHECK(list.at(1).at("takes_addresses") == true);
     CHECK(list.at(2).at("options").at("quality") == "medium");
@@ -221,7 +223,7 @@ TEST_CASE("library integrations carries the note and no window option", "[cli][s
     const auto outcome = runChecked({"library", "integrations", "--no-addons", "--blender", utf8(fake)});
     REQUIRE(outcome.exitCode == kExitOk);
     const auto& list = outcome.answer.at("result").at("integrations");
-    REQUIRE(list.size() == 3);
+    REQUIRE(list.size() == 5);
     for (const auto& entry : list) {
         REQUIRE(entry.contains("note"));
         CHECK(entry.at("note").is_string());

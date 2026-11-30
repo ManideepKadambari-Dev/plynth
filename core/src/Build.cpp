@@ -6,6 +6,7 @@
 #include "FileIo.h"
 
 #include "plynth/core/Addons.h"
+#include "plynth/core/BuildPartial.h"
 #include "plynth/core/BuildResolve.h"
 #include "plynth/core/BlenderJob.h"
 #include "plynth/core/GeneratorBuild.h"
@@ -656,9 +657,49 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     const fs::path resultFile = folder / pathFromUtf8(kResultFileName);
     const Json job = makeBuildJob(resolved.project, plan, request.settings, request.projectFolder, report.jobId, resultFile);
 
+    // Rebuilding only the changed floors. The prints of the last build go before Blender starts, so a build that
+    // dies halfway is never taken for a good one; the new prints are written when this build is done.
+    BuildPrints prints = buildPrintsOf(job, report.blenderVersion);
+    prints.jobId = report.jobId;
+    const std::optional<BuildPrints> before = readBuildPrints(folder);
+    PartialDecision decision = decidePartialBuild(job, prints, before, partialStartFilesExist(folder, request.settings.writeFbx), request.full);
+    removeBuildPrints(folder);
+
     progress(BuildStage::Blender);
-    const BlenderJobRun run = runBlenderJob(
-        request.blender.executable, job, folder, runOptions, [&](const BlenderProgress& p) { progress(BuildStage::Blender, p); }, stop);
+    const auto runWorker = [&](const Json& worldJob) {
+        return runBlenderJob(
+            request.blender.executable, worldJob, folder, runOptions,
+            [&](const BlenderProgress& p) { progress(BuildStage::Blender, p); }, stop);
+    };
+    BlenderJobRun run;
+    if (decision.partial) {
+        Json partialJob = job;
+        addPartialToJob(partialJob, decision, before->jobId);
+        const auto partialStart = std::chrono::steady_clock::now();
+        run = runWorker(partialJob);
+        bool usable = run.status.ok();
+        std::string why = run.status.message;
+        if (usable) {
+            const BuildWorkerOutput probe = readBuildResult(run.result, report.jobId);
+            usable = probe.header.status.ok();
+            why = probe.header.status.message;
+        }
+        // Anything that went wrong gives a build of everything at once, unless the user stopped it or it ran so
+        // long that a second run would only repeat the wait.
+        const bool stopped = run.status.code == ErrorCode::Cancelled;
+        const bool tooLong = run.status.code == ErrorCode::BlenderFailed && run.errorCode.empty() &&
+                             since(partialStart) > std::chrono::duration_cast<std::chrono::milliseconds>(request.run.timeout).count() / 2;
+        if (!usable && !stopped && !tooLong) {
+            decision.partial = false;
+            decision.floors.clear();
+            decision.reason = "The partial build did not finish: " + why;
+            run = runWorker(job);
+        }
+    } else {
+        run = runWorker(job);
+    }
+    report.fullBuildReason = decision.partial ? std::string() : decision.reason;
+    if (decision.partial) report.rebuiltFloors = decision.floors;
     report.logFile = folder / pathFromUtf8(kBlenderLogFileName);
 
     progress(BuildStage::Finishing);
@@ -701,6 +742,8 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
         report.status = written;
         return report;
     }
+    // The next build compares itself with these. A build that cannot write them only loses the shortcut.
+    writeBuildPrints(folder, prints);
     // The license report of an export describes this build, so the ids of what it used are kept beside it.
     UsedItems used;
     used.planFingerprint = report.planFingerprint;
@@ -776,6 +819,7 @@ Json buildReportToJson(const BuildReport& report)
     Json problems = Json::array();
     for (const BuildProblem& p : report.problems) problems.push_back(buildProblemToJson(p));
     json["problems"] = std::move(problems);
+    if (!report.rebuiltFloors.empty()) json["rebuilt_floors"] = report.rebuiltFloors;
     json["error_count"] = report.errorCount();
     json["warning_count"] = report.warningCount();
     return json;
@@ -868,6 +912,13 @@ BuildReportRead readBuildReport(const fs::path& projectFolder)
         if (counts.contains("roofs")) report.counts.roofs = static_cast<int>(whole(counts, "roofs", "/counts"));
         if (counts.contains("collision")) report.counts.collision = static_cast<int>(whole(counts, "collision", "/counts"));
         if (counts.contains("generators")) report.counts.generators = static_cast<int>(whole(counts, "generators", "/counts"));
+        if (json.contains("rebuilt_floors")) {
+            if (!json["rebuilt_floors"].is_array()) throw std::string("/rebuilt_floors");
+            for (const Json& floor : json["rebuilt_floors"]) {
+                if (!floor.is_string()) throw std::string("/rebuilt_floors");
+                report.rebuiltFloors.push_back(floor.get<std::string>());
+            }
+        }
         if (!json.contains("steps") || !json["steps"].is_array()) throw std::string("/steps");
         for (std::size_t i = 0; i < json["steps"].size(); ++i) {
             const std::string where = "/steps/" + std::to_string(i);

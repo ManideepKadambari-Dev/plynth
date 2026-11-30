@@ -43,6 +43,7 @@ def share_uv_names(parts):
 # Joins the parts into one mesh object with the name and returns it. A part whose first UV map is the shared
 # one leads the join, so that map stays the first of the result.
 def join_parts(parts, name, group_id):
+    kinds = sorted({o.get("plynth_kind") or "" for o in parts})
     share_uv_names(parts)
     lead = next((o for o in parts if len(o.data.uv_layers) and o.data.uv_layers[0].name == UV_NAME), parts[0])
     ordered = [lead] + [o for o in parts if o != lead]
@@ -56,6 +57,7 @@ def join_parts(parts, name, group_id):
     lead.data.name = name
     lead["plynth_kind"] = JOINED_KIND
     lead["plynth_id"] = group_id
+    lead["plynth_part_kinds"] = kinds
     layer = lead.data.uv_layers.get(UV_NAME)
     if layer is not None:
         lead.data.uv_layers.active = layer
@@ -206,4 +208,4 @@ def finish_objects(ctx):
 EXPORT_PROFILES.register("unreal", Profile(
     name="Unreal Engine", collision=True, lights=True, kit=True, texture_prefix="T_", mesh_prefix=ENGINE_MESH_PREFIX,
     collision_prefix=ENGINE_COLLISION_PREFIX, refused_prefixes=(), name_objects=name_objects,
-    finish_objects=finish_objects))
+    finish_objects=finish_objects, lods=True))

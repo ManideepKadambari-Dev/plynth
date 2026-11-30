@@ -522,6 +522,43 @@
             }
           }
         },
+        "lightmap_uvs": {
+          "description": "The second UV map every written mesh got for baked light (exporting/lightmap_uvs.py): how many meshes, the gap between islands in texels at the mesh's lightmap resolution, the meshes whose islands still overlap or leave the 0 to 1 square, and how many were too large to test. Missing means none were made.",
+          "type": "object",
+          "required": ["meshes", "padding_texels", "overlapping", "unchecked"],
+          "additionalProperties": false,
+          "properties": {
+            "meshes": { "type": "integer", "minimum": 0 },
+            "padding_texels": { "type": "integer", "minimum": 0 },
+            "overlapping": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "unchecked": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "lods": {
+          "description": "The simpler distance versions written beside furniture and see-through meshes (exporting/lods.py), only for a profile that asks for them: how many meshes got some, how many version objects were made, the files they were written to, each mesh with its triangle counts (the mesh's own first) and the meshes left alone because they hold see-through and solid faces together. Missing means none were made.",
+          "type": "object",
+          "required": ["meshes", "objects", "files", "entries", "mixed"],
+          "additionalProperties": false,
+          "properties": {
+            "meshes": { "type": "integer", "minimum": 0 },
+            "objects": { "type": "integer", "minimum": 0 },
+            "files": { "description": "One FBX file for each version object, relative to the export folder (Textures/Lods/<mesh>_LOD<n>.fbx). Empty when nothing was written.", "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]+/Lods/[A-Za-z0-9_-]+_LOD[0-9]+\\.fbx$" } },
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["mesh", "kind", "triangles"],
+                "additionalProperties": false,
+                "properties": {
+                  "mesh": { "type": "string", "minLength": 1 },
+                  "kind": { "enum": ["furniture", "translucent"] },
+                  "triangles": { "type": "array", "minItems": 2, "items": { "type": "integer", "minimum": 1 } }
+                }
+              }
+            },
+            "mixed": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          }
+        },
         "kit": {
           "description": "The kit file, or null unless it was written. Missing means null.",
           "oneOf": [
@@ -534,6 +571,23 @@
                 "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Kit\\.fbx$" },
                 "pieces": { "type": "integer", "minimum": 1 },
                 "objects": { "description": "Piece meshes and their collision.", "type": "integer", "minimum": 1 },
+                "triangles": { "type": "integer", "minimum": 0 }
+              }
+            }
+          ]
+        },
+        "openings": {
+          "description": "The file of the door leaves and window sashes that swing, and its data file, or null unless they were written (the unreal profile). Missing means null.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["file", "data", "pieces", "triangles"],
+              "additionalProperties": false,
+              "properties": {
+                "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Openings\\.fbx$" },
+                "data": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_openings\\.json$" },
+                "pieces": { "type": "integer", "minimum": 1 },
                 "triangles": { "type": "integer", "minimum": 0 }
               }
             }

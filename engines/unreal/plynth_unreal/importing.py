@@ -5,7 +5,8 @@ from .errors import LinkError
 
 
 # Returns the FBX import options Plynth uses: static meshes only, no materials or textures from the file,
-# collision from the UCX_ meshes, normals from the file, scene converted to Unreal's axes and centimetres.
+# collision from the UCX_ meshes, the lightmap UV map from the file, normals from the file, scene converted to
+# Unreal's axes and centimetres.
 def fbx_options(combine, collision):
     options = unreal.FbxImportUI()
     ue.try_set(options, "automated_import_should_detect_type", False)
@@ -25,7 +26,7 @@ def fbx_options(combine, collision):
     # them and make a box only when it has none, so it stays off for files without collision meshes.
     ue.try_set(data, "auto_generate_collision", collision)
     ue.try_set(data, "one_convex_hull_per_ucx", True)
-    ue.try_set(data, "generate_lightmap_u_vs", True)
+    ue.try_set(data, "generate_lightmap_u_vs", False)
     ue.try_set(data, "remove_degenerates", True)
     ue.try_set(data, "import_mesh_lo_ds", False)
     ue.try_set(data, "reorder_material_to_fbx_order", True)

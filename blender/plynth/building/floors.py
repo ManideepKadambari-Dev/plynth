@@ -15,7 +15,7 @@ def run(ctx):
         for room in floor["rooms"]:
             make_surface(ctx, room, floor, collection, "Floor", room["floor_z"], True)
             make_surface(ctx, room, floor, collection, "Ceiling", room["ceiling_z"], False)
-            count(ctx, "rooms")
+            count(ctx, "rooms", floor=floor["id"])
 
 
 # Makes the floor or the ceiling object of one room: world UVs, mirrored in Y for ceilings.

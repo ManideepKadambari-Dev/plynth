@@ -234,6 +234,7 @@ struct EngineLinkOptions {
     std::optional<bool> grouped;
     bool kit = false;
     bool gameplay = false;
+    bool starterLevel = true; // also make a starter level with sky, sun, fog and exposure, once, and never over a level that exists
     bool syncAfterBuild = true;
     std::optional<EngineTarget> target;
 

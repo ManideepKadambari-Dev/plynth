@@ -144,13 +144,22 @@ def validate(job):
     for index, name in enumerate(job["data_files"]):
         text(name, "data_files[%d]" % index, DATA_FILE)
         plain_file(name, "data_files[%d]" % index)
-    keys(job["level"], "level", ("place_actors", "tag"))
-    boolean(job["level"]["place_actors"], "level.place_actors")
-    text(job["level"]["tag"], "level.tag", LEVEL_TAG)
+    validate_level(job["level"])
     validate_checks(job["checks"])
     text(job["result_file"], "result_file", min_length=1)
     if not os.path.isdir(job["source_folder"]):
         fail("source_folder", "is not a folder on this computer")
+
+
+# Checks the level object: the actors switch and the tag, and the optional starter level switch.
+def validate_level(level):
+    required = ("place_actors", "tag")
+    if isinstance(level, dict) and "starter_level" in level:
+        required = required + ("starter_level",)
+        boolean(level["starter_level"], "level.starter_level")
+    keys(level, "level", required)
+    boolean(level["place_actors"], "level.place_actors")
+    text(level["tag"], "level.tag", LEVEL_TAG)
 
 
 # Checks the meshes list: each file lists the meshes it holds, in file order, and no mesh name is used twice.

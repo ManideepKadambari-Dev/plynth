@@ -39,6 +39,12 @@ using Json = nlohmann::ordered_json;
 // A material slot whose material in the editor is the user's own (not one this building's link made, and not
 // the engine's default) is never changed by an update, also when the mesh is imported again; the result lists it
 // in user_slots.
+//   Openings/   SM_<floor>_<opening>_Leaf and _Sash, the door leaves and window sashes that swing, each with its
+//               pivot on its hinge, when the export wrote <Building>_openings.json (listed in data_files)
+//   Blueprints/ BP_<Building>_HingedPiece, the actor the pieces are placed with: a mesh that simulates physics and a
+//               constraint on the hinge, so doors swing in play
+//   Levels/     L_<Building>, a starter level with sky, sun, fog, exposure and reflections, made once when the
+//               job's level.starter_level is true and never over a level that exists
 // Every asset gets the metadata tags PlynthBuilding (the building name), PlynthProject (the project folder) and
 // PlynthJob. A building folder whose PlynthProject names another project folder is never written into:
 // EngineFailed "Content/Plynth/<Building> belongs to the Plynth project <folder>. Rename this project.".
@@ -94,7 +100,7 @@ struct UnrealJobChecks {
 //    "kit": null or {"file": "My_Flat_Kit.fbx", "pieces": ["SM_Kit_Wall_50x300x20_3f9a07", ...]},
 //    "materials_file": "My_Flat_materials.json" or null,
 //    "data_files": ["My_Flat_gameplay.json", "My_Flat_licenses.json"],
-//    "level": {"place_actors": true, "tag": "Plynth:My_Flat"},
+//    "level": {"place_actors": true, "tag": "Plynth:My_Flat", "starter_level": true},
 //    "checks": null or {"expected_bounds": {"min": [x, y, z], "max": [x, y, z]}, "screenshot": "D:/.../shot.png",
 //                       "swap_probe": "Wall_w3_Left" or null},
 //    "result_file": "D:/Projects/My Flat/build/links/unreal/unreal_result.json"}
@@ -121,8 +127,9 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
 // "actors" (one actor per mesh with the building's tag), "nanite" (every mesh without a translucent slot has
 // Nanite on, and no mesh has more than kUnrealMaxMeshSlots slots), "placements" (each instance mesh has as many
 // instances in the level as the placements file lists), "user_slots" (only with a swap probe: the probe slot kept
-// the user's material) and "parents" (every parent material compiled with each of its static switches on, one at
-// a time).
+// the user's material), "parents" (every parent material compiled with each of its static switches on, one at
+// a time), "openings" (every door leaf and window sash has its mesh with collision and one actor, and the
+// Blueprint that makes them swing exists) and "lighting" (the starter level exists, when the job asked for it).
 struct UnrealCheck {
     std::string id;
     std::string status;

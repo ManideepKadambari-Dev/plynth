@@ -34,6 +34,7 @@ struct LinkArgs {
     std::string grouped;
     std::string kit;
     std::string gameplay;
+    std::string starterLevel;
     std::string sync;
 };
 
@@ -102,6 +103,7 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["grouped_now"] = linkGrouped(options, project);
     json["kit"] = options.kit;
     json["gameplay"] = options.gameplay;
+    json["starter_level"] = options.starterLevel;
     json["sync_after_build"] = options.syncAfterBuild;
     json["target"] = targetJson(options.target);
     return json;
@@ -290,9 +292,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     const std::string id(link.id());
     const std::string command = "link " + id + " set";
     if (args.packMaterials.empty() && args.grouped.empty() && args.kit.empty() && args.gameplay.empty() &&
-        args.sync.empty()) {
+        args.starterLevel.empty() && args.sync.empty()) {
         return badArguments(command, "bad_arguments",
-                            "Give at least one of --pack-materials, --grouped, --kit, --gameplay or --sync.");
+                            "Give at least one of --pack-materials, --grouped, --kit, --gameplay, --starter-level or --sync.");
     }
     const std::filesystem::path folder = resolveProjectFolder(context, args.project);
     Document document;
@@ -316,6 +318,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     if (const auto value = onOff(args.gameplay)) {
         options.gameplay = *value;
+    }
+    if (const auto value = onOff(args.starterLevel)) {
+        options.starterLevel = *value;
     }
     if (const auto value = onOff(args.sync)) {
         options.syncAfterBuild = *value;
@@ -427,6 +432,10 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
         ->check(CLI::IsMember({"on", "off", "auto"}));
     sub.add_option("--kit", args.kit, "Send the modular kit.")->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--gameplay", args.gameplay, "Send the gameplay data file.")->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--starter-level", args.starterLevel,
+                   "on: also make a starter level with sky, sun, fog and exposure, once. A level that is already there "
+                   "is never changed.")
+        ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--sync", args.sync, "Update the linked editor after every good build.")
         ->check(CLI::IsMember({"on", "off"}));
 }
@@ -498,7 +507,7 @@ std::vector<CommandSpec> linkCommands() {
                                  &linkSend, &addSendOptions));
         specs.push_back(linkSpec(link, "set",
                                  "Change the " + name + " link's settings: --pack-materials, --grouped, --kit, "
-                                 "--gameplay and --sync.",
+                                 "--gameplay, --starter-level and --sync.",
                                  &linkSet, &addSetOptions));
         specs.push_back(linkSpec(link, "unlink",
                                  "Forget the " + name + " project this building is linked to, so builds no longer "

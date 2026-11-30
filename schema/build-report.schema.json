@@ -75,6 +75,7 @@
         }
       }
     },
+    "rebuilt_floors": { "description": "The floors this build made again while it kept the others from the build before. Missing when everything was built.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
     "problems": {
       "description": "Core's problems first (step check), then the worker's.",
       "type": "array",

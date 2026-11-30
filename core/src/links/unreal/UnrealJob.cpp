@@ -238,8 +238,17 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
                                  exported.kit.written ? exported.kit.layoutFile : fs::path()}) {
         if (const std::string name = fileInside(file, source); !name.empty()) dataFiles.push_back(name);
     }
+    // The file that says where each door leaf and window sash hinges, when the export wrote one.
+    std::error_code listing;
+    for (const fs::directory_entry& entry : fs::directory_iterator(source, listing)) {
+        const std::string name = pathToUtf8(entry.path().filename());
+        const std::string tail(kOpeningsDataSuffix);
+        if (entry.is_regular_file(listing) && name.size() > tail.size() && name.compare(name.size() - tail.size(), tail.size(), tail) == 0) {
+            dataFiles.push_back(name);
+        }
+    }
     job["data_files"] = std::move(dataFiles);
-    job["level"] = Json{{"place_actors", true}, {"tag", "Plynth:" + building}};
+    job["level"] = Json{{"place_actors", true}, {"tag", "Plynth:" + building}, {"starter_level", delivery.options.starterLevel}};
 
     if (checks.enabled) {
         Json bounds = nullptr;

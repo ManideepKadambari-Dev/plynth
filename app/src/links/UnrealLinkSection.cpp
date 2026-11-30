@@ -452,6 +452,10 @@ void UnrealLinkSection::addSwitches()
            tr("Also send a data file with room volumes, door positions and light positions, for audio zones, "
               "navigation and spawn points"),
            [this](bool on) { setGameplayEnabled(on); });
+    addBox(tr("Make a starter level"), options_.starterLevel,
+           tr("Also make a level with sky, sun, fog, exposure and reflections set for buildings, the first time. A "
+              "level that is already there, and the level you have open, are never changed"),
+           [this](bool on) { setStarterLevelEnabled(on); });
 }
 
 // Makes a button in a row. The primary one is filled with Signal blue.
@@ -761,6 +765,12 @@ void UnrealLinkSection::setKitEnabled(bool enabled)
 void UnrealLinkSection::setGameplayEnabled(bool enabled)
 {
     tookGuardResult(guard_.setGameplay(plynth::sessionNow(), enabled), tr("The gameplay data switch"));
+}
+
+// Switches the starter level of the link through the guard.
+void UnrealLinkSection::setStarterLevelEnabled(bool enabled)
+{
+    tookGuardResult(guard_.setStarterLevel(plynth::sessionNow(), enabled), tr("The starter level switch"));
 }
 
 // Forgets the linked project through core. The assets in Unreal stay.

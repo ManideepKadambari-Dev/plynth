@@ -144,7 +144,7 @@ def cut(ctx, floor, walls, opening, partial=False):
         report(ctx, "cut_failed", "error", "The opening could not be cut into its wall.", floor["id"],
                opening["id"])
         return False
-    count(ctx, "openings_cut")
+    count(ctx, "openings_cut", floor=floor["id"])
     return True
 
 

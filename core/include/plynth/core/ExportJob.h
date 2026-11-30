@@ -375,6 +375,21 @@ struct ExportKitOutput {
     bool operator==(const ExportKitOutput&) const = default;
 };
 
+// The end of the names of the moving pieces' FBX file and data file, next to the group files in export/.
+inline constexpr std::string_view kOpeningsFileSuffix = "_Openings.fbx";
+inline constexpr std::string_view kOpeningsDataSuffix = "_openings.json";
+
+// The file of the door leaves and window sashes that swing, and its data file, as the worker wrote them (the
+// unreal profile only).
+struct ExportOpeningsOutput {
+    std::string file; // the FBX file name inside the staging folder
+    std::string data; // the JSON file beside it that says where each piece hinges
+    int pieces = 0;
+    long long triangles = 0;
+
+    bool operator==(const ExportOpeningsOutput&) const = default;
+};
+
 // The export task's result, read and checked. BadFile when a field is missing or has the wrong type, a status or
 // phase is unknown, or a file name has a folder in it.
 struct ExportWorkerOutput {
@@ -389,11 +404,15 @@ struct ExportWorkerOutput {
     std::vector<BuildStepTime> steps;
     std::vector<std::string> emptyGroups;  // group ids that got no object; empty when the result has none
     std::vector<UsedPartSlot> partSlots;   // the part slots that got a face; empty when the result has none
+    long long lightmapMeshes = 0;          // meshes that got a lightmap UV map; 0 when the result has none
+    long long lodMeshes = 0;               // meshes that got simpler distance versions
+    long long lodFiles = 0;                // the distance version files written into Textures/Lods
     std::optional<ExportKitOutput> kit;    // empty unless the kit was written
     std::vector<ExportTextureOutput> textureFiles; // the pictures written, with sizes; empty when none
     std::vector<ExportItemOutput> items;           // every asset and generator item, one placement's triangles
     std::optional<ExportInstancesOutput> instances; // empty unless an instances file was written
     long long hiddenFacesRemoved = 0;
+    std::optional<ExportOpeningsOutput> openings; // empty unless the moving pieces were written
 };
 
 ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId);

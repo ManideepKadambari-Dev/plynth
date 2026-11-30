@@ -286,8 +286,24 @@ TEST_CASE("link list names the Unreal Engine link and the project's settings", "
     CHECK(settings.at("grouped").is_null());
     CHECK(settings.at("kit") == false);
     CHECK(settings.at("gameplay") == false);
+    CHECK(settings.at("starter_level") == true);
     CHECK(settings.at("sync_after_build") == true);
     CHECK(settings.at("target").is_null());
+}
+
+TEST_CASE("link unreal set switches the starter level and keeps it in the options file", "[cli][link]") {
+    LinkSample flat("link-starter", 7049);
+    const auto off = flat.link({"set", "--starter-level", "off"});
+    REQUIRE(off.exitCode == kExitOk);
+    CHECK(off.answer.at("result").at("settings").at("starter_level") == false);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("starter_level") == false);
+    CHECK(flat.link({"status"}).answer.at("result").at("settings").at("starter_level") == false);
+    const auto on = flat.link({"set", "--starter-level", "on"});
+    REQUIRE(on.exitCode == kExitOk);
+    CHECK(on.answer.at("result").at("settings").at("starter_level") == true);
+    CHECK(flat.link({"set", "--starter-level", "maybe"}).exitCode != kExitOk);
 }
 
 TEST_CASE("link unreal set changes only the settings given and refuses bad values", "[cli][link]") {

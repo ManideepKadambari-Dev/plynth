@@ -1004,6 +1004,10 @@ void MainWindow::buildMenus()
     buildAction_ = addMenuAction(build, tr("&Build"), tr("Build the building in Blender (Ctrl+B)"),
                                  {QKeySequence(Qt::CTRL | Qt::Key_B)});
     connect(buildAction_, &QAction::triggered, this, &MainWindow::startBuild);
+    buildEverythingAction_ = addMenuAction(build, tr("Build &everything"),
+                                           tr("Build every floor again, even when only some floors changed since the last build"),
+                                           {});
+    connect(buildEverythingAction_, &QAction::triggered, this, &MainWindow::startFullBuild);
     checkBuildAction_ = addMenuAction(build, tr("Chec&k build"),
                                       tr("List the problems a build would have without running Blender, the same list as "
                                          "plynth build --check gives (Ctrl+Alt+B)"),
