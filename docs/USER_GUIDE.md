@@ -363,6 +363,16 @@ Change a number and press Enter. Each box is one undo step per visit.
 
 **Deleting.** Select the item and press Delete or Backspace, or use Edit > Delete or the Delete button. One undo brings it back. Deleting a room does not delete the furniture in it. The items stay and show no room. Adding a room gives it the items that stand inside it and have none, so rooms found by detection pick up their furniture. Deleting a wall does not delete the wall items on it either. They stay where they were, as floor items. See "Deleting".
 
+### Changing the look of a placed asset
+
+Select an item and find the **Look** group in the Properties panel. It changes one placed item. The asset in the library and other items of the same asset stay as they are.
+
+- **Materials.** Each material slot of the asset has a row with a swatch. Click it and pick a material from the library. The slot then shows that material on this item. **Reset** beside the row takes it off, and the slot shows the asset's own material again.
+- **Parts.** Each part of the asset has a switch. Untick it to hide the part, for example the cushions of a sofa. Tick it to show the part again. Part names come from the model, such as `sofa_01`, so the materials a part uses are written after its name in brackets to help you tell the parts apart.
+- **Reset look.** Takes every material and every hidden part off the item in one step.
+
+Each change is one undo step. The 3D view and the export show the change after the next build. Swapping the asset of an item, or turning it into a generator, clears its look. An asset imported before parts were listed shows "This asset was imported before parts were listed". Refresh it in the Assets window to hide its parts. From the command line, `item look`, `item material` and `item hide` do the same.
+
 ## Items on other items
 
 An item can stand on another item: a lamp on a table, a sofa on a rug, a cup on a shelf unit. The upper item sits at the top of the lower one, and it moves with it.

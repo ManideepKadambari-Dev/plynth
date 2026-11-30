@@ -211,7 +211,18 @@ struct ItemPlacement {
 // Works out where an item goes on a floor at a level.
 ItemPlacement itemPlacement(const Item& item, double elevation);
 
-// One placed item as the build makes it.
+// One library material put on a slot of a placed asset, as the build makes it. material is the library id, empty
+// when it is missing or broken; buildSlot is a slot key (BuildParts.h, partSlot) until makeBuildPlan names it.
+struct ItemMaterialBuild {
+    std::string slot;
+    std::string material;
+    std::string buildSlot;
+
+    bool operator==(const ItemMaterialBuild&) const = default;
+};
+
+// One placed item as the build makes it. materials and hiddenParts are the look the item has and its asset still
+// has the slots and parts for (catalog/ItemOverrides.h).
 struct ItemBuild {
     Id id;
     std::string asset;
@@ -219,6 +230,8 @@ struct ItemBuild {
     double rotationZ = 0.0;
     ItemSize size;
     std::optional<Id> wall;
+    std::vector<ItemMaterialBuild> materials;
+    std::vector<std::string> hiddenParts;
 
     bool operator==(const ItemBuild&) const = default;
 };

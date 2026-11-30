@@ -14,6 +14,7 @@
 #include "panels/OpeningAssetPicker.h"
 #include "canvas/OverlayBuilder.h"
 #include "tools/LightStripTool.h"
+#include "panels/ItemLookGroup.h"
 #include "panels/RailingGroup.h"
 #include "panels/OpeningFitGroup.h"
 #include "panels/SlatScreenGroup.h"
@@ -2001,6 +2002,7 @@ void PropertiesPanel::refresh()
     case SelectionKind::Item:
         page = kItemPage;
         refreshItem();
+        itemLookGroup_->refresh();
         break;
     case SelectionKind::Stair:
         page = kStairPage;
@@ -3215,6 +3217,8 @@ void PropertiesPanel::buildItemPage()
     itemSwap_->setToolTip(tr("Pick another asset for this item. It keeps its place"));
     grid->addWidget(itemSwap_, grid->rowCount(), 0, 1, 2);
     editors_.push_back(itemSwap_);
+
+    itemLookGroup_ = new ItemLookGroup(document_, controller_, selection_, grid, materialHooks(), this);
 
     itemProblems_ = new QLabel(page);
     itemProblems_->setTextFormat(Qt::PlainText);

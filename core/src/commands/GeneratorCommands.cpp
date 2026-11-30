@@ -28,6 +28,8 @@ Status SetItemGeneratorCommand::apply(Project& project)
     if (!item) return fail(ErrorCode::NotFound, "There is no item " + itemId_ + ".");
     Item changed = *item;
     changed.asset.clear();
+    changed.materials.clear();
+    changed.hiddenParts.clear();
     changed.generator = use_;
     changed.size = size_;
     if (changed.wall) {

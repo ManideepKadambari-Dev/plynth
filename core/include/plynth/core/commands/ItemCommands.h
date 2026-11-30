@@ -149,7 +149,8 @@ private:
 // Puts another asset in an item's place, or the same asset with its new size from the library. Position and
 // rotation stay; a wall item is put flush again for the new depth and keeps its centre height (z becomes the
 // old centre minus half the new height, never below 0). Id and room stay. A generator item becomes an asset
-// item: its generator is cleared. NotFound for an unknown item, otherwise as checkItemPlacement.
+// item: its generator is cleared. A different asset clears the item's materials and hidden parts; the same asset
+// with a new size keeps them. NotFound for an unknown item, otherwise as checkItemPlacement.
 class SwapItemAssetCommand : public Command {
 public:
     SwapItemAssetCommand(Id itemId, std::string asset, ItemSize size);
