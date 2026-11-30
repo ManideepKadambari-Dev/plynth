@@ -388,6 +388,19 @@ Vec2 crossing(const Piece& h, const Piece& v)
     return {x, h.c0 + sh * (x - h.a0)};
 }
 
+// Says whether the wall mask is solid along most of a closed gap's centre line. Then another wall runs through
+// the gap, and the gap is no opening.
+bool gapIsSolid(const cv::Mat& wall, const Piece& piece, double g0, double g1)
+{
+    const int samples = std::max(1, static_cast<int>(std::floor(g1 - g0)));
+    int solid = 0;
+    for (int i = 0; i < samples; ++i) {
+        const double a = g0 + (g1 - g0) * (i + 0.5) / samples;
+        if (wallInk(wall, piece.axis, static_cast<int>(std::floor(a)), static_cast<int>(std::floor(piece.crossAt(a))))) ++solid;
+    }
+    return solid >= 0.8 * samples;
+}
+
 // Rounds a length in metres to a whole centimetre, at least one.
 double roundThickness(double metres)
 {
@@ -476,8 +489,11 @@ DetectionResult detectOrthogonal(const GrayImage& image, double pixelsPerMetre, 
             const Piece& h = walls[i];
             const Piece& v = walls[j];
             const Vec2 x = crossing(h, v);
-            const double reachH = v.thickness / 2.0 + kJoinSlack;
-            const double reachV = h.thickness / 2.0 + kJoinSlack;
+            // A wall may end flush with the other wall's face, or run on past the other wall's centre line by
+            // its own half thickness, so the thicker of the two sets how far an end may be from the join.
+            const double reach = std::max(h.thickness, v.thickness) / 2.0 + kJoinSlack;
+            const double reachH = reach;
+            const double reachV = reach;
             if (x.x < h.a0 - reachH || x.x > h.a1 + reachH || x.y < v.a0 - reachV || x.y > v.a1 + reachV) continue;
             joins[i].push_back({x.x, x, reachH});
             joins[j].push_back({x.y, x, reachV});
@@ -599,6 +615,7 @@ DetectionResult detectOrthogonal(const GrayImage& image, double pixelsPerMetre, 
         cv::bitwise_and(ink, ~wall, thin);
         for (std::size_t w = 0; w < walls.size(); ++w) {
             for (const auto& [g0, g1] : walls[w].gaps) {
+                if (gapIsSolid(wall, walls[w], g0, g1)) continue;
                 const double mid = (g0 + g1) / 2.0;
                 for (const Sub& s : subs) {
                     if (s.wall != w || mid < s.from || mid > s.to) continue;
