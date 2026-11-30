@@ -396,6 +396,7 @@ Joins a point onto another point, or onto a place on a wall, the way dropping a 
 | `<id>` | Required. The point to join. It is removed. |
 | `--to <id>` | The point to join it to. |
 | `--wall <id>` `--offset <metres>` | Or a place on a wall: the wall and the distance from its `from` point. |
+| `--no-merge` | Keep two straight walls that end up meeting end to end as two walls. By default they become one, as when dropping a point in the app. |
 
 Give exactly one of `--to` and `--wall` with `--offset`, otherwise it is `bad_arguments`.
 
@@ -407,7 +408,9 @@ plynth point join p9 --to p3
 {"ok":true,"command":"point join","result":{"id":"p3","floor":"f1","x":5.0,"y":7.0,"corner_radius":0.0,"corner_radius_used":0.0,"walls":["w2","w3","w9"],"removed_point":"p9","new_rooms":[]}}
 ```
 
-The answer is the point entry of the point the walls now run to, plus `removed_point` and `new_rooms`.
+The answer is the point entry of the point the walls now run to, plus `removed_point`, `new_rooms` and `merged_wall`.
+
+When the target is a point and exactly two walls end up meeting there, one of them the wall that was moved, in a straight line with the same thickness, height and materials (see `wall join`), they become one wall in the same step. `merged_wall` is its id and the answer is then its wall entry, because the target point is gone. Otherwise `merged_wall` is `null`.
 
 - The joined walls take the thickness of the wall they join: the wall that was split, or the first wall of the other point. A curved wall that would then be bent too tightly for its thickness keeps its own.
 - A joined wall that now cuts a room in two splits the room, as `wall draw` does. `new_rooms` lists the rooms made.
@@ -563,6 +566,30 @@ plynth wall split w5 --offset 1
 The old wall keeps its id and runs to the new point. A new wall runs on to the old end. Rooms that used the wall get the new wall too, so they stay closed. Openings that were past the cut move to the new wall and keep their place.
 
 A curved wall can be split. `--offset` is then measured along the curve. Both parts stay on the same circle, so they have the same radius and bend the same way, and the new point lies on the arc.
+
+### wall join
+
+Merges two straight walls that meet end to end into one wall with no seam. One undo step.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The wall that is kept. It runs the whole way and keeps its id. |
+| `<other>` | Required. The wall merged into it. It is removed, and so is the point where the two met. |
+
+```
+plynth wall join w1 w2
+```
+
+```json
+{"ok":true,"command":"wall join","result":{"id":"w1","floor":"f1","from":"p1","to":"p3","thickness":0.3,"height":null,"bulge":0.0,"length":8.0,"radius":null,"height_used":3.0,"rooms":[],"openings":[],"removed_wall":"w2","removed_point":"p2"}}
+```
+
+The answer is the wall entry of the merged wall plus `removed_wall` and `removed_point`.
+
+- The walls must share one point, run in a straight line (within about one degree), be straight, and have the same thickness, the same height (both unset or equal) and the same inside and outside materials. No third wall may end at the shared point. Anything else is `invalid_value` and the message says which rule failed, for example that the inside materials differ. A wall that already joins the two far points is `already_exists`. An unknown wall is `not_found`. Nothing changes in each case.
+- Openings, wall items, slat screens and cladding zones of the removed wall move onto the kept wall with their offsets moved along. When the removed wall was drawn the other way round, hinges, swings, depths and cladding sides are mirrored so they stay in the same place on the plan.
+- A room that listed both walls lists the merged wall once.
+- `point join` merges walls the same way when the joined point leaves two walls in a line. Use `--no-merge` to keep them apart.
 
 ### wall set
 
