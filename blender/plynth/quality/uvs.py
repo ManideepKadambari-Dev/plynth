@@ -82,7 +82,7 @@ def run(ctx):
             if empty:
                 warnings.append(finding("%s has %d face%s whose UVs have no area." % (
                     obj.name, empty, "" if empty == 1 else "s"), obj.name, plan_id(obj)))
-        if obj.get("plynth_kind") == "item":
+        if "item" in (obj.get("plynth_kind"), obj.get("plynth_instance_kind")):
             triangles = uv_triangles(mesh)
             if triangles is not None and has_overlap(triangles):
                 warnings.append(finding("%s has UVs that overlap, so a baked map would share space." % obj.name,

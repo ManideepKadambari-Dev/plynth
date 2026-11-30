@@ -12,7 +12,8 @@ def triangles_of(obj):
 
 
 # Fails for a mesh with no triangles. Warns above object_triangles for one mesh or total_triangles in all. The
-# kit pieces are checked like the rest but are not part of the building's total.
+# kit pieces are checked like the rest but are not part of the building's total. An instance mesh counts once,
+# however many places it has.
 def run(ctx):
     limits = ctx.params["limits"]
     failures = []
