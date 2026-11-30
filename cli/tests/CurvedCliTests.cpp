@@ -141,3 +141,50 @@ TEST_CASE("wall draw with a snap onto a curved wall splits it", "[cli][wall]") {
     }
     CHECK(curved == 2);
 }
+
+namespace {
+
+// Three points on a line p1 (1, 1), p2 (3, 1), p3 (6, 1) and the wall w1 from p1 to p2.
+void lineWithOneWall(const Sample& sample) {
+    REQUIRE(sample.run({"point", "add", "--x", "1", "--y", "1"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"point", "add", "--x", "3", "--y", "1"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"point", "add", "--x", "6", "--y", "1"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"wall", "add", "--from", "p1", "--to", "p2"}).exitCode == kExitOk);
+}
+
+}
+
+TEST_CASE("wall add from the end of a straight wall merges into one wall", "[cli][wall]") {
+    const Sample sample("addmerge");
+    lineWithOneWall(sample);
+    const auto merged = sample.run({"wall", "add", "--from", "p2", "--to", "p3"});
+    REQUIRE(merged.exitCode == kExitOk);
+    CHECK(merged.answer.at("result").at("id") == "w1");
+    CHECK(merged.answer.at("result").at("to") == "p3");
+    CHECK(merged.answer.at("result").at("merged_points").at(0) == "p2");
+    CHECK(sample.run({"wall", "list"}).answer.at("result").at("walls").size() == 1);
+}
+
+TEST_CASE("wall add with --no-merge keeps two walls", "[cli][wall]") {
+    const Sample sample("addnomerge");
+    lineWithOneWall(sample);
+    const auto kept = sample.run({"wall", "add", "--from", "p2", "--to", "p3", "--no-merge"});
+    REQUIRE(kept.exitCode == kExitOk);
+    CHECK(kept.answer.at("result").at("id") == "w2");
+    CHECK(kept.answer.at("result").at("merged_walls").empty());
+    CHECK(sample.run({"wall", "list"}).answer.at("result").at("walls").size() == 2);
+}
+
+TEST_CASE("wall draw from the end of a straight wall merges unless --no-merge", "[cli][wall]") {
+    const Sample merging("drawmerge");
+    lineWithOneWall(merging);
+    const auto merged = merging.draw({"--from", "p2", "--to", "p3"});
+    REQUIRE(merged.exitCode == kExitOk);
+    CHECK(merged.answer.at("result").at("id") == "w1");
+    CHECK(merging.run({"wall", "list"}).answer.at("result").at("walls").size() == 1);
+
+    const Sample apart("drawapart");
+    lineWithOneWall(apart);
+    REQUIRE(apart.draw({"--from", "p2", "--to", "p3", "--no-merge"}).exitCode == kExitOk);
+    CHECK(apart.run({"wall", "list"}).answer.at("result").at("walls").size() == 2);
+}

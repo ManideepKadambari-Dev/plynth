@@ -493,6 +493,7 @@ Adds a straight wall between two existing points.
 | `--to <id>` | Required. Id of the second point. |
 | `--thickness <metres>` | Default: 0.2. |
 | `--height <metres>` | Default: the floor's ceiling height. The answer shows `null` when it is not set. |
+| `--no-merge` | Keep the new wall separate. Without it, a wall that starts or ends at an existing point is merged with the wall that ends there when the two run in a straight line, have the same thickness, height and materials, and no third wall ends at that point. |
 
 ```
 plynth wall add --from p1 --to p2 --thickness 0.3
@@ -501,6 +502,8 @@ plynth wall add --from p1 --to p2 --thickness 0.3
 ```json
 {"ok":true,"command":"wall add","result":{"id":"w1","floor":"f1","from":"p1","to":"p2","thickness":0.3,"height":null,"bulge":0.0,"length":4.0,"radius":null,"height_used":3.0,"rooms":[],"openings":[]}}
 ```
+
+When walls are merged, the answer is the wall that remains (the older wall keeps its id) and `merged_walls` and `merged_points` list what was removed. A wall that bridges two such walls makes all three one wall. Merging is part of the same undo step, as in `wall join`.
 
 A wall that names a point that does not exist is refused with `not_found`, and the project files are not touched. A second wall between the same two points is refused with `already_exists`. A new wall is always straight. Bend it afterwards with `wall set --bulge`.
 
@@ -531,6 +534,7 @@ Give each end in one of two forms. Giving both forms, or neither, is `bad_argume
 | `--thickness <metres>` | Default: the thickness of the wall the start joins (the wall it lands on, or the first wall of that point), else of the wall the end joins, else 0.2. Given, it is used as it is. |
 | `--height <metres>` | Default: the floor's ceiling height. |
 | `--floor <id>` | Default: the first floor. |
+| `--no-merge` | Keep the new wall separate from a straight wall it continues. See `wall add`. |
 
 ```
 plynth wall draw --from-x 4 --from-y 1 --to-x 4 --to-y 5 --snap 0.1 --thickness 0.3
