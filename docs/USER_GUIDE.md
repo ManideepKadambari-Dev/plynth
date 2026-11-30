@@ -1106,6 +1106,20 @@ Models from different places differ in size, orientation and where their middle 
 
 Your original file is not changed. The cleaned model is saved as `asset.blend` in `Library\assets\items\<id>\`, with `asset.fbx` for the live preview, `thumb.png` and an `info.json` that holds the name, categories, tags and license.
 
+### Import options and Turn upright
+
+A model that lies on its back or its side, such as one made with Y up, can be turned while it is imported, or later.
+
+**Options in the Fab zip window.** Under **Import options** each model zip has:
+
+- **Turn X** and **Turn Y.** 0, 90, 180 or 270 degrees. The model is turned about X first, then about Y, before it is cleaned. A model lying on its back usually needs Turn X at 90. The usual turn about Z (`--rotate`) still comes last.
+- **Bake size.** The pixels across a texture that Plynth makes by baking a material, from 256 to 4096. The default is 1024. Larger is sharper and slower.
+- **Bake over the model's surface.** On by default. A material whose nodes use object or generated coordinates, such as a procedural brick, is baked over the model itself, so the maps look as the material did on the model. Off, it is baked over a flat square and the asset keeps the warning "material approximated". A material that depends on the view, such as a Fresnel mix, is still approximated.
+
+**Turn upright, for an asset already in the library.** Select the asset in the Assets window and press **Turn upright**. Pick Turn X, Turn Y and Turn Z (0, 90, 180 or 270; at least one must not be 0) and press **Turn**. The turn joins the import queue. Blender cleans the model again from its own `asset.blend`, then the size, the live 3D model and the thumbnail are made again. The name, categories, tags and license stay.
+
+**Update sizes.** Items already placed keep their old size when the asset is turned. When the job ends and the open project uses the asset, Plynth asks "Update the size of the 3 placed items?". **Update sizes** gives every placed item of that asset the new size. It is one step in Undo. **Not now** leaves the items as they are, and you can update one from its properties later.
+
 ### Warnings
 
 Problems with a model never stop an import. They show in amber under the asset's details and in the `warnings` list of the command line:

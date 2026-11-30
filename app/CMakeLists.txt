@@ -18,6 +18,8 @@ add_executable(plynth WIN32
     src/catalog/FabImportDialog.cpp
     src/catalog/ImportQueue.h
     src/catalog/ImportQueue.cpp
+    src/catalog/TurnUpright.h
+    src/catalog/TurnUpright.cpp
     src/catalog/LibraryHost.h
     src/catalog/LibraryHost.cpp
     src/catalog/LibraryWatcher.h

@@ -20,6 +20,7 @@
 #include "catalog/FabImportDialog.h"
 #include "catalog/LibraryWatcher.h"
 #include "catalog/StoreImports.h"
+#include "catalog/TurnUpright.h"
 #include "panels/ImportQueueView.h"
 #include "setup/SetupCheckDialog.h"
 #include "update/UpdateBar.h"
@@ -414,6 +415,11 @@ MainWindow::MainWindow(QWidget* parent)
             host_->catalog() ? host_->catalog()->asset(id.toStdString()) : std::nullopt;
         queue_->enqueueRefresh(id, record ? fromCore(record->name) : id);
     });
+    auto* turnUpright = new TurnUpright(
+        *host_, *queue_, [this]() { return &doc_.project(); },
+        [this](std::unique_ptr<plynth::Command> command) { return tools_->run(std::move(command)); }, this);
+    connect(assets_, &AssetsPanel::turnUprightRequested, turnUpright, &TurnUpright::turn);
+    connect(turnUpright, &TurnUpright::message, statusBar_, [this](const QString& text) { statusBar_->showMessage(text, false); });
     connect(importAction_, &QAction::triggered, this, &MainWindow::importDialog);
     connect(rescanAction_, &QAction::triggered, libraryWatcher_, &LibraryWatcher::rescanNow);
     const auto syncImportState = [this]() {

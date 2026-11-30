@@ -7,6 +7,7 @@
 #include "theme/PaneFit.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
+#include "theme/WheelGuard.h"
 
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/catalog/AssetInfo.h>
@@ -14,6 +15,9 @@
 
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QDrag>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -474,6 +478,10 @@ void AssetsPanel::buildDetails()
         if (current_)
             emit retryRequested(fromCore(current_->id));
     });
+    turnUpright_ = new QPushButton(tr("Turn upright"), body);
+    turnUpright_->setToolTip(tr("Turn the model in quarter turns, clean it again and render a new thumbnail"));
+    turnUpright_->setEnabled(false);
+    connect(turnUpright_, &QPushButton::clicked, this, &AssetsPanel::askTurnUpright);
     openFolder_ = new QPushButton(tr("Open folder"), body);
     openFolder_->setToolTip(tr("Open the folder of the asset in Explorer"));
     connect(openFolder_, &QPushButton::clicked, this, [this]() {
@@ -484,6 +492,7 @@ void AssetsPanel::buildDetails()
     remove_->setToolTip(tr("Delete the asset and its folder from the library. This cannot be undone"));
     connect(remove_, &QPushButton::clicked, this, &AssetsPanel::removeSelected);
     buttons->addWidget(retry_);
+    buttons->addWidget(turnUpright_);
     buttons->addWidget(openFolder_);
     buttons->addWidget(remove_);
     box->addLayout(buttons);
@@ -749,6 +758,10 @@ void AssetsPanel::showDetails()
     fillMaterials(record, info.status.ok() ? info.info.materials : std::vector<std::string>());
 
     const bool busy = busy_.contains(fromCore(record.id));
+    turnUpright_->setEnabled(retryEnabled_ && !busy);
+    turnUpright_->setToolTip(!retryEnabled_ ? tr("Turning arrives with the import queue")
+                             : busy         ? tr("A render or turn of this asset is already running")
+                                            : tr("Turn the model in quarter turns, clean it again and render a new thumbnail"));
     retry_->setEnabled(retryEnabled_ && !busy);
     retry_->setToolTip(!retryEnabled_ ? tr("Retry arrives with the import queue")
                        : busy         ? tr("A render of this asset is already running")
@@ -855,6 +868,72 @@ void AssetsPanel::applyEdit(const plynth::AssetEdit& edit)
     if (!status.ok())
         emit message(fromCore(status.message));
     QTimer::singleShot(0, this, [this]() { host_.assetsEdited(); });
+}
+
+// Asks for the three quarter turns and sends them on. Placed items keep their size until the question after the job.
+void AssetsPanel::askTurnUpright()
+{
+    if (!current_)
+        return;
+    const Theme& t = Theme::instance();
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Turn upright"));
+    dialog.setModal(true);
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(t.dialogMargin(), t.dialogMargin(), t.dialogMargin(), t.dialogMargin());
+    layout->setSpacing(t.unit() * 2);
+    auto* note = new QLabel(tr("Turn %1 in quarter turns. X is made first, then Y, then Z. The model is cleaned again "
+                               "and its size and thumbnail are measured again. The result shows in the picture "
+                               "of the asset when the job ends.")
+                                .arg(fromCore(current_->name)),
+                            &dialog);
+    note->setTextFormat(Qt::PlainText);
+    note->setWordWrap(true);
+    note->setFont(t.uiFont(t.sizeNormal()));
+    layout->addWidget(note);
+
+    auto* form = new QFormLayout();
+    form->setSpacing(t.unit() * 2);
+    QComboBox* combos[3] = {nullptr, nullptr, nullptr};
+    const QString names[3] = {tr("Turn X"), tr("Turn Y"), tr("Turn Z")};
+    const QString tips[3] = {tr("Turn about the X axis first. Use 90 for a model that lies on its back"),
+                             tr("Turn about the Y axis second"),
+                             tr("Turn about the Z axis last, to face the model another way")};
+    for (int i = 0; i < 3; ++i) {
+        combos[i] = new QComboBox(&dialog);
+        combos[i]->setStyle(t.controlStyle());
+        combos[i]->setFont(t.uiFont(t.sizeNormal()));
+        for (const int degrees : {0, 90, 180, 270})
+            combos[i]->addItem(tr("%1 degrees").arg(degrees), degrees);
+        combos[i]->setToolTip(tips[i]);
+        WheelGuard::guard(combos[i]);
+        auto* label = new QLabel(names[i], &dialog);
+        label->setFont(t.uiFont(t.sizeNormal()));
+        label->setToolTip(tips[i]);
+        form->addRow(label, combos[i]);
+    }
+    layout->addLayout(form);
+
+    auto* buttons = new QDialogButtonBox(&dialog);
+    QPushButton* go = buttons->addButton(tr("Turn"), QDialogButtonBox::AcceptRole);
+    QPushButton* cancel = buttons->addButton(tr("Cancel"), QDialogButtonBox::RejectRole);
+    go->setDefault(true);
+    go->setToolTip(tr("Add the turn to the import queue"));
+    cancel->setToolTip(tr("Close without turning anything"));
+    const auto anyTurn = [&combos, go]() {
+        go->setEnabled(combos[0]->currentData().toInt() != 0 || combos[1]->currentData().toInt() != 0 ||
+                       combos[2]->currentData().toInt() != 0);
+    };
+    for (QComboBox* combo : combos)
+        connect(combo, &QComboBox::currentIndexChanged, &dialog, anyTurn);
+    anyTurn();
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    emit turnUprightRequested(fromCore(current_->id), combos[0]->currentData().toInt(), combos[1]->currentData().toInt(),
+                              combos[2]->currentData().toInt());
 }
 
 // Asks, then deletes the selected asset with its folder.

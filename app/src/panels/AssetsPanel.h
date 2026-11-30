@@ -57,6 +57,8 @@ signals:
     void rescanRequested();
     void setupRequested();
     void retryRequested(const QString& id);
+    // Turn the asset upright with these quarter turns in degrees, then render it again.
+    void turnUprightRequested(const QString& id, int turnX, int turnY, int turnZ);
     void filesDropped(const QStringList& paths);
     // Take the material of this asset into the materials catalog.
     void addMaterialRequested(const QString& assetId, const QString& materialName);
@@ -77,6 +79,7 @@ private:
     void fillMaterials(const plynth::AssetRecord& record, const std::vector<std::string>& names);
     void applyEdit(const plynth::AssetEdit& edit);
     void removeSelected();
+    void askTurnUpright();
     QPixmap tilePixmap(const plynth::AssetRecord& record);
     QPixmap largePixmap(const plynth::AssetRecord& record);
 
@@ -122,6 +125,7 @@ private:
     QVBoxLayout* materialsColumn_ = nullptr;
     bool importMaterialsEnabled_ = false;
     QPushButton* retry_ = nullptr;
+    QPushButton* turnUpright_ = nullptr;
     QPushButton* openFolder_ = nullptr;
     QPushButton* remove_ = nullptr;
 };
