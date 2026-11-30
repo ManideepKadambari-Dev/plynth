@@ -64,6 +64,64 @@ std::string stageMessage(ExportStage stage) {
     return "Done";
 }
 
+// The export report as the answer's result, with the count of its part slots added.
+Json reportResult(const ExportReport& report) {
+    Json json = exportReportToJson(report);
+    json["part_slot_count"] = report.partSlots.size();
+    return json;
+}
+
+// A part slot name in plain words: the underscores become spaces. The report keeps no label of its own.
+std::string slotLabel(std::string name) {
+    std::ranges::replace(name, '_', ' ');
+    return name;
+}
+
+// Answers with the part slots of the last export and, when the export wrote one, the contents of its materials
+// file.
+Answer exportSlots(const ExportArgs& options, const RunContext& context) {
+    const std::string command = "export";
+    if (options.check || options.force) {
+        return failure(command, fail(ErrorCode::InvalidValue, "export slots takes no --check or --force."));
+    }
+    const std::filesystem::path folder = resolveProjectFolder(context, options.project);
+    Document document;
+    Answer failed;
+    if (!openProject(command, folder, document, failed, true)) {
+        return failed;
+    }
+    const ExportReportRead read = readExportReport(folder);
+    if (!read.status.ok()) {
+        return failure(command, read.status);
+    }
+    Json slots = Json::array();
+    for (const UsedPartSlot& slot : read.report.partSlots) {
+        slots.push_back(Json{{"name", slot.name}, {"label", slotLabel(slot.name)}, {"base", slot.base},
+                             {"object", slot.object}});
+    }
+    Json result = Json::object();
+    result["count"] = slots.size();
+    result["slots"] = std::move(slots);
+    result["materials_file"] = nullptr;
+    result["materials"] = nullptr;
+    if (!read.report.materialsFile.empty()) {
+        result["materials_file"] = pathToUtf8(read.report.materialsFile);
+        std::ifstream file(read.report.materialsFile, std::ios::binary);
+        if (file) {
+            Json parsed = Json::parse(file, nullptr, false);
+            if (!parsed.is_discarded()) {
+                result["materials"] = std::move(parsed);
+            }
+        }
+    }
+    Answer answer = success(command, std::move(result));
+    if (exportReportOutOfDate(read.report, folder)) {
+        answer.warnings.push_back({"out_of_date", "This export was made from an older build. Export again to bring the "
+                                                  "files up to date."});
+    }
+    return answer;
+}
+
 // Answers with the last export report of the project, with an out_of_date warning when it comes from an older
 // build than the last one, as the app's Export window marks it.
 Answer exportReport(const std::string& command, const ExportArgs& options, const RunContext& context) {
@@ -80,7 +138,7 @@ Answer exportReport(const std::string& command, const ExportArgs& options, const
     if (!read.status.ok()) {
         return failure(command, read.status);
     }
-    Answer answer = success(command, exportReportToJson(read.report));
+    Answer answer = success(command, reportResult(read.report));
     if (exportReportOutOfDate(read.report, folder)) {
         answer.warnings.push_back({"out_of_date", "This export was made from an older build. Export again to bring the "
                                                   "files up to date."});
@@ -165,7 +223,7 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     if (!report.status.ok()) {
         return failure(command, report.status);
     }
-    Answer answer = success(command, exportReportToJson(report));
+    Answer answer = success(command, reportResult(report));
     if (options.check) {
         for (const QualityCheckResult& check : report.checks) {
             if (check.status == QualityStatus::Fail) {
@@ -451,6 +509,9 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
     if (what[0] == "report" && what.size() == 1) {
         return exportReport("export", args, context);
     }
+    if (what[0] == "slots" && what.size() == 1) {
+        return exportSlots(args, context);
+    }
     if (what[0] == "cancel" && what.size() == 1 && plain) {
         return cancelRunning("export", context, args.project);
     }
@@ -467,7 +528,7 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
         return optionSwitch(what, args, context);
     }
     return badArguments("export", "bad_arguments",
-                        "Unknown form of 'export'. Use: export, export report, export cancel, export groups, export groups "
+                        "Unknown form of 'export'. Use: export, export report, export slots, export cancel, export groups, export groups "
                         "rename|merge|move|new|reset, export kit, export kit on|off, export gameplay, export "
                         "gameplay on|off, export licenses, export licenses on|off.");
 }
@@ -481,6 +542,7 @@ std::vector<CommandSpec> exportCommands() {
         "Export the last build as plain FBX files for any tool behind the quality checks. "
         "With --check, only run the checks. With --force, export past failed checks. "
         "'export report' shows the last export report and 'export cancel' stops a running export. "
+        "'export slots' lists the part slots of the last export. "
         "'export groups' lists the files a grouped export writes. "
         "'export groups rename <group> --name <text>', 'export groups merge <group> --into <group>', "
         "'export groups move <kind>:<id> --to <group>' (<kind>:* for every object of a kind), "
@@ -493,7 +555,7 @@ std::vector<CommandSpec> exportCommands() {
     spec.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ExportArgs>();
         sub.add_option("what", options->what,
-                       "Nothing to export; 'report'; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
+                       "Nothing to export; 'report'; 'slots'; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
                        "group or member; 'kit', 'gameplay' or 'licenses' with on or off.")
             ->expected(0, 3);
         addProjectOption(sub, options->project);

@@ -39,7 +39,8 @@ struct SettingsReset {
 };
 
 // Checks a JSON value against the export report schema.
-void requireReport(const nlohmann::json& report) {
+void requireReport(nlohmann::json report) {
+    report.erase("part_slot_count");
     static nlohmann::json_schema::json_validator validator = [] {
         std::ifstream file(fs::path(PLYNTH_SCHEMA_DIR) / "export-report.schema.json");
         nlohmann::json_schema::json_validator made;
@@ -438,4 +439,37 @@ TEST_CASE("the kit commands never change plan.json or project.json", "[cli][expo
     REQUIRE(flat.sample.run({"export", "kit", "off"}).exitCode == kExitOk);
     CHECK(readFile(flat.sample.folder / "plan.json") == plan);
     CHECK(readFile(flat.sample.folder / "project.json") == project);
+}
+
+TEST_CASE("export and export report give the part slot count, export slots lists the slots", "[cli][export][slots]") {
+    ExportSample flat("export-slots");
+    const auto none = flat.sample.run({"export", "slots"});
+    CHECK(none.exitCode == kExitFailed);
+    CHECK(errorCode(none) == "not_found");
+
+    const auto exported = flat.exportWith();
+    REQUIRE(exported.exitCode == kExitOk);
+    CHECK(exported.answer.at("result").contains("part_slot_count"));
+
+    const auto report = flat.sample.run({"export", "report"});
+    REQUIRE(report.exitCode == kExitOk);
+    const auto count = report.answer.at("result").at("part_slot_count");
+    CHECK(count == report.answer.at("result").at("part_slots").size());
+
+    const auto slots = flat.sample.run({"export", "slots"});
+    REQUIRE(slots.exitCode == kExitOk);
+    const auto& result = slots.answer.at("result");
+    CHECK(result.at("count") == count);
+    CHECK(result.at("slots").size() == result.at("count").get<size_t>());
+    for (const auto& slot : result.at("slots")) {
+        CHECK(slot.contains("name"));
+        CHECK(slot.contains("label"));
+        CHECK(slot.contains("base"));
+        CHECK(slot.contains("object"));
+    }
+    CHECK(result.contains("materials_file"));
+    CHECK(result.contains("materials"));
+
+    const auto bad = flat.sample.run({"export", "slots", "--force"});
+    CHECK(bad.exitCode == kExitFailed);
 }

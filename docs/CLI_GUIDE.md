@@ -3126,6 +3126,7 @@ plynth export --check
 plynth export --force
 plynth export --project D:\Plans\MyApartment --quiet
 plynth export report
+plynth export slots
 ```
 
 | Option | Meaning |
@@ -3179,6 +3180,23 @@ When the report comes from an older build than the last good one, the answer has
 ```json
 {"ok":true,"command":"export","result":{"format":"plynth-export-report","version":1,"ok":true,"exported":true},"warnings":[{"code":"out_of_date","message":"This export was made from an older build. Export again to bring the files up to date."}]}
 ```
+
+#### export slots
+
+Lists the part slots of the last export, read from `export\export_report.json`. A part slot is a material slot for one part of the building, for example one side of one wall. It takes only `--project`. It is `not_found` when the project has never been exported or checked, and has the same `out_of_date` warning as `export report`.
+
+```
+plynth export slots
+```
+
+```json
+{"ok":true,"command":"export","result":{"count":1,"slots":[{"name":"Wall_w3_Left","label":"Wall w3 Left","base":"Exterior_Wall","object":"f1_Walls"}],"materials_file":"D:/Plans/MyApartment/export/MyApartment_materials.json","materials":{}},"warnings":[]}
+```
+
+- `name` is the part slot, `base` is the shared slot whose material it shows, and `object` is the exported object it is on.
+- `label` is the slot name with spaces for underscores.
+- `materials_file` is the materials file the export wrote, or `null` when it wrote none. `materials` holds its contents, or `null` when there is no file or it cannot be read.
+- `export` and `export report` also have `part_slot_count`, the number of part slots, next to the saved report fields.
 
 ### export groups
 
