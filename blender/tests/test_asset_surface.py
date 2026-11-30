@@ -53,7 +53,7 @@ class UprightTests(SurfaceTest):
     def test_turn_order_and_pivot(self):
         result = self.clean("lying_chair", rotate_x=90, rotate_y=90)
         np.testing.assert_allclose(self.size(result), (1.1, 0.4, 0.5), atol=1e-3)
-        self.open_asset()
+        bpy.ops.wm.open_mainfile(filepath=self.path("item_lying_chair", "asset.blend"))
         low = min(v.co.z for obj in bpy.data.objects if obj.type == "MESH" for v in obj.data.vertices)
         self.assertAlmostEqual(low, 0.0, places=4)
         result = self.clean("lying_chair", rotate_x=90, rotate_z=90)

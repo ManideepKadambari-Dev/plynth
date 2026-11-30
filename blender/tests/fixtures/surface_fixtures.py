@@ -13,7 +13,7 @@ import bpy
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from import_fixtures import add_box, add_mesh, new_material, save  # noqa: E402
+from import_fixtures import add_box, add_mesh, new_material, reset, save  # noqa: E402
 
 # The chair: a body 0.5 wide (X), 1.0 along Y and 0.4 along Z, and a knob 0.1 high on its Y end. Made with Y up, so it
 # lies on its back once Z is up; a quarter turn about X stands it upright, 1.1 high.
@@ -78,6 +78,7 @@ def bench_shape():
 
 # Writes the chair lying on its back.
 def make_lying_chair(path):
+    reset()
     body = add_box("body", CHAIR_BODY)
     knob = add_box("knob", CHAIR_KNOB, (0.0, CHAIR_BODY[1] / 2.0 + CHAIR_KNOB[1] / 2.0, 0.0))
     material, _ = new_material("Paint")
@@ -88,6 +89,7 @@ def make_lying_chair(path):
 
 # Writes a cube with the brick on generated coordinates and no UV map at all.
 def make_brick_cube(path):
+    reset()
     cube = add_box("cube", (0.5, 0.5, 0.5), (0.0, 0.0, 0.25))
     cube.data.uv_layers.remove(cube.data.uv_layers[0])
     cube.data.materials.append(brick_material("Brick"))
@@ -96,6 +98,7 @@ def make_brick_cube(path):
 
 # Writes the curved bench with the brick on the Texture Coordinate Object output.
 def make_brick_bench(path):
+    reset()
     points, faces = bench_shape()
     bench = add_mesh("bench", points, faces)
     bench.data.uv_layers.remove(bench.data.uv_layers[0])
@@ -105,6 +108,7 @@ def make_brick_bench(path):
 
 # Writes a cube whose colour mixes with a Fresnel.
 def make_fresnel_cube(path):
+    reset()
     cube = add_box("cube", (0.5, 0.5, 0.5), (0.0, 0.0, 0.25))
     cube.data.materials.append(fresnel_material("Glow"))
     save(path)
