@@ -76,7 +76,7 @@ public:
         const Floor& floor = *input.floor;
         const double level = input.levels && input.floorIndex < input.levels->size() ? (*input.levels)[input.floorIndex] : 0.0;
         for (const Stair& stair : floor.stairs) {
-            if (!stair.cheeks) continue;
+            if (!stair.cheeks || stair.asset) continue;
             const StairLayout layout = stairLayout(input.project->plan, floor, stair);
             if (!layout.status.ok() || layout.riserCount < 2) continue;
             if (stair.type != kStraightStairId) {

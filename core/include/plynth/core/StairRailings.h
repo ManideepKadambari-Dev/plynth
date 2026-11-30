@@ -16,9 +16,10 @@ namespace plynth {
 //   railing  along each open side of a stair, kStairSideOffset in from its edge: a rail at the railing height
 //            above the steps, passing over the middle of each step and level across landings, and posts at
 //            most kMaxPostSpacing apart. A side whose rail runs within kRailingWallGap of a wall's face gets
-//            none. A spiral stair gets its outer side only.
-//   guard    round the stair's hole on the floor above, at that floor's level, leaving the edge nearest the
-//            arrival point open, with the same rail height and post spacing, and none along walls.
+//            none. A spiral stair gets its outer side only. An asset stair gets none: the asset brings its own.
+//   guard    round the stair's hole on the floor above (an asset stair's box too), at that floor's level, leaving
+//            the edge nearest the arrival point open, with the same rail height and post spacing, and none along
+//            walls.
 // Rails and posts use the railing style's profile, centred on the path. Every collision piece is a convex prism.
 
 inline constexpr double kStairSideOffset = 0.04;

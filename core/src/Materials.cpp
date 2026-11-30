@@ -354,7 +354,13 @@ std::vector<std::string> materialsUsed(const Project& project)
             add(roomFloorMaterial(project, room));
             add(roomCeilingMaterial(project, room));
         }
-        for (const Stair& stair : floor.stairs) add(stairMaterial(project, stair));
+        for (const Stair& stair : floor.stairs) {
+            if (!stair.asset) {
+                add(stairMaterial(project, stair));
+                continue;
+            }
+            for (const ItemMaterial& m : stair.asset->materials) used.insert(m.material);
+        }
         for (const Deck& deck : floor.decks) {
             add(deckMaterial(project, deck));
             if (deck.skirt) add(deckSkirtMaterial(project, deck));

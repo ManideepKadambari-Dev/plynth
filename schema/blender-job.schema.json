@@ -740,7 +740,7 @@
         },
         "index": { "description": "The roof's index for a roof, 0 otherwise.", "type": "integer", "minimum": 0 },
         "hulls": {
-          "description": "Point sets in world X, Y and Z; the build makes the convex hull of each. Only roofs and a ramp's sloped step (stair) have any.",
+          "description": "Point sets in world X, Y and Z; the build makes the convex hull of each. Only roofs, a ramp's sloped step and a straight asset stair have any.",
           "type": "array",
           "items": { "type": "array", "minItems": 4, "items": { "$ref": "#/definitions/xyz" } }
         },
@@ -876,6 +876,34 @@
       }
     },
     "partRing3": {"type": "array", "minItems": 3, "items": {"$ref": "#/definitions/xyz"}},
+    "stairAsset": {
+      "description": "The catalog asset a stair is built from instead of steps (core/include/plynth/core/StairAssets.h, schema/blender-job-stair-asset.schema.json). The worker makes a real copy of the asset's objects, leaves out hidden_parts, puts each slot's library material on, joins what is left into one mesh object <floor>_<stair>_Stair with its pivot (bottom centre) at location, turned about Z by rotation_z and scaled along its own axes.",
+      "type": "object",
+      "required": ["id", "location", "rotation_z", "scale"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "description": "The asset's catalog id.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+        "location": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+        "rotation_z": { "description": "Radians about Z.", "type": "number" },
+        "scale": { "description": "1 on x and y; z from 0.9 to 1.1 so the top step meets the floor above.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0 } },
+        "materials": {
+          "description": "Library materials on slots of the asset, only those the asset still has. material null: missing or broken, the slot keeps the asset's own material. Left out when empty.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["slot", "material", "build_slot"],
+            "additionalProperties": false,
+            "properties": {
+              "slot": { "description": "The material's name in the asset.", "type": "string", "minLength": 1, "maxLength": 128 },
+              "material": { "oneOf": [ { "$ref": "#/definitions/catalogId" }, { "type": "null" } ] },
+              "build_slot": { "$ref": "#/definitions/slotRef" }
+            }
+          }
+        },
+        "hidden_parts": { "description": "Object names of the asset left out, also of its collision hull. Left out when empty.", "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/definitions/catalogId" } }
+      }
+    },
     "railingAsset": {
       "description": "One catalog post or panel of a railing, placed like an opening asset: the asset's pivot at location, turned about Z, scaled along its own axes.",
       "type": "object",
@@ -1212,7 +1240,7 @@
           }
         },
         "stairs": {
-          "description": "Stairs that climb from this floor and can be built (core/include/plynth/core/Stairs.h). Object SM_<floor>_<stair>_Stair, plynth_kind stair; each step a closed prism. Neutral surface Stair.",
+          "description": "Stairs that climb from this floor and can be built (core/include/plynth/core/Stairs.h). Object SM_<floor>_<stair>_Stair, plynth_kind stair; each step a closed prism. Neutral surface Stair. A stair with asset is the joined copy of that asset instead (blender-job-stair-asset.schema.json).",
           "type": "array",
           "items": {
             "type": "object",
@@ -1229,7 +1257,6 @@
               "slot": { "description": "Stair, or the same with the material added.", "$ref": "#/definitions/slotRef" },
               "steps": {
                 "type": "array",
-                "minItems": 1,
                 "items": {
                   "type": "object",
                   "required": ["part", "outline", "bottom", "top"],
@@ -1243,8 +1270,12 @@
                   }
                 }
               },
-              "hole": { "description": "The footprint cut through the slab and the rooms above.", "$ref": "#/definitions/polygon" }
-            }
+              "hole": { "description": "The footprint cut through the slab and the rooms above.", "$ref": "#/definitions/polygon" },
+              "asset": { "description": "Set when the stair is built from a catalog asset: steps is then empty and the asset is in the job's assets list.", "$ref": "#/definitions/stairAsset" }
+            },
+            "if": { "required": ["asset"] },
+            "then": { "properties": { "steps": { "maxItems": 0 } } },
+            "else": { "properties": { "steps": { "minItems": 1 } } }
           }
         },
         "roofs": {

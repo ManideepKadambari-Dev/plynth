@@ -15,6 +15,7 @@ add_library(plynth_core STATIC
     src/catalog/AssetImport.cpp
     src/catalog/AssetInfo.cpp
     src/catalog/ItemOverrides.cpp
+    src/catalog/StairAssetInfo.cpp
     src/catalog/CatalogNames.cpp
     src/catalog/AssetCatalog.cpp
     src/catalog/MaterialClass.cpp
@@ -56,6 +57,7 @@ add_library(plynth_core STATIC
     src/JobProgress.cpp
     src/MaterialDefaults.cpp
     src/Materials.cpp
+    src/StairAssets.cpp
     src/Stairs.cpp
     src/Decks.cpp
     src/Site.cpp
@@ -108,6 +110,7 @@ add_library(plynth_core STATIC
     src/commands/GeneratorCommands.cpp
     src/commands/StackCommands.cpp
     src/commands/MaterialCommands.cpp
+    src/commands/StairAssetCommands.cpp
     src/commands/StairCommands.cpp
     src/commands/DeckCommands.cpp
     src/commands/RailingCommands.cpp

@@ -616,6 +616,7 @@ std::vector<CollisionShape> floorCollision(const Floor& floor, const FloorBuild&
                 addSlopedHull(stair.hulls, step);
             }
         }
+        if (built.asset && built.asset->hull.size() >= 4) stair.hulls.push_back(built.asset->hull);
         if (!stair.pieces.empty() || !stair.hulls.empty()) shapes.push_back(std::move(stair));
     }
 

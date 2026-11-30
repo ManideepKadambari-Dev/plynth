@@ -116,8 +116,11 @@ using Json = nlohmann::ordered_json;
 //         sides has one entry per polygon and one name per ring edge (SlabPolygonSides); tops are the ledges,
 //         faces at top with the edge material and the edge slot.
 //   stair: {"id", "type", "to_floor", "rise", "riser_count", "riser", "material", "slot",
-//           "steps": [{"part": "step", "outline": [[x, y], ...], "bottom", "top"}], "hole": polygon}
+//           "steps": [{"part": "step", "outline": [[x, y], ...], "bottom", "top"}], "hole": polygon,
+//           "asset": stair asset}
 //          a ramp's step also has "sloped_top": [z, ...], one world Z per outline point (StairStepBuild)
+//          asset only on a stair built from a catalog asset (schema/blender-job-stair-asset.schema.json); steps is
+//          then empty, the asset is in "assets", and material and slot stay as for a plain stair but colour nothing
 //   roof: {"index", "section", "type", "faces": [{"part": "covering", "outline": [[x, y, z], ...],
 //          "holes": [[[x, y, z], ...], ...], "material", "slot"}]}
 //   collision entry: {"target": {"kind", "id"}, "index", "pieces": [piece, ...],
@@ -250,9 +253,15 @@ struct BuildSettings {
 // part_failed (error: the part's mesh could not be made and is left out; object the part's plynth_id). The
 // makers' own codes are in their headers, for example canopy_outline_invalid, canopy_type_fallback,
 // canopy_unsupported and floor_overhang (Canopies.h).
+// Stair assets: each asset stair's asset joins "assets" like an item's (BuildAssetState with its materialNames and
+// parts). Found by core: missing_asset and asset_broken (errors, object the stair: the stair is built by its type
+// instead, and its hole, guard and side railings follow that type), then stairAssetProblems
+// (catalog/StairAssetInfo.h), then the stair's own problems. A look material that is missing or broken gets
+// missing_material or material_broken with the stair as object, and its slot keeps the asset's material.
 // Railing assets (RailingAssets.h): missing_asset and asset_broken (errors, object the railing, the style's own
 // posts or infill are built) and asset_unmeasured (warning, the same).
-// Light strips (LightStrips.h): light_strip_stair_missing (error, object the strip).
+// Light strips (LightStrips.h): light_strip_stair_missing (error, object the strip), light_strip_stair_asset
+// (warning, the same).
 // Generator items (GeneratorBuild.h): found by core missing_generator, generator_broken (errors),
 // generator_unavailable, generator_changed (warnings); found by the worker generator_failed (error),
 // generator_unavailable, generator_size (warnings). object is the item. generator_unavailable from runBuild,

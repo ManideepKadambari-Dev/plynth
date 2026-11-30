@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:blender-job-stair-asset:1",
+  "title": "Plynth build job stair asset",
+  "description": "The \"asset\" field of a build job stair (blender-job.schema.json): the catalog asset the stair is built from instead of steps (StairAssets.h). The stair's steps list is then empty and the asset is in the job's assets list. The worker makes a real copy of the asset's objects, leaves out hidden_parts, puts each slot's library material on, joins what is left into one mesh object <floor>_<stair>_Stair (plynth_kind \"stair\", plynth_id the stair, custom property plynth_asset the asset id) in its floor's collection, with its pivot (bottom centre) at location, turned about Z by rotation_z and scaled along its own axes. It is never an instance. Positions are world metres (X plan x, Y minus plan y, Z up).",
+  "type": "object",
+  "required": ["id", "location", "rotation_z", "scale"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "description": "The asset's catalog id.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+    "location": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+    "rotation_z": { "description": "Radians about Z.", "type": "number" },
+    "scale": {
+      "description": "1 on x and y; z from 0.9 to 1.1 so the top step meets the floor above.",
+      "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0 }
+    },
+    "materials": {
+      "description": "Library materials on slots of the asset, only those the asset still has. material null: missing or broken (reported by core), the slot keeps the asset's own material. build_slot names an entry of the job's slots, made as for an item. Mapped by the asset's own UVs, one UV unit one tile. Left out when empty.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["slot", "material", "build_slot"],
+        "additionalProperties": false,
+        "properties": {
+          "slot": { "description": "The material's name in the asset.", "type": "string", "minLength": 1, "maxLength": 128 },
+          "material": { "oneOf": [ { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 }, { "type": "null" } ] },
+          "build_slot": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "hidden_parts": {
+      "description": "Object names of the asset left out, also of its collision hull. Left out when empty.",
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 }
+    }
+  }
+}

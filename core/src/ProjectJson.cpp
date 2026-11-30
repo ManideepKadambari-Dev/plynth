@@ -299,6 +299,50 @@ GeneratorUse readGeneratorUse(const Json& j, const std::string& where)
     return g;
 }
 
+// Reads a list of library materials on slots, "materials" of an item or a stair asset.
+std::vector<ItemMaterial> readLookMaterials(const Json& j, const std::string& where)
+{
+    return readList<ItemMaterial>(j, "materials", where, [](const Json& m, const std::string& at) {
+        expectObject(m, at, {"slot", "material"});
+        return ItemMaterial{getString(m, "slot", at), getString(m, "material", at)};
+    });
+}
+
+// Reads a list of hidden part names, "hidden_parts" of an item or a stair asset.
+std::vector<std::string> readLookParts(const Json& j, const std::string& where)
+{
+    std::vector<std::string> out;
+    if (const Json* parts = getArray(j, "hidden_parts", where, false)) {
+        for (std::size_t i = 0; i < parts->size(); ++i) {
+            const std::string at = child(child(where, "hidden_parts"), std::to_string(i));
+            if (!(*parts)[i].is_string()) refuse("This value must be text.", at);
+            out.push_back((*parts)[i].get<std::string>());
+        }
+    }
+    return out;
+}
+
+// A list of library materials as JSON.
+Json lookMaterialsToJson(const std::vector<ItemMaterial>& list)
+{
+    Json materials = Json::array();
+    for (const ItemMaterial& m : list) {
+        Json jm = Json::object();
+        jm["slot"] = m.slot;
+        jm["material"] = m.material;
+        materials.push_back(std::move(jm));
+    }
+    return materials;
+}
+
+// A list of hidden part names as JSON.
+Json lookPartsToJson(const std::vector<std::string>& list)
+{
+    Json hidden = Json::array();
+    for (const std::string& part : list) hidden.push_back(part);
+    return hidden;
+}
+
 // Reads one placed item.
 Item readItem(const Json& j, const std::string& where)
 {
@@ -325,24 +369,34 @@ Item readItem(const Json& j, const std::string& where)
     it.size.depth = getNumber(*sit, "depth", at);
     it.size.height = getNumber(*sit, "height", at);
     it.on = getOptionalString(j, "on", where);
-    it.materials = readList<ItemMaterial>(j, "materials", where, [](const Json& m, const std::string& at) {
-        expectObject(m, at, {"slot", "material"});
-        return ItemMaterial{getString(m, "slot", at), getString(m, "material", at)};
-    });
-    if (const Json* parts = getArray(j, "hidden_parts", where, false)) {
-        for (std::size_t i = 0; i < parts->size(); ++i) {
-            const std::string at = child(child(where, "hidden_parts"), std::to_string(i));
-            if (!(*parts)[i].is_string()) refuse("This value must be text.", at);
-            it.hiddenParts.push_back((*parts)[i].get<std::string>());
-        }
-    }
+    it.materials = readLookMaterials(j, where);
+    it.hiddenParts = readLookParts(j, where);
     return it;
+}
+
+// Reads the asset of a stair.
+StairAsset readStairAsset(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"id", "size", "top", "materials", "hidden_parts"});
+    StairAsset a;
+    a.id = getString(j, "id", where);
+    auto sit = j.find("size");
+    if (sit == j.end()) refuse("The field \"size\" is missing.", child(where, "size"));
+    const std::string at = child(where, "size");
+    expectObject(*sit, at, {"width", "depth", "height"});
+    a.size.width = getNumber(*sit, "width", at);
+    a.size.depth = getNumber(*sit, "depth", at);
+    a.size.height = getNumber(*sit, "height", at);
+    a.top = getNumber(j, "top", where);
+    a.materials = readLookMaterials(j, where);
+    a.hiddenParts = readLookParts(j, where);
+    return a;
 }
 
 // Reads one stair.
 Stair readStair(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"id", "type", "x", "y", "rotation", "width", "turn", "material", "rise", "cheeks", "railing"});
+    expectObject(j, where, {"id", "type", "x", "y", "rotation", "width", "turn", "material", "rise", "cheeks", "railing", "asset"});
     Stair st;
     st.id = getString(j, "id", where);
     if (j.contains("type")) st.type = getString(j, "type", where);
@@ -359,6 +413,7 @@ Stair readStair(const Json& j, const std::string& where)
     st.rise = getOptionalNumber(j, "rise", where);
     st.cheeks = getBoolOr(j, "cheeks", where, false);
     st.railing = getBoolOr(j, "railing", where, true);
+    if (auto ait = j.find("asset"); ait != j.end() && !ait->is_null()) st.asset = readStairAsset(*ait, child(where, "asset"));
     return st;
 }
 
@@ -1039,17 +1094,8 @@ Json planToJson(const Plan& plan)
             ji["size"] = std::move(size);
             ji["generator"] = it.generator ? generatorUseToJson(*it.generator) : Json(nullptr);
             ji["on"] = optString(it.on);
-            Json materials = Json::array();
-            for (const ItemMaterial& m : it.materials) {
-                Json jm = Json::object();
-                jm["slot"] = m.slot;
-                jm["material"] = m.material;
-                materials.push_back(std::move(jm));
-            }
-            ji["materials"] = std::move(materials);
-            Json hidden = Json::array();
-            for (const std::string& part : it.hiddenParts) hidden.push_back(part);
-            ji["hidden_parts"] = std::move(hidden);
+            ji["materials"] = lookMaterialsToJson(it.materials);
+            ji["hidden_parts"] = lookPartsToJson(it.hiddenParts);
             items.push_back(std::move(ji));
         }
         jf["items"] = std::move(items);
@@ -1074,6 +1120,21 @@ Json planToJson(const Plan& plan)
             js["rise"] = optNumber(st.rise);
             js["cheeks"] = st.cheeks;
             js["railing"] = st.railing;
+            if (st.asset) {
+                Json ja = Json::object();
+                ja["id"] = st.asset->id;
+                Json size = Json::object();
+                size["width"] = st.asset->size.width;
+                size["depth"] = st.asset->size.depth;
+                size["height"] = st.asset->size.height;
+                ja["size"] = std::move(size);
+                ja["top"] = st.asset->top;
+                ja["materials"] = lookMaterialsToJson(st.asset->materials);
+                ja["hidden_parts"] = lookPartsToJson(st.asset->hiddenParts);
+                js["asset"] = std::move(ja);
+            } else {
+                js["asset"] = nullptr;
+            }
             stairs.push_back(std::move(js));
         }
         jf["stairs"] = std::move(stairs);
@@ -1693,6 +1754,9 @@ Status migratePlan8To9(Json& json)
         }
         addEmptyListToEach(floor, "items", "materials");
         addEmptyListToEach(floor, "items", "hidden_parts");
+        if (auto stairs = floor.find("stairs"); stairs != floor.end() && stairs->is_array()) {
+            for (Json& stair : *stairs) addMissing(stair, "asset", nullptr);
+        }
         if (auto railings = floor.find("railings"); railings != floor.end() && railings->is_array()) {
             for (Json& railing : *railings) {
                 addMissing(railing, "post_asset", nullptr);

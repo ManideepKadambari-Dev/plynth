@@ -3,11 +3,13 @@
 #include "plynth/core/Decks.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/Rooms.h"
+#include "plynth/core/StairAssets.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/WallGeometry.h"
 #include "plynth/core/commands/GroundCommands.h"
 
 #include "ClipperInclude.h"
+#include "StairAssetCheck.h"
 
 #include <algorithm>
 #include <cmath>
@@ -214,7 +216,7 @@ Status checkStair(const Stair& stair)
     if (stair.rise && !(std::isfinite(*stair.rise) && *stair.rise >= 0.1 - 1e-9 && *stair.rise <= 6.0 + 1e-9)) {
         return fail(ErrorCode::InvalidValue, "The stair rise must be from 0.1 to 6 metres.");
     }
-    return {};
+    return checkStairAssetValues(stair, {});
 }
 
 // Works out a stair on its floor, whether or not the plan holds it yet.
@@ -254,7 +256,11 @@ StairLayout previewStairLayout(const Plan& plan, const Floor& floor, const Stair
     input.turn = stair.turn;
     input.riserCount = std::max(2, static_cast<int>(std::ceil(input.rise / kMaxRiser - 1e-9)));
     input.riser = input.rise / input.riserCount;
-    const StairShape shape = type->shape(input);
+    if (stair.asset && stair.type == kRampStairId) {
+        layout.status = fail(ErrorCode::InvalidValue, "A ramp cannot use a stair asset.");
+        return layout;
+    }
+    const StairShape shape = stair.asset ? StairShape{} : type->shape(input);
 
     layout.rise = input.rise;
     layout.riserCount = input.riserCount;
@@ -267,6 +273,18 @@ StairLayout previewStairLayout(const Plan& plan, const Floor& floor, const Stair
     const auto toPlan = [&](Vec2 p) {
         return Vec2{stair.x + p.y * climb.x + p.x * right.x, stair.y + p.y * climb.y + p.x * right.y};
     };
+
+    if (stair.asset) {
+        const StairAssetFrame frame = stairAssetFrame(stair);
+        for (const Vec2& p : frame.footprint) layout.footprint.push_back(toPlan(p));
+        if (signedArea(layout.footprint) < 0.0) std::reverse(layout.footprint.begin(), layout.footprint.end());
+        for (const Vec2& p : frame.walkLine) layout.walkLine.push_back(toPlan(p));
+        if (!layout.walkLine.empty()) layout.arrival = layout.walkLine.back();
+        for (std::size_t i = 1; i < layout.walkLine.size(); ++i) {
+            layout.length += distance(layout.walkLine[i - 1], layout.walkLine[i]);
+        }
+        return layout;
+    }
 
     for (const StairStep& source : shape.steps) {
         StairStep step = source;
@@ -532,6 +550,25 @@ bool addRampProblems(const Stair& stair, const StairLayout& layout, std::vector<
     return false;
 }
 
+// The warning for an asset stair that has to stretch more than it may.
+void addAssetStretchProblem(const Stair& stair, const StairLayout& layout, std::vector<StairProblem>& out)
+{
+    if (!stair.asset) return;
+    const double stretch = stairAssetStretch(stair, layout.rise);
+    if (stretch <= kMaxStairAssetStretch + 1e-9) return;
+    const double reach = stair.asset->top * stairAssetScaleZ(stair, layout.rise);
+    const double miss = std::fabs(layout.rise - reach);
+    char percent[16];
+    std::snprintf(percent, sizeof percent, "%.0f", stretch * 100.0);
+    const std::string where = stair.rise ? "the height it climbs" : "the floor above";
+    out.push_back({stair.id, "stair_asset_stretched", false,
+                   stairLabel(stair) + " would need to stretch " + percent + " percent to climb " + heightText(layout.rise) +
+                       ", more than the " + std::to_string(static_cast<int>(kMaxStairAssetStretch * 100.0 + 0.5)) +
+                       " percent allowed, so its top step " + (reach < layout.rise ? "stops " : "rises ") + heightText(miss) +
+                       (reach < layout.rise ? " short of " : " past ") + where + ".",
+                   {}});
+}
+
 // Says whether a floor lies below the ground level floor.
 bool belowGround(const Plan& plan, const Floor& floor)
 {
@@ -562,6 +599,7 @@ std::vector<StairProblem> stairProblems(const Plan& plan, const Floor& floor)
         const StairLayout layout = stairLayout(plan, floor, stair);
         if (!layout.status.ok() || layout.footprint.empty()) continue;
         if (addRampProblems(stair, layout, out)) continue;
+        addAssetStretchProblem(stair, layout, out);
         if (stair.rise) {
             addOutsideStepProblems(plan, floor, stair, layout, out);
             continue;
