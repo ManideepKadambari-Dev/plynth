@@ -13,6 +13,10 @@ NAME_LISTS = {
     "vector": "get_vector_parameter_names",
 }
 
+# The feature that older and newer engines may not let Python connect, which is a warning and not a failure.
+ENGINE_LIMIT = "shading_model"
+ENGINE_LIMIT_NOTE = " (engine limit)"
+
 # The folder, inside Materials/, where the check makes its short lived instances.
 SCRATCH = "_ParentCheck"
 
@@ -24,14 +28,20 @@ def run(ctx):
     if not ctx.pack:
         return "pass", "Pack with materials is off, so there are no parent materials."
     problems = []
+    limits = []
     for blend, name in PARENTS.items():
         material = ue.load(ctx.materials_folder + "/" + name)
         if not isinstance(material, unreal.Material):
             problems.append("%s is missing" % name)
             continue
-        problems += check_parent(ctx, blend, name, material)
+        found = check_parent(ctx, blend, name, material)
+        problems += [item for item in found if not item.endswith(ENGINE_LIMIT_NOTE)]
+        limits += [item for item in found if item.endswith(ENGINE_LIMIT_NOTE)]
     if problems:
         return "fail", "%d parent problems: %s." % (len(problems), "; ".join(problems[:10]))
+    if limits:
+        return "warning", "%s. This engine's Python cannot connect them, so skin and clear coat do nothing." % (
+            "; ".join(limits[:10]))
     return "pass", "All %d parents have every parameter and every feature switch compiles on its own." % len(PARENTS)
 
 
@@ -45,8 +55,12 @@ def check_parent(ctx, blend, name, material):
     if missing:
         problems.append("%s lacks %s" % (name, ", ".join(missing[:8])))
     fallen = fallen_features(ue.get_tag(material, TAG_PARENT_PROBLEMS))
+    limited = [item for item in fallen if item == ENGINE_LIMIT]
+    fallen = [item for item in fallen if item != ENGINE_LIMIT]
     if fallen:
         problems.append("%s could not build %s" % (name, ", ".join(fallen)))
+    if limited:
+        problems.append("%s has no %s outputs%s" % (name, "shading model", ENGINE_LIMIT_NOTE))
     if not missing:
         problems += compile_problems(ctx, blend, name, material)
     return problems
