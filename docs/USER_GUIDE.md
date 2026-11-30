@@ -1834,6 +1834,57 @@ Plynth never keeps your engine materials. The engine does. When you build and ex
 
 Some slot names depend on counts that can change. If you add a roof section, the roof numbers of the sections after it can move, and so can the plane number of a covering face when the roof's shape changes. Check the list after such an edit.
 
+## Materials in Unreal Engine
+
+The Unreal Engine link makes real, adjustable materials, not flat copies. Everything below is made inside your Unreal project, under `Content/Plynth/<building name>/Materials/`. Switch **Pack with materials** off and none of it is made.
+
+### The materials file
+
+Every export, plain or for a link, writes `export\<Name>_materials.json` beside the FBX files. It lists each Plynth material of the building once, with its class (see "Material classes"), its texture files, whether it is opaque, cut out (masked) or see-through (translucent), whether it shows both sides, and the settings below. It also lists every material slot of the meshes and the material each one shows. It does not belong to Unreal: any engine or script can read it, and a link for another engine makes its materials from the same file. `plynth export slots` prints it. Plynth never reads it back.
+
+### Parents and class instances
+
+Unreal gets three parent materials, `M_Plynth_Opaque`, `M_Plynth_Masked` and `M_Plynth_Translucent`, with every setting and feature below. On top of them, Plynth makes one **class instance** for each class the building uses, for example `MI_Class_Wood`, and one **material instance** for each Plynth material, for example `MI_OakPlanks`, whose parent is its class instance. A material used both on one side and on both sides gets two instances.
+
+- Plynth sets on a material instance only its textures, its plain values, its size in the world and the glow of light strips. Every other setting is left unset, so the class instance decides.
+- A class instance is made when it is missing and is never changed again. Change it to change every material of that class at once. Delete it and Plynth makes it again with its defaults at the next send.
+- A material instance you changed is yours. Plynth leaves it as it is, warns that it did, and does not delete it, even when the material is no longer in the building. Change a Plynth value in Plynth and the instance you did not touch is updated.
+
+### Settings
+
+Each material has these settings, all at their neutral value from Plynth. Change them in Unreal on the material instance or on its class instance.
+
+| Setting | What it does |
+|---|---|
+| `UseWorldMapping`, `WorldTileSize` | Lay the picture on the surface by its place in the world instead of the mesh's UVs. The size is the material's tile size in metres. |
+| `Tiling`, `Offset`, `Rotation` | Scale, move and turn the picture. Rotation is in degrees. |
+| `Tint` | Multiplies the base color. |
+| `RoughnessScale`, `MetallicScale` | Scale the roughness and metallic values or pictures. |
+| `NormalStrength`, `OcclusionStrength` | How strong the normal map and the occlusion map are. |
+
+### Feature switches
+
+These are switched off. Turn one on in a material instance, or in a class instance for all its materials, and give it the pictures it needs. Plynth has no picture for them yet, except the glow of light strips.
+
+| Switch | Parameters it adds |
+|---|---|
+| `UseHeight` | `HeightMap`, `HeightScale`, `ParallaxSteps`: depth in the surface (parallax occlusion). |
+| `UseEmissive` | `UseEmissiveMap`, `EmissiveMap`, `EmissiveColor`, `EmissiveStrength`: a glow. Plynth turns this on by itself for light strips. |
+| `UseDetailNormal` | `DetailNormalMap`, `DetailTiling`, `DetailNormalStrength`: a fine normal map laid over the first. |
+| `UseMacroVariation` | `MacroVariationMap`, `MacroScale`, `MacroStrength`: a large soft pattern that breaks up repeats. It has a noise picture ready. |
+| `UsePackedORM` | `ORMMap`: one picture with occlusion in red, roughness in green and metallic in blue, in place of the three. |
+| `UseSubsurface` | `SubsurfaceColor`, `SubsurfaceOpacity`: light passing into a surface such as leaves or wax. |
+| `UseClearCoat` | `ClearCoat`, `ClearCoatRoughness`: a glossy layer, for varnish or car paint. |
+| `UseRefraction` | `RefractionIOR` (1.5 for glass): bends what is seen through glass. Translucent parent only. |
+
+Open a material instance, tick the switch and fill the parameters that appear. Subsurface and clear coat change the material's shading model inside the parent, so they work on the parent that holds them without a second material.
+
+### Swapping a slot
+
+To put your own material on one part, open the mesh in Unreal, find the slot in the Materials list (see "Changing a material in your engine") and choose your material. At the next send Plynth leaves a slot that holds a material of yours, a material that is neither Plynth's for this building nor the engine's default, and puts it back after the mesh is imported again. The last report lists each such slot as **kept**, or as **gone** when its wall or part no longer exists. The command line prints the same list as `user_slots`.
+
+Plynth's own instances (`MI_<name>`) are not swaps. An older build's `MI_<Slot>` assets are removed at the next send, like any asset the building no longer has.
+
 ## Importing the FBX into another tool
 
 This is advice, since Plynth does not run your tool. Import `<Name>.fbx`, or every group file, with these steps:

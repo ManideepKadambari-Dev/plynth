@@ -3269,7 +3269,7 @@ plynth export budget set --materials 12 --texture-size 1024
 
 The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangles`, `--item-triangles` and `--reset` belong to `export budget set` only. Any other form of `export` refuses them with `bad_arguments`.
 
-`<Name>` is the project name with spaces and odd characters turned into `_`, for example `My_Flat_2`. The FBX holds only relative texture paths, so the `export` folder can be moved. `Textures` holds only the textures the FBX uses, named `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg`. Materials are named by slot, for example `Living_Floor` and `Exterior_Wall`. Objects have plain names such as `f1_Walls`, `f1_r1_Floor` and `sofa_i1`. A plain export has no collision shapes, and the Unreal rules (`SM_` meshes, `UCX_` collision, `T_` textures) belong to the Unreal Engine link (see "link unreal send"). See "Exporting" and "Material slot names" in the [User guide](USER_GUIDE.md).
+`<Name>` is the project name with spaces and odd characters turned into `_`, for example `My_Flat_2`. The FBX holds only relative texture paths, so the `export` folder can be moved. `Textures` holds only the textures the FBX uses, named `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg`. Materials are named by slot, for example `Living_Floor` and `Exterior_Wall`. Objects have plain names such as `f1_Walls`, `f1_r1_Floor` and `sofa_i1`. `<Name>_materials.json` lists the materials, their classes and settings and the material of every slot, for any engine to read (see "Materials in Unreal Engine" in the User guide). A plain export has no collision shapes, and the Unreal rules (`SM_` meshes, `UCX_` collision, `T_` textures) belong to the Unreal Engine link (see "link unreal send"). See "Exporting" and "Material slot names" in the [User guide](USER_GUIDE.md).
 
 **Progress** is written to standard error as for `build`, with the stages `preparing`, `blender`, `finishing` and `done`. The Blender steps are `open_blend`, `prepare`, `name_objects`, `textures`, `checks`, `write_fbx` and `file_checks`.
 
@@ -3604,6 +3604,7 @@ plynth link unreal send --self-check --screenshot D:\Shots\flat.png
 | `--screenshot <file>` | With `--self-check`: the editor saves a picture of the level to this file. Without `--self-check` it is `bad_arguments`. |
 | `--blender <exe>` | Use this Blender for the export instead of the one the setup check chooses. |
 | `--library <folder>` | The library the kit takes its material slot names and custom opening shapes from. Default: the one in the settings. A folder you name here must be a library with a materials catalog, or the send is refused and nothing is sent. |
+| `--swap-probe <slot>` | With `--self-check`: before the import, the editor puts its own default material on this slot, as a user would, and the check `user_slots` passes only when the slot still has it afterwards. Made for tests. Without `--self-check` it is `bad_arguments`. |
 | `--quiet` | Write no progress lines to standard error. |
 
 **Progress** is written to standard error as for `build`, with the stages `finding`, `preparing` (with one more line for each Blender step of the export), `delivering` and `done`.
@@ -3619,6 +3620,8 @@ The example is written by hand from the code and the tests. It was not run.
 - `export` is the report of the link's export, in the shape of `export` with `profile` `unreal`. Its `kit` and `gameplay` say what happened to the kit and the gameplay data, as described under `export`. A kit that was left out, for example with no library ("No library is set, so the kit was left out.") or with a broken one, does not stop the send, and `kit.skipped` says why. Switching the kit off removes the old kit files from `build\links\unreal\out\` at the next send.
 - `assets` lists each asset in the editor with its `kind` (`static_mesh`, `texture`, `material`, `material_instance` or `file`) and its `action` (`created`, `updated`, `unchanged` or `removed`). `actors` lists the actors in the level with `spawned`, `kept` or `removed`.
 - `checks` is there only after `--self-check`: one entry for each check, with `pass`, `warning` or `fail`. Each failed one also adds a `check_failed` warning. They do not make the command fail.
+- `export.materials_file` names the materials file (`export\<Name>_materials.json`) the editor made its materials from: the classes, every material with its textures, blend and settings, and every slot with its material. The job file names it in `materials_file`, which is `null` with `--pack-materials off`.
+- `user_slots` lists the slots that hold the user's own material in the editor: `mesh`, `slot`, `material` and `state`, `kept` when the slot is still in the building and keeps it, `gone` when its wall or part no longer exists. Each `gone` one also adds a `user_slot_gone` warning. Without a swap it is empty, and with `--swap-probe` it holds the probe slot.
 - `log_file` holds what the editor printed while it ran the script.
 - `budget_line` is the one sentence about the link's export against the game budget, as under `export`, taken from the export report the send wrote, or `null` when that report holds no measure. Each finding of the check `budget` is also a warning with the code `over_budget`.
 
@@ -3634,7 +3637,7 @@ The example is written by hand from the code and the tests. It was not run.
 | `blender_not_found`, `blender_failed` | As for `export`. |
 | `bad_file` | `export-options.json` cannot be read. |
 | `cancelled` | The send was stopped. |
-| `bad_arguments` | `--screenshot` without `--self-check`, or an unknown option. Exit 2. |
+| `bad_arguments` | `--screenshot` or `--swap-probe` without `--self-check`, or an unknown option. Exit 2. |
 
 ### link unreal set
 

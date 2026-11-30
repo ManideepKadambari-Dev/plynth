@@ -6,6 +6,7 @@ SUN_YAW = 55.0
 SUN_LUX = 12.0
 SUN_KELVIN = 4300.0
 EXPOSURE_BIAS = 1.5
+NIGHT_EXPOSURE_BIAS = 4.0
 
 
 # Returns the first actor of a class in the open level, or a new one at the given place.
@@ -34,6 +35,7 @@ def setup():
     light.set_editor_property("temperature", SUN_KELVIN)
     light.set_intensity(SUN_LUX)
     sky = actor_of(unreal.SkyLight, (0.0, 0.0, 600.0)).get_editor_property("light_component")
+    sky.set_editor_property("intensity", 1.0)
     sky.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_CAPTURED_SCENE)
     sky.set_editor_property("real_time_capture", True)
     actor_of(unreal.ExponentialHeightFog)
@@ -56,6 +58,19 @@ def setup():
 def finish():
     console("r.DynamicGlobalIlluminationMethod 1")
     actor_of(unreal.SkyLight).get_editor_property("light_component").recapture_sky()
+
+
+# Turns the scene into a night: no sun, a faint sky and a higher exposure, so emissive light strips show. Run
+# finish after it, as after setup, and setup again to get back to golden hour.
+def night():
+    sun = actor_of(unreal.DirectionalLight)
+    sun.get_editor_property("directional_light_component").set_intensity(0.0)
+    actor_of(unreal.SkyLight).get_editor_property("light_component").set_editor_property("intensity", 0.03)
+    volume = actor_of(unreal.PostProcessVolume)
+    settings = volume.get_editor_property("settings")
+    settings.set_editor_property("auto_exposure_bias", NIGHT_EXPOSURE_BIAS)
+    volume.set_editor_property("settings", settings)
+    console("r.DynamicGlobalIlluminationMethod 0")
 
 
 # Runs one console command in the editor world.
