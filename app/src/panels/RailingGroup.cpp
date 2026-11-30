@@ -1,6 +1,7 @@
 #include "RailingGroup.h"
 
 #include "canvas/RailingPaint.h"
+#include "catalog/LibraryHost.h"
 #include "document/Selection.h"
 #include "theme/Theme.h"
 #include "tools/RailingTool.h"
@@ -151,6 +152,14 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
                      tr("How many points the line has and how long it is. Drag a point on the plan to move it, or the "
                         "line to move all of it."));
 
+    addTitle(grid, tr("Your own assets"));
+    postAsset_ = addCombo(grid, tr("Post asset"),
+                          tr("A catalog asset set at every post place instead of the style's posts. Rails and the shoe "
+                             "stay. None keeps the style's posts."));
+    panelAsset_ = addCombo(grid, tr("Panel asset"),
+                           tr("A catalog asset repeated between the posts instead of the style's bars, spindles, glass "
+                              "or cables. It is stretched to fill each gap. None keeps the style's infill."));
+
     addTitle(grid, tr("Materials"));
     material_ = addValue(grid, tr("Railing"),
                          tr("The material of the posts, rails, bars and shoe. Without one, the project default for "
@@ -168,7 +177,7 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
     problems_->setToolTip(tr("What is wrong with this railing now, as the build would report it"));
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
 
-    editors_ = {style_, height_, host_, base_, closed_};
+    editors_ = {style_, height_, host_, base_, closed_, postAsset_, panelAsset_};
     for (QDoubleSpinBox* spin : {height_, base_}) {
         spin->installEventFilter(this);
         if (auto* text = spin->findChild<QLineEdit*>())
@@ -202,6 +211,22 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
     connect(base_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
         edit([value](plynth::Railing& railing) { railing.base = value; }, true);
     });
+    const auto assetPicked = [this](QComboBox* box, bool post) {
+        connect(box, &QComboBox::activated, this, [this, box, post](int index) {
+            const QString id = box->itemData(index).toString();
+            edit(
+                [id, post](plynth::Railing& railing) {
+                    std::optional<std::string>& slot = post ? railing.postAsset : railing.panelAsset;
+                    if (id.isEmpty())
+                        slot.reset();
+                    else
+                        slot = id.toStdString();
+                },
+                false);
+        });
+    };
+    assetPicked(postAsset_, true);
+    assetPicked(panelAsset_, false);
     connect(closed_, &QCheckBox::clicked, this, [this](bool on) {
         edit([on](plynth::Railing& railing) { railing.closed = on; }, false);
     });
@@ -222,6 +247,33 @@ const plynth::Railing* RailingGroup::selected() const
         return nullptr;
     const plynth::Floor* floor = controller_.floor();
     return floor ? plynth::findRailing(*floor, selection_.id().toStdString()) : nullptr;
+}
+
+// Lists None and every catalog asset in a picker, and marks the current one. An asset that is no longer in the
+// catalog stays listed so the railing's value is not hidden.
+void RailingGroup::fillAssets(QComboBox* box, const std::optional<std::string>& current)
+{
+    const QSignalBlocker blocker(box);
+    box->clear();
+    box->addItem(tr("None"), QString());
+    const plynth::AssetCatalog* catalog = controller_.library() ? controller_.library()->catalog() : nullptr;
+    if (catalog != nullptr) {
+        for (const plynth::AssetRecord& asset : catalog->search(plynth::AssetQuery{})) {
+            if (asset.state != plynth::AssetState::Ready)
+                continue;
+            box->addItem(fromCore(asset.name), fromCore(asset.id));
+            box->setItemData(box->count() - 1, fromCore(asset.id), Qt::ToolTipRole);
+        }
+    }
+    int index = 0;
+    if (current) {
+        index = box->findData(fromCore(*current));
+        if (index < 0) {
+            box->addItem(tr("%1, not in the catalog").arg(fromCore(*current)), fromCore(*current));
+            index = box->count() - 1;
+        }
+    }
+    box->setCurrentIndex(index);
 }
 
 // Runs SetRailingCommand with the selected railing after a change. Edits from one visit to a box merge into one
@@ -305,6 +357,9 @@ void RailingGroup::refresh()
         length += std::hypot(railing->points.front().x - railing->points.back().x,
                              railing->points.front().y - railing->points.back().y);
     line_->setText(tr("%1 points, %2 m").arg(railing->points.size()).arg(length, 0, 'f', 2));
+
+    fillAssets(postAsset_, railing->postAsset);
+    fillAssets(panelAsset_, railing->panelAsset);
 
     const QString fallback = tr("Project default");
     material_->setText(railing->material ? fromCore(*railing->material) : fallback);

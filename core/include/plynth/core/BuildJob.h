@@ -12,6 +12,7 @@
 #include "Materials.h"
 #include "Plan.h"
 #include "Project.h"
+#include "RailingAssets.h"
 #include "Status.h"
 #include "catalog/MaterialInfo.h"
 
@@ -245,6 +246,8 @@ struct BuildSettings {
 // part_failed (error: the part's mesh could not be made and is left out; object the part's plynth_id). The
 // makers' own codes are in their headers, for example canopy_outline_invalid, canopy_type_fallback,
 // canopy_unsupported and floor_overhang (Canopies.h).
+// Railing assets (RailingAssets.h): missing_asset and asset_broken (errors, object the railing, the style's own
+// posts or infill are built) and asset_unmeasured (warning, the same).
 // Light strips (LightStrips.h): light_strip_stair_missing (error, object the strip).
 // Generator items (GeneratorBuild.h): found by core missing_generator, generator_broken (errors),
 // generator_unavailable, generator_changed (warnings); found by the worker generator_failed (error),
@@ -449,6 +452,10 @@ struct BuildPlan {
     std::vector<BuildPart> siteParts;
     std::vector<RoofCut> roofCuts;
     std::vector<std::vector<StripLight>> stripLights;
+    // The catalog posts and panels of each entry of floors' railings (RailingAssets.h), same order; their assets
+    // are in assets. Problems for them (missing_asset, asset_broken, asset_unmeasured, object the railing) come
+    // from the railing maker, so they follow the floor's parts problems.
+    std::vector<std::vector<RailingAssetPlacement>> railingAssets;
 
     bool operator==(const BuildPlan&) const = default;
 };

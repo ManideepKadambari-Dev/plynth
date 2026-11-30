@@ -5,6 +5,8 @@
 #include <QObject>
 
 #include <functional>
+#include <optional>
+#include <string>
 #include <vector>
 
 class QCheckBox;
@@ -24,7 +26,8 @@ class Selection;
 class ToolController;
 
 // The Railing group of Properties for a selected drawn railing: its id, style, height within the style's limits,
-// what it stands on, its base height, whether it closes into a loop, its line, its materials and its problems. It
+// what it stands on, its base height, whether it closes into a loop, its line, the catalog assets that replace its
+// posts or infill, its materials and its problems. It
 // adds its rows to the page's grid, and every edit runs SetRailingCommand.
 class RailingGroup : public QObject {
     Q_OBJECT
@@ -42,6 +45,7 @@ protected:
 
 private:
     const plynth::Railing* selected() const;
+    void fillAssets(QComboBox* box, const std::optional<std::string>& current);
     void edit(const std::function<void(plynth::Railing&)>& change, bool merge);
 
     plynth::Document& document_;
@@ -58,6 +62,8 @@ private:
     QLabel* baseLabel_ = nullptr;
     QDoubleSpinBox* base_ = nullptr;
     QCheckBox* closed_ = nullptr;
+    QComboBox* postAsset_ = nullptr;
+    QComboBox* panelAsset_ = nullptr;
     QLabel* line_ = nullptr;
     QLabel* material_ = nullptr;
     QLabel* glassMaterial_ = nullptr;

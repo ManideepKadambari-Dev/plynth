@@ -72,6 +72,7 @@ add_library(plynth_core STATIC
     src/parts/DormerShape.cpp
     src/Dormers.cpp
     src/railings/RailingPlace.cpp
+    src/railings/RailingAssets.cpp
     src/Facade.cpp
     src/Collision.cpp
     src/MaterialSlots.cpp

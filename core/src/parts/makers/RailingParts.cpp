@@ -1,6 +1,7 @@
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/Railings.h"
 
+#include "railings/RailingAssetUse.h"
 #include "railings/RailingPlace.h"
 
 #include <algorithm>
@@ -33,7 +34,12 @@ public:
             if (!style) style = findRailingStyle("posts_rails");
             if (!style) continue;
             const std::vector<RailingRun> runs = railingRuns(input.project->plan, floor, railing, levels);
-            BuildPart part = railingPart(*input.project, floor, railing, *style, runs);
+            const railing::RailingAssetUse assets = railing::railingAssetUse(floor, railing, input.asset);
+            for (const BuildProblem& problem : assets.problems) out.problems.push_back(problem);
+            railing::LeaveOut leaveOut;
+            leaveOut.posts = assets.postSize.has_value();
+            leaveOut.infill = assets.panelSize.has_value();
+            BuildPart part = railingPart(*input.project, floor, railing, *style, runs, leaveOut);
             if (!part.prisms.empty() || !part.sweeps.empty()) out.parts.push_back(std::move(part));
         }
         return out;
@@ -42,7 +48,7 @@ public:
 private:
     // The part of one railing from its runs.
     static BuildPart railingPart(const Project& project, const Floor& floor, const Railing& railing, const RailingStyle& style,
-                                 const std::vector<RailingRun>& runs)
+                                 const std::vector<RailingRun>& runs, railing::LeaveOut leaveOut)
     {
         BuildPart part;
         part.object = floor.id + "_" + railing.id + "_Railing";
@@ -52,7 +58,7 @@ private:
         if (runs.empty()) return part;
         const std::string railSlot = partSlot(project, Surface::Railing, railing.material).slot;
         const std::string glassSlot = partSlot(project, Surface::Glass, railing.glassMaterial).slot;
-        railing::addRuns(part, runs, style, railing.height, railSlot, glassSlot);
+        railing::addRuns(part, runs, style, railing.height, railSlot, glassSlot, leaveOut);
         return part;
     }
 };
