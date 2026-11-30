@@ -6,6 +6,7 @@ param(
     [string]$Tools = '',
     [string]$Blender = '',
     [string]$Endpoint = '239.0.0.1:6866',
+    [int]$Affinity = 0,
     [string[]]$Samples = @('house', 'apartment', 'modern-villa'),
     [string]$ChangeSample = 'house',
     [string]$NightSample = 'modern-villa',
@@ -369,7 +370,12 @@ function Start-Editor {
         if ($key -like 'PLYNTH_*' -or $key -like 'BLENDER_*') { $info.EnvironmentVariables.Remove($key) }
     }
     [System.IO.File]::WriteAllText((Join-Path $script:logs 'editor-command.txt'), "$Editor $($info.Arguments)", $utf8)
-    return [System.Diagnostics.Process]::Start($info)
+    $proc = [System.Diagnostics.Process]::Start($info)
+    if ($Affinity -ne 0) {
+        $proc.ProcessorAffinity = [IntPtr]$Affinity
+        $proc.PriorityClass = 'BelowNormal'
+    }
+    return $proc
 }
 
 # Prints the table of every step and saves it in the run folder, and gives the number of failed steps.
