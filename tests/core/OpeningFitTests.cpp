@@ -11,6 +11,8 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -487,4 +489,72 @@ TEST_CASE("A fit that finds no asset is reported once and does nothing", "[openi
     plan = makeBuildPlan(p, fitSource());
     for (const BuildProblem& problem : plan.problems) CHECK(problem.code != "opening_fit_ignored");
     CHECK(plan.finish[0].openingAssets.size() == 1);
+}
+
+namespace {
+
+// Where the fitting job for the Blender tests is kept.
+std::filesystem::path fitFixtureFile()
+{
+    return std::filesystem::path(PLYNTH_TEST_DATA_DIR) / "buildjob" / "from_core_fit.json";
+}
+
+// The fitting job the Blender tests build: a door with the leaf only fit at the outside depth, a stretched window
+// at the inside depth, a window with its proportions kept and a window repeated. Library paths are @LIBRARY@.
+std::string fitFixtureText()
+{
+    Opening door = bigDoor();
+    door.offset = 0.7;
+    door.width = 0.9;
+    door.height = 2.1;
+    door.frame = "door_a";
+    door.fit = OpeningFit::LeafOnly;
+    door.depth = -0.05;
+    Opening stretch = windowOf(0.7);
+    stretch.id = "o2";
+    stretch.offset = 1.7;
+    stretch.frame = "win_a";
+    stretch.fit = OpeningFit::Stretch;
+    stretch.depth = 0.05;
+    Opening keep = windowOf(0.8);
+    keep.id = "o3";
+    keep.offset = 2.5;
+    keep.frame = "win_a";
+    keep.fit = OpeningFit::KeepProportions;
+    Opening repeat = windowOf(1.2);
+    repeat.id = "o4";
+    repeat.wall = "w3";
+    repeat.offset = 2.0;
+    repeat.frame = "win_a";
+    repeat.fit = OpeningFit::Repeat;
+    Project p = roomWith({door, stretch, keep, repeat});
+    const BuildAssetSource source = [](std::string_view id) -> std::optional<BuildAssetState> {
+        const std::string path = "C:/plynth-fixture/library/" + std::string(id) + "/asset.blend";
+        if (id == "door_a") return BuildAssetState{path, false, "", {}, ItemSize{0.9, 0.05, 2.1}};
+        if (id == "win_a") return BuildAssetState{path, false, "", {}, ItemSize{0.6, 0.05, 1.2}};
+        return std::nullopt;
+    };
+    const BuildPlan plan = makeBuildPlan(p, source);
+    const Json job = makeBuildJob(p, plan, BuildSettings{}, "@PROJECT@", "build-fixture", "@PROJECT@/build/result.json");
+    std::string text = job.dump(2) + "\n";
+    const std::string from = "C:/plynth-fixture/library";
+    for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + 10)) text.replace(at, from.size(), "@LIBRARY@");
+    return text;
+}
+
+}
+
+TEST_CASE("the fitting job for the Blender tests matches the saved copy", "[openingfit][fixture]")
+{
+    const std::string text = fitFixtureText();
+    CHECK(test::schemaProblemForText("blender-job.schema.json", text) == "");
+    if (!std::filesystem::exists(fitFixtureFile())) SKIP("from_core_fit.json is written by the write-fixture run");
+    INFO("Regenerate with the test case \"write the fitting job for the Blender tests\"");
+    REQUIRE(test::readTextFile(fitFixtureFile()) == text);
+}
+
+TEST_CASE("write the fitting job for the Blender tests", "[.write-fixture]")
+{
+    std::ofstream(fitFixtureFile(), std::ios::binary | std::ios::trunc) << fitFixtureText();
+    REQUIRE(std::filesystem::exists(fitFixtureFile()));
 }
