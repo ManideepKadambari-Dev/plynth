@@ -69,6 +69,7 @@
 #include <plynth/core/commands/DeckCommands.h>
 #include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/DormerCommands.h>
+#include <plynth/core/commands/ExportBudgetCommands.h>
 #include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/SetupCheck.h>
 #include <plynth/core/catalog/AssetImport.h>
@@ -298,6 +299,13 @@ MainWindow::MainWindow(QWidget* parent)
     connect(exportPanel_, &ExportPanel::exportAnywayRequested, this, &MainWindow::exportAnyway);
     connect(exportPanel_, &ExportPanel::buildRequested, this, &MainWindow::startBuild);
     connect(exportPanel_, &ExportPanel::openFolderRequested, this, &MainWindow::openExportFolder);
+    connect(exportPanel_, &ExportPanel::budgetEdited, this, [this](const plynth::ExportBudget& budget) {
+        const plynth::Status status = doc_.execute(std::make_unique<plynth::SetExportBudgetCommand>(budget));
+        if (!status.ok()) {
+            statusBar_->showMessage(fromCore(status.message));
+            updateExportUi();
+        }
+    });
     connect(exportPanel_, &ExportPanel::findingActivated, this, &MainWindow::showProblem);
     connect(buildBar_, &BuildBar::viewRequested, this,
             [this](BuildBar::View view) { showCentreView(view == BuildBar::View::Scene3d); });

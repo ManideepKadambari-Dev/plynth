@@ -1,4 +1,6 @@
 KIT_KIND = "kit"
+INSTANCE_KIND = "instance"
+INSTANCE_HULL = "plynth_instance_hull"
 
 
 # Says whether a group without members takes the object by its kinds and ids filters (an empty list takes all).
@@ -36,17 +38,30 @@ def _group_of(groups, kind, plan_id):
     return None
 
 
+# Returns the id of the group that takes an object of this kind and plan id, or None. Used where a placement needs
+# its group before the objects exist.
+def group_of(groups, kind, plan_id):
+    return _group_of(groups, kind, plan_id)
+
+
+# Says whether an object stands apart from the groups: a kit piece or an instance mesh, or the collision mesh of
+# an instance mesh. Such objects are never in a group, never joined and never split.
+def is_standalone(obj):
+    return obj.get("plynth_kind") in (KIT_KIND, INSTANCE_KIND) or bool(obj.get(INSTANCE_HULL))
+
+
 # Sorts building objects into groups. meshes are the building meshes, collision the collision meshes. Returns
 # (objects by group id, objects no group takes). Every group id is a key, an empty list when it got nothing. A
 # collision mesh goes with the object it belongs to; one with no such object goes where the objects of no kind
-# would go. Objects of kind "kit" are left out of both answers.
+# would go. Objects of kind "kit" or "instance", and the collision of an instance mesh, are left out of both
+# answers.
 def assign(groups, meshes, collision=()):
     found = {group["id"]: [] for group in groups}
     unassigned = []
     owner = {}
     for obj in meshes:
         kind = obj.get("plynth_kind")
-        if kind == KIT_KIND:
+        if is_standalone(obj):
             continue
         target = _group_of(groups, kind, obj.get("plynth_id") or None)
         owner[obj.name] = target
@@ -55,7 +70,7 @@ def assign(groups, meshes, collision=()):
         else:
             found[target].append(obj)
     for obj in collision:
-        if obj.get("plynth_kind") == KIT_KIND:
+        if is_standalone(obj):
             continue
         name = obj.get("plynth_collision_for")
         target = owner[name] if name in owner else _group_of(groups, None, None)

@@ -6,6 +6,7 @@
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
 
+#include <plynth/core/catalog/MaterialClass.h>
 #include <plynth/core/catalog/MaterialImporter.h>
 
 #include <QCheckBox>
@@ -274,6 +275,16 @@ QWidget* MaterialImportScreen::buildForm()
     license_->setToolTip(tr("The license the material came with. The first entry takes it from the source"));
     box->addWidget(license_);
 
+    box->addWidget(caption(tr("Class"), body));
+    class_ = new QComboBox(body);
+    class_->setFont(t.uiFont(t.sizeNormal()));
+    class_->setStyle(t.controlStyle());
+    class_->setToolTip(tr("What the material is made of. Guess takes it from material.json, else from the name, tags and groups"));
+    class_->addItem(tr("Guess"), QString());
+    for (const plynth::MaterialClass value : plynth::allMaterialClasses())
+        class_->addItem(fromCore(std::string(plynth::materialClassLabel(value))), fromCore(std::string(plynth::materialClassName(value))));
+    box->addWidget(class_);
+
     setTile_ = new QCheckBox(tr("Set the tile size"), body);
     setTile_->setFont(t.uiFont(t.sizeNormal()));
     setTile_->setToolTip(tr("How far one repeat of the texture reaches on a wall or floor. Off takes it from material.json, else 1 m"));
@@ -480,6 +491,7 @@ plynth::MaterialImportRequest MaterialImportScreen::makeRequest(const QString& p
     tags.erase(std::unique(tags.begin(), tags.end()), tags.end());
     request.tags = tags;
     request.license = toCore(license_->currentData().toString());
+    request.materialClass = plynth::materialClassFromName(toCore(class_->currentData().toString()));
     if (setTile_->isChecked())
         request.tileSize = plynth::TileSize{tileWidth_->value(), tileHeight_->value()};
     request.normal = plynth::normalConventionFromName(toCore(normal_->currentData().toString()))

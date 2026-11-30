@@ -13,8 +13,8 @@ from plynth.quality import collision
 from schema_check import load_schema, validate
 
 SURFACES = {"f1_r1_Floor", "f1_r1_Ceiling", "f1_Thresholds"}
-STEPS = ["open_blend", "prepare", "name_objects", "kit_pieces", "textures", "checks", "finish_objects", "write_fbx",
-         "write_kit", "file_checks"]
+STEPS = ["open_blend", "instances", "prepare", "hidden_faces", "part_slots", "name_objects", "kit_pieces", "textures", "checks", "finish_objects", "write_fbx",
+         "write_kit", "write_instances", "file_checks"]
 
 
 # Reads an FBX file into an empty scene and returns the sorted names of its mesh objects and the objects.

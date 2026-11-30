@@ -2,7 +2,9 @@
 
 #include "building/ProblemMark.h"
 #include "links/UnrealLinkSection.h"
+#include "panels/ExportBudgetGroup.h"
 #include "panels/ExportGroupsList.h"
+#include "panels/ExportSlotsList.h"
 #include "theme/ElideLabel.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
@@ -258,6 +260,12 @@ ExportPanel::ExportPanel(QWidget* parent) : QWidget(parent)
     column_->setSpacing(t.unit() * 2);
     scroll->setWidget(body_);
     outer->addWidget(scroll, 1);
+
+    budgetGroup_ = new ExportBudgetGroup(body_);
+    budgetGroup_->hide();
+    connect(budgetGroup_, &ExportBudgetGroup::budgetEdited, this, &ExportPanel::budgetEdited);
+    budgetList_ = new ExportBudgetList(body_);
+    budgetList_->hide();
 
     groups_ = new ExportGroupsList(guard_);
     groupsTree_ = groups_->findChild<QTreeWidget*>();
@@ -550,6 +558,36 @@ void ExportPanel::addGameplayReport(const plynth::ExportReport& report)
     addRow(section, tr("Lights"), QLocale().toString(gameplay.lights), true);
 }
 
+// Adds the material slots the last export made, so each can be found in the engine's Details panel.
+void ExportPanel::addSlotsReport(const plynth::ExportReport& report, const ExportPanelState& state)
+{
+    if (report.partSlots.empty())
+        return;
+    const Theme& t = Theme::instance();
+    addSection(tr("Material slots"));
+    auto* hint = new QLabel(tr("Each slot is one surface. Find its name in the engine's Details panel, under "
+                               "Materials, and put your own material on it."),
+                            body_);
+    hint->setWordWrap(true);
+    hint->setFont(t.uiFont(t.sizeSmall()));
+    hint->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    hint->setToolTip(tr("What the slot names are for"));
+    column_->addWidget(hint);
+    auto* list = new ExportSlotsList(body_);
+    list->setSlots(report.partSlots, state.slotLabels);
+    column_->addWidget(list);
+}
+
+// Adds the Game budget group with the project's numbers.
+void ExportPanel::addBudgetGroup(const ExportPanelState& state)
+{
+    const plynth::Project noProject;
+    budgetGroup_->setBudget((state.project != nullptr ? *state.project : noProject).settings.budget,
+                            state.project != nullptr && !state.readOnly);
+    column_->addWidget(budgetGroup_);
+    budgetGroup_->show();
+}
+
 // Adds what the last export did with the kit: its files and counts, or why it was left out. A plain export has no
 // kit, so this shows only for a report written before the plain export.
 void ExportPanel::addKitReport(const plynth::ExportReport& report)
@@ -777,6 +815,8 @@ void ExportPanel::setReport(const plynth::ExportReport* report, const ExportPane
     while (QLayoutItem* item = column_->takeAt(0)) {
         if (item->widget() == groups_)
             groups_->hide();
+        else if (item->widget() == budgetGroup_ || item->widget() == budgetList_)
+            item->widget()->hide();
         else if (item->widget() != unreal_)
             delete item->widget();
         delete item;
@@ -878,6 +918,7 @@ void ExportPanel::addPlainExport(const plynth::ExportReport* report, const Expor
 
     addGroups(state);
     addLicensesSwitch(state);
+    addBudgetGroup(state);
     updateLock();
 
     if (report == nullptr) {
@@ -939,6 +980,14 @@ void ExportPanel::addPlainExport(const plynth::ExportReport* report, const Expor
     }
 
 
+    const bool listBudget = (report->exported || report->checkedOnly) && ExportBudgetList::worthShowing(report->budget);
+    budgetList_->setReport(listBudget ? report->budget : plynth::ExportBudgetReport{});
+    if (budgetList_->hasContent()) {
+        column_->addWidget(budgetList_);
+        budgetList_->show();
+    }
+
+    addSlotsReport(*report, state);
     addKitReport(*report);
     addGameplayReport(*report);
     addLicensesReport(*report);

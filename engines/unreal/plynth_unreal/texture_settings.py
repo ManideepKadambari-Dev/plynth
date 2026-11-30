@@ -10,6 +10,7 @@ COMPRESSION = {
     "metallic": "TC_MASKS",
     "opacity": "TC_MASKS",
     "occlusion": "TC_MASKS",
+    "orm": "TC_MASKS",
 }
 
 # The sampler type a parent material reads each channel's texture with; it must match the compression.
@@ -20,6 +21,7 @@ SAMPLER = {
     "metallic": "SAMPLERTYPE_MASKS",
     "opacity": "SAMPLERTYPE_MASKS",
     "occlusion": "SAMPLERTYPE_MASKS",
+    "orm": "SAMPLERTYPE_MASKS",
 }
 
 

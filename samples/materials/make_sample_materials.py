@@ -429,44 +429,44 @@ def clear_glass(folder):
 # Each material: its drawing function and what material.json says.
 MATERIALS = [
     ("white_paint", white_paint, {
-        "name": "White paint", "groups": ["wall", "ceiling"], "tags": ["paint", "smooth", "white"],
+        "name": "White paint", "groups": ["wall", "ceiling"], "tags": ["paint", "smooth", "white"], "class": "plaster",
         "tile_size": {"width": 1.0, "height": 1.0}, "maps": {"base_color": "paint.png"}, "values": {"roughness": 0.9}}),
     ("red_brick", red_brick, {
-        "name": "Red brick", "groups": ["exterior", "wall"], "tags": ["brick", "red"],
+        "name": "Red brick", "groups": ["exterior", "wall"], "tags": ["brick", "red"], "class": "brick",
         "tile_size": {"width": 1.2, "height": 0.6}}),
     ("oak_planks", oak_planks, {
-        "name": "Oak planks", "groups": ["floor"], "tags": ["boards", "oak", "wood"],
+        "name": "Oak planks", "groups": ["floor"], "tags": ["boards", "oak", "wood"], "class": "wood",
         "tile_size": {"width": 2.0, "height": 2.0}}),
     ("grey_tile", grey_tile, {
-        "name": "Grey tile", "groups": ["floor", "wall"], "tags": ["ceramic", "grey", "tile"],
+        "name": "Grey tile", "groups": ["floor", "wall"], "tags": ["ceramic", "grey", "tile"], "class": "ceramic",
         "tile_size": {"width": 0.6, "height": 0.6}}),
     ("painted_wood", painted_wood, {
-        "name": "Painted wood", "groups": ["door", "trim"], "tags": ["green", "paint", "wood"],
+        "name": "Painted wood", "groups": ["door", "trim"], "tags": ["green", "paint", "wood"], "class": "wood",
         "tile_size": {"width": 1.0, "height": 1.0}}),
     ("brushed_steel", brushed_steel, {
-        "name": "Brushed steel", "groups": ["metal"], "tags": ["metal", "steel"],
+        "name": "Brushed steel", "groups": ["metal"], "tags": ["metal", "steel"], "class": "metal",
         "tile_size": {"width": 0.5, "height": 0.5}, "values": {"metallic": 1.0}}),
     ("clear_glass", clear_glass, {
-        "name": "Clear glass", "groups": ["glass"], "tags": ["clear", "glass"],
+        "name": "Clear glass", "groups": ["glass"], "tags": ["clear", "glass"], "class": "glass",
         "tile_size": {"width": 1.0, "height": 1.0}, "base_color_value": [0.82, 0.9, 0.93],
         "values": {"roughness": 0.05, "opacity": 0.2}}),
     ("roof_tiles", roof_tiles, {
-        "name": "Roof tiles", "groups": ["exterior"], "tags": ["clay", "roof", "tiles"],
+        "name": "Roof tiles", "groups": ["exterior"], "tags": ["clay", "roof", "tiles"], "class": "ceramic",
         "tile_size": {"width": 1.0, "height": 1.0}}),
     ("concrete", concrete, {
-        "name": "Concrete", "groups": ["exterior", "floor", "wall"], "tags": ["cast", "concrete", "grey"],
+        "name": "Concrete", "groups": ["exterior", "floor", "wall"], "tags": ["cast", "concrete", "grey"], "class": "concrete",
         "tile_size": {"width": 2.0, "height": 2.0}}),
     ("light_render", light_render, {
-        "name": "Light render", "groups": ["exterior", "wall"], "tags": ["facade", "plaster", "render", "sand"],
+        "name": "Light render", "groups": ["exterior", "wall"], "tags": ["facade", "plaster", "render", "sand"], "class": "plaster",
         "tile_size": {"width": 1.0, "height": 1.0}}),
     ("stone_cladding", stone_cladding, {
-        "name": "Stone cladding", "groups": ["exterior", "wall"], "tags": ["blocks", "grey", "split_face", "stone"],
+        "name": "Stone cladding", "groups": ["exterior", "wall"], "tags": ["blocks", "grey", "split_face", "stone"], "class": "stone",
         "tile_size": {"width": 1.2, "height": 0.6}}),
     ("timber_cladding", timber_cladding, {
-        "name": "Timber cladding", "groups": ["exterior", "wall"], "tags": ["battens", "boards", "timber", "vertical", "wood"],
+        "name": "Timber cladding", "groups": ["exterior", "wall"], "tags": ["battens", "boards", "timber", "vertical", "wood"], "class": "wood",
         "tile_size": {"width": 1.0, "height": 1.0}}),
     ("wood_soffit", wood_soffit, {
-        "name": "Wood soffit", "groups": ["ceiling", "exterior"], "tags": ["overhang", "soffit", "timber", "wood"],
+        "name": "Wood soffit", "groups": ["ceiling", "exterior"], "tags": ["overhang", "soffit", "timber", "wood"], "class": "wood",
         "tile_size": {"width": 1.0, "height": 1.0}}),
 ]
 

@@ -28,6 +28,7 @@ struct ImportOptions {
     std::vector<std::string> groups;
     std::vector<std::string> tags;
     std::string license;
+    std::optional<std::string> materialClass;
     std::optional<std::string> tile;
     std::string material;
     std::vector<std::string> maps;
@@ -238,6 +239,17 @@ Answer materialsImport(const RunContext& context, const ImportOptions& options) 
     base.groups = options.groups;
     base.tags = options.tags;
     base.license = options.license;
+    if (options.materialClass) {
+        const auto parsed = materialClassFromName(*options.materialClass);
+        if (!parsed) {
+            std::string names;
+            for (const MaterialClass item : allMaterialClasses()) {
+                names += (names.empty() ? "" : ", ") + std::string(materialClassName(item));
+            }
+            return failure(command, fail(ErrorCode::InvalidValue, "--class is one of " + names + "."));
+        }
+        base.materialClass = *parsed;
+    }
     base.blendMaterial = options.material;
     base.bakeSize = options.bakeSize;
     base.skipExisting = options.skipExisting;
@@ -593,6 +605,8 @@ std::vector<CommandSpec> materialImportCommands() {
         sub.add_option("--group", options->groups, "A group id. Repeatable.")->type_name("id");
         sub.add_option("--tag", options->tags, "A tag. Repeatable.")->type_name("tag");
         sub.add_option("--license", options->license, "License id.")->type_name("id");
+        sub.add_option("--class", options->materialClass, "What it is made of, such as wood or metal. Default: guessed.")
+            ->type_name("name");
         sub.add_option("--tile", options->tile, "Real world size of one tile in metres, 1.2x0.6 or 2.")
             ->type_name("WxH");
         sub.add_option("--material", options->material, "The material to take from a .blend file.")

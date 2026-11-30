@@ -1,0 +1,117 @@
+import unreal
+
+from . import ue, user_slots
+
+# The most material slots one Nanite mesh takes in the engine versions Plynth supports.
+MAX_SLOTS = 64
+# Before this engine version Nanite did not draw masked materials.
+MASKED_NANITE_VERSION = (5, 1)
+
+
+# Returns the engine's version as numbers, or None when it cannot be read.
+def engine_numbers():
+    parts = ue.engine_version().split(".")
+    try:
+        return int(parts[0]), int(parts[1])
+    except (IndexError, ValueError):
+        return None
+
+
+# Returns the blend of the material a slot shows in the materials file, or None.
+def slot_blend(ctx, slot):
+    if ctx.doc is None:
+        return None
+    for name in user_slots.slot_names(slot):
+        key = ctx.slot_keys.get(name.lower())
+        for entry in ctx.doc["materials"]:
+            if entry["key"] == key:
+                return entry["blend"]
+    return None
+
+
+# Returns the blends of every slot of a mesh.
+def mesh_blends(ctx, mesh):
+    slots = ue.try_get(mesh, "static_materials", []) or []
+    return set(slot_blend(ctx, slot) for slot in slots)
+
+
+# Returns True when the mesh has a slot with a translucent material, by the job or by the materials file.
+def has_translucent(ctx, mesh, flagged):
+    return bool(flagged) or "translucent" in mesh_blends(ctx, mesh)
+
+
+# Returns True when Nanite should be on for the mesh: not with a translucent slot, and not with a masked slot
+# before the engine draws those.
+def wants_nanite(ctx, mesh, flagged):
+    if has_translucent(ctx, mesh, flagged):
+        return False
+    if "masked" in mesh_blends(ctx, mesh):
+        version = engine_numbers()
+        if version is not None and version < MASKED_NANITE_VERSION:
+            return False
+    return True
+
+
+# Returns the Nanite settings of a mesh, or None when this engine does not give them.
+def nanite_settings(mesh):
+    try:
+        return ue.mesh_tools().get_nanite_settings(mesh)
+    except Exception:
+        return ue.try_get(mesh, "nanite_settings")
+
+
+# Returns True when Nanite is on for the mesh, or None when this engine does not say.
+def nanite_enabled(mesh):
+    settings = nanite_settings(mesh)
+    if settings is None:
+        return None
+    value = ue.try_get(settings, "enabled")
+    return None if value is None else bool(value)
+
+
+# Turns Nanite on or off for a mesh. Returns True when it changed.
+def set_nanite(mesh, enabled):
+    settings = nanite_settings(mesh)
+    if settings is None:
+        ue.warn("this engine gives no Nanite settings for %s" % mesh.get_name())
+        return False
+    if bool(ue.try_get(settings, "enabled", False)) == bool(enabled):
+        return False
+    ue.try_set(settings, "enabled", bool(enabled))
+    try:
+        ue.mesh_tools().set_nanite_settings(mesh, settings, True)
+    except Exception:
+        ue.try_set(mesh, "nanite_settings", settings)
+    return True
+
+
+# Returns True when the mesh answers traces with its simple collision, or None when this engine does not say.
+def simple_as_complex(mesh):
+    setup = ue.try_get(mesh, "body_setup")
+    wanted = ue.enum_value("CollisionTraceFlag", "CTF_USE_SIMPLE_AS_COMPLEX")
+    if setup is None or wanted is None:
+        return None
+    return ue.try_get(setup, "collision_trace_flag") == wanted
+
+
+# Makes the mesh use its simple collision as its complex collision. Returns True when it changed.
+def set_simple_as_complex(mesh):
+    setup = ue.try_get(mesh, "body_setup")
+    wanted = ue.enum_value("CollisionTraceFlag", "CTF_USE_SIMPLE_AS_COMPLEX")
+    if setup is None or wanted is None:
+        ue.warn("this engine gives no collision setup for %s" % mesh.get_name())
+        return False
+    if ue.try_get(setup, "collision_trace_flag") == wanted:
+        return False
+    ue.try_set(setup, "collision_trace_flag", wanted)
+    return True
+
+
+# Returns how many material slots a mesh has.
+def slot_count(mesh):
+    return len(ue.try_get(mesh, "static_materials", []) or [])
+
+
+# Returns True when the object is a static mesh.
+def is_static_mesh(asset):
+    return isinstance(asset, unreal.StaticMesh)

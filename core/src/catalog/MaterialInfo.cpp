@@ -142,7 +142,7 @@ MaterialInfo parseInfo(const Json& json, std::string_view folderName)
 {
     objectAt(json, "", {"format", "version", "id", "name", "groups", "tags", "license", "source", "tile_size", "maps",
                         "texture_size", "files", "thumbnail", "cleanup"},
-             {"author"});
+             {"author", "class"});
     if (!json.at("format").is_string() || json.at("format").get<std::string>() != kMaterialInfoFormat) {
         throw ReadProblem{"/format", "This is not a Plynth material file."};
     }
@@ -177,6 +177,15 @@ MaterialInfo parseInfo(const Json& json, std::string_view folderName)
     if (json.contains("author") && !json.at("author").is_null()) {
         info.author = textAt(json, "author", "");
         require(checkAuthor(info.author), "/author");
+    }
+
+    if (json.contains("class")) {
+        const std::string name = textAt(json, "class", "");
+        const auto value = materialClassFromName(name);
+        if (!value) throw ReadProblem{"/class", "The class \"" + name + "\" is not one of the material classes."};
+        info.materialClass = *value;
+    } else {
+        info.materialClass = guessMaterialClass(info.name, info.tags, info.groups);
     }
 
     const Json& source = objectAt(json.at("source"), "/source", {"kind", "reference", "imported_at"});
@@ -419,6 +428,7 @@ Status writeMaterialInfo(const fs::path& file, const MaterialInfo& info)
     json["tags"] = info.tags;
     json["license"] = info.license;
     if (!info.author.empty()) json["author"] = info.author;
+    json["class"] = std::string(materialClassName(info.materialClass));
     json["source"] = Json{{"kind", info.source.kind},
                           {"reference", info.source.reference},
                           {"imported_at", formatSessionTime(info.source.importedAt)}};

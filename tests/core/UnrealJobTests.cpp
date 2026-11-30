@@ -28,23 +28,8 @@ void writeFile(const fs::path& file, const std::string& text)
     std::ofstream(file, std::ios::binary) << text;
 }
 
-// One entry of build/materials.json.
-nlohmann::json builtMaterial(const std::string& name, const nlohmann::json& material, const nlohmann::json& surface,
-                             const fs::path& images, bool opacity)
-{
-    const auto image = [&](const char* channel) { return pathToUtf8(images / (name + "_" + channel + ".png")); };
-    return {{"name", name},
-            {"material", material},
-            {"surface", surface},
-            {"maps", {{"base_color", image("base")}, {"normal", image("normal")}, {"roughness", image("rough")},
-                      {"metallic", image("metal")}, {"opacity", opacity ? nlohmann::json(image("alpha")) : nlohmann::json(nullptr)},
-                      {"occlusion", nullptr}}},
-            {"alpha_mode", opacity ? "blend" : "opaque"}};
-}
-
 // A project folder as the link leaves it after its prepare step: the unreal export in build/links/unreal/out
-// with two textures, a kit and the data files, and build/materials.json with an oak floor, a glass pane and a
-// furniture material.
+// with a texture, a kit, a materials file and the data files.
 struct JobFixture {
     JobFixture() : tmp("unreal-job")
     {
@@ -57,28 +42,14 @@ struct JobFixture {
                   R"({"pieces": [{"id": "Wall_50x300x20_3f9a07", "mesh": "SM_Kit_Wall_50x300x20_3f9a07"}]})");
         writeFile(out / "My_Flat_gameplay.json", "{}");
         writeFile(out / "My_Flat_licenses.json", "{}");
-        for (const char* texture : {"T_OakPlanks_BaseColor.png", "T_OakPlanks_Normal.png", "T_OakPlanks_Roughness.png",
-                                    "T_Glass_BaseColor.png", "T_Glass_Opacity.png", "T_ChairOak_Wood_BaseColor.jpg",
-                                    "T_Handmade_scribble.png"}) {
-            writeFile(out / "Textures" / texture, "PNG");
-        }
-
-        const fs::path images = tmp.path() / "images";
-        nlohmann::json materials = nlohmann::json::array();
-        materials.push_back(builtMaterial("Living_Floor", "oak_planks", nullptr, images, false));
-        materials.push_back(builtMaterial("Glass", nullptr, "Glass", images, true));
-        nlohmann::json chair = builtMaterial("Wood.001", nullptr, nullptr, images, false);
-        chair["asset"] = "chair_oak";
-        materials.push_back(chair);
-        writeFile(projectFolder / "build" / "materials.json",
-                  nlohmann::json{{"format", "plynth-build-materials"}, {"version", 1}, {"materials", materials},
-                                 {"objects", nlohmann::json::array()}}
-                      .dump(2));
+        writeFile(out / "Textures" / "T_OakPlanks_BaseColor.png", "PNG");
+        writeFile(out / "My_Flat_materials.json", "{}");
 
         exported.profile = ExportProfile::Unreal;
         exported.exported = true;
         exported.reportFile = out / "export_report.json";
         exported.texturesFolder = out / "Textures";
+        exported.materialsFile = out / "My_Flat_materials.json";
         exported.fileOutputs.push_back({"building", "My_Flat.fbx", 12, 144, "My Flat"});
         exported.files.push_back(out / "My_Flat.fbx");
         exported.kit.asked = true;
@@ -103,6 +74,9 @@ struct JobFixture {
 
     fs::path resultFile() const { return work / "unreal_result.json"; }
 
+    // Writes a file inside the link's output folder.
+    void writeOut(const std::string& name, const std::string& text) const { writeFile(out / name, text); }
+
     // The job made from the delivery, checked against its schema.
     nlohmann::json job(const UnrealJobChecks& checks = {}) const
     {
@@ -110,24 +84,6 @@ struct JobFixture {
         INFO(schemaProblem("unreal-job.schema.json", made));
         REQUIRE(schemaProblem("unreal-job.schema.json", made).empty());
         return made;
-    }
-
-    // The material entry of a slot.
-    static nlohmann::json materialOf(const nlohmann::json& job, const std::string& slot)
-    {
-        for (const auto& m : job["materials"]) {
-            if (m["slot"] == slot) return m;
-        }
-        return nullptr;
-    }
-
-    // The texture entry of an asset.
-    static nlohmann::json textureOf(const nlohmann::json& job, const std::string& asset)
-    {
-        for (const auto& t : job["textures"]) {
-            if (t["asset"] == asset) return t;
-        }
-        return nullptr;
     }
 
     TempDir tmp;
@@ -146,6 +102,10 @@ nlohmann::json goodResult()
         "engine_version": "5.8.0", "project_name": "MyGame", "content_path": "/Game/Plynth/My_Flat",
         "assets": [{"path": "/Game/Plynth/My_Flat/Meshes/SM_My_Flat", "kind": "static_mesh", "action": "created"}],
         "actors": [{"label": "My_Flat", "asset": "/Game/Plynth/My_Flat/Meshes/SM_My_Flat", "action": "spawned"}],
+        "user_slots": [{"mesh": "/Game/Plynth/My_Flat/Meshes/SM_My_Flat", "slot": "Wall_w3_Left",
+                        "material": "/Engine/BasicShapes/BasicShapeMaterial", "state": "kept"},
+                       {"mesh": "/Game/Plynth/My_Flat/Meshes/SM_My_Flat", "slot": "Wall_w9_Right",
+                        "material": "/Game/Mine/M_Brick", "state": "gone"}],
         "checks": [{"id": "scale", "status": "pass", "message": "Right size."}],
         "screenshot": "D:/Shots/flat.png", "ms": 5400})");
 }
@@ -162,12 +122,12 @@ TEST_CASE("the building name is the export stem of the project name", "[core][li
     CHECK(unrealBuildingName("Üé ï") == "Building");
 }
 
-TEST_CASE("the Unreal job lists the meshes, kit, textures, materials and data files of the export", "[core][link][unreal]")
+TEST_CASE("the Unreal job lists the meshes, kit, materials file and data files of the export", "[core][link][unreal]")
 {
     JobFixture f;
     const nlohmann::json job = f.job();
     CHECK(job["format"] == "plynth-unreal-job");
-    CHECK(job["version"] == 1);
+    CHECK(job["version"] == 2);
     CHECK(job["job_id"] == "link-3f9a07c1");
     CHECK(job["plynth_version"] == PLYNTH_EXPECTED_VERSION);
     CHECK(job["building"] == "My_Flat");
@@ -180,47 +140,20 @@ TEST_CASE("the Unreal job lists the meshes, kit, textures, materials and data fi
     CHECK(job["grouped"] == false);
 
     REQUIRE(job["meshes"].size() == 1);
-    CHECK(job["meshes"][0] == nlohmann::json{{"group", "building"}, {"file", "My_Flat.fbx"}, {"asset", "SM_My_Flat"}, {"actor", "My_Flat"}});
+    CHECK(job["meshes"][0] == nlohmann::json{{"group", "building"},
+                                             {"file", "My_Flat.fbx"},
+                                             {"actor", "My_Flat"},
+                                             {"assets", nlohmann::json::array({nlohmann::json{{"asset", "SM_My_Flat"}, {"translucent", false}}})}});
+    CHECK(job["instances"].is_null());
     CHECK(job["kit"] == nlohmann::json{{"file", "My_Flat_Kit.fbx"}, {"pieces", nlohmann::json::array({"SM_Kit_Wall_50x300x20_3f9a07"})}});
     CHECK(job["data_files"] == nlohmann::json{"My_Flat_gameplay.json", "My_Flat_licenses.json", "My_Flat_Kit_layout.json"});
     CHECK(job["level"] == nlohmann::json{{"place_actors", true}, {"tag", "Plynth:My_Flat"}});
     CHECK(job["checks"].is_null());
 
-    const nlohmann::json floor = JobFixture::materialOf(job, "Living_Floor");
-    REQUIRE(floor.is_object());
-    CHECK(floor["asset"] == "MI_Living_Floor");
-    CHECK(floor["blend"] == "opaque");
-    CHECK(floor["two_sided"] == false);
-    CHECK(floor["maps"]["base_color"] == "T_OakPlanks_BaseColor");
-    CHECK(floor["maps"]["normal"] == "T_OakPlanks_Normal");
-    CHECK(floor["maps"]["roughness"] == "T_OakPlanks_Roughness");
-    CHECK(floor["maps"]["metallic"].is_null());
-    CHECK(floor["maps"]["opacity"].is_null());
-    CHECK(floor["values"]["opacity"] == 1.0);
-
-    const nlohmann::json glass = JobFixture::materialOf(job, "Glass");
-    REQUIRE(glass.is_object());
-    CHECK(glass["blend"] == "translucent");
-    CHECK(glass["two_sided"] == true);
-    CHECK(glass["maps"]["opacity"] == "T_Glass_Opacity");
-    CHECK(glass["values"]["opacity"].get<double>() < 1.0);
-
-    const nlohmann::json chair = JobFixture::materialOf(job, "ChairOak_Wood");
-    REQUIRE(chair.is_object());
-    CHECK(chair["asset"] == "MI_ChairOak_Wood");
-    CHECK(chair["maps"]["base_color"] == "T_ChairOak_Wood_BaseColor");
-
-    CHECK(job["textures"].size() == 6);
-    const nlohmann::json base = JobFixture::textureOf(job, "T_OakPlanks_BaseColor");
-    CHECK(base == nlohmann::json{{"file", "Textures/T_OakPlanks_BaseColor.png"}, {"asset", "T_OakPlanks_BaseColor"},
-                                 {"channel", "base_color"}, {"srgb", true}});
-    const nlohmann::json normal = JobFixture::textureOf(job, "T_OakPlanks_Normal");
-    CHECK(normal["channel"] == "normal");
-    CHECK(normal["srgb"] == false);
-    CHECK(JobFixture::textureOf(job, "T_Glass_Opacity")["channel"] == "opacity");
-    CHECK(JobFixture::textureOf(job, "T_ChairOak_Wood_BaseColor")["file"] == "Textures/T_ChairOak_Wood_BaseColor.jpg");
-    // A texture whose channel cannot be told is left out rather than guessed.
-    CHECK(JobFixture::textureOf(job, "T_Handmade_scribble").is_null());
+    // Core only names the materials file; it makes no texture or material entries of its own.
+    CHECK(job["materials_file"] == "My_Flat_materials.json");
+    CHECK_FALSE(job.contains("textures"));
+    CHECK_FALSE(job.contains("materials"));
 }
 
 TEST_CASE("an Unreal job without materials, grouped, holds meshes only", "[core][link][unreal]")
@@ -237,14 +170,64 @@ TEST_CASE("an Unreal job without materials, grouped, holds meshes only", "[core]
     const nlohmann::json job = f.job();
     CHECK(job["pack_materials"] == false);
     CHECK(job["grouped"] == true);
-    CHECK(job["textures"].empty());
-    CHECK(job["materials"].empty());
+    CHECK(job["materials_file"].is_null());
     CHECK(job["kit"].is_null());
     CHECK(job["data_files"].empty());
     REQUIRE(job["meshes"].size() == 2);
-    CHECK(job["meshes"][0] == nlohmann::json{{"group", "structure"}, {"file", "My_Flat_Walls.fbx"}, {"asset", "SM_My_Flat_Walls"}, {"actor", "My_Flat_Walls"}});
+    CHECK(job["meshes"][0] == nlohmann::json{{"group", "structure"},
+                                             {"file", "My_Flat_Walls.fbx"},
+                                             {"actor", "My_Flat_Walls"},
+                                             {"assets", nlohmann::json::array({nlohmann::json{{"asset", "SM_My_Flat_Walls"}, {"translucent", false}}})}});
     CHECK(job["meshes"][1]["group"] == "furniture_r3");
-    CHECK(job["meshes"][1]["asset"] == "SM_My_Flat_Furniture_Kitchen");
+    CHECK(job["meshes"][1]["assets"][0]["asset"] == "SM_My_Flat_Furniture_Kitchen");
+}
+
+TEST_CASE("an export without a materials file gives a job without one", "[core][link][unreal]")
+{
+    JobFixture f;
+    f.exported.materialsFile.clear();
+    CHECK(f.job()["materials_file"].is_null());
+
+    // A file outside the source folder is never named.
+    f.exported.materialsFile = f.tmp.path() / "elsewhere" / "My_Flat_materials.json";
+    CHECK(f.job()["materials_file"].is_null());
+}
+
+TEST_CASE("a swap probe goes into the checks of the job, and a plain job keeps it null", "[core][link][unreal]")
+{
+    JobFixture f;
+    UnrealJobChecks checks;
+    checks.enabled = true;
+    checks.swapProbe = "Wall_w3_Left";
+    const nlohmann::json probed = f.job(checks);
+    REQUIRE(probed["checks"].is_object());
+    CHECK(probed["checks"]["swap_probe"] == "Wall_w3_Left");
+
+    checks.swapProbe.clear();
+    CHECK(f.job(checks)["checks"]["swap_probe"].is_null());
+
+    // A slot name with a character the schema does not allow is refused by the schema.
+    nlohmann::json bad = probed;
+    bad["checks"]["swap_probe"] = "Wall w3";
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", bad).empty());
+}
+
+TEST_CASE("the version 1 job schema is kept for older fixtures", "[core][link][unreal]")
+{
+    JobFixture f;
+    nlohmann::json old = f.job();
+    old["version"] = 1;
+    old.erase("materials_file");
+    old.erase("instances");
+    for (nlohmann::json& mesh : old["meshes"]) {
+        mesh["asset"] = mesh["assets"][0]["asset"];
+        mesh.erase("assets");
+    }
+    old["textures"] = nlohmann::json::array();
+    old["materials"] = nlohmann::json::array();
+    INFO(schemaProblem("unreal-job.v1.schema.json", old));
+    CHECK(schemaProblem("unreal-job.v1.schema.json", old).empty());
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", old).empty());
 }
 
 TEST_CASE("an Unreal job for the self check carries the walls' bounds and the picture", "[core][link][unreal]")
@@ -269,6 +252,67 @@ TEST_CASE("an Unreal job for the self check carries the walls' bounds and the pi
     CHECK(bare["checks"] == nlohmann::json{{"expected_bounds", nullptr}, {"screenshot", nullptr}});
 }
 
+TEST_CASE("an Unreal job of two floors lists every mesh in file order and the instances", "[core][link][unreal][budget]")
+{
+    JobFixture f;
+    f.exported.fileOutputs[0].meshes = {{"SM_My_Flat_f1", 50, 9000, false}, {"SM_My_Flat_f1_Glass", 2, 100, true}, {"SM_My_Flat_f2", 40, 8000, false}};
+    f.writeOut("My_Flat_Instances.fbx", "FAKEINSTANCES");
+    f.writeOut("My_Flat_instances.json", "{}");
+    f.exported.instancesFile = f.out / "My_Flat_Instances.fbx";
+    f.exported.instancesData = f.out / "My_Flat_instances.json";
+    const nlohmann::json job = f.job();
+    REQUIRE(job["meshes"].size() == 1);
+    const nlohmann::json& assets = job["meshes"][0]["assets"];
+    REQUIRE(assets.size() == 3);
+    CHECK(assets[0] == nlohmann::json{{"asset", "SM_My_Flat_f1"}, {"translucent", false}});
+    CHECK(assets[1] == nlohmann::json{{"asset", "SM_My_Flat_f1_Glass"}, {"translucent", true}});
+    CHECK(assets[2] == nlohmann::json{{"asset", "SM_My_Flat_f2"}, {"translucent", false}});
+    CHECK(job["meshes"][0]["actor"] == "My_Flat");
+    CHECK(job["instances"] == nlohmann::json{{"file", "My_Flat_Instances.fbx"}, {"placements_file", "My_Flat_instances.json"}});
+    CHECK(job["version"] == 2);
+
+    // An instances file outside the source folder is left out.
+    f.exported.instancesFile = f.tmp.path() / "Elsewhere" / "My_Flat_Instances.fbx";
+    CHECK(f.job()["instances"].is_null());
+    CHECK(kUnrealMaxMeshSlots == 64);
+}
+
+TEST_CASE("the Unreal job schema wants assets and the instances entry", "[core][link][unreal][budget]")
+{
+    JobFixture f;
+    const nlohmann::json job = f.job();
+    nlohmann::json noAssets = job;
+    noAssets["meshes"][0].erase("assets");
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", noAssets).empty());
+    nlohmann::json emptyAssets = job;
+    emptyAssets["meshes"][0]["assets"] = nlohmann::json::array();
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", emptyAssets).empty());
+    nlohmann::json noInstances = job;
+    noInstances.erase("instances");
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", noInstances).empty());
+    nlohmann::json badInstances = job;
+    badInstances["instances"] = nlohmann::json{{"file", "My_Flat.fbx"}, {"placements_file", "x_instances.json"}};
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", badInstances).empty());
+}
+
+TEST_CASE("the Unreal result reads the instances placed and the new check ids", "[core][link][unreal][budget]")
+{
+    nlohmann::json good = goodResult();
+    good["instances"] = 96;
+    good["checks"].push_back({{"id", "nanite"}, {"status", "pass"}, {"message", "Nanite is on."}});
+    good["checks"].push_back({{"id", "placements"}, {"status", "warning"}, {"message", "One short."}});
+    INFO(schemaProblem("unreal-result.schema.json", good));
+    REQUIRE(schemaProblem("unreal-result.schema.json", good).empty());
+    const UnrealResult read = readUnrealResult(Json::parse(good.dump()), "link-3f9a07c1");
+    requireOk(read.status);
+    CHECK(read.instances == 96);
+    CHECK(read.checks.size() == 3);
+    CHECK(readUnrealResult(Json::parse(goodResult().dump()), "link-3f9a07c1").instances == 0);
+    good["instances"] = -1;
+    CHECK_FALSE(schemaProblem("unreal-result.schema.json", good).empty());
+    CHECK(readUnrealResult(Json::parse(good.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
+}
+
 TEST_CASE("the Unreal result is read and checked against its job", "[core][link][unreal]")
 {
     const nlohmann::json good = goodResult();
@@ -282,6 +326,9 @@ TEST_CASE("the Unreal result is read and checked against its job", "[core][link]
     CHECK(read.contentPath == "/Game/Plynth/My_Flat");
     CHECK(read.assets == std::vector<EngineAssetResult>{{"/Game/Plynth/My_Flat/Meshes/SM_My_Flat", "static_mesh", "created"}});
     CHECK(read.actors == std::vector<EngineActorResult>{{"My_Flat", "/Game/Plynth/My_Flat/Meshes/SM_My_Flat", "spawned"}});
+    CHECK(read.userSlots == std::vector<EngineSlotResult>{
+                                {"/Game/Plynth/My_Flat/Meshes/SM_My_Flat", "Wall_w3_Left", "/Engine/BasicShapes/BasicShapeMaterial", "kept"},
+                                {"/Game/Plynth/My_Flat/Meshes/SM_My_Flat", "Wall_w9_Right", "/Game/Mine/M_Brick", "gone"}});
     CHECK(read.checks == std::vector<UnrealCheck>{{"scale", "pass", "Right size."}});
     CHECK(read.screenshot == fs::path("D:/Shots/flat.png"));
     CHECK(read.ms == 5400);
@@ -296,6 +343,22 @@ TEST_CASE("the Unreal result is read and checked against its job", "[core][link]
     CHECK_FALSE(refused.ok);
     CHECK(refused.errorCode == "folder_taken");
     CHECK(refused.errorMessage.find("belongs to") != std::string::npos);
+
+    // user_slots is optional: a result without it reads as none, one with a bad state is refused.
+    nlohmann::json without = good;
+    without.erase("user_slots");
+    REQUIRE(schemaProblem("unreal-result.schema.json", without).empty());
+    const UnrealResult none = readUnrealResult(Json::parse(without.dump()), "link-3f9a07c1");
+    requireOk(none.status);
+    CHECK(none.userSlots.empty());
+    nlohmann::json badSlot = good;
+    badSlot["user_slots"][0]["state"] = "lost";
+    CHECK(schemaProblem("unreal-result.schema.json", badSlot).empty() == false);
+    CHECK(readUnrealResult(Json::parse(badSlot.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
+    nlohmann::json newChecks = good;
+    newChecks["checks"] = nlohmann::json::array({{{"id", "user_slots"}, {"status", "pass"}, {"message", "Kept."}},
+                                                 {{"id", "parents"}, {"status", "pass"}, {"message", "Compiled."}}});
+    CHECK(schemaProblem("unreal-result.schema.json", newChecks).empty());
 
     CHECK(readUnrealResult(Json::parse(good.dump()), "link-00000000").status.code == ErrorCode::BadFile);
     CHECK(readUnrealResult(Json::array(), "link-3f9a07c1").status.code == ErrorCode::BadFile);

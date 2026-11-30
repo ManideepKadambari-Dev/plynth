@@ -54,6 +54,22 @@
         }
       }
     },
+    "instances": { "description": "How many instances were placed. May be missing, which reads as 0.", "type": "integer", "minimum": 0 },
+    "user_slots": {
+      "description": "Slots that hold the user's own material, kept or gone. May be missing, which reads as none.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["mesh", "slot", "material", "state"],
+        "additionalProperties": false,
+        "properties": {
+          "mesh": { "type": "string" },
+          "slot": { "type": "string" },
+          "material": { "type": "string" },
+          "state": { "enum": ["kept", "gone"] }
+        }
+      }
+    },
     "checks": {
       "description": "Empty unless the job asked for checks.",
       "type": "array",
@@ -62,7 +78,7 @@
         "required": ["id", "status", "message"],
         "additionalProperties": false,
         "properties": {
-          "id": { "enum": ["scale", "normals", "collision", "textures", "material_slots", "actors"] },
+          "id": { "enum": ["scale", "normals", "collision", "textures", "material_slots", "actors", "user_slots", "parents", "nanite", "placements"] },
           "status": { "enum": ["pass", "warning", "fail"] },
           "message": { "type": "string" }
         }

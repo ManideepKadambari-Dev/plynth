@@ -10,6 +10,7 @@
     "clear",
     "glass"
   ],
+  "class": "glass",
   "tile_size": {
     "width": 1.0,
     "height": 1.0

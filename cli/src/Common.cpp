@@ -7,6 +7,7 @@
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/WallGeometry.h>
+#include <plynth/core/OpeningAssets.h>
 #include <plynth/core/Openings.h>
 #include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/ProjectJson.h>
@@ -317,6 +318,16 @@ Json openingEntry(const Floor& floor, const Opening& opening) {
     } else {
         entry["problem"] = fit.message;
     }
+    auto toggle = [](const std::optional<bool>& value) { return value ? Json(*value) : Json(nullptr); };
+    Json trim = Json::object();
+    trim["frame"] = toggle(opening.trim.frame);
+    trim["casing"] = toggle(opening.trim.casing);
+    trim["sill"] = toggle(opening.trim.sill);
+    trim["casing_profile"] = opening.trim.casingProfile ? Json(*opening.trim.casingProfile) : Json(nullptr);
+    entry["fit"] = std::string(openingFitName(opening.fit));
+    entry["trim"] = std::move(trim);
+    entry["plynth_frame"] = plynthFrameOn(opening);
+    entry["depth"] = opening.depth ? Json(*opening.depth) : Json(nullptr);
     return entry;
 }
 

@@ -283,17 +283,23 @@ def copy_face_values(bm, faces, mesh, slots):
 # Makes the floor level faces that carry the floor through the doorways, one object for the floor.
 def make_thresholds(ctx, floor, openings):
     bm = bmesh.new()
+    opening_layer = bm.faces.layers.int.new("plynth_opening")
     names = []
+    ids = []
     for opening in openings:
         name = slot_name(ctx, opening["slots"]["threshold"])
         if name not in names:
             names.append(name)
+        if opening["id"] not in ids:
+            ids.append(opening["id"])
         faces = meshes.add_flat(bm, opening["threshold"], [], floor["elevation"], True)
         meshes.world_uvs(bm, faces)
         for face in faces:
             face.material_index = names.index(name)
+            face[opening_layer] = ids.index(opening["id"])
     collection = ctx.state["collections"][floor["id"]]
     obj = meshes.make_object("%s_Thresholds" % floor["id"], bm, collection, floor["id"], "thresholds")
+    obj["plynth_openings"] = ids
     meshes.add_slots(obj, names)
 
 

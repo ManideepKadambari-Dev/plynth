@@ -108,6 +108,10 @@ add_executable(plynth WIN32
     src/panels/AssetsPanel.cpp
     src/panels/ExportPanel.h
     src/panels/ExportPanel.cpp
+    src/panels/ExportBudgetGroup.h
+    src/panels/ExportBudgetGroup.cpp
+    src/panels/ExportSlotsList.h
+    src/panels/ExportSlotsList.cpp
     src/panels/ExportGroupsList.h
     src/panels/ExportGroupsList.cpp
     src/panels/MaterialsPanel.h
@@ -120,6 +124,8 @@ add_executable(plynth WIN32
     src/panels/FinishGroups.cpp
     src/panels/SlatScreenGroup.h
     src/panels/SlatScreenGroup.cpp
+    src/panels/OpeningFitGroup.h
+    src/panels/OpeningFitGroup.cpp
     src/panels/CanopyGroup.h
     src/panels/CanopyGroup.cpp
     src/panels/SiteGroup.h

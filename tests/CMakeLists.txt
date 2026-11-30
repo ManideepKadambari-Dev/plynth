@@ -35,6 +35,7 @@ add_executable(plynth_core_tests
     core/LibraryTests.cpp
     core/AssetInfoTests.cpp
     core/AssetCatalogTests.cpp
+    core/MaterialClassTests.cpp
     core/MaterialInfoTests.cpp
     core/MaterialCatalogTests.cpp
     core/MaterialJobsTests.cpp
@@ -117,6 +118,8 @@ add_executable(plynth_core_tests
     core/GapTests.cpp
     core/JobProgressTests.cpp
     core/ExportJobTests.cpp
+    core/PartSlotsTests.cpp
+    core/ExportMaterialsTests.cpp
     core/ExportGroupsTests.cpp
     core/ExportOptionsTests.cpp
     core/KitTests.cpp
@@ -142,6 +145,7 @@ add_executable(plynth_core_tests
     core/TrimProfileTests.cpp
     core/GameplayDataTests.cpp
     core/OpeningAssetsTests.cpp
+    core/OpeningFitTests.cpp
     core/DressingTests.cpp
     core/TrimTests.cpp
     core/VariationTests.cpp
@@ -149,6 +153,8 @@ add_executable(plynth_core_tests
     core/PlanFormat8Tests.cpp
     core/PlanFormat9Tests.cpp
     core/LightingTests.cpp
+    core/ExportBudgetTests.cpp
+    core/ExportBudgetReportTests.cpp
     core/FacadeTests.cpp
     core/FormatFixtureTests.cpp
     core/BuildFinishTests.cpp

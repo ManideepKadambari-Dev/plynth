@@ -43,6 +43,20 @@ public:
     }
     ExportProfile profile() const override { return ExportProfile::Unreal; }
 
+    // What Unreal Engine takes best: repeated assets once, one mesh per floor with glass apart and at most
+    // kUnrealMaxMeshSlots slots, and occlusion, roughness and metallic in one image.
+    ExportShaping shaping() const override
+    {
+        ExportShaping shaping;
+        shaping.removeHiddenFaces = true;
+        shaping.instances = true;
+        shaping.splitByFloor = true;
+        shaping.translucentApart = true;
+        shaping.maxMeshSlots = kUnrealMaxMeshSlots;
+        shaping.packOrm = true;
+        return shaping;
+    }
+
     // Pings for running Unreal editors and lists those that answered.
     EngineEditorSearch findEditors(std::chrono::milliseconds wait, std::stop_token stop) const override
     {
@@ -96,6 +110,7 @@ public:
         if (delivery.selfCheck) {
             checks.expectedBounds = expectedWallBounds(delivery.project);
             checks.screenshot = delivery.screenshot;
+            checks.swapProbe = delivery.swapProbe;
         }
         const Json job = makeUnrealJob(delivery, checks, resultFile);
         report.contentPath = job["content_path"].get<std::string>();
@@ -138,6 +153,7 @@ public:
         if (!result.contentPath.empty()) report.contentPath = result.contentPath;
         report.assets = result.assets;
         report.actors = result.actors;
+        report.userSlots = result.userSlots;
         report.checks.clear();
         for (const UnrealCheck& c : result.checks) report.checks.push_back({c.id, c.status, c.message});
         report.screenshot = result.screenshot;

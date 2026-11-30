@@ -16,8 +16,8 @@ COLORS = {"white_paint": (235, 235, 230), "grey_tile": (120, 125, 130), "oak_pla
           "red_brick": (160, 70, 55), "painted_wood": (190, 190, 180), "brushed_steel": (180, 180, 185),
           "clear_glass": (200, 220, 230), "concrete": (150, 150, 148), "roof_tiles": (170, 80, 60)}
 ASSETS = ("sofa", "table")
-PLAIN_CHECKS = 11
-UNREAL_CHECKS = 13
+PLAIN_CHECKS = 12
+UNREAL_CHECKS = 15
 SURFACE_KINDS = ("floor", "ceiling", "thresholds", "slab", "stair", "roof")
 _project = {}
 

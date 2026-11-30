@@ -165,6 +165,7 @@ void MainWindow::updateExportUi()
     state.reportOutOfDate = exportReport_ && exportReport_->status.ok() && doc_.hasFolder() &&
                             plynth::exportReportOutOfDate(*exportReport_, doc_.folder());
     state.project = &doc_.project();
+    state.readOnly = doc_.isReadOnly();
     if (doc_.hasFolder()) {
         const plynth::ExportOptionsRead options = plynth::readExportOptions(doc_.folder());
         state.licensesEnabled = options.status.ok() && options.options.licenses.enabled;

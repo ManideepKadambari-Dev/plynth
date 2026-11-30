@@ -1,16 +1,28 @@
-from .. import ue
+from .. import mesh_settings, placements_file, ue
 from ..registry import check
 
 
-# Checks every static mesh of the job, the kit pieces too, has simple collision from its UCX_ meshes.
+# Checks every static mesh of the job, the kit pieces too, has simple collision from its UCX_ meshes, except the
+# repeated doors, windows and railings, which have none, and that every mesh of the job answers traces with its
+# simple collision.
 @check("collision", 30)
 def run(ctx):
+    free = set(ctx.mesh_path(name) for name, kind in ctx.instance_meshes.items()
+               if kind not in placements_file.COLLISION_KINDS)
     missing = []
-    paths = ctx.all_mesh_paths()
+    paths = [path for path in ctx.all_mesh_paths() if path not in free]
     for path in paths:
         mesh = ue.load(path)
         if mesh is None or ue.collision_count(mesh) <= 0:
             missing.append(path.rsplit("/", 1)[-1])
     if missing:
         return "fail", "%d of %d meshes have no collision: %s." % (len(missing), len(paths), ", ".join(missing[:10]))
-    return "pass", "All %d meshes have simple collision." % len(paths)
+    complex_wrong = []
+    for path in ctx.job_mesh_paths():
+        mesh = ue.load(path)
+        if mesh is not None and mesh_settings.simple_as_complex(mesh) is False:
+            complex_wrong.append(path.rsplit("/", 1)[-1])
+    if complex_wrong:
+        return "fail", "%d meshes do not use their simple collision as complex collision: %s." % (
+            len(complex_wrong), ", ".join(complex_wrong[:10]))
+    return "pass", "All %d meshes have simple collision used as complex collision." % len(paths)

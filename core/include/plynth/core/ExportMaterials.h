@@ -1,0 +1,129 @@
+#pragma once
+
+#include "Build.h"
+#include "Library.h"
+#include "PartSlots.h"
+#include "Status.h"
+#include "catalog/MaterialClass.h"
+
+#include <nlohmann/json.hpp>
+
+#include <array>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace plynth {
+
+using Json = nlohmann::ordered_json;
+
+// The materials of an export, written engine neutral (issue 71) and used by every engine link, so each engine
+// makes the same materials with the same settings. Every export (both profiles) writes
+//   export/<Stem>_materials.json   schema/export-materials.schema.json
+// with one entry per Plynth material, its class, its textures, its blend and the adjustable settings below, and
+// one entry per slot of the exported meshes saying which material it shows. Core writes it from
+// build/materials.json, the worker's texture list and part slots and the library; a blocked export leaves the old
+// one, an export that writes removes nothing else.
+
+inline constexpr std::string_view kExportMaterialsSuffix = "_materials.json";
+inline constexpr std::string_view kExportMaterialsFormat = "plynth-export-materials";
+inline constexpr int kExportMaterialsVersion = 1;
+
+// How a material is laid on a surface.
+enum class MaterialMapping {
+    Uv,    // "uv": the mesh's UVs (Plynth's UVs are metres divided by the tile size)
+    World, // "world": projected from world position, worldTileSize metres per tile, for surfaces whose UVs
+           // the user wants to ignore; off by default
+};
+
+std::string_view materialMappingName(MaterialMapping mapping);
+std::optional<MaterialMapping> materialMappingFromName(std::string_view name);
+
+// The settings every engine material exposes, with Plynth's values. The defaults change nothing: the material
+// looks as it does in Blender.
+struct MaterialSettings {
+    MaterialMapping mapping = MaterialMapping::Uv;
+    std::array<double, 2> tiling{1.0, 1.0};   // U and V scale on top of the UVs
+    std::array<double, 2> offset{0.0, 0.0};   // in tiles
+    double rotation = 0.0;                    // degrees
+    std::array<double, 2> worldTileSize{1.0, 1.0}; // metres; the material's tile size, 1 m for neutral looks
+    std::array<double, 3> tint{1.0, 1.0, 1.0};     // multiplies the base colour, linear
+    double roughnessScale = 1.0;
+    double metallicScale = 1.0;
+    double normalStrength = 1.0;
+    double occlusionStrength = 1.0;
+    // Glow: the light strip look has it, from build/materials.json "emission"; empty for everything else.
+    std::optional<std::array<double, 3>> emissiveColour; // linear
+    double emissiveStrength = 0.0;                       // Blender's emission strength
+
+    bool operator==(const MaterialSettings&) const = default;
+};
+
+enum class MaterialBlend { Opaque, Masked, Translucent }; // "opaque", "masked", "translucent"
+
+std::string_view materialBlendName(MaterialBlend blend);
+
+// One Plynth material of an export.
+struct ExportMaterial {
+    std::string key;         // unique in the export, PascalCase: the catalog id (OakPlanks), Neutral_<Surface>,
+                             // <Asset>_<material name> for furniture, or the slot name for anything else;
+                             // with _TwoSided added for the two sided copy when one material is used both ways
+    std::string material;    // the catalog id; empty for a neutral look, furniture and hand made materials
+    std::string asset;       // the asset id for furniture; empty otherwise
+    std::string surface;     // the neutral surface; empty otherwise
+    std::string name;        // for people: the catalog name, "Neutral glass", the material name
+    MaterialClass materialClass = MaterialClass::Other;
+    MaterialBlend blend = MaterialBlend::Opaque; // as UnrealLink.h worked it out: translucent for glass with
+                                                 // opacity, masked for other opacity, opaque otherwise
+    bool twoSided = false;
+    // Texture file per channel, relative to the export folder ("Textures/OakPlanks_BaseColor.jpg"), empty when
+    // there is none. Channels as MaterialMaps.h.
+    std::array<std::string, 6> textures;
+    std::string ormTexture; // "Textures/T_OakPlanks_ORM.png" when the export packed this material's occlusion,
+                            // roughness and metallic maps into one image (R, G, B); those three are then empty
+    std::array<double, 3> baseColour{0.8, 0.8, 0.8}; // used without a base colour texture
+    double roughness = 0.5;
+    double metallic = 0.0;
+    double opacity = 1.0;
+    MaterialSettings settings;
+
+    bool operator==(const ExportMaterial&) const = default;
+};
+
+// One slot of the exported meshes.
+struct ExportSlot {
+    std::string slot;        // the FBX material name: a part slot or a shared one
+    std::string material;    // ExportMaterial::key
+    std::string base;        // the shared slot it came from; equal to slot when it is not a part slot
+    std::optional<PartSlot> part; // what the slot stands for; empty when it is not a part slot
+
+    bool operator==(const ExportSlot&) const = default;
+};
+
+struct ExportMaterialSet {
+    std::vector<ExportMaterial> materials; // sorted by key
+    std::vector<ExportSlot> slots;         // sorted by slot
+
+    bool operator==(const ExportMaterialSet&) const = default;
+};
+
+// Works out the set: each built material (build/materials.json) whose slot, or a part slot of it, is in the
+// export, with its class (the library's info.json class when the library is given and has the material, else
+// guessMaterialClass of the catalog id, the asset material name, or neutralSurfaceClass), its textures as the
+// worker named them (textures, file names inside Textures/, with the profile's prefix) and its settings (tile
+// size as worldTileSize, emission for the light strip). Slots of the same material share one entry. A worker
+// texture named <prefix><owner>_ORM.<ext> fills ormTexture and empties the occlusion, roughness and metallic maps.
+// partSlots is the worker's used part slots; textures its texture list. A slot whose material is not found gets
+// a neutral entry of class other.
+ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built,
+                                    const std::vector<UsedPartSlot>& partSlots,
+                                    const std::vector<PartSlot>& partInfo,
+                                    const std::vector<std::string>& textures, std::string_view texturePrefix,
+                                    const std::optional<LibraryPaths>& library);
+
+// The file form, schema/export-materials.schema.json. Paths relative to the export folder, forward slashes.
+Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view building);
+
+}

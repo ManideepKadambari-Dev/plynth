@@ -121,6 +121,10 @@ MaterialSourceInfo readSourceInfo(const Json& json)
     info.groups = list("groups");
     info.tags = list("tags");
     info.license = text("license");
+    if (const auto name = text("class")) {
+        info.materialClass = materialClassFromName(*name);
+        if (!info.materialClass) throw Problem{where + "/class", "Must be one of the material classes."};
+    }
     return info;
 }
 

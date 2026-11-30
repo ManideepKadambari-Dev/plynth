@@ -16,6 +16,7 @@
 #include "tools/LightStripTool.h"
 #include "panels/ItemLookGroup.h"
 #include "panels/RailingGroup.h"
+#include "panels/OpeningFitGroup.h"
 #include "panels/SlatScreenGroup.h"
 #include "panels/SiteGroup.h"
 #include "document/Selection.h"
@@ -2360,6 +2361,8 @@ void PropertiesPanel::buildOpeningPage()
     openingHeight_ = addKeyedSpinRow(grid, tr("Height"), 0.01, 100.0, 0.05, tr("Height of the opening"));
     fillGroup_ = new OpeningFillGroup(controller_, selection_, grid, this);
     editors_.insert(editors_.end(), fillGroup_->editors().begin(), fillGroup_->editors().end());
+    fitGroup_ = new OpeningFitGroup(controller_, selection_, grid, this);
+    editors_.insert(editors_.end(), fitGroup_->editors().begin(), fitGroup_->editors().end());
     {
         const QString tip = tr("The door or window built into this opening: Automatic picks a fitting catalog asset, "
                                "Built by Plynth makes its own, or choose an asset of the door or window category");
@@ -2559,6 +2562,7 @@ void PropertiesPanel::refreshOpening()
     setSpin(openingWidth_, opening->width);
     setSpin(openingHeight_, opening->height);
     fillGroup_->refresh(*floor, *opening);
+    fitGroup_->refresh(*floor, *opening);
     // With a fill of its own the opening needs no catalog asset, so the Asset row shows only to clear a chosen one.
     const bool framed = opening->type != plynth::OpeningType::Plain &&
                         (!plynth::openingFill(*opening).has_value() || opening->frame.has_value());

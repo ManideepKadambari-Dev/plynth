@@ -7,6 +7,7 @@
   "required": ["format", "version", "link", "job_id", "status", "started_at", "elapsed_ms", "skipped", "skipped_reason", "target", "content_path", "pack_materials", "grouped", "export", "assets", "actors", "report_file", "log_file"],
   "additionalProperties": false,
   "properties": {
+    "budget_line": { "description": "One plain line on the game budget of the export, added to the answer of plynth link <link> send, not saved in the report file.", "type": ["string", "null"] },
     "format": { "const": "plynth-link-report" },
     "version": { "const": 1 },
     "link": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
@@ -45,6 +46,7 @@
     "export": { "description": "The prepare step's report, in the form of export-report.schema.json, or null when it did not run.", "oneOf": [ { "type": "object" }, { "type": "null" } ] },
     "assets": { "type": "array", "items": { "type": "object", "required": ["path", "kind", "action"], "properties": { "path": { "type": "string" }, "kind": { "type": "string" }, "action": { "type": "string" } } } },
     "actors": { "type": "array", "items": { "type": "object", "required": ["label", "asset", "action"], "properties": { "label": { "type": "string" }, "asset": { "type": "string" }, "action": { "type": "string" } } } },
+    "user_slots": { "description": "Slots that hold the user's own material in the editor, kept or gone. May be missing in older reports.", "type": "array", "items": { "type": "object", "required": ["mesh", "slot", "material", "state"], "properties": { "mesh": { "type": "string" }, "slot": { "type": "string" }, "material": { "type": "string" }, "state": { "enum": ["kept", "gone"] } } } },
     "checks": { "description": "Only after a self check.", "type": "array", "items": { "type": "object", "required": ["id", "status", "message"], "properties": { "id": { "type": "string" }, "status": { "enum": ["pass", "warning", "fail"] }, "message": { "type": "string" } } } },
     "screenshot": { "oneOf": [ { "type": "string" }, { "type": "null" } ] },
     "report_file": { "type": "string" },

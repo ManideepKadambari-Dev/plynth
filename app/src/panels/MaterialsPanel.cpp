@@ -9,6 +9,7 @@
 
 #include <plynth/core/catalog/AssetInfo.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/catalog/MaterialClass.h>
 #include <plynth/core/catalog/MaterialInfo.h>
 
 #include <QComboBox>
@@ -51,6 +52,7 @@ constexpr int kSearchDelayMs = 200;
 
 const QString kAllGroups = QStringLiteral("*");
 const QString kUncategorized = QStringLiteral("-");
+const QString kAnyClass = QStringLiteral("*");
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -306,6 +308,15 @@ void MaterialsPanel::buildControls(QVBoxLayout* column)
     connect(group_, &QComboBox::activated, this, &MaterialsPanel::fillGrid);
     connect(group_, &QComboBox::currentIndexChanged, this, &MaterialsPanel::updateGroupButtons);
 
+    classFilter_ = new QComboBox(controls_);
+    classFilter_->setFont(t.uiFont(t.sizeNormal()));
+    classFilter_->setStyle(t.controlStyle());
+    classFilter_->setToolTip(tr("Show only materials of one class, such as metal or wood"));
+    classFilter_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    fillClassFilter();
+    box->addWidget(classFilter_);
+    connect(classFilter_, &QComboBox::activated, this, &MaterialsPanel::fillGrid);
+
     auto* groupButtons = new QHBoxLayout();
     groupButtons->setSpacing(t.unit() * 2);
     addGroup_ = new QPushButton(tr("Add group"), controls_);
@@ -431,6 +442,23 @@ void MaterialsPanel::buildDetails()
     sourceLabel_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
     sourceLabel_->setToolTip(tr("Where the material came from"));
     box->addWidget(sourceLabel_);
+
+    box->addWidget(mutedLabel(tr("Class"), body));
+    class_ = new QComboBox(body);
+    class_->setFont(t.uiFont(t.sizeNormal()));
+    class_->setStyle(t.controlStyle());
+    class_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    class_->setToolTip(tr("What the material is made of. An engine link makes one parent material for each class, so one change there reaches every material of the class"));
+    for (const plynth::MaterialClass value : plynth::allMaterialClasses())
+        class_->addItem(fromCore(std::string(plynth::materialClassLabel(value))), fromCore(std::string(plynth::materialClassName(value))));
+    box->addWidget(class_);
+    connect(class_, &QComboBox::activated, this, [this](int index) {
+        if (refreshing_ || !current_)
+            return;
+        plynth::MaterialEdit edit;
+        edit.materialClass = plynth::materialClassFromName(toCore(class_->itemData(index).toString()));
+        applyEdit(edit);
+    });
 
     box->addWidget(mutedLabel(tr("License"), body));
     license_ = new QComboBox(body);
@@ -625,6 +653,18 @@ void MaterialsPanel::fillGroupFilter()
     updateGroupButtons();
 }
 
+// Fills the class filter with Any class and every class.
+void MaterialsPanel::fillClassFilter()
+{
+    const QVariant keep = classFilter_->currentData();
+    classFilter_->clear();
+    classFilter_->addItem(tr("Any class"), kAnyClass);
+    for (const plynth::MaterialClass value : plynth::allMaterialClasses())
+        classFilter_->addItem(fromCore(std::string(plynth::materialClassLabel(value))), fromCore(std::string(plynth::materialClassName(value))));
+    const int index = classFilter_->findData(keep);
+    classFilter_->setCurrentIndex(index >= 0 ? index : 0);
+}
+
 // Turns Rename and Remove on only while a real group that is not built in is chosen in the filter.
 void MaterialsPanel::updateGroupButtons()
 {
@@ -766,6 +806,8 @@ void MaterialsPanel::fillGrid()
         query.uncategorizedOnly = true;
     else if (!groupId.isEmpty() && groupId != kAllGroups)
         query.group = toCore(groupId);
+    if (classFilter_ && classFilter_->currentData().toString() != kAnyClass)
+        query.materialClass = plynth::materialClassFromName(toCore(classFilter_->currentData().toString()));
 
     const QString keep = current_ ? fromCore(current_->id) : QString();
     refreshing_ = true;
@@ -927,6 +969,7 @@ void MaterialsPanel::showDetails()
     for (const plynth::LicenseEntry& entry : host_.materialCatalog()->licenses())
         license_->addItem(fromCore(entry.name), fromCore(entry.id));
     license_->setCurrentIndex(std::max(0, license_->findData(fromCore(record.license))));
+    class_->setCurrentIndex(std::max(0, class_->findData(fromCore(std::string(plynth::materialClassName(record.materialClass))))));
     shownAuthor_ = info.status.ok() ? fromCore(info.info.author) : QString();
     author_->setText(shownAuthor_);
 

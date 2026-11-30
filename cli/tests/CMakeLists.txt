@@ -12,6 +12,7 @@ add_executable(plynth_cli_tests
     OpeningCliTests.cpp
     CurvedCliTests.cpp
     OpeningEditCliTests.cpp
+    OpeningFitCliTests.cpp
     SettingsCliTests.cpp
     UpdateCliTests.cpp
     AssetCliTests.cpp
@@ -34,6 +35,7 @@ add_executable(plynth_cli_tests
     ItemLookCliTests.cpp
     DormerCliTests.cpp
     ExportCliTests.cpp
+    ExportBudgetCliTests.cpp
     ExportGroupsCliTests.cpp
     MaterialCliTests.cpp
     MaterialCatalogCliTests.cpp

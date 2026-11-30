@@ -2,7 +2,8 @@ import time
 
 from .. import exporting as exporting_package
 from .. import registry
-from ..exporting import profiles as profiles_package
+from ..exporting import part_slots, profiles as profiles_package, split_meshes
+from ..exporting.groups import is_standalone
 from ..jobs import WorkerError, progress
 from ..registry import EXPORT_PROFILES, TASKS
 
@@ -59,22 +60,35 @@ def run(ctx):
         step.run(ctx)
         timings.append({"step": step_id, "ms": int((time.monotonic() - started) * 1000)})
 
-    meshes = [o for o in ctx.state["meshes"] if o.get("plynth_kind") != "kit"]
-    collision = [o for o in ctx.state["collision"] if o.get("plynth_kind") != "kit"]
+    meshes = [o for o in ctx.state["meshes"] if not is_standalone(o)]
+    collision = [o for o in ctx.state["collision"] if not is_standalone(o)]
     written = ctx.state["written"]
+    translucent = set((ctx.params.get("shaping") or {}).get("translucent_slots") or [])
     ctx.output = {
         "written": written,
-        "files": [{"group": f["group"], "file": f["file"], "objects": len(f["objects"]), "triangles": f["triangles"]}
-                  for f in ctx.state["written_files"]],
+        "files": [file_output(f, translucent) for f in ctx.state["written_files"]],
         "textures": sorted(ctx.state["textures"]) if written else [],
+        "texture_files": list(ctx.state.get("texture_files", [])) if written else [],
+        "hidden_faces_removed": int(ctx.state.get("hidden_faces_removed", 0)),
         "objects": len(meshes) + len(collision),
         "triangles": sum(_triangles(o) for o in meshes),
         "collision_objects": len(collision),
         "empty_groups": list(ctx.state.get("empty_groups", [])),
+        "part_slots": part_slots.report(ctx),
         "kit": ctx.state.get("kit_output"),
+        "items": ctx.state.get("item_output", []),
+        "instances": ctx.state.get("instances_output"),
         "checks": ctx.state.get("check_results", []),
         "steps": timings,
     }
+
+
+# Describes one written file for the output: its group, name, object and triangle counts, the material slots over
+# its meshes and each mesh with its own slots and triangles.
+def file_output(entry, translucent):
+    slots, meshes = split_meshes.file_summary(entry["objects"], translucent)
+    return {"group": entry["group"], "file": entry["file"], "objects": len(entry["objects"]),
+            "triangles": entry["triangles"], "slots": slots, "meshes": meshes}
 
 
 # Counts the triangles of one mesh object.

@@ -1577,7 +1577,7 @@ plynth opening add --wall w2 --offset 2 --type door --swing right
 ```
 
 ```json
-{"ok":true,"command":"opening add","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null}}
+{"ok":true,"command":"opening add","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}}
 ```
 
 The same opening by place on the plan. This one snaps to wall `w4` and rounds the offset to 5 cm:
@@ -1587,7 +1587,7 @@ plynth opening add --x 1.05 --y 5 --type window --step 0.05
 ```
 
 ```json
-{"ok":true,"command":"opening add","result":{"id":"o4","floor":"f1","wall":"w4","offset":2.0,"type":"window","shape":"rectangle","width":1.2,"height":1.2,"sill":0.9,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":1.0,"y":5.0},"fits":true,"problem":null}}
+{"ok":true,"command":"opening add","result":{"id":"o4","floor":"f1","wall":"w4","offset":2.0,"type":"window","shape":"rectangle","width":1.2,"height":1.2,"sill":0.9,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":1.0,"y":5.0},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}}
 ```
 
 A round arch window and a plain pointed arch opening on a curved wall:
@@ -1627,7 +1627,7 @@ Every answer that shows an opening has the same shape (the "opening entry"):
 **When an opening stops fitting.** Changing a wall can break a rule after the fact: moving a point so the wall gets shorter, bending the wall, rounding a corner, making a wall thicker, or splitting. These changes are allowed, so you are never blocked from reshaping walls. The opening is kept, and `opening list` reports it with `"fits":false`:
 
 ```json
-{"id":"o1","floor":"f1","wall":"w1","offset":3.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":3.0,"y":0.0},"fits":false,"problem":"The opening reaches 0.25 m past the free part of wall w1 at its end, which stops 0.00 m before the wall's end."}
+{"id":"o1","floor":"f1","wall":"w1","offset":3.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":3.0,"y":0.0},"fits":false,"problem":"The opening reaches 0.25 m past the free part of wall w1 at its end, which stops 0.00 m before the wall's end.","fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}
 ```
 
 The app shows such openings with a dashed amber outline. Fix them with `opening move` or `opening resize`, or remove them. A script should read `problems` in `opening list` after reshaping walls.
@@ -1648,7 +1648,7 @@ plynth opening move o1 --offset 1.5 --sill 0.1
 ```
 
 ```json
-{"ok":true,"command":"opening move","result":{"id":"o1","floor":"f1","wall":"w2","offset":1.5,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.1,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":4.5},"fits":true,"problem":null}}
+{"ok":true,"command":"opening move","result":{"id":"o1","floor":"f1","wall":"w2","offset":1.5,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.1,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":4.5},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}}
 ```
 
 Moving to another wall keeps the opening's hinge and swing as they are, so check them if the new wall runs the other way. A wall on another floor is `invalid_value`. The fit rules apply: moving `o1` to `--wall w3 --offset 3.5` was refused with "The opening reaches 0.05 m past the free part of wall w3 at its end, which stops 0.10 m before the wall's end."
@@ -1670,12 +1670,12 @@ plynth opening resize o2 --width 1 --height 1.5
 ```
 
 ```json
-{"ok":true,"command":"opening resize","result":{"id":"o2","floor":"f1","wall":"w3","offset":2.0,"type":"window","shape":"round_arch","width":1.0,"height":1.5,"sill":0.9,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":3.0,"y":7.0},"fits":true,"problem":null}}
+{"ok":true,"command":"opening resize","result":{"id":"o2","floor":"f1","wall":"w3","offset":2.0,"type":"window","shape":"round_arch","width":1.0,"height":1.5,"sill":0.9,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":3.0,"y":7.0},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}}
 ```
 
 ### opening set
 
-Changes the type, shape, hinge, swing, door or window asset or fill of an opening. What you leave out stays. Give at least one option. All changes are one step.
+Changes the type, shape, hinge, swing, door or window asset, fill, fit, trim or depth of an opening. What you leave out stays. Give at least one option. All changes are one step.
 
 | Option | Meaning |
 |---|---|
@@ -1686,6 +1686,12 @@ Changes the type, shape, hinge, swing, door or window asset or fill of an openin
 | `--swing left\|right` | The side a door opens toward. |
 | `--frame <asset\|auto\|generated>` | What fills the opening. An asset id from the library sets that door or window. `auto` lets the build pick a catalog door or window that fits (the default for every opening). `generated` keeps the door or window Plynth builds itself. An asset is checked as the app's frame picker checks it: `not_found` when the library does not have it, and `invalid_value` for a plain opening, an asset outside the `door` category for a door or the `window` category for a window, a broken asset ("<name> cannot be fitted: <problem>") and one that is not measured yet ("<name> is not measured yet, so it cannot be fitted. Retry its render first."). |
 | `--fill <id\|none>` | The kind of door or window Plynth builds when no catalog asset is fitted: `sliding_door` for a door, `fixed_window` or `glass_wall` for a window, or `none` for the type's own (a hinged door or a framed window). `opening fills` lists them. |
+| `--fit stretch\|keep_proportions\|repeat\|leaf_only` | How a catalog door or window fills the opening. `stretch` (the default) stretches the asset to the opening, `keep_proportions` scales it evenly to the smaller side and centres it, `repeat` sets as many copies side by side as the asset fits across the opening, each stretched to share it (windows only) and `leaf_only` stretches the asset to the opening inside Plynth's frame. |
+| `--plynth-frame on\|off\|auto` | Plynth's own frame round the catalog asset. `auto` is on for `leaf_only` and off for the other fits. |
+| `--casing on\|off\|auto` | The casing round this opening. `auto` follows the project's trim settings. |
+| `--sill on\|off\|auto` | The window sill of this opening. `auto` follows the project's trim settings. |
+| `--casing-profile <id\|none>` | The trim profile of this opening's casing, from `trim profiles` or the library. `none` goes back to the project's profile. An unknown profile is `not_found`. |
+| `--depth <metres\|outside\|inside\|centre\|none>` | Where the door or window sits across the wall, in metres from the wall's centre line toward its right side. `outside` and `inside` put it flush with that face (outside is the side that looks into no room), `centre` puts it on the centre line and `none` clears the depth. The flush depths use the depth of the asset set with `--frame`, or 0.1 m for the fill Plynth builds. More than half the wall's thickness is `invalid_value`. |
 | `--library <folder>` | The library a `--frame` asset is checked in. Default: the one in the settings. |
 
 ```
@@ -1693,10 +1699,20 @@ plynth opening set o1 --hinge end --swing left
 ```
 
 ```json
-{"ok":true,"command":"opening set","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null}}
+{"ok":true,"command":"opening set","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}}
 ```
 
 Setting a shape that is not registered is refused, and so is a shape whose size rule the opening breaks, such as a round arch on an opening that is 0.9 m wide and 0.4 m high.
+
+**Fit, trim and depth.** Every opening entry also has `fit`, `trim` (`frame`, `casing`, `sill` and `casing_profile`, each `null` when it follows the default), `plynth_frame` (whether Plynth's frame is built round the asset, after the rules above) and `depth` (`null` when not set). `opening show` gives one entry and `opening list` gives them all.
+
+```
+plynth opening set o2 --fit keep_proportions --depth inside
+plynth opening set o1 --fit leaf_only --casing off --casing-profile none
+plynth opening show o1
+```
+
+`repeat` on a door, a depth beyond half the wall's thickness and a depth that is not a number or one of the names are refused and leave `plan.json` as it was. With `--type` and the fitting options together the fitting is checked against the new type.
 
 **Door and window assets.** Every opening entry has `frame`, the asset id the opening is set to or `null`, and `auto_frame`, which is true when the build may pick one. With `frame` null and `auto_frame` true, the build fits a rectangular door or window with an asset of category `door` or `window` whose width and height are within 10 percent of the opening, and keeps its own fill when none fits. `variation preview` shows what it picks.
 
@@ -1731,6 +1747,20 @@ plynth opening set o2 --fill glass_wall
 
 The last answer has `"fill":"glass_wall","corner_glass":["o1"]`, and `opening list --wall w1` shows `"corner_glass":["o2"]` on `o1`.
 
+### opening show
+
+Shows one opening, with its fit, trim and depth.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The opening. |
+
+```
+plynth opening show o1
+```
+
+The answer is the entry of `opening set`. An unknown opening is `not_found`.
+
 ### opening remove
 
 Removes an opening. Nothing else is removed.
@@ -1757,7 +1787,7 @@ plynth opening list --wall w2
 ```
 
 ```json
-{"ok":true,"command":"opening list","result":{"floor":"f1","openings":[{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null}],"problems":0}}
+{"ok":true,"command":"opening list","result":{"floor":"f1","openings":[{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}],"problems":0}}
 ```
 
 `problems` counts the openings in the list that do not fit. A wall that is not on the floor is `not_found`.
@@ -3164,6 +3194,9 @@ plynth export --check
 plynth export --force
 plynth export --project D:\Plans\MyApartment --quiet
 plynth export report
+plynth export slots
+plynth export budget
+plynth export budget set --materials 12 --texture-size 1024
 ```
 
 | Option | Meaning |
@@ -3174,6 +3207,8 @@ plynth export report
 | `--check` | Run the quality checks and write no FBX and no textures. The report is still written. |
 | `--force` | Write the files even when a check failed. The report records it. |
 | `--quiet` | Write no progress lines to standard error. |
+
+The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangles`, `--item-triangles` and `--reset` belong to `export budget set` only. Any other form of `export` refuses them with `bad_arguments`.
 
 `<Name>` is the project name with spaces and odd characters turned into `_`, for example `My_Flat_2`. The FBX holds only relative texture paths, so the `export` folder can be moved. `Textures` holds only the textures the FBX uses, named `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg`. Materials are named by slot, for example `Living_Floor` and `Exterior_Wall`. Objects have plain names such as `f1_Walls`, `f1_r1_Floor` and `sofa_i1`. A plain export has no collision shapes, and the Unreal rules (`SM_` meshes, `UCX_` collision, `T_` textures) belong to the Unreal Engine link (see "link unreal send"). See "Exporting" and "Material slot names" in the [User guide](USER_GUIDE.md).
 
@@ -3188,8 +3223,10 @@ plynth export report
 - `profile` is the export profile, `plain` for `export` and the app's Export window. A report written before 0.2.0 reads as `unreal`.
 - `exported` is true when the files were written. `checked_only` is true for `--check`. `forced` is true when `--force` was used, and `overridden` lists the ids of the failed checks it went past.
 - `quality.checks` has one entry for each check, in the order they ran. `status` is `pass`, `warning`, `fail` or `skipped`. `findings` holds at most 50 entries, and each one may name a plan id in `plan_id`.
-- The eleven checks of a plain export are `build_current`, `build_complete`, `scale`, `transforms`, `naming`, `uvs`, `texel_density`, `triangles`, `materials`, `groups` and `fbx_scale`. The engine checks `collision` and `kit_file` belong to the Unreal Engine link. They are explained in "The quality gate" in the [User guide](USER_GUIDE.md).
+- The twelve checks of a plain export are `build_current`, `build_complete`, `scale`, `transforms`, `naming`, `uvs`, `texel_density`, `triangles`, `materials`, `groups`, `fbx_scale` and `budget`. The engine checks `collision` and `kit_file` belong to the Unreal Engine link. They are explained in "The quality gate" in the [User guide](USER_GUIDE.md).
 - With `--check`, a failed check does not make the command fail. The answer is ok, and the top level `warnings` list has one entry with the code `quality_failed` for each failed check, for example "The check 'naming' failed." A script can read it to know what to fix.
+- `budget` is the measure of the export against the project's game budget (see "export budget"): unique building materials, slots, textures with their sizes, drawn and unique triangles, items, instanced meshes and placements. The check `budget` only ever passes or warns, so it never blocks an export. Every finding of it is also in the top level `warnings` list with the code `over_budget`, for example "chair_oak has 160000 triangles."
+- `budget_line` is one sentence that sums the measure up, for example "12 of 16 materials, 240 slots, 1.2 of 3 million triangles, 14 instanced meshes". The part about instanced meshes is left out when there are none. It is `null` for a report written before the budget. `export report` and `link unreal send` have it too. It is in the answer only, not in `export_report.json`.
 - A blocked export replaces nothing. The files of the last good export stay, and the report says `exported` is false.
 - `outputs.files` has one entry for each FBX file, with the `group` id, the group's `name` as people see it, the `file`, and its `objects` and `triangles`. A single project has one entry, with the group `building`. The kit file is not in this list. It is under `kit`.
 - `groups` has two lists. `empty` holds the ids of groups that got no object, so no file was written for them. `notes` holds the group edits that no longer fit the plan and were skipped, the same sentences `export groups` shows.
@@ -3217,6 +3254,73 @@ When the report comes from an older build than the last good one, the answer has
 ```json
 {"ok":true,"command":"export","result":{"format":"plynth-export-report","version":1,"ok":true,"exported":true},"warnings":[{"code":"out_of_date","message":"This export was made from an older build. Export again to bring the files up to date."}]}
 ```
+
+#### export slots
+
+Lists the part slots of the last export, read from `export\export_report.json`. A part slot is a material slot for one part of the building, for example one side of one wall. It takes only `--project`. It is `not_found` when the project has never been exported or checked, and has the same `out_of_date` warning as `export report`.
+
+```
+plynth export slots
+```
+
+```json
+{"ok":true,"command":"export","result":{"count":1,"slots":[{"name":"Wall_w3_Left","label":"Wall w3 Left","base":"Exterior_Wall","object":"f1_Walls"}],"materials_file":"D:/Plans/MyApartment/export/MyApartment_materials.json","materials":{}},"warnings":[]}
+```
+
+- `name` is the part slot, `base` is the shared slot whose material it shows, and `object` is the exported object it is on.
+- `label` is the slot name with spaces for underscores.
+- `materials_file` is the materials file the export wrote, or `null` when it wrote none. `materials` holds its contents, or `null` when there is no file or it cannot be read.
+- `export` and `export report` also have `part_slot_count`, the number of part slots, next to the saved report fields.
+
+#### export budget
+
+Shows the game budget of the project and what the last export measured against it. The budget is five numbers that every export is measured against. It only warns: an export over the budget still succeeds. The one thing it does is cap the textures, since an export never writes a texture with a side larger than its size. `export budget` only reads, takes only `--project`, and is never refused by the edit lock. `--json` is accepted and changes nothing, since every answer is JSON.
+
+```
+plynth export budget
+```
+
+```json
+{"ok":true,"command":"export budget","result":{"budget":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"defaults":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"is_default":true,"last_export":{"exported":true,"checked_only":false,"measure":{"limits":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"materials":12,"furniture_materials":9,"slots":240,"max_mesh_slots":61,"max_slots_mesh":"SM_Flat_f1","textures":[],"texture_bytes":0,"drawn_triangles":1200000,"unique_triangles":400000,"items":[],"instance_meshes":14,"placements":96,"hidden_faces_removed":1340},"within_budget":true,"same_limits":true},"line":"12 of 16 materials, 240 slots, 1.2 of 3 million triangles, 14 instanced meshes"}}
+```
+
+The example is shortened and written by hand from the code and the tests. It was not run.
+
+- `budget` is what the project has now, saved in `project.json`. `defaults` are the numbers a new project starts with, and `is_default` says whether the project still has them.
+- `last_export` is `null` when the project was never exported, or when the last report was written before the budget. Otherwise `measure` is the `budget` of the export report, `within_budget` is false when the check `budget` warned, and `same_limits` is false when the budget has been changed since that export. `exported` and `checked_only` say whether the files were written.
+- `line` is the same sentence as `budget_line` in `export report`, or `null`.
+- `materials` counts the unique materials of building parts, the ones you pick in Plynth. Furniture materials come with the assets and are listed in `furniture_materials`, not counted. `slots` counts every material slot on every written mesh, `max_mesh_slots` the most on one mesh and `max_slots_mesh` that mesh. `drawn_triangles` counts every placement of an instanced mesh, `unique_triangles` counts each instanced mesh once.
+- `measure.textures` lists each texture file with its size and the size of the picture it came from (`source_width`, `source_height`), so a resized texture shows. `measure.items` lists the items largest first, with `triangles` for one placement.
+- Warnings: `over_budget` for each finding of the check, for example a material count above the budget, a drawn triangle count above `building_triangles`, or an item with more than `item_triangles` in one placement. `budget_changed` when the last export was measured against other limits, and `out_of_date` as for `export report`. `report_unreadable` when `export_report.json` is there and cannot be read; the budget is still shown.
+
+#### export budget set
+
+Changes the budget of the project. What is left out stays. The change is saved in `project.json` and is one undo step in the app. It follows the rules of the edit commands and is refused with `locked` while the app has the project open without a session. It changes nothing else and never starts an export.
+
+```
+plynth export budget set --materials 12
+plynth export budget set --texture-size 1024 --small-texture-size 512
+plynth export budget set --triangles 2000000 --item-triangles 80000
+plynth export budget set --reset
+plynth export budget set --reset --materials 20
+```
+
+| Option | Meaning |
+|---|---|
+| `--materials <count>` | Most unique building materials. 1 to 1000. Default 16. |
+| `--texture-size <pixels>` | Largest side of any texture an export writes. A power of two from 128 to 8192. Default 2048. |
+| `--small-texture-size <pixels>` | The largest side for textures only small items use, assets whose largest side is at most 0.5 m. A power of two, not above `--texture-size`. Default 1024. |
+| `--triangles <count>` | Most triangles drawn in one export, each placement of an instanced mesh counted. 1000 to 1000000000. Default 3000000. `--building-triangles` is the same option. |
+| `--item-triangles <count>` | Most triangles in one placement of one item. 100 up to `--triangles`. Default 150000. |
+| `--reset` | Put every number back to its default first, then apply the other options. |
+
+At least one option is needed, or the answer is `bad_arguments`. The numbers must be whole numbers. Anything else, and any number outside its range, is `invalid_value` with a sentence that names the limit, and nothing is written. The answer has `budget` (now), `previous`, `defaults` and `is_default`.
+
+```json
+{"ok":true,"command":"export budget set","result":{"budget":{"materials":12,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"previous":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"is_default":false,"defaults":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000}}}
+```
+
+The example is shortened and written by hand from the code and the tests. It was not run.
 
 ### export groups
 
@@ -3457,6 +3561,7 @@ The example is written by hand from the code and the tests. It was not run.
 - `assets` lists each asset in the editor with its `kind` (`static_mesh`, `texture`, `material`, `material_instance` or `file`) and its `action` (`created`, `updated`, `unchanged` or `removed`). `actors` lists the actors in the level with `spawned`, `kept` or `removed`.
 - `checks` is there only after `--self-check`: one entry for each check, with `pass`, `warning` or `fail`. Each failed one also adds a `check_failed` warning. They do not make the command fail.
 - `log_file` holds what the editor printed while it ran the script.
+- `budget_line` is the one sentence about the link's export against the game budget, as under `export`, taken from the export report the send wrote, or `null` when that report holds no measure. Each finding of the check `budget` is also a warning with the code `over_budget`.
 
 | Code | When |
 |---|---|
@@ -4662,6 +4767,7 @@ Options:
 - `--group <id>`: a group. Repeat for several. An unknown one is `not_found`.
 - `--tag <tag>`: a tag. Repeat for several.
 - `--license <id>`: a license from `materials licenses`. It wins over any license an importer gives.
+- `--class <name>`: what the material is made of, one of the names in "Material classes" below. Default: the `class` of `material.json`, otherwise guessed from the name, tags and groups. An unknown name is `invalid_value` and nothing is imported.
 - `--tile <WxH>`: the real size of one tile in metres, `1.2x0.6`, or one number for a square. From 0.01 to 100. Anything else, such as `0x1`, is `invalid_value`.
 - `--material <name>`: which material to take from a `.blend`. Needed when it holds several.
 - `--map <channel=file>`: use this image for a channel. Repeat. The channels are `base_color`, `normal`, `roughness`, `metallic`, `opacity` and `occlusion`. It beats the file names and `material.json`.
@@ -4708,10 +4814,10 @@ plynth materials search --group floor --tag wood
 plynth materials search --uncategorized --limit 20
 ```
 
-Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `--license <id>`, `--uncategorized`, `--limit <n>`. An unknown group or license is `not_found`.
+Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `--license <id>`, `--class <name>`, `--uncategorized`, `--limit <n>`. An unknown group or license is `not_found`, and an unknown class is `invalid_value`.
 
 ```json
-{"ok":true,"command":"materials search","result":{"materials":[{"id":"red_brick","name":"Red brick","groups":["wall","exterior"],"tags":["brick"],"license":"own_work","source":{"kind":"texture_set","reference":"red_brick","imported_at":"2026-11-22T09:12:31Z"},"tile_size":{"width":1.2,"height":0.6},"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/materials/items/red_brick/thumb.png","error":null},"folder":"D:/Demo/Library/materials/items/red_brick"}],"count":1}}
+{"ok":true,"command":"materials search","result":{"materials":[{"id":"red_brick","name":"Red brick","groups":["wall","exterior"],"tags":["brick"],"class":"brick","license":"own_work","source":{"kind":"texture_set","reference":"red_brick","imported_at":"2026-11-22T09:12:31Z"},"tile_size":{"width":1.2,"height":0.6},"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/materials/items/red_brick/thumb.png","error":null},"folder":"D:/Demo/Library/materials/items/red_brick"}],"count":1}}
 ```
 
 #### The material entry
@@ -4721,6 +4827,7 @@ Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `-
 | `id`, `name` | The id used by commands and plans, and the name shown to people. |
 | `groups` | Group ids. Empty means uncategorized. |
 | `tags` | Sorted tags. |
+| `class` | What the material is made of, see "Material classes" below. |
 | `license` | A license id. |
 | `source` | `kind` (`texture_set` or `blend_material`), `reference` (the original folder or file name) and `imported_at` (UTC). |
 | `tile_size` | `width` and `height` of one tile in metres. |
@@ -4728,6 +4835,10 @@ Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `-
 | `problem` | Why the material is broken, otherwise `null`. |
 | `thumbnail` | `state` (`ok`, `failed` or `missing`), `file` and `error`. |
 | `folder` | The material's folder. |
+
+#### Material classes
+
+The class says what a material is made of, not where it goes (groups say that). The names are `metal`, `wood`, `stone`, `brick`, `concrete`, `plaster`, `ceramic`, `glass`, `fabric`, `plastic`, `ground`, `light` and `other`. A material whose `info.json` has no class is shown with a class guessed from its tags, then its groups, then the words of its name, and the guess is saved the next time the material is saved. Change it with `materials set --class`.
 
 ### materials list
 
@@ -4744,23 +4855,24 @@ plynth materials info oak_planks
 ```
 
 ```json
-{"ok":true,"command":"materials info","result":{"id":"oak_planks","name":"Oak planks","groups":["floor"],"tags":["wood","oak"],"license":"own_work","source":{"kind":"texture_set","reference":"oak_planks","imported_at":"2026-11-22T09:12:40Z"},"tile_size":{"width":2.0,"height":2.0},"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/materials/items/oak_planks/thumb.png","error":null},"folder":"D:/Demo/Library/materials/items/oak_planks","maps":{"base_color":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/base_color.jpg","from":"file","detail":"oak_Color.jpg"},"normal":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/normal.png","from":"file","detail":"NormalDX.png"},"roughness":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/roughness.png","from":"file","detail":"oak_Roughness.png"},"metallic":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/metallic.png","from":"value","detail":"0"},"opacity":{"file":null,"from":"none","detail":null},"occlusion":{"file":null,"from":"none","detail":null}},"texture_size":{"width":1024,"height":1024},"warnings":[]}}
+{"ok":true,"command":"materials info","result":{"id":"oak_planks","name":"Oak planks","groups":["floor"],"tags":["wood","oak"],"class":"wood","license":"own_work","source":{"kind":"texture_set","reference":"oak_planks","imported_at":"2026-11-22T09:12:40Z"},"tile_size":{"width":2.0,"height":2.0},"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/materials/items/oak_planks/thumb.png","error":null},"folder":"D:/Demo/Library/materials/items/oak_planks","maps":{"base_color":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/base_color.jpg","from":"file","detail":"oak_Color.jpg"},"normal":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/normal.png","from":"file","detail":"NormalDX.png"},"roughness":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/roughness.png","from":"file","detail":"oak_Roughness.png"},"metallic":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/metallic.png","from":"value","detail":"0"},"opacity":{"file":null,"from":"none","detail":null},"occlusion":{"file":null,"from":"none","detail":null}},"texture_size":{"width":1024,"height":1024},"warnings":[]}}
 ```
 
 Each map has the absolute `file` (or `null`), `from` (`file`, `value`, `baked` or `none`) and `detail` (the source file name, the value, or `null`). An unknown id is `not_found`.
 
 ### materials set
 
-Changes the name, groups, tags, license or tile size of a material. Give at least one option.
+Changes the name, groups, tags, license, class or tile size of a material. Give at least one option.
 
 ```
 plynth materials set red_brick --tile 1.2x0.6 --group wall --group exterior
 plynth materials set oak_planks --name "Oak boards" --tag wood --tag oak
 plynth materials set oak_planks --author "Studio A"
 plynth materials set red_brick --no-groups
+plynth materials set oak_planks --class wood
 ```
 
-Options: `--name <text>`, `--group <id>` (repeat; replaces all groups), `--no-groups`, `--tag <tag>` (repeat; replaces all tags), `--license <id>`, `--tile <WxH>`. `--group` with `--no-groups` is `bad_arguments`. The answer is the material entry. A new `--tile` makes the state `needs_refresh`, because the thumbnail shows the tile size. Run `materials thumbnail` to draw it again. An unknown group or license is `not_found` and nothing changes.
+Options: `--name <text>`, `--group <id>` (repeat; replaces all groups), `--no-groups`, `--tag <tag>` (repeat; replaces all tags), `--license <id>`, `--class <name>`, `--tile <WxH>`. An unknown class is `invalid_value`. `--group` with `--no-groups` is `bad_arguments`. The answer is the material entry. A new `--tile` makes the state `needs_refresh`, because the thumbnail shows the tile size. Run `materials thumbnail` to draw it again. An unknown group or license is `not_found` and nothing changes.
 
 ### materials remove
 
@@ -4959,6 +5071,7 @@ Codes in use:
 - The furniture codes listed under "Furniture items": `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `too_tall`, `missing_asset`, `size_changed`. `place` and the `item` commands that change an item give the problems of that item. With `--strict` they are refused instead.
 - The engine link codes: `link_skipped` and `link_failed` from the sync after `build`, and `check_failed` from `link unreal send --self-check`.
 - `out_of_date`: `export report` shows a report that comes from an older build than the last one. Export again.
+- `over_budget`, `budget_changed` and `report_unreadable`: the game budget codes listed under `export budget`. `over_budget` also comes with `export`, `export report` and `link unreal send`, one for each finding of the check `budget`.
 
 A project whose plan image was deleted, after `scale set`:
 

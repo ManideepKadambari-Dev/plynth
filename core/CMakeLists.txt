@@ -18,6 +18,7 @@ add_library(plynth_core STATIC
     src/catalog/StairAssetInfo.cpp
     src/catalog/CatalogNames.cpp
     src/catalog/AssetCatalog.cpp
+    src/catalog/MaterialClass.cpp
     src/catalog/MaterialInfo.cpp
     src/catalog/MaterialCatalog.cpp
     src/catalog/MaterialJobs.cpp
@@ -80,6 +81,8 @@ add_library(plynth_core STATIC
     src/MaterialSlots.cpp
     src/Exporter.cpp
     src/ExportJob.cpp
+    src/PartSlots.cpp
+    src/ExportMaterials.cpp
     src/Export.cpp
     src/Render.cpp
     src/PlanPicture.cpp
@@ -130,6 +133,9 @@ add_library(plynth_core STATIC
     src/SeededChoice.cpp
     src/FinishSettings.cpp
     src/Lighting.cpp
+    src/ExportBudget.cpp
+    src/ExportBudgetReport.cpp
+    src/commands/ExportBudgetCommands.cpp
     src/catalog/AssetSupports.cpp
     src/trim/TrimProfiles.cpp
     src/GameplayData.cpp
@@ -144,6 +150,7 @@ add_library(plynth_core STATIC
     src/commands/LightStripCommands.cpp
     src/LightStrips.cpp
     src/commands/FinishCommands.cpp
+    src/commands/OpeningFitCommands.cpp
     src/trim/StairRailings.cpp
     src/BuildResolve.cpp
     src/catalog/BuildChoices.cpp

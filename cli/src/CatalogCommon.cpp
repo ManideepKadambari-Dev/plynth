@@ -427,6 +427,7 @@ Json materialEntry(const MaterialRecord& record) {
     entry["name"] = record.name;
     entry["groups"] = record.groups;
     entry["tags"] = record.tags;
+    entry["class"] = std::string(materialClassName(record.materialClass));
     entry["license"] = record.license;
     const MaterialInfoRead info = readMaterialInfo(record.folder / pathFromUtf8(kMaterialInfoFileName), record.id);
     entry["author"] = info.status.ok() && !info.info.author.empty() ? Json(info.info.author) : Json(nullptr);

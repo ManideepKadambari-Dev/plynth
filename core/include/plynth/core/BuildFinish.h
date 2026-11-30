@@ -42,6 +42,8 @@ std::vector<LightBuild> floorLights(const Floor& floor, double elevation);
 struct OpeningAssetPlacement {
     Id opening;
     OpeningAssetBuild build;
+    // The other copies of a repeat fit, after build, left to right (openingAssetBuilds). Empty for other fits.
+    std::vector<OpeningAssetBuild> repeats;
 
     bool operator==(const OpeningAssetPlacement&) const = default;
 };

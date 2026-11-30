@@ -11,6 +11,7 @@
     "brick",
     "red"
   ],
+  "class": "brick",
   "tile_size": {
     "width": 1.2,
     "height": 0.6

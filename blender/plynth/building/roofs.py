@@ -110,10 +110,11 @@ def make_roof(ctx, floor, roof, collection):
         raise ValueError("the section has no faces")
     bm = bmesh.new()
     layer = meshes.uv_layer(bm)
+    face_layer = bm.faces.layers.int.new("plynth_roof_face")
     lines = outer_lines(floor)
     names = []
     made = []
-    for source in roof["faces"]:
+    for source_index, source in enumerate(roof["faces"]):
         outline = source["outline"]
         holes = source["holes"]
         normal = ring_normal(outline)
@@ -125,6 +126,7 @@ def make_roof(ctx, floor, roof, collection):
         for a, b, c in tessellate(outline, holes, normal):
             face = bm.faces.new([verts[a], verts[b], verts[c]])
             face.material_index = names.index(name)
+            face[face_layer] = source_index
             made.append((face, source["part"], normal))
     bm.normal_update()
     for face, part, normal in made:

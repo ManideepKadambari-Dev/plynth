@@ -180,15 +180,15 @@ std::vector<const PartMaker*> allPartMakers();
 // makeBuildPlan checks its material with the library (missing_material, material_broken, object the part's id,
 // or empty for a project default) and turns every key into the final slot name. A slot field may also hold a
 // plain name with no material (for example "Light_Strip"): its neutral surface is the same name.
-struct PartSlot {
+struct PartSurfaceSlot {
     std::string slot;     // the key: "<plain name>|<neutral surface>|<material>"
     std::string material; // the material it names before the library check; empty for the neutral look
 };
-PartSlot partSlot(const Project& project, Surface surface, const std::optional<std::string>& material);
+PartSurfaceSlot partSlot(const Project& project, Surface surface, const std::optional<std::string>& material);
 
 // The same for a slot that is no project surface, such as Soffit or Fascia: name is its plain name, look its
 // neutral surface (BuildJob.h "surface" of a slot), material empty for the neutral look.
-PartSlot partSlot(std::string_view name, std::string_view look, const std::optional<std::string>& material);
+PartSurfaceSlot partSlot(std::string_view name, std::string_view look, const std::optional<std::string>& material);
 
 // The job form, written by makeBuildJob into each floor as "parts", "strip_lights", and once at the top level as
 // "site_parts", each left out when empty (schema/blender-job-parts.schema.json):

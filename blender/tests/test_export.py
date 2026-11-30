@@ -13,8 +13,8 @@ from export_helpers import ExportTest, fixture_project
 from plynth import quality, registry, scene
 from schema_check import load_schema, validate
 
-STEPS = ["open_blend", "prepare", "name_objects", "kit_pieces", "textures", "checks", "finish_objects", "write_fbx",
-         "write_kit", "file_checks"]
+STEPS = ["open_blend", "instances", "prepare", "hidden_faces", "part_slots", "name_objects", "kit_pieces", "textures", "checks", "finish_objects", "write_fbx",
+         "write_kit", "write_instances", "file_checks"]
 PROFILES = ("plain", "unreal")
 
 

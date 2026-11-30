@@ -4,6 +4,7 @@ from ..registry import EXPORT_STEPS
 ORDER = 30
 ENGINE_MESH_PREFIX = "SM_"
 ENGINE_COLLISION_PREFIX = "UCX_"
+BASE_PROPERTY = "plynth_base_slot"
 
 
 # Works out a plain name for every building mesh: its own name with odd characters replaced, made unique.
@@ -56,7 +57,9 @@ def rename_meshes(wanted, new_of):
 
 # Renames the materials the meshes use. A furniture material becomes <Asset>_<name>, so two assets never share
 # a name. Every other name only has its odd characters replaced. Returns {final name: info} where info holds
-# the material, its original name and its entry of the job's materials list (or None).
+# the material, its original name and its entry of the job's materials list (or None). The copy a part slot
+# shows has the entry of its shared slot and holds that slot's final name as "base", so one catalog material
+# still gives one set of texture files.
 def name_materials(ctx, meshes):
     entries = {entry["name"]: entry for entry in ctx.params.get("materials", []) if "name" in entry}
     used = []
@@ -67,8 +70,9 @@ def name_materials(ctx, meshes):
     taken = set()
     plan = []
     for mat in sorted(used, key=lambda m: m.name):
-        entry = entries.get(mat.name)
-        if entry is not None and entry.get("asset"):
+        base = mat.get(BASE_PROPERTY)
+        entry = entries.get(base if base else mat.name)
+        if base is None and entry is not None and entry.get("asset"):
             name = "%s_%s" % (pascal(entry["asset"]), sanitize(strip_suffix(mat.name)))
         else:
             name = sanitize(mat.name)
@@ -79,6 +83,9 @@ def name_materials(ctx, meshes):
     for mat, original, entry, final in plan:
         mat.name = final
         info[final] = {"material": mat, "original": original, "entry": entry}
+        base = mat.get(BASE_PROPERTY)
+        if base:
+            info[final]["base"] = sanitize(base)
     return info
 
 

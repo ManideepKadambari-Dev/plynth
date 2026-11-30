@@ -27,11 +27,12 @@ inline void planBackTo8(Json& plan)
     }
 }
 
-// Removes the field project format 8 added from a project file's JSON and marks it version 7.
+// Removes the fields project format 8 added from a project file's JSON and marks it version 7.
 inline void projectBackTo7(Json& project)
 {
     project["version"] = 7;
     project.erase("lighting");
+    project.erase("budget");
 }
 
 // Removes the fields plan format 8 added from a plan file's JSON and marks it version 7.
