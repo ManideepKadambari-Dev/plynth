@@ -257,6 +257,11 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
                                                            std::string(link.name()) + ": " + check.message});
         }
     }
+    // The send exported the building first; its report holds the budget measure.
+    const ExportReportRead exported = readExportReport(folder);
+    if (exported.status.ok()) {
+        addBudgetToAnswer(answer, exported.report);
+    }
     return answer;
 }
 

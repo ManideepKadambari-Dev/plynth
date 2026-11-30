@@ -116,11 +116,12 @@ class GeneratorExportTests(GeneratorTest):
         self.staging = params["output_folder"]
         return {check["id"]: check for check in self.output["checks"]}
 
-    # Returns the ids of the checks that did not pass. The kit file check may be skipped, as these jobs ask for
-    # no kit, but it must then say skipped and nothing else.
+    # Returns the ids of the checks that did not pass. The kit file and instances file checks may be skipped, as
+    # these jobs ask for neither, but they must then say skipped and nothing else.
     def not_passed(self, checks):
         return [check_id for check_id, check in checks.items()
-                if check["status"] != "pass" and not (check_id == "kit_file" and check["status"] == "skipped")]
+                if check["status"] != "pass"
+                and not (check_id in ("kit_file", "instances_file") and check["status"] == "skipped")]
 
     # Fails unless the object has the bounds it had in the build.
     def assert_bounds(self, obj):

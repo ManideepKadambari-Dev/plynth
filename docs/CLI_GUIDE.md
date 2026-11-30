@@ -3254,6 +3254,8 @@ plynth export --force
 plynth export --project D:\Plans\MyApartment --quiet
 plynth export report
 plynth export slots
+plynth export budget
+plynth export budget set --materials 12 --texture-size 1024
 ```
 
 | Option | Meaning |
@@ -3264,6 +3266,8 @@ plynth export slots
 | `--check` | Run the quality checks and write no FBX and no textures. The report is still written. |
 | `--force` | Write the files even when a check failed. The report records it. |
 | `--quiet` | Write no progress lines to standard error. |
+
+The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangles`, `--item-triangles` and `--reset` belong to `export budget set` only. Any other form of `export` refuses them with `bad_arguments`.
 
 `<Name>` is the project name with spaces and odd characters turned into `_`, for example `My_Flat_2`. The FBX holds only relative texture paths, so the `export` folder can be moved. `Textures` holds only the textures the FBX uses, named `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg`. Materials are named by slot, for example `Living_Floor` and `Exterior_Wall`. Objects have plain names such as `f1_Walls`, `f1_r1_Floor` and `sofa_i1`. A plain export has no collision shapes, and the Unreal rules (`SM_` meshes, `UCX_` collision, `T_` textures) belong to the Unreal Engine link (see "link unreal send"). See "Exporting" and "Material slot names" in the [User guide](USER_GUIDE.md).
 
@@ -3278,8 +3282,10 @@ plynth export slots
 - `profile` is the export profile, `plain` for `export` and the app's Export window. A report written before 0.2.0 reads as `unreal`.
 - `exported` is true when the files were written. `checked_only` is true for `--check`. `forced` is true when `--force` was used, and `overridden` lists the ids of the failed checks it went past.
 - `quality.checks` has one entry for each check, in the order they ran. `status` is `pass`, `warning`, `fail` or `skipped`. `findings` holds at most 50 entries, and each one may name a plan id in `plan_id`.
-- The eleven checks of a plain export are `build_current`, `build_complete`, `scale`, `transforms`, `naming`, `uvs`, `texel_density`, `triangles`, `materials`, `groups` and `fbx_scale`. The engine checks `collision` and `kit_file` belong to the Unreal Engine link. They are explained in "The quality gate" in the [User guide](USER_GUIDE.md).
+- The twelve checks of a plain export are `build_current`, `build_complete`, `scale`, `transforms`, `naming`, `uvs`, `texel_density`, `triangles`, `materials`, `groups`, `fbx_scale` and `budget`. The engine checks `collision` and `kit_file` belong to the Unreal Engine link. They are explained in "The quality gate" in the [User guide](USER_GUIDE.md).
 - With `--check`, a failed check does not make the command fail. The answer is ok, and the top level `warnings` list has one entry with the code `quality_failed` for each failed check, for example "The check 'naming' failed." A script can read it to know what to fix.
+- `budget` is the measure of the export against the project's game budget (see "export budget"): unique building materials, slots, textures with their sizes, drawn and unique triangles, items, instanced meshes and placements. The check `budget` only ever passes or warns, so it never blocks an export. Every finding of it is also in the top level `warnings` list with the code `over_budget`, for example "chair_oak has 160000 triangles."
+- `budget_line` is one sentence that sums the measure up, for example "12 of 16 materials, 240 slots, 1.2 of 3 million triangles, 14 instanced meshes". The part about instanced meshes is left out when there are none. It is `null` for a report written before the budget. `export report` and `link unreal send` have it too. It is in the answer only, not in `export_report.json`.
 - A blocked export replaces nothing. The files of the last good export stay, and the report says `exported` is false.
 - `outputs.files` has one entry for each FBX file, with the `group` id, the group's `name` as people see it, the `file`, and its `objects` and `triangles`. A single project has one entry, with the group `building`. The kit file is not in this list. It is under `kit`.
 - `groups` has two lists. `empty` holds the ids of groups that got no object, so no file was written for them. `notes` holds the group edits that no longer fit the plan and were skipped, the same sentences `export groups` shows.
@@ -3324,6 +3330,56 @@ plynth export slots
 - `label` is the slot name with spaces for underscores.
 - `materials_file` is the materials file the export wrote, or `null` when it wrote none. `materials` holds its contents, or `null` when there is no file or it cannot be read.
 - `export` and `export report` also have `part_slot_count`, the number of part slots, next to the saved report fields.
+
+#### export budget
+
+Shows the game budget of the project and what the last export measured against it. The budget is five numbers that every export is measured against. It only warns: an export over the budget still succeeds. The one thing it does is cap the textures, since an export never writes a texture with a side larger than its size. `export budget` only reads, takes only `--project`, and is never refused by the edit lock. `--json` is accepted and changes nothing, since every answer is JSON.
+
+```
+plynth export budget
+```
+
+```json
+{"ok":true,"command":"export budget","result":{"budget":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"defaults":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"is_default":true,"last_export":{"exported":true,"checked_only":false,"measure":{"limits":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"materials":12,"furniture_materials":9,"slots":240,"max_mesh_slots":61,"max_slots_mesh":"SM_Flat_f1","textures":[],"texture_bytes":0,"drawn_triangles":1200000,"unique_triangles":400000,"items":[],"instance_meshes":14,"placements":96,"hidden_faces_removed":1340},"within_budget":true,"same_limits":true},"line":"12 of 16 materials, 240 slots, 1.2 of 3 million triangles, 14 instanced meshes"}}
+```
+
+The example is shortened and written by hand from the code and the tests. It was not run.
+
+- `budget` is what the project has now, saved in `project.json`. `defaults` are the numbers a new project starts with, and `is_default` says whether the project still has them.
+- `last_export` is `null` when the project was never exported, or when the last report was written before the budget. Otherwise `measure` is the `budget` of the export report, `within_budget` is false when the check `budget` warned, and `same_limits` is false when the budget has been changed since that export. `exported` and `checked_only` say whether the files were written.
+- `line` is the same sentence as `budget_line` in `export report`, or `null`.
+- `materials` counts the unique materials of building parts, the ones you pick in Plynth. Furniture materials come with the assets and are listed in `furniture_materials`, not counted. `slots` counts every material slot on every written mesh, `max_mesh_slots` the most on one mesh and `max_slots_mesh` that mesh. `drawn_triangles` counts every placement of an instanced mesh, `unique_triangles` counts each instanced mesh once.
+- `measure.textures` lists each texture file with its size and the size of the picture it came from (`source_width`, `source_height`), so a resized texture shows. `measure.items` lists the items largest first, with `triangles` for one placement.
+- Warnings: `over_budget` for each finding of the check, for example a material count above the budget, a drawn triangle count above `building_triangles`, or an item with more than `item_triangles` in one placement. `budget_changed` when the last export was measured against other limits, and `out_of_date` as for `export report`. `report_unreadable` when `export_report.json` is there and cannot be read; the budget is still shown.
+
+#### export budget set
+
+Changes the budget of the project. What is left out stays. The change is saved in `project.json` and is one undo step in the app. It follows the rules of the edit commands and is refused with `locked` while the app has the project open without a session. It changes nothing else and never starts an export.
+
+```
+plynth export budget set --materials 12
+plynth export budget set --texture-size 1024 --small-texture-size 512
+plynth export budget set --triangles 2000000 --item-triangles 80000
+plynth export budget set --reset
+plynth export budget set --reset --materials 20
+```
+
+| Option | Meaning |
+|---|---|
+| `--materials <count>` | Most unique building materials. 1 to 1000. Default 16. |
+| `--texture-size <pixels>` | Largest side of any texture an export writes. A power of two from 128 to 8192. Default 2048. |
+| `--small-texture-size <pixels>` | The largest side for textures only small items use, assets whose largest side is at most 0.5 m. A power of two, not above `--texture-size`. Default 1024. |
+| `--triangles <count>` | Most triangles drawn in one export, each placement of an instanced mesh counted. 1000 to 1000000000. Default 3000000. `--building-triangles` is the same option. |
+| `--item-triangles <count>` | Most triangles in one placement of one item. 100 up to `--triangles`. Default 150000. |
+| `--reset` | Put every number back to its default first, then apply the other options. |
+
+At least one option is needed, or the answer is `bad_arguments`. The numbers must be whole numbers. Anything else, and any number outside its range, is `invalid_value` with a sentence that names the limit, and nothing is written. The answer has `budget` (now), `previous`, `defaults` and `is_default`.
+
+```json
+{"ok":true,"command":"export budget set","result":{"budget":{"materials":12,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"previous":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"is_default":false,"defaults":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000}}}
+```
+
+The example is shortened and written by hand from the code and the tests. It was not run.
 
 ### export groups
 
@@ -3564,6 +3620,7 @@ The example is written by hand from the code and the tests. It was not run.
 - `assets` lists each asset in the editor with its `kind` (`static_mesh`, `texture`, `material`, `material_instance` or `file`) and its `action` (`created`, `updated`, `unchanged` or `removed`). `actors` lists the actors in the level with `spawned`, `kept` or `removed`.
 - `checks` is there only after `--self-check`: one entry for each check, with `pass`, `warning` or `fail`. Each failed one also adds a `check_failed` warning. They do not make the command fail.
 - `log_file` holds what the editor printed while it ran the script.
+- `budget_line` is the one sentence about the link's export against the game budget, as under `export`, taken from the export report the send wrote, or `null` when that report holds no measure. Each finding of the check `budget` is also a warning with the code `over_budget`.
 
 | Code | When |
 |---|---|
@@ -5117,6 +5174,7 @@ Codes in use:
 - The furniture codes listed under "Furniture items": `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `too_tall`, `missing_asset`, `size_changed`. `place` and the `item` commands that change an item give the problems of that item. With `--strict` they are refused instead.
 - The engine link codes: `link_skipped` and `link_failed` from the sync after `build`, and `check_failed` from `link unreal send --self-check`.
 - `out_of_date`: `export report` shows a report that comes from an older build than the last one. Export again.
+- `over_budget`, `budget_changed` and `report_unreadable`: the game budget codes listed under `export budget`. `over_budget` also comes with `export`, `export report` and `link unreal send`, one for each finding of the check `budget`.
 
 A project whose plan image was deleted, after `scale set`:
 

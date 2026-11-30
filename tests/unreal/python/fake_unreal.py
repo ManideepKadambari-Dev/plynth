@@ -86,7 +86,7 @@ class EnumStandIn:
 
 
 ENUMS = ("BlendMode", "MaterialShadingModel", "RefractionMode", "TranslucencyLightingMode", "MaterialSamplerType",
-         "TextureCompressionSettings", "TextureGroup", "MaterialProperty")
+         "TextureCompressionSettings", "TextureGroup", "MaterialProperty", "CollisionTraceFlag", "AttachmentRule")
 
 
 # Returns a function object, or None when the test says the engine does not have it.
@@ -104,6 +104,30 @@ def module_getattr(name):
     return type(name, (base,), {})
 
 
+class Vector:
+    # Holds three numbers.
+    def __init__(self, x=0.0, y=0.0, z=0.0):
+        self.x, self.y, self.z = x, y, z
+
+
+class Rotator:
+    # Holds a roll, a pitch and a yaw, in the order the engine's Python class takes them.
+    def __init__(self, roll=0.0, pitch=0.0, yaw=0.0):
+        self.roll, self.pitch, self.yaw = roll, pitch, yaw
+
+
+class Transform:
+    # Holds a location, a rotation and a scale.
+    def __init__(self, location=None, rotation=None, scale=None):
+        self.location, self.rotation, self.scale = location, rotation, scale
+
+
+class AddNewSubobjectParams:
+    # Holds whatever the call is given.
+    def __init__(self, **values):
+        self.values = values
+
+
 # Puts the stand-in in place of the engine's module and returns it. A second call returns the one already there,
 # so every test file and every module of the engine code sees the same stand-in.
 def install():
@@ -116,5 +140,11 @@ def install():
     module.LinearColor = LinearColor
     module.MaterialEditingLibrary = MaterialEditingLibrary
     module.load_object = load_object
+    module.Vector = Vector
+    module.Rotator = Rotator
+    module.Transform = Transform
+    module.Name = str
+    module.AddNewSubobjectParams = AddNewSubobjectParams
+    module.ScopedEditorTransaction = None
     sys.modules["unreal"] = module
     return module

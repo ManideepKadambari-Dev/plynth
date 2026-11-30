@@ -40,6 +40,10 @@ struct SettingsReset {
 
 // Checks a JSON value against the export report schema.
 void requireReport(nlohmann::json report) {
+    // The answers add "budget_line" next to the saved fields; the saved file does not have it.
+    if (report.is_object()) {
+        report.erase("budget_line");
+    }
     static nlohmann::json_schema::json_validator validator = [] {
         std::ifstream file(fs::path(PLYNTH_SCHEMA_DIR) / "export-report.schema.json");
         nlohmann::json_schema::json_validator made;

@@ -35,6 +35,8 @@ class Context:
         self.force_meshes = set()  # mesh paths imported again whatever their fingerprint says
         self.probe = None          # what the headless swap probe did, or None
         self.edited = []           # package paths of material instances the user changed, left as they are
+        self.instance_doc = None   # the placements file, read when the job lists instances
+        self.instance_meshes = {}  # instance mesh name to its kind, from the placements file
         self.ownership_checked = False
 
     # Returns the absolute path of a file the job names inside source_folder.
@@ -45,9 +47,19 @@ class Context:
     def mesh_path(self, asset_name):
         return self.meshes_folder + "/" + asset_name
 
-    # Returns the package paths of every static mesh of the job: the meshes, then the kit pieces.
+    # Returns every mesh of the job's group files as (file entry, asset entry), in file order.
+    def group_assets(self):
+        return [(mesh, asset) for mesh in self.job["meshes"] for asset in mesh["assets"]]
+
+    # Returns the package paths of the job's group meshes, then of the instance meshes.
+    def job_mesh_paths(self):
+        paths = [self.mesh_path(asset["asset"]) for _, asset in self.group_assets()]
+        return paths + [self.mesh_path(name) for name in self.instance_meshes]
+
+    # Returns the package paths of every static mesh of the job: the meshes, the instance meshes, then the kit
+    # pieces.
     def all_mesh_paths(self):
-        paths = [self.mesh_path(mesh["asset"]) for mesh in self.job["meshes"]]
+        paths = self.job_mesh_paths()
         if self.job["kit"] is not None:
             paths += [self.kit_folder + "/" + piece for piece in self.job["kit"]["pieces"]]
         return paths

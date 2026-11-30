@@ -2,6 +2,7 @@ import bpy
 import numpy as np
 
 from . import Step
+from .groups import is_standalone
 from .part_rules import effective_sides, index_entries, missing_attributes, dominant_slot, pick
 from ..registry import EXPORT_STEPS
 
@@ -141,11 +142,12 @@ def run(ctx):
 
 
 # Returns the job result's part_slots list: each part slot that got a face, its shared slot and the exported
-# mesh that holds it (the joined group mesh for the unreal profile), in name order.
+# mesh that holds it (the first mesh of the group's floors that has a face of it for the unreal profile), in name
+# order. Kit pieces and instance meshes never hold a part slot.
 def report(ctx):
     holder = {}
     for obj in sorted(ctx.state["meshes"], key=lambda o: o.name):
-        if obj.type != "MESH":
+        if obj.type != "MESH" or is_standalone(obj):
             continue
         for material in obj.data.materials:
             if material is not None:

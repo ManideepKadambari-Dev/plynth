@@ -28,7 +28,7 @@ using Json = nlohmann::ordered_json;
 // "materials" (MaterialDefaults.h), version 5 adds "roof", "flat_roof" and "stair" to "materials", version 6
 // adds "trim" and "variation" (FinishSettings.h) and "trim" and "railing" to "materials", version 7 adds "deck",
 // "foundation", "ground", "paving", "fence" and "boundary_wall" to "materials", and version 8 of project.json adds
-// "lighting" (Lighting.h).
+// "lighting" (Lighting.h) and "budget" (ExportBudget.h), optional: missing reads as the defaults.
 // The plan is written as version 9 and the project as version 8 once the steps below are in; every older version
 // stays readable for ever (docs/COMPATIBILITY.md), with a saved file of each kept under tests/data/formats/.
 // The schema for the current version is schema/plan.schema.json and schema/project.schema.json; older
@@ -120,7 +120,8 @@ std::span<const Migration> planMigrations();
 // with their defaults, each unless already there.
 // 6 to 7: adds "deck": "oak_planks", "foundation": "concrete", "ground": "grass", "paving": "concrete",
 // "fence": "painted_wood" and "boundary_wall": "red_brick" to "materials", each unless already there.
-// 7 to 8: adds "lighting" with the Lighting defaults unless it is already there.
+// 7 to 8: adds "lighting" with the Lighting defaults and "budget" with the ExportBudget defaults, each unless
+// already there.
 std::span<const Migration> projectMigrations();
 
 }

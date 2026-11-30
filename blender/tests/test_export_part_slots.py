@@ -111,7 +111,7 @@ class PartSlotTests(ExportTest):
         self.assertTrue(result["ok"], result["error"])
         self.assert_result_valid(result)
         output = result["output"]
-        self.assertEqual([c["id"] for c in output["checks"] if c["status"] != "pass"], [])
+        self.assertEqual([c["id"] for c in output["checks"] if c["status"] not in ("pass", "skipped")], [])
         self.assertEqual({entry["object"] for entry in output["part_slots"]}, {"SM_Square"})
         names = sorted(entry["name"] for entry in output["part_slots"])
         self.assertEqual(names, sorted(s["name"] for s in fixture_part_slots()))

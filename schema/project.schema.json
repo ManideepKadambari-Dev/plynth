@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:plynth:schema:project:8",
   "title": "Plynth project settings, version 8",
-  "description": "The project.json file in a project folder. Lengths are in metres. Older files are upgraded when read: version 1 (project.v1.schema.json) gets defaults with the built-in sizes, version 2 (project.v2.schema.json) gets wall_item_centre 1.2, version 3 (project.v3.schema.json) gets materials with the built-in defaults, version 4 (project.v4.schema.json) gets the roof, flat_roof and stair materials, version 5 (project.v5.schema.json) gets the trim and railing materials and trim and variation with their defaults, version 6 (project.v6.schema.json) gets the deck, foundation, ground, paving, fence and boundary_wall materials, version 7 (project.v7.schema.json) gets lighting with its defaults. Every Plynth release opens every older version.",
+  "description": "The project.json file in a project folder. Lengths are in metres. Older files are upgraded when read: version 1 (project.v1.schema.json) gets defaults with the built-in sizes, version 2 (project.v2.schema.json) gets wall_item_centre 1.2, version 3 (project.v3.schema.json) gets materials with the built-in defaults, version 4 (project.v4.schema.json) gets the roof, flat_roof and stair materials, version 5 (project.v5.schema.json) gets the trim and railing materials and trim and variation with their defaults, version 6 (project.v6.schema.json) gets the deck, foundation, ground, paving, fence and boundary_wall materials, version 7 (project.v7.schema.json) gets lighting and budget with their defaults. Every Plynth release opens every older version.",
   "type": "object",
   "required": ["format", "version", "name"],
   "additionalProperties": false,
@@ -131,6 +131,19 @@
             "strength": { "type": "number", "minimum": 0, "maximum": 10, "default": 1 }
           }
         }
+      }
+    },
+    "budget": {
+      "description": "The game budget of every export. It only warns, except that no texture is written larger than the texture sizes. Optional: missing means the defaults. Texture sizes are pixels, powers of two; small items are assets whose largest side is at most 0.5 m. small_item_texture_size is not above texture_size and item_triangles is not above building_triangles.",
+      "type": "object",
+      "required": ["materials", "texture_size", "small_item_texture_size", "building_triangles", "item_triangles"],
+      "additionalProperties": false,
+      "properties": {
+        "materials": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 16 },
+        "texture_size": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192], "default": 2048 },
+        "small_item_texture_size": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192], "default": 1024 },
+        "building_triangles": { "type": "integer", "minimum": 1000, "maximum": 1000000000, "default": 3000000 },
+        "item_triangles": { "type": "integer", "minimum": 100, "maximum": 1000000000, "default": 150000 }
       }
     }
   },
