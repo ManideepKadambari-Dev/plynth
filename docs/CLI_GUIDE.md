@@ -978,7 +978,7 @@ A railing runs along a line drawn on the plan: a balcony, terrace, porch or deck
 A railing entry looks like this:
 
 ```json
-{"id":"rl1","floor":"f1","points":[[1.0,1.0],[5.0,1.0],[5.0,4.0]],"closed":false,"host":null,"base":0.0,"height":1.0,"style":"spindles","material":null,"glass_material":null,"length":7.0,"runs":2,"problems":[]}
+{"id":"rl1","floor":"f1","points":[[1.0,1.0],[5.0,1.0],[5.0,4.0]],"closed":false,"host":null,"base":0.0,"height":1.0,"style":"spindles","material":null,"glass_material":null,"post_asset":null,"panel_asset":null,"length":7.0,"runs":2,"problems":[]}
 ```
 
 | Field | Meaning |
@@ -989,8 +989,9 @@ A railing entry looks like this:
 | `base` | The height of its foot above the floor's level when it has no host, from 0 to 20. |
 | `height` | From the foot to the top, from 0.3 to 3, and within the style's own range (see `railing styles`). |
 | `material`, `glass_material` | The posts, rails and infill, and the glass panels. `null` uses the project's railing and glass defaults. |
+| `post_asset`, `panel_asset` | A library asset repeated at every post place instead of the style's posts, and one repeated in each gap between posts instead of the style's infill and glass. The rails stay. `null` builds the style's own pieces. |
 | `length`, `runs` | The length along the line and the number of straight pieces it is built from. |
-| `problems` | What the build would report. `railing_style_unknown` (warning): the style is not installed here, so it is built with posts and rails. `railing_host_missing` (warning): the host deck is gone, so it stands on `base`. |
+| `problems` | What the build would report. `railing_style_unknown` (warning): the style is not installed here, so it is built with posts and rails. `railing_host_missing` (warning): the host deck is gone, so it stands on `base`. With a library: `missing_asset` and `asset_broken` (errors) and `asset_unmeasured` (warning) for a post or panel asset that cannot be used, so the style's own pieces are built instead. |
 
 The railing commands follow the edit rules of every command that changes the plan: they take an edit session and are `locked` while the app has the project open without one. `railing list` and `railing styles` only read.
 
@@ -1014,6 +1015,7 @@ Adds a railing along a line, or one railing along each open stretch of a deck's 
 | `--host <deck id>` | With `--points`: the deck the railing stands on. |
 | `--closed true\|false` | With `--points`: join the last point back to the first. A closed line needs three points. Default `false`. |
 | `--material <id>`, `--glass-material <id>` | Materials from the library. Default: none, so the project defaults apply. |
+| `--post-asset <id>`, `--panel-asset <id>` | Library assets used as the posts and as the panels. Default: none, so the style's own pieces are built. |
 | `--floor <id>` | Default: the first floor, or the deck's floor with `--around`. |
 
 ```
@@ -1024,10 +1026,10 @@ plynth railing add --around dk1 --style glass --height 1.1
 The answer lists the railings added, each as the railing entry:
 
 ```json
-{"ok":true,"command":"railing add","result":{"railings":[{"id":"rl1","floor":"f1","points":[[1.0,1.0],[5.0,1.0],[5.0,4.0]],"closed":false,"host":null,"base":0.0,"height":1.0,"style":"spindles","material":null,"glass_material":null,"length":7.0,"runs":2,"problems":[]}]}}
+{"ok":true,"command":"railing add","result":{"railings":[{"id":"rl1","floor":"f1","points":[[1.0,1.0],[5.0,1.0],[5.0,4.0]],"closed":false,"host":null,"base":0.0,"height":1.0,"style":"spindles","material":null,"glass_material":null,"post_asset":null,"panel_asset":null,"length":7.0,"runs":2,"problems":[]}]}}
 ```
 
-Several railings from `--around` are added as one step. Refusals, with nothing changed: `bad_arguments` for neither or both of `--points` and `--around`, for `--points` that are not pairs of numbers, for `--host` or `--closed` with `--around`, for `--host none` and for a missing `--style`. `invalid_value` for an unknown style, a piece of the line shorter than 0.1 m, a line longer than 1000 m, a height outside 0.3 to 3 or outside the style's range, a base outside 0 to 20, and for a deck with no open edge. `not_found` for an unknown floor, deck or material.
+Several railings from `--around` are added as one step. Refusals, with nothing changed: `bad_arguments` for neither or both of `--points` and `--around`, for `--points` that are not pairs of numbers, for `--host` or `--closed` with `--around`, for `--host none` and for a missing `--style`. `invalid_value` for an unknown style, a piece of the line shorter than 0.1 m, a line longer than 1000 m, a height outside 0.3 to 3 or outside the style's range, a base outside 0 to 20, and for a deck with no open edge. `not_found` for an unknown floor, deck, material or, when a library is open, asset.
 
 ### railing set
 
@@ -1039,9 +1041,11 @@ Changes a railing. Give the id and at least one option. Everything not given sta
 | `--points`, `--closed`, `--style`, `--height`, `--base` | As for `railing add`. `--points` replaces the whole line. |
 | `--host <deck id or none>` | Stand it on a deck of its floor, or clear the host with `none`. |
 | `--material <id or none>`, `--glass-material <id or none>` | Set a material, or clear it with `none`. |
+| `--post-asset <id or none>`, `--panel-asset <id or none>` | Set a post or panel asset, or clear it with `none`. |
 
 ```
 plynth railing set rl1 --style flat_bars --height 1.2
+plynth railing set rl1 --post-asset baluster --panel-asset none
 ```
 
 The answer is the railing entry. A railing is not moved between floors: remove it and add it again. Refusals: `not_found` for an unknown railing, deck or material, `invalid_value` for a bad value, `bad_arguments` when no option is given.
@@ -1060,14 +1064,14 @@ An unknown railing is `not_found`. When a deck is removed, its railings stay, lo
 
 ### railing list
 
-Lists the railings of one floor (`--floor <id>`) or of every floor, each as the railing entry, with its problems.
+Lists the railings of one floor (`--floor <id>`) or of every floor, each as the railing entry, with its problems and its post and panel assets. `--library <folder>` names the library the assets are checked in.
 
 ```
 plynth railing list --floor f1
 ```
 
 ```json
-{"ok":true,"command":"railing list","result":{"railings":[{"id":"rl1","floor":"f1","points":[[1.0,1.0],[5.0,1.0],[5.0,4.0]],"closed":false,"host":null,"base":0.0,"height":1.0,"style":"spindles","material":null,"glass_material":null,"length":7.0,"runs":2,"problems":[]}]}}
+{"ok":true,"command":"railing list","result":{"railings":[{"id":"rl1","floor":"f1","points":[[1.0,1.0],[5.0,1.0],[5.0,4.0]],"closed":false,"host":null,"base":0.0,"height":1.0,"style":"spindles","material":null,"glass_material":null,"post_asset":null,"panel_asset":null,"length":7.0,"runs":2,"problems":[]}]}}
 ```
 
 An unknown `--floor` is `not_found`.

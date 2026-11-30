@@ -1,11 +1,16 @@
 #include "SampleProject.h"
+#include "SettingsGuard.h"
 
+#include <plynth/core/Library.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/catalog/AssetCatalog.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -13,11 +18,55 @@ using Catch::Matchers::WithinAbs;
 using plynth::cli::kExitBadArguments;
 using plynth::cli::kExitOk;
 using plynth::cli::testing::errorCode;
+using plynth::cli::testing::utf8;
 using plynth::cli::testing::readFile;
 using plynth::cli::testing::runChecked;
 using plynth::cli::testing::Sample;
 
 namespace {
+
+using SettingsReset = plynth::cli::testing::GuardedSettingsReset;
+
+// Writes one asset folder by hand and indexes it.
+void makeAsset(const std::filesystem::path& library, const std::string& id, plynth::AssetSize size) {
+    plynth::Status status;
+    auto catalog = plynth::AssetCatalog::open(plynth::libraryPaths(library), status);
+    REQUIRE(status.ok());
+    const auto folder = catalog->paths().assetItems / id;
+    std::filesystem::create_directories(folder);
+    std::ofstream(folder / "asset.blend", std::ios::binary) << "x";
+    plynth::AssetInfo info;
+    info.id = id;
+    info.name = id;
+    info.categories = {"decor"};
+    info.source.kind = "local_file";
+    info.source.reference = id + ".obj";
+    info.source.importedAt = plynth::sessionNow();
+    info.size = size;
+    info.triangles = 12;
+    info.blendBytes = 1;
+    info.blenderVersion = "5.2.0";
+    REQUIRE(plynth::writeAssetInfo(folder / "info.json", info).ok());
+    REQUIRE(catalog->indexAsset(info).ok());
+}
+
+// A library made by the CLI and set in the settings, with a measured baluster and panel and an unmeasured asset.
+void makeLibrary(const Sample& sample) {
+    const auto library = sample.temp.path() / "Library";
+    REQUIRE(runChecked({"library", "init", utf8(library), "--use"}).exitCode == kExitOk);
+    makeAsset(library, "baluster", {0.05, 0.05, 0.9});
+    makeAsset(library, "panel", {1.0, 0.04, 0.9});
+    makeAsset(library, "blank", {0.0, 0.0, 0.0});
+}
+
+// The codes of the problems of a railing entry.
+std::vector<std::string> problemCodes(const nlohmann::json& entry) {
+    std::vector<std::string> codes;
+    for (const auto& problem : entry.at("problems")) {
+        codes.push_back(problem.at("code").get<std::string>());
+    }
+    return codes;
+}
 
 // Puts a deck with this id and outline on the project's first floor.
 void addDeck(const Sample& sample, const std::string& id, const std::vector<plynth::PlanXY>& outline) {
@@ -201,4 +250,62 @@ TEST_CASE("railing remove removes and railing styles lists the six styles with t
         }
     }
     CHECK(names == std::vector<std::string>{"posts_rails", "spindles", "flat_bars", "glass", "cables", "half_wall"});
+}
+
+TEST_CASE("railing add and set take a post asset and a panel asset and list shows them", "[cli][railing][railing-assets]") {
+    SettingsReset reset;
+    Sample sample("railing-assets");
+    makeLibrary(sample);
+    const auto added = sample.run({"railing", "add", "--points", "1,1,5,1", "--style", "posts_rails", "--post-asset",
+                                   "baluster", "--panel-asset", "panel"});
+    REQUIRE(added.exitCode == kExitOk);
+    const auto& entry = added.answer.at("result").at("railings").at(0);
+    CHECK(entry.at("post_asset") == "baluster");
+    CHECK(entry.at("panel_asset") == "panel");
+    CHECK(entry.at("problems").empty());
+
+    const auto plain = sample.run({"railing", "add", "--points", "1,3,5,3", "--style", "glass"});
+    REQUIRE(plain.exitCode == kExitOk);
+    CHECK(plain.answer.at("result").at("railings").at(0).at("post_asset").is_null());
+    CHECK(plain.answer.at("result").at("railings").at(0).at("panel_asset").is_null());
+
+    const auto cleared = sample.run({"railing", "set", "rl1", "--post-asset", "none"});
+    REQUIRE(cleared.exitCode == kExitOk);
+    CHECK(cleared.answer.at("result").at("post_asset").is_null());
+    CHECK(cleared.answer.at("result").at("panel_asset") == "panel");
+    CHECK(cleared.answer.at("result").at("style") == "posts_rails");
+
+    const auto swapped = sample.run({"railing", "set", "rl2", "--panel-asset", "panel"});
+    REQUIRE(swapped.exitCode == kExitOk);
+    CHECK(swapped.answer.at("result").at("panel_asset") == "panel");
+
+    const auto listed = sample.run({"railing", "list"});
+    REQUIRE(listed.exitCode == kExitOk);
+    const auto& railings = listed.answer.at("result").at("railings");
+    REQUIRE(railings.size() == 2);
+    CHECK(railings.at(0).at("post_asset").is_null());
+    CHECK(railings.at(0).at("panel_asset") == "panel");
+    CHECK(railings.at(1).at("panel_asset") == "panel");
+}
+
+TEST_CASE("railing asset options are refused before anything changes and the core reports unusable assets",
+          "[cli][railing][railing-assets]") {
+    SettingsReset reset;
+    Sample sample("railing-assets-bad");
+    makeLibrary(sample);
+    REQUIRE(sample.run({"railing", "add", "--points", "1,1,5,1", "--style", "posts_rails"}).exitCode == kExitOk);
+    const auto before = readFile(sample.folder / "plan.json");
+    CHECK(errorCode(sample.run({"railing", "set", "rl1", "--post-asset", "nothing"})) == "not_found");
+    CHECK(errorCode(sample.run({"railing", "add", "--points", "1,3,5,3", "--style", "glass", "--panel-asset", "nothing"})) ==
+          "not_found");
+    CHECK(readFile(sample.folder / "plan.json") == before);
+
+    const auto unmeasured = sample.run({"railing", "set", "rl1", "--post-asset", "blank"});
+    REQUIRE(unmeasured.exitCode == kExitOk);
+    const auto codes = problemCodes(unmeasured.answer.at("result"));
+    REQUIRE(codes.size() == 1);
+    CHECK(codes.at(0) == "asset_unmeasured");
+    CHECK(unmeasured.answer.at("result").at("problems").at(0).at("severity") == "warning");
+    const auto listed = sample.run({"railing", "list"});
+    CHECK(problemCodes(listed.answer.at("result").at("railings").at(0)) == codes);
 }
