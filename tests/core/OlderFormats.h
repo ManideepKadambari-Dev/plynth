@@ -19,6 +19,7 @@ inline void planBackTo8(Json& plan)
         for (Json& item : floor["items"]) {
             for (const char* key : {"materials", "hidden_parts"}) item.erase(key);
         }
+        for (Json& stair : floor["stairs"]) stair.erase("asset");
         if (!floor.contains("railings")) continue;
         for (Json& railing : floor["railings"]) {
             for (const char* key : {"post_asset", "panel_asset"}) railing.erase(key);

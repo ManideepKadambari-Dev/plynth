@@ -142,9 +142,11 @@ struct StairLayout {
     int riserCount = 0;
     double riser = 0.0;
     double going = kStairGoing;
-    std::vector<StairStep> steps; // plan coordinates; bottom and top above the lower floor's level
-    // The union of the step outlines on the plan, positive signedArea. It is the hole cut through the slab
-    // and the upper floor's room floors, and the locked outline the upper floor shows.
+    std::vector<StairStep> steps; // plan coordinates; bottom and top above the lower floor's level; empty for an
+                                  // asset stair (StairAssets.h)
+    // The union of the step outlines on the plan, positive signedArea, or an asset stair's box (StairAssets.h). It
+    // is the hole cut through the slab and the upper floor's room floors, and the locked outline the upper floor
+    // shows.
     std::vector<Vec2> footprint;
     std::vector<Vec2> walkLine;   // plan coordinates, bottom to top
     Vec2 arrival;                 // the walk line's last point: where the stair reaches the upper floor
@@ -181,6 +183,10 @@ StairLayout previewStairLayout(const Plan& plan, const Floor& floor, const Stair
 //   the floor above).
 // A ramp (isRampLayout) also gets ramp_too_steep (error, not built: rise over the walk line's length is more than
 // kMaxRampSlope) and ramp_too_long (warning: the walk line is longer than kMaxRampLength).
+// An asset stair (StairAssets.h) also gets stair_asset_stretched (warning: stairAssetStretch is above
+// kMaxStairAssetStretch; the message gives the percent and how far the top step stops short of the floor above or
+// rises past it). stair_overlaps_wall, stair_outside_floor and stair_arrival_outside_room use its box, so walls it
+// crosses are reported and never changed. The catalog problems are in catalog/StairAssetInfo.h.
 // A stair on a floor below ground that climbs to the ground level floor may stand outside its floor's walls (a
 // ramp down to a garage, steps down to a basement door; the ground is cut round it, Site.h): it gets no
 // stair_outside_floor, and no stair_arrival_outside_room when it arrives outside the ground floor's footprint.
@@ -198,7 +204,8 @@ struct StairProblem {
 std::vector<StairProblem> stairProblems(const Plan& plan, const Floor& floor);
 
 // Checks the values a stair command would set: type registered, width in range, position finite, rotation
-// from 0 up to 360, material well formed when set. InvalidValue with a plain sentence.
+// from 0 up to 360, material well formed when set, asset well formed when set (the format 9 rules), and no asset on a
+// ramp ("A ramp cannot use a stair asset."). InvalidValue with a plain sentence.
 Status checkStair(const Stair& stair);
 
 }

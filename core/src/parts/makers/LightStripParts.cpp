@@ -126,6 +126,18 @@ void addStepPieces(const PartInput& input, const LightStrip& strip, double level
         out.problems.push_back(std::move(problem));
         return;
     }
+    if (stair->asset) {
+        BuildProblem problem;
+        problem.code = "light_strip_stair_asset";
+        problem.severity = BuildSeverity::Warning;
+        problem.message = "The step light strip " + strip.id + " names the stair " + stair->id +
+                          ", which is built from an asset, so the strip has no steps to follow and is left out.";
+        problem.floor = floor.id;
+        problem.object = strip.id;
+        problem.step = std::string(kCheckStep);
+        out.problems.push_back(std::move(problem));
+        return;
+    }
     const StairLayout layout = stairLayout(input.project->plan, floor, *stair);
     if (!layout.status.ok()) return;
     const double half = kStripWidth / 2.0;

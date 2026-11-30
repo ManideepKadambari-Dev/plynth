@@ -34,7 +34,10 @@ namespace plynth {
 //               as the floors' pieces
 //   slabs       every convex piece of each of SlabBuild::polygons, from its bottom to its top
 //   stairs      per stair, one piece per step, landing and column, in the order of StairBuild::steps: its
-//               outline from its bottom to its top
+//               outline from its bottom to its top. An asset stair: a straight one gets one hull, its box's
+//               front edge at its bottom and its back edge at the bottom and at the height its top step reaches;
+//               the others get none here and the Blender build makes one convex hull of the joined asset, as for
+//               an item (<floor>_<stair>_Stair_Collision_00)
 //   roofs       per roof section, one hull per convex piece of each covering face: the face is cut with
 //               convexPieces as seen from above, and a hull is the piece's points on the face's plane followed
 //               by the same points kRoofThickness (Roofs.h) lower. For a parapet, pieces: the convex pieces of

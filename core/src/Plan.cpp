@@ -5,6 +5,7 @@
 #include "plynth/core/Stairs.h"
 
 #include "IdSource.h"
+#include "StairAssetCheck.h"
 
 #include <algorithm>
 #include <cmath>
@@ -281,6 +282,40 @@ bool plainText(std::string_view text)
     return true;
 }
 
+// Checks a look: library materials on slots and hidden parts. noun is "item" or "stair" for the messages. An empty
+// base gives no place in the status.
+Status checkLookLists(const std::vector<ItemMaterial>& materials, const std::vector<std::string>& hiddenParts,
+                      const std::string& base, const std::string& noun)
+{
+    const auto place = [&base](const std::string& path) { return base.empty() ? std::string() : base + path; };
+    for (std::size_t i = 0; i < materials.size(); ++i) {
+        const ItemMaterial& m = materials[i];
+        const std::string at = place("/materials/" + std::to_string(i));
+        if (m.slot.empty() || m.slot.size() > kMaxItemSlotLength || !plainText(m.slot)) {
+            return fail(ErrorCode::InvalidValue, "The material slot must be 1 to 128 characters with no control characters.",
+                        at.empty() ? at : at + "/slot");
+        }
+        if (!isValidName(m.material)) {
+            return fail(ErrorCode::InvalidValue, "The material \"" + m.material + "\" is not a valid name.",
+                        at.empty() ? at : at + "/material");
+        }
+        if (i > 0 && !(materials[i - 1].slot < m.slot)) {
+            return fail(ErrorCode::InvalidValue, "The " + noun + " materials must be sorted by slot, each slot once.",
+                        at.empty() ? at : at + "/slot");
+        }
+    }
+    for (std::size_t i = 0; i < hiddenParts.size(); ++i) {
+        const std::string at = place("/hidden_parts/" + std::to_string(i));
+        if (!isValidName(hiddenParts[i])) {
+            return fail(ErrorCode::InvalidValue, "The hidden part \"" + hiddenParts[i] + "\" is not a valid name.", at);
+        }
+        if (i > 0 && !(hiddenParts[i - 1] < hiddenParts[i])) {
+            return fail(ErrorCode::InvalidValue, "The hidden parts must be sorted, each once.", at);
+        }
+    }
+    return {};
+}
+
 // Checks the library materials and hidden parts of one asset item.
 Status checkItemLook(const Item& it, const std::string& base)
 {
@@ -288,30 +323,7 @@ Status checkItemLook(const Item& it, const std::string& base)
         return fail(ErrorCode::InvalidValue, "A generator item has no materials or hidden parts.",
                     base + (it.materials.empty() ? "/hidden_parts" : "/materials"));
     }
-    for (std::size_t i = 0; i < it.materials.size(); ++i) {
-        const ItemMaterial& m = it.materials[i];
-        const std::string at = base + "/materials/" + std::to_string(i);
-        if (m.slot.empty() || m.slot.size() > kMaxItemSlotLength || !plainText(m.slot)) {
-            return fail(ErrorCode::InvalidValue, "The material slot must be 1 to 128 characters with no control characters.",
-                        at + "/slot");
-        }
-        if (!isValidName(m.material)) {
-            return fail(ErrorCode::InvalidValue, "The material \"" + m.material + "\" is not a valid name.", at + "/material");
-        }
-        if (i > 0 && !(it.materials[i - 1].slot < m.slot)) {
-            return fail(ErrorCode::InvalidValue, "The item materials must be sorted by slot, each slot once.", at + "/slot");
-        }
-    }
-    for (std::size_t i = 0; i < it.hiddenParts.size(); ++i) {
-        const std::string at = base + "/hidden_parts/" + std::to_string(i);
-        if (!isValidName(it.hiddenParts[i])) {
-            return fail(ErrorCode::InvalidValue, "The hidden part \"" + it.hiddenParts[i] + "\" is not a valid name.", at);
-        }
-        if (i > 0 && !(it.hiddenParts[i - 1] < it.hiddenParts[i])) {
-            return fail(ErrorCode::InvalidValue, "The hidden parts must be sorted, each once.", at);
-        }
-    }
-    return {};
+    return checkLookLists(it.materials, it.hiddenParts, base, "item");
 }
 
 // Says whether a text is a generator or parameter name: a lowercase letter first, then lowercase letters,
@@ -445,6 +457,7 @@ Status checkStairs(const Floor& floor, const std::string& floorPath, IdSet& seen
         if (st.rise && !inRange(*st.rise, 0.1, 6.0)) {
             return fail(ErrorCode::InvalidValue, "The stair rise must be from 0.1 to 6 metres.", base + "/rise");
         }
+        if (auto s = checkStairAssetValues(st, base); !s.ok()) return s;
     }
     return {};
 }
@@ -806,6 +819,31 @@ const Opening* findOpening(const Floor& floor, std::string_view id) { return fin
 
 // Says whether an item runs a generator rather than placing an asset.
 bool isGeneratorItem(const Item& item) { return item.generator.has_value(); }
+
+// Checks the asset of a stair.
+Status checkStairAssetValues(const Stair& stair, const std::string& base)
+{
+    if (!stair.asset) return {};
+    const StairAsset& a = *stair.asset;
+    const auto place = [&base](const char* path) { return base.empty() ? std::string() : base + "/asset" + path; };
+    if (stair.type == kRampStairId) return fail(ErrorCode::InvalidValue, "A ramp cannot use a stair asset.", place(""));
+    if (!isValidName(a.id)) {
+        return fail(ErrorCode::InvalidValue, "The stair asset \"" + a.id + "\" is not a valid name.", place("/id"));
+    }
+    const auto side = [&](double value, const char* name) -> Status {
+        if (std::isfinite(value) && value > 0.0) return {};
+        return fail(ErrorCode::InvalidValue, std::string("The stair asset ") + name + " must be a number above 0.",
+                    place((std::string("/size/") + name).c_str()));
+    };
+    if (auto s = side(a.size.width, "width"); !s.ok()) return s;
+    if (auto s = side(a.size.depth, "depth"); !s.ok()) return s;
+    if (auto s = side(a.size.height, "height"); !s.ok()) return s;
+    if (!std::isfinite(a.top) || !(a.top > 0.0) || a.top > a.size.height + 1e-9) {
+        return fail(ErrorCode::InvalidValue, "The height of the stair asset's top step must be above 0 and at most its height.",
+                    place("/top"));
+    }
+    return checkLookLists(a.materials, a.hiddenParts, base.empty() ? base : base + "/asset", "stair");
+}
 
 Stair* findStair(Floor& floor, std::string_view id) { return findById(floor.stairs, id); }
 const Stair* findStair(const Floor& floor, std::string_view id) { return findById(floor.stairs, id); }

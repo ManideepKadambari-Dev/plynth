@@ -262,6 +262,20 @@ struct ItemMaterial {
 
 inline constexpr std::size_t kMaxItemSlotLength = 128;
 
+// A catalog asset a stair is built from instead of its type's steps (plan format 9, StairAssets.h). id is an
+// assets catalog id. size is the asset's size when it was put on (AssetInfo::size), kept in the plan like an
+// item's size so the hole is known without the library. top is the height of the asset's top step above its
+// bottom, above 0 and at most size.height. materials and hiddenParts are its look, with the rules of Item's.
+struct StairAsset {
+    std::string id;
+    ItemSize size;
+    double top = 0.0;
+    std::vector<ItemMaterial> materials;
+    std::vector<std::string> hiddenParts;
+
+    bool operator==(const StairAsset&) const = default;
+};
+
 // A catalog asset placed on a floor (DESIGN.md section 7.6), or a generator placed like one (DESIGN.md 7.10).
 // A generator item has generator set and asset empty; its size comes from its parameters (generatorSize in
 // Generators.h). Everything else below means the same for both kinds.
@@ -339,6 +353,10 @@ struct Stair {
     std::optional<double> rise;
     bool cheeks = false;
     bool railing = true;
+    // Plan format 9. Set: the stair is built from this catalog asset, and type says what kind of stair it is
+    // (StairAssets.h); width, cheeks and material are kept for when it is taken off, and unused meanwhile. railing
+    // then builds only the guard round the hole. Empty: the type builds the steps, as before.
+    std::optional<StairAsset> asset;
 
     bool operator==(const Stair&) const = default;
 };
@@ -742,6 +760,8 @@ bool isValidId(std::string_view id);
 // hiddenParts well formed lower case names, sorted and each once; both empty on a generator item. Railing
 // postAsset and panelAsset well formed names when set. Whether a slot or part is in the asset, or an asset is in
 // the library, is not part of the format; the build reports it.
+// Stair asset (format 9): id a well formed name; size sides finite and above 0; top finite, above 0 and at most
+// size.height; materials and hiddenParts by the rules of an item's; no asset on a ramp.
 Status checkPlan(const Plan& plan);
 
 // Find one plan format 8 object on a floor by its id. Null when there is none.

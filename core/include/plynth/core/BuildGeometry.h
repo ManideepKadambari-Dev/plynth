@@ -243,6 +243,22 @@ struct StairStepBuild {
     bool operator==(const StairStepBuild&) const = default;
 };
 
+// The asset an asset stair is built from, as the build makes it (StairAssets.h). The asset's pivot goes to location,
+// turned about Z by rotationZ and scaled along its own axes. materials and hiddenParts are the look the asset still
+// has the slots and parts for. hull is the collision hull core makes for a straight asset stair (world points: the
+// box's front edge at its bottom, its back edge at the bottom and at the top step), empty for the others.
+struct StairAssetBuild {
+    std::string id;
+    Vec3 location;
+    double rotationZ = 0.0;
+    Vec3 scale{1.0, 1.0, 1.0};
+    std::vector<ItemMaterialBuild> materials;
+    std::vector<std::string> hiddenParts;
+    std::vector<Vec3> hull;
+
+    bool operator==(const StairAssetBuild&) const = default;
+};
+
 // One stair as the build makes it.
 struct StairBuild {
     Id id;
@@ -253,6 +269,7 @@ struct StairBuild {
     double riser = 0.0;
     std::vector<StairStepBuild> steps;
     WorldPolygon hole; // the footprint, cut from the slab, this floor's ceilings and the next floor's floors
+    std::optional<StairAssetBuild> asset; // set for a stair built from a catalog asset; steps is then empty
 
     bool operator==(const StairBuild&) const = default;
 };

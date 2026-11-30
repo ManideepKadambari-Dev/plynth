@@ -7,11 +7,13 @@
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/ProjectJson.h"
 #include "plynth/core/Roofs.h"
+#include "plynth/core/StairAssets.h"
 #include "plynth/core/Stairs.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/catalog/AssetInfo.h"
 #include "railings/RailingAssetUse.h"
 #include "plynth/core/catalog/ItemOverrides.h"
+#include "plynth/core/catalog/StairAssetInfo.h"
 
 #include "PlanRingClean.h"
 #include "parts/RoofCuts.h"
@@ -316,6 +318,27 @@ Json stairJson(const StairBuild& s, const StairMaterialId* material)
     json["slot"] = material && !material->slot.empty() ? material->slot : std::string(kStairSlot);
     json["steps"] = std::move(steps);
     json["hole"] = polygonJson(s.hole);
+    if (s.asset) {
+        const StairAssetBuild& a = *s.asset;
+        Json asset = Json::object();
+        asset["id"] = a.id;
+        asset["location"] = xyz(a.location);
+        asset["rotation_z"] = a.rotationZ;
+        asset["scale"] = xyz(a.scale);
+        if (!a.materials.empty()) {
+            Json list = Json::array();
+            for (const ItemMaterialBuild& m : a.materials) {
+                Json entry = Json::object();
+                entry["slot"] = m.slot;
+                entry["material"] = textOrNull(m.material);
+                entry["build_slot"] = m.buildSlot;
+                list.push_back(std::move(entry));
+            }
+            asset["materials"] = std::move(list);
+        }
+        if (!a.hiddenParts.empty()) asset["hidden_parts"] = a.hiddenParts;
+        json["asset"] = std::move(asset);
+    }
     return json;
 }
 
@@ -643,6 +666,13 @@ public:
     {
         if (id.empty()) return {};
         return check(id, item, floor, "Item " + item);
+    }
+
+    // The id to put in the job for a material a stair asset's look names, or empty for the asset's own material.
+    std::string useForStair(const std::string& id, const Id& stair, const Id& floor)
+    {
+        if (id.empty()) return {};
+        return check(id, stair, floor, "Stair " + stair);
     }
 
     // The id to put in the job for a material a build part names, or empty for the neutral look. object and floor
@@ -1283,6 +1313,20 @@ void registerItemSlots(FloorBuild& floor, MaterialChecker& checker, SlotNamer& n
     }
 }
 
+// The same for the look of every stair built from an asset.
+void registerStairSlots(FloorBuild& floor, MaterialChecker& checker, SlotNamer& namer, std::vector<PartSlotUse>& uses)
+{
+    for (StairBuild& stair : floor.stairs) {
+        if (!stair.asset) continue;
+        for (ItemMaterialBuild& m : stair.asset->materials) {
+            m.material = checker.useForStair(m.material, stair.id, floor.id);
+            m.buildSlot = partSlot(kItemSlotName, kGeneratedSurface, m.material.empty() ? std::nullopt : std::optional<std::string>(m.material)).slot;
+            namer.use(std::string(kItemSlotName), m.material, kGeneratedSurface);
+            uses.push_back({&m.buildSlot, std::string(kItemSlotName), m.material});
+        }
+    }
+}
+
 // Reads one problem of a result.
 BuildProblem readProblem(const Json& json, const std::string& where)
 {
@@ -1345,6 +1389,65 @@ PartAssetLookup partAssetLookup(const BuildAssetSource& assets)
     };
 }
 
+// The stairs whose asset the library does not have or has broken, with the error of each, and the project to build:
+// a copy of the plan with those stairs' assets taken off, so the hole, guard and railings follow the stair's type.
+struct StairAssetScan {
+    Project stripped;
+    bool any = false;
+    std::map<Id, BuildProblem> errors;
+};
+
+// Looks at the asset of every asset stair.
+StairAssetScan scanStairAssets(const Project& project, const BuildAssetSource& assets)
+{
+    StairAssetScan scan;
+    for (const Floor& floor : project.plan.floors) {
+        for (const Stair& stair : floor.stairs) {
+            if (!stair.asset) continue;
+            const std::optional<BuildAssetState> state = assets ? assets(stair.asset->id) : std::nullopt;
+            if (state && !state->broken) continue;
+            std::string message = "Stair " + stair.id + " uses the asset " + stair.asset->id;
+            if (!state) {
+                message += ", which is not in the library, so it is built from its type.";
+            } else {
+                message += ", which is broken";
+                message += state->problem.empty() ? "." : ": " + state->problem;
+                message += " It is built from its type.";
+            }
+            scan.errors.emplace(stair.id, checkProblem(state ? "asset_broken" : "missing_asset", BuildSeverity::Error,
+                                                       std::move(message), floor.id, stair.id));
+            scan.any = true;
+        }
+    }
+    if (!scan.any) return scan;
+    scan.stripped = project;
+    for (Floor& floor : scan.stripped.plan.floors) {
+        for (Stair& stair : floor.stairs) {
+            if (scan.errors.count(stair.id) != 0) stair.asset.reset();
+        }
+    }
+    return scan;
+}
+
+// The collision hull of a straight asset stair: its box's front edge at the bottom, its back edge at the bottom and
+// at the height its top step reaches (world points).
+std::vector<Vec3> straightStairHull(const Stair& stair, double rise, double elevation)
+{
+    if (stair.type != kStraightStairId || !stair.asset) return {};
+    const double r = stair.rotation * 3.14159265358979323846 / 180.0;
+    const Vec2 climb{-std::sin(r), std::cos(r)};
+    const Vec2 right = rightOf(climb);
+    const double reach = stair.asset->top * stairAssetScaleZ(stair, rise);
+    const auto world = [&](double u, double v, double z) {
+        const Vec2 w = planToWorld({stair.x + v * climb.x + u * right.x, stair.y + v * climb.y + u * right.y});
+        return Vec3{w.x, w.y, z};
+    };
+    const double half = stair.asset->size.width / 2;
+    const double depth = stair.asset->size.depth;
+    return {world(-half, 0.0, elevation),   world(half, 0.0, elevation),   world(-half, depth, elevation),
+            world(half, depth, elevation), world(-half, depth, elevation + reach), world(half, depth, elevation + reach)};
+}
+
 // The catalog posts and panels of the railings of one floor, and their assets added to the job's list.
 std::vector<RailingAssetPlacement> floorRailingAssets(const Project& project, const Floor& floor, const std::vector<double>& levels,
                                                       const BuildAssetSource& assets, std::map<std::string, BuildAsset>& used)
@@ -1392,10 +1495,12 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
 }
 
 // Works out the build plan of a project with the library's generators.
-BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, const BuildMaterialSource& materials,
+BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets, const BuildMaterialSource& materials,
                         const GeneratorLibrary* generators, const std::optional<AddonCache>& addons,
                         const BuildChoices* choices)
 {
+    const StairAssetScan stairScan = scanStairAssets(original, assets);
+    const Project& project = stairScan.any ? stairScan.stripped : original;
     const std::uint32_t seed = project.settings.variation.seed;
     static const std::vector<AssetChoice> noChoices;
     BuildPlan plan;
@@ -1433,6 +1538,22 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
 
         std::vector<BuildProblem> stairProblemList;
         {
+            for (const Stair& stair : floor.stairs) {
+                if (const auto error = stairScan.errors.find(stair.id); error != stairScan.errors.end()) {
+                    stairProblemList.push_back(error->second);
+                    continue;
+                }
+                if (!stair.asset || !assets) continue;
+                const std::optional<BuildAssetState> state = assets(stair.asset->id);
+                if (!state) continue;
+                AssetInfo info;
+                info.id = stair.asset->id;
+                info.size = state->size ? AssetSize{state->size->width, state->size->depth, state->size->height}
+                                        : AssetSize{stair.asset->size.width, stair.asset->size.depth, stair.asset->size.height};
+                info.materials = state->materialNames;
+                info.parts = state->parts;
+                for (BuildProblem& problem : stairAssetProblems(floor, stair, info)) stairProblemList.push_back(std::move(problem));
+            }
             std::set<Id> refused;
             for (const StairProblem& problem : stairProblems(project.plan, floor)) {
                 if (problem.error) refused.insert(problem.stair);
@@ -1445,6 +1566,32 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
                 if (!layout.status.ok()) continue;
                 StairBuild built = stairBuild(layout, level);
                 built.type = stair.type;
+                if (stair.asset) {
+                    const std::optional<BuildAssetState> state = assets(stair.asset->id);
+                    if (state) {
+                        used.emplace(stair.asset->id, BuildAsset{stair.asset->id, state->blendFile, state->materials});
+                        const OpeningAssetBuild place = stairAssetBuild(stair, layout, level);
+                        StairAssetBuild asset;
+                        asset.id = place.asset;
+                        asset.location = place.location;
+                        asset.rotationZ = place.rotationZ;
+                        asset.scale = place.scale;
+                        AssetInfo info;
+                        info.id = stair.asset->id;
+                        info.materials = state->materialNames;
+                        info.parts = state->parts;
+                        for (const ItemMaterial& m : stair.asset->materials) {
+                            if (!checkItemSlot(info, m.slot).ok()) continue;
+                            asset.materials.push_back({m.slot, m.material, std::string()});
+                        }
+                        for (const std::string& part : stair.asset->hiddenParts) {
+                            if (state->parts && !checkItemPart(info, part).ok()) continue;
+                            asset.hiddenParts.push_back(part);
+                        }
+                        asset.hull = straightStairHull(stair, layout.rise, level);
+                        built.asset = std::move(asset);
+                    }
+                }
                 build.stairs.push_back(std::move(built));
             }
         }
@@ -1732,6 +1879,7 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
     std::vector<PartSlotUse> itemSlotUses;
     for (std::size_t i = 0; i < plan.floors.size(); ++i) {
         registerItemSlots(plan.floors[i], checker, namer, itemSlotUses);
+        registerStairSlots(plan.floors[i], checker, namer, itemSlotUses);
     }
     // A caller that gives an assets source has a library; the materials source then speaks for itself.
     checker.finish(plan, noLibrary || static_cast<bool>(assets));
