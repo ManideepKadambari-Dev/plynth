@@ -53,7 +53,7 @@ ExportWorkerOutput workerOutput()
     file.file = "Flat.fbx";
     file.objects = 20;
     file.triangles = 100000;
-    file.slots = 61 + 9;
+    file.slotCount = 61 + 9;
     file.meshes = {{"SM_Flat_f1", 61, 60000, false}, {"SM_Flat_f1_Glass", 2, 1000, true}, {"SM_Flat_f2", 7, 39000, false}};
     out.files.push_back(file);
 
@@ -129,7 +129,7 @@ TEST_CASE("budget: 17 building materials warn and 16 pass, furniture is not coun
 
 TEST_CASE("budget: an unmeasured export has nothing counted and a smaller budget is read", "[core][export][budget]") {
     const ExportBudgetReport none = measureExportBudget(ExportBudget{}, ExportWorkerOutput{}, nullptr);
-    REQUIRE(none.slots == 0);
+    REQUIRE(none.slotCount == 0);
     REQUIRE(none.materials == 0);
     REQUIRE(none.drawnTriangles == 0);
     REQUIRE(none.textures.empty());
@@ -144,7 +144,7 @@ TEST_CASE("budget: slots, textures, triangles and items of a worker result", "[c
     const ExportMaterialSet materials = materialSet(12, 3);
     const ExportBudgetReport r = measureExportBudget(ExportBudget{}, workerOutput(), &materials);
     REQUIRE(r.materials == 12);
-    REQUIRE(r.slots == 61 + 2 + 7 + 2);
+    REQUIRE(r.slotCount == 61 + 2 + 7 + 2);
     REQUIRE(r.maxMeshSlots == 61);
     REQUIRE(r.maxSlotsMesh == "SM_Flat_f1");
     REQUIRE(r.textures.size() == 2);
@@ -174,7 +174,7 @@ TEST_CASE("budget: every warning names its thing and the check is never a failur
     shaping.maxMeshSlots = 64;
     const ExportMaterialSet materials = materialSet(2, 0);
     ExportWorkerOutput out = workerOutput();
-    out.files[0].meshes[0].slots = 80;
+    out.files[0].meshes[0].slotCount = 80;
     const ExportBudgetReport r = measureExportBudget(budget, out, &materials);
     const QualityCheckResult check = budgetCheck(r, shaping);
     REQUIRE(check.status == QualityStatus::Warning);

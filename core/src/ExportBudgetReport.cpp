@@ -47,9 +47,9 @@ std::string joined(const std::vector<std::string>& names)
 // Adds one mesh to the slot totals.
 void countMesh(ExportBudgetReport& report, const ExportMeshOutput& mesh)
 {
-    report.slots += mesh.slots;
-    if (mesh.slots > report.maxMeshSlots) {
-        report.maxMeshSlots = mesh.slots;
+    report.slotCount += mesh.slotCount;
+    if (mesh.slotCount > report.maxMeshSlots) {
+        report.maxMeshSlots = mesh.slotCount;
         report.maxSlotsMesh = mesh.name;
     }
 }
@@ -76,9 +76,9 @@ ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportW
 
     for (const ExportFileOutput& file : output.files) {
         if (file.meshes.empty()) {
-            report.slots += file.slots;
-            if (file.slots > report.maxMeshSlots) {
-                report.maxMeshSlots = file.slots;
+            report.slotCount += file.slotCount;
+            if (file.slotCount > report.maxMeshSlots) {
+                report.maxMeshSlots = file.slotCount;
                 report.maxSlotsMesh = file.file;
             }
             continue;
@@ -197,7 +197,7 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
     json["materials"] = report.materials;
     json["material_names"] = report.materialNames;
     json["furniture_materials"] = report.furnitureMaterials;
-    json["slots"] = report.slots;
+    json["slots"] = report.slotCount;
     json["max_mesh_slots"] = report.maxMeshSlots;
     json["max_slots_mesh"] = report.maxSlotsMesh;
     json["textures"] = std::move(textures);
@@ -262,7 +262,7 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
             }
         }
         report.furnitureMaterials = static_cast<int>(whole(json, "furniture_materials", "/budget"));
-        report.slots = static_cast<int>(whole(json, "slots", "/budget"));
+        report.slotCount = static_cast<int>(whole(json, "slots", "/budget"));
         report.maxMeshSlots = static_cast<int>(whole(json, "max_mesh_slots", "/budget"));
         report.maxSlotsMesh = text(json, "max_slots_mesh", "/budget");
         const Json& textures = array(json, "textures", "/budget");
@@ -340,7 +340,7 @@ Json exportInstancesToJson(const ExportInstancesOutput& instances, std::string_v
                             {"asset", mesh->asset},
                             {"kind", mesh->kind},
                             {"mirrored", mesh->mirrored},
-                            {"slots", mesh->mesh.slots},
+                            {"slots", mesh->mesh.slotCount},
                             {"triangles", mesh->mesh.triangles},
                             {"placements", std::move(placements)}});
     }

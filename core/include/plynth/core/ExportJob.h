@@ -359,7 +359,7 @@ struct ExportFileOutput {
     long long objects = 0;
     long long triangles = 0;
     std::string name; // the group's name; filled by core from its groups, never read from the result
-    int slots = 0;                        // material slots over the file's meshes; 0 when the result has none
+    int slotCount = 0;                    // material slots over the file's meshes; 0 when the result has none
     std::vector<ExportMeshOutput> meshes; // each mesh of the file in file order; empty when the result has none
 
     bool operator==(const ExportFileOutput&) const = default;

@@ -23,7 +23,7 @@ struct ExportBudgetReport {
     int materials = 0;                  // unique materials of building parts (materials file entries without asset)
     std::vector<std::string> materialNames; // the counted materials by name, sorted, for the budget finding
     int furnitureMaterials = 0;         // unique furniture materials, listed, not counted against the budget
-    int slots = 0;                      // material slots on every written mesh, part slots included
+    int slotCount = 0;                  // material slots on every written mesh, part slots included
     int maxMeshSlots = 0;               // the most slots on one mesh
     std::string maxSlotsMesh;           // that mesh
     std::vector<ExportTextureOutput> textures; // sorted by file; empty when nothing was written

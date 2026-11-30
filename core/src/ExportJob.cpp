@@ -90,7 +90,7 @@ ExportMeshOutput readMesh(const Json& object, const std::string& where)
 {
     ExportMeshOutput mesh;
     mesh.name = text(object, "name", where);
-    mesh.slots = static_cast<int>(count(object, "slots", where));
+    mesh.slotCount = static_cast<int>(count(object, "slots", where));
     mesh.triangles = count(object, "triangles", where);
     mesh.translucent = flag(object, "translucent", where);
     return mesh;
@@ -467,7 +467,7 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             file.file = fileName(files[i], "file", where);
             file.objects = count(files[i], "objects", where);
             file.triangles = count(files[i], "triangles", where);
-            if (files[i].contains("slots")) file.slots = static_cast<int>(count(files[i], "slots", where));
+            if (files[i].contains("slots")) file.slotCount = static_cast<int>(count(files[i], "slots", where));
             if (files[i].contains("meshes")) {
                 const Json& meshes = list(files[i], "meshes", where);
                 for (std::size_t k = 0; k < meshes.size(); ++k) file.meshes.push_back(readMesh(meshes[k], where + "/meshes/" + std::to_string(k)));

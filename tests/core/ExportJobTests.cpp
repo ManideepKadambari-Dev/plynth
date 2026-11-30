@@ -506,7 +506,7 @@ TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances
 
     const ExportWorkerOutput out = readExportResult(result, "export-00000001");
     requireOk(out.header.status);
-    REQUIRE(out.files[0].slots == 70);
+    REQUIRE(out.files[0].slotCount == 70);
     REQUIRE(out.files[0].meshes.size() == 2);
     REQUIRE(out.files[0].meshes[1] == ExportMeshOutput{"SM_Flat_f1_Glass", 9, 100, true});
     REQUIRE(out.textureFiles.size() == 1);

@@ -91,7 +91,7 @@ namespace {
 // True when the report holds a measure of the budget. A report from before the budget reads as all zeros.
 bool budgetMeasured(const ExportReport& report) {
     const ExportBudgetReport& measure = report.budget;
-    return measure.slots > 0 || measure.materials > 0 || measure.drawnTriangles > 0;
+    return measure.slotCount > 0 || measure.materials > 0 || measure.drawnTriangles > 0;
 }
 
 // A count of triangles in millions for the budget line: "1.2", "3", "0.04".
@@ -132,7 +132,7 @@ std::string budgetLine(const ExportReport& report) {
     }
     const ExportBudgetReport& measure = report.budget;
     std::string line = std::to_string(measure.materials) + " of " + std::to_string(measure.budget.materials) +
-                       " materials, " + std::to_string(measure.slots) + (measure.slots == 1 ? " slot, " : " slots, ") +
+                       " materials, " + std::to_string(measure.slotCount) + (measure.slotCount == 1 ? " slot, " : " slots, ") +
                        millions(measure.drawnTriangles) + " of " + millions(measure.budget.buildingTriangles) +
                        " million triangles";
     if (measure.instanceMeshes > 0) {

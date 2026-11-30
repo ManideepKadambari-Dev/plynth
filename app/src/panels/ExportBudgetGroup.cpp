@@ -231,7 +231,7 @@ ExportBudgetList::ExportBudgetList(QWidget* parent) : QWidget(parent)
 // True when the measure holds anything, so an old report shows no empty section.
 bool ExportBudgetList::worthShowing(const plynth::ExportBudgetReport& report)
 {
-    return report.materials > 0 || report.slots > 0 || report.drawnTriangles > 0 || !report.textures.empty() ||
+    return report.materials > 0 || report.slotCount > 0 || report.drawnTriangles > 0 || !report.textures.empty() ||
            !report.items.empty() || report.instanceMeshes > 0;
 }
 
@@ -322,7 +322,7 @@ void ExportBudgetList::rebuild()
     if (r.furnitureMaterials > 0)
         addRow(tr("Furniture"), tr("%1 materials, not counted").arg(r.furnitureMaterials),
                tr("Materials only furniture and items use. They do not count against the budget"), false);
-    QString slots = locale.toString(r.slots);
+    QString slots = locale.toString(r.slotCount);
     if (r.maxMeshSlots > 0 && !r.maxSlotsMesh.empty())
         slots += tr(", most on one mesh: %1 (%2)").arg(r.maxMeshSlots).arg(fromCore(r.maxSlotsMesh));
     addRow(tr("Slots"), slots, tr("Material slots on every written mesh"), false);

@@ -62,7 +62,7 @@ struct ExportShaping {
 // One mesh in a written file.
 struct ExportMeshOutput {
     std::string name;           // the mesh as named in the file
-    int slots = 0;              // material slots on it
+    int slotCount = 0;          // material slots on it
     long long triangles = 0;
     bool translucent = false;   // at least one slot shows a translucent material
 

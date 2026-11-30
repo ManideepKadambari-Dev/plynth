@@ -624,7 +624,7 @@ TEST_CASE("an export measures itself against the budget and the report keeps it"
     REQUIRE(report.exported);
     CHECK(report.budget.materials == 2);
     CHECK(report.budget.furnitureMaterials == 1);
-    CHECK(report.budget.slots == 2);
+    CHECK(report.budget.slotCount == 2);
     CHECK(report.budget.textures.size() == 1);
     CHECK(report.budget.textures[0].width == 2048);
     CHECK(report.budget.drawnTriangles == 144);
