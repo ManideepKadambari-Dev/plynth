@@ -241,9 +241,9 @@ TEST_CASE("a frame camera fills about two thirds of the picture with the item", 
 
     SECTION("a distance wins over the fitted one") {
         o.distance = 3.0;
-        const RenderPlan near = f.prepare(o);
-        requireOk(near.status);
-        REQUIRE(length(sub(near.camera->position, near.camera->target)) == Approx(3.0));
+        const RenderPlan closer = f.prepare(o);
+        requireOk(closer.status);
+        REQUIRE(length(sub(closer.camera->position, closer.camera->target)) == Approx(3.0));
     }
 
     SECTION("a narrow picture is fitted by its width") {
