@@ -42,6 +42,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -546,6 +547,9 @@ Json exportOutput(const Json& params, const std::string& mode)
     Json textures = Json::array();
     Json emptyGroups = Json::array();
     Json kitOutput = nullptr;
+    Json textureFiles = Json::array();
+    Json instancesOutput = nullptr;
+    const Json shaping = params.contains("shaping") ? params["shaping"] : Json::object();
     if (write) {
         const std::size_t groupCount = params["groups"].size();
         std::size_t position = 0;
@@ -557,7 +561,16 @@ Json exportOutput(const Json& params, const std::string& mode)
                 continue;
             }
             writeFile(folder / pathFrom(group["file"].get<std::string>()), "FAKEFBX");
-            files.push_back(Json{{"group", group["id"]}, {"file", group["file"]}, {"objects", 12}, {"triangles", 144}});
+            // One mesh per file, named the way the profile names a group mesh, one per floor when the job asks.
+            std::string meshName = pathFrom(group["file"].get<std::string>()).stem().string();
+            if (params["profile"] == "unreal") meshName = "SM_" + meshName;
+            if (shaping.value("split_by_floor", false)) meshName += "_f1";
+            files.push_back(Json{{"group", group["id"]},
+                                 {"file", group["file"]},
+                                 {"objects", 12},
+                                 {"triangles", 144},
+                                 {"slots", 2},
+                                 {"meshes", Json::array({Json{{"name", meshName}, {"slots", 2}, {"triangles", 144}, {"translucent", false}}})}});
         }
         if (params.contains("kit") && params["kit"].is_object()) {
             const Json& kitJob = params["kit"];
@@ -567,6 +580,32 @@ Json exportOutput(const Json& params, const std::string& mode)
         }
         writeFile(folder / pathFrom(params["textures_folder"].get<std::string>()) / "T_Fake_BaseColor.png", tinyPng());
         textures.push_back("T_Fake_BaseColor.png");
+        textureFiles.push_back(Json{{"file", "T_Fake_BaseColor.png"},
+                                    {"width", 2048},
+                                    {"height", 2048},
+                                    {"source_width", 2048},
+                                    {"source_height", 2048},
+                                    {"bytes", static_cast<long long>(tinyPng().size())},
+                                    {"packed", Json::array()}});
+        if (shaping.value("instances", false) && shaping.contains("instances_file") && shaping["instances_file"].is_string()) {
+            const std::string instancesFile = shaping["instances_file"].get<std::string>();
+            writeFile(folder / pathFrom(instancesFile), "FAKEINSTANCES");
+            const std::string firstGroup = params["groups"].empty() ? std::string("building") : params["groups"][0]["id"].get<std::string>();
+            const Json identity = Json::array({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
+            const Json moved = Json::array({1, 0, 0, 2.5, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1});
+            instancesOutput = Json{{"file", instancesFile},
+                                   {"objects", 2},
+                                   {"triangles", 300},
+                                   {"meshes", Json::array({Json{{"name", "SM_FakeChair"},
+                                                                {"slots", 1},
+                                                                {"triangles", 300},
+                                                                {"translucent", false},
+                                                                {"asset", "fake_chair"},
+                                                                {"kind", "item"},
+                                                                {"mirrored", false},
+                                                                {"placements", Json::array({Json{{"id", "i2"}, {"group", firstGroup}, {"matrix", moved}},
+                                                                                            Json{{"id", "i1"}, {"group", firstGroup}, {"matrix", identity}}})}}})}};
+        }
     }
 
     Json naming = fakeCheck("naming", "Naming", "scene", "pass", "Every name follows the rules.");
@@ -604,8 +643,22 @@ Json exportOutput(const Json& params, const std::string& mode)
         }
     }
 
+    // Every asset the job's materials name is one item placed once.
+    Json items = Json::array();
+    {
+        std::set<std::string> seen;
+        for (const Json& material : params["materials"]) {
+            if (!material.contains("asset") || !seen.insert(material["asset"].get<std::string>()).second) continue;
+            items.push_back(Json{{"name", material["asset"]}, {"kind", "asset"}, {"placed", 1}, {"instanced", false}, {"small", false}, {"triangles", 100}});
+        }
+    }
+
     Json out = Json::object();
     out["written"] = write;
+    out["texture_files"] = textureFiles;
+    out["items"] = items;
+    out["instances"] = instancesOutput;
+    out["hidden_faces_removed"] = shaping.value("remove_hidden_faces", false) ? 5 : 0;
     out["files"] = files;
     out["textures"] = textures;
     out["objects"] = 12 * groups;

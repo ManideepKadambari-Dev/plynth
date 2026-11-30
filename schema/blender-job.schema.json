@@ -250,7 +250,7 @@
           "params": {
             "description": "Export the last build with an export profile (core/include/plynth/core/ExportJob.h): open blend_file without saving it, make every object ready for the profile, run the profile's quality checks, and write the groups and Textures/ into output_folder.",
             "type": "object",
-            "required": ["project", "profile", "blend_file", "output_folder", "textures_folder", "groups", "materials", "expected_bounds", "build", "limits", "force", "write"],
+            "required": ["project", "profile", "blend_file", "output_folder", "textures_folder", "groups", "materials", "expected_bounds", "build", "limits", "shaping", "texture_budget", "force", "write"],
             "additionalProperties": false,
             "properties": {
               "project": {
@@ -374,7 +374,7 @@
               },
               "limits": {
                 "type": "object",
-                "required": ["object_triangles", "total_triangles", "low_texel_density", "texel_warning_ratio", "texel_fail_ratio", "bounds_tolerance"],
+                "required": ["object_triangles", "total_triangles", "low_texel_density", "texel_warning_ratio", "texel_fail_ratio", "bounds_tolerance", "hidden_face_gap"],
                 "additionalProperties": false,
                 "properties": {
                   "object_triangles": { "type": "integer", "minimum": 1 },
@@ -382,7 +382,48 @@
                   "low_texel_density": { "description": "Base color pixels per metre below which a surface gets a warning.", "type": "number", "exclusiveMinimum": 0 },
                   "texel_warning_ratio": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
                   "texel_fail_ratio": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
-                  "bounds_tolerance": { "description": "Metres.", "type": "number", "exclusiveMinimum": 0 }
+                  "bounds_tolerance": { "description": "Metres.", "type": "number", "exclusiveMinimum": 0 },
+                  "hidden_face_gap": { "description": "Metres. Two faces closer than this along their normal are touching for hidden face removal.", "type": "number", "exclusiveMinimum": 0 }
+                }
+              },
+              "shaping": {
+                "description": "How the worker reshapes the objects for whatever receives them (core/include/plynth/core/ExportBudget.h ExportShaping, ExportJob.h).",
+                "type": "object",
+                "required": ["remove_hidden_faces", "instances", "split_by_floor", "translucent_apart", "max_mesh_slots", "pack_orm", "instances_file", "floors", "translucent_slots"],
+                "additionalProperties": false,
+                "properties": {
+                  "remove_hidden_faces": { "type": "boolean" },
+                  "instances": { "description": "A repeated asset is written once in instances_file.", "type": "boolean" },
+                  "split_by_floor": { "type": "boolean" },
+                  "translucent_apart": { "type": "boolean" },
+                  "max_mesh_slots": { "description": "0 for no limit.", "type": "integer", "minimum": 0 },
+                  "pack_orm": { "type": "boolean" },
+                  "instances_file": { "description": "<Stem>_Instances.fbx when instances is on, else null.", "oneOf": [{ "type": "string", "pattern": "^[A-Za-z0-9_.-]+_Instances\\.fbx$" }, { "type": "null" }] },
+                  "floors": {
+                    "description": "The plan's floors in plan order: bottom the elevation, top the elevation plus the ceiling height.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["id", "bottom", "top"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": { "type": "string", "minLength": 1 },
+                        "bottom": { "type": "number" },
+                        "top": { "type": "number" }
+                      }
+                    }
+                  },
+                  "translucent_slots": { "description": "Shared and part slot names whose material is translucent.", "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" } }
+                }
+              },
+              "texture_budget": {
+                "type": "object",
+                "required": ["max_size", "small_item_max_size", "small_item_size"],
+                "additionalProperties": false,
+                "properties": {
+                  "max_size": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] },
+                  "small_item_max_size": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] },
+                  "small_item_size": { "description": "Metres. An asset whose largest side is at most this is a small item.", "type": "number", "exclusiveMinimum": 0 }
                 }
               },
               "force": { "description": "Write the files even when a scene check fails.", "type": "boolean" },

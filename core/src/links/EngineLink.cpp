@@ -385,6 +385,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.run = request.run;
     prepare.settings = request.settings;
     prepare.settings.profile = link->profile();
+    prepare.settings.shaping = link->shaping();
     prepare.library = request.library;
     prepare.outputFolder = work / pathFromUtf8(kLinkOutputFolder);
     prepare.kit = options.kit;

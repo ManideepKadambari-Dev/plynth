@@ -208,7 +208,7 @@ TEST_CASE("runExport through the fake Blender exports and writes the report", "[
     REQUIRE(report.objects == 12);
     REQUIRE(report.triangles == 144);
     REQUIRE(report.collisionObjects == 3);
-    REQUIRE(report.checks.size() == 3);
+    REQUIRE(report.checks.size() == 4);
     REQUIRE(report.passed());
     REQUIRE(report.failCount() == 0);
     REQUIRE(report.warningCount() == 0);
@@ -368,7 +368,7 @@ TEST_CASE("write false only checks and moves nothing", "[core][export][run]") {
     REQUIRE(report.checkedOnly);
     REQUIRE_FALSE(report.exported);
     REQUIRE(report.files.empty());
-    REQUIRE(report.checks.size() == 3);
+    REQUIRE(report.checks.size() == 4);
     REQUIRE(report.checks[2].status == QualityStatus::Skipped);
     REQUIRE(f.exportEntries() == std::set<std::string>{"export_report.json"});
     REQUIRE(f.lastJobParams()["write"] == false);

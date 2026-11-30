@@ -135,6 +135,7 @@ add_library(plynth_core STATIC
     src/FinishSettings.cpp
     src/Lighting.cpp
     src/ExportBudget.cpp
+    src/ExportBudgetReport.cpp
     src/commands/ExportBudgetCommands.cpp
     src/catalog/AssetSupports.cpp
     src/trim/TrimProfiles.cpp

@@ -6,6 +6,7 @@
 
 #include <plynth/core/Build.h>
 #include <plynth/core/Export.h>
+#include <plynth/core/ExportBudgetReport.h>
 #include <plynth/core/ExportMaterials.h>
 #include <plynth/core/Exporter.h>
 #include <plynth/core/ProjectFiles.h>
@@ -539,4 +540,187 @@ TEST_CASE("the built materials file reads the glow of the light strip", "[core][
         INFO(bad.dump());
         CHECK(readBuiltMaterials(folder).status.code == ErrorCode::BadFile);
     }
+}
+
+TEST_CASE("an ORM texture fills ormTexture and empties the three maps", "[core][export][materials][budget]")
+{
+    std::vector<std::string> textures{"T_OakPlanks_BaseColor.png", "T_OakPlanks_Normal.png", "T_OakPlanks_ORM.png",
+                                      "T_OakPlanks_Roughness.png"};
+    const ExportMaterialSet set = exportMaterialSet(house(), {}, {}, textures, "T_", std::nullopt);
+    const ExportMaterial* oak = materialOf(set, "OakPlanks");
+    REQUIRE(oak);
+    CHECK(oak->ormTexture == "Textures/T_OakPlanks_ORM.png");
+    CHECK(oak->textures[0] == "Textures/T_OakPlanks_BaseColor.png");
+    CHECK(oak->textures[1] == "Textures/T_OakPlanks_Normal.png");
+    CHECK(oak->textures[2].empty());
+    CHECK(oak->textures[3].empty());
+    CHECK(oak->textures[5].empty());
+
+    const ExportMaterial* glass = materialOf(set, "Neutral_Glass");
+    REQUIRE(glass);
+    CHECK(glass->ormTexture.empty());
+
+    INFO(fileProblem(set));
+    CHECK(fileProblem(set).empty());
+    const nlohmann::json file = asJson(set);
+    bool found = false;
+    for (const nlohmann::json& m : file["materials"]) {
+        if (m["key"] == "OakPlanks") {
+            found = true;
+            CHECK(m["textures"]["orm"] == "Textures/T_OakPlanks_ORM.png");
+            CHECK(m["textures"]["roughness"].is_null());
+        } else {
+            CHECK(m["textures"]["orm"].is_null());
+        }
+    }
+    CHECK(found);
+
+    // Without the packed image the separate maps stay, and the plain prefix finds an ORM image too.
+    const ExportMaterialSet separate = exportMaterialSet(house(), {}, {}, kTextures, "T_", std::nullopt);
+    CHECK(materialOf(separate, "OakPlanks")->ormTexture.empty());
+    CHECK(materialOf(separate, "OakPlanks")->textures[2] == "Textures/T_OakPlanks_Roughness.png");
+    const ExportMaterialSet plainNames = exportMaterialSet(house(), {}, {}, {"OakPlanks_ORM.png"}, "", std::nullopt);
+    CHECK(materialOf(plainNames, "OakPlanks")->ormTexture == "Textures/OakPlanks_ORM.png");
+
+    // A part slot of the same material shares the entry and its packed image.
+    PartSlot part;
+    part.name = "Wall_w1_Left";
+    UsedPartSlot used{"Wall_w1_Left", "Living_Floor", "f1_Walls", {}};
+    const ExportMaterialSet withPart = exportMaterialSet(house(), {used}, {part}, textures, "T_", std::nullopt);
+    CHECK(materialOf(withPart, "OakPlanks")->ormTexture == "Textures/T_OakPlanks_ORM.png");
+}
+
+namespace {
+
+// The params of the job the last export sent to the fake Blender.
+nlohmann::json sentParams(const MaterialsExportFixture& f)
+{
+    return nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
+}
+
+}
+
+TEST_CASE("the job names the translucent slots and takes the texture budget from the project", "[core][export][budget][run]")
+{
+    MaterialsExportFixture f("budget-job");
+    f.request.project.settings.budget.textureSize = 512;
+    f.request.project.settings.budget.smallItemTextureSize = 256;
+    requireOk(runExport(f.request).status);
+    const nlohmann::json params = sentParams(f);
+    CHECK(params["shaping"]["translucent_slots"] == nlohmann::json::array({"Glass"}));
+    CHECK(params["shaping"]["remove_hidden_faces"] == true);
+    CHECK(params["shaping"]["instances"] == false);
+    CHECK(params["shaping"]["instances_file"].is_null());
+    CHECK(params["texture_budget"]["max_size"] == 512);
+    CHECK(params["texture_budget"]["small_item_max_size"] == 256);
+    CHECK(schemaProblem("blender-job.schema.json", nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))).empty());
+}
+
+TEST_CASE("an export measures itself against the budget and the report keeps it", "[core][export][budget][run]")
+{
+    MaterialsExportFixture f("budget-report");
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    REQUIRE(report.exported);
+    CHECK(report.budget.materials == 2);
+    CHECK(report.budget.furnitureMaterials == 1);
+    CHECK(report.budget.slots == 2);
+    CHECK(report.budget.textures.size() == 1);
+    CHECK(report.budget.textures[0].width == 2048);
+    CHECK(report.budget.drawnTriangles == 144);
+    CHECK(report.budget.hiddenFacesRemoved == 5);
+    CHECK(report.budget.items.size() == 1);
+    CHECK(report.budget.items[0].name == "sofa");
+    CHECK(report.instancesFile.empty());
+    CHECK(report.instancesData.empty());
+    REQUIRE_FALSE(report.checks.empty());
+    CHECK(report.checks.back().id == "budget");
+    CHECK(report.checks.back().status == QualityStatus::Pass);
+
+    const nlohmann::json written = nlohmann::json::parse(readTextFile(report.reportFile));
+    INFO(schemaProblem("export-report.schema.json", written));
+    CHECK(schemaProblem("export-report.schema.json", written).empty());
+    CHECK(written["budget"]["materials"] == 2);
+    CHECK(written["instances_file"].is_null());
+
+    const ExportReportRead read = readExportReport(f.projectFolder);
+    requireOk(read.status);
+    CHECK(read.report.budget == report.budget);
+
+    // A report from before the budget reads, with an empty budget.
+    nlohmann::json old = written;
+    old.erase("budget");
+    old.erase("instances_file");
+    old.erase("instances_data");
+    std::ofstream(report.reportFile, std::ios::binary | std::ios::trunc) << old.dump(2);
+    const ExportReportRead older = readExportReport(f.projectFolder);
+    requireOk(older.status);
+    CHECK(older.report.budget == ExportBudgetReport{});
+    CHECK(older.report.instancesFile.empty());
+
+    // A budget of the wrong type is a bad report.
+    nlohmann::json bad = written;
+    bad["budget"]["slots"] = "many";
+    std::ofstream(report.reportFile, std::ios::binary | std::ios::trunc) << bad.dump(2);
+    CHECK(readExportReport(f.projectFolder).status.code == ErrorCode::BadFile);
+}
+
+TEST_CASE("the budget only warns: an export over it is still written", "[core][export][budget][run]")
+{
+    MaterialsExportFixture f("budget-warn");
+    f.request.project.settings.budget.textureSize = 128;
+    f.request.project.settings.budget.smallItemTextureSize = 128;
+    f.request.project.settings.budget.materials = 1;
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    REQUIRE(report.exported);
+    CHECK(report.passed());
+    CHECK(report.warningCount() == 1);
+    const QualityCheckResult& check = report.checks.back();
+    CHECK(check.id == "budget");
+    CHECK(check.status == QualityStatus::Warning);
+    CHECK(check.findings.size() == 2);
+    CHECK(report.budget.budget.textureSize == 128);
+}
+
+TEST_CASE("instances are written, moved with the group files and removed by the next export", "[core][export][budget][run]")
+{
+    MaterialsExportFixture f("budget-instances");
+    f.request.settings.shaping.instances = true;
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    REQUIRE(report.exported);
+    CHECK(report.instancesFile == f.exportDir() / "Square_Instances.fbx");
+    CHECK(report.instancesData == f.exportDir() / "Square_instances.json");
+    REQUIRE(fs::is_regular_file(report.instancesFile));
+    REQUIRE(fs::is_regular_file(report.instancesData));
+    CHECK(sentParams(f)["shaping"]["instances_file"] == "Square_Instances.fbx");
+    CHECK_FALSE(fs::exists(f.exportDir() / ".staging"));
+
+    const nlohmann::json data = nlohmann::json::parse(readTextFile(report.instancesData));
+    INFO(schemaProblem("export-instances.schema.json", data));
+    CHECK(schemaProblem("export-instances.schema.json", data).empty());
+    CHECK(data["building"] == "Square");
+    CHECK(data["file"] == "Square_Instances.fbx");
+    REQUIRE(data["meshes"].size() == 1);
+    CHECK(data["meshes"][0]["mesh"] == "SM_FakeChair");
+    CHECK(data["meshes"][0]["placements"][0]["id"] == "i1");
+    CHECK(data["meshes"][0]["placements"][1]["id"] == "i2");
+    CHECK(report.budget.instanceMeshes == 1);
+    CHECK(report.budget.placements == 2);
+    CHECK(report.budget.drawnTriangles == 144 + 2 * 300);
+    CHECK(report.budget.uniqueTriangles == 144 + 300);
+
+    const nlohmann::json written = nlohmann::json::parse(readTextFile(report.reportFile));
+    CHECK(schemaProblem("export-report.schema.json", written).empty());
+    CHECK(written["instances_file"] == pathToUtf8(report.instancesFile));
+    CHECK(readExportReport(f.projectFolder).report.instancesData == report.instancesData);
+
+    // A blocked export leaves them, a later one without instances removes them.
+    f.request.settings.shaping.instances = false;
+    const ExportReport again = runExport(f.request);
+    requireOk(again.status);
+    CHECK(again.instancesFile.empty());
+    CHECK_FALSE(fs::exists(f.exportDir() / "Square_Instances.fbx"));
+    CHECK_FALSE(fs::exists(f.exportDir() / "Square_instances.json"));
 }

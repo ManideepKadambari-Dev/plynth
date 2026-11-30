@@ -81,6 +81,8 @@ struct ExportMaterial {
     // Texture file per channel, relative to the export folder ("Textures/OakPlanks_BaseColor.jpg"), empty when
     // there is none. Channels as MaterialMaps.h.
     std::array<std::string, 6> textures;
+    std::string ormTexture; // "Textures/T_OakPlanks_ORM.png" when the export packed this material's occlusion,
+                            // roughness and metallic maps into one image (R, G, B); those three are then empty
     std::array<double, 3> baseColour{0.8, 0.8, 0.8}; // used without a base colour texture
     double roughness = 0.5;
     double metallic = 0.0;
@@ -111,7 +113,8 @@ struct ExportMaterialSet {
 // export, with its class (the library's info.json class when the library is given and has the material, else
 // guessMaterialClass of the catalog id, the asset material name, or neutralSurfaceClass), its textures as the
 // worker named them (textures, file names inside Textures/, with the profile's prefix) and its settings (tile
-// size as worldTileSize, emission for the light strip). Slots of the same material share one entry.
+// size as worldTileSize, emission for the light strip). Slots of the same material share one entry. A worker
+// texture named <prefix><owner>_ORM.<ext> fills ormTexture and empties the occlusion, roughness and metallic maps.
 // partSlots is the worker's used part slots; textures its texture list. A slot whose material is not found gets
 // a neutral entry of class other.
 ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built,

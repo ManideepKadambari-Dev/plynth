@@ -7,6 +7,7 @@
   "required": ["format", "version", "link", "job_id", "status", "started_at", "elapsed_ms", "skipped", "skipped_reason", "target", "content_path", "pack_materials", "grouped", "export", "assets", "actors", "report_file", "log_file"],
   "additionalProperties": false,
   "properties": {
+    "budget_line": { "description": "One plain line on the game budget of the export, added to the answer of plynth link <link> send, not saved in the report file.", "type": ["string", "null"] },
     "format": { "const": "plynth-link-report" },
     "version": { "const": 1 },
     "link": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },

@@ -30,7 +30,8 @@ using Json = nlohmann::ordered_json;
 //
 // Where it goes: in the open project, Content/Plynth/<Building>/ (made with Content/Plynth/ when missing), where
 // Building is exportFileStem of the project name:
-//   Meshes/     SM_<Building> (one building asset), or SM_<Building>_<Group> per group when grouped
+//   Meshes/     SM_<Building>[_<Group>]_<floor> per floor, _Glass for translucent faces, _2 and on past
+//               kUnrealMaxMeshSlots slots; the instance meshes SM_<Asset>
 //   Kit/        SM_Kit_<id>, when the kit is on
 //   Textures/   the textures of the materials file, only with Pack with materials
 //   Materials/  what the Plynth module makes from the materials file, only with Pack with materials
@@ -45,8 +46,9 @@ using Json = nlohmann::ordered_json;
 // asset of this building that the new job no longer lists is deleted.
 // With Pack with materials off, meshes keep their named material slots with Unreal's default material, and no
 // texture or material asset is made (assets of an earlier run with it on are deleted).
-// The level: every mesh of the job has one actor in the open level, label <Building>_<Group> (or <Building>),
-// tag "Plynth:<Building>", at the origin the first time. An actor of this building that exists is kept where the
+// The level: each group has one actor in the open level, label <Building>_<Group> (or <Building>), holding its
+// first mesh; the group's other meshes and its instances are actors attached to it. All carry the tag
+// "Plynth:<Building>" and sit at the origin the first time. An actor of this building that exists is kept where the
 // user moved it; one whose mesh is gone is removed. The level is not saved; the editor marks it changed.
 
 inline constexpr std::string_view kUnrealContentRoot = "/Game/Plynth";
@@ -57,6 +59,8 @@ inline constexpr std::string_view kUnrealJobFormat = "plynth-unreal-job";
 inline constexpr std::string_view kUnrealResultFormat = "plynth-unreal-result";
 inline constexpr int kUnrealJobVersion = 2;
 inline constexpr int kUnrealResultVersion = 1;
+// The most material slots one Nanite mesh takes in the engine versions Plynth supports.
+inline constexpr int kUnrealMaxMeshSlots = 64;
 
 // The Plynth scripts Unreal runs (the engines/unreal/ folder of the repository): the first folder holding
 // kUnrealLinkScript of the PLYNTH_UNREAL_SCRIPTS environment variable, the folder "unreal" next to the running
@@ -83,7 +87,10 @@ struct UnrealJobChecks {
 //    "building": "My_Flat", "project_folder": "D:/Projects/My Flat",
 //    "content_path": "/Game/Plynth/My_Flat", "source_folder": "D:/Projects/My Flat/build/links/unreal/out",
 //    "pack_materials": true, "grouped": false,
-//    "meshes": [{"group": "building", "file": "My_Flat.fbx", "asset": "SM_My_Flat", "actor": "My_Flat"}],
+//    "meshes": [{"group": "building", "file": "My_Flat.fbx", "actor": "My_Flat",
+//                "assets": [{"asset": "SM_My_Flat_f1", "translucent": false},
+//                           {"asset": "SM_My_Flat_f1_Glass", "translucent": true}]}],
+//    "instances": null or {"file": "My_Flat_Instances.fbx", "placements_file": "My_Flat_instances.json"},
 //    "kit": null or {"file": "My_Flat_Kit.fbx", "pieces": ["SM_Kit_Wall_50x300x20_3f9a07", ...]},
 //    "materials_file": "My_Flat_materials.json" or null,
 //    "data_files": ["My_Flat_gameplay.json", "My_Flat_licenses.json"],
@@ -96,8 +103,10 @@ struct UnrealJobChecks {
 // materials from it: textures, parent materials, class instances, one instance per material and the slots. Core
 // knows nothing of how. The slot names of the meshes are the file's slots.
 // Paths are absolute, UTF-8, forward slashes; file entries are inside source_folder. meshes are the export's
-// group files: file as written, asset "SM_" and its stem, actor its stem, group the group id (the walls group is
-// "structure"). data_files also lists the kit layout when the kit was written.
+// group files: file as written, actor its stem, group the group id (the walls group is "structure"). assets are
+// the meshes of the group's file as the worker reported them, in file order; the first is the group's actor's
+// mesh. A file the worker listed no meshes for gets one asset, "SM_" and its stem. instances is null when the
+// export wrote no instances file. data_files also lists the kit layout when the kit was written.
 Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks,
                    const std::filesystem::path& resultFile);
 
@@ -106,10 +115,12 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
 // and reaches past it by at most 50 cm for the walls group "structure" when grouped, or 300 cm for the whole
 // building otherwise, as roof overhangs and steps reach past the walls, or by twice the walls' largest size when that is
 // more, as a roof ridge and the site reach further), "normals" (no mesh has degenerate or
-// missing normals), "collision" (every static mesh has simple collision), "textures" (every texture asset
+// missing normals), "collision" (every static mesh has simple collision, used as complex), "textures" (every texture asset
 // exists, normal maps use normal map compression, data maps are not sRGB), "material_slots" (every mesh's slot
 // names are the materials file's slots, each holds the Plynth instance of its material or the user's own),
-// "actors" (one actor per mesh with the building's tag), "user_slots" (only with a swap probe: the probe slot kept
+// "actors" (one actor per mesh with the building's tag), "nanite" (every mesh without a translucent slot has
+// Nanite on, and no mesh has more than kUnrealMaxMeshSlots slots), "placements" (each instance mesh has as many
+// instances in the level as the placements file lists), "user_slots" (only with a swap probe: the probe slot kept
 // the user's material) and "parents" (every parent material compiled with each of its static switches on, one at
 // a time).
 struct UnrealCheck {
@@ -125,6 +136,7 @@ struct UnrealCheck {
 //    "engine_version": "5.8.0", "project_name": "MyGame", "content_path": "/Game/Plynth/My_Flat",
 //    "assets": [{"path", "kind", "action"}], "actors": [{"label", "asset", "action"}],
 //    "user_slots": [{"mesh", "slot", "material", "state": "kept" or "gone"}] (optional, missing reads as none),
+//    "instances": 96 (optional, the instances placed; missing reads as 0),
 //    "checks": [{"id", "status", "message"}], "screenshot": null or "D:/.../shot.png", "ms": 5400}
 // Error codes: "not_editor" (run outside the editor), "bad_job", "folder_taken" (the folder belongs to another
 // project), "import_failed", "material_failed", "level_failed".
@@ -139,6 +151,7 @@ struct UnrealResult {
     std::vector<EngineAssetResult> assets;
     std::vector<EngineActorResult> actors;
     std::vector<EngineSlotResult> userSlots;
+    int instances = 0; // instances placed
     std::vector<UnrealCheck> checks;
     std::filesystem::path screenshot;
     long long ms = 0;
