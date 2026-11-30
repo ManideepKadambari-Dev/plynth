@@ -396,7 +396,8 @@ class QualityTests(ExportTest):
         checks = self.checks(write=False)
         self.assertEqual(checks["fbx_scale"]["status"], "skipped")
         self.assertEqual(checks["kit_file"]["status"], "skipped")
-        for check_id in CHECK_IDS[:-2]:
+        self.assertEqual(checks["instances_file"]["status"], "skipped")
+        for check_id in CHECK_IDS[:-3]:
             self.assertEqual(checks[check_id]["status"], "pass", checks[check_id])
         self.assertFalse(self.output["written"])
 
