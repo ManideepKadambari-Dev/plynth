@@ -19,10 +19,11 @@ WATTS_PER_STRENGTH = 2.0
 
 
 # Returns the objects the build made, which are the mesh objects with a plynth kind other than items and
-# collision meshes.
+# collision meshes. A real copy of a catalog asset keeps its own materials and is left out.
 def built_objects():
     return [o for o in bpy.data.objects
-            if o.type == "MESH" and "plynth_kind" in o and o["plynth_kind"] not in ("item", "collision")]
+            if o.type == "MESH" and "plynth_kind" in o and o["plynth_kind"] not in ("item", "collision")
+            and "plynth_asset" not in o]
 
 
 # Deletes the neutral look images an earlier build wrote into the folder, so only the ones this build

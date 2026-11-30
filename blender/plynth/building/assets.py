@@ -155,12 +155,24 @@ def plain_name(name):
 # each listed slot on every face of that slot. A slot whose material is missing keeps the asset's own material.
 # The mesh takes the empty's place, name, kind and plan id, so collision and export treat it like any item.
 def place_copy(ctx, floor, item, collection):
-    hidden = {plain_name(name) for name in item.get("hidden_parts", [])}
+    joined = copy_asset(ctx, floor, item["asset"], collection, "%s_%s" % (item["asset"], item["id"]),
+                        item.get("hidden_parts", []), item.get("materials", []))
+    joined.location = tuple(item["location"])
+    joined.rotation_euler = (0.0, 0.0, item["rotation_z"])
+    joined["plynth_id"] = item["id"]
+    joined["plynth_kind"] = "item"
+    joined["plynth_asset"] = item["asset"]
+
+
+# Makes the real copy of an asset's objects without the hidden parts, joined into one object with the given name
+# in the floor's collection, and puts the library material of each listed slot on its faces. Returns the object,
+# an empty when nothing is left. Placing it and tagging it is left to the caller. Used for items and stairs.
+def copy_asset(ctx, floor, asset_id, collection, name, hidden_parts, entries):
+    hidden = {plain_name(part) for part in hidden_parts}
     overrides = {}
-    for entry in item.get("materials", []):
+    for entry in entries:
         if entry.get("material"):
-            overrides[entry["slot"]] = materials.item_slot_material(ctx, item["asset"], entry)
-    name = "%s_%s" % (item["asset"], item["id"])
+            overrides[entry["slot"]] = materials.item_slot_material(ctx, asset_id, entry)
     shift = Matrix.Translation(-collection.instance_offset)
     parts = []
     for source in sorted(collection.all_objects, key=lambda o: o.name):
@@ -192,11 +204,7 @@ def place_copy(ctx, floor, item, collection):
         joined.data.name = name
         ctx.state.setdefault("item_objects", []).append(
             {"name": joined.name, "slots": [m.name if m else "" for m in joined.data.materials]})
-    joined.location = tuple(item["location"])
-    joined.rotation_euler = (0.0, 0.0, item["rotation_z"])
-    joined["plynth_id"] = item["id"]
-    joined["plynth_kind"] = "item"
-    joined["plynth_asset"] = item["asset"]
+    return joined
 
 
 BUILD_STEPS.register("assets", Step(ORDER, "Placing furniture", run))
