@@ -140,6 +140,7 @@ add_executable(plynth_core_tests
     core/TrimProfileTests.cpp
     core/GameplayDataTests.cpp
     core/OpeningAssetsTests.cpp
+    core/OpeningFitTests.cpp
     core/DressingTests.cpp
     core/TrimTests.cpp
     core/VariationTests.cpp

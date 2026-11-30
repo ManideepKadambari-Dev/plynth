@@ -8,6 +8,7 @@
 #include "plynth/core/ProjectJson.h"
 #include "plynth/core/Roofs.h"
 #include "plynth/core/Stairs.h"
+#include "plynth/core/TrimProfiles.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/catalog/AssetInfo.h"
 
@@ -189,6 +190,7 @@ Json openingJson(const OpeningBuild& o, const OpeningMaterialIds& ids)
     slots["handle"] = slot(ids.handleSlot, kHandleSlot);
     json["slots"] = std::move(slots);
     if (o.fill) json["fill"] = *o.fill;
+    if (o.depth != 0.0) json["depth"] = o.depth;
     if (o.cornerStart || o.cornerEnd) {
         const auto cornerJson = [](const std::optional<OpeningCorner>& c) {
             if (!c) return Json(nullptr);
@@ -533,12 +535,21 @@ Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::
         if (finish) {
             for (const OpeningAssetPlacement& a : finish->openingAssets) {
                 if (a.opening != f.openings[i].id) continue;
-                Json asset = Json::object();
-                asset["id"] = a.build.asset;
-                asset["location"] = xyz(a.build.location);
-                asset["rotation_z"] = a.build.rotationZ;
-                asset["scale"] = xyz(a.build.scale);
-                opening["asset"] = std::move(asset);
+                const auto assetJson = [](const OpeningAssetBuild& b) {
+                    Json entry = Json::object();
+                    entry["id"] = b.asset;
+                    entry["location"] = xyz(b.location);
+                    entry["rotation_z"] = b.rotationZ;
+                    entry["scale"] = xyz(b.scale);
+                    return entry;
+                };
+                opening["asset"] = assetJson(a.build);
+                if (f.openings[i].plynthFrame) opening["plynth_frame"] = true;
+                if (!a.repeats.empty()) {
+                    Json repeats = Json::array();
+                    for (const OpeningAssetBuild& r : a.repeats) repeats.push_back(assetJson(r));
+                    opening["asset_repeats"] = std::move(repeats);
+                }
             }
         }
         openings.push_back(std::move(opening));
@@ -1503,9 +1514,12 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
             for (const TrimBuild& t : finish.trim) {
                 if (!t.profileMissing) continue;
                 const std::string kind(trimKindName(t.kind));
+                const std::string& projectProfile = trimStyle(project.settings.trim, t.kind).profile;
+                const bool own = t.kind == TrimKind::Casing && findTrimProfile(projectProfile);
                 plan.problems.push_back(checkProblem("trim_profile_missing", BuildSeverity::Warning,
-                                                     "The " + kind + " profile " + trimStyle(project.settings.trim, t.kind).profile +
-                                                         " is not installed, so the square profile is used.",
+                                                     own ? "A casing profile chosen for an opening is not installed, so the square profile is used."
+                                                         : "The " + kind + " profile " + projectProfile +
+                                                               " is not installed, so the square profile is used.",
                                                      floor.id, floor.id));
             }
             if (!finish.trim.empty()) {
@@ -1515,10 +1529,20 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
         }
         for (const OpeningBuild& built : current.openings) {
             const Opening* opening = findOpening(floor, built.id);
-            if (!opening || !assets) continue;
+            if (!opening) continue;
             const std::vector<AssetChoice>& offered = choices ? choices->assets : noChoices;
-            const std::optional<std::string> chosen = chooseOpeningAsset(*opening, opening->autoFrame && choices, offered, seed);
-            if (!chosen) continue;
+            const std::optional<std::string> chosen =
+                assets ? chooseOpeningAsset(*opening, opening->autoFrame && choices, offered, seed) : std::nullopt;
+            if (!chosen) {
+                if (opening->fit != OpeningFit::Stretch) {
+                    plan.problems.push_back(checkProblem("opening_fit_ignored", BuildSeverity::Warning,
+                                                         "Opening " + opening->id + " has the fit " +
+                                                             std::string(openingFitName(opening->fit)) +
+                                                             " but gets no catalog door or window, so the fit does nothing.",
+                                                         floor.id, opening->id));
+                }
+                continue;
+            }
             const std::optional<BuildAssetState> state = assets(*chosen);
             if (!state || state->broken) {
                 std::string message = "Opening " + opening->id + " names the asset " + *chosen;
@@ -1545,7 +1569,12 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
             }
             const OpeningRooms sides = openingRooms(floor, *opening);
             const bool outsideOnRight = !(sides.right && !sides.left);
-            finish.openingAssets.push_back({built.id, openingAssetBuild(built, level, *chosen, size, outsideOnRight)});
+            std::vector<OpeningAssetBuild> copies = openingAssetBuilds(built, level, *chosen, size, outsideOnRight);
+            OpeningAssetPlacement placement;
+            placement.opening = built.id;
+            placement.build = copies.front();
+            placement.repeats.assign(copies.begin() + 1, copies.end());
+            finish.openingAssets.push_back(std::move(placement));
             used.emplace(*chosen, BuildAsset{*chosen, state->blendFile, state->materials});
         }
         if (choices && assets) {

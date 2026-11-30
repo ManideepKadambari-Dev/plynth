@@ -138,6 +138,7 @@ add_library(plynth_core STATIC
     src/commands/LightStripCommands.cpp
     src/LightStrips.cpp
     src/commands/FinishCommands.cpp
+    src/commands/OpeningFitCommands.cpp
     src/trim/StairRailings.cpp
     src/BuildResolve.cpp
     src/catalog/BuildChoices.cpp

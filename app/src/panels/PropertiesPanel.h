@@ -44,6 +44,7 @@ class CladdingPage;
 class MaterialPicker;
 class MaterialRow;
 class OpeningFillGroup;
+class OpeningFitGroup;
 class OpeningAssetPicker;
 class RailingGroup;
 class SlatScreenGroup;
@@ -265,6 +266,7 @@ private:
     CladdingList* claddingList_ = nullptr;
     CladdingPage* claddingPage_ = nullptr;
     OpeningFillGroup* fillGroup_ = nullptr;
+    OpeningFitGroup* fitGroup_ = nullptr;
 
     QLabel* openingId_ = nullptr;
     QLabel* openingWall_ = nullptr;
