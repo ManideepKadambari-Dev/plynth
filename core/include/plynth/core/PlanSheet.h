@@ -133,6 +133,7 @@ struct SheetExportOptions {
     std::vector<Id> floors;   // empty: every floor
     std::string format = "pdf";
     std::string paper = "a3";
+    bool dimensions = true;
     // Empty: export/sheets in the project folder. Relative: inside the project folder. A folder gets one file
     // for each floor named <Stem>_<floor>.<format>. With one floor, a path that ends in the format's extension is
     // the file itself. It may not be inside the project's plans/, build/ or pack/ folders.

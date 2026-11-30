@@ -171,6 +171,7 @@ SheetExportReport exportPlanSheets(const fs::path& folder, const Project& projec
 
     PlanSheetOptions drawing;
     drawing.paper = options.paper;
+    drawing.dimensions = options.dimensions;
     struct Made {
         SheetFileReport info;
         std::string bytes;
