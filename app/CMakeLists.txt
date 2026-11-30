@@ -130,6 +130,8 @@ add_executable(plynth WIN32
     src/panels/IntegrationsPanel.cpp
     src/panels/PropertiesPanel.h
     src/panels/PropertiesPanel.cpp
+    src/panels/ItemLookGroup.h
+    src/panels/ItemLookGroup.cpp
     src/panels/RailingGroup.h
     src/panels/RailingGroup.cpp
     src/panels/RightPanel.h
