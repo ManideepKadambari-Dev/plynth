@@ -71,8 +71,10 @@ Json reportResult(const ExportReport& report) {
     return json;
 }
 
-// A part slot name in plain words: the underscores become spaces. The report keeps no label of its own.
-std::string slotLabel(std::string name) {
+// The label of a part slot; reports from before labels were kept fall back to the name with spaces for underscores.
+std::string slotLabel(const UsedPartSlot& slot) {
+    if (!slot.label.empty()) return slot.label;
+    std::string name = slot.name;
     std::ranges::replace(name, '_', ' ');
     return name;
 }
@@ -96,7 +98,7 @@ Answer exportSlots(const ExportArgs& options, const RunContext& context) {
     }
     Json slots = Json::array();
     for (const UsedPartSlot& slot : read.report.partSlots) {
-        slots.push_back(Json{{"name", slot.name}, {"label", slotLabel(slot.name)}, {"base", slot.base},
+        slots.push_back(Json{{"name", slot.name}, {"label", slotLabel(slot)}, {"base", slot.base},
                              {"object", slot.object}});
     }
     Json result = Json::object();

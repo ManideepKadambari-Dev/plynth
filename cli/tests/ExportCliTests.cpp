@@ -40,7 +40,6 @@ struct SettingsReset {
 
 // Checks a JSON value against the export report schema.
 void requireReport(nlohmann::json report) {
-    report.erase("part_slot_count");
     static nlohmann::json_schema::json_validator validator = [] {
         std::ifstream file(fs::path(PLYNTH_SCHEMA_DIR) / "export-report.schema.json");
         nlohmann::json_schema::json_validator made;

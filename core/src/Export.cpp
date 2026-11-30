@@ -37,6 +37,17 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// Gives each used part slot the label of the job's part slot with the same name, unless it already has one.
+void addPartSlotLabels(std::vector<UsedPartSlot>& used, const std::vector<PartSlot>& parts)
+{
+    std::map<std::string, const PartSlot*> byName;
+    for (const PartSlot& part : parts) byName.emplace(part.name, &part);
+    for (UsedPartSlot& slot : used) {
+        if (!slot.label.empty()) continue;
+        if (const auto found = byName.find(slot.name); found != byName.end()) slot.label = found->second->label;
+    }
+}
+
 using lockfile::createExclusive;
 using lockfile::epochSeconds;
 using lockfile::lockIsLive;
@@ -430,6 +441,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.steps.insert(report.steps.end(), out.steps.begin(), out.steps.end());
     report.emptyGroups = out.emptyGroups;
     report.partSlots = out.partSlots;
+    addPartSlotLabels(report.partSlots, parts);
 
     std::vector<std::string> failed;
     for (const QualityCheckResult& c : report.checks) {
@@ -700,7 +712,9 @@ Json exportReportToJson(const ExportReport& report)
     json["licenses"] = std::move(licenses);
     Json usedSlots = Json::array();
     for (const UsedPartSlot& slot : report.partSlots) {
-        usedSlots.push_back(Json{{"name", slot.name}, {"base", slot.base}, {"object", slot.object}});
+        Json used{{"name", slot.name}, {"base", slot.base}, {"object", slot.object}};
+        if (!slot.label.empty()) used["label"] = slot.label;
+        usedSlots.push_back(std::move(used));
     }
     json["part_slots"] = std::move(usedSlots);
     json["materials_file"] = pathOrNull(report.materialsFile);
@@ -917,6 +931,7 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
                 slot.name = text(used[i], "name", where);
                 slot.base = text(used[i], "base", where);
                 slot.object = text(used[i], "object", where);
+                if (used[i].contains("label")) slot.label = text(used[i], "label", where);
                 report.partSlots.push_back(std::move(slot));
             }
         }

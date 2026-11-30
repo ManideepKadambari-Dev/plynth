@@ -107,6 +107,7 @@ struct UsedPartSlot {
     std::string name;
     std::string base;   // the shared slot name whose material it shows
     std::string object; // the exported object; for the unreal profile the joined group mesh
+    std::string label;  // plain words from the job's PartSlot; filled by Plynth, not the worker; empty in older reports
 
     bool operator==(const UsedPartSlot&) const = default;
 };
