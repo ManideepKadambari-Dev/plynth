@@ -164,6 +164,27 @@ class PartSlotTests(ExportTest):
         self.assertEqual(checks["part_slots"]["status"], "pass")
         self.assertIn("Living_Wall", materials_by_object()["f1_Walls"])
 
+    # An object made from a catalog asset keeps its own slots even when the job lists part slots for it.
+    def test_asset_object_is_left_alone(self):
+        import types
+
+        from plynth.exporting import part_slots
+        for asset in ("straight_stair", None):
+            mesh = bpy.data.meshes.new("Stair_" + str(asset))
+            mesh.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [], [(0, 1, 2, 3)])
+            obj = bpy.data.objects.new("f9_s1_Stair", mesh)
+            bpy.context.scene.collection.objects.link(obj)
+            obj["plynth_kind"] = "stair"
+            if asset:
+                obj["plynth_asset"] = asset
+            ctx = types.SimpleNamespace(
+                params={"part_slots": [{"name": "Stair_s1", "object": "f9_s1_Stair", "match": {}}]},
+                state={"meshes": [obj]})
+            part_slots.run(ctx)
+            listed = [e["object"] for e in ctx.state["part_slot_objects"]]
+            self.assertEqual(listed, [] if asset else ["f9_s1_Stair"])
+            bpy.data.objects.remove(obj)
+
 
 if __name__ == "__main__":
     unittest.main()

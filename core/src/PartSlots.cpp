@@ -291,14 +291,18 @@ void addSlab(Collector& c, const Floor& floor)
     }
 }
 
-// Stairs and the railings and guards of stairs.
+// Stairs and the railings and guards of stairs. A stair built from an asset keeps the asset's own slots, so it gets no
+// Stair_<id>.
 void addStairs(Collector& c, const Floor& floor)
 {
     for (const Stair& stair : floor.stairs) {
         const std::string object = floor.id + "_" + stair.id + "_Stair";
         if (c.find(object)) {
             c.claim(object);
-            c.add("Stair_" + plainName(stair.id), PartKind::Stair, object, PartMatch{}, floor.id, stair.id, "Stair " + stair.id);
+            if (!stair.asset) {
+                c.add("Stair_" + plainName(stair.id), PartKind::Stair, object, PartMatch{}, floor.id, stair.id,
+                      "Stair " + stair.id);
+            }
         }
         const std::string railing = floor.id + "_" + stair.id + "_Railing";
         if (c.find(railing)) {

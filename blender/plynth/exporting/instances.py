@@ -189,7 +189,7 @@ def remove_placements(empties):
 # once at the asset's own origin into a mesh of kind "instance" in the Instances collection, a placement that
 # turns the asset inside out uses the mirrored mesh, and an item or set dressing mesh gets one convex hull. The
 # placing empties and their world collision go. An asset used once, or by an object no group takes, stays as it
-# is. Fills ctx.state["instance_records"] (object, asset, kind, mirrored, placements) and ["item_output"].
+# is. A stair is never taken. Fills ctx.state["instance_records"] (object, asset, kind, mirrored, placements) and ["item_output"].
 def run(ctx):
     ctx.state["instance_records"] = []
     bpy.context.view_layer.update()
@@ -197,6 +197,8 @@ def run(ctx):
     empties = placing_empties()
     usable = {}
     for empty in empties:
+        if empty.get("plynth_kind") == "stair":
+            continue
         kind = rules.instance_kind(empty.get("plynth_kind"))
         group = group_of(groups, empty.get("plynth_kind"), empty.get("plynth_id") or None)
         if kind is not None and group is not None:

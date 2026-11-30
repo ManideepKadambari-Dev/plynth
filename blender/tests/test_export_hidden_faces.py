@@ -92,6 +92,20 @@ class HiddenFaceTests(ExportTest):
         self.assertEqual(self.faces("Table"), 6)
         self.assertEqual(self.faces("Slab"), 6)
 
+    # A stair made from a catalog asset keeps every face where a plain stair under the same slab loses one.
+    def test_asset_stair_keeps_faces(self):
+        for asset in (None, "straight_stair"):
+            scenes.empty_scene()
+            scenes.add_box("Slab", (-1, -1, -0.2), (5, 5, 0.0), "slab")
+            scenes.add_box("Stair", (0, 0, 0.0), (4, 4, 0.5), "stair", asset=asset)
+            output = self.run_scene()
+            if asset:
+                self.assertEqual(output["hidden_faces_removed"], 0)
+                self.assertEqual(self.faces("Stair"), 6)
+            else:
+                self.assertGreater(output["hidden_faces_removed"], 0)
+                self.assertLess(self.faces("Stair"), 6)
+
     # A face whose material the job lists as translucent is neither hidden nor hiding.
     def test_translucent_slot(self):
         scenes.empty_scene()
