@@ -27,10 +27,13 @@ def take(ctx, path):
         ue.warn("no actor of the building is in the level, so there is no picture")
         return None
     center, radius = view_of(ours)
-    wait_for_rendering()
     direction = view_direction()
     distance = radius / math.sin(math.radians(FIELD_OF_VIEW) / 2.0) * 1.05
     location = [center[axis] + direction[axis] * distance for axis in range(3)]
+    # The engine only asks for the shaders of a new material the first time it is drawn, so one picture is drawn
+    # and thrown away before waiting for the shaders, or the waiting has nothing to wait for.
+    capture(path, location, center, FIELD_OF_VIEW)
+    wait_for_rendering()
     made = capture(path, location, center, FIELD_OF_VIEW)
     bounds = (ctx.job.get("checks") or {}).get("expected_bounds")
     if made and bounds is not None:
