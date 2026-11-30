@@ -24,6 +24,8 @@ add_executable(plynth_core_tests
     core/TestSetup.cpp
     core/VersionTests.cpp
     core/SettingsTests.cpp
+    core/OpenInBlenderTests.cpp
+    core/RecentProjectsTests.cpp
     core/ProcessTests.cpp
     core/BlenderTests.cpp
     core/BlenderDownloadTests.cpp
