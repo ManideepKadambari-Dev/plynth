@@ -74,7 +74,7 @@ void TurnUpright::onFinished(int kind, bool ok, const QString& assetId, const QS
     box.setIcon(QMessageBox::NoIcon);
     box.setWindowTitle(tr("Update sizes"));
     box.setTextFormat(Qt::PlainText);
-    box.setText(tr("Update the size of the %n placed item(s)?", nullptr, count));
+    box.setText(count == 1 ? tr("Update the size of the 1 placed item?") : tr("Update the size of the %1 placed items?").arg(count));
     box.setInformativeText(tr("The asset was turned. Placed items keep their old size until you update them. "
                               "Update sizes is one step you can undo."));
     QPushButton* yes = box.addButton(tr("Update sizes"), QMessageBox::AcceptRole);
@@ -93,7 +93,7 @@ void TurnUpright::onFinished(int kind, bool ok, const QString& assetId, const QS
     if (!command)
         return;
     if (run_(std::move(command)).ok())
-        emit message(tr("Updated the size of %n placed item(s).", nullptr, count));
+        emit message(count == 1 ? tr("Updated the size of 1 placed item.") : tr("Updated the size of %1 placed items.").arg(count));
 }
 
 }

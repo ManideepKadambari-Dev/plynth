@@ -41,6 +41,8 @@ public:
     // For checks only: true when the details show no 3D model, or it has been drawn.
     bool pictureReady() const;
     QString selectedId() const;
+    // Asks for the three quarter turns of the selected asset and sends them on. Also used by checks.
+    void askTurnUpright();
     // Scrolls the details to the category list and puts the focus on it.
     void showCategories();
     // Puts a widget (the import queue) between the grid and the details.
@@ -79,7 +81,6 @@ private:
     void fillMaterials(const plynth::AssetRecord& record, const std::vector<std::string>& names);
     void applyEdit(const plynth::AssetEdit& edit);
     void removeSelected();
-    void askTurnUpright();
     QPixmap tilePixmap(const plynth::AssetRecord& record);
     QPixmap largePixmap(const plynth::AssetRecord& record);
 

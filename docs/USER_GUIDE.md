@@ -1110,7 +1110,7 @@ Your original file is not changed. The cleaned model is saved as `asset.blend` i
 
 A model that lies on its back or its side, such as one made with Y up, can be turned while it is imported, or later.
 
-**Options in the Fab zip window.** Under **Import options** each model zip has:
+**Options on every import.** The Import button and drag and drop open a small **Import options** window before anything is queued. It starts from the options you used last in this session. The Fab zip window has the same options for each zip, and `plynth assets import` has them as `--rotate-x`, `--rotate-y`, `--bake-size` and `--no-surface-bake`. Files that arrive in the inbox folder are imported with the default options. The options are:
 
 - **Turn X** and **Turn Y.** 0, 90, 180 or 270 degrees. The model is turned about X first, then about Y, before it is cleaned. A model lying on its back usually needs Turn X at 90. The usual turn about Z (`--rotate`) still comes last.
 - **Bake size.** The pixels across a texture that Plynth makes by baking a material, from 256 to 4096. The default is 1024. Larger is sharper and slower.

@@ -327,6 +327,10 @@ int main(int argc, char* argv[])
     QCommandLineOption fabImportOption(QStringLiteral("fab-import"),
                                        QStringLiteral("Open the Fab import dialog for this model zip. For checks only."),
                                        QStringLiteral("zip"));
+    QCommandLineOption turnCheckOption(QStringLiteral("turn-check"),
+                                       QStringLiteral("dialog:<asset> opens Turn upright, run:<asset>:<x>,<y>,<z> turns it and shows the "
+                                                      "Update sizes question. For checks only."),
+                                       QStringLiteral("spec"));
     QCommandLineOption integrationFileOption(QStringLiteral("integration-file"),
                                              QStringLiteral("Followed by an integration id and a file: does what its import button does with that file. For checks only."),
                                              QStringLiteral("id"));
@@ -543,6 +547,7 @@ int main(int argc, char* argv[])
     parser.addOption(integrationsTabOption);
     parser.addOption(blenderKitAddressOption);
     parser.addOption(fabImportOption);
+    parser.addOption(turnCheckOption);
     parser.addOption(integrationFileOption);
     parser.addOption(alignImageOption);
     parser.addOption(roofSectionsOption);
@@ -1242,6 +1247,10 @@ int main(int argc, char* argv[])
         const QString zip = parser.value(fabImportOption);
         QTimer::singleShot(0, &window, [&window, zip]() { window.showFabImport(zip); });
     }
+    if (parser.isSet(turnCheckOption)) {
+        const QString spec = parser.value(turnCheckOption);
+        QTimer::singleShot(0, &window, [&window, spec]() { window.turnCheck(spec); });
+    }
     if (parser.isSet(integrationFileOption)) {
         const QString id = parser.value(integrationFileOption);
         QTimer::singleShot(0, &window, [&window, id, integrationFile]() { window.importIntegrationFile(id, integrationFile); });
@@ -1355,6 +1364,8 @@ int main(int argc, char* argv[])
             if (!window.previewPictureReady() && !waited.hasExpired(wantsBuild ? kBuildWaitMs : kPreviewWaitMs))
                 return;
             if ((!window.setupPictureReady() || !window.importPictureReady()) && !waited.hasExpired(kSetupWaitMs))
+                return;
+            if (!window.turnPictureReady() && !waited.hasExpired(kSetupWaitMs))
                 return;
             if (!window.materialsPictureReady() && !waited.hasExpired(kBuildWaitMs))
                 return;
