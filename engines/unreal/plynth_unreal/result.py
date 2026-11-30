@@ -18,6 +18,7 @@ class Result:
         self.user_slots = []
         self.checks = []
         self.screenshot = None
+        self.instances = 0
         self.ms = 0
 
     # Records what happened to one asset. A later record of the same path replaces the earlier one.
@@ -74,6 +75,7 @@ class Result:
             "user_slots": self.user_slots,
             "checks": self.checks,
             "screenshot": self.screenshot,
+            "instances": self.instances,
             "ms": max(0, int(self.ms)),
         }
 

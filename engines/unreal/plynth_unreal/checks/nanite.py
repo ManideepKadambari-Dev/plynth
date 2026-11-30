@@ -1,0 +1,31 @@
+from .. import mesh_settings, ue
+from ..registry import check
+
+
+# Checks every mesh of the job without a translucent slot has Nanite on and none has more slots than Nanite takes.
+@check("nanite", 35)
+def run(ctx):
+    flagged = set(ctx.mesh_path(asset["asset"]) for _, asset in ctx.group_assets() if asset["translucent"])
+    problems = []
+    unknown = 0
+    paths = ctx.job_mesh_paths()
+    for path in paths:
+        name = path.rsplit("/", 1)[-1]
+        mesh = ue.load(path)
+        if mesh is None:
+            problems.append("%s is missing" % name)
+            continue
+        if mesh_settings.slot_count(mesh) > mesh_settings.MAX_SLOTS:
+            problems.append("%s has %d slots, more than %d" % (name, mesh_settings.slot_count(mesh),
+                                                                mesh_settings.MAX_SLOTS))
+        wanted = mesh_settings.wants_nanite(ctx, mesh, path in flagged)
+        actual = mesh_settings.nanite_enabled(mesh)
+        if actual is None:
+            unknown += 1
+        elif actual != wanted:
+            problems.append("%s has Nanite %s" % (name, "on" if actual else "off"))
+    if problems:
+        return "fail", "%s." % "; ".join(problems[:10])
+    if unknown:
+        return "warning", "This engine does not say whether Nanite is on for %d of %d meshes." % (unknown, len(paths))
+    return "pass", "Nanite is on for every mesh without a translucent slot, among %d meshes." % len(paths)

@@ -12,6 +12,8 @@ JOB_ID = re.compile(r"^link-[0-9a-f]{8}$")
 CONTENT_PATH = re.compile(r"^/Game/Plynth/[A-Za-z0-9_-]+$")
 GROUP = re.compile(r"^[a-z][a-z0-9_]*$")
 MESH_FILE = re.compile(r"^[A-Za-z0-9_-]+\.fbx$")
+INSTANCES_FILE = re.compile(r"^[A-Za-z0-9_-]+_Instances\.fbx$")
+PLACEMENTS_FILE = re.compile(r"^[A-Za-z0-9_.-]+_instances\.json$")
 KIT_FILE = re.compile(r"^[A-Za-z0-9_-]+_Kit\.fbx$")
 MATERIALS_FILE = re.compile(r"^[A-Za-z0-9_.-]+_materials\.json$")
 SLOT_NAME = re.compile(r"^[A-Za-z0-9_]+$")
@@ -19,7 +21,7 @@ DATA_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
 LEVEL_TAG = re.compile(r"^Plynth:[A-Za-z0-9_-]+$")
 
 TOP_KEYS = ("format", "version", "job_id", "plynth_version", "building", "project_folder", "content_path",
-            "source_folder", "pack_materials", "grouped", "meshes", "kit", "materials_file", "data_files",
+            "source_folder", "pack_materials", "grouped", "meshes", "instances", "kit", "materials_file", "data_files",
             "level", "checks", "result_file")
 
 
@@ -134,6 +136,7 @@ def validate(job):
     boolean(job["pack_materials"], "pack_materials")
     boolean(job["grouped"], "grouped")
     validate_meshes(job["meshes"])
+    validate_instances(job["instances"])
     validate_kit(job["kit"])
     validate_materials_file(job["materials_file"], job["pack_materials"])
     if not isinstance(job["data_files"], list):
@@ -150,21 +153,38 @@ def validate(job):
         fail("source_folder", "is not a folder on this computer")
 
 
-# Checks the meshes list.
+# Checks the meshes list: each file lists the meshes it holds, in file order, and no mesh name is used twice.
 def validate_meshes(meshes):
     if not isinstance(meshes, list) or not meshes:
         fail("meshes", "is not a list with at least one mesh")
-    assets = set()
+    names = set()
     for index, mesh in enumerate(meshes):
         where = "meshes[%d]" % index
-        keys(mesh, where, ("group", "file", "asset", "actor"))
+        keys(mesh, where, ("group", "file", "actor", "assets"))
         text(mesh["group"], where + ".group", GROUP)
         text(mesh["file"], where + ".file", MESH_FILE)
-        asset_name(mesh["asset"], where + ".asset")
         asset_name(mesh["actor"], where + ".actor")
-        if mesh["asset"].lower() in assets:
-            fail(where + ".asset", "is listed twice")
-        assets.add(mesh["asset"].lower())
+        assets = mesh["assets"]
+        if not isinstance(assets, list) or not assets:
+            fail(where + ".assets", "is not a list with at least one mesh")
+        for number, asset in enumerate(assets):
+            inner = "%s.assets[%d]" % (where, number)
+            keys(asset, inner, ("asset", "translucent"))
+            asset_name(asset["asset"], inner + ".asset")
+            boolean(asset["translucent"], inner + ".translucent")
+            if asset["asset"].lower() in names:
+                fail(inner + ".asset", "is listed twice")
+            names.add(asset["asset"].lower())
+
+
+# Checks the instances entry, which is null or the file of the repeated meshes and the file of their placements.
+def validate_instances(instances):
+    if instances is None:
+        return
+    keys(instances, "instances", ("file", "placements_file"))
+    text(instances["file"], "instances.file", INSTANCES_FILE)
+    text(instances["placements_file"], "instances.placements_file", PLACEMENTS_FILE, 1, 200)
+    plain_file(instances["placements_file"], "instances.placements_file")
 
 
 # Checks the kit, which is null or a file with its pieces.

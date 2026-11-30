@@ -59,6 +59,46 @@ class JobFileTests(unittest.TestCase):
     def test_checks_without_the_swap_probe_field_are_refused(self):
         self.assertIn("swap_probe", self.problem(checks={"expected_bounds": None, "screenshot": None}))
 
+    def meshes(self, *files):
+        return [{"group": "walls", "file": name, "actor": "House",
+                 "assets": [{"asset": asset, "translucent": glass} for asset, glass in pairs]}
+                for name, pairs in files]
+
+    def test_a_file_lists_its_meshes_in_assets(self):
+        listed = self.meshes(("House.fbx", [("SM_House_f1", False), ("SM_House_f1_Glass", True)]))
+        self.assertIsNone(self.problem(meshes=listed))
+
+    def test_the_old_single_asset_field_is_not_accepted(self):
+        old = [{"group": "walls", "file": "House.fbx", "asset": "SM_House", "actor": "House"}]
+        self.assertIn("assets", self.problem(meshes=old))
+
+    def test_a_file_needs_at_least_one_mesh_and_each_mesh_the_translucent_flag(self):
+        self.assertIn("at least one mesh", self.problem(meshes=self.meshes(("House.fbx", []))))
+        broken = self.meshes(("House.fbx", [("SM_House", False)]))
+        del broken[0]["assets"][0]["translucent"]
+        self.assertIn("translucent", self.problem(meshes=broken))
+        broken[0]["assets"][0]["translucent"] = "no"
+        self.assertIn("true or false", self.problem(meshes=broken))
+
+    def test_a_mesh_name_is_not_listed_twice_even_in_two_files(self):
+        listed = self.meshes(("A.fbx", [("SM_House", False)]), ("B.fbx", [("sm_house", False)]))
+        self.assertIn("listed twice", self.problem(meshes=listed))
+
+    def test_the_instances_entry_is_null_or_two_files(self):
+        good = {"file": "House_Instances.fbx", "placements_file": "House_instances.json"}
+        self.assertIsNone(self.problem(instances=good))
+        self.assertIn("wrong form", self.problem(instances=dict(good, file="House.fbx")))
+        self.assertIn("wrong form", self.problem(instances=dict(good, placements_file="a/b_instances.json")))
+        self.assertIn("unknown field", self.problem(instances=dict(good, extra=1)))
+
+    def test_the_instances_field_is_needed(self):
+        with fake_engine.temp_folder() as folder:
+            value = fake_engine.job(folder)
+            del value["instances"]
+            with self.assertRaises(LinkError) as caught:
+                jobfile.validate(value)
+            self.assertIn("instances", caught.exception.message)
+
 
 if __name__ == "__main__":
     unittest.main()

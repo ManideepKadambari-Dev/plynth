@@ -110,8 +110,9 @@ class SlotTests(unittest.TestCase):
     def test_the_material_goes_to_whichever_mesh_has_the_slot_now(self):
         other = "/Game/Plynth/House/Meshes/SM_Other"
         self.put("Floor_f1", self.user)
-        ctx = self.context(meshes=[{"group": "a", "file": "a.fbx", "asset": "SM_House", "actor": "A"},
-                                   {"group": "b", "file": "b.fbx", "asset": "SM_Other", "actor": "B"}])
+        ctx = self.context(meshes=[
+            {"group": "a", "file": "a.fbx", "actor": "A", "assets": [{"asset": "SM_House", "translucent": False}]},
+            {"group": "b", "file": "b.fbx", "actor": "B", "assets": [{"asset": "SM_Other", "translucent": False}]}])
         user_slots.remember(ctx, MESH)
         self.reimport(["Wall_w1_Left", "Wall_w1_Right"])
         self.store.add(StaticMesh(other, ["Floor_f1"]))
