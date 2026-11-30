@@ -1,6 +1,6 @@
 # Samples
 
-Everything here was drawn or written for Plynth. Nothing was downloaded from the web or a store.
+Everything here was drawn or written for Plynth, except the eleven scanned texture sets in `materials/`, which come from Poly Haven under CC0 1.0 (credits in `materials/README.md`). No plan image or model was downloaded.
 
 | Folder | What it holds |
 |---|---|
@@ -45,7 +45,7 @@ These files are dedicated to the public domain under CC0 1.0 Universal. The full
 
 - the plan images and their expected files in `plans/`
 - the models, their material files and pictures in `models/`
-- the textures and `material.json` files in `materials/`
+- the textures and `material.json` files in `materials/` (eleven sets by Poly Haven authors, published as CC0)
 - the shape files in `shapes/`
 - the sample projects in `projects/`
 - `samples.json`

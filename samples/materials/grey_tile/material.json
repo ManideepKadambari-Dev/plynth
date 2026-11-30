@@ -10,12 +10,20 @@
   "tags": [
     "ceramic",
     "grey",
+    "large",
     "tile"
   ],
   "class": "ceramic",
   "tile_size": {
-    "width": 0.6,
-    "height": 0.6
+    "width": 3.0,
+    "height": 3.0
   },
+  "maps": {
+    "base_color": "grey_tile_basecolor.jpg",
+    "normal": "grey_tile_normal.jpg",
+    "roughness": "grey_tile_roughness.jpg",
+    "occlusion": "grey_tile_ao.jpg"
+  },
+  "normal": "opengl",
   "license": "cc0"
 }

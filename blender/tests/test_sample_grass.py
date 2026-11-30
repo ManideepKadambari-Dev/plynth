@@ -23,13 +23,13 @@ class GrassSampleTests(MaterialTest):
             self.assertEqual(output["maps"][channel]["from"], "file", channel)
             self.assertTrue(os.path.isfile(self.map_path(result, channel)), channel)
 
-    # The base color is green on the whole: more green than red or blue.
+    # The base color is a warm lawn green: clearly more green than blue, and green close to red.
     def test_grass_is_green(self):
         result = self.clean_ok(GRASS)
         pixels = self.pixels(self.map_path(result, "base_color")).astype(np.float64)
         red, green, blue = (pixels[:, :, i].mean() for i in range(3))
-        self.assertGreater(green, red)
-        self.assertGreater(green, blue)
+        self.assertGreater(green, blue * 1.2)
+        self.assertGreater(green, red * 0.8)
 
 
 if __name__ == "__main__":

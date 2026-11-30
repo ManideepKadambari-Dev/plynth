@@ -10,13 +10,19 @@
   "tags": [
     "blocks",
     "grey",
-    "split_face",
     "stone"
   ],
   "class": "stone",
   "tile_size": {
-    "width": 1.2,
-    "height": 0.6
+    "width": 2.06,
+    "height": 2.06
   },
+  "maps": {
+    "base_color": "stone_cladding_basecolor.jpg",
+    "normal": "stone_cladding_normal.jpg",
+    "roughness": "stone_cladding_roughness.jpg",
+    "occlusion": "stone_cladding_ao.jpg"
+  },
+  "normal": "opengl",
   "license": "cc0"
 }

@@ -63,8 +63,8 @@ class SampleTests(MaterialTest):
 
     # The tile sizes of material.json arrive in the result.
     def test_tile_sizes(self):
-        expected = {"red_brick": (1.2, 0.6), "oak_planks": (2.0, 2.0), "grey_tile": (0.6, 0.6),
-                    "brushed_steel": (0.5, 0.5), "roof_tiles": (1.0, 1.0), "concrete": (2.0, 2.0)}
+        expected = {"red_brick": (1.4, 1.4), "oak_planks": (1.2, 1.2), "grey_tile": (3.0, 3.0),
+                    "brushed_steel": (0.5, 0.5), "roof_tiles": (2.0, 2.0), "concrete": (1.5, 1.5)}
         for material_id, size in expected.items():
             with self.subTest(material_id):
                 result = self.clean_ok(os.path.join(SAMPLES, material_id), output_folder=self.path("out", material_id))
@@ -76,17 +76,17 @@ class SampleTests(MaterialTest):
         result = self.clean_ok(os.path.join(SAMPLES, "red_brick"), tile_size={"width": 3.0, "height": 1.5})
         self.assertEqual(result["output"]["tile_size"], {"width": 3.0, "height": 1.5})
 
-    # A png normal is copied byte for byte, and so is a jpg base color.
+    # A jpg normal is copied byte for byte, and so is a jpg base color.
     def test_files_are_copied_as_they_are(self):
         result = self.clean_ok(os.path.join(SAMPLES, "red_brick"))
         maps = result["output"]["maps"]
-        self.assertEqual(maps["normal"], {"file": "textures/normal.png", "from": "file", "detail": "brick_nor_gl.png"})
+        self.assertEqual(maps["normal"], {"file": "textures/normal.jpg", "from": "file", "detail": "red_brick_normal.jpg"})
         self.assertEqual(maps["base_color"]["file"], "textures/base_color.jpg")
         self.assertEqual(self.read_bytes(self.map_path(result, "normal")),
-                         self.read_bytes(os.path.join(SAMPLES, "red_brick", "brick_nor_gl.png")))
+                         self.read_bytes(os.path.join(SAMPLES, "red_brick", "red_brick_normal.jpg")))
         self.assertEqual(self.read_bytes(self.map_path(result, "base_color")),
-                         self.read_bytes(os.path.join(SAMPLES, "red_brick", "brick_color.jpg")))
-        self.assertEqual(maps["roughness"]["detail"], "brick_rough.png")
+                         self.read_bytes(os.path.join(SAMPLES, "red_brick", "red_brick_basecolor.jpg")))
+        self.assertEqual(maps["roughness"]["detail"], "red_brick_roughness.jpg")
 
     # A DirectX normal map has its green channel flipped, so a pixel of 0.25 green reads 0.75.
     def test_directx_normal_is_flipped(self):
@@ -98,13 +98,12 @@ class SampleTests(MaterialTest):
         self.assertAlmostEqual(pixel[1] / 255.0, 0.75, delta=0.01)
         self.assertEqual(result["output"]["maps"]["normal"]["from"], "file")
 
-    # The oak sample's DirectX normal is flipped against its source file.
-    def test_oak_normal_flipped(self):
+    # The oak sample's normal is an OpenGL map, so it is used as it is, with its green channel not flipped.
+    def test_oak_normal_not_flipped(self):
         result = self.clean_ok(os.path.join(SAMPLES, "oak_planks"))
-        source = self.pixels(os.path.join(SAMPLES, "oak_planks", "NormalDX.png"))
+        source = self.pixels(os.path.join(SAMPLES, "oak_planks", "oak_planks_normal.jpg"))
         made = self.pixels(self.map_path(result, "normal"))
-        self.assertTrue(np.array_equal(made[:, :, 1], 255 - source[:, :, 1]))
-        self.assertTrue(np.array_equal(made[:, :, 0], source[:, :, 0]))
+        self.assertTrue(np.array_equal(made[:, :, :3], source[:, :, :3]))
 
     # The normal option decides when the name does not say.
     def test_normal_option(self):
@@ -141,10 +140,10 @@ class SampleTests(MaterialTest):
         self.assertEqual(maps["metallic"], {"file": "textures/metallic.png", "from": "value", "detail": "1"})
         self.assertEqual(maps["occlusion"]["from"], "none")
 
-    # grey_tile keeps its occlusion image.
+    # grey_tile keeps its occlusion image, a 2K scan.
     def test_occlusion_image(self):
         result = self.clean_ok(os.path.join(SAMPLES, "grey_tile"))
-        self.assertEqual(result["output"]["maps"]["occlusion"]["detail"], "grey_tile_AmbientOcclusion.png")
+        self.assertEqual(result["output"]["maps"]["occlusion"]["detail"], "grey_tile_ao.jpg")
 
     # A zip of red_brick gives the same maps as the folder, with or without a folder level inside.
     def test_zip_gives_the_same_maps(self):
