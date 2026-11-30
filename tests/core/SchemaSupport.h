@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 namespace plynth::test {
@@ -26,7 +27,18 @@ inline std::string schemaProblem(const std::string& schemaFile, const nlohmann::
     const std::filesystem::path path = std::filesystem::path(PLYNTH_SCHEMA_DIR) / schemaFile;
     const std::string text = readTextFile(path);
     if (text.empty()) return "could not read " + path.string();
-    nlohmann::json_schema::json_validator validator;
+    // A reference to another published schema by its urn:plynth:schema:<name>:<n> id reads schema/<name>.schema.json.
+    const auto loader = [](const nlohmann::json_uri& uri, nlohmann::json& schema) {
+        const std::string id = uri.url();
+        const std::string prefix = "urn:plynth:schema:";
+        if (id.rfind(prefix, 0) != 0) throw std::invalid_argument("unknown schema " + id);
+        const std::string rest = id.substr(prefix.size());
+        const std::string name = rest.substr(0, rest.rfind(':'));
+        const std::string loaded = readTextFile(std::filesystem::path(PLYNTH_SCHEMA_DIR) / (name + ".schema.json"));
+        if (loaded.empty()) throw std::invalid_argument("could not read the schema " + name);
+        schema = nlohmann::json::parse(loaded);
+    };
+    nlohmann::json_schema::json_validator validator(loader);
     try {
         validator.set_root_schema(nlohmann::json::parse(text));
         validator.validate(instance);

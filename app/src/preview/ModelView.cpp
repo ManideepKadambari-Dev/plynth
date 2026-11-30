@@ -16,6 +16,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <cmath>
 
 namespace plynth::app {
 
@@ -292,6 +293,28 @@ void ModelView::clearModel(const QString& emptyText)
     emit partsChanged();
     emit emptyTextChanged();
     emit stateChanged();
+}
+
+// Turns the key light to the sun's place and sets how strong the sun and the sky light are.
+void ModelView::setLighting(const plynth::Lighting& lighting)
+{
+    const plynth::ResolvedLighting light = plynth::resolveLighting(lighting);
+    // Build world is X plan x, Y minus plan y, Z up. The scene is X right, Y up, Z toward the front of the plan.
+    const double x = light.direction[0];
+    const double y = light.direction[2];
+    const double z = -light.direction[1];
+    constexpr double kDegrees = 57.29577951308232;
+    const double pitch = std::asin(std::clamp(y, -1.0, 1.0)) * kDegrees;
+    const double yaw = std::atan2(-x, -z) * kDegrees;
+    const QVector3D euler(static_cast<float>(pitch), static_cast<float>(yaw), 0.0f);
+    const double sun = light.sun ? light.sunEnergy / plynth::kSunEnergy : 0.0;
+    const double sky = light.sky ? light.skyStrength : 0.0;
+    if (euler == sunEuler_ && sun == sunScale_ && sky == skyScale_)
+        return;
+    sunEuler_ = euler;
+    sunScale_ = sun;
+    skyScale_ = sky;
+    emit lightingChanged();
 }
 
 // Switches to a named view and frames the model.

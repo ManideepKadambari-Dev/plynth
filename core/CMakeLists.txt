@@ -92,6 +92,7 @@ add_library(plynth_core STATIC
     src/commands/FloorCommands.cpp
     src/commands/PointCommands.cpp
     src/commands/WallCommands.cpp
+    src/commands/LightingCommands.cpp
     src/commands/SettingsCommands.cpp
     src/commands/RoomCommands.cpp
     src/commands/DeleteCommands.cpp

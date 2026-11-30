@@ -14,6 +14,7 @@
 #include "panels/OpeningAssetPicker.h"
 #include "canvas/OverlayBuilder.h"
 #include "tools/LightStripTool.h"
+#include "panels/LightingGroup.h"
 #include "panels/RailingGroup.h"
 #include "panels/SlatScreenGroup.h"
 #include "panels/SiteGroup.h"
@@ -358,6 +359,10 @@ void PropertiesPanel::buildNothingPage()
         if (!refreshing_)
             controller_.setNewWallThickness(value);
     });
+
+    lightingGroup_ = new LightingGroup(document_, controller_, grid, this);
+    for (QWidget* editor : lightingGroup_->editors())
+        editors_.push_back(editor);
 
     buildFloorSection(grid);
 
@@ -2194,6 +2199,7 @@ void PropertiesPanel::refreshNothing()
     refreshUnusedRoofEntries();
     trimGroup_->refresh();
     variationGroup_->refresh();
+    lightingGroup_->refresh();
     foundationGroup_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;

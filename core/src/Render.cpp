@@ -162,6 +162,14 @@ RenderPlan prepareRender(const fs::path& folder, const Project& marked, const Re
     plan.options.yaw = renderYaw(options);
     plan.options.pitch = renderPitch(options);
 
+    if (options.lighting) {
+        if (Status checked = checkLighting(*options.lighting); !checked.ok()) {
+            plan.status = checked;
+            return plan;
+        }
+    }
+    plan.lighting = resolveLighting(options.lighting ? *options.lighting : marked.settings.lighting);
+
     if (options.cutFloor) {
         const auto& floors = plan.built.floors;
         const auto it = std::find_if(floors.begin(), floors.end(), [&](const Floor& f) { return f.id == *options.cutFloor; });
@@ -210,6 +218,7 @@ RenderReport renderBuilding(const fs::path& folder, const Project& marked, const
     }
     report.options = plan.options;
     report.current = plan.current;
+    report.lighting = plan.lighting;
     if (plan.cutFloorIndex >= 0) report.cutFloor = plan.built.floors[static_cast<size_t>(plan.cutFloorIndex)].id;
     if (!renderer) {
         report.status = fail(ErrorCode::GraphicsUnavailable, "This program cannot draw the 3D view. Run plynth render from the installed Plynth.");
@@ -291,6 +300,11 @@ Json renderReportToJson(const RenderReport& report)
     json["floor"] = report.cutFloor.empty() ? Json(nullptr) : Json(report.cutFloor);
     json["roofs"] = report.options.showRoofs;
     json["current"] = report.current;
+    if (report.lighting.sun) {
+        json["sun"] = {{"azimuth", report.lighting.position.azimuth}, {"elevation", report.lighting.position.elevation}};
+    } else {
+        json["sun"] = nullptr;
+    }
     return json;
 }
 

@@ -209,6 +209,66 @@ TEST_CASE("a failing renderer gives its code and keeps the old picture", "[cli][
     CHECK(plynth::cli::testing::readFile(old) == "OLD");
 }
 
+TEST_CASE("render --time lights one picture and leaves the project alone", "[cli][render][lighting]") {
+    BuiltSample built("render-time");
+    FakeHost fake;
+    REQUIRE(built.sample.run({"lighting", "set", "--sun", "off", "--latitude", "30", "--north", "90"}).exitCode == kExitOk);
+    const std::string before = plynth::cli::testing::readFile(built.sample.folder / "project.json");
+    const Outcome outcome = built.run({"render", "--time", "9"}, fake.get());
+    REQUIRE(outcome.exitCode == kExitOk);
+    REQUIRE(fake.seen.lighting.has_value());
+    CHECK(fake.seen.lighting->sun.enabled);
+    CHECK(fake.seen.lighting->sun.mode == plynth::SunMode::Time);
+    CHECK(fake.seen.lighting->sun.time == 9.0);
+    CHECK(fake.seen.lighting->sun.latitude == 30.0);
+    CHECK(fake.seen.lighting->sun.north == 90.0);
+    CHECK(outcome.answer.at("result").at("sun").at("elevation").get<double>() > 2.0);
+    CHECK(plynth::cli::testing::readFile(built.sample.folder / "project.json") == before);
+}
+
+TEST_CASE("render --sun-azimuth and --sun-elevation set the sun's direction for one picture", "[cli][render][lighting]") {
+    BuiltSample built("render-direction");
+    FakeHost fake;
+    const Outcome outcome = built.run({"render", "--sun-azimuth", "120", "--sun-elevation", "35"}, fake.get());
+    REQUIRE(outcome.exitCode == kExitOk);
+    REQUIRE(fake.seen.lighting.has_value());
+    CHECK(fake.seen.lighting->sun.mode == plynth::SunMode::Direction);
+    CHECK(fake.seen.lighting->sun.azimuth == 120.0);
+    CHECK(fake.seen.lighting->sun.elevation == 35.0);
+    CHECK(outcome.answer.at("result").at("sun").at("azimuth") == 120.0);
+    CHECK(outcome.answer.at("result").at("sun").at("elevation") == 35.0);
+}
+
+TEST_CASE("render without sun options uses the project's lighting", "[cli][render][lighting]") {
+    BuiltSample built("render-project-sun");
+    FakeHost fake;
+    const Outcome outcome = built.run({"render"}, fake.get());
+    REQUIRE(outcome.exitCode == kExitOk);
+    CHECK_FALSE(fake.seen.lighting.has_value());
+}
+
+TEST_CASE("render refuses bad sun options and draws nothing", "[cli][render][lighting]") {
+    BuiltSample built("render-sun-refusals");
+    FakeHost fake;
+    const auto refused = [&](std::vector<std::string> args, const std::string& code, int exit) {
+        args.insert(args.begin(), "render");
+        const Outcome outcome = built.run(args, fake.get());
+        INFO(outcome.text);
+        CHECK(outcome.exitCode == exit);
+        CHECK(errorCode(outcome) == code);
+    };
+    refused({"--time", "24"}, "invalid_value", kExitFailed);
+    refused({"--time", "4"}, "invalid_value", kExitFailed);
+    refused({"--sun-azimuth", "360", "--sun-elevation", "30"}, "invalid_value", kExitFailed);
+    refused({"--sun-azimuth", "90", "--sun-elevation", "1"}, "invalid_value", kExitFailed);
+    refused({"--sun-azimuth", "90"}, "bad_arguments", kExitBadArguments);
+    refused({"--sun-elevation", "30"}, "bad_arguments", kExitBadArguments);
+    refused({"--time", "9", "--sun-azimuth", "90", "--sun-elevation", "30"}, "bad_arguments", kExitBadArguments);
+    refused({"--time", "noon"}, "bad_arguments", kExitBadArguments);
+    refused({"--plan", "--time", "9"}, "bad_arguments", kExitBadArguments);
+    CHECK(fake.calls == 0);
+}
+
 TEST_CASE("help lists render with its options", "[cli][render]") {
     const Outcome outcome = runChecked({"help"});
     bool found = false;
@@ -221,7 +281,7 @@ TEST_CASE("help lists render with its options", "[cli][render]") {
         for (const auto& option : command.at("options")) {
             names.push_back(option.at("name").get<std::string>());
         }
-        for (const char* wanted : {"--project", "--out", "--size", "--view", "--yaw", "--pitch", "--floor", "--no-roofs"}) {
+        for (const char* wanted : {"--project", "--out", "--size", "--view", "--yaw", "--pitch", "--floor", "--no-roofs", "--time", "--sun-azimuth", "--sun-elevation"}) {
             INFO(wanted);
             CHECK(std::find(names.begin(), names.end(), std::string(wanted)) != names.end());
         }

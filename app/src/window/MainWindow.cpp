@@ -68,6 +68,7 @@
 #include <plynth/core/commands/DeckCommands.h>
 #include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/DormerCommands.h>
+#include <plynth/core/commands/LightingCommands.h>
 #include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/SetupCheck.h>
 #include <plynth/core/catalog/AssetImport.h>
@@ -488,6 +489,7 @@ MainWindow::MainWindow(QWidget* parent)
     refreshFloorTabs();
     refreshImage();
     refreshOverlay();
+    applyLighting();
     updateTitle();
     updateActions();
 }
@@ -900,6 +902,22 @@ void MainWindow::buildMenus()
                                       {});
     cutAtFloorAction_->setCheckable(true);
     connect(cutAtFloorAction_, &QAction::toggled, this, [this]() { applyPreviewRoofOptions(); });
+    sunAction_ = addMenuAction(titleBar_->viewMenu(), tr("Sun in 3&D"),
+                               tr("Turn the sun on or off. The sun and sky settings are in the side panel under Sun and sky"),
+                               {});
+    sunAction_->setCheckable(true);
+    connect(sunAction_, &QAction::triggered, this, [this](bool on) { setLightingPart(true, on); });
+    skyAction_ = addMenuAction(titleBar_->viewMenu(), tr("Sk&y light in 3D"),
+                               tr("Turn the even sky light on or off. The sun and sky settings are in the side panel under Sun and sky"),
+                               {});
+    skyAction_->setCheckable(true);
+    connect(skyAction_, &QAction::triggered, this, [this](bool on) { setLightingPart(false, on); });
+    compassAction_ = addMenuAction(titleBar_->viewMenu(), tr("Co&mpass on plan"),
+                                   tr("Show the compass in the top right corner of the plan. It points to the project's north"),
+                                   {});
+    compassAction_->setCheckable(true);
+    compassAction_->setChecked(true);
+    connect(compassAction_, &QAction::toggled, canvas_, &PlanCanvas::setCompassShown);
     titleBar_->viewMenu()->addSeparator();
     snapGridAction_ = addMenuAction(titleBar_->viewMenu(), tr("Snap to &grid"),
                                     tr("Snap new and moved points to the grid (G)"), {QKeySequence(Qt::Key_G)});
@@ -1650,6 +1668,29 @@ void MainWindow::applyPreviewRoofOptions()
     preview_->setRoofOptions(showRoofs3d(), cutAtFloor() ? focus_->floorId() : QString());
 }
 
+// Gives the 3D page and the compass the project's sun and sky, and sets the View menu items to match.
+void MainWindow::applyLighting()
+{
+    const plynth::Lighting& lighting = doc_.project().settings.lighting;
+    preview_->setLighting(lighting);
+    canvas_->setNorth(lighting.sun.north);
+    const QSignalBlocker sun(sunAction_);
+    const QSignalBlocker sky(skyAction_);
+    sunAction_->setChecked(lighting.sun.enabled);
+    skyAction_->setChecked(lighting.sky.enabled);
+}
+
+// Turns the sun (sun true) or the sky light on or off with a command, so it can be undone.
+void MainWindow::setLightingPart(bool sun, bool on)
+{
+    plynth::Lighting lighting = doc_.project().settings.lighting;
+    (sun ? lighting.sun.enabled : lighting.sky.enabled) = on;
+    const plynth::Status status = doc_.execute(std::make_unique<plynth::SetLightingCommand>(lighting));
+    if (!status.ok())
+        statusBar_->showMessage(fromCore(status.message));
+    applyLighting();
+}
+
 // For checks only: turns the roof sections on the plan on or off.
 void MainWindow::setRoofSectionsShown(bool on)
 {
@@ -1805,6 +1846,8 @@ void MainWindow::onDocumentChanged(unsigned changes)
                                                      : host_->projectsFolder());
         QTimer::singleShot(0, this, &MainWindow::syncWatcher);
     }
+    if (changes & (plynth::Change::Settings | plynth::Change::Folder))
+        applyLighting();
     if (changes & (plynth::Change::History | plynth::Change::Settings | plynth::Change::Folder)) {
         updateTitle();
         updateActions();

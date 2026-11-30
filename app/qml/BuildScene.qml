@@ -352,7 +352,7 @@ Item {
                     groundBottomColor: Theme.groundBottomColor
                 }
             }
-            probeExposure: Theme.probeExposure
+            probeExposure: Theme.probeExposure * scene.skyScale
             aoEnabled: true
             aoStrength: Theme.aoStrength
             aoDistance: 0.5
@@ -378,9 +378,10 @@ Item {
         }
 
         DirectionalLight {
-            eulerRotation: Qt.vector3d(-48, 28, 0)
+            eulerRotation: scene.sunEuler
             color: Theme.lightColor
-            brightness: Theme.keyLightBrightness
+            brightness: Theme.keyLightBrightness * scene.sunScale
+            visible: scene.sunScale > 0
             castsShadow: scene.shadows
             shadowFactor: 55
             shadowMapQuality: Light.ShadowMapQualityHigh

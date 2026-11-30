@@ -1,5 +1,7 @@
 #pragma once
 
+#include <plynth/core/Lighting.h>
+
 #include <QQuickWidget>
 #include <QString>
 #include <QUrl>
@@ -32,6 +34,9 @@ class ModelView : public QQuickWidget {
     Q_PROPERTY(QString emptyText READ emptyText NOTIFY emptyTextChanged)
     Q_PROPERTY(QString failure READ failure NOTIFY stateChanged)
     Q_PROPERTY(QVariantList builtMaterials READ builtMaterials NOTIFY materialsChanged)
+    Q_PROPERTY(QVector3D sunEuler READ sunEuler NOTIFY lightingChanged)
+    Q_PROPERTY(double sunScale READ sunScale NOTIFY lightingChanged)
+    Q_PROPERTY(double skyScale READ skyScale NOTIFY lightingChanged)
 public:
     enum class Preset { ThreeQuarter = 0, Top = 1 };
     enum class State { Empty, Loading, Ready, Failed };
@@ -81,6 +86,14 @@ public:
     QVariantList builtMaterials() const { return materials_; }
     int builtMaterialCount() const { return static_cast<int>(materials_.size()); }
 
+    // Lights the scene like the project does: the key light turns to the sun's place, its brightness follows the
+    // sun's strength and the sky light follows the sky's strength. A view that never gets this keeps its fixed light.
+    void setLighting(const plynth::Lighting& lighting);
+    // The key light's rotation in degrees, and the factors for its brightness and the sky light's exposure.
+    QVector3D sunEuler() const { return sunEuler_; }
+    double sunScale() const { return sunScale_; }
+    double skyScale() const { return skyScale_; }
+
     // Loads these FBX files side by side, each by its own loader, all in scene metres. Same bounds rule as
     // setModel. The first part is the modelFile.
     void setParts(const QList<Part>& parts, const QVector3D& boundsMin, const QVector3D& boundsMax);
@@ -129,6 +142,7 @@ signals:
     void partVisibleChanged();
     void fitRequested();
     void materialsChanged();
+    void lightingChanged();
 
 private:
     void startFrameCount();
@@ -166,6 +180,9 @@ private:
     bool useMaterials_ = false;
     bool assetMaterials_ = false;
     QVariantList materials_;
+    QVector3D sunEuler_{-48.0f, 28.0f, 0.0f};
+    double sunScale_ = 1.0;
+    double skyScale_ = 1.0;
 };
 
 }

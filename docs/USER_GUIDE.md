@@ -940,6 +940,22 @@ The overlay on the plan draws only the shown floor.
 
 Before the first build the 3D view says "Build the plan to see it in 3D. (Ctrl+B)". That is not an error. When a project is opened again, the 3D view shows the last build, with the files in `preview` when they are there and `building.fbx` when they are not.
 
+## Sun and sky
+
+The 3D view, the build and the renders share one sun and one sky light, saved with the project. Set them in the **Sun and sky** group of the side panel (select nothing to see it). **View > Sun in 3D** and **View > Sky light in 3D** turn each on or off. Game exports and engine links carry neither, because a game level has its own sun.
+
+- **Sun** and **Sky light:** turn each on or off. With the sun off, only the sky lights the building.
+- **Sun place:** **Time of day** works the sun's place out from the time, the latitude and north. **Direction** lets you type the azimuth and the elevation instead.
+- **Time:** drag the slider to move the sun through the day and watch the shadows turn in the 3D view. The time is solar time, so 12:00 is the sun at its highest. One drag is one undo step.
+- **Latitude:** degrees north of the equator, negative in the south, up to 66. The sun climbs higher near the equator.
+- **North:** the direction of north on the plan, in degrees clockwise from the top of the plan image. The small compass in the top right corner of the plan points the same way. Hide it with **View > Compass on plan**.
+- **Azimuth** and **Elevation:** in Direction mode, where the sun stands in degrees clockwise from north, and how high above the horizon. 90 is east for the azimuth, and straight overhead for the elevation.
+- **Sun strength** and **Sky strength:** 1 is normal daylight. 0 puts the light out, and the top is 10.
+
+The model uses the day of the equinox, so the same settings always give the same light. In Time of day mode, a time when the sun is below the horizon is refused, and the group says so. In Direction mode the elevation is at least 2 degrees.
+
+The 3D view follows the settings at once. The build puts the same sun and sky into `building.blend`, and renders use them. The same settings are available from the command line with `plynth lighting`.
+
 ## Check build
 
 **Build > Check build** (Ctrl+Alt+B) lists the problems a build would have, without running Blender. It is quick, so use it while you work. It gives the same list as `plynth build --check`. The result shows in the Build report window, and the status bar says "Check build found no problems." or how many errors and warnings it found.

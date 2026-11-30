@@ -98,4 +98,23 @@ SunPosition sunPosition(const SunSettings& sun)
     return result;
 }
 
+// Works out the sun's direction, energy and the sky from the settings. A sun or sky switched off, or at strength
+// 0, counts as off.
+ResolvedLighting resolveLighting(const Lighting& lighting)
+{
+    ResolvedLighting out;
+    out.position = sunPosition(lighting.sun);
+    // Compass bearing of the sun on the plan: azimuth plus the plan's north, clockwise from up the plan image.
+    const double bearing = radians(out.position.azimuth + lighting.sun.north);
+    const double elevation = radians(out.position.elevation);
+    // Build world: X plan x, Y minus plan y (up the image), Z up. The direction points from the sun to the building.
+    out.direction = {-std::sin(bearing) * std::cos(elevation) + 0.0, -std::cos(bearing) * std::cos(elevation) + 0.0,
+                     -std::sin(elevation)};
+    out.sun = lighting.sun.enabled && lighting.sun.strength > 0.0;
+    out.sunEnergy = kSunEnergy * lighting.sun.strength;
+    out.sky = lighting.sky.enabled && lighting.sky.strength > 0.0;
+    out.skyStrength = lighting.sky.strength;
+    return out;
+}
+
 }

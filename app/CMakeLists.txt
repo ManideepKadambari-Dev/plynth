@@ -24,6 +24,8 @@ add_executable(plynth WIN32
     src/catalog/LibraryWatcher.cpp
     src/catalog/StoreImports.h
     src/catalog/StoreImports.cpp
+    src/canvas/Compass.h
+    src/canvas/Compass.cpp
     src/canvas/OpeningPaint.h
     src/canvas/OpeningPaint.cpp
     src/canvas/LightPaint.h
@@ -116,6 +118,8 @@ add_executable(plynth WIN32
     src/panels/FacadeGroups.cpp
     src/panels/FinishGroups.h
     src/panels/FinishGroups.cpp
+    src/panels/LightingGroup.h
+    src/panels/LightingGroup.cpp
     src/panels/SlatScreenGroup.h
     src/panels/SlatScreenGroup.cpp
     src/panels/CanopyGroup.h
