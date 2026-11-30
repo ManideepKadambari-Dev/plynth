@@ -162,8 +162,8 @@ def make_reflection_capture(ctx):
 # Returns the middle of the imported building meshes and a radius that holds them, in centimetres.
 def building_sphere(ctx):
     low, high = None, None
-    for mesh in ctx.job["meshes"]:
-        asset = ue.load(ctx.mesh_path(mesh["asset"]))
+    for _, entry in ctx.group_assets():
+        asset = ue.load(ctx.mesh_path(entry["asset"]))
         if asset is None:
             continue
         box = asset.get_bounding_box()

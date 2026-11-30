@@ -454,10 +454,13 @@ def fill(module):
 
 
 # Makes the stand-in engine and points every loaded module of the Plynth module at it for a block, then puts
-# them back. Yields the world to test against.
+# them back and takes out what it added to the stand-in. Yields the world to test against.
 @contextlib.contextmanager
 def installed():
-    module = fill(sys.modules.get("unreal") or fake_unreal.install())
+    module = sys.modules.get("unreal") or fake_unreal.install()
+    before = dict(module.__dict__)
+    lookup = dict(LOOKUP)
+    fill(module)
     world = World()
     CURRENT["world"] = world
     saved = {}
@@ -470,4 +473,9 @@ def installed():
     finally:
         for name, old in saved.items():
             sys.modules[name].unreal = old
+        for name in [name for name in module.__dict__ if name not in before]:
+            del module.__dict__[name]
+        module.__dict__.update(before)
+        LOOKUP.clear()
+        LOOKUP.update(lookup)
         CURRENT.clear()

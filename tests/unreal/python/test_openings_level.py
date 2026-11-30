@@ -30,11 +30,12 @@ def make_job(source, starter=None, data_files=("Square_openings.json",)):
     level = {"place_actors": True, "tag": "Plynth:Square"}
     if starter is not None:
         level["starter_level"] = starter
-    return {"format": "plynth-unreal-job", "version": 1, "job_id": "link-0a0b0c0d", "plynth_version": "0.3.0",
+    return {"format": "plynth-unreal-job", "version": 2, "job_id": "link-0a0b0c0d", "plynth_version": "0.3.0",
             "building": BUILDING, "project_folder": "C:/Projects/Square", "content_path": CONTENT,
             "source_folder": source, "pack_materials": False, "grouped": False,
-            "meshes": [{"group": "building", "file": "Square.fbx", "asset": "SM_Square", "actor": "Square"}],
-            "kit": None, "textures": [], "materials": [], "data_files": list(data_files), "level": level,
+            "meshes": [{"group": "building", "file": "Square.fbx", "actor": "Square",
+                        "assets": [{"asset": "SM_Square", "translucent": False}]}],
+            "instances": None, "kit": None, "materials_file": None, "data_files": list(data_files), "level": level,
             "checks": None, "result_file": source + "/result.json"}
 
 
