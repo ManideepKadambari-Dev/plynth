@@ -119,10 +119,12 @@
         "properties": {
           "name": { "type": "string", "minLength": 1 },
           "base": { "type": "string", "minLength": 1 },
-          "object": { "type": "string", "minLength": 1 }
+          "object": { "type": "string", "minLength": 1 },
+          "label": { "description": "The part in plain words, for example \"Wall w3, left side, facing Kitchen r3\". May be missing in older reports.", "type": "string" }
         }
       }
     },
+    "part_slot_count": { "description": "How many part slots the export made. Added to the answers of plynth export and plynth export report, not saved in the report file.", "type": "integer", "minimum": 0 },
     "materials_file": { "description": "export/<Stem>_materials.json, or null unless written. May be missing in older reports.", "type": ["string", "null"] },
     "gameplay": {
       "description": "The gameplay data file (gameplay.schema.json). May be missing in older reports.",

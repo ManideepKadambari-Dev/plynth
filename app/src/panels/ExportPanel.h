@@ -12,6 +12,8 @@
 #include <QWidget>
 
 #include <filesystem>
+#include <map>
+#include <string>
 
 class QCheckBox;
 class QFileSystemWatcher;
@@ -26,6 +28,7 @@ class QVBoxLayout;
 namespace plynth::app {
 
 class ExportGroupsList;
+class ExportSlotsList;
 
 // What the Export window needs to know besides the report.
 struct ExportPanelState {
@@ -45,6 +48,7 @@ struct ExportPanelState {
     std::filesystem::path projectFolder;               // empty when the project is not saved
     const plynth::Project* project = nullptr;          // used only during setReport; null when there is no project
     const plynth::ExportGroupReview* review = nullptr; // as core gave it, in every mode; null without a project folder
+    std::map<std::string, std::string> slotLabels;     // part slot name to its plain label from core; a missing one is worked out from the name
 };
 
 // The Export window. Its first part is the plain FBX export for any tool: the Export and Check buttons, the
@@ -109,6 +113,7 @@ private:
     void askForReview();
     void afterWrite();
     void addKitReport(const plynth::ExportReport& report);
+    void addSlotsReport(const plynth::ExportReport& report, const ExportPanelState& state);
     void fitGroupsTree();
     void fitGroupsColumns();
     void watchFolder(const std::filesystem::path& folder);

@@ -574,6 +574,10 @@ TEST_CASE("runExport sends the part slots of the built plan and reports what the
     REQUIRE(report.partSlots[0].object == "f1_Walls");
     REQUIRE_FALSE(report.partSlots[0].base.empty());
     REQUIRE(report.materialsFile.empty());
+    const auto wallFace = std::ranges::find_if(report.partSlots, [](const UsedPartSlot& s) { return s.name == "Wall_w1_Left"; });
+    REQUIRE(wallFace != report.partSlots.end());
+    REQUIRE(wallFace->label.find("Wall w1") == 0);
+    for (const UsedPartSlot& used : report.partSlots) REQUIRE_FALSE(used.label.empty());
 
     const fs::path reportFile = folder / "export" / "export_report.json";
     INFO(reportProblem(reportFile));
@@ -581,8 +585,14 @@ TEST_CASE("runExport sends the part slots of the built plan and reports what the
     const nlohmann::json written = nlohmann::json::parse(plynth::test::readTextFile(reportFile));
     REQUIRE(written["part_slots"].size() == 9);
     REQUIRE(written["materials_file"].is_null());
+    for (const nlohmann::json& slot : written["part_slots"]) REQUIRE_FALSE(slot["label"].get<std::string>().empty());
 
     const ExportReportRead again = readExportReport(folder);
     requireOk(again.status);
     REQUIRE(again.report.partSlots == report.partSlots);
+
+    nlohmann::json counted = written;
+    counted["part_slot_count"] = 9;
+    std::ofstream(folder / "export" / "counted.json", std::ios::binary) << counted.dump();
+    REQUIRE(reportProblem(folder / "export" / "counted.json").empty());
 }

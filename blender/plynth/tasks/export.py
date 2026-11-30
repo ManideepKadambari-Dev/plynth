@@ -2,7 +2,7 @@ import time
 
 from .. import exporting as exporting_package
 from .. import registry
-from ..exporting import profiles as profiles_package
+from ..exporting import part_slots, profiles as profiles_package
 from ..jobs import WorkerError, progress
 from ..registry import EXPORT_PROFILES, TASKS
 
@@ -71,6 +71,7 @@ def run(ctx):
         "triangles": sum(_triangles(o) for o in meshes),
         "collision_objects": len(collision),
         "empty_groups": list(ctx.state.get("empty_groups", [])),
+        "part_slots": part_slots.report(ctx),
         "kit": ctx.state.get("kit_output"),
         "checks": ctx.state.get("check_results", []),
         "steps": timings,
