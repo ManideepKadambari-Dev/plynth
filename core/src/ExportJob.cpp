@@ -530,7 +530,7 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 item.kind = text(items[i], "kind", where);
                 item.placed = static_cast<int>(count(items[i], "placed", where));
                 item.instanced = flag(items[i], "instanced", where);
-                item.small = flag(items[i], "small", where);
+                item.smallItem = flag(items[i], "small", where);
                 item.triangles = count(items[i], "triangles", where);
                 out.items.push_back(std::move(item));
             }

@@ -185,7 +185,7 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
                              {"kind", i.kind},
                              {"placed", i.placed},
                              {"instanced", i.instanced},
-                             {"small", i.small},
+                             {"small", i.smallItem},
                              {"triangles", i.triangles}});
     }
     Json json = Json::object();
@@ -292,7 +292,7 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
             item.kind = text(items[i], "kind", where);
             item.placed = static_cast<int>(whole(items[i], "placed", where));
             item.instanced = flag(items[i], "instanced", where);
-            item.small = flag(items[i], "small", where);
+            item.smallItem = flag(items[i], "small", where);
             item.triangles = whole(items[i], "triangles", where);
             report.items.push_back(std::move(item));
         }

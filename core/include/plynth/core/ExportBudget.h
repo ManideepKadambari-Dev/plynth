@@ -89,7 +89,7 @@ struct ExportItemOutput {
     std::string kind;           // "asset" or "generator"
     int placed = 0;             // placements in the export
     bool instanced = false;     // written once and placed by the instances file
-    bool small = false;         // largest side at most kSmallItemSize
+    bool smallItem = false;     // largest side at most kSmallItemSize
     long long triangles = 0;    // of one placement
 
     bool operator==(const ExportItemOutput&) const = default;
