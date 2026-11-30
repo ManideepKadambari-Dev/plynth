@@ -330,7 +330,15 @@ BuildAssetSource buildAssetSourceFor(const AssetCatalog& catalog)
             state.broken = true;
             state.problem = "asset.blend is missing.";
         }
-        if (!state.broken) state.materials = assetMaterialsOf(record->folder);
+        if (!state.broken) {
+            state.materials = assetMaterialsOf(record->folder);
+            const AssetInfoRead read =
+                readAssetInfo(record->folder / pathFromUtf8(kAssetInfoFileName), pathToUtf8(record->folder.filename()));
+            if (read.status.ok()) {
+                state.materialNames = read.info.materials;
+                state.parts = read.info.parts;
+            }
+        }
         if (record->size.width > 0.0 && record->size.height > 0.0) {
             state.size = ItemSize{record->size.width, record->size.depth, record->size.height};
         }

@@ -83,7 +83,17 @@ using Json = nlohmann::ordered_json;
 //   room: {"id", "type", "area", "floor_z", "ceiling_z", "floor_material", "ceiling_material",
 //          "floor_slot", "ceiling_slot",
 //          "polygons": [{"outline": [[x, y], ...], "holes": [[[x, y], ...], ...]}], "ceiling_polygons": [...]}
-//   item: {"id", "asset", "location": [x, y, z], "rotation_z", "size": {"width", "depth", "height"}, "wall"}
+//   item: {"id", "asset", "location": [x, y, z], "rotation_z", "size": {"width", "depth", "height"}, "wall",
+//          "materials": [{"slot": "Fabric", "material": "oak_planks" or null, "build_slot": "Furniture_OakPlanks"}],
+//          "hidden_parts": ["sofa_02"]}
+//          materials and hidden_parts only when the item has any that its asset still has (item_slot_missing and
+//          item_part_missing drop the rest). material is an id of "materials", or null when it is missing or
+//          broken (missing_material or material_broken, object the item; the slot then keeps the asset's own
+//          material). build_slot names an entry of "slots", made with partSlot("Furniture", "Generated",
+//          material). The worker makes such an item a real copy of the asset's objects instead of an instance, puts
+//          the slot's library material on every face of that slot, mapped by the asset's own UVs (one UV unit is
+//          one tile; the material's tile size is not used), and leaves out the objects named in hidden_parts
+//          (and their collision hull is made without them).
 //   generator item: {"id", "generator", "params", "location": [x, y, z], "rotation_z",
 //          "size": {"width", "depth", "height"}, "room", "wall", "slots": {<material param>: slot name}}
 //          see GeneratorBuild.h; both lists are always written, empty when there are no generators
@@ -251,6 +261,8 @@ struct BuildAssetState {
     std::string problem;             // why, when broken
     std::vector<BuildAssetMaterial> materials; // AssetInfo::materialMaps; empty before the asset is refreshed
     std::optional<ItemSize> size;    // the measured size, for fitting it into an opening; empty when unknown
+    std::vector<std::string> materialNames;           // AssetInfo::materials
+    std::optional<std::vector<AssetPart>> parts;       // AssetInfo::parts; empty when unknown
 };
 
 // Says what the library has for an asset id. Empty when the asset is not in the library.
