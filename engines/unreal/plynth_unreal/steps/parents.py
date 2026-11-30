@@ -370,10 +370,21 @@ def emissive(g, coordinates):
     return g.switch("UseEmissive", glow, g.triple(0.0, 0.0, 0.0))
 
 
-# Makes the shading model choice and the subsurface and clear coat outputs, for the blends that have them.
+# Makes the shading model choice and the subsurface and clear coat outputs, for the blends that have them. This
+# engine's Python does not offer the shading model and custom data outputs, so then the parameters are still made
+# but not connected, the material stays default lit, and the name of the feature is returned.
 def lit_extras(g, material):
+    needed = ("MP_SHADING_MODEL", "MP_CUSTOM_DATA_0", "MP_CUSTOM_DATA_1", "MP_SUBSURFACE_COLOR")
+    available = all(ue.enum_value("MaterialProperty", name) is not None for name in needed)
     models = ue.enum_value
-    material.set_editor_property("shading_model", models("MaterialShadingModel", "MSM_FROM_MATERIAL_EXPRESSIONS"))
+    from_expressions = models("MaterialShadingModel", "MSM_FROM_MATERIAL_EXPRESSIONS")
+    if not available or from_expressions is None:
+        g.switch("UseSubsurface", g.vector("SubsurfaceColor"), g.triple(0.0, 0.0, 0.0))
+        g.switch("UseSubsurface", g.scalar("SubsurfaceOpacity"), g.number(1.0))
+        g.switch("UseClearCoat", g.scalar("ClearCoat"), g.number(0.0))
+        g.switch("UseClearCoat", g.scalar("ClearCoatRoughness"), g.number(0.0))
+        return ["shading_model"]
+    material.set_editor_property("shading_model", from_expressions)
     default_model = g.node(unreal.MaterialExpressionShadingModel,
                            shading_model=models("MaterialShadingModel", "MSM_DEFAULT_LIT"))
     coat_model = g.node(unreal.MaterialExpressionShadingModel,
@@ -388,6 +399,7 @@ def lit_extras(g, material):
     to_output(g.switch("UseClearCoat", g.scalar("ClearCoat"), g.number(0.0)), "MP_CUSTOM_DATA_0", material)
     to_output(g.switch("UseClearCoat", g.scalar("ClearCoatRoughness"), g.number(0.0)), "MP_CUSTOM_DATA_1",
               material)
+    return []
 
 
 # Builds a parent graph and returns the names of the features it could not build (normally none).
@@ -428,7 +440,7 @@ def build_graph(material, blend, defaults):
     if blend == "translucent":
         to_output(g.switch("UseRefraction", g.scalar("RefractionIOR"), g.number(1.0)), "MP_REFRACTION", material)
     else:
-        lit_extras(g, material)
+        problems.extend(lit_extras(g, material))
     unreal.MaterialEditingLibrary.layout_material_expressions(material)
     unreal.MaterialEditingLibrary.recompile_material(material)
     return problems
