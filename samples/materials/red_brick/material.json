@@ -13,8 +13,15 @@
   ],
   "class": "brick",
   "tile_size": {
-    "width": 1.2,
-    "height": 0.6
+    "width": 1.4,
+    "height": 1.4
   },
+  "maps": {
+    "base_color": "red_brick_basecolor.jpg",
+    "normal": "red_brick_normal.jpg",
+    "roughness": "red_brick_roughness.jpg",
+    "occlusion": "red_brick_ao.jpg"
+  },
+  "normal": "opengl",
   "license": "cc0"
 }

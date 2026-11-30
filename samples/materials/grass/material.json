@@ -17,5 +17,12 @@
     "width": 2.0,
     "height": 2.0
   },
+  "maps": {
+    "base_color": "grass_basecolor.jpg",
+    "normal": "grass_normal.jpg",
+    "roughness": "grass_roughness.jpg",
+    "occlusion": "grass_ao.jpg"
+  },
+  "normal": "opengl",
   "license": "cc0"
 }
