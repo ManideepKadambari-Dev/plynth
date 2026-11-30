@@ -186,7 +186,7 @@ class PreviewOffTests(BuildTest):
     def test_no_fbx(self):
         result = self.build(load_params("roof_two_parts"), fbx_file=None, materials_file=None, preview_folder=None)
         self.assertTrue(result["ok"], result["error"])
-        self.assertEqual(sorted(os.listdir(self.path("build"))), ["building.blend", "textures"])
+        self.assertEqual(sorted(os.listdir(self.path("build"))), ["building.blend", "partial-state.json", "textures"])
 
 
 class PreviewFailureTests(BuildTest):

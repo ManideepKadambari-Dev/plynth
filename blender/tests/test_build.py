@@ -38,7 +38,7 @@ class SquareRoomTests(BuildTest):
         self.assert_result_valid(self.result)
         steps = [s["step"] for s in self.result["output"]["steps"]]
         self.assertEqual(steps, ["prepare_scene", "walls", "openings", "bevel", "triangulate", "opening_fills", "floors", "slabs", "stairs", "roofs",
-                         "parts", "assets", "opening_assets", "generators", "materials", "trim", "dressing", "lights", "collision",
+                         "parts", "assets", "stair_assets", "opening_assets", "generators", "materials", "trim", "dressing", "lights", "lighting", "collision",
                          "save_blend", "export_fbx", "preview_parts"])
         counts = self.result["output"]["counts"]
         self.assertEqual((counts["wall_solids"], counts["rooms"]), (1, 1))
@@ -53,7 +53,7 @@ class SquareRoomTests(BuildTest):
     # The files exist and no temporary file is left.
     def test_files(self):
         self.assertEqual(sorted(os.listdir(self.path("build"))),
-                         ["building.blend", "building.fbx", "materials.json", "textures"])
+                         ["building.blend", "building.fbx", "materials.json", "partial-state.json", "textures"])
 
     # Walls have the volume of the solid, a surface on every face, and inside and outside faces differ.
     def test_walls(self):
@@ -184,7 +184,7 @@ class FloorsTests(BuildTest):
         result = self.build(load_params("square_room"), fbx_file=None)
         self.assertTrue(result["ok"], result["error"])
         self.assertIsNone(result["output"]["fbx_file"])
-        self.assertEqual(sorted(os.listdir(self.path("build"))), ["building.blend", "textures"])
+        self.assertEqual(sorted(os.listdir(self.path("build"))), ["building.blend", "partial-state.json", "textures"])
         self.assertIsNone(result["output"]["materials_file"])
         self.assertGreater(result["output"]["triangles"], 0)
 

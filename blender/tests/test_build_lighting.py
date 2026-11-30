@@ -24,8 +24,12 @@ def light_names():
 
 
 class BuildLightingTests(BuildTest):
-    # Builds the door fixture with the given lighting and returns the result.
+    # Builds the door fixture with the given lighting and returns the result. A sky an earlier test left in this
+    # Blender session is dropped first, because the worker normally runs in a fresh session.
     def build_with(self, name):
+        bpy.context.scene.world = None
+        for world in list(bpy.data.worlds):
+            bpy.data.worlds.remove(world)
         params = copy.deepcopy(load_params("door"))
         params["lighting"] = lighting_fixture(name)
         result = self.build(params)
