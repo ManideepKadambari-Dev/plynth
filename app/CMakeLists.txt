@@ -118,6 +118,8 @@ add_executable(plynth WIN32
     src/panels/FinishGroups.cpp
     src/panels/SlatScreenGroup.h
     src/panels/SlatScreenGroup.cpp
+    src/panels/OpeningFitGroup.h
+    src/panels/OpeningFitGroup.cpp
     src/panels/CanopyGroup.h
     src/panels/CanopyGroup.cpp
     src/panels/SiteGroup.h

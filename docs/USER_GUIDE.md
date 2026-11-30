@@ -258,6 +258,18 @@ A shape that cannot take the opening's size is refused, and the status bar or th
 
 When the Shape, Type, Hinge or Swing box has focus, typing a letter jumps to the matching entry, as in any list. It does not switch tools.
 
+### Fitting doors and windows
+
+A door or window from the catalog is fitted into its opening, and the Fitting rows on the opening's page set how. They show for doors and windows, not for plain openings.
+
+- **Fit** picks how the asset fills the opening. **Stretch** fits its width and height to the opening and keeps its depth, as older plans do. **Keep proportions** scales it evenly to the largest size that fits, centred across the opening and standing on the sill. **Repeat** is for windows only: it places copies side by side across the opening, as many as the opening is wider than one copy, each stretched to its share. **Leaf only** is for an asset that is just a leaf or a sash: it is stretched to the opening less a 5 cm frame, and Plynth builds its own frame round it.
+- **Plynth frame** is Plynth's own frame round the catalog asset. **Automatic** builds it for Leaf only and not for the other fits. **On** and **Off** override that.
+- **Casing** (doors) and **Sill trim** (windows) are the trim round this opening. **Automatic** follows the project's trim settings, **On** and **Off** override them for this opening only.
+- **Casing profile** is the shape of this door's casing. **Project default** uses the project's profile.
+- **Depth** is where the middle of the door or window sits across the wall, in metres from the wall's centre line toward its right side, looking from the wall's first point to its second. **Outside** and **Inside** put it flush with that face of the wall, **Centre** puts it on the centre line, and **Default** clears the depth. Type a number to place it anywhere within half the wall's thickness. Dragging or typing in the box is one undo step.
+
+On the plan, the door leaf, swing arc or window lines move across the wall with the depth. Repeat on a door, or a depth beyond the wall, is refused and the reason shows in amber under the rows. The wall view does not show the depth. The 3D build does.
+
 ### When an opening fits
 
 An opening has to fit its wall. These are the rules, and Plynth checks them when you place, move or resize an opening, or change its type or shape:
