@@ -1,10 +1,13 @@
 import os
 
+import bmesh
 import bpy
 import numpy as np
 
 import export_helpers
-from export_helpers import ExportTest, grouped_groups
+import helpers
+import shape_helpers as sh
+from export_helpers import ExportTest, grouped_groups, job_params
 from plynth.exporting import lightmap_uvs
 from plynth.exporting.lightmap_rules import LIGHTMAP_UV_NAME
 
@@ -80,12 +83,13 @@ class LightmapAndLodTests(ExportTest):
         base = meshes[FURNITURE]
         self.assert_clean_lightmap(base)
         base.data.calc_loop_triangles()
+        base_triangles = len(base.data.loop_triangles)
         self.assertEqual([t for t in output["textures"] if t.endswith(".fbx")], [])
         for group_file in ("Square_Walls.fbx", "Square_Floors.fbx"):
             self.assertEqual([n for n in self.read(group_file) if "_LOD" in n], [], group_file)
         written = {f["group"]: f for f in output["files"]}
         self.assertEqual(written["furniture_r1"]["objects"], 3)
-        self.assertEqual(written["furniture_r1"]["triangles"], len(base.data.loop_triangles))
+        self.assertEqual(written["furniture_r1"]["triangles"], base_triangles)
 
     # One group that holds walls and furniture together gets no distance versions, and the counts of the
     # building do not change from the plain export's.
@@ -111,3 +115,43 @@ class LightmapAndLodTests(ExportTest):
         small = island_margin(lightmap_resolution([0.5, 0.5, 0.5]))
         large = island_margin(lightmap_resolution([12.0, 9.0, 6.0]))
         self.assertGreater(small, large)
+
+
+class TranslucentLodTests(helpers.TempFolderTest):
+    # Saves a scene with the slab and one finely cut glass pane and returns the file. The pane's only material is
+    # blended, so the glass mesh split off from the slab has only see-through faces.
+    def make_blend(self):
+        sh.start_scene()
+        pane = sh.add_box("f1_Glass", (0.0, 0.0, 1.5), (3.0, 0.05, 1.5), ["Glass_o1"])
+        pane["plynth_kind"] = "walls"
+        pane["plynth_id"] = "f1"
+        pane.data.materials[0].surface_render_method = "BLENDED"
+        bm = bmesh.new()
+        bm.from_mesh(pane.data)
+        bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=6, use_grid_fill=True)
+        bm.to_mesh(pane.data)
+        bm.free()
+        path = self.path("building.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=path)
+        return path
+
+    # A mesh made only of see-through faces gets distance versions in the unreal profile, and the versions are
+    # written beside it.
+    def test_glass_mesh_gets_lods(self):
+        params = job_params(write=True, force=True, profile="unreal")
+        params["blend_file"] = self.make_blend()
+        params["output_folder"] = self.path("export", ".staging")
+        params["expected_bounds"] = None
+        params["shaping"] = sh.shaping(translucent_apart=True, translucent_slots=["Glass_o1"])
+        params["texture_budget"] = dict(sh.TEXTURE_BUDGET)
+        result = self.run_task("export", params, job_id="export-1")
+        self.assertTrue(result["ok"], result["error"])
+        lods = result["output"]["lods"]
+        self.assertEqual(len(lods["entries"]), 1)
+        entry = lods["entries"][0]
+        self.assertEqual(entry["kind"], "translucent")
+        self.assertGreaterEqual(len(entry["triangles"]), 2)
+        self.assertEqual(entry["triangles"], sorted(entry["triangles"], reverse=True))
+        self.assertEqual(lods["meshes"], 1)
+        self.assertEqual(lods["objects"], len(entry["triangles"]) - 1)
+        self.assertNotEqual(lods["files"], [])
