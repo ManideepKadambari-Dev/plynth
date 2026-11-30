@@ -9,6 +9,7 @@
 #include <plynth/core/Export.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/Render.h>
 
 #include <QEvent>
 #include <QImage>
@@ -436,6 +437,9 @@ private:
     void openBuildFolder();
     void openInBlender();
     void save3dPicture();
+    void showSelectionIn3d(int mode);
+    void updateSelectionViewButtons();
+    plynth::RenderOptions currentRenderOptions() const;
     void packProjectDialog();
     void unpackProjectDialog();
     bool buildBlocked(QString* reason) const;

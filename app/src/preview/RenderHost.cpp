@@ -117,6 +117,17 @@ plynth::Status renderShot(const plynth::RenderShot& shot, std::stop_token stop)
     view->setAngle(plan.options.yaw.value_or(45.0), plan.options.pitch.value_or(25.0));
     view->setParts(parts, low, high);
     view->setPartFilter(plan.options.showRoofs, plan.cutFloorIndex, low, frameHigh);
+    if (plan.camera) {
+        const plynth::RenderCamera& camera = *plan.camera;
+        view->setCamera(ModelView::fromBuildWorld(camera.position.x, camera.position.y, camera.position.z),
+                        ModelView::fromBuildWorld(camera.target.x, camera.target.y, camera.target.z), camera.fieldOfView);
+    }
+    if (!plan.showOnly.empty()) {
+        QStringList names;
+        for (const std::string& name : plan.showOnly)
+            names.append(QString::fromStdString(name));
+        view->setShowOnly(names);
+    }
 
     enum class End { Waiting, Drawn, Failed, TimedOut, Stopped };
     End end = End::Waiting;
@@ -159,6 +170,12 @@ plynth::Status renderShot(const plynth::RenderShot& shot, std::stop_token stop)
                                                                    std::to_string(shot.timeout.count()) + " seconds.");
     } else if (end == End::Failed) {
         result = plynth::fail(plynth::ErrorCode::RenderFailed, toCore(view->errorText()));
+    } else if (!plan.showOnly.empty() && view->showOnlyMatched() == 0) {
+        // Qt Quick 3D's loader may not carry the FBX object names. Hiding by name then has nothing to work on, and
+        // a picture of the whole building would be wrong for a render of one item.
+        result = plynth::fail(plynth::ErrorCode::RenderFailed,
+                              "The 3D view could not find the object names of the build in the loaded model, so it "
+                              "cannot show one item alone.");
     } else {
         QImage image = view->grabFramebuffer();
         if (!image.isNull() && image.size() != QSize(width, height))

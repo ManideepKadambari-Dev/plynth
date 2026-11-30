@@ -3616,6 +3616,11 @@ plynth render --floor f1 --view top
 plynth render --no-roofs
 plynth render --time 9 --out renders/morning.png
 plynth render --sun-azimuth 120 --sun-elevation 35 --out renders/low-sun.png
+plynth render --target f1:4.2,3,1.2 --distance 3 --yaw 30 --out renders/corner.png
+plynth render --frame o2 --yaw 0 --out renders/front-door.png
+plynth render --inside r1 --yaw 180 --out renders/living-room.png
+plynth render --inside r1 --at 2.5,4 --eye-height 1.5 --fov 90
+plynth render --isolate i4 --yaw 60
 ```
 
 | Option | Meaning |
@@ -3630,11 +3635,21 @@ plynth render --sun-azimuth 120 --sun-elevation 35 --out renders/low-sun.png
 | `--time <hours>` | Lights this picture with the sun at this solar time, 0 up to below 24, using the project's latitude and north, with the sun switched on. The project is not changed. |
 | `--sun-azimuth <degrees>` | Lights this picture with the sun at this azimuth from north, 0 up to below 360. Goes with `--sun-elevation`. |
 | `--sun-elevation <degrees>` | The sun's height above the horizon for this picture, 2 to 90. Goes with `--sun-azimuth`. |
+| `--target <floor>:<x>,<y>,<z>` | Looks at one point instead of the whole building: `x` and `y` on that floor's plan in metres, `z` above the floor's level. For example `f1:4.2,3,1.2`. The camera stands `--distance` away at `--yaw` and `--pitch`. |
+| `--distance <metres>` | How far the camera stands from what it looks at, 0.3 to 1000. Goes with `--target`, `--frame` or `--isolate`. Default: 6 for a target, close enough to fill about two thirds of the picture for a frame. |
+| `--frame <id>` | Looks at one item or opening of the last build (`i4`, `o2`) at `--yaw` and `--pitch`. |
+| `--inside <room>` | Stands inside the room and looks around. `--yaw` turns the camera and `--pitch` tilts it below level, -60 to 60 (default 0). The floors above and the roofs stay, so the ceiling closes the view. |
+| `--at <x>,<y>` | With `--inside`: where to stand, on the plan in metres and inside the room. Default: the point of the room farthest from its walls. |
+| `--eye-height <metres>` | With `--inside`: the camera's height above the room's floor, above 0 and below the ceiling height. Default 1.6. |
+| `--fov <degrees>` | The camera's field of view up and down, 10 to 120. Default 45, or 75 with `--inside`. |
+| `--isolate <item>` | Shows only this item, with the walls and the floor faces of its floor. Framed like `--frame` unless `--target` or `--inside` is also given. |
 | `--project <folder>` | The project. Default: the current folder. |
 
 Without `--time` or the two sun options the picture uses the project's sun and sky (`lighting show`). `--time` cannot be combined with `--sun-azimuth` and `--sun-elevation`.
 
-The camera always frames the whole building, or what is left of it after the cut, as tightly as the picture allows.
+Without `--target`, `--frame`, `--inside` or `--isolate` the camera frames the whole building, or what is left of it after the cut, as tightly as the picture allows. Give at most one of `--target`, `--frame` and `--inside`. The camera options go with the build, not with `--plan`.
+
+With a camera option the answer also has `camera`, `{"position": [x, y, z], "target": [x, y, z], "field_of_view": 75.0}` in build coordinates (null when the camera frames the whole building), and `show_only`, the list of objects drawn (empty for everything).
 
 ```json
 {"ok":true,"command":"render","result":{"file":"D:/Plans/MyApartment/renders/three-quarter.png","width":1280,"height":720,"view":"three-quarter","yaw":45.0,"pitch":25.0,"floor":null,"roofs":true,"current":true}}
@@ -3650,10 +3665,10 @@ An existing picture is replaced only by a good new one. When a render fails or i
 
 | Code | When |
 |---|---|
-| `not_found` | The project has never been built ("Build the project first."), or the last build has no floor with the `--floor` id. |
+| `not_found` | The project has never been built ("Build the project first."), or the last build has no floor with the `--floor` id, no floor in `--target`, no item or opening with the `--frame` id, no room with the `--inside` id or no item with the `--isolate` id. |
 | `in_use` | A build or an export of the project is running. Render when it ends. |
-| `invalid_value` | The size, yaw, pitch, sun time, sun direction or output file is out of range, or the sun is below the horizon at the `--time`, or `--size` is not two whole numbers such as `1280x720`. |
-| `bad_arguments` | `--view` is not `three-quarter` or `top`, or `--yaw`, `--pitch` or a sun option is not a number, `--sun-azimuth` or `--sun-elevation` is given without the other, or `--time` is given with them. Exit 2. |
+| `invalid_value` | The size, yaw, pitch, sun time, sun direction or output file is out of range, or the sun is below the horizon at the `--time`, or `--distance` or `--fov` is out of range, or `--distance` is given with nothing to look at, or more than one of `--target`, `--frame` and `--inside` is given, or the `--at` point is not in the room, or the eye height is not below the ceiling, or `--size` is not two whole numbers such as `1280x720`. |
+| `bad_arguments` | `--view` is not `three-quarter` or `top`, or `--yaw`, `--pitch` or a sun option is not a number, `--sun-azimuth` or `--sun-elevation` is given without the other, or `--time` is given with them, or `--target` is not `<floor>:<x>,<y>,<z>`, or `--at` is not `<x>,<y>`, or `--at` or `--eye-height` is given without `--inside`, or a camera option is given with `--plan`. Exit 2. |
 | `cannot_write` | The picture or its folder could not be written. |
 | `graphics_unavailable` | The 3D view cannot start on this machine. |
 | `render_failed` | The 3D view gave no usable picture within the time limit of 60 seconds. |

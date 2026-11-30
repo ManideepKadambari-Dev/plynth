@@ -321,6 +321,7 @@ void ModelView::setLighting(const plynth::Lighting& lighting)
 void ModelView::setPreset(Preset preset)
 {
     preset_ = preset;
+    cameraSet_ = false;
     customAngle_ = false;
     emit presetChanged();
 }
@@ -329,9 +330,52 @@ void ModelView::setPreset(Preset preset)
 void ModelView::setAngle(double yaw, double pitch)
 {
     customAngle_ = true;
+    cameraSet_ = false;
     angleYaw_ = yaw;
     anglePitch_ = pitch;
     emit presetChanged();
+}
+
+// Puts the camera at a position the host worked out.
+void ModelView::setCamera(const QVector3D& position, const QVector3D& target, double fieldOfView)
+{
+    cameraSet_ = true;
+    cameraPosition_ = position;
+    cameraTarget_ = target;
+    cameraFov_ = fieldOfView;
+    emit cameraChanged();
+}
+
+// Returns to the orbit camera and frames the model.
+void ModelView::clearCamera()
+{
+    if (!cameraSet_)
+        return;
+    cameraSet_ = false;
+    emit cameraChanged();
+}
+
+// Build world is X plan x, Y minus plan y, Z up. The scene is X right, Y up, Z toward the front of the plan.
+QVector3D ModelView::fromBuildWorld(double x, double y, double z)
+{
+    return QVector3D(static_cast<float>(x), static_cast<float>(z), static_cast<float>(-y));
+}
+
+// Remembers which nodes to show and lets the scene apply it.
+void ModelView::setShowOnly(const QStringList& names)
+{
+    if (names == showOnly_)
+        return;
+    showOnly_ = names;
+    showOnlyMatched_ = -1;
+    emit showOnlyChanged();
+}
+
+// Takes the count of matching nodes from the scene.
+void ModelView::reportShowOnly(int matched)
+{
+    showOnlyMatched_ = matched;
+    emit showOnlyApplied(matched);
 }
 
 // Asks the scene to frame the model again.

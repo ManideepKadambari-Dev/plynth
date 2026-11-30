@@ -4,9 +4,14 @@
 #include "FileIo.h"
 
 #include "plynth/core/Build.h"
+#include "plynth/core/BuildGeometry.h"
 #include "plynth/core/BuildJob.h"
+#include "plynth/core/Geometry.h"
+#include "plynth/core/Items.h"
+#include "plynth/core/Openings.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/ProjectJson.h"
+#include "plynth/core/Rooms.h"
 
 #include <algorithm>
 #include <array>
@@ -77,6 +82,230 @@ std::string number(double value)
     char text[32];
     std::snprintf(text, sizeof(text), "%g", value);
     return text;
+}
+
+constexpr double kDefaultTargetDistance = 6.0;
+constexpr double kFrameFill = 2.0 / 3.0;
+constexpr double kMinFramedRadius = 0.05;
+constexpr int kInsideGridPerMetre = 10;
+constexpr double kMaxInsideTilt = 60.0;
+constexpr double kPi = 3.14159265358979323846;
+
+// Degrees as radians.
+double radians(double degrees)
+{
+    return degrees * kPi / 180.0;
+}
+
+// A camera that orbits a point, at a distance, yaw and pitch. Yaw 0 looks from the front of the plan (the
+// bottom of the plan's picture) and yaw 90 from its right side. Pitch is the angle above level.
+RenderCamera orbitCamera(Vec3 target, double distance, double yaw, double pitch, double fieldOfView)
+{
+    const double y = radians(yaw);
+    const double p = radians(pitch);
+    RenderCamera camera;
+    camera.target = target;
+    camera.position = {target.x + distance * std::sin(y) * std::cos(p), target.y - distance * std::cos(y) * std::cos(p),
+                       target.z + distance * std::sin(p)};
+    camera.fieldOfView = fieldOfView;
+    return camera;
+}
+
+// Says whether a position is on the floor of a room: inside an outline and outside every hole.
+bool onRoomFloor(const std::vector<std::vector<Vec2>>& rings, Vec2 position)
+{
+    bool inOutline = false;
+    for (const auto& ring : rings) {
+        if (!insidePolygon(position, ring)) continue;
+        if (signedArea(ring) > 0.0) inOutline = true;
+        else return false;
+    }
+    return inOutline;
+}
+
+// The point of the room's floor farthest from every wall face, on a 0.1 m grid; the first in x then y order
+// when several tie. The room's label point when no grid point is on the floor.
+Vec2 farthestFromWalls(const RoomShape& shape)
+{
+    double minX = 1e300, maxX = -1e300, minY = 1e300, maxY = -1e300;
+    for (const auto& ring : shape.floorArea) {
+        for (Vec2 p : ring) {
+            minX = std::min(minX, p.x);
+            maxX = std::max(maxX, p.x);
+            minY = std::min(minY, p.y);
+            maxY = std::max(maxY, p.y);
+        }
+    }
+    const auto first = [&](double low) { return static_cast<long long>(std::ceil(low * kInsideGridPerMetre - 1e-9)); };
+    const auto last = [&](double high) { return static_cast<long long>(std::floor(high * kInsideGridPerMetre + 1e-9)); };
+    Vec2 best = shape.labelPoint;
+    double bestDistance = -1.0;
+    for (long long i = first(minX); i <= last(maxX); ++i) {
+        for (long long j = first(minY); j <= last(maxY); ++j) {
+            const Vec2 at{static_cast<double>(i) / kInsideGridPerMetre, static_cast<double>(j) / kInsideGridPerMetre};
+            if (!onRoomFloor(shape.floorArea, at)) continue;
+            double nearest = 1e300;
+            for (const auto& ring : shape.floorArea) {
+                for (size_t k = 0; k < ring.size(); ++k) {
+                    nearest = std::min(nearest, projectOntoSegment(at, ring[k], ring[(k + 1) % ring.size()]).distance);
+                }
+            }
+            if (nearest > bestDistance + 1e-9) {
+                bestDistance = nearest;
+                best = at;
+            }
+        }
+    }
+    return best;
+}
+
+// The object name of an item in the build: <asset>_<item>, or <generator>_<item>.
+std::string itemObjectName(const Item& item)
+{
+    return (item.generator ? item.generator->name : item.asset) + "_" + item.id;
+}
+
+// A box in build world coordinates.
+struct WorldBox {
+    Vec3 low{1e300, 1e300, 1e300};
+    Vec3 high{-1e300, -1e300, -1e300};
+
+    void add(Vec3 p)
+    {
+        low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
+        high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+    }
+};
+
+// Works out the camera and the list of objects to show from the options and the built plan.
+Status planCamera(RenderPlan& plan, const RenderOptions& options)
+{
+    const Plan& built = plan.built;
+    const int cameras = (options.target ? 1 : 0) + (options.frame ? 1 : 0) + (options.inside ? 1 : 0);
+    if (cameras > 1) return fail(ErrorCode::InvalidValue, "Give only one of a target, a frame and an inside view.");
+    if (options.fieldOfView && (!std::isfinite(*options.fieldOfView) || *options.fieldOfView < kMinFieldOfView ||
+                                *options.fieldOfView > kMaxFieldOfView)) {
+        return fail(ErrorCode::InvalidValue, "The field of view must be " + number(kMinFieldOfView) + " to " +
+                                                 number(kMaxFieldOfView) + " degrees, not " + number(*options.fieldOfView) + ".");
+    }
+    if (options.distance) {
+        if (!std::isfinite(*options.distance) || *options.distance < kMinRenderDistance || *options.distance > kMaxRenderDistance) {
+            return fail(ErrorCode::InvalidValue, "The distance must be " + number(kMinRenderDistance) + " to " +
+                                                     number(kMaxRenderDistance) + " metres, not " + number(*options.distance) + ".");
+        }
+        if (!options.target && !options.frame && !options.isolate) {
+            return fail(ErrorCode::InvalidValue, "A distance needs a target, a frame or an isolated item.");
+        }
+    }
+
+    const std::vector<double> levels = floorElevations(built);
+    const auto levelOf = [&](const Floor& floor) {
+        const auto index = floorIndex(built, floor.id);
+        return index && *index < levels.size() ? levels[*index] : 0.0;
+    };
+
+    std::optional<Id> frameId = options.frame;
+    if (options.isolate) {
+        const Floor* floor = findFloorContaining(built, *options.isolate);
+        const Item* item = floor ? findItem(*floor, *options.isolate) : nullptr;
+        if (!item) return fail(ErrorCode::NotFound, "The last build has no item " + *options.isolate + ".");
+        plan.showOnly.push_back(itemObjectName(*item));
+        plan.showOnly.push_back(floor->id + "_Walls");
+        plan.showOnly.push_back(floor->id + "_Thresholds");
+        for (const Room& room : floor->rooms) plan.showOnly.push_back(floor->id + "_" + room.id + "_Floor");
+        if (!options.target && !options.inside && !frameId) frameId = options.isolate;
+    }
+
+    if (options.target) {
+        const RenderTarget& t = *options.target;
+        const auto index = floorIndex(built, t.floor);
+        if (!index) return fail(ErrorCode::NotFound, "The last build has no floor " + t.floor + ".");
+        if (!std::isfinite(t.x) || !std::isfinite(t.y) || !std::isfinite(t.z)) {
+            return fail(ErrorCode::InvalidValue, "The target position must be numbers.");
+        }
+        const Vec2 world = planToWorld({t.x, t.y});
+        plan.camera = orbitCamera({world.x, world.y, levels[*index] + t.z}, options.distance.value_or(kDefaultTargetDistance),
+                                  *plan.options.yaw, *plan.options.pitch, options.fieldOfView.value_or(kDefaultFieldOfView));
+        return {};
+    }
+
+    if (frameId) {
+        const Floor* floor = findFloorContaining(built, *frameId);
+        const Item* item = floor ? findItem(*floor, *frameId) : nullptr;
+        const Opening* opening = floor && !item ? findOpening(*floor, *frameId) : nullptr;
+        if (!item && !opening) return fail(ErrorCode::NotFound, "The last build has no item or opening " + *frameId + ".");
+        const double level = levelOf(*floor);
+        WorldBox box;
+        if (item) {
+            for (Vec2 corner : itemFootprint(*item).corners) {
+                const Vec2 world = planToWorld(corner);
+                box.add({world.x, world.y, level + item->z});
+                box.add({world.x, world.y, level + item->z + item->size.height});
+            }
+        } else {
+            const OpeningPlacement placed = openingPlacement(*floor, *opening);
+            if (!placed.valid) return fail(ErrorCode::InvalidValue, "The opening " + opening->id + " is not on a valid wall.");
+            for (Vec2 corner : placed.footprint) {
+                const Vec2 world = planToWorld(corner);
+                box.add({world.x, world.y, level + opening->sill});
+                box.add({world.x, world.y, level + opening->sill + opening->height});
+            }
+        }
+        const Vec3 centre{(box.low.x + box.high.x) / 2, (box.low.y + box.high.y) / 2, (box.low.z + box.high.z) / 2};
+        const double dx = box.high.x - box.low.x;
+        const double dy = box.high.y - box.low.y;
+        const double dz = box.high.z - box.low.z;
+        const double radius = std::max(std::sqrt(dx * dx + dy * dy + dz * dz) / 2, kMinFramedRadius);
+        const double fov = options.fieldOfView.value_or(kDefaultFieldOfView);
+        const double aspect = static_cast<double>(options.width) / static_cast<double>(options.height);
+        const double vertical = radians(fov) / 2;
+        const double horizontal = std::atan(std::tan(vertical) * aspect);
+        const double fitted = radius / (std::sin(std::min(vertical, horizontal)) * kFrameFill);
+        const double distance = options.distance.value_or(std::clamp(fitted, kMinRenderDistance, kMaxRenderDistance));
+        plan.camera = orbitCamera(centre, distance, *plan.options.yaw, *plan.options.pitch, fov);
+        return {};
+    }
+
+    if (options.inside) {
+        const RenderInside& in = *options.inside;
+        const Floor* floor = findFloorContaining(built, in.room);
+        const Room* room = floor ? findRoom(*floor, in.room) : nullptr;
+        if (!room) return fail(ErrorCode::NotFound, "The last build has no room " + in.room + ".");
+        if (!std::isfinite(in.eyeHeight) || in.eyeHeight <= 0.0 || in.eyeHeight >= floor->ceilingHeight) {
+            return fail(ErrorCode::InvalidValue, "The eye height must be above 0 and below the ceiling height of " +
+                                                     number(floor->ceilingHeight) + " metres, not " + number(in.eyeHeight) + ".");
+        }
+        if (in.x.has_value() != in.y.has_value()) {
+            return fail(ErrorCode::InvalidValue, "Give both x and y for the standing point, or neither.");
+        }
+        const RoomShape shape = roomShape(*floor, *room);
+        if (!shape.closed || shape.floorArea.empty()) {
+            return fail(ErrorCode::InvalidValue, "The room " + room->id + " has no closed floor to stand on.");
+        }
+        Vec2 stand;
+        if (in.x) {
+            if (!std::isfinite(*in.x) || !std::isfinite(*in.y)) {
+                return fail(ErrorCode::InvalidValue, "The standing point must be numbers.");
+            }
+            stand = {*in.x, *in.y};
+            if (!onRoomFloor(shape.floorArea, stand)) {
+                return fail(ErrorCode::InvalidValue, "The point " + number(stand.x) + ", " + number(stand.y) +
+                                                         " is not in the room " + room->id + ".");
+            }
+        } else {
+            stand = farthestFromWalls(shape);
+        }
+        const Vec2 world = planToWorld(stand);
+        RenderCamera camera;
+        camera.position = {world.x, world.y, levelOf(*floor) + in.eyeHeight};
+        const double yaw = radians(*plan.options.yaw);
+        const double tilt = radians(*plan.options.pitch);
+        camera.target = {camera.position.x - std::sin(yaw) * std::cos(tilt), camera.position.y + std::cos(yaw) * std::cos(tilt),
+                         camera.position.z - std::sin(tilt)};
+        camera.fieldOfView = options.fieldOfView.value_or(kDefaultInsideFieldOfView);
+        plan.camera = camera;
+    }
+    return {};
 }
 
 }
@@ -152,15 +381,16 @@ RenderPlan prepareRender(const fs::path& folder, const Project& marked, const Re
                                                         number(*options.yaw) + ".");
         return plan;
     }
-    if (options.pitch &&
-        (!std::isfinite(*options.pitch) || *options.pitch < kMinRenderPitch || *options.pitch > kMaxRenderPitch)) {
-        plan.status = fail(ErrorCode::InvalidValue, "The pitch must be " + number(kMinRenderPitch) + " to " +
-                                                        number(kMaxRenderPitch) + " degrees, not " +
-                                                        number(*options.pitch) + ".");
+    const bool inside = options.inside.has_value();
+    const double lowestPitch = inside ? -kMaxInsideTilt : kMinRenderPitch;
+    const double highestPitch = inside ? kMaxInsideTilt : kMaxRenderPitch;
+    if (options.pitch && (!std::isfinite(*options.pitch) || *options.pitch < lowestPitch || *options.pitch > highestPitch)) {
+        plan.status = fail(ErrorCode::InvalidValue, "The pitch must be " + number(lowestPitch) + " to " + number(highestPitch) +
+                                                        " degrees, not " + number(*options.pitch) + ".");
         return plan;
     }
-    plan.options.yaw = renderYaw(options);
-    plan.options.pitch = renderPitch(options);
+    plan.options.yaw = options.yaw ? *options.yaw : (inside ? 0.0 : renderYaw(options));
+    plan.options.pitch = options.pitch ? *options.pitch : (inside ? 0.0 : renderPitch(options));
 
     if (options.lighting) {
         if (Status checked = checkLighting(*options.lighting); !checked.ok()) {
@@ -178,6 +408,11 @@ RenderPlan prepareRender(const fs::path& folder, const Project& marked, const Re
             return plan;
         }
         plan.cutFloorIndex = static_cast<int>(it - floors.begin());
+    }
+
+    if (Status camera = planCamera(plan, options); !camera.ok()) {
+        plan.status = camera;
+        return plan;
     }
 
     fs::path out = options.out;
@@ -219,6 +454,8 @@ RenderReport renderBuilding(const fs::path& folder, const Project& marked, const
     report.options = plan.options;
     report.current = plan.current;
     report.lighting = plan.lighting;
+    report.camera = plan.camera;
+    report.showOnly = plan.showOnly;
     if (plan.cutFloorIndex >= 0) report.cutFloor = plan.built.floors[static_cast<size_t>(plan.cutFloorIndex)].id;
     if (!renderer) {
         report.status = fail(ErrorCode::GraphicsUnavailable, "This program cannot draw the 3D view. Run plynth render from the installed Plynth.");
@@ -300,6 +537,15 @@ Json renderReportToJson(const RenderReport& report)
     json["floor"] = report.cutFloor.empty() ? Json(nullptr) : Json(report.cutFloor);
     json["roofs"] = report.options.showRoofs;
     json["current"] = report.current;
+    if (report.camera) {
+        const RenderCamera& c = *report.camera;
+        json["camera"] = {{"position", {c.position.x, c.position.y, c.position.z}},
+                          {"target", {c.target.x, c.target.y, c.target.z}},
+                          {"field_of_view", c.fieldOfView}};
+    } else {
+        json["camera"] = nullptr;
+    }
+    json["show_only"] = Json(report.showOnly);
     if (report.lighting.sun) {
         json["sun"] = {{"azimuth", report.lighting.position.azimuth}, {"elevation", report.lighting.position.elevation}};
     } else {

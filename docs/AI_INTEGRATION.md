@@ -114,6 +114,22 @@ plynth render --view top --no-roofs --out renders/top.png
 
 For a building with several floors, add a cut top view of each floor, for example `plynth render --view top --floor f1 --out renders/top-f1.png`.
 
+To look closely at one thing, the assistant can aim the camera. A close-up of a door or a piece of furniture by its id:
+
+```
+plynth render --frame o2 --yaw 0 --out renders/front-door.png
+plynth render --isolate i4 --yaw 60 --out renders/sofa.png
+plynth render --target f1:4.2,3,1.2 --distance 3 --out renders/corner.png
+```
+
+`--isolate` shows only that item with the walls and floor of its floor, so nothing hides it. To see a room as someone standing in it would, use `--inside` with the room id and turn with `--yaw`:
+
+```
+plynth render --inside r1 --yaw 0 --out renders/living-north.png
+plynth render --inside r1 --yaw 180 --out renders/living-south.png
+plynth render --inside r1 --at 2.5,4 --eye-height 1.5 --fov 90 --out renders/living-corner.png
+```
+
 Then the assistant opens the pictures, compares them with the plan image and with what you asked for, fixes what is wrong with the plan commands, and builds again. Things it can catch this way: a missing or doubled wall, a door in the wrong place, furniture through a wall or outside its room, a wrong floor or wall material, a roof that does not cover the building.
 
 If its answer has the warning `build_out_of_date`, the plan changed after the last build, and the picture still shows the old building. Build first.
