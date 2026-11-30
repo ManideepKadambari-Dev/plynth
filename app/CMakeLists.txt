@@ -46,6 +46,8 @@ add_executable(plynth WIN32
     src/detection/DetectionRunner.cpp
     src/detection/DetectionSession.h
     src/detection/DetectionSession.cpp
+    src/detection/SymbolSession.h
+    src/detection/SymbolSession.cpp
     src/home/HomeScreen.h
     src/home/HomeScreen.cpp
     src/home/ProjectThumbnail.h
@@ -68,6 +70,10 @@ add_executable(plynth WIN32
     src/furniture/GeneratorPreview.cpp
     src/furniture/FurniturePicker.h
     src/furniture/FurniturePicker.cpp
+    src/dialogs/ChangeManyDialog.h
+    src/dialogs/ChangeManyDialog.cpp
+    src/dialogs/StyleDialog.h
+    src/dialogs/StyleDialog.cpp
     src/dialogs/NewProjectDialog.h
     src/dialogs/NewProjectDialog.cpp
     src/dialogs/PackDialog.h
@@ -116,10 +122,14 @@ add_executable(plynth WIN32
     src/panels/FacadeGroups.cpp
     src/panels/FinishGroups.h
     src/panels/FinishGroups.cpp
+    src/panels/FurnishGroup.h
+    src/panels/FurnishGroup.cpp
     src/panels/SlatScreenGroup.h
     src/panels/SlatScreenGroup.cpp
     src/panels/CanopyGroup.h
     src/panels/CanopyGroup.cpp
+    src/panels/SymbolGroup.h
+    src/panels/SymbolGroup.cpp
     src/panels/SiteGroup.h
     src/panels/SiteGroup.cpp
     src/panels/OpeningAssetPicker.h
@@ -166,9 +176,11 @@ add_executable(plynth WIN32
     src/tools/StairTool.cpp
     src/tools/SelectTool.h
     src/tools/SelectTool.cpp
+    src/tools/SelectRoomMenu.cpp
     src/tools/Tool.h
     src/tools/ToolController.h
     src/tools/ToolController.cpp
+    src/tools/ToolControllerFurnish.cpp
     src/tools/WallTool.h
     src/tools/WallTool.cpp
     src/setup/SetupCheckDialog.h

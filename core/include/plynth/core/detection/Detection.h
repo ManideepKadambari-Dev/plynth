@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -78,6 +79,9 @@ struct ProposedOpening {
     double width = 0.0;
     HingeEnd hinge = HingeEnd::Start;
     WallSide swing = WallSide::Right;
+    // The opening fill the symbol shows, for example "sliding_door" for two overlapping panels. Empty for the
+    // type's own fill.
+    std::optional<std::string> fill;
     ProposalState state = ProposalState::New; // Existing when the floor already has an opening there
 
     bool operator==(const ProposedOpening&) const = default;

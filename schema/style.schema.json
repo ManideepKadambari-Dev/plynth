@@ -1,0 +1,105 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:style:1",
+  "title": "Plynth style preset, version 1",
+  "description": "A style preset that changes the look of a whole house together: default materials, trim, roof type, railing style and window frames. A file is <id>.style.json. The presets that ship with Plynth are in samples/styles/, the ones a user saves are in the styles folder of the library. Whatever a style leaves out stays as it is in the project.",
+  "type": "object",
+  "required": ["format", "version", "id", "name"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "plynth-style" },
+    "version": { "const": 1 },
+    "id": {
+      "description": "The style's id. The file name is <id>.style.json.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "maxLength": 64
+    },
+    "name": { "description": "Shown in the app's style list.", "type": "string", "minLength": 1, "maxLength": 64 },
+    "description": { "type": "string", "maxLength": 400 },
+    "materials": {
+      "description": "Default materials by surface, as in project.json materials. Each value is a material id of the library.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wall_inside": { "$ref": "#/definitions/materialId" },
+        "wall_outside": { "$ref": "#/definitions/materialId" },
+        "wall_top": { "$ref": "#/definitions/materialId" },
+        "floor": { "$ref": "#/definitions/materialId" },
+        "ceiling": { "$ref": "#/definitions/materialId" },
+        "door": { "$ref": "#/definitions/materialId" },
+        "frame": { "$ref": "#/definitions/materialId" },
+        "glass": { "$ref": "#/definitions/materialId" },
+        "handle": { "$ref": "#/definitions/materialId" },
+        "roof": { "$ref": "#/definitions/materialId" },
+        "flat_roof": { "$ref": "#/definitions/materialId" },
+        "stair": { "$ref": "#/definitions/materialId" },
+        "trim": { "$ref": "#/definitions/materialId" },
+        "railing": { "$ref": "#/definitions/materialId" },
+        "deck": { "$ref": "#/definitions/materialId" },
+        "foundation": { "$ref": "#/definitions/materialId" },
+        "ground": { "$ref": "#/definitions/materialId" },
+        "paving": { "$ref": "#/definitions/materialId" },
+        "fence": { "$ref": "#/definitions/materialId" },
+        "boundary_wall": { "$ref": "#/definitions/materialId" }
+      }
+    },
+    "trim": {
+      "description": "What the style changes about each kind of trim. A field left out stays as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "skirting": { "$ref": "#/definitions/trimKind" },
+        "cornice": { "$ref": "#/definitions/trimKind" },
+        "casing": { "$ref": "#/definitions/trimKind" },
+        "sill": { "$ref": "#/definitions/trimKind" },
+        "railing": { "$ref": "#/definitions/trimKind" }
+      }
+    },
+    "roof": {
+      "description": "The roof type, put on the plan's default roof and on every roof section entry, with the numbers it sets.",
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "description": "An entry of the roof type registry, for example gable or flat.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+        "pitch": { "description": "Degrees above horizontal.", "type": "number", "minimum": 0, "maximum": 75 },
+        "overhang": { "description": "Metres.", "type": "number", "minimum": 0, "maximum": 2 },
+        "parapet": { "description": "Metres.", "type": "number", "minimum": 0, "maximum": 3 }
+      }
+    },
+    "railing": {
+      "description": "The style of every drawn railing and fence.",
+      "type": "object",
+      "required": ["style"],
+      "additionalProperties": false,
+      "properties": {
+        "style": { "description": "An entry of the railing style registry, for example glass or spindles.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 }
+      }
+    },
+    "windows": {
+      "description": "What the style sets on every window: Plynth's frame round it, its casing and sill, and the casing profile.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frame": { "type": "boolean" },
+        "casing": { "type": "boolean" },
+        "sill": { "type": "boolean" },
+        "casing_profile": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 }
+      }
+    }
+  },
+  "definitions": {
+    "materialId": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "maxLength": 128 },
+    "trimKind": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "profile": { "description": "A trim profile id, built in or from the library.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+        "height": { "description": "Metres.", "type": "number", "minimum": 0.005, "maximum": 0.5 },
+        "depth": { "description": "Metres.", "type": "number", "minimum": 0.005, "maximum": 0.5 }
+      }
+    }
+  }
+}

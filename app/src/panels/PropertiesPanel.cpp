@@ -9,12 +9,14 @@
 #include "materials/MaterialPicker.h"
 #include "materials/MaterialRow.h"
 #include "panels/CanopyGroup.h"
+#include "panels/SymbolGroup.h"
 #include "panels/FacadeGroups.h"
 #include "panels/FinishGroups.h"
 #include "panels/OpeningAssetPicker.h"
 #include "canvas/OverlayBuilder.h"
 #include "tools/LightStripTool.h"
 #include "panels/RailingGroup.h"
+#include "panels/FurnishGroup.h"
 #include "panels/SlatScreenGroup.h"
 #include "panels/SiteGroup.h"
 #include "document/Selection.h"
@@ -1370,6 +1372,11 @@ void PropertiesPanel::buildRoomPage()
     ceiling.roomSurface = plynth::RoomSurface::Ceiling;
     addMaterialRow(grid, tr("Ceiling"), tr("The material of the ceiling of this room. Without one, the project default shows"),
                    ceiling);
+
+    furnishGroup_ = new FurnishGroup(controller_, selection_, grid, this);
+    for (QWidget* editor : furnishGroup_->editors())
+        editors_.push_back(editor);
+    connect(&controller_, &ToolController::furnishingChanged, furnishGroup_, &FurnishGroup::refresh);
 }
 
 // Adds a row with a slider: its name and value on one line, the slider under them.
@@ -1474,6 +1481,7 @@ void PropertiesPanel::buildDetectPage()
     buttons->addWidget(acceptButton_);
     buttons->addWidget(resetButton_);
     grid->addLayout(buttons, grid->rowCount(), 0, 1, 2);
+    symbolGroup_ = new SymbolGroup(controller_, controller_.detection().symbols(), grid, this);
 
     connect(thinSlider_, &QSlider::valueChanged, this, [this]() { detectSettingsEdited(thinSlider_); });
     connect(thickSlider_, &QSlider::valueChanged, this, [this]() { detectSettingsEdited(thickSlider_); });
@@ -1555,6 +1563,7 @@ void PropertiesPanel::refreshDetect()
     detectStatus_->setStyleSheet(QStringLiteral("color: %1;")
                                      .arg((session.statusIsRefusal() ? t.signalAmber() : t.text()).name()));
     acceptButton_->setEnabled(session.canAccept() && !document_.isReadOnly());
+    symbolGroup_->refresh(document_.isReadOnly());
 }
 
 // Fills the page for a selected room.
@@ -1591,6 +1600,7 @@ void PropertiesPanel::refreshRoom()
         roomDressing_->setChecked(room->dressing);
     }
     refreshMaterialRows(kRoomPage);
+    furnishGroup_->refresh();
 }
 
 // Adds a muted title that spans the page, above a group of material rows.

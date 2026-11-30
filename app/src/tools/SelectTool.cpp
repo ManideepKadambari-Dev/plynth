@@ -64,8 +64,8 @@ void SelectTool::deactivate()
 void SelectTool::mousePressed(const ToolMouse& mouse)
 {
     if (mouse.button == Qt::RightButton) {
-        if (!showItemMenu(mouse))
-            showWallMenu(mouse);
+        if (!showItemMenu(mouse) && !showWallMenu(mouse))
+            showRoomMenu(mouse);
         return;
     }
     if (mouse.button != Qt::LeftButton)
@@ -494,20 +494,20 @@ void SelectTool::setHandleHover(bool hover)
 
 // Shows a small menu for the wall under a right click. "Split here" cuts the wall at that place with
 // SplitWallCommand and selects the new point; a refusal, such as an opening over the place, shows in the status bar.
-void SelectTool::showWallMenu(const ToolMouse& mouse)
+bool SelectTool::showWallMenu(const ToolMouse& mouse)
 {
     const plynth::Floor* floor = host_.floor();
     const std::optional<double> ppm = host_.pixelsPerMetre();
     if (floor == nullptr || !ppm.has_value() || host_.document().isReadOnly())
-        return;
+        return false;
     const plynth::Vec2 at{mouse.scene.x() / *ppm, mouse.scene.y() / *ppm};
     const plynth::Pick pick = plynth::pickAt(*floor, at, host_.snapRadiusMetres());
     if (pick.kind != plynth::PickKind::Wall)
-        return;
+        return false;
     const plynth::Wall* wall = plynth::findWall(*floor, pick.id);
     const plynth::WallCurve curve = wall ? plynth::wallCurve(*floor, *wall) : plynth::WallCurve{};
     if (!curve.valid)
-        return;
+        return false;
     const plynth::Id wallId = pick.id;
     const double offset = plynth::projectOntoCurve(at, curve).offset;
     host_.selection().set(SelectionKind::Wall, QString::fromStdString(wallId));
@@ -522,6 +522,7 @@ void SelectTool::showWallMenu(const ToolMouse& mouse)
             host_.selection().set(SelectionKind::Point, QString::fromStdString(raw->newPointId()));
     });
     menu.exec(mouse.global);
+    return true;
 }
 
 // Shows the stacking menu for the floor item under a right click: put it on top of the item below it, put it

@@ -243,6 +243,8 @@ void ToolController::refreshAvailability()
 // Passes a document change to the active tool.
 void ToolController::documentChanged(unsigned changes)
 {
+    if (!furnishRunning_)
+        furnishedRoom_.clear();
     constexpr unsigned overlayChanges = plynth::Change::Content | plynth::Change::FloorImage |
                                         plynth::Change::Scale | plynth::Change::Floors | plynth::Change::Folder;
     if (changes & overlayChanges)

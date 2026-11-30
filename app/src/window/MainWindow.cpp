@@ -28,6 +28,8 @@
 #include "dialogs/NewProjectDialog.h"
 #include "dialogs/RoomTypesDialog.h"
 #include "dialogs/SettingsDialog.h"
+#include "dialogs/ChangeManyDialog.h"
+#include "dialogs/StyleDialog.h"
 #include "dialogs/VariationsDialog.h"
 #include "home/HomeScreen.h"
 #include "home/ProjectThumbnail.h"
@@ -123,6 +125,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cstdint>
 #include <array>
 #include <chrono>
 #include <functional>
@@ -839,6 +842,17 @@ void MainWindow::buildMenus()
                                   {QKeySequence(Qt::Key_Delete), QKeySequence(Qt::Key_Backspace)});
     connect(deleteAction_, &QAction::triggered, this, &MainWindow::deleteSelection);
     updateDeleteAction();
+    edit->addSeparator();
+    styleAction_ = addMenuAction(edit, tr("St&yle..."),
+                                 tr("Change the look of the whole house with one choice: the default materials, trim, roof, "
+                                    "railings and window frames. Save the current look as a style of your own"),
+                                 {});
+    connect(styleAction_, &QAction::triggered, this, [this]() { showStyleDialog(true); });
+    changeManyAction_ = addMenuAction(edit, tr("Change &many..."),
+                                      tr("Pick walls, openings, furniture or rooms by floor, room, side of the house, type or "
+                                         "asset and change them all at once, as one undo step"),
+                                      {});
+    connect(changeManyAction_, &QAction::triggered, this, [this]() { showChangeManyDialog(true); });
 
     QList<QKeySequence> zoomOutKeys{QKeySequence(Qt::CTRL | Qt::Key_Minus)};
     for (const QKeySequence& key : QKeySequence::keyBindings(QKeySequence::ZoomOut))
@@ -981,6 +995,14 @@ void MainWindow::buildMenus()
     exportFolderAction_ = addMenuAction(build, tr("Open e&xport folder"), tr("Open the export folder of the project in Explorer"),
                                         {});
     connect(exportFolderAction_, &QAction::triggered, this, &MainWindow::openExportFolder);
+    sheetsPdfAction_ = addMenuAction(build, tr("Export plan &sheets (PDF)"),
+                                     tr("Write each floor as a measured plan sheet with dimensions, room names and areas, as PDF files in export/sheets"),
+                                     {});
+    connect(sheetsPdfAction_, &QAction::triggered, this, [this]() { exportSheets(QStringLiteral("pdf")); });
+    sheetsSvgAction_ = addMenuAction(build, tr("Export plan sheets (&SVG)"),
+                                     tr("Write each floor as a measured plan sheet with dimensions, room names and areas, as SVG files in export/sheets"),
+                                     {});
+    connect(sheetsSvgAction_, &QAction::triggered, this, [this]() { exportSheets(QStringLiteral("svg")); });
     QAction* exportWindow = addMenuAction(build, tr("Export &window"),
                                           tr("Open the Export window: the plain FBX export and its quality checks (Ctrl+Shift+X)"),
                                           {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_X)});
@@ -1266,6 +1288,44 @@ void MainWindow::showVariationsDialog(bool wait)
     variationsDialog_->setModal(false);
     variationsDialog_->show();
     variationsDialog_->adjustSize();
+}
+
+// Opens the Style window. The dialog changes the plan only through the command it hands to the tool controller.
+void MainWindow::showStyleDialog(bool wait)
+{
+    auto* dialog = new StyleDialog(
+        *host_, doc_, [this](std::unique_ptr<plynth::Command> command) { return tools_->run(std::move(command)); }, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    if (wait) {
+        dialog->exec();
+        return;
+    }
+    dialog->setModal(false);
+    dialog->show();
+    dialog->adjustSize();
+}
+
+// Opens the Change many window on a kind of part.
+void MainWindow::showChangeManyDialog(bool wait, int kindIndex)
+{
+    auto* dialog = new ChangeManyDialog(
+        *host_, doc_, [this](std::unique_ptr<plynth::Command> command) { return tools_->run(std::move(command)); }, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setKindIndex(kindIndex);
+    if (wait) {
+        dialog->exec();
+        return;
+    }
+    dialog->setModal(false);
+    dialog->show();
+    dialog->adjustSize();
+}
+
+// Selects a room of the shown floor and furnishes it, for checks.
+bool MainWindow::furnishRoomForCheck(const QString& roomId, const QString& preset, int seed)
+{
+    selection_->set(SelectionKind::Room, roomId);
+    return tools_->furnishRoom(roomId.toStdString(), preset.toStdString(), static_cast<std::uint32_t>(seed));
 }
 
 // Opens the Settings window and waits until it is closed. For checks it stays open without waiting, after

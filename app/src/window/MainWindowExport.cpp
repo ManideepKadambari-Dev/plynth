@@ -13,6 +13,7 @@
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ExportReady.h>
 #include <plynth/core/Exporter.h>
+#include <plynth/core/PlanSheet.h>
 
 #include <QAction>
 #include <QDesktopServices>
@@ -159,6 +160,8 @@ void MainWindow::updateExportUi()
     checkExportAction_->setEnabled(state.canRun && !running);
     exportAnywayAction_->setEnabled(state.canRun && !running && blocked);
     exportFolderAction_->setEnabled(state.folderExists);
+    sheetsPdfAction_->setEnabled(doc_.hasFolder());
+    sheetsSvgAction_->setEnabled(doc_.hasFolder());
     state.grouped = doc_.project().settings.exportMode == plynth::ExportMode::Grouped;
     state.built = doc_.hasFolder() &&
                   std::filesystem::exists(plynth::buildFolder(doc_.folder()) / "building.blend", ignored);
@@ -206,6 +209,25 @@ void MainWindow::openExportFolder()
     if (!doc_.hasFolder())
         return;
     QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(plynth::exportFolder(doc_.folder()).wstring())));
+}
+
+// Writes every floor as a plan sheet in the chosen format into export/sheets and says what happened in the status
+// bar. It needs no build and no Blender.
+void MainWindow::exportSheets(const QString& format)
+{
+    if (!doc_.hasFolder()) {
+        statusBar_->showMessage(tr("Save the project first."));
+        return;
+    }
+    plynth::SheetExportOptions options;
+    options.format = format.toStdString();
+    const plynth::SheetExportReport report = plynth::exportPlanSheets(doc_.folder(), doc_.project(), options);
+    if (!report.status.ok()) {
+        statusBar_->showMessage(fromCore(report.status.message));
+        return;
+    }
+    statusBar_->showMessage(tr("Wrote %n plan sheet(s) to the export/sheets folder.", nullptr, static_cast<int>(report.files.size())));
+    updateExportUi();
 }
 
 // Stops the running build or export, the app's own or one started by another program on this project.

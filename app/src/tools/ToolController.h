@@ -17,6 +17,7 @@
 #include <QString>
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -188,6 +189,19 @@ public:
     // asset when an id is given. False when the tool is not available.
     bool showFurniturePicker(double x, double y, const QString& hoverAsset);
 
+    // Fills a room of the shown floor with the items of a furnishing preset from the library, as one undo step,
+    // and tells what was placed and what was left out. An empty preset takes the one that suits the room's type.
+    // Refusals show as messages. Returns true when items were placed.
+    bool furnishRoom(const plynth::Id& roomId, const std::string& presetId, std::uint32_t seed);
+    // Takes back the furnishing just made in that room and furnishes it again with another seed. Only works while
+    // that furnishing is still the last change (see canTryAnotherFurnishing).
+    bool tryAnotherFurnishing(const plynth::Id& roomId, const std::string& presetId, std::uint32_t seed);
+    // True when the last change was the furnishing of this room, so Try another can take it back.
+    bool canTryAnotherFurnishing(const plynth::Id& roomId) const;
+    // The seed and preset of the furnishing made last, for Try another to build on.
+    std::uint32_t lastFurnishSeed() const { return furnishSeed_; }
+    const std::string& lastFurnishPreset() const { return furnishPreset_; }
+
     // The floor every tool works on: the shown one. Without a focus it is the first floor.
     void setFocus(FloorFocus* focus);
     const plynth::Floor* floor() const;
@@ -237,6 +251,8 @@ signals:
     void hintTextChanged(const QString& text);
     void message(const QString& text);
     void notice(const QString& text);
+    // A room was furnished, so views that offer Try another can look again.
+    void furnishingChanged();
     void gridChanged();
     void newWallThicknessChanged(double metres);
     void openingSettingsChanged();
@@ -257,6 +273,10 @@ private:
     void nudgeImage(const QPoint& direction, bool big);
 
     plynth::Document& document_;
+    plynth::Id furnishedRoom_;
+    std::uint32_t furnishSeed_ = 0;
+    std::string furnishPreset_;
+    bool furnishRunning_ = false;
     QPointer<PlanCanvas> canvas_;
     QPointer<Selection> selection_;
     QPointer<QWidget> dialogParent_;

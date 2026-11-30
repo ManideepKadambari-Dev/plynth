@@ -33,6 +33,7 @@ add_library(plynth_cli STATIC
     src/commands/RenderCommands.cpp
     src/commands/PointCommands.cpp
     src/commands/DetectCommands.cpp
+    src/commands/DetectSymbols.cpp
     src/commands/DormerCommands.cpp
     src/commands/DoctorCommands.cpp
     src/commands/ExportCommands.cpp
@@ -43,6 +44,9 @@ add_library(plynth_cli STATIC
     src/commands/ProjectCommands.cpp
     src/commands/RoofCommands.cpp
     src/commands/RoomCommands.cpp
+    src/commands/FurnishCommands.cpp
+    src/commands/StyleCommands.cpp
+    src/commands/SelectCommands.cpp
     src/commands/ScaleCommands.cpp
     src/commands/SessionCommands.cpp
     src/commands/SettingsCommands.cpp

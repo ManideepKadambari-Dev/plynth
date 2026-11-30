@@ -295,14 +295,46 @@ struct ProposalOpening {
     bool swingRight = true;
 };
 
+// One proposed piece of furniture: its footprint corners, back right first and front last, in scene units. An
+// unticked one is drawn faint, one with no asset yet in amber, and the selected one thicker.
+struct ProposalFurniture {
+    QPolygonF footprint;
+    bool ticked = true;
+    bool needsAsset = false;
+    bool selected = false;
+};
+
+// One proposed railing line in scene units.
+struct ProposalRailing {
+    QPolygonF line;
+    bool closed = false;
+    bool ticked = true;
+    bool selected = false;
+};
+
+// One proposed stair: the four corners of its treads, the bottom edge first, so the climb runs from the first
+// two corners toward the last two.
+struct ProposalStair {
+    QPolygonF footprint;
+    bool ticked = true;
+    bool selected = false;
+};
+
 // Everything the canvas draws for detection proposals: only the new ones, as a dashed blue preview.
 struct ProposalOverlay {
     QVector<ProposalWall> walls;
     QVector<QPointF> points;
     QVector<QVector<QPolygonF>> rooms;
     QVector<ProposalOpening> openings;
+    QVector<ProposalFurniture> furniture;
+    QVector<ProposalRailing> railings;
+    QVector<ProposalStair> stairs;
 
-    bool isEmpty() const { return walls.isEmpty() && rooms.isEmpty() && openings.isEmpty(); }
+    bool isEmpty() const
+    {
+        return walls.isEmpty() && rooms.isEmpty() && openings.isEmpty() && furniture.isEmpty() &&
+               railings.isEmpty() && stairs.isEmpty();
+    }
 };
 
 // The plan sheet: shows one plan image and lets the user pan and zoom it.

@@ -166,6 +166,12 @@ fs::path sampleGeneratorsFolder()
     return findSamplesFolder(L"generators");
 }
 
+// Looks for the sample style presets.
+fs::path sampleStylesFolder()
+{
+    return findSamplesFolder(L"styles");
+}
+
 // Copies the sample shape files that are not in the library yet.
 SampleShapesCopy addSampleShapes(const LibraryPaths& library, const fs::path& from)
 {

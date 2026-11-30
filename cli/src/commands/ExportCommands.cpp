@@ -7,6 +7,8 @@
 #include <plynth/core/Export.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ExportReady.h>
+#include <plynth/core/PlanSheet.h>
+#include <plynth/core/ProjectFiles.h>
 #include <plynth/core/ProjectJson.h>
 #include <plynth/core/Settings.h>
 #include <plynth/core/catalog/LicensedItems.h>
@@ -30,6 +32,11 @@ struct ExportArgs {
     std::string name;
     std::string into;
     std::string to;
+    std::string floor;
+    std::string format;
+    std::string paper;
+    std::string out;
+    bool noDimensions = false;
     bool quiet = false;
     bool check = false;
     bool force = false;
@@ -441,9 +448,54 @@ Answer optionSwitch(const std::vector<std::string>& what, const ExportArgs& args
     return answer;
 }
 
+// Says whether an option that only 'export sheets' takes was given.
+bool hasSheetOptions(const ExportArgs& args) {
+    return !args.floor.empty() || !args.format.empty() || !args.paper.empty() || !args.out.empty() || args.noDimensions;
+}
+
+// Writes each floor as a measured plan sheet (PDF or SVG). Reads the project only, so it works while a session
+// is active, and needs neither a build nor Blender.
+Answer exportSheets(const RunContext& context, const ExportArgs& args) {
+    const std::string command = "export sheets";
+    if (hasEditOptions(args) || args.check || args.force || !args.library.empty() || args.blender.given()) {
+        return badArguments(command, "bad_arguments",
+                            "'export sheets' takes only --floor, --format, --paper, --out and --no-dimensions.");
+    }
+    SheetExportOptions options;
+    if (!args.floor.empty()) {
+        options.floors.push_back(args.floor);
+    }
+    if (!args.format.empty()) {
+        options.format = args.format;
+    }
+    if (!args.paper.empty()) {
+        options.paper = args.paper;
+    }
+    options.dimensions = !args.noDimensions;
+    options.out = pathFromUtf8(args.out);
+    const std::filesystem::path folder = resolveProjectFolder(context, args.project);
+    Document document;
+    Answer failed;
+    if (!openProject(command, folder, document, failed, true)) {
+        return failed;
+    }
+    const SheetExportReport report = exportPlanSheets(folder, document.project(), options);
+    if (!report.status.ok()) {
+        return failure(command, report.status);
+    }
+    return success(command, sheetExportReportToJson(report));
+}
+
 // Sends the words after export to the report, the groups, the kit or gameplay switch or the export itself.
 Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
     const std::vector<std::string>& what = args.what;
+    if (!what.empty() && what[0] == "sheets" && what.size() == 1) {
+        return exportSheets(context, args);
+    }
+    if (hasSheetOptions(args)) {
+        return badArguments("export", "bad_arguments",
+                            "--floor, --format, --paper, --out and --no-dimensions belong to 'export sheets'.");
+    }
     if (what.empty()) {
         return exportProject(context, args);
     }
@@ -467,7 +519,7 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
         return optionSwitch(what, args, context);
     }
     return badArguments("export", "bad_arguments",
-                        "Unknown form of 'export'. Use: export, export report, export cancel, export groups, export groups "
+                        "Unknown form of 'export'. Use: export, export report, export sheets, export cancel, export groups, export groups "
                         "rename|merge|move|new|reset, export kit, export kit on|off, export gameplay, export "
                         "gameplay on|off, export licenses, export licenses on|off.");
 }
@@ -481,6 +533,7 @@ std::vector<CommandSpec> exportCommands() {
         "Export the last build as plain FBX files for any tool behind the quality checks. "
         "With --check, only run the checks. With --force, export past failed checks. "
         "'export report' shows the last export report and 'export cancel' stops a running export. "
+        "'export sheets' writes each floor as a measured plan sheet, as PDF or SVG, with dimensions, room names and areas; it needs no build. "
         "'export groups' lists the files a grouped export writes. "
         "'export groups rename <group> --name <text>', 'export groups merge <group> --into <group>', "
         "'export groups move <kind>:<id> --to <group>' (<kind>:* for every object of a kind), "
@@ -493,7 +546,7 @@ std::vector<CommandSpec> exportCommands() {
     spec.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ExportArgs>();
         sub.add_option("what", options->what,
-                       "Nothing to export; 'report'; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
+                       "Nothing to export; 'report'; 'cancel'; 'sheets'; 'groups' with rename, merge, move, new or reset and its "
                        "group or member; 'kit', 'gameplay' or 'licenses' with on or off.")
             ->expected(0, 3);
         addProjectOption(sub, options->project);
@@ -506,6 +559,15 @@ std::vector<CommandSpec> exportCommands() {
             ->type_name("group");
         sub.add_option("--to", options->to, "The group to move a member to, for 'export groups move'.")
             ->type_name("group");
+        sub.add_option("--floor", options->floor, "With 'export sheets': the floor to write, for example f1. Default: every floor.")
+            ->type_name("id");
+        sub.add_option("--format", options->format, "With 'export sheets': pdf (the default) or svg.")
+            ->type_name("pdf|svg");
+        sub.add_option("--paper", options->paper, "With 'export sheets': a3 (the default) or a4. The sheet turns to fit the plan.")
+            ->type_name("a3|a4");
+        sub.add_option("--out", options->out, "With 'export sheets': a folder, or a file name for one floor. Default: export/sheets in the project.")
+            ->type_name("path");
+        sub.add_flag("--no-dimensions", options->noDimensions, "With 'export sheets': leave the dimension lines out.");
         sub.add_flag("--quiet", options->quiet, "Write no progress lines to standard error.");
         sub.add_flag("--check", options->check, "Run the checks without writing any export files.");
         sub.add_flag("--force", options->force, "Export even when a check failed.");

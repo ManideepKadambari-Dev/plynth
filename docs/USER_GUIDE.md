@@ -827,6 +827,26 @@ Leaving the tool throws the proposals away. Nothing is added to the plan until y
 
 If detection cannot run, the panel says why in amber, for example when the plan has no scale or the image could not be read. While a command line session is editing the project, the Detect tool is off.
 
+### Furniture, railings and stairs
+
+The Detect tool also looks for drawn furniture, railings and stairs. They are listed under the wall settings, in the group "Furniture, railings and stairs". Nothing is added until you click **Add furniture, railings and stairs**.
+
+- **Furniture.** Beds, sofas, tables with chairs, toilets, basins, baths, showers, kitchen counters, stoves and fridges are recognised by their drawn shapes. Closed shapes inside rooms that match nothing are listed as plain footprints.
+- **Railings.** Thin lines along the open edges of balconies and decks.
+- **Stairs.** Evenly spaced tread lines. When an arrow is drawn, it sets the direction. Without one the direction is a guess, and the list says "check the direction".
+
+Each kind has its own list with a tick for every proposal. Untick a proposal to leave it out. On the plan, proposals are dashed blue outlines. Furniture with no asset yet is amber, an unticked proposal is faint, and the selected one is drawn thicker. Something the plan already has is listed as "already on the plan" and is never added twice.
+
+Click a proposal to edit it under "Selected proposal". For furniture you can change the kind, the width and depth, the rotation and the asset. For a railing you can change the height, and for a stair the width and the rotation.
+
+**Furniture needs an asset.** A piece of furniture becomes an item of an asset from your library. Plynth picks the asset of the right kind whose shape is closest to the drawing, and takes its real size. When the library has nothing of that kind, or the proposal is a plain footprint, the list says "needs an asset". Pick one from the Asset box. Furniture with no asset is not added. Without a library no asset can be picked, so only railings and stairs are added.
+
+**Minimum match** is how well a drawing must match a symbol to be listed. Raise it to list fewer proposals. Untick "Find furniture, railings and stairs" to look for walls only.
+
+Clicking the add button adds every ticked, new proposal in one step, and one Ctrl+Z removes all of them. Railings are added with no deck and the posts and rails style. Stairs are added as straight stairs. Set their type, turn and rise afterwards in the stair properties. A stair on the top floor is refused, as when you place one by hand.
+
+The Detector box also offers **Wall area** when it is installed. It fills walls drawn as two thin outlines first, so such a wall is found as one wall. Sliding doors found in the image are counted in the status line.
+
 ## Deleting
 
 Select something and press Delete or Backspace, use Edit > Delete, or use the Delete button under the selection in the properties panel. One undo brings everything back.
@@ -1386,6 +1406,40 @@ A Fab zip with one plain model, with no versions, goes through the normal import
 
 An item from BlenderKit or Fab is a normal asset or material. It shows in the catalog and works in plans like any other. It remembers where it came from: the address for BlenderKit, the zip's file name for Fab. The license is set from the store: BlenderKit gives the item's license, and a zip imported from the Fab card gets the card's **License** (Royalty free by default). A Fab zip that came in another way gets Unknown. You can change any license in the catalog. Remember that the store's own terms apply to your use of the item.
 
+## Styles
+
+A style changes the look of the whole house with one choice. It can set the project's default materials, the trim (skirting, cornices and the like), the roof type and shape, the style of every drawn railing and the frames, casings and sills of every window. Whatever a style leaves out stays as it is. Plynth comes with three: Cottage, Modern and Industrial. Your own styles are kept in the `styles` folder of your library.
+
+Open **Edit > Style...**. The list shows the built in styles and yours. Choose one to read what it sets. A style whose roof type, railing style or trim profile is not available on this machine is greyed, and its tooltip says what is missing.
+
+- **Apply** puts the style on the whole project as one undo step. By default it also clears the materials set on single walls, rooms, roof sections, stairs, decks and railings for the surfaces the style sets, so the whole house follows it. Tick **Keep materials set on single objects** to change only the project defaults and leave what you set by hand.
+- **Save current as style...** keeps the look of this project as a style of your own. It asks for a name and a short note. A name that belongs to a built in style is refused. A name you used before asks if it should be replaced.
+- **Remove** deletes a style of your own. Built in styles cannot be removed. Projects that used the style keep their look.
+
+From the command line the same things are `plynth style list`, `show`, `apply`, `save` and `remove`.
+
+## Furnishing a room
+
+**Furnish this room** fills a room with furniture from your library in one step: a bedroom gets a bed, a wardrobe and, in a big room, a desk and chair; a living room gets a TV, a sofa facing it, a coffee table and more. The items stand on the floor with their backs to the walls, clear of doors, windows and each other, with free floor in front where the piece needs it. Only assets that are measured and in the right categories are used. Each item is an ordinary item afterwards: move, turn, swap or delete it as you like.
+
+There are two ways in:
+
+- Right click a room with the Select tool. **Furnish this room** uses the preset that suits the room's type. **Furnish as** lets you pick another preset: Bedroom, Living room, Kitchen or Office. **Try another furnishing** takes back the furnishing you just made and places other assets of the same kind.
+- Select the room and use the **Furnish** group in Properties: choose a preset (the first choice follows the room's type), set a **Seed**, and press **Furnish this room**. The same seed always gives the same result. **Try another** takes back the last furnishing and furnishes again with the next seed. It works only while the furnishing is still the last change you made.
+
+The status bar says how many items were placed and, when a slot found nothing that fits (a room too small, or no asset of that kind in the library), why. The whole furnishing is one undo step. From the command line it is `plynth room furnish` and `plynth room presets`.
+
+## Changing many parts at once
+
+**Edit > Change many...** picks parts by rule and changes them together, for example every window on the south side, every sofa, or every bedroom.
+
+1. Choose what to change: walls, doors, windows and openings, furniture items, or rooms.
+2. Set the rules. **Floor** and **Room** work for every kind. **Side of the house** (walls and openings) uses the compass of the plan, with the project's north from the lighting settings: a wall is on a side when its outside face points that way. Walls between two rooms and loose walls have no side. **Type** is door, window or plain for openings, and the room type for rooms. **Asset** is the asset id for items, or the frame asset for openings.
+3. The line under the rules says how many parts match. Nothing changes yet.
+4. Tick what to change, set its new value and press **Apply**. Walls take thickness, height (or back to the ceiling height) and the inside and outside material. Openings take type, shape, width, height, sill and frame asset. Items take a new asset and keep their place. Rooms take a type and the floor, wall and ceiling materials. An empty material or asset clears the value.
+
+All matching parts change as one undo step. If one part is refused, for example a shape that cannot take an opening's size, none of them change and the window says why. From the command line this is `plynth select list` and `plynth select set`.
+
 ## Materials on walls, rooms and the project
 
 Every built surface gets a material by one set of rules. The most specific setting wins.
@@ -1449,6 +1503,14 @@ The FBX holds only relative texture paths. You can copy or move the whole `expor
 **Open folder** in the Export window, or **Build > Open export folder**, shows the folder in Explorer. The folder can be deleted at any time. A new export replaces the old files. An export that is blocked by a failed check leaves the old files exactly as they were, so check the time in the tab to know which export is on disk.
 
 The Export window shows the last export: when it ran, how long it took, the result, the number of objects and triangles, and the file paths. A grouped export lists each file with its group's name. If the plan changed after the last build, the "Build is up to date" check fails. Build again, then export. The window shows the last export again when you open the project later. If you built again since that export, an amber line says the export was made from an older build; export again to bring the files up to date. The window decides this the same way `plynth export` does, so the line also shows when the last build is newer than the export report.
+
+### Plan sheets
+
+A plan sheet is one floor drawn on paper for printing or handing on: the walls with their doors and windows cut out, the stairs, each room's name with its floor area (and its size when it is a plain rectangle), dimension lines along the top and the left, and a title block with the project name, the floor, the scale and the list of rooms. It is a clean black and white drawing with no plan image under it.
+
+Use **Build > Export plan sheets (PDF)** or **Export plan sheets (SVG)**. One file is written for each floor into `export\sheets`, named `<Name>_<Floor>.pdf`, for example `My_Flat_2_f1.pdf`. It needs no build and no Blender, and it works on the plan as you see it now, saved or not, once the project has a folder. PDF opens in any viewer and prints as it is. SVG is for editing in a drawing program or for putting on a web page.
+
+Plynth picks the paper (A3, turned to fit the plan) and the usual scale, such as 1:50 or 1:100, so the whole floor fits. The scale is written in the title block. A floor with no walls has nothing to draw and is refused. From the command line the same thing is `plynth export sheets`, which also takes A4 paper, one floor, and another folder.
 
 ### Export anyway
 

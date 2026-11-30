@@ -47,6 +47,8 @@ class OpeningFillGroup;
 class OpeningAssetPicker;
 class RailingGroup;
 class SlatScreenGroup;
+class SymbolGroup;
+class FurnishGroup;
 class FoundationGroup;
 class SiteGroup;
 struct MaterialHooks;
@@ -426,6 +428,7 @@ private:
     QLabel* stripProblems_ = nullptr;
     RailingGroup* railingGroup_ = nullptr;
     SlatScreenGroup* slatScreenGroup_ = nullptr;
+    FurnishGroup* furnishGroup_ = nullptr;
     QLabel* dormerId_ = nullptr;
     QLabel* dormerRoof_ = nullptr;
     QComboBox* dormerType_ = nullptr;
@@ -458,6 +461,7 @@ private:
     QLabel* detectStatus_ = nullptr;
     QPushButton* acceptButton_ = nullptr;
     QPushButton* resetButton_ = nullptr;
+    SymbolGroup* symbolGroup_ = nullptr;
 };
 
 }
