@@ -12,12 +12,12 @@ from ..registry import step
 @step("lods", 32, "import_failed")
 def run(ctx):
     tools = ue.mesh_tools()
-    for mesh_entry in ctx.job["meshes"]:
-        path = ctx.mesh_path(mesh_entry["asset"])
+    for _, asset_entry in ctx.group_assets():
+        path = ctx.mesh_path(asset_entry["asset"])
         mesh = ue.load(path)
         if mesh is None or nanite_on(mesh):
             continue
-        files = version_files(ctx, mesh_entry["asset"])
+        files = version_files(ctx, asset_entry["asset"])
         if not files and tools.get_lod_count(mesh) < 2:
             continue
         changed = bring_in(tools, mesh, files)
