@@ -20,8 +20,11 @@
 #include <QMenu>
 #include <QPainter>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <string>
+#include <vector>
 
 namespace plynth::app {
 
@@ -249,7 +252,9 @@ void SelectTool::mouseReleased(const ToolMouse& mouse)
         const plynth::WallEnd target = plynth::wallEndFromSnap(*dragSnap_);
         const plynth::Id joined = dragPoint_;
         dragSnap_.reset();
-        host_.run(std::make_unique<plynth::JoinPointCommand>(joined, target, dragKey_));
+        auto join = std::make_unique<plynth::JoinPointCommand>(joined, target, dragKey_);
+        join->setMergeWalls(true);
+        host_.run(std::move(join));
     }
     const plynth::Id dropped = dragging_ && itemMoved_ ? dragItem_ : plynth::Id();
     dragSnap_.reset();
@@ -510,7 +515,24 @@ bool SelectTool::showWallMenu(const ToolMouse& mouse)
         return false;
     const plynth::Id wallId = pick.id;
     const double offset = plynth::projectOntoCurve(at, curve).offset;
+    const std::string earlier =
+        host_.selection().kind() == SelectionKind::Wall ? host_.selection().id().toStdString() : std::string();
     host_.selection().set(SelectionKind::Wall, QString::fromStdString(wallId));
+
+    // The walls this one could be joined with: the wall that was selected before the click, and the walls that
+    // meet it at an end, when JoinWallsCommand would accept them.
+    std::vector<plynth::Id> joinable;
+    const auto offerJoin = [&](const plynth::Id& other) {
+        if (other.empty() || other == wallId || std::find(joinable.begin(), joinable.end(), other) != joinable.end())
+            return;
+        if (plynth::checkJoinWalls(*floor, wallId, other).ok())
+            joinable.push_back(other);
+    };
+    offerJoin(earlier);
+    for (const plynth::Wall& other : floor->walls) {
+        if (wall->from == other.from || wall->from == other.to || wall->to == other.from || wall->to == other.to)
+            offerJoin(other.id);
+    }
 
     QMenu menu(host_.dialogParent());
     QAction* split = menu.addAction(QObject::tr("Split here"));
@@ -521,6 +543,16 @@ bool SelectTool::showWallMenu(const ToolMouse& mouse)
         if (host_.run(std::move(command)).ok())
             host_.selection().set(SelectionKind::Point, QString::fromStdString(raw->newPointId()));
     });
+    for (const plynth::Id& other : joinable) {
+        const QString text = joinable.size() == 1 ? QObject::tr("Join walls")
+                                                  : QObject::tr("Join walls with %1").arg(QString::fromStdString(other));
+        QAction* join = menu.addAction(text);
+        join->setToolTip(QObject::tr("Merge the two straight walls into one wall with no seam"));
+        QObject::connect(join, &QAction::triggered, &menu, [this, wallId, other]() {
+            if (host_.run(std::make_unique<plynth::JoinWallsCommand>(wallId, other)).ok())
+                host_.selection().set(SelectionKind::Wall, QString::fromStdString(wallId));
+        });
+    }
     menu.exec(mouse.global);
     return true;
 }
