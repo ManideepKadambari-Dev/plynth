@@ -972,7 +972,8 @@ RescanReport AssetCatalog::rescan()
             const bool lacksFbx = hasBlend && !fs::is_regular_file(folder / pathFromUtf8(kAssetFbxFileName), ec);
             const bool lacksMaps = hasBlend && !hasMaterialMaps(info);
             const bool lacksSupports = hasBlend && !info.supports;
-            if (measured.state == AssetState::NeedsRefresh || lacksFbx || lacksMaps || lacksSupports) {
+            const bool lacksParts = hasBlend && !info.parts;
+            if (measured.state == AssetState::NeedsRefresh || lacksFbx || lacksMaps || lacksSupports || lacksParts) {
                 report.needsRefresh.push_back(name);
             }
         }

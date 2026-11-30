@@ -3,6 +3,7 @@
 #include "../Status.h"
 #include "AssetInfo.h"
 #include "ImportFetch.h"
+#include "MaterialJobs.h"
 
 #include <nlohmann/json.hpp>
 
@@ -52,6 +53,15 @@ struct ImportRequest {
     std::string license;
     double scale = 1.0;
     int rotateZ = 0;
+    // Quarter turns about X and Y in degrees (0, 90, 180 or 270), made before rotateZ, for a model that lies on
+    // its back or its side, such as one made with Y up.
+    int rotateX = 0;
+    int rotateY = 0;
+    // Pixels across a material map made by baking; the same limits as kDefaultBakeSize in MaterialJobs.h.
+    int bakeSize = kDefaultBakeSize;
+    // Bake materials whose nodes use object or generated coordinates over the model's own surface (see AssetJobs.h).
+    // False keeps the bake over the material's UV square, with the warning material_approximated.
+    bool surfaceBake = true;
     std::optional<bool> keepOriginal; // empty: the keepImportedZips setting
     // The importer to use by id; empty picks the one with the highest score (pickImporter).
     // NotFound for an unknown id, InvalidValue "<name> cannot read this." when its score is 0.

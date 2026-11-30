@@ -15,11 +15,13 @@
 #include "FloorTabs.h"
 #include "detection/DetectionSession.h"
 #include "document/Selection.h"
+#include "catalog/ImportOptionsDialog.h"
 #include "catalog/ImportQueue.h"
 #include "catalog/LibraryHost.h"
 #include "catalog/FabImportDialog.h"
 #include "catalog/LibraryWatcher.h"
 #include "catalog/StoreImports.h"
+#include "catalog/TurnUpright.h"
 #include "panels/ImportQueueView.h"
 #include "setup/SetupCheckDialog.h"
 #include "update/UpdateBar.h"
@@ -408,12 +410,20 @@ MainWindow::MainWindow(QWidget* parent)
     connect(assets_, &AssetsPanel::importRequested, this, &MainWindow::importDialog);
     connect(assets_, &AssetsPanel::rescanRequested, libraryWatcher_, &LibraryWatcher::rescanNow);
     connect(assets_, &AssetsPanel::setupRequested, this, &MainWindow::openSetupCheck);
-    connect(assets_, &AssetsPanel::filesDropped, this, &MainWindow::importPaths);
+    connect(assets_, &AssetsPanel::filesDropped, this, [this](const QStringList& paths) {
+        if (host_->hasLibrary() && ImportOptionsDialog::ask(tr("the dropped files"), dialogParent()))
+            importPaths(paths);
+    });
     connect(assets_, &AssetsPanel::retryRequested, this, [this](const QString& id) {
         const std::optional<plynth::AssetRecord> record =
             host_->catalog() ? host_->catalog()->asset(id.toStdString()) : std::nullopt;
         queue_->enqueueRefresh(id, record ? fromCore(record->name) : id);
     });
+    auto* turnUpright = new TurnUpright(
+        *host_, *queue_, [this]() { return &doc_.project(); },
+        [this](std::unique_ptr<plynth::Command> command) { return tools_->run(std::move(command)); }, this);
+    connect(assets_, &AssetsPanel::turnUprightRequested, turnUpright, &TurnUpright::turn);
+    connect(turnUpright, &TurnUpright::message, statusBar_, [this](const QString& text) { statusBar_->showMessage(text, false); });
     connect(importAction_, &QAction::triggered, this, &MainWindow::importDialog);
     connect(rescanAction_, &QAction::triggered, libraryWatcher_, &LibraryWatcher::rescanNow);
     const auto syncImportState = [this]() {
@@ -1166,6 +1176,30 @@ void MainWindow::showFabImport(const QString& zip)
     fabDialog_ = storeImports_->openFabDialog({zip}, false, fab);
 }
 
+// For checks only: opens the Turn upright dialog, or runs a turn so the question after it opens.
+void MainWindow::turnCheck(const QString& spec)
+{
+    const QStringList parts = spec.split(QLatin1Char(':'));
+    if (parts.size() < 2)
+        return;
+    turnAsked_ = true;
+    const QString id = parts[1];
+    assets_->selectAsset(id);
+    if (parts[0] == QStringLiteral("dialog")) {
+        QTimer::singleShot(0, this, [this]() { assets_->askTurnUpright(); });
+        return;
+    }
+    const QStringList turns = parts.value(2).split(QLatin1Char(','));
+    if (auto* turn = findChild<TurnUpright*>())
+        turn->turn(id, turns.value(0).toInt(), turns.value(1).toInt(), turns.value(2).toInt());
+}
+
+// For checks only: true when no turn was asked for, or its window is open.
+bool MainWindow::turnPictureReady() const
+{
+    return !turnAsked_ || QApplication::activeModalWidget() != nullptr;
+}
+
 // For checks only: hands one chosen file to an integration as its import button would.
 void MainWindow::importIntegrationFile(const QString& integrationId, const QString& file)
 {
@@ -1228,6 +1262,20 @@ QImage MainWindow::grabPicture()
     if (fabDialog_ && fabDialog_->isVisible()) {
         const Theme& t = Theme::instance();
         const QImage dialog = fabDialog_->grab().toImage();
+        const QSizeF shown = QSizeF(dialog.size()) / dialog.devicePixelRatio();
+        const QSizeF whole = QSizeF(image.size()) / image.devicePixelRatio();
+        QPainter p(&image);
+        QColor dim = t.ground();
+        dim.setAlpha(t.readOnlyDim());
+        p.fillRect(QRectF(QPointF(0, 0), whole), dim);
+        const QRectF at(QPointF((whole.width() - shown.width()) / 2, (whole.height() - shown.height()) / 2), shown);
+        p.drawImage(at, dialog);
+        p.setPen(t.line());
+        p.drawRect(at.adjusted(0, 0, -1, -1));
+    }
+    if (QWidget* modal = QApplication::activeModalWidget(); modal != nullptr && turnAsked_) {
+        const Theme& t = Theme::instance();
+        const QImage dialog = modal->grab().toImage();
         const QSizeF shown = QSizeF(dialog.size()) / dialog.devicePixelRatio();
         const QSizeF whole = QSizeF(image.size()) / image.devicePixelRatio();
         QPainter p(&image);
@@ -1477,6 +1525,9 @@ void MainWindow::importDialogFor(const QString& origin)
     if (files.isEmpty())
         return;
     lastAssetFolder_ = QFileInfo(files.first()).absolutePath();
+    if (!ImportOptionsDialog::ask(files.size() == 1 ? QFileInfo(files.first()).fileName() : tr("%1 files").arg(files.size()),
+                                  dialogParent()))
+        return;
     importPathsFrom(files, origin);
 }
 
@@ -1494,8 +1545,16 @@ void MainWindow::importPathsFrom(const QStringList& paths, const QString& origin
         return;
     if (origin.isEmpty())
         openToolWindow(QStringLiteral("assets"));
-    for (const QString& path : paths)
-        queue_->enqueueImport(path, origin);
+    const ImportOptions& options = ImportOptionsDialog::session();
+    for (const QString& path : paths) {
+        plynth::ImportRequest request;
+        request.source.file = toPath(path);
+        request.rotateX = options.rotateX;
+        request.rotateY = options.rotateY;
+        request.bakeSize = options.bakeSize;
+        request.surfaceBake = options.surfaceBake;
+        queue_->enqueueRequest(request, origin);
+    }
 }
 
 // For checks only: queues an import of a file or folder.

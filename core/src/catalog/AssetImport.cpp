@@ -113,6 +113,18 @@ std::vector<std::string> withoutRepeats(const std::vector<std::string>& values)
     return out;
 }
 
+// Says whether a turn is 0, 90, 180 or 270 degrees.
+bool quarterTurn(int degrees)
+{
+    return degrees == 0 || degrees == 90 || degrees == 180 || degrees == 270;
+}
+
+// Says whether a number is a power of two.
+bool powerOfTwo(int n)
+{
+    return n > 0 && (n & (n - 1)) == 0;
+}
+
 // Checks the parts of a request that need no catalog.
 Status checkRequest(const ImportRequest& request)
 {
@@ -122,8 +134,15 @@ Status checkRequest(const ImportRequest& request)
     if (!std::isfinite(request.scale) || request.scale <= 0.0) {
         return fail(ErrorCode::InvalidValue, "The scale must be a number above zero.");
     }
-    if (request.rotateZ != 0 && request.rotateZ != 90 && request.rotateZ != 180 && request.rotateZ != 270) {
+    if (!quarterTurn(request.rotateZ)) {
         return fail(ErrorCode::InvalidValue, "The rotation must be 0, 90, 180 or 270 degrees.");
+    }
+    if (!quarterTurn(request.rotateX) || !quarterTurn(request.rotateY)) {
+        return fail(ErrorCode::InvalidValue, "The turns about X and Y must be 0, 90, 180 or 270 degrees.");
+    }
+    if (request.bakeSize < kMinBakeSize || request.bakeSize > kMaxBakeSize || !powerOfTwo(request.bakeSize)) {
+        return fail(ErrorCode::InvalidValue, "The bake size must be a power of two from " + std::to_string(kMinBakeSize) +
+                                                 " to " + std::to_string(kMaxBakeSize) + " pixels.");
     }
     if (!request.id.empty()) {
         if (Status s = checkCatalogId(request.id); !s.ok()) return s;
@@ -225,7 +244,8 @@ Status swapItemFiles(const fs::path& item, const fs::path& fresh, const fs::path
 // Cleans an asset that has no material maps again, from its own asset.blend, and puts the result in its folder.
 // Name, categories, tags, license and source stay.
 ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, AssetInfo info,
-                           const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop)
+                           const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop,
+                           int rotateX = 0, int rotateY = 0, int rotateZ = 0)
 {
     ImportOutcome outcome;
     outcome.assetId = info.id;
@@ -254,6 +274,9 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     cleanup.format = std::string(kFormatBlend);
     cleanup.assetId = info.id;
     cleanup.outputFolder = fresh;
+    cleanup.rotateX = rotateX;
+    cleanup.rotateY = rotateY;
+    cleanup.rotateZ = rotateZ;
     cleanup.triangleWarning = context.settings.triangleWarning;
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
 
@@ -300,6 +323,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     info.textures = out.textures;
     info.materialMaps = out.materialMaps;
     info.supports = out.supports;
+    if (!out.parts.empty()) info.parts = out.parts;
     info.blendBytes = static_cast<long long>(fs::file_size(blend, ec));
     info.blendModified = fileTime(blend);
     info.thumbnail.rendered = rendered;
@@ -438,6 +462,10 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     cleanup.outputFolder = itemFolder;
     cleanup.scale = request.scale;
     cleanup.rotateZ = request.rotateZ;
+    cleanup.rotateX = request.rotateX;
+    cleanup.rotateY = request.rotateY;
+    cleanup.bakeSize = request.bakeSize;
+    cleanup.surfaceBake = request.surfaceBake;
     cleanup.triangleWarning = context.settings.triangleWarning;
     cleanup.thumbnail = ThumbnailSpec{};
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
@@ -485,6 +513,7 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     info.textures = out.textures;
     info.materialMaps = out.materialMaps;
     info.supports = out.supports;
+    if (!out.parts.empty()) info.parts = out.parts;
     const fs::path blend = itemFolder / pathFromUtf8(kAssetBlendFileName);
     if (!fs::is_regular_file(blend, ec)) {
         outcome.status = fail(ErrorCode::BlenderFailed, "Blender did not save asset.blend.");
@@ -624,7 +653,7 @@ ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, 
         return outcome;
     }
     AssetInfo info = std::move(read.info);
-    if (!hasMaterialMaps(info)) return recleanAsset(catalog, context, std::move(info), onProgress, stop);
+    if (!hasMaterialMaps(info) || !info.parts) return recleanAsset(catalog, context, std::move(info), onProgress, stop);
 
     const std::string jobId = newJobId(std::string(assetId));
     WorkFolder work(catalog.paths().assetStaging / pathFromUtf8(jobId));
@@ -709,6 +738,39 @@ ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, 
     outcome.thumbnailFailed = !rendered;
     report(ImportStage::Done);
     return outcome;
+}
+
+// Turns an asset upright by cleaning its own asset.blend again with the turns.
+ImportOutcome reorientAsset(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
+                            int rotateX, int rotateY, int rotateZ,
+                            const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop)
+{
+    ImportOutcome outcome;
+    outcome.assetId = std::string(assetId);
+    if (!quarterTurn(rotateX) || !quarterTurn(rotateY) || !quarterTurn(rotateZ)) {
+        outcome.status = fail(ErrorCode::InvalidValue, "The turns must be 0, 90, 180 or 270 degrees.");
+        return outcome;
+    }
+    if (rotateX == 0 && rotateY == 0 && rotateZ == 0) {
+        outcome.status = fail(ErrorCode::InvalidValue, "Give at least one turn that is not 0.");
+        return outcome;
+    }
+    if (!catalog.asset(assetId)) {
+        outcome.status = fail(ErrorCode::NotFound, "There is no asset \"" + std::string(assetId) + "\".");
+        return outcome;
+    }
+    const fs::path folder = catalog.paths().assetItems / pathFromUtf8(assetId);
+    std::error_code ec;
+    if (!fs::is_regular_file(folder / pathFromUtf8(kAssetBlendFileName), ec)) {
+        outcome.status = fail(ErrorCode::NotFound, "The asset " + std::string(assetId) + " has no asset.blend.");
+        return outcome;
+    }
+    AssetInfoRead read = readAssetInfo(folder / pathFromUtf8(kAssetInfoFileName), assetId);
+    if (!read.status.ok()) {
+        outcome.status = read.status;
+        return outcome;
+    }
+    return recleanAsset(catalog, context, std::move(read.info), onProgress, stop, rotateX, rotateY, rotateZ);
 }
 
 }

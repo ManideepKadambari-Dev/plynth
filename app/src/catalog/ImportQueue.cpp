@@ -84,6 +84,23 @@ int ImportQueue::enqueueRefresh(const QString& assetId, const QString& assetName
     return add(std::move(item));
 }
 
+// Adds a turn upright of an asset unless a render or turn of it is already waiting.
+int ImportQueue::enqueueTurn(const QString& assetId, const QString& assetName, int turnX, int turnY, int turnZ)
+{
+    for (const QueueItem& item : items_)
+        if (item.kind == QueueItem::Kind::Refresh && item.assetId == assetId && item.state != QueueItem::State::Failed)
+            return item.id;
+    QueueItem item;
+    item.kind = QueueItem::Kind::Refresh;
+    item.title = tr("Turn %1 upright").arg(assetName);
+    item.assetId = assetId;
+    item.turn = true;
+    item.turnX = turnX;
+    item.turnY = turnY;
+    item.turnZ = turnZ;
+    return add(std::move(item));
+}
+
 // Puts an item at the end and starts it when nothing runs.
 int ImportQueue::add(QueueItem item)
 {
@@ -189,13 +206,17 @@ void ImportQueue::startNext()
     const plynth::ImportRequest request = next->request;
     const std::filesystem::path entry = next->entry;
     const std::string assetId = next->assetId.toStdString();
+    const bool turn = next->turn;
+    const int turnX = next->turnX;
+    const int turnY = next->turnY;
+    const int turnZ = next->turnZ;
     const std::stop_token stop = next->stop.get_token();
     const plynth::LibraryPaths paths = host_.paths();
     const plynth::MachineSettings settings = host_.settings();
     if (blenderFor_ != settings)
         blender_.reset();
     const std::optional<plynth::BlenderInstall> cached = blender_;
-    worker_ = std::jthread([this, id, kind, request, entry, assetId, stop, paths, settings, cached]() {
+    worker_ = std::jthread([this, id, kind, request, entry, assetId, turn, turnX, turnY, turnZ, stop, paths, settings, cached]() {
         plynth::ImportOutcome outcome;
         std::optional<plynth::BlenderInstall> chosen = cached;
         plynth::Status opened;
@@ -224,6 +245,8 @@ void ImportQueue::startNext()
                     outcome = plynth::importAsset(*catalog, context, request, progress, stop);
                 else if (kind == QueueItem::Kind::Inbox)
                     outcome = plynth::importInboxEntry(*catalog, context, entry, progress, stop);
+                else if (turn)
+                    outcome = plynth::reorientAsset(*catalog, context, assetId, turnX, turnY, turnZ, progress, stop);
                 else
                     outcome = plynth::refreshAsset(*catalog, context, assetId, progress, stop);
             }

@@ -36,6 +36,9 @@ inline constexpr std::string_view kFormatZip = "zip";
 inline constexpr int kThumbnailSize = 512;
 inline constexpr std::array<double, 3> kThumbnailBackground{0.0549, 0.0667, 0.0863}; // #0E1116, sRGB 0 to 1
 
+// Margin in pixels round each island of the PlynthBake UV map, at bake_size.
+inline constexpr int kBakeMarginPixels = 4;
+
 struct ThumbnailSpec {
     bool render = true;
     int size = kThumbnailSize;
@@ -46,7 +49,7 @@ struct ThumbnailSpec {
 // into outputFolder, export asset.fbx beside it, measure it, run the import checks and render thumb.png.
 // Params: {"source": {"file": "D:/in/chair.obj", "format": "obj"}, "asset_id": "chair",
 //          "output_folder": "D:/Library/assets/.staging/chair-3f9a07c1/item", "scale": 1.0, "rotate_z": 0,
-//          "triangle_warning": 500000,
+//          "rotate_x": 0, "rotate_y": 0, "surface_bake": true, "triangle_warning": 500000,
 //          "thumbnail": {"render": true, "size": 512, "background": [0.0549, 0.0667, 0.0863]}}
 // Output: {"blend_file": "asset.blend", "fbx_file": "asset.fbx" or null,
 //          "picked_file": "chair/chair.fbx" or null (the model used from a zip or a Fab zip),
@@ -54,6 +57,8 @@ struct ThumbnailSpec {
 //          "materials": ["Wood"], "textures": ["textures/wood.png"], "missing_textures": ["oak.png"],
 //          "thumbnail": {"file": "thumb.png", "engine": "eevee", "error": null}}
 //          "bake_size": 1024,
+//          "parts": [{"name": "sofa_01", "materials": ["Fabric", "Wood"], "triangles": 800}, ...]
+//          (one per mesh object of asset.blend, by name, the names of AssetInfo.h, materials by slot order)
 //          "material_maps": [{"name": "Wood",
 //                             "maps": {"base_color": {"file": "textures/maps/wood/base_color.png",
 //                                                     "from": "file", "detail": "wood.png"}, ...},
@@ -64,9 +69,15 @@ struct ThumbnailSpec {
 // every material with the material bakers of catalog/MaterialJobs.h ("direct", then "eevee_render" over the
 // material's own UV square, one tile 1 m across, at bake_size), writes them under kAssetMapsFolder, rebuilds
 // the material from them, and writes a scaled copy under kAssetPreviewFolder of any map larger than
-// kPreviewTextureSize, which asset.fbx uses. A material whose nodes use object or generated coordinates looks
-// different once baked over its UV square (warning material_approximated); one that cannot be baked at all
-// keeps a constant image of its base color value (warning material_approximated too). Never fails the job.
+// kPreviewTextureSize, which asset.fbx uses. A material whose nodes use object or generated coordinates is, with
+// surface_bake, baked over the model's own surface instead: every object using it gets the UV map "PlynthBake"
+// (a smart projection of all of them packed together, kBakeMarginPixels apart at bake_size), and each channel is
+// drawn with Eevee from the surface laid out in that UV map, with the coordinates the nodes read taken from the
+// surface's real place, so the maps match the material as it looked on the model. Its maps entry then has
+// "uv_map": "PlynthBake" (null or left out: the model's first UV map). Without surface_bake, or for nodes that
+// depend on the view (Fresnel, Layer Weight, Light Path, Camera Data, Ambient Occlusion, Bevel), the result
+// still looks different (warning material_approximated). Cycles is never used. A material that cannot be baked
+// at all keeps a constant image of its base color value (warning material_approximated too). Never fails the job.
 // A failed render does not fail the job: thumbnail.file is null and thumbnail.error says why. A failed
 // asset.fbx does not fail it either: fbx_file is null with the warning fbx_failed.
 // Thumbnails are rendered with Eevee only. There is no engine choice and no other
@@ -77,10 +88,13 @@ struct CleanupJob {
     std::string assetId;
     std::filesystem::path outputFolder;
     double scale = 1.0; // multiplies the size after the file's own units are applied
+    int rotateX = 0;    // degrees, 0, 90, 180 or 270, turned first, about the world X axis
+    int rotateY = 0;    // degrees, the same, turned second, about the world Y axis; rotateZ comes third
     int rotateZ = 0;    // degrees, 0, 90, 180 or 270, turned before the pivot is set
     long long triangleWarning = kDefaultTriangleWarning;
     ThumbnailSpec thumbnail;
     int bakeSize = 1024; // pixels across a baked material map; the same limits as kDefaultBakeSize in MaterialJobs.h
+    bool surfaceBake = true;
 };
 
 // render_thumbnail: open an existing asset.blend without changing it, measure it when asked, render
@@ -124,6 +138,7 @@ struct AssetJobOutput {
     // cleanup only: the measured supports, empty when the worker wrote none (an older worker); BadFile when they
     // are not a valid list
     std::optional<std::vector<AssetSupport>> supports;
+    std::vector<AssetPart> parts; // cleanup only: empty when the worker wrote none (an older worker)
     bool thumbnailRendered = false;
     std::string thumbnailEngine;
     std::string thumbnailError;

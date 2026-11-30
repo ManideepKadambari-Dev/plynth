@@ -9,7 +9,8 @@ from . import Step
 from .. import registry, shading
 from ..jobs import WorkerError
 from ..materials import CHANNELS, ImageMissing, read_pixels, read_size, to_bytes, write_png
-from ..materials import bakers
+from ..materials import bakers, coordinates
+from ..materials.bakers import eevee_surface
 from ..materials.sources import blend
 from ..registry import CLEANUP_STEPS
 
@@ -24,19 +25,6 @@ NONE_ENTRY = {"file": None, "from": "none", "detail": ""}
 GLASS_OPACITY = 0.25
 BLACK_LEVEL = 2.0 / 255.0
 
-# Nodes whose result depends on the object or the view, so it looks different on the flat UV square.
-OBJECT_BOUND = {
-    "ShaderNodeNewGeometry", "ShaderNodeObjectInfo", "ShaderNodeCameraData", "ShaderNodeLayerWeight",
-    "ShaderNodeFresnel", "ShaderNodeLightPath", "ShaderNodeAmbientOcclusion", "ShaderNodeBevel",
-    "ShaderNodeTangent", "ShaderNodeAttribute", "ShaderNodeVertexColor", "ShaderNodeWireframe",
-    "ShaderNodeParticleInfo", "ShaderNodeHairInfo", "ShaderNodePointInfo", "ShaderNodeVolumeInfo",
-    "ShaderNodeUVAlongStroke", "ShaderNodeTexEnvironment", "ShaderNodeTexSky",
-}
-# Procedural textures that use generated (object bound) coordinates when nothing is linked to Vector.
-GENERATED_BY_DEFAULT = {
-    "ShaderNodeTexNoise", "ShaderNodeTexVoronoi", "ShaderNodeTexMusgrave", "ShaderNodeTexWave",
-    "ShaderNodeTexMagic", "ShaderNodeTexGradient", "ShaderNodeTexChecker", "ShaderNodeTexBrick",
-}
 # The render settings the Eevee baker changes, put back after the maps are made.
 SETTINGS = (
     ("render", ("engine", "resolution_x", "resolution_y", "resolution_percentage", "filepath", "filter_size",
@@ -69,35 +57,8 @@ def unique_key(name, used):
     return key
 
 
-# Returns the nodes that feed one node, the node included.
-def upstream(node):
-    seen = {}
-    pending = [node]
-    while pending:
-        current = pending.pop()
-        if current.name in seen:
-            continue
-        seen[current.name] = current
-        for socket in current.inputs:
-            for link in socket.links:
-                pending.append(link.from_node)
-    return list(seen.values())
-
-
-# Says whether a node reads something the UV square does not have: object, view or generated coordinates.
-def is_object_bound(node):
-    kind = node.bl_idname
-    if kind in OBJECT_BOUND:
-        return True
-    if kind == "ShaderNodeTexCoord":
-        return any(output.is_linked and output.name != "UV" for output in node.outputs)
-    if kind in GENERATED_BY_DEFAULT:
-        return not node.inputs["Vector"].is_linked
-    if kind == "ShaderNodeTexImage":
-        return node.projection != "FLAT"
-    if kind == "ShaderNodeGroup" and node.node_tree is not None:
-        return any(is_object_bound(inner) for inner in node.node_tree.nodes)
-    return False
+upstream = coordinates.upstream
+is_object_bound = coordinates.is_object_bound
 
 
 # Returns the Principled BSDF to read a material from, possibly one made from a node group, a mix of shaders or
@@ -206,6 +167,54 @@ def default_plan(material, channel):
     return blend.value_plan(channel, principled.inputs[blend.SOCKETS[channel]])
 
 
+# Returns the plan of a channel for a bake over the model's surface: a node reference marked for the surface baker
+# when anything feeds the channel, or the plan itself when it is a plain value or colour.
+def surface_plan(material, channel, plan, principled):
+    if plan.kind in ("value", "color"):
+        return plan
+    if plan.kind == "node":
+        return plan._replace(node=dict(plan.node, surface=True))
+    socket = principled.inputs[blend.SOCKETS[channel]]
+    found = blend.resolve_link(socket)
+    if found is None:
+        return plan
+    node, out = found
+    if node.bl_idname == "ShaderNodeTexImage" and (node.image is None or node.image.size[0] == 0):
+        return blend.value_plan(channel, socket)
+    reference = {"material": material.name, "node": node.name, "socket": list(node.outputs).index(out),
+                 "surface": True}
+    return blend.ChannelPlan(channel, "node", None, None, reference)
+
+
+# Says whether any channel is fed by nodes that read object or generated coordinates a surface bake can give.
+def wants_surface(material, plans):
+    for plan in plans.values():
+        if plan.kind == "node" and coordinates.feedable_nodes(material.node_tree.nodes[plan.node["node"]]):
+            return True
+    return False
+
+
+# Gives the material's objects the UV map PlynthBake and returns the plans of all its channels laid out in it, or
+# None when the material needs no surface bake or could not be unwrapped (the reason is then added to reasons). Every
+# channel of the material must use the same layout, so images and values that were copied over are drawn again.
+def plan_surface(ctx, material, plans, reasons):
+    if not ctx.params.get("surface_bake", False) or not wants_surface(material, plans):
+        return None
+    try:
+        layout = eevee_surface.prepare(ctx, material)
+    except (WorkerError, RuntimeError, TypeError, ValueError) as error:
+        reasons.append("it could not be unwrapped for a bake over its surface (%s)" % getattr(error, "message", error))
+        return None
+    ctx.state.setdefault("surface_layouts", {})[material.name] = layout
+    ctx.state.setdefault("uv_maps", {})[material.name] = eevee_surface.UV_NAME
+    principled = principled_of(material)
+    converted = {channel: surface_plan(material, channel, plan, principled) for channel, plan in plans.items()}
+    normal = plans.get("normal")
+    if normal is not None and normal.kind in ("file", "directx"):
+        reasons.append("its normal map keeps the directions of the model's own UV layout")
+    return converted
+
+
 # Makes one map with the first baker that can. Returns its entry, or None when there is no map.
 def bake_plan(ctx, plan, folder):
     entries = sorted(registry.BAKERS.all(), key=lambda pair: pair[1].order)
@@ -223,6 +232,11 @@ def make_material_maps(ctx, material, key, glass=None):
     os.makedirs(folder, exist_ok=True)
     plans = plans_of(ctx, material, output, glass)
     reasons = []
+    surface = False
+    if plans is not None:
+        laid_out = plan_surface(ctx, material, plans, reasons)
+        if laid_out is not None:
+            plans, surface = laid_out, True
     if plans is None:
         plans = constant_plans(material)
         reasons.append("it has no Principled BSDF")
@@ -236,7 +250,10 @@ def make_material_maps(ctx, material, key, glass=None):
             label = channel.replace("_", " ")
             if plan.kind == "node":
                 node = material.node_tree.nodes[plan.node["node"]]
-                if any(is_object_bound(n) for n in upstream(node)):
+                if surface:
+                    if coordinates.blocking_nodes(node):
+                        reasons.append("its %s depends on the view or on data the maps cannot keep" % label)
+                elif any(is_object_bound(n) for n in upstream(node)):
                     reasons.append("its %s uses object or generated coordinates" % label)
             try:
                 entry = bake_plan(ctx, plan, folder)
@@ -347,9 +364,9 @@ def remember_scene():
 
 
 # Rebuilds a material from its maps in textures/maps/. Saving asset.blend makes the image paths relative.
-def rebuild_material(output, material, maps):
+def rebuild_material(output, material, maps, uv_map=None):
     paths = {channel: absolute(output, entry) for channel, entry in maps.items() if entry["file"]}
-    shading.apply_maps(material, paths)
+    shading.apply_maps(material, paths, uv_map)
 
 
 # Lists the image files the rebuilt materials use, relative to the output folder, and deletes the copies of
@@ -386,14 +403,18 @@ def run(ctx):
     finally:
         restore()
     for material, key, maps, glass in made:
+        uv_map = ctx.state.get("uv_maps", {}).get(material.name)
         try:
-            rebuild_material(output, material, maps)
+            rebuild_material(output, material, maps, uv_map)
             if glass is not None:
                 keep_glass(material, glass)
             previews = {channel: preview_entry(output, key, channel, entry) for channel, entry in maps.items()}
         except (shading.MapError, ValueError, OSError) as error:
             raise WorkerError("save_failed", "The maps of %s could not be used: %s" % (material.name, error))
-        ctx.state["material_maps"].append({"name": material.name, "maps": maps, "preview_maps": previews})
+        entry = {"name": material.name, "maps": maps, "preview_maps": previews}
+        if uv_map:
+            entry["uv_map"] = uv_map
+        ctx.state["material_maps"].append(entry)
     bpy.data.orphans_purge(do_recursive=True)
     update_textures(ctx)
     print("Made the maps of %d materials in %.2f s" % (len(made), time.monotonic() - started))

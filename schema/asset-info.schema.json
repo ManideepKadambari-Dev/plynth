@@ -80,7 +80,22 @@
         "properties": {
           "name": { "type": "string", "minLength": 1 },
           "maps": { "$ref": "#/definitions/maps" },
-          "preview_maps": { "$ref": "#/definitions/maps" }
+          "preview_maps": { "$ref": "#/definitions/maps" },
+          "uv_map": { "description": "PlynthBake when the maps were baked over the model's own surface; null or missing: the model's first UV map.", "type": ["string", "null"] }
+        }
+      }
+    },
+    "parts": {
+      "description": "The mesh objects of asset.blend by name, with the material names of their slots. Missing in files written before 0.3.0; such an asset is cleaned once more when it is refreshed.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "materials", "triangles"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+          "materials": { "type": "array", "items": { "type": "string" } },
+          "triangles": { "type": "integer", "minimum": 0 }
         }
       }
     },

@@ -779,7 +779,13 @@ int main()
     } else if (task == "cleanup_asset") {
         const fs::path folder = pathFrom(params["output_folder"].get<std::string>());
         const bool fromBlend = params["source"]["format"].get<std::string>() == "blend";
-        writeFile(folder / "asset.blend", fromBlend ? "CLEANED:" + params["source"]["file"].get<std::string>() : "FAKEBLEND");
+        const int turnX = params.value("rotate_x", 0);
+        const int turnY = params.value("rotate_y", 0);
+        const int turnZ = params.value("rotate_z", 0);
+        const bool standsUp = turnX != 0 || turnY != 0;
+        std::string blendText = fromBlend ? "CLEANED:" + params["source"]["file"].get<std::string>() : "FAKEBLEND";
+        if (standsUp || turnZ != 0) blendText += ":turn=" + std::to_string(turnX) + "," + std::to_string(turnY) + "," + std::to_string(turnZ);
+        writeFile(folder / "asset.blend", blendText);
         const bool fbxWritten = mode != "no_fbx";
         if (fbxWritten) writeFile(folder / "asset.fbx", "FAKEFBX");
         else result["warnings"].push_back(Json{{"code", "fbx_failed"}, {"message", "Fake asset.fbx failure"}});
@@ -793,6 +799,7 @@ int main()
         }
         const bool zip = params["source"]["format"].get<std::string>() == "zip";
         Json output = measures(true);
+        if (standsUp) output["size"] = Json{{"width", 0.5}, {"depth", 0.9}, {"height", 0.5}};
         Json textures = Json::array();
         Json maps = Json::object();
         for (const char* channel : {"base_color", "normal", "roughness", "metallic"}) {
@@ -810,8 +817,9 @@ int main()
         output["missing_textures"] = Json::array();
         output["thumbnail"] = thumbnail;
         output["supports"] = Json::array();
+        output["parts"] = Json::array({Json{{"name", "fake_part"}, {"materials", Json::array({"Fake"})}, {"triangles", 12}}});
         Json ordered = Json::object();
-        for (const char* key : {"blend_file", "fbx_file", "picked_file", "size", "triangles", "objects", "materials", "textures", "missing_textures", "material_maps", "thumbnail", "supports"}) {
+        for (const char* key : {"blend_file", "fbx_file", "picked_file", "size", "triangles", "objects", "materials", "textures", "missing_textures", "material_maps", "thumbnail", "supports", "parts"}) {
             ordered[key] = output[key];
         }
         result["output"] = ordered;

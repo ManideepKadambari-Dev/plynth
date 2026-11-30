@@ -25,7 +25,11 @@ struct QueueItem {
     Kind kind = Kind::Import;
     State state = State::Waiting;
     QString title;       // file name, or the asset name for a render
-    QString assetId;     // for a render
+    QString assetId;     // for a render or a turn
+    bool turn = false;   // a Refresh item that turns the asset upright first
+    int turnX = 0;       // quarter turns in degrees, used when turn is set
+    int turnY = 0;
+    int turnZ = 0;
     QString stage;       // "Waiting", "Preparing", the worker's step text, "Saving"
     int percent = 0;     // 0 to 100
     QString message;     // the failure, in plain words
@@ -55,6 +59,9 @@ public:
     int enqueueInbox(const QString& path);
     // Adds a measure and thumbnail render of an asset. Does nothing when one is already waiting.
     int enqueueRefresh(const QString& assetId, const QString& assetName);
+    // Adds "turn this asset upright": the cleanup job again with these quarter turns, then a new thumbnail. Does
+    // nothing when a render or turn of the asset is already waiting.
+    int enqueueTurn(const QString& assetId, const QString& assetName, int turnX, int turnY, int turnZ);
 
     const std::vector<QueueItem>& items() const { return items_; }
     // The item with this id, or null.

@@ -223,6 +223,10 @@ void StoreImports::queuePicks(const FabImportDialog& dialog, const QString& orig
             request.source.file = toPath(pick.zip);
             request.importer = dialog.importer();
             request.importerOptions = pick.options;
+            request.rotateX = pick.rotateX;
+            request.rotateY = pick.rotateY;
+            request.bakeSize = pick.bakeSize;
+            request.surfaceBake = pick.surfaceBake;
             request.keepOriginal = keep;
             assets_.enqueueRequest(request, origin);
         }
@@ -258,6 +262,10 @@ void StoreImports::pickModel(int queueItemId)
     request.source.file = file;
     request.importer = importer;
     request.importerOptions = picks.front().options;
+    request.rotateX = picks.front().rotateX;
+    request.rotateY = picks.front().rotateY;
+    request.bakeSize = picks.front().bakeSize;
+    request.surfaceBake = picks.front().surfaceBake;
     request.keepOriginal = dialog.keepZips();
     assets_.dismiss(queueItemId);
     assets_.enqueueRequest(request, origin);

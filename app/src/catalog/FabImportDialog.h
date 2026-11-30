@@ -32,6 +32,10 @@ public:
     struct Pick {
         QString zip;
         nlohmann::ordered_json options; // the per import options: model and maps
+        int rotateX = 0;                // quarter turns made before the import, in degrees
+        int rotateY = 0;
+        int bakeSize = 1024;            // pixels across a baked material map
+        bool surfaceBake = true;        // bake over the model's own surface
     };
 
     // importer is the importer the dry run and the import name, kFabImporterId from the Fab card, or empty
@@ -66,6 +70,10 @@ private:
         QCheckBox* leaveOut = nullptr;
         bool ready = false;
         std::vector<TextureChoice> textures;
+        int rotateX = 0;
+        int rotateY = 0;
+        int bakeSize = 1024;
+        bool surfaceBake = true;
     };
 
     void buildPage(int index);
@@ -75,6 +83,7 @@ private:
     void chooseModel(int index, const QString& entry);
     void chooseChannel(int index, const QString& entry, const QString& channel);
     void chooseMaterial(int index, const QString& entry, const QString& material);
+    void addImportOptions(int index);
     TextureChoice& choiceFor(int index, const QString& entry);
     void writeMaps(int index);
     QStringList typedMaterials() const;
