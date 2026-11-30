@@ -164,6 +164,15 @@ Answer assetsInfo(const RunContext& context, const IdOptions& options) {
     entry["objects"] = read.info.objects;
     entry["materials"] = read.info.materials;
     entry["textures"] = read.info.textures;
+    Json parts = Json::array();
+    for (const AssetPart& part : read.info.parts.value_or(std::vector<AssetPart>{})) {
+        Json item = Json::object();
+        item["name"] = part.name;
+        item["materials"] = part.materials;
+        item["triangles"] = part.triangles;
+        parts.push_back(std::move(item));
+    }
+    entry["parts"] = std::move(parts);
     entry["warnings"] = std::move(warnings);
     entry["blender_version"] = read.info.blenderVersion;
     return success(command, std::move(entry));

@@ -4128,6 +4128,9 @@ Options:
 - `--license <id>`: a license from `assets licenses`. It wins over any license an importer gives. Default: the importer's license, otherwise `unknown`. See "Which license a Fab zip gets" below.
 - `--scale <number>`: multiply the size of the model. Use it when the file has other units, for example `--scale 0.01` for a model drawn in centimetres.
 - `--rotate <0|90|180|270>`: turn the model about the vertical axis. Use it when the front of the model does not face the way Plynth expects (see the user guide).
+- `--rotate-x <0|90|180|270>`, `--rotate-y <0|90|180|270>`: turn the model about the X axis and then the Y axis, before `--rotate`. Use them for a model that lies on its back or its side, such as one made with Y up. Default: 0. `assets orient` does the same for an asset already in the library.
+- `--bake-size <pixels>`: the width of a material map that Blender makes by baking, a power of two from 256 to 4096. Default: 1024.
+- `--no-surface-bake`: a material whose nodes use object or generated coordinates is normally baked over the model's own surface, so the maps look like the material did on the model. With this flag it is baked over the material's own UV square instead, which can look different and gives the warning `material_approximated`.
 - `--keep-original`: keep a zip after the import. Without it, an imported zip goes to the Windows Recycle Bin. Files and folders you point at are never touched, only zips.
 - `--importer <id>`: use this importer instead of the best match. `assets importers` lists the ids. An unknown id is `not_found`.
 - `--option <key=value>`: an option for the importer. Repeat for several. A dotted key makes nested options, so `maps.*.base_color=<entry>` sets one texture. A value that is valid JSON is read as JSON (`max_texture_size=2048`, `formats=["gltf","fbx"]`), anything else is text. A value without `=` is `invalid_value`. Options you do not give come from the saved ones (see `library integration set`). A material name with a dot in it needs the JSON form (see "Fab zips" below).
@@ -4147,11 +4150,36 @@ Problems with the model are warnings in the top level `warnings` list. The impor
 
 Cleanup warning codes: `high_polycount` (more triangles than the limit in the settings), `scale_suspicious` (largest side above 30 m or below 0.02 m), `missing_texture` (a texture file could not be found), `removed_objects` (cameras, lights or empties were removed), `unsupported_object`, `fbx_failed` (`asset.fbx`, which the app uses for the live 3D preview of the asset, could not be written; the asset itself is fine).
 
-Refusals: an ending no importer reads is `invalid_value` and names the endings. Text that is neither a file nor a BlenderKit address is `invalid_value` too. A rotation that is not 0, 90, 180 or 270 is `invalid_value`. A file that Blender cannot turn into a model is `blender_failed` with the reason. No Blender is `blender_not_found`. No library is `no_library`. Nothing is left in the library after a failed import.
+Refusals: an ending no importer reads is `invalid_value` and names the endings. Text that is neither a file nor a BlenderKit address is `invalid_value` too. A rotation that is not 0, 90, 180 or 270 is `invalid_value`, and so is a `--bake-size` that is not a power of two from 256 to 4096. A file that Blender cannot turn into a model is `blender_failed` with the reason. No Blender is `blender_not_found`. No library is `no_library`. Nothing is left in the library after a failed import.
 
 ```json
 {"ok":false,"command":"assets import","error":{"code":"invalid_value","message":"The rotation must be 0, 90, 180 or 270 degrees."}}
 ```
+
+### assets orient
+
+Turns an asset that is already in the library, for a model that lies on its back or its side. Blender runs the cleanup again on the asset's own `asset.blend` with these quarter turns, and the new `asset.blend`, `asset.fbx`, textures and thumbnail replace the old ones. The name, categories, tags, license and source stay. The size is measured again.
+
+```
+plynth assets orient chair --x 90
+plynth assets orient sofa --x 90 --z 180 --update-items --project D:\Demo\Flat
+```
+
+Options:
+
+- `<id>`: the asset.
+- `--x <0|90|180|270>`: turn about the X axis first. Default: 0.
+- `--y <0|90|180|270>`: turn about the Y axis second. Default: 0.
+- `--z <0|90|180|270>`: turn about the vertical axis third. Default: 0.
+- `--update-items`: give every item of this asset in the project its new size, as one undo step. Without it, placed items keep their old size until you run `item swap <id> <asset>` for each. The project is the one `--project` names (the same rule as every project command).
+
+Give at least one turn. The answer holds the asset entry, the turns that were made, `thumbnail_failed` and `items_updated`, the number of items that got a new size (0 without `--update-items`).
+
+```json
+{"ok":true,"command":"assets orient","result":{"asset":{"id":"sofa","name":"Sofa","categories":["sofa"],"tags":[],"license":"unknown","source":{"kind":"local_file","reference":"sofa.fbx","imported_at":"2026-11-21T16:40:56Z"},"size":{"width":2.0,"depth":0.9,"height":0.85},"triangles":800,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/sofa/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/sofa"},"turns":{"x":90,"y":0,"z":180},"thumbnail_failed":false,"items_updated":2}}
+```
+
+Refusals: a turn that is not 0, 90, 180 or 270, or one that is missing, is `invalid_value` or `bad_arguments`. An unknown asset is `not_found`. No Blender is `blender_not_found`. A failed run is `blender_failed` and the asset is left as it was.
 
 ### Store imports
 
@@ -4335,14 +4363,14 @@ plynth assets list --category chair
 
 ### assets info
 
-Shows one asset with more detail: the entry above plus the number of objects, the materials, the textures, the warnings from the last cleanup and the Blender version that cleaned it.
+Shows one asset with more detail: the entry above plus the number of objects, the materials, the textures, the parts (one per mesh object, with the material names of its slots and its triangle count), the warnings from the last cleanup and the Blender version that cleaned it. `parts` is an empty list for an asset cleaned before parts were recorded; `assets rescan` lists it for a refresh.
 
 ```
 plynth assets info chair_2
 ```
 
 ```json
-{"ok":true,"command":"assets info","result":{"id":"chair_2","name":"Tiny chair","categories":[],"tags":["small"],"license":"own_work","source":{"kind":"local_file","reference":"chair.obj","imported_at":"2026-11-21T16:40:58Z"},"size":{"width":0.0045,"depth":0.005,"height":0.009},"triangles":72,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/chair_2/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/chair_2","objects":6,"materials":["Fabric","Wood"],"textures":["textures/chair_wood.png"],"warnings":[{"code":"scale_suspicious","message":"The largest side is 0.0090 m, which is very small. The file may use other units. Import with a scale (for example --scale 100)."}],"blender_version":"5.2.0"}}
+{"ok":true,"command":"assets info","result":{"id":"chair_2","name":"Tiny chair","categories":[],"tags":["small"],"license":"own_work","source":{"kind":"local_file","reference":"chair.obj","imported_at":"2026-11-21T16:40:58Z"},"size":{"width":0.0045,"depth":0.005,"height":0.009},"triangles":72,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/chair_2/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/chair_2","objects":6,"materials":["Fabric","Wood"],"textures":["textures/chair_wood.png"],"parts":[{"name":"chair_seat","materials":["Fabric"],"triangles":36},{"name":"chair_legs","materials":["Wood"],"triangles":36}],"warnings":[{"code":"scale_suspicious","message":"The largest side is 0.0090 m, which is very small. The file may use other units. Import with a scale (for example --scale 100)."}],"blender_version":"5.2.0"}}
 ```
 
 An unknown id is `not_found`.

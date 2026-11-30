@@ -15,6 +15,7 @@ add_executable(plynth_cli_tests
     SettingsCliTests.cpp
     UpdateCliTests.cpp
     AssetCliTests.cpp
+    AssetOrientCliTests.cpp
     LibraryCliTests.cpp
     DoctorCliTests.cpp
     ImportCliTests.cpp
