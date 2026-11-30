@@ -30,7 +30,6 @@ Item {
     readonly property real orbitSpeed: 0.4
     readonly property real zoomStep: 0.88
     readonly property real fbxUnit: 0.01
-    readonly property real shadowBias: 5
     readonly property real lookSpeed: 0.25
     readonly property real flyPitchLimit: 89.9
     readonly property real flySpeedPerSize: 0.4
@@ -50,6 +49,9 @@ Item {
     }
     // How far the camera is from the far side of the building, so the far clip plane never cuts it.
     property real farReach: 0
+
+    // Shadow bias in metres: about one shadow map texel, so it stops acne but is far smaller than a wall's thickness.
+    readonly property real shadowBias: Math.max(0.03, Math.min(0.12, root.buildingSize * 0.004))
 
     readonly property bool topOrtho: scene.orthoScale > 0
 
@@ -457,8 +459,9 @@ Item {
             probeExposure: Theme.probeExposure * scene.skyScale
             aoEnabled: true
             aoStrength: Theme.aoStrength
-            aoDistance: 0.5
-            aoSoftness: 50
+            aoDistance: 0.25
+            aoSoftness: 30
+            aoBias: 0.03
             aoSampleRate: 3
             aoDither: true
         }

@@ -96,7 +96,7 @@
     "skyHorizonColor": "#D6D8DA",
     "groundHorizonColor": "#B4B2AE",
     "groundBottomColor": "#8A8884",
-    "aoStrength": 60
+    "aoStrength": 35
   },
   "effects": {
     "overlayAlpha": 150,
