@@ -10,6 +10,7 @@
 #include "plynth/core/Stairs.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/catalog/AssetInfo.h"
+#include "railings/RailingAssetUse.h"
 
 #include "PlanRingClean.h"
 #include "parts/RoofCuts.h"
@@ -509,10 +510,13 @@ Json finishLightsJson(const FloorFinish& finish)
     return list;
 }
 
+Json railingAssetsJson(const std::vector<RailingAssetPlacement>& placements);
+
 // One floor as the worker reads it.
 Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::vector<CollisionShape>* collision,
                const GeneratorFloorBuild* generators, const MaterialUsable& usable, const FloorFinish* finish,
-               const std::vector<BuildPart>* parts, const std::vector<StripLight>* lights)
+               const std::vector<BuildPart>* parts, const std::vector<StripLight>* lights,
+               const std::vector<RailingAssetPlacement>* railingAssets)
 {
     Json solids = Json::array();
     for (const WallSolid& s : f.wallSolids) {
@@ -585,6 +589,7 @@ Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::
         for (const StripLight& light : *lights) list.push_back(stripLightToJson(light));
         json["strip_lights"] = std::move(list);
     }
+    if (railingAssets && !railingAssets->empty()) json["railing_assets"] = railingAssetsJson(*railingAssets);
     return json;
 }
 
@@ -1297,6 +1302,60 @@ std::optional<BuildSeverity> buildSeverityFromName(std::string_view name)
 }
 
 // Works out the build plan of a project without generators.
+namespace {
+
+// What the part makers may ask of the library about an asset: whether it is broken and how big it is.
+PartAssetLookup partAssetLookup(const BuildAssetSource& assets)
+{
+    if (!assets) return {};
+    return [&assets](std::string_view id) -> std::optional<PartAssetState> {
+        const std::optional<BuildAssetState> state = assets(id);
+        if (!state) return std::nullopt;
+        return PartAssetState{state->broken, state->problem, state->size};
+    };
+}
+
+// The catalog posts and panels of the railings of one floor, and their assets added to the job's list.
+std::vector<RailingAssetPlacement> floorRailingAssets(const Project& project, const Floor& floor, const std::vector<double>& levels,
+                                                      const BuildAssetSource& assets, std::map<std::string, BuildAsset>& used)
+{
+    std::vector<RailingAssetPlacement> out;
+    const PartAssetLookup lookup = partAssetLookup(assets);
+    if (!lookup) return out;
+    for (const Railing& railing : floor.railings) {
+        if (!railing.postAsset && !railing.panelAsset) continue;
+        const railing::RailingAssetUse use = railing::railingAssetUse(floor, railing, lookup);
+        for (RailingAssetPlacement& placement :
+             railingAssetPlacements(project.plan, floor, railing, levels, use.postSize, use.panelSize)) {
+            const std::optional<BuildAssetState> state = assets(placement.build.asset);
+            if (!state) continue;
+            used.emplace(placement.build.asset, BuildAsset{placement.build.asset, state->blendFile, state->materials});
+            out.push_back(std::move(placement));
+        }
+    }
+    return out;
+}
+
+// The "railing_assets" of a floor in the job (schema/blender-job-railing-assets.schema.json).
+Json railingAssetsJson(const std::vector<RailingAssetPlacement>& placements)
+{
+    Json list = Json::array();
+    for (const RailingAssetPlacement& p : placements) {
+        Json entry = Json::object();
+        entry["railing"] = p.railing;
+        entry["role"] = std::string(railingAssetRoleName(p.role));
+        entry["object"] = p.object;
+        entry["asset"] = p.build.asset;
+        entry["location"] = xyz(p.build.location);
+        entry["rotation_z"] = p.build.rotationZ;
+        entry["scale"] = xyz(p.build.scale);
+        list.push_back(std::move(entry));
+    }
+    return list;
+}
+
+}
+
 BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, const BuildMaterialSource& materials)
 {
     return makeBuildPlan(project, assets, materials, nullptr, std::nullopt);
@@ -1484,6 +1543,7 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
                 input.floorIndex = index;
                 input.levels = &levels;
                 input.floors = &plan.floors;
+                input.asset = partAssetLookup(assets);
                 const PartSink sink{&plan.floorParts.back(), &plan.stripLights.back(), floor.id};
                 for (RoofCut& cut : takeMakerOutput(maker->floorParts(input), *maker, sink, partObjects, plan.problems)) {
                     for (std::size_t k = 0; k < plan.floors.size(); ++k) {
@@ -1494,6 +1554,7 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
             }
             for (const std::size_t k : recut) plan.collision[k] = floorCollision(project.plan.floors[k], plan.floors[k]);
         }
+        plan.railingAssets.push_back(floorRailingAssets(project, floor, levels, assets, used));
         FloorFinish finish;
         finish.floor = floor.id;
         {
@@ -1740,7 +1801,8 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
                                    generators == plan.generators.floors.end() ? nullptr : &*generators, usable,
                                    finish == plan.finish.end() ? nullptr : &*finish,
                                    index < plan.floorParts.size() ? &plan.floorParts[index] : nullptr,
-                                   index < plan.stripLights.size() ? &plan.stripLights[index] : nullptr));
+                                   index < plan.stripLights.size() ? &plan.stripLights[index] : nullptr,
+                                   index < plan.railingAssets.size() ? &plan.railingAssets[index] : nullptr));
     }
     params["floors"] = std::move(floors);
     if (!plan.siteParts.empty()) {

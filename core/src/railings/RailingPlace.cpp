@@ -153,15 +153,32 @@ void addPlaced(BuildPart& part, const RunFrame& frame, const std::vector<Railing
 
 }
 
+// Says whether a line of runs closes on itself.
+bool lineIsClosed(const std::vector<RailingRun>& runs)
+{
+    const auto same = [](const Vec3& a, const Vec3& b) { return std::hypot(a.x - b.x, a.y - b.y) < 1e-6; };
+    return runs.size() >= 3 && same(runs.back().end, runs.front().start);
+}
+
+// The input of one run of a line.
+RailingRunInput runInputOf(const std::vector<RailingRun>& runs, std::size_t i, double height)
+{
+    RailingRunInput input;
+    input.length = std::hypot(runs[i].end.x - runs[i].start.x, runs[i].end.y - runs[i].start.y);
+    input.height = height;
+    input.postAtStart = true;
+    input.postAtEnd = !lineIsClosed(runs) && i + 1 == runs.size();
+    return input;
+}
+
 // Places the style's pieces along every run, with mitres at the corners and a collision box per run.
 void addRuns(BuildPart& part, const std::vector<RailingRun>& runs, const RailingStyle& style, double height,
-             const std::string& railSlot, const std::string& glassSlot)
+             const std::string& railSlot, const std::string& glassSlot, LeaveOut leaveOut)
 {
     if (runs.empty()) return;
     std::vector<std::optional<Vec2>> directions;
     for (const RailingRun& run : runs) directions.push_back(directionOf(run));
-    const auto same = [](const Vec3& a, const Vec3& b) { return std::hypot(a.x - b.x, a.y - b.y) < 1e-6; };
-    const bool closed = runs.size() >= 3 && same(runs.back().end, runs.front().start);
+    const bool closed = lineIsClosed(runs);
     const std::size_t last = runs.size() - 1;
 
     for (std::size_t i = 0; i < runs.size(); ++i) {
@@ -180,7 +197,18 @@ void addRuns(BuildPart& part, const std::vector<RailingRun>& runs, const Railing
         runInput.postAtStart = true;
         runInput.postAtEnd = !closed && i == last;
         const std::vector<RailingPiece> pieces = style.run(runInput);
-        addPlaced(part, frame, pieces, railSlot, glassSlot);
+        if (!leaveOut.posts && !leaveOut.infill) {
+            addPlaced(part, frame, pieces, railSlot, glassSlot);
+        } else {
+            std::vector<RailingPiece> kept;
+            for (const RailingPiece& piece : pieces) {
+                const bool post = piece.role == RailingPiece::Role::Post;
+                const bool infill = piece.role == RailingPiece::Role::Infill || piece.role == RailingPiece::Role::Glass;
+                if ((post && leaveOut.posts) || (infill && leaveOut.infill)) continue;
+                kept.push_back(piece);
+            }
+            addPlaced(part, frame, kept, railSlot, glassSlot);
+        }
 
         const double half = halfWidthOf(pieces);
         RunFrame square = frame;

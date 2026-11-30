@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -111,6 +112,17 @@ struct StripLight {
     bool operator==(const StripLight&) const = default;
 };
 
+// What the library says about one asset, for a maker that places catalog assets (RailingAssets.h): broken when
+// the asset is Broken or its file is gone (problem says why), size when it has been measured.
+struct PartAssetState {
+    bool broken = false;
+    std::string problem;
+    std::optional<ItemSize> size;
+};
+
+// Says what the library has for an asset id. Empty when it is not in the library.
+using PartAssetLookup = std::function<std::optional<PartAssetState>(std::string_view assetId)>;
+
 // What a maker is given.
 struct PartInput {
     const Project* project = nullptr;     // the resolved project
@@ -118,6 +130,7 @@ struct PartInput {
     std::size_t floorIndex = 0;
     const std::vector<double>* levels = nullptr; // floorElevations, ground floor at 0
     const std::vector<FloorBuild>* floors = nullptr; // everything made so far, roofs included
+    PartAssetLookup asset;                // empty when there is no library: catalog assets are not used
 };
 
 // What a maker gives for one call.
