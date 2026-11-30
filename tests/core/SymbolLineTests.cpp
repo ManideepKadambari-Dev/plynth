@@ -46,9 +46,9 @@ void requireBalconyRailing(const ProposedRailing& r)
 {
     REQUIRE_FALSE(r.closed);
     REQUIRE(r.points.size() == 4);
-    const auto near = [&](const Vec2& p, double x, double y) { return std::hypot(p.x - x, p.y - y) < 0.12; };
-    const bool forward = near(r.points[0], 2.0, 2.9) && near(r.points[1], 2.0, 1.0) && near(r.points[2], 5.0, 1.0) && near(r.points[3], 5.0, 2.9);
-    const bool backward = near(r.points[3], 2.0, 2.9) && near(r.points[2], 2.0, 1.0) && near(r.points[1], 5.0, 1.0) && near(r.points[0], 5.0, 2.9);
+    const auto closeTo = [&](const Vec2& p, double x, double y) { return std::hypot(p.x - x, p.y - y) < 0.12; };
+    const bool forward = closeTo(r.points[0], 2.0, 2.9) && closeTo(r.points[1], 2.0, 1.0) && closeTo(r.points[2], 5.0, 1.0) && closeTo(r.points[3], 5.0, 2.9);
+    const bool backward = closeTo(r.points[3], 2.0, 2.9) && closeTo(r.points[2], 2.0, 1.0) && closeTo(r.points[1], 5.0, 1.0) && closeTo(r.points[0], 5.0, 2.9);
     REQUIRE((forward || backward));
     REQUIRE(r.height == Approx(kDefaultDetectedRailingHeight));
     REQUIRE(r.style == "posts_rails");

@@ -191,15 +191,15 @@ Score score(const ExpectedPlan& expected, const DetectionResult& found)
 // The lowest score each detector may get on each plan. They sit a little under what the detectors reach now,
 // so a change that makes detection worse fails the test and a change that makes it better is visible in the
 // printed table and lets the floor be raised.
-struct Floor {
+struct ScoreFloor {
     double walls;
     double openings;
     double doors;
 };
 
-const std::map<std::pair<std::string, std::string>, Floor>& floors()
+const std::map<std::pair<std::string, std::string>, ScoreFloor>& floors()
 {
-    static const std::map<std::pair<std::string, std::string>, Floor> table = {
+    static const std::map<std::pair<std::string, std::string>, ScoreFloor> table = {
         {{"orthogonal", "thick-walls"}, {0.95, 1.0, 1.0}},
         {{"area", "thick-walls"}, {0.95, 1.0, 1.0}},
         {{"orthogonal", "outline-walls"}, {0.0, 1.0, 1.0}},
@@ -232,7 +232,7 @@ TEST_CASE("detectors score on the drawn test set", "[core][detection][score]") {
             const Score s = score(expected, found);
             std::printf("%-12s %-14s %6.3f %9.3f %6.3f  %d of %zu, %d of %zu\n", detector.c_str(), plan.c_str(), s.walls,
                         s.openings, s.doors, s.wallCount, expected.walls.size(), s.openingCount, expected.openings.size());
-            const Floor& floor = floors().at({detector, plan});
+            const ScoreFloor& floor = floors().at({detector, plan});
             INFO(detector << " on " << plan);
             CHECK(s.walls >= floor.walls);
             CHECK(s.openings >= floor.openings);
