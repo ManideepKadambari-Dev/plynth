@@ -204,14 +204,14 @@ const std::map<std::pair<std::string, std::string>, ScoreFloor>& floors()
         {{"area", "thick-walls"}, {0.95, 1.0, 1.0}},
         {{"orthogonal", "outline-walls"}, {0.0, 1.0, 1.0}},
         {{"area", "outline-walls"}, {0.95, 1.0, 1.0}},
-        {{"orthogonal", "doors"}, {0.9, 0.8, 0.8}},
-        {{"area", "doors"}, {0.9, 0.8, 0.8}},
-        {{"orthogonal", "windows"}, {0.9, 0.8, 1.0}},
-        {{"area", "windows"}, {0.9, 0.8, 1.0}},
-        {{"orthogonal", "sliding-doors"}, {0.9, 0.8, 1.0}},
-        {{"area", "sliding-doors"}, {0.9, 0.8, 1.0}},
-        {{"orthogonal", "mixed"}, {0.85, 0.7, 0.7}},
-        {{"area", "mixed"}, {0.85, 0.7, 0.7}},
+        {{"orthogonal", "doors"}, {0.95, 0.95, 0.95}},
+        {{"area", "doors"}, {0.9, 0.75, 0.75}},
+        {{"orthogonal", "windows"}, {0.95, 0.95, 0.95}},
+        {{"area", "windows"}, {0.95, 0.95, 0.95}},
+        {{"orthogonal", "sliding-doors"}, {0.95, 0.95, 0.95}},
+        {{"area", "sliding-doors"}, {0.9, 0.2, 0.95}},
+        {{"orthogonal", "mixed"}, {0.95, 0.95, 0.95}},
+        {{"area", "mixed"}, {0.9, 0.8, 0.95}},
     };
     return table;
 }

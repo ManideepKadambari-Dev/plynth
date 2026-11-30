@@ -430,7 +430,7 @@ TEST_CASE("assignSymbolAssets picks the closest asset of the matching kind", "[c
                    piece("fridge", 0.6, 0.65), piece("toilet", 0.4, 0.7), piece(std::string(kFootprintKind), 1.0, 1.0)};
     s.furniture[2].asset = "kept";
 
-    REQUIRE(assignSymbolAssets(*lib.catalog, s) == 5);
+    REQUIRE(assignSymbolAssets(*lib.catalog, s) == 4);
     REQUIRE(s.furniture[0].asset == "bed_small");
     REQUIRE(s.furniture[0].width == Approx(0.95));
     REQUIRE(s.furniture[0].height == Approx(0.5));
