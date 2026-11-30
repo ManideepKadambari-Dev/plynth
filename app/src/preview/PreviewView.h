@@ -36,6 +36,8 @@ public:
     // The parts of the build in fbx's folder as scene parts, floors named by their place in floorIds. Empty
     // when there is no parts.json or none of its files is there.
     static QList<ModelView::Part> readParts(const std::filesystem::path& fbx, const std::vector<std::string>& floorIds);
+    // Lights the scene with the project's sun and sky.
+    void setLighting(const plynth::Lighting& lighting);
     void setPreset(ModelView::Preset preset);
     ModelView::Preset preset() const;
 

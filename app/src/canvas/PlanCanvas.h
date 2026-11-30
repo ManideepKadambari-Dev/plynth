@@ -19,6 +19,7 @@ class QGraphicsScene;
 
 namespace plynth::app {
 
+class Compass;
 class Tool;
 
 // One wall of the overlay: its band as drawn, with curves and rounded corners, in scene units (image pixels).
@@ -364,6 +365,9 @@ public:
     // whether it is drawn. An empty image draws nothing.
     void setBuilding3d(const QImage& image, const QRectF& sceneRect);
     void setBuilding3dShown(bool shown);
+    // The compass in the top right corner of the plan: its north in degrees clockwise from up, and whether it shows.
+    void setNorth(double degrees);
+    void setCompassShown(bool shown);
     // Image alignment: while on, a left drag moves the plan image and the arrow keys nudge it. The canvas only
     // reports the gestures; the tools turn them into commands.
     void setAlignMode(bool on);
@@ -412,6 +416,7 @@ protected:
     void focusOutEvent(QFocusEvent* event) override;
     void enterEvent(QEnterEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void placeCompass();
     void showEvent(QShowEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
@@ -466,6 +471,8 @@ private:
     QImage building3d_;
     QRectF building3dRect_;
     bool building3dShown_ = false;
+    Compass* compass_ = nullptr;
+    bool compassShown_ = true;
     SelectionKind selectionKind_ = SelectionKind::None;
     QString selectionId_;
     double gridStep_ = 0.0;

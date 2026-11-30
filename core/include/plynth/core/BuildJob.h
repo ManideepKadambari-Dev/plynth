@@ -59,7 +59,12 @@ using Json = nlohmann::ordered_json;
 //                "generator_items": [generator item, ...],
 //                "trim": [trim, ...], "dressing": [prop, ...], "lights": [light, ...],
 //                "parts": [part, ...], "strip_lights": [strip light, ...]}],
-//    "site_parts": [part, ...]}
+//    "site_parts": [part, ...], "lighting": lighting}
+//   lighting (schema/blender-job-lighting.schema.json): {"sun": {"direction": [x, y, z], "energy", "azimuth",
+//   "elevation"} or null, "sky": {"strength", "top_colour", "horizon_colour"} or null}, from resolveLighting
+//   (Lighting.h) of the project; always written. The worker's step "lighting" (order after "lights") adds the
+//   Sun lamp and the world sky to building.blend only; building.fbx, the preview parts and every export leave
+//   both out.
 //   parts, strip_lights and site_parts are the build parts (BuildParts.h, schema/blender-job-parts.schema.json),
 //   each left out when empty. trim, dressing and lights are left out when empty, and an opening carries "asset" only when a catalog door or window is
 //   fitted (schema/blender-job-finish.schema.json):

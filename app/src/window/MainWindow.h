@@ -425,6 +425,8 @@ private:
     void refreshOverlay();
     void refreshPreview();
     void applyPreviewRoofOptions();
+    void applyLighting();
+    void setLightingPart(bool sun, bool on);
     void refreshProblemMarkers();
     void refreshBuilding3d();
     void buildFinished(const plynth::BuildReport& report);
@@ -509,6 +511,9 @@ private:
     QAction* roofSectionsAction_ = nullptr;
     QAction* showRoofs3dAction_ = nullptr;
     QAction* cutAtFloorAction_ = nullptr;
+    QAction* sunAction_ = nullptr;
+    QAction* skyAction_ = nullptr;
+    QAction* compassAction_ = nullptr;
     QAction* problemsOnPlanAction_ = nullptr;
     BuildPanel* buildPanel_ = nullptr;
     ExportController* exporter_ = nullptr;

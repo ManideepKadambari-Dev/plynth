@@ -2169,6 +2169,52 @@ Lists the light strips of a floor, with `--floor <id>` (default: the first floor
 {"ok":true,"command":"light-strip list","result":{"floor":"f1","light_strips":[{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0}]}}
 ```
 
+### Sun and sky
+
+Every project has one sun and one sky light. The build puts them into `building.blend`, the app's 3D view shows them and `render` draws with them. FBX exports and engine links carry neither, since a game level has its own sun. The settings are saved in `project.json` and can be undone like any other change.
+
+The sun's place is given in one of two ways. In `time` mode it follows the time of day: a simple model of the day of the equinox, in solar time, at the latitude given, with `--north` saying which way north lies on the plan (degrees clockwise from the top of the plan image, so 0 means the top of the image faces north). In `direction` mode `--azimuth` (degrees from north, clockwise, 90 is east) and `--elevation` (degrees above the horizon) give the place directly, and the time and latitude are kept but not used.
+
+### lighting show
+
+```
+plynth lighting show
+```
+
+```json
+{"ok":true,"command":"lighting show","result":{"sun":{"enabled":true,"mode":"time","time":15.0,"latitude":45.0,"north":0.0,"azimuth":225.0,"elevation":40.0,"strength":1.0},"sky":{"enabled":true,"strength":1.0},"resolved":{"azimuth":236.1,"elevation":35.3,"direction":[0.47,0.31,-0.58],"sun_energy":4.0}}}
+```
+
+`sun` and `sky` are the saved settings. `resolved` is where the sun stands with them, as the build uses it: `azimuth` and `elevation` in degrees, `direction` the unit vector from the sun toward the building in build coordinates, and `sun_energy` the lamp's strength in watts per square metre (4 times the sun strength).
+
+### lighting set
+
+Changes the sun or the sky. What you leave out stays. Give at least one option. All changes are one step.
+
+| Option | Meaning |
+|---|---|
+| `--sun on\|off` | Switches the sun. |
+| `--mode time\|direction` | How the sun's place is given. Without it, `--time` or `--latitude` switch to `time` and `--azimuth` or `--elevation` switch to `direction`. |
+| `--time <hours>` | Solar time, at least 0 and below 24. 12 is noon. In `time` mode the sun must be at least 2 degrees above the horizon at that time and latitude. |
+| `--latitude <degrees>` | -66 to 66. |
+| `--north <degrees>` | At least 0 and below 360. |
+| `--azimuth <degrees>` | At least 0 and below 360. |
+| `--elevation <degrees>` | 2 to 90. |
+| `--sun-strength <number>` | 0 to 10. 1 is a clear day, 0 gives no sunlight. |
+| `--sky on\|off` | Switches the sky light. |
+| `--sky-strength <number>` | 0 to 10. |
+| `--project <folder>` | The project. Default: the current folder. |
+
+```
+plynth lighting set --time 9 --latitude 52 --north 90
+plynth lighting set --azimuth 120 --elevation 35 --sun-strength 1.2
+plynth lighting set --sun off --sky-strength 2
+```
+
+The answer has the shape of `lighting show`. A value out of range, a sun below the horizon in `time` mode ("The sun is below the horizon at 5.0 h.") and an `on` or `off` or mode value that is none of them are `invalid_value`. No option, a `--time` or `--latitude` together with `--azimuth` or `--elevation` without `--mode`, and a value that is not a number are `bad_arguments`. It follows the edit rules of every command that changes the project.
+
+Run `build` again to put the new sun into `building.blend`. `render` and the app's 3D view follow the settings at once.
+
 ### The site and the foundation band
 
 The site is what lies round the building at ground level: the ground, paths and other flat surfaces, fences, boundary walls and their gates. The foundation band is a plinth round the bottom of the outer walls of the ground floor. All of it is drawn on the plan of the ground floor (`ground_floor`, or the lowest floor) in plan metres, so these commands take no `--floor`.
@@ -3568,6 +3614,8 @@ plynth render --view top --out renders/top.png
 plynth render --size 1920x1080 --yaw 200 --pitch 35 --out renders/back.png
 plynth render --floor f1 --view top
 plynth render --no-roofs
+plynth render --time 9 --out renders/morning.png
+plynth render --sun-azimuth 120 --sun-elevation 35 --out renders/low-sun.png
 ```
 
 | Option | Meaning |
@@ -3579,7 +3627,12 @@ plynth render --no-roofs
 | `--pitch <degrees>` | How far the camera looks down, 2 to 89.9. Default: the view's. |
 | `--floor <id>` | Cuts the building at this floor: it and the floors below are shown, the floors above and this floor's roofs and slab are not. The id is looked up in the last build. |
 | `--no-roofs` | Hides every roof. |
+| `--time <hours>` | Lights this picture with the sun at this solar time, 0 up to below 24, using the project's latitude and north, with the sun switched on. The project is not changed. |
+| `--sun-azimuth <degrees>` | Lights this picture with the sun at this azimuth from north, 0 up to below 360. Goes with `--sun-elevation`. |
+| `--sun-elevation <degrees>` | The sun's height above the horizon for this picture, 2 to 90. Goes with `--sun-azimuth`. |
 | `--project <folder>` | The project. Default: the current folder. |
+
+Without `--time` or the two sun options the picture uses the project's sun and sky (`lighting show`). `--time` cannot be combined with `--sun-azimuth` and `--sun-elevation`.
 
 The camera always frames the whole building, or what is left of it after the cut, as tightly as the picture allows.
 
@@ -3599,8 +3652,8 @@ An existing picture is replaced only by a good new one. When a render fails or i
 |---|---|
 | `not_found` | The project has never been built ("Build the project first."), or the last build has no floor with the `--floor` id. |
 | `in_use` | A build or an export of the project is running. Render when it ends. |
-| `invalid_value` | The size, yaw, pitch or output file is out of range, or `--size` is not two whole numbers such as `1280x720`. |
-| `bad_arguments` | `--view` is not `three-quarter` or `top`, or `--yaw` or `--pitch` is not a number. Exit 2. |
+| `invalid_value` | The size, yaw, pitch, sun time, sun direction or output file is out of range, or the sun is below the horizon at the `--time`, or `--size` is not two whole numbers such as `1280x720`. |
+| `bad_arguments` | `--view` is not `three-quarter` or `top`, or `--yaw`, `--pitch` or a sun option is not a number, `--sun-azimuth` or `--sun-elevation` is given without the other, or `--time` is given with them. Exit 2. |
 | `cannot_write` | The picture or its folder could not be written. |
 | `graphics_unavailable` | The 3D view cannot start on this machine. |
 | `render_failed` | The 3D view gave no usable picture within the time limit of 60 seconds. |
@@ -3637,7 +3690,7 @@ What the picture shows, in the colors of the plan view:
 | `--grid` | Adds a 1 m grid, stronger every 5 m, and a scale bar in the bottom left corner. The grid steps up to 5 m or 25 m when 1 m lines would sit too close. |
 | `--project <folder>` | The project. Default: the current folder. |
 
-`--view`, `--yaw`, `--pitch` and `--no-roofs` belong to pictures of the build and are refused with `--plan`, and `--no-image`, `--no-labels` and `--grid` are refused without it.
+`--view`, `--yaw`, `--pitch`, `--no-roofs`, `--time`, `--sun-azimuth` and `--sun-elevation` belong to pictures of the build and are refused with `--plan`, and `--no-image`, `--no-labels` and `--grid` are refused without it.
 
 ```json
 {"ok":true,"command":"render","result":{"file":"D:/Plans/MyApartment/renders/plan-f1.png","width":2000,"height":1412,"scale":181.818,"origin":{"x":-0.55,"y":-0.55},"floor":"f1","image":true,"labels":[{"id":"f1","kind":"floor","x":7,"y":7,"width":141,"height":43},{"id":"r2","kind":"room","x":1380,"y":690,"width":128,"height":43}]}}

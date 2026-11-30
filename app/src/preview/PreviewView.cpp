@@ -341,6 +341,12 @@ void PreviewView::fit()
         scene_->fit();
 }
 
+// Hands the project's sun and sky to the scene.
+void PreviewView::setLighting(const plynth::Lighting& lighting)
+{
+    scene_->setLighting(lighting);
+}
+
 // Switches the camera angle and the checked button.
 void PreviewView::setPreset(ModelView::Preset preset)
 {

@@ -69,6 +69,7 @@ std::vector<CommandSpec> renderCommands();
 std::vector<CommandSpec> packCommands();
 std::vector<CommandSpec> lightCommands();
 std::vector<CommandSpec> lightStripCommands();
+std::vector<CommandSpec> lightingCommands();
 std::vector<CommandSpec> siteCommands();
 std::vector<CommandSpec> foundationCommands();
 std::vector<CommandSpec> trimCommands();

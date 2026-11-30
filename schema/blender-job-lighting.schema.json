@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:blender-job-lighting:1",
+  "title": "Plynth build job sun and sky",
+  "description": "The \"lighting\" field of a build job (blender-job.schema.json, build params): the project's sun and sky as core resolved them (Lighting.h). The build adds them to building.blend only: a sun lamp named Sun (custom property plynth_kind \"sun\") in the scene collection, and the world's sky light. building.fbx, the preview parts and every export leave both out. Left out of the job: no sun lamp, and the world keeps its neutral look as before. Directions are world coordinates (X plan x, Y minus plan y, Z up).",
+  "type": "object",
+  "required": ["sun", "sky"],
+  "additionalProperties": false,
+  "properties": {
+    "sun": {
+      "description": "null: no sun lamp.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["direction", "energy", "azimuth", "elevation"],
+          "additionalProperties": false,
+          "properties": {
+            "direction": { "description": "Unit vector from the sun toward the building. The lamp is turned so it shines along it.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+            "energy": { "description": "The sun lamp's strength in watts per square metre.", "type": "number", "minimum": 0 },
+            "azimuth": { "description": "Degrees from north, clockwise seen from above. For the record only.", "type": "number" },
+            "elevation": { "description": "Degrees above the horizon. For the record only.", "type": "number" }
+          }
+        }
+      ]
+    },
+    "sky": {
+      "description": "null: the world keeps its neutral look.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["strength", "top_colour", "horizon_colour"],
+          "additionalProperties": false,
+          "properties": {
+            "strength": { "type": "number", "minimum": 0 },
+            "top_colour": { "description": "Linear RGB 0 to 1.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+            "horizon_colour": { "description": "Linear RGB 0 to 1.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } }
+          }
+        }
+      ]
+    }
+  }
+}

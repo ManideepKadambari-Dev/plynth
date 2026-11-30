@@ -5,6 +5,7 @@
 #include "canvas/RailingPaint.h"
 #include "canvas/StairPaint.h"
 #include "building/ProblemMark.h"
+#include "canvas/Compass.h"
 #include "theme/Theme.h"
 #include "tools/Tool.h"
 
@@ -129,6 +130,9 @@ PlanCanvas::PlanCanvas(QWidget* parent)
     setFocusPolicy(Qt::StrongFocus);
     setDragMode(QGraphicsView::NoDrag);
     setMouseTracking(true);
+    compass_ = new Compass(viewport());
+    compass_->resize(compass_->sizeHint());
+    placeCompass();
     viewport()->setMouseTracking(true);
     setToolTip(tr("Plan sheet. Wheel zooms at the cursor. Middle drag or Space and drag pans."));
     emptyText_ = defaultEmptyText();
@@ -1751,12 +1755,34 @@ void PlanCanvas::enterEvent(QEnterEvent* event)
 void PlanCanvas::resizeEvent(QResizeEvent* event)
 {
     QGraphicsView::resizeEvent(event);
+    placeCompass();
     if (!hasImage())
         return;
     if (fitMode_)
         applyFit();
     else
         updateSceneRect();
+}
+
+// Turns the compass arrow.
+void PlanCanvas::setNorth(double degrees)
+{
+    compass_->setNorth(degrees);
+}
+
+// Shows or hides the compass.
+void PlanCanvas::setCompassShown(bool shown)
+{
+    compassShown_ = shown;
+    compass_->setVisible(shown);
+}
+
+// Puts the compass in the top right corner of the view.
+void PlanCanvas::placeCompass()
+{
+    const int margin = Theme::instance().unit() * 3;
+    compass_->move(viewport()->width() - compass_->width() - margin, margin);
+    compass_->raise();
 }
 
 // Fits once the real size is known, in case the image was loaded before the first show.

@@ -1732,6 +1732,40 @@ Status checkBuildable(const Plan& plan)
     return fail(ErrorCode::InvalidValue, "The plan has no walls to build.");
 }
 
+namespace {
+
+// Rounds a number to six places so the job text is the same on every machine.
+double sixPlaces(double value)
+{
+    return std::round(value * 1e6) / 1e6 + 0.0;
+}
+
+// The "lighting" field of a build job: the project's sun and sky as resolveLighting works them out.
+Json lightingJson(const Lighting& lighting)
+{
+    const ResolvedLighting resolved = resolveLighting(lighting);
+    Json out = Json::object();
+    if (resolved.sun) {
+        out["sun"] = {{"direction", Json::array({sixPlaces(resolved.direction[0]), sixPlaces(resolved.direction[1]),
+                                                 sixPlaces(resolved.direction[2])})},
+                      {"energy", sixPlaces(resolved.sunEnergy)},
+                      {"azimuth", sixPlaces(resolved.position.azimuth)},
+                      {"elevation", sixPlaces(resolved.position.elevation)}};
+    } else {
+        out["sun"] = nullptr;
+    }
+    if (resolved.sky) {
+        out["sky"] = {{"strength", sixPlaces(resolved.skyStrength)},
+                      {"top_colour", Json::array({kSkyTopColour[0], kSkyTopColour[1], kSkyTopColour[2]})},
+                      {"horizon_colour", Json::array({kSkyHorizonColour[0], kSkyHorizonColour[1], kSkyHorizonColour[2]})}};
+    } else {
+        out["sky"] = nullptr;
+    }
+    return out;
+}
+
+}
+
 // Makes the build job.
 Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSettings& settings,
                   const std::filesystem::path& projectFolder, std::string_view jobId,
@@ -1829,6 +1863,7 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
         for (const BuildPart& part : plan.siteParts) site.push_back(buildPartToJson(part));
         params["site_parts"] = std::move(site);
     }
+    params["lighting"] = lightingJson(project.settings.lighting);
     return makeBlenderJob(kBuildTask, jobId, resultFile, std::move(params));
 }
 

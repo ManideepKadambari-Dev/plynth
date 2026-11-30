@@ -222,6 +222,7 @@
                 }
               },
               "floors": { "type": "array", "items": { "$ref": "#/definitions/buildFloor" } },
+              "lighting": { "$ref": "urn:plynth:schema:blender-job-lighting:1" },
               "site_parts": { "description": "The build parts of the site, in a collection named Site. Missing when there is none.", "type": "array", "items": { "$ref": "#/definitions/buildPart" } },
               "generators": {
                 "description": "Each generator file a built generator item uses, once, sorted by id (core/include/plynth/core/GeneratorBuild.h). Empty when there are none.",

@@ -6,6 +6,7 @@
 
 #include <charconv>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -26,6 +27,9 @@ struct RenderCliOptions {
     bool noImage = false;
     bool noLabels = false;
     bool grid = false;
+    std::optional<double> time;
+    std::optional<double> sunAzimuth;
+    std::optional<double> sunElevation;
     CLI::Option* viewOption = nullptr;
     CLI::Option* yawOption = nullptr;
     CLI::Option* pitchOption = nullptr;
@@ -62,6 +66,10 @@ Answer renderPlan(const RunContext& context, const RenderCliOptions& o) {
     if (given(o.viewOption) || given(o.yawOption) || given(o.pitchOption) || o.noRoofs) {
         return badArguments(command, "bad_arguments",
                             "--view, --yaw, --pitch and --no-roofs are for pictures of the build, not with --plan.");
+    }
+    if (o.time || o.sunAzimuth || o.sunElevation) {
+        return badArguments(command, "bad_arguments",
+                            "--time, --sun-azimuth and --sun-elevation are for pictures of the build, not with --plan.");
     }
     PlanRenderOptions options;
     if (!o.size.empty() && !readNumber(o.size, options.picture.longSide)) {
@@ -124,6 +132,27 @@ Answer renderProject(const RunContext& context, const RenderCliOptions& o) {
     }
     options.showRoofs = !o.noRoofs;
     options.out = pathFromUtf8(o.out);
+    if (o.time && (o.sunAzimuth || o.sunElevation)) {
+        return badArguments(command, "bad_arguments",
+                            "Give --time or --sun-azimuth with --sun-elevation, not both.");
+    }
+    if (o.sunAzimuth.has_value() != o.sunElevation.has_value()) {
+        return badArguments(command, "bad_arguments", "--sun-azimuth and --sun-elevation go together.");
+    }
+    if (o.time || o.sunAzimuth) {
+        // The picture's sun starts from the project's, with the sun switched on.
+        Lighting lighting = document.project().settings.lighting;
+        lighting.sun.enabled = true;
+        if (o.time) {
+            lighting.sun.mode = SunMode::Time;
+            lighting.sun.time = *o.time;
+        } else {
+            lighting.sun.mode = SunMode::Direction;
+            lighting.sun.azimuth = *o.sunAzimuth;
+            lighting.sun.elevation = *o.sunElevation;
+        }
+        options.lighting = lighting;
+    }
 
     const SceneRenderer renderer = context.host != nullptr ? context.host->render : SceneRenderer{};
     const RenderReport report = renderBuilding(folder, document.project(), options, renderer, stopToken(context));
@@ -166,6 +195,17 @@ std::vector<CommandSpec> renderCommands() {
                        "Cut the building at this floor: show it and the floors below, without its roofs. With --plan: "
                        "the floor to draw (default: the first).");
         sub.add_flag("--no-roofs", options->noRoofs, "Hide every roof.");
+        sub.add_option("--time", options->time,
+                       "Light this picture with the sun at this solar time, 0 to below 24 (the project's latitude and "
+                       "north, the sun switched on). The project is not changed.")
+            ->type_name("hours");
+        sub.add_option("--sun-azimuth", options->sunAzimuth,
+                       "Light this picture with the sun at this azimuth from north, 0 to below 360. Needs "
+                       "--sun-elevation. The project is not changed.")
+            ->type_name("degrees");
+        sub.add_option("--sun-elevation", options->sunElevation,
+                       "The sun's height above the horizon for this picture, 2 to 90. Needs --sun-azimuth.")
+            ->type_name("degrees");
         sub.add_flag("--no-image", options->noImage, "With --plan: leave the plan image out and draw the marks only.");
         sub.add_flag("--no-labels", options->noLabels, "With --plan: leave the id labels out.");
         sub.add_flag("--grid", options->grid, "With --plan: add a 1 m grid and a scale bar.");

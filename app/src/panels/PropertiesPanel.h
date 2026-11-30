@@ -50,6 +50,7 @@ class ItemLookGroup;
 class RailingGroup;
 class SlatScreenGroup;
 class FoundationGroup;
+class LightingGroup;
 class SiteGroup;
 struct MaterialHooks;
 class TrimGroup;
@@ -405,6 +406,7 @@ private:
     TrimGroup* trimGroup_ = nullptr;
     VariationGroup* variationGroup_ = nullptr;
     FoundationGroup* foundationGroup_ = nullptr;
+    LightingGroup* lightingGroup_ = nullptr;
     SiteGroup* siteGroup_ = nullptr;
 
     QLabel* lightId_ = nullptr;
