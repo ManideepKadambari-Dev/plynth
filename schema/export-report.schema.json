@@ -124,7 +124,76 @@
         }
       }
     },
+    "budget_line": { "description": "One plain line on the game budget, for example \"12 of 16 materials, 240 slots\". Added to the answers of the command line, not saved in the report file.", "type": ["string", "null"] },
     "part_slot_count": { "description": "How many part slots the export made. Added to the answers of plynth export and plynth export report, not saved in the report file.", "type": "integer", "minimum": 0 },
+    "budget": {
+      "description": "What the export holds measured against the project's game budget (ExportBudgetReport.h). May be missing in older reports.",
+      "type": "object",
+      "required": ["limits", "materials", "furniture_materials", "slots", "max_mesh_slots", "max_slots_mesh", "textures", "texture_bytes", "drawn_triangles", "unique_triangles", "items", "instance_meshes", "placements", "hidden_faces_removed"],
+      "additionalProperties": false,
+      "properties": {
+        "limits": {
+          "type": "object",
+          "required": ["materials", "texture_size", "small_item_texture_size", "building_triangles", "item_triangles"],
+          "additionalProperties": false,
+          "properties": {
+            "materials": { "type": "integer", "minimum": 1 },
+            "texture_size": { "type": "integer", "minimum": 1 },
+            "small_item_texture_size": { "type": "integer", "minimum": 1 },
+            "building_triangles": { "type": "integer", "minimum": 1 },
+            "item_triangles": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "materials": { "description": "Unique materials of building parts, the ones the budget counts.", "type": "integer", "minimum": 0 },
+        "material_names": { "type": "array", "items": { "type": "string" } },
+        "furniture_materials": { "description": "Unique furniture materials, listed and not counted.", "type": "integer", "minimum": 0 },
+        "slots": { "description": "Material slots over every written mesh.", "type": "integer", "minimum": 0 },
+        "max_mesh_slots": { "type": "integer", "minimum": 0 },
+        "max_slots_mesh": { "type": "string" },
+        "textures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "width", "height", "source_width", "source_height", "bytes", "packed"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string" },
+              "width": { "type": "integer", "minimum": 0 },
+              "height": { "type": "integer", "minimum": 0 },
+              "source_width": { "type": "integer", "minimum": 0 },
+              "source_height": { "type": "integer", "minimum": 0 },
+              "bytes": { "type": "integer", "minimum": 0 },
+              "packed": { "description": "For a packed image the channels in R, G, B order; empty otherwise.", "type": "array", "items": { "enum": ["occlusion", "roughness", "metallic"] } }
+            }
+          }
+        },
+        "texture_bytes": { "type": "integer", "minimum": 0 },
+        "drawn_triangles": { "description": "Building meshes plus every instance placement.", "type": "integer", "minimum": 0 },
+        "unique_triangles": { "description": "Building meshes plus each instance mesh once.", "type": "integer", "minimum": 0 },
+        "items": {
+          "description": "Largest triangles first.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "kind", "placed", "instanced", "small", "triangles"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "kind": { "enum": ["asset", "generator"] },
+              "placed": { "type": "integer", "minimum": 0 },
+              "instanced": { "type": "boolean" },
+              "small": { "type": "boolean" },
+              "triangles": { "description": "Of one placement.", "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "instance_meshes": { "type": "integer", "minimum": 0 },
+        "placements": { "type": "integer", "minimum": 0 },
+        "hidden_faces_removed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "instances_file": { "description": "export/<Stem>_Instances.fbx, or null unless written.", "type": ["string", "null"] },
+    "instances_data": { "description": "export/<Stem>_instances.json, or null unless written.", "type": ["string", "null"] },
     "materials_file": { "description": "export/<Stem>_materials.json, or null unless written. May be missing in older reports.", "type": ["string", "null"] },
     "gameplay": {
       "description": "The gameplay data file (gameplay.schema.json). May be missing in older reports.",

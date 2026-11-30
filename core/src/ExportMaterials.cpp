@@ -160,6 +160,23 @@ std::string findTexture(const std::map<std::string, std::string>& copied, std::s
     return {};
 }
 
+// Finds the packed occlusion, roughness and metallic image of an owner, as "Textures/<file>". Empty when there is none.
+std::string findOrmTexture(const std::map<std::string, std::string>& copied, std::string_view prefix, const std::string& owner)
+{
+    const std::string stem = std::string(prefix) + owner + "_ORM";
+    if (const auto it = copied.find(lowered(stem)); it != copied.end()) return std::string(kExportTexturesFolder) + "/" + it->second;
+    return {};
+}
+
+// Empties the three maps a packed image replaces.
+void dropPackedMaps(ExportMaterial& entry)
+{
+    if (entry.ormTexture.empty()) return;
+    entry.textures[2].clear();
+    entry.textures[3].clear();
+    entry.textures[5].clear();
+}
+
 // A text that may be empty, as text or null.
 Json textOrNull(const std::string& text)
 {
@@ -247,6 +264,8 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
                 if (!entry.textures[channel].empty() || channelSource(m, channel).empty()) continue;
                 entry.textures[channel] = findTexture(copied, texturePrefix, identity.owner, channel);
             }
+            if (entry.ormTexture.empty()) entry.ormTexture = findOrmTexture(copied, texturePrefix, identity.owner);
+            dropPackedMaps(entry);
             keyOfSlot[slot] = entry.key;
             set.slots.push_back({slot, entry.key, slot, std::nullopt});
             continue;
@@ -282,6 +301,8 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
             if (channelSource(m, channel).empty()) continue;
             entry.textures[channel] = findTexture(copied, texturePrefix, identity.owner, channel);
         }
+        entry.ormTexture = findOrmTexture(copied, texturePrefix, identity.owner);
+        dropPackedMaps(entry);
         entry.baseColour = glass ? std::array<double, 3>{0.80, 0.88, 0.92} : std::array<double, 3>{0.8, 0.8, 0.8};
         entry.roughness = glass ? 0.05 : 0.5;
         entry.metallic = 0.0;
@@ -367,6 +388,7 @@ Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view buildi
     for (const ExportMaterial& m : set.materials) {
         Json textures = Json::object();
         for (std::size_t i = 0; i < kChannelCount; ++i) textures[kChannels[i].name] = textOrNull(m.textures[i]);
+        textures["orm"] = textOrNull(m.ormTexture);
         Json values = Json::object();
         values["base_color"] = triple(m.baseColour);
         values["roughness"] = m.roughness;

@@ -1,0 +1,61 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:export-instances:1",
+  "title": "Plynth export instances, version 1",
+  "description": "<Stem>_instances.json, written by core next to <Stem>_Instances.fbx when an export writes repeated assets once (an engine link asks for it). Each mesh of the instances file is at its own origin; every placement says where one copy goes. Engine neutral: an engine places the copies as instances of one mesh.",
+  "type": "object",
+  "required": ["format", "version", "building", "file", "frame", "meshes"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "plynth-export-instances" },
+    "version": { "const": 1 },
+    "building": { "description": "exportFileStem of the project name.", "type": "string", "minLength": 1 },
+    "file": { "description": "The instances FBX, next to this file.", "type": "string", "pattern": "^[A-Za-z0-9_.-]+_Instances\\.fbx$" },
+    "frame": {
+      "description": "The frame of every matrix: the building's, as in building.blend. An engine converts it as its FBX import converts the files.",
+      "type": "object",
+      "required": ["units", "up"],
+      "additionalProperties": false,
+      "properties": {
+        "units": { "const": "metres" },
+        "up": { "const": "z" }
+      }
+    },
+    "meshes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["mesh", "asset", "kind", "mirrored", "slots", "triangles", "placements"],
+        "additionalProperties": false,
+        "properties": {
+          "mesh": { "description": "The mesh name in the instances file.", "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+          "asset": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+          "kind": { "enum": ["item", "door", "window", "dressing", "railing"] },
+          "mirrored": { "description": "The asset mirrored on its own X axis, used by mirrored placements.", "type": "boolean" },
+          "slots": { "type": "integer", "minimum": 0 },
+          "triangles": { "type": "integer", "minimum": 0 },
+          "placements": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["id", "group", "matrix"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "description": "The plan id of the item, opening or railing; null for set dressing.", "type": ["string", "null"] },
+                "group": { "description": "The export group id the placement belongs to.", "type": "string", "minLength": 1 },
+                "matrix": {
+                  "description": "4 by 4 transform, row by row, metres; its determinant is always positive.",
+                  "type": "array",
+                  "minItems": 16,
+                  "maxItems": 16,
+                  "items": { "type": "number" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

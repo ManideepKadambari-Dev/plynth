@@ -78,8 +78,8 @@ struct FakeLinkScript {
                 result["assets"].push_back(Json{{"path", path}, {"kind", kind}, {"action", known ? "updated" : "created"}});
             };
             for (const Json& mesh : job["meshes"]) {
-                const std::string path = content + "/Meshes/" + mesh["asset"].get<std::string>();
-                asset(path, "static_mesh");
+                for (const Json& listed : mesh["assets"]) asset(content + "/Meshes/" + listed["asset"].get<std::string>(), "static_mesh");
+                const std::string path = content + "/Meshes/" + mesh["assets"][0]["asset"].get<std::string>();
                 const std::string label = mesh["actor"].get<std::string>();
                 const bool kept = !actors.insert(label).second;
                 result["actors"].push_back(Json{{"label", label}, {"asset", path}, {"action", kept ? "kept" : "spawned"}});
@@ -94,7 +94,7 @@ struct FakeLinkScript {
                 for (const std::string& stem : stems) asset(content + "/Textures/" + stem, "texture");
             }
             if (job["checks"].is_object() && job["checks"]["swap_probe"].is_string()) {
-                result["user_slots"] = Json::array({Json{{"mesh", content + "/Meshes/" + job["meshes"][0]["asset"].get<std::string>()},
+                result["user_slots"] = Json::array({Json{{"mesh", content + "/Meshes/" + job["meshes"][0]["assets"][0]["asset"].get<std::string>()},
                                                          {"slot", job["checks"]["swap_probe"]},
                                                          {"material", "/Engine/BasicShapes/BasicShapeMaterial"},
                                                          {"state", "kept"}}});
@@ -632,4 +632,64 @@ TEST_CASE("a send by hand does not go to another project unless that editor is c
     requireOk(runEngineLink(f.request).status);
     CHECK(f.editor->commands() == 1);
     CHECK(f.storedOptions().target->projectName == "Castle");
+}
+
+TEST_CASE("a send exports with the Unreal shaping and lists the meshes and instances in its job", "[core][link][budget]")
+{
+    LinkFixture f("link-shaping", 6940);
+    f.openEditor("Cottage");
+    const EngineLink* link = findEngineLink(kUnrealLinkId);
+    REQUIRE(link);
+    const ExportShaping shaping = link->shaping();
+    CHECK(shaping.removeHiddenFaces);
+    CHECK(shaping.instances);
+    CHECK(shaping.splitByFloor);
+    CHECK(shaping.translucentApart);
+    CHECK(shaping.maxMeshSlots == kUnrealMaxMeshSlots);
+    CHECK(shaping.packOrm);
+
+    const EngineLinkReport report = runEngineLink(f.request);
+    requireOk(report.status);
+
+    const nlohmann::json sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
+    CHECK(sent["profile"] == "unreal");
+    CHECK(sent["shaping"]["instances"] == true);
+    CHECK(sent["shaping"]["split_by_floor"] == true);
+    CHECK(sent["shaping"]["translucent_apart"] == true);
+    CHECK(sent["shaping"]["max_mesh_slots"] == 64);
+    CHECK(sent["shaping"]["pack_orm"] == true);
+    CHECK(sent["shaping"]["instances_file"] == "Square_Instances.fbx");
+
+    const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
+    INFO(schemaProblem("unreal-job.schema.json", job));
+    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+    REQUIRE(job["meshes"].size() == 1);
+    CHECK(job["meshes"][0]["assets"][0] == nlohmann::json{{"asset", "SM_Square_f1"}, {"translucent", false}});
+    CHECK(job["instances"] == nlohmann::json{{"file", "Square_Instances.fbx"}, {"placements_file", "Square_instances.json"}});
+    CHECK(fs::is_regular_file(f.work() / "out" / "Square_Instances.fbx"));
+    CHECK(fs::is_regular_file(f.work() / "out" / "Square_instances.json"));
+    CHECK(report.exported.instancesFile.filename() == "Square_Instances.fbx");
+    CHECK(report.exported.budget.instanceMeshes == 1);
+}
+
+TEST_CASE("a link that does not ask for shaping gets hidden face removal only", "[core][link][budget]")
+{
+    class PlainLink final : public EngineLink {
+    public:
+        std::string_view id() const override { return "plainlink"; }
+        std::string_view name() const override { return "Plain"; }
+        std::string_view description() const override { return "A link with no wishes."; }
+        ExportProfile profile() const override { return ExportProfile::Plain; }
+        EngineEditorSearch findEditors(std::chrono::milliseconds, std::stop_token) const override { return {}; }
+        Status deliver(const EngineDelivery&, EngineLinkReport&, const std::function<void(const EngineLinkProgress&)>&,
+                       std::stop_token) const override
+        {
+            return {};
+        }
+    };
+    const PlainLink link;
+    CHECK(link.shaping() == ExportShaping{});
+    CHECK(link.shaping().removeHiddenFaces);
+    CHECK_FALSE(link.shaping().instances);
+    CHECK(link.shaping().maxMeshSlots == 0);
 }

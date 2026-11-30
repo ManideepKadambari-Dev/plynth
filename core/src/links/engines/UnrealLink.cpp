@@ -43,6 +43,20 @@ public:
     }
     ExportProfile profile() const override { return ExportProfile::Unreal; }
 
+    // What Unreal Engine takes best: repeated assets once, one mesh per floor with glass apart and at most
+    // kUnrealMaxMeshSlots slots, and occlusion, roughness and metallic in one image.
+    ExportShaping shaping() const override
+    {
+        ExportShaping shaping;
+        shaping.removeHiddenFaces = true;
+        shaping.instances = true;
+        shaping.splitByFloor = true;
+        shaping.translucentApart = true;
+        shaping.maxMeshSlots = kUnrealMaxMeshSlots;
+        shaping.packOrm = true;
+        return shaping;
+    }
+
     // Pings for running Unreal editors and lists those that answered.
     EngineEditorSearch findEditors(std::chrono::milliseconds wait, std::stop_token stop) const override
     {

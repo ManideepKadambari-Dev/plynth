@@ -6,6 +6,7 @@
 
 #include "plynth/core/Build.h"
 #include "plynth/core/BuildJob.h"
+#include "plynth/core/ExportBudgetReport.h"
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/GameplayData.h"
 #include "plynth/core/JobProgress.h"
@@ -30,6 +31,7 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 
 namespace plynth {
@@ -47,6 +49,28 @@ void addPartSlotLabels(std::vector<UsedPartSlot>& used, const std::vector<PartSl
         if (!slot.label.empty()) continue;
         if (const auto found = byName.find(slot.name); found != byName.end()) slot.label = found->second->label;
     }
+}
+
+// The shared and part slot names whose material is translucent, worked out before the worker runs from the built
+// materials and the planned part slots (a part slot that names its shared slot), so the worker and the materials
+// file use the same rule.
+std::vector<std::string> translucentSlotNames(const std::vector<BuiltMaterial>& built, const std::vector<PartSlot>& parts,
+                                              const std::optional<LibraryPaths>& library)
+{
+    std::vector<UsedPartSlot> used;
+    for (const PartSlot& part : parts) {
+        if (!part.match.slot.empty()) used.push_back({part.name, part.match.slot, part.object, {}});
+    }
+    const ExportMaterialSet set = exportMaterialSet(built, used, parts, {}, {}, library);
+    std::set<std::string> translucentKeys;
+    for (const ExportMaterial& m : set.materials) {
+        if (m.blend == MaterialBlend::Translucent) translucentKeys.insert(m.key);
+    }
+    std::vector<std::string> names;
+    for (const ExportSlot& slot : set.slots) {
+        if (translucentKeys.count(slot.material) != 0) names.push_back(slot.slot);
+    }
+    return names;
 }
 
 using lockfile::createExclusive;
@@ -329,6 +353,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.kit.triangles = previous.report.kit.triangles;
                 report.partSlots = previous.report.partSlots;
                 report.materialsFile = previous.report.materialsFile;
+                report.instancesFile = previous.report.instancesFile;
+                report.instancesData = previous.report.instancesData;
             }
         }
         if (const Status written = writeReport(exportDir, report); !written.ok() && report.status.ok()) report.status = written;
@@ -407,9 +433,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // One material slot per part, named from the plan that was built and the objects of build/materials.json.
     std::vector<PartSlot> parts;
     if (builtPlan && materials.status.ok()) parts = partSlots(builtPlan->plan, builtMaterials, materials.objects);
-    const Json job = makeExportJob(boundsSource, groups, builtMaterials, buildState, request.settings, request.projectFolder, staging,
+    ExportSettings settings = request.settings;
+    settings.budget = request.project.settings.budget;
+    const std::vector<std::string> translucentSlots = translucentSlotNames(builtMaterials, parts, request.library);
+    const Json job = makeExportJob(boundsSource, groups, builtMaterials, buildState, settings, request.projectFolder, staging,
                                    report.jobId, work / pathFromUtf8(kResultFileName), kitInJob ? &kit : nullptr,
-                                   catalog ? &tileSizes : nullptr, &parts);
+                                   catalog ? &tileSizes : nullptr, &parts, &translucentSlots);
     report.steps.push_back({"prepare", since(prepareStart)});
 
     progress(ExportStage::Blender);
@@ -443,6 +472,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.emptyGroups = out.emptyGroups;
     report.partSlots = out.partSlots;
     addPartSlotLabels(report.partSlots, parts);
+
+    // The materials of this export, and what it holds measured against the project's budget. The budget check only
+    // warns, so it never changes whether the export is blocked.
+    const ExportMaterialSet materialSet = exportMaterialSet(builtMaterials, out.partSlots, parts, out.textures,
+                                                            unreal ? std::string_view("T_") : std::string_view(), request.library);
+    report.budget = measureExportBudget(settings.budget, out, &materialSet);
+    report.checks.push_back(budgetCheck(report.budget, settings.shaping));
 
     std::vector<std::string> failed;
     for (const QualityCheckResult& c : report.checks) {
@@ -496,11 +532,26 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // The materials file is written by core from the worker's texture list and part slots, for both profiles.
     const std::string materialsName = kitStem + std::string(kExportMaterialsSuffix);
     {
-        const ExportMaterialSet set = exportMaterialSet(builtMaterials, out.partSlots, parts, out.textures,
-                                                        unreal ? std::string_view("T_") : std::string_view(), request.library);
-        const std::string text = exportMaterialsToJson(set, kitStem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+        const std::string text = exportMaterialsToJson(materialSet, kitStem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
         if (const Status materialsWritten = fileio::writeAtomic(staging / pathFromUtf8(materialsName), text); !materialsWritten.ok()) {
             report.status = materialsWritten;
+            finish(true);
+            return report;
+        }
+    }
+
+    // The placements file is written by core, next to the instances file the worker made.
+    const std::string instancesDataName = kitStem + std::string(kInstancesDataSuffix);
+    const bool instancesWritten = out.instances.has_value();
+    if (instancesWritten) {
+        if (!fs::is_regular_file(staging / pathFromUtf8(out.instances->file), ec)) {
+            report.status = fail(ErrorCode::BlenderFailed, "Blender did not write " + out.instances->file + ".\nThe log is in " + pathToUtf8(report.logFile));
+            finish(true);
+            return report;
+        }
+        const std::string text = exportInstancesToJson(*out.instances, kitStem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+        if (const Status instancesStatus = fileio::writeAtomic(staging / pathFromUtf8(instancesDataName), text); !instancesStatus.ok()) {
+            report.status = instancesStatus;
             finish(true);
             return report;
         }
@@ -513,7 +564,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         for (const fs::path& old : previous.report.files) {
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
-        for (const fs::path& old : {previous.report.kit.file, previous.report.kit.layoutFile, previous.report.materialsFile}) {
+        for (const fs::path& old : {previous.report.kit.file, previous.report.kit.layoutFile, previous.report.materialsFile,
+                                    previous.report.instancesFile, previous.report.instancesData}) {
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
     }
@@ -537,6 +589,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             moved = moveInto(staging / pathFromUtf8(name), target) && moved;
         }
     }
+    if (instancesWritten) {
+        for (const std::string& name : {out.instances->file, instancesDataName}) {
+            const fs::path target = exportDir / pathFromUtf8(name);
+            fs::remove(target, ec);
+            moved = moveInto(staging / pathFromUtf8(name), target) && moved;
+        }
+    }
     const fs::path materialsTarget = exportDir / pathFromUtf8(materialsName);
     fs::remove(materialsTarget, ec);
     moved = moveInto(staging / pathFromUtf8(materialsName), materialsTarget) && moved;
@@ -555,6 +614,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         return report;
     }
     report.materialsFile = materialsTarget;
+    report.instancesFile = instancesWritten ? exportDir / pathFromUtf8(out.instances->file) : fs::path();
+    report.instancesData = instancesWritten ? exportDir / pathFromUtf8(instancesDataName) : fs::path();
     report.kit.written = kitWritten;
     report.kit.file = kitWritten ? exportDir / pathFromUtf8(out.kit->file) : fs::path();
     report.kit.layoutFile = kitWritten ? exportDir / pathFromUtf8(layoutName) : fs::path();
@@ -736,6 +797,9 @@ Json exportReportToJson(const ExportReport& report)
     }
     json["part_slots"] = std::move(usedSlots);
     json["materials_file"] = pathOrNull(report.materialsFile);
+    json["budget"] = exportBudgetToJson(report.budget);
+    json["instances_file"] = pathOrNull(report.instancesFile);
+    json["instances_data"] = pathOrNull(report.instancesData);
 
     Json steps = Json::array();
     for (const BuildStepTime& s : report.steps) steps.push_back(Json{{"step", s.step}, {"ms", s.ms}});
@@ -956,6 +1020,19 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
         if (json.contains("materials_file")) {
             const std::string materialsFile = optionalText(json, "materials_file", "");
             if (!materialsFile.empty()) report.materialsFile = pathFromUtf8(materialsFile);
+        }
+        if (json.contains("budget")) {
+            Status budgetStatus;
+            if (const std::optional<ExportBudgetReport> budget = exportBudgetFromJson(json["budget"], budgetStatus)) report.budget = *budget;
+            if (!budgetStatus.ok()) throw std::string("/budget");
+        }
+        if (json.contains("instances_file")) {
+            const std::string path = optionalText(json, "instances_file", "");
+            if (!path.empty()) report.instancesFile = pathFromUtf8(path);
+        }
+        if (json.contains("instances_data")) {
+            const std::string path = optionalText(json, "instances_data", "");
+            if (!path.empty()) report.instancesData = pathFromUtf8(path);
         }
         const Json& steps = array(json, "steps", "");
         for (std::size_t i = 0; i < steps.size(); ++i) {

@@ -2,6 +2,7 @@
 
 #include "Blender.h"
 #include "EditSession.h"
+#include "ExportBudgetReport.h"
 #include "ExportGroups.h"
 #include "ExportJob.h"
 #include "Library.h"
@@ -31,6 +32,8 @@ using Json = nlohmann::ordered_json;
 //   export/Textures/            the images of every exported material (ExportJob.h names them)
 //   export/<Stem>_Kit.fbx       the modular kit: unreal profile only, when the link's options switch it on (Kit.h)
 //   export/<Stem>_Kit_layout.json  where each kit piece goes, written by core into the staging folder
+//   export/<Stem>_Instances.fbx    the repeated assets once each, only when shaping.instances is on
+//   export/<Stem>_instances.json   where each copy goes (ExportBudgetReport.h, schema/export-instances.schema.json)
 //   export/<Stem>_materials.json   the materials and slots of the export, engine neutral (ExportMaterials.h);
 //                                  written for both profiles whenever the files are written
 // The gameplay data file is written for the unreal profile only, when the link's options switch it on. The
@@ -168,6 +171,9 @@ struct ExportReport {
     ExportLicenseReport licenses;
     std::vector<UsedPartSlot> partSlots;   // the part slots the export made
     std::filesystem::path materialsFile;   // export/<Stem>_materials.json, absolute; empty unless written
+    ExportBudgetReport budget;             // measureExportBudget of this export
+    std::filesystem::path instancesFile;   // export/<Stem>_Instances.fbx, absolute; empty unless written
+    std::filesystem::path instancesData;   // export/<Stem>_instances.json, absolute; empty unless written
 
     bool passed() const;      // no check failed
     int failCount() const;
@@ -186,7 +192,8 @@ struct ExportReport {
 // build/export_work, readExportResult; then, when written and (passed or forced), writes the kit layout
 // (kitLayoutToJson) into the staging folder when the worker wrote the kit, writes the materials file
 // (exportMaterialSet with the request's library, exportMaterialsToJson) into the staging folder, moves the files
-// into export/,
+// into export/ (with the instances file and its placements file when the worker wrote one; the previous report's
+// are removed with the group files),
 // removes export/.staging, writes export/export_report.json and removes the lock, also after a failure. Blocks;
 // the app runs it on a worker thread and passes stop for its Cancel button.
 ExportReport runExport(const ExportRequest& request,

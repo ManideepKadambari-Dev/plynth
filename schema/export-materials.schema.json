@@ -48,7 +48,8 @@
               "roughness": { "$ref": "#/definitions/texture" },
               "metallic": { "$ref": "#/definitions/texture" },
               "opacity": { "$ref": "#/definitions/texture" },
-              "occlusion": { "$ref": "#/definitions/texture" }
+              "occlusion": { "$ref": "#/definitions/texture" },
+              "orm": { "description": "One image holding occlusion in R, roughness in G and metallic in B, when the export packed them; the three maps are then null.", "$ref": "#/definitions/texture" }
             }
           },
           "values": {

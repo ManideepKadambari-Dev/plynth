@@ -149,6 +149,7 @@ add_executable(plynth_core_tests
     core/PlanFormat9Tests.cpp
     core/LightingTests.cpp
     core/ExportBudgetTests.cpp
+    core/ExportBudgetReportTests.cpp
     core/FacadeTests.cpp
     core/FormatFixtureTests.cpp
     core/BuildFinishTests.cpp

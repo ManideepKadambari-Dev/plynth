@@ -1,0 +1,357 @@
+#include "plynth/core/ExportBudgetReport.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+
+namespace plynth {
+
+namespace {
+
+// Matrix numbers are written with this many decimals, so the file holds no noise.
+constexpr double kMatrixScale = 1e9;
+
+// A number rounded to 9 decimals, without a negative zero.
+double rounded(double value)
+{
+    const double r = std::round(value * kMatrixScale) / kMatrixScale;
+    return r == 0.0 ? 0.0 : r;
+}
+
+// A triangle count in plain words: millions with one decimal, thousands, or the number itself below 1000.
+std::string triangleWords(long long count)
+{
+    if (count >= 1000000) {
+        char text[32];
+        std::snprintf(text, sizeof(text), "%.1f", static_cast<double>(count) / 1000000.0);
+        std::string number = text;
+        if (number.size() > 2 && number.compare(number.size() - 2, 2, ".0") == 0) number.resize(number.size() - 2);
+        return number + " million";
+    }
+    if (count >= 1000) return std::to_string((count + 500) / 1000) + " thousand";
+    return std::to_string(count);
+}
+
+// A list of names as one phrase.
+std::string joined(const std::vector<std::string>& names)
+{
+    std::string out;
+    for (const std::string& name : names) {
+        if (!out.empty()) out += ", ";
+        out += name;
+    }
+    return out;
+}
+
+// Adds one mesh to the slot totals.
+void countMesh(ExportBudgetReport& report, const ExportMeshOutput& mesh)
+{
+    report.slots += mesh.slots;
+    if (mesh.slots > report.maxMeshSlots) {
+        report.maxMeshSlots = mesh.slots;
+        report.maxSlotsMesh = mesh.name;
+    }
+}
+
+}
+
+// Measures one export against the budget.
+ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportWorkerOutput& output,
+                                       const ExportMaterialSet* materials)
+{
+    ExportBudgetReport report;
+    report.budget = budget;
+    if (materials) {
+        for (const ExportMaterial& m : materials->materials) {
+            if (m.asset.empty()) {
+                ++report.materials;
+                report.materialNames.push_back(m.name.empty() ? m.key : m.name);
+            } else {
+                ++report.furnitureMaterials;
+            }
+        }
+        std::sort(report.materialNames.begin(), report.materialNames.end());
+    }
+
+    for (const ExportFileOutput& file : output.files) {
+        if (file.meshes.empty()) {
+            report.slots += file.slots;
+            if (file.slots > report.maxMeshSlots) {
+                report.maxMeshSlots = file.slots;
+                report.maxSlotsMesh = file.file;
+            }
+            continue;
+        }
+        for (const ExportMeshOutput& mesh : file.meshes) countMesh(report, mesh);
+    }
+
+    report.textures = output.textureFiles;
+    std::sort(report.textures.begin(), report.textures.end(),
+              [](const ExportTextureOutput& a, const ExportTextureOutput& b) { return a.file < b.file; });
+    for (const ExportTextureOutput& t : report.textures) report.textureBytes += t.bytes;
+
+    report.drawnTriangles = output.triangles;
+    report.uniqueTriangles = output.triangles;
+    if (output.instances) {
+        for (const ExportInstanceMesh& mesh : output.instances->meshes) {
+            countMesh(report, mesh.mesh);
+            report.drawnTriangles += mesh.mesh.triangles * static_cast<long long>(mesh.placements.size());
+            report.uniqueTriangles += mesh.mesh.triangles;
+            report.placements += static_cast<int>(mesh.placements.size());
+            ++report.instanceMeshes;
+        }
+    }
+
+    report.items = output.items;
+    std::stable_sort(report.items.begin(), report.items.end(), [](const ExportItemOutput& a, const ExportItemOutput& b) {
+        if (a.triangles != b.triangles) return a.triangles > b.triangles;
+        return a.name < b.name;
+    });
+    report.hiddenFacesRemoved = output.hiddenFacesRemoved;
+    return report;
+}
+
+// The budget check: warnings only.
+QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportShaping& shaping)
+{
+    QualityCheckResult check;
+    check.id = "budget";
+    check.name = "Game budget";
+    check.phase = QualityPhase::Scene;
+    const ExportBudget& budget = report.budget;
+
+    if (report.materials > budget.materials) {
+        std::string message = "The building uses " + std::to_string(report.materials) + " materials and the budget is " +
+                              std::to_string(budget.materials) + ".";
+        if (!report.materialNames.empty()) message += " They are " + joined(report.materialNames) + ".";
+        check.findings.push_back({"", "", message});
+    }
+    for (const ExportTextureOutput& t : report.textures) {
+        if (t.width > budget.textureSize || t.height > budget.textureSize) {
+            check.findings.push_back({t.file, "",
+                                      "The texture " + t.file + " is " + std::to_string(t.width) + " by " + std::to_string(t.height) +
+                                          " pixels and the budget is " + std::to_string(budget.textureSize) + "."});
+        }
+    }
+    if (report.drawnTriangles > budget.buildingTriangles) {
+        check.findings.push_back({"", "",
+                                  "The building draws " + triangleWords(report.drawnTriangles) + " triangles and the budget is " +
+                                      triangleWords(budget.buildingTriangles) + "."});
+    }
+    for (const ExportItemOutput& item : report.items) {
+        if (item.triangles > budget.itemTriangles) {
+            check.findings.push_back({item.name, "",
+                                      "The item " + item.name + " has " + std::to_string(item.triangles) +
+                                          " triangles and the budget for one item is " + std::to_string(budget.itemTriangles) + "."});
+        }
+    }
+    if (shaping.maxMeshSlots > 0 && report.maxMeshSlots > shaping.maxMeshSlots) {
+        check.findings.push_back({report.maxSlotsMesh, "",
+                                  "The mesh " + report.maxSlotsMesh + " has " + std::to_string(report.maxMeshSlots) +
+                                      " material slots and the most allowed is " + std::to_string(shaping.maxMeshSlots) + "."});
+    }
+
+    if (check.findings.empty()) {
+        check.status = QualityStatus::Pass;
+        check.message = "Within the game budget: " + std::to_string(report.materials) + " of " + std::to_string(budget.materials) +
+                        " materials, " + triangleWords(report.drawnTriangles) + " of " + triangleWords(budget.buildingTriangles) +
+                        " triangles.";
+    } else {
+        check.status = QualityStatus::Warning;
+        check.message = std::to_string(check.findings.size()) + (check.findings.size() == 1 ? " thing is" : " things are") +
+                        " over the game budget.";
+    }
+    return check;
+}
+
+// The budget in the report's form.
+Json exportBudgetToJson(const ExportBudgetReport& report)
+{
+    const ExportBudget& b = report.budget;
+    Json textures = Json::array();
+    for (const ExportTextureOutput& t : report.textures) {
+        textures.push_back(Json{{"file", t.file},
+                                {"width", t.width},
+                                {"height", t.height},
+                                {"source_width", t.sourceWidth},
+                                {"source_height", t.sourceHeight},
+                                {"bytes", t.bytes},
+                                {"packed", t.packed}});
+    }
+    Json items = Json::array();
+    for (const ExportItemOutput& i : report.items) {
+        items.push_back(Json{{"name", i.name},
+                             {"kind", i.kind},
+                             {"placed", i.placed},
+                             {"instanced", i.instanced},
+                             {"small", i.small},
+                             {"triangles", i.triangles}});
+    }
+    Json json = Json::object();
+    json["limits"] = Json{{"materials", b.materials},
+                          {"texture_size", b.textureSize},
+                          {"small_item_texture_size", b.smallItemTextureSize},
+                          {"building_triangles", b.buildingTriangles},
+                          {"item_triangles", b.itemTriangles}};
+    json["materials"] = report.materials;
+    json["material_names"] = report.materialNames;
+    json["furniture_materials"] = report.furnitureMaterials;
+    json["slots"] = report.slots;
+    json["max_mesh_slots"] = report.maxMeshSlots;
+    json["max_slots_mesh"] = report.maxSlotsMesh;
+    json["textures"] = std::move(textures);
+    json["texture_bytes"] = report.textureBytes;
+    json["drawn_triangles"] = report.drawnTriangles;
+    json["unique_triangles"] = report.uniqueTriangles;
+    json["items"] = std::move(items);
+    json["instance_meshes"] = report.instanceMeshes;
+    json["placements"] = report.placements;
+    json["hidden_faces_removed"] = report.hiddenFacesRemoved;
+    return json;
+}
+
+// Reads the budget back.
+std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status& status)
+{
+    status = {};
+    if (json.is_null() || json.is_discarded()) return std::nullopt;
+    const auto bad = [&](const std::string& where) {
+        status = fail(ErrorCode::BadFile, "The budget in the export report is not valid: the field " + where + " is missing or has the wrong type.", where);
+        return std::optional<ExportBudgetReport>();
+    };
+    if (!json.is_object()) return bad("/budget");
+    try {
+        const auto member = [](const Json& object, const char* key, const std::string& where) -> const Json& {
+            if (!object.is_object() || !object.contains(key)) throw std::string(where + "/" + key);
+            return object[key];
+        };
+        const auto whole = [&](const Json& object, const char* key, const std::string& where) -> long long {
+            const Json& v = member(object, key, where);
+            if (!v.is_number_integer() || v.get<long long>() < 0) throw std::string(where + "/" + key);
+            return v.get<long long>();
+        };
+        const auto text = [&](const Json& object, const char* key, const std::string& where) -> std::string {
+            const Json& v = member(object, key, where);
+            if (!v.is_string()) throw std::string(where + "/" + key);
+            return v.get<std::string>();
+        };
+        const auto flag = [&](const Json& object, const char* key, const std::string& where) -> bool {
+            const Json& v = member(object, key, where);
+            if (!v.is_boolean()) throw std::string(where + "/" + key);
+            return v.get<bool>();
+        };
+        const auto array = [&](const Json& object, const char* key, const std::string& where) -> const Json& {
+            const Json& v = member(object, key, where);
+            if (!v.is_array()) throw std::string(where + "/" + key);
+            return v;
+        };
+
+        ExportBudgetReport report;
+        const Json& limits = member(json, "limits", "/budget");
+        report.budget.materials = static_cast<int>(whole(limits, "materials", "/budget/limits"));
+        report.budget.textureSize = static_cast<int>(whole(limits, "texture_size", "/budget/limits"));
+        report.budget.smallItemTextureSize = static_cast<int>(whole(limits, "small_item_texture_size", "/budget/limits"));
+        report.budget.buildingTriangles = whole(limits, "building_triangles", "/budget/limits");
+        report.budget.itemTriangles = whole(limits, "item_triangles", "/budget/limits");
+        report.materials = static_cast<int>(whole(json, "materials", "/budget"));
+        if (json.contains("material_names")) {
+            for (const Json& name : array(json, "material_names", "/budget")) {
+                if (!name.is_string()) throw std::string("/budget/material_names");
+                report.materialNames.push_back(name.get<std::string>());
+            }
+        }
+        report.furnitureMaterials = static_cast<int>(whole(json, "furniture_materials", "/budget"));
+        report.slots = static_cast<int>(whole(json, "slots", "/budget"));
+        report.maxMeshSlots = static_cast<int>(whole(json, "max_mesh_slots", "/budget"));
+        report.maxSlotsMesh = text(json, "max_slots_mesh", "/budget");
+        const Json& textures = array(json, "textures", "/budget");
+        for (std::size_t i = 0; i < textures.size(); ++i) {
+            const std::string where = "/budget/textures/" + std::to_string(i);
+            ExportTextureOutput t;
+            t.file = text(textures[i], "file", where);
+            t.width = static_cast<int>(whole(textures[i], "width", where));
+            t.height = static_cast<int>(whole(textures[i], "height", where));
+            t.sourceWidth = static_cast<int>(whole(textures[i], "source_width", where));
+            t.sourceHeight = static_cast<int>(whole(textures[i], "source_height", where));
+            t.bytes = whole(textures[i], "bytes", where);
+            for (const Json& channel : array(textures[i], "packed", where)) {
+                if (!channel.is_string()) throw std::string(where + "/packed");
+                t.packed.push_back(channel.get<std::string>());
+            }
+            report.textures.push_back(std::move(t));
+        }
+        report.textureBytes = whole(json, "texture_bytes", "/budget");
+        report.drawnTriangles = whole(json, "drawn_triangles", "/budget");
+        report.uniqueTriangles = whole(json, "unique_triangles", "/budget");
+        const Json& items = array(json, "items", "/budget");
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            const std::string where = "/budget/items/" + std::to_string(i);
+            ExportItemOutput item;
+            item.name = text(items[i], "name", where);
+            item.kind = text(items[i], "kind", where);
+            item.placed = static_cast<int>(whole(items[i], "placed", where));
+            item.instanced = flag(items[i], "instanced", where);
+            item.small = flag(items[i], "small", where);
+            item.triangles = whole(items[i], "triangles", where);
+            report.items.push_back(std::move(item));
+        }
+        report.instanceMeshes = static_cast<int>(whole(json, "instance_meshes", "/budget"));
+        report.placements = static_cast<int>(whole(json, "placements", "/budget"));
+        report.hiddenFacesRemoved = whole(json, "hidden_faces_removed", "/budget");
+        return report;
+    } catch (const std::string& where) {
+        return bad(where);
+    }
+}
+
+// The placements file.
+Json exportInstancesToJson(const ExportInstancesOutput& instances, std::string_view building)
+{
+    std::vector<const ExportInstanceMesh*> meshes;
+    for (const ExportInstanceMesh& mesh : instances.meshes) meshes.push_back(&mesh);
+    std::sort(meshes.begin(), meshes.end(), [](const ExportInstanceMesh* a, const ExportInstanceMesh* b) { return a->mesh.name < b->mesh.name; });
+
+    Json list = Json::array();
+    for (const ExportInstanceMesh* mesh : meshes) {
+        struct Placed {
+            const ExportPlacement* placement;
+            std::array<double, 16> matrix;
+        };
+        std::vector<Placed> placed;
+        for (const ExportPlacement& p : mesh->placements) {
+            Placed entry{&p, {}};
+            for (std::size_t i = 0; i < 16; ++i) entry.matrix[i] = rounded(p.matrix[i]);
+            placed.push_back(entry);
+        }
+        std::sort(placed.begin(), placed.end(), [](const Placed& a, const Placed& b) {
+            if (a.placement->id != b.placement->id) return a.placement->id < b.placement->id;
+            return a.matrix < b.matrix;
+        });
+        Json placements = Json::array();
+        for (const Placed& p : placed) {
+            Json matrix = Json::array();
+            for (const double v : p.matrix) matrix.push_back(v);
+            placements.push_back(Json{{"id", p.placement->id.empty() ? Json(nullptr) : Json(p.placement->id)},
+                                      {"group", p.placement->group},
+                                      {"matrix", std::move(matrix)}});
+        }
+        list.push_back(Json{{"mesh", mesh->mesh.name},
+                            {"asset", mesh->asset},
+                            {"kind", mesh->kind},
+                            {"mirrored", mesh->mirrored},
+                            {"slots", mesh->mesh.slots},
+                            {"triangles", mesh->mesh.triangles},
+                            {"placements", std::move(placements)}});
+    }
+    Json json = Json::object();
+    json["format"] = std::string(kExportInstancesFormat);
+    json["version"] = kExportInstancesVersion;
+    json["building"] = std::string(building);
+    json["file"] = instances.file;
+    json["frame"] = Json{{"units", "metres"}, {"up", "z"}};
+    json["meshes"] = std::move(list);
+    return json;
+}
+
+}

@@ -1,0 +1,77 @@
+#pragma once
+
+#include "ExportBudget.h"
+#include "ExportJob.h"
+#include "ExportMaterials.h"
+
+#include <nlohmann/json.hpp>
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace plynth {
+
+using Json = nlohmann::ordered_json;
+
+// What one export holds, measured against the project's budget (ExportBudget.h). Core works it out after the
+// worker for every export, written or checked only, and adds the check "budget" to the report's checks. The
+// export report, "plynth export budget" and the Export window show it.
+struct ExportBudgetReport {
+    ExportBudget budget;                // the limits it was measured against
+    int materials = 0;                  // unique materials of building parts (materials file entries without asset)
+    std::vector<std::string> materialNames; // the counted materials by name, sorted, for the budget finding
+    int furnitureMaterials = 0;         // unique furniture materials, listed, not counted against the budget
+    int slots = 0;                      // material slots on every written mesh, part slots included
+    int maxMeshSlots = 0;               // the most slots on one mesh
+    std::string maxSlotsMesh;           // that mesh
+    std::vector<ExportTextureOutput> textures; // sorted by file; empty when nothing was written
+    long long textureBytes = 0;
+    long long drawnTriangles = 0;       // building meshes plus every instance placement
+    long long uniqueTriangles = 0;      // building meshes plus each instance mesh once
+    std::vector<ExportItemOutput> items; // largest triangles first
+    int instanceMeshes = 0;
+    int placements = 0;
+    long long hiddenFacesRemoved = 0;
+
+    bool operator==(const ExportBudgetReport&) const = default;
+};
+
+// Measures one export. materials is the export's material set when it was worked out (null when the export
+// stopped before), so a checked only export still counts its materials.
+ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportWorkerOutput& output,
+                                       const ExportMaterialSet* materials);
+
+// The check "budget", name "Game budget", phase scene. Never fail: warning with one finding for each of: more
+// building materials than the budget (the finding lists them), a texture wider or taller than its cap (only when
+// the worker could not resize it), more drawn triangles than buildingTriangles, an item whose one placement has
+// more than itemTriangles (object the asset id or object name), a mesh with more slots than maxMeshSlots when the
+// shaping set one. Pass with "Within the game budget: 12 of 16 materials, 1.2 million of 3 million triangles."
+QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportShaping& shaping);
+
+// The report's "budget" object, schema/export-report.schema.json:
+//   {"limits": {"materials": 16, "texture_size": 2048, "small_item_texture_size": 1024,
+//               "building_triangles": 3000000, "item_triangles": 150000},
+//    "materials": 12, "furniture_materials": 9, "slots": 240, "max_mesh_slots": 61, "max_slots_mesh": "SM_Flat_f1",
+//    "textures": [{"file", "width", "height", "source_width", "source_height", "bytes", "packed": []}],
+//    "texture_bytes": 52000000, "drawn_triangles": 1200000, "unique_triangles": 400000,
+//    "items": [{"name", "kind", "placed", "instanced", "small", "triangles"}],
+//    "instance_meshes": 14, "placements": 96, "hidden_faces_removed": 1340}
+Json exportBudgetToJson(const ExportBudgetReport& report);
+
+// Reads it back. Empty when the object is missing (a report from before this field); BadFile through status
+// when a field has the wrong type.
+std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status& status);
+
+// The placements file, export/<Stem>_instances.json, schema/export-instances.schema.json:
+//   {"format": "plynth-export-instances", "version": 1, "building": "Flat", "file": "Flat_Instances.fbx",
+//    "frame": {"units": "metres", "up": "z"},
+//    "meshes": [{"mesh": "SM_ChairOak", "asset": "chair_oak", "kind": "item", "mirrored": false,
+//                "slots": 2, "triangles": 3400,
+//                "placements": [{"id": "i3", "group": "furniture_r4", "matrix": [16 numbers, row by row]}]}]}
+// Meshes sorted by mesh name, placements by id then matrix. Core writes it from the worker's instances into the
+// staging folder before the move, only when the worker wrote the instances file.
+Json exportInstancesToJson(const ExportInstancesOutput& instances, std::string_view building);
+
+}

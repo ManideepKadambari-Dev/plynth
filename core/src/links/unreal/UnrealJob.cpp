@@ -190,15 +190,35 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
 
     Json meshes = Json::array();
     std::set<std::string> takenAssets;
+    std::set<std::string> takenActors;
     for (const ExportFileOutput& file : exported.fileOutputs) {
         const fs::path name = pathFromUtf8(file.file);
         const std::string stem = pathToUtf8(name.stem());
         if (lowered(pathToUtf8(name.extension())) != ".fbx" || !isAssetName(stem)) continue;
-        const std::string asset = assetName("SM_" + sanitized(stem));
-        if (!takenAssets.insert(lowered(asset)).second) continue;
-        meshes.push_back(Json{{"group", jobGroupId(file.group)}, {"file", file.file}, {"asset", asset}, {"actor", assetName(stem)}});
+        if (!takenActors.insert(lowered(stem)).second) continue;
+        Json assets = Json::array();
+        for (const ExportMeshOutput& mesh : file.meshes) {
+            if (!isAssetName(mesh.name)) continue;
+            const std::string asset = assetName(mesh.name);
+            if (!takenAssets.insert(lowered(asset)).second) continue;
+            assets.push_back(Json{{"asset", asset}, {"translucent", mesh.translucent}});
+        }
+        if (assets.empty()) {
+            const std::string asset = assetName("SM_" + sanitized(stem));
+            if (!takenAssets.insert(lowered(asset)).second) continue;
+            assets.push_back(Json{{"asset", asset}, {"translucent", false}});
+        }
+        meshes.push_back(Json{{"group", jobGroupId(file.group)}, {"file", file.file}, {"actor", assetName(stem)}, {"assets", std::move(assets)}});
     }
     job["meshes"] = std::move(meshes);
+
+    Json instances = nullptr;
+    {
+        const std::string file = fileInside(exported.instancesFile, source);
+        const std::string placements = fileInside(exported.instancesData, source);
+        if (!file.empty() && !placements.empty()) instances = Json{{"file", file}, {"placements_file", placements}};
+    }
+    job["instances"] = std::move(instances);
 
     Json kit = nullptr;
     if (exported.kit.written) {
@@ -296,6 +316,11 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
                 if (slot.state != "kept" && slot.state != "gone") throw std::string(where + "/state");
                 result.userSlots.push_back(std::move(slot));
             }
+        }
+        if (json.contains("instances")) {
+            const Json& placed = json["instances"];
+            if (!placed.is_number_integer() || placed.get<long long>() < 0) throw std::string("/instances");
+            result.instances = static_cast<int>(placed.get<long long>());
         }
         const Json& checks = array(json, "checks", "");
         for (std::size_t i = 0; i < checks.size(); ++i) {

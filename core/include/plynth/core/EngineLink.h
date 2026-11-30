@@ -173,6 +173,9 @@ public:
     virtual std::string_view description() const = 0;
     // The export profile its prepare step uses (ExportJob.h).
     virtual ExportProfile profile() const = 0;
+    // How its prepare step reshapes the export, in engine neutral words (ExportBudget.h ExportShaping). The default
+    // removes hidden faces only, as the plain export does.
+    virtual ExportShaping shaping() const { return {}; }
     // Looks for running editors, waiting at most wait. Blocks.
     virtual EngineEditorSearch findEditors(std::chrono::milliseconds wait, std::stop_token stop) const = 0;
     // Hands the prepared files to the editor and fills assets, actors, contentPath and logFile of the report.
