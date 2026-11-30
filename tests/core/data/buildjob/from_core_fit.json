@@ -4141,6 +4141,31 @@
           }
         ]
       }
-    ]
+    ],
+    "lighting": {
+      "sun": {
+        "direction": [
+          0.707107,
+          0.5,
+          -0.5
+        ],
+        "energy": 4.0,
+        "azimuth": 234.73561,
+        "elevation": 30.0
+      },
+      "sky": {
+        "strength": 1.0,
+        "top_colour": [
+          0.3,
+          0.45,
+          0.75
+        ],
+        "horizon_colour": [
+          0.75,
+          0.8,
+          0.88
+        ]
+      }
+    }
   }
 }
