@@ -512,7 +512,7 @@ TEST_CASE("floors with stairs and a plan with roof entries keep every field", "[
     const Json j = planToJson(plan);
     std::vector<std::string> keys;
     for (auto it = j["floors"][0]["stairs"][0].begin(); it != j["floors"][0]["stairs"][0].end(); ++it) keys.push_back(it.key());
-    REQUIRE(keys == std::vector<std::string>{"id", "type", "x", "y", "rotation", "width", "turn", "material", "rise", "cheeks", "railing"});
+    REQUIRE(keys == std::vector<std::string>{"id", "type", "x", "y", "rotation", "width", "turn", "material", "rise", "cheeks", "railing", "asset"});
 }
 
 TEST_CASE("a version 2 plan upgrades with empty item lists", "[core][json][migrate]") {

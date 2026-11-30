@@ -95,6 +95,7 @@ struct ExportedSample {
                               {"status", "warning"},
                               {"message", "Over the game budget."},
                               {"findings", nlohmann::json::array({{{"object", "chair_oak"},
+                                                                   {"plan_id", nullptr},
                                                                    {"message", "chair_oak has 160000 triangles."}}})}});
         }
         std::ofstream(file, std::ios::binary) << report.dump(2);

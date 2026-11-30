@@ -4,12 +4,17 @@ import sys
 import unittest
 from unittest import mock
 
-for stand_in in ("bpy", "numpy"):
-    sys.modules.setdefault(stand_in, mock.MagicMock())
+ADDED = [name for name in ("bpy", "numpy") if name not in sys.modules]
+for stand_in in ADDED:
+    sys.modules[stand_in] = mock.MagicMock()
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 from plynth.jobs import WorkerError  # noqa: E402
 from plynth.materials import sidecar  # noqa: E402
+
+# Other test files must see the real numpy, or none, never the stand-in.
+for stand_in in ADDED:
+    sys.modules.pop(stand_in, None)
 
 BASE = {"format": "plynth-material-source", "version": 1}
 

@@ -790,6 +790,9 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
         return badArguments("export", "bad_arguments",
                             "--floor, --format, --paper, --out and --no-dimensions belong to 'export sheets'.");
     }
+    if (hasBudgetOptions(args) && (what.empty() || what[0] != "budget")) {
+        return badArguments("export", "bad_arguments", "The budget options belong to 'export budget set'.");
+    }
     if (what.empty()) {
         return exportProject(context, args);
     }

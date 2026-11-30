@@ -249,7 +249,7 @@ TEST_CASE("items already in the room are kept clear of", "[core][furnish]") {
     requireOk(first.status);
     REQUIRE_FALSE(first.items.empty());
     Item blocker;
-    blocker.id = "i1";
+    blocker.id = "blocker";
     blocker.asset = "bed_a";
     blocker.room = "r1";
     blocker.x = first.items[0].item.x;
@@ -263,8 +263,15 @@ TEST_CASE("items already in the room are kept clear of", "[core][furnish]") {
         INFO(made.slot);
         CHECK_FALSE(boxesOverlap(boxOf(made.item), boxOf(blocker)));
     }
+    // The blocker is a loose box that may well reach into a wall, so only the new items are checked.
     const Floor furnished = withItems(floor, second);
-    CHECK_FALSE(hasPlacementProblem(furnished));
+    for (const ItemProblem& problem : itemProblems(furnished)) {
+        const bool serious = problem.kind == ItemProblemKind::NoRoom || problem.kind == ItemProblemKind::OutsideRoom ||
+                             problem.kind == ItemProblemKind::OverlapsItem || problem.kind == ItemProblemKind::OverlapsWall ||
+                             problem.kind == ItemProblemKind::TooTall;
+        INFO(problem.message);
+        CHECK((!serious || problem.item == "blocker"));
+    }
 }
 
 TEST_CASE("FurnishRoomCommand places every item as one step that undoes and redoes", "[core][furnish][commands]") {

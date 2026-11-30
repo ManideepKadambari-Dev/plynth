@@ -210,8 +210,8 @@ Answer selectList(const RunContext& context, const SelectOptions& options) {
 
 // Checks every material the change names against the materials catalog and the asset against the assets
 // catalog, and fills in the asset's size for items. Returns false and fills failed when one is refused.
-bool checkLibraryValues(const std::string& command, const RunContext& context, const SelectOptions& options, PartChange& change,
-                        Answer& failed) {
+bool checkLibraryValues(const std::string& command, const RunContext& context, const SelectOptions& options, SelectKind kind,
+                        PartChange& change, Answer& failed) {
     std::vector<std::string> materials;
     for (const std::optional<std::string>* value : {&change.materialInside, &change.materialOutside, &change.floorMaterial,
                                                     &change.wallMaterial, &change.ceilingMaterial}) {
@@ -248,7 +248,9 @@ bool checkLibraryValues(const std::string& command, const RunContext& context, c
             failed = failure(command, asset.status);
             return false;
         }
-        change.assetSize = asset.size;
+        if (kind == SelectKind::Item) {
+            change.assetSize = asset.size;
+        }
     }
     return true;
 }
@@ -270,7 +272,7 @@ Answer selectSet(const RunContext& context, const SelectOptions& options) {
     if (const Status checked = checkPartChange(filter.kind, change); !checked.ok()) {
         return badArguments(command, "bad_arguments", checked.message);
     }
-    if (!checkLibraryValues(command, context, options, change, failed)) {
+    if (!checkLibraryValues(command, context, options, filter.kind, change, failed)) {
         return failed;
     }
     const auto run = [&](Document& document, bool apply) {

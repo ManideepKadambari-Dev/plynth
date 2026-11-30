@@ -272,11 +272,11 @@ TEST_CASE("room furnish refuses what cannot be done and changes nothing", "[cli]
     CHECK(errorCode(sample.run({"room", "furnish", "r1", "--preset", "ballroom"})) == "not_found");
     CHECK(sample.run({"room", "furnish"}).exitCode == kExitBadArguments);
     CHECK(errorCode(sample.run({"room", "furnish", "r1", "--seed", "-1"})) == "invalid_value");
-    // The library has no kitchen units, so a kitchen preset places nothing.
-    const auto kitchen = sample.run({"room", "furnish", "r1", "--preset", "kitchen"});
-    CHECK(kitchen.exitCode == kExitFailed);
-    CHECK(errorCode(kitchen) == "invalid_value");
-    CHECK(kitchen.answer.at("error").at("message").get<std::string>().find("kitchen_unit") != std::string::npos);
+    // The library has no beds or wardrobes, so a bedroom preset places nothing. (A kitchen would still get its table.)
+    const auto bedroom = sample.run({"room", "furnish", "r1", "--preset", "bedroom"});
+    CHECK(bedroom.exitCode == kExitFailed);
+    CHECK(errorCode(bedroom) == "invalid_value");
+    CHECK(bedroom.answer.at("error").at("message").get<std::string>().find("bed") != std::string::npos);
     CHECK(before == readFile(sample.folder / "plan.json"));
 }
 
