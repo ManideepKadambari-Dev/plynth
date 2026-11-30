@@ -1756,6 +1756,43 @@ If one slot would show two different materials, each gets the material added. Wi
 
 The same names are used in `building.blend` and in `building.fbx`. Builds from earlier versions used the catalog ids as material names, such as `oak_planks`. Build again to get the slot names, and assign your own materials again once.
 
+## Changing a material in your engine
+
+The slots above are the ones in `building.blend` and in the 3D view. An export goes further: every wall face and every other part of the building gets a slot of its own, so you can put a different material on one wall side, one door or one roof plane in your engine without touching the rest.
+
+After an export, the **Material slots** list in the Export window shows each slot with a plain description and a **Copy** button for its name. In your engine, open the mesh's Details panel, find the Materials list and look for that name. In Unreal Engine, paste it into the search box of the Materials list. The same list is on the command line with `plynth export slots`.
+
+Every slot starts with the material it would have shown before, so nothing looks different until you change one.
+
+### Slot names
+
+A name is made from plan ids only. It never holds a room type, a label or a material, so renaming a room or changing a material in Plynth does not rename a slot.
+
+| Part | Slot |
+|---|---|
+| A wall face | `Wall_<wall>_Left` or `Wall_<wall>_Right`, for example `Wall_w3_Left` |
+| Tops and bottoms of the walls of a floor | `WallTop_<floor>` |
+| A door or window threshold | `Threshold_<opening>` |
+| A door or window part | `Door_<opening>`, `Frame_<opening>`, `Glass_<opening>`, `Handle_<opening>` |
+| A room's floor and ceiling | `Floor_<room>`, `Ceiling_<room>` |
+| A slab | `SlabEdge_<floor>`, `StairWell_<floor>`, `SlabSoffit_<floor>` |
+| A stair, railing or guard | `Stair_<stair>`, `Railing_<id>`, `Guard_<stair>` |
+| A roof | `Roof_<floor>_<NN>_<PP>` for each covering plane, and `Fascia_`, `RoofSoffit_`, `Gable_` and `Glazing_` followed by `<floor>_<NN>` |
+| Skirting, cornice, casing and sills | `Skirting_<floor>`, `Cornice_<floor>`, `Casing_<floor>`, `Sill_<floor>` |
+
+Left and right are seen when you walk along the wall from its start point to its end. The start is the end where you began drawing the wall. A side that faces two rooms is still one slot. The end faces and the reveals of an opening go with the side that looks into the same room.
+
+Furniture and other placed items keep the slots of their own asset. Ten placed sofas of one asset share their slots, so a change on the sofa's fabric changes all ten.
+
+### What stays after an update
+
+Plynth never keeps your engine materials. The engine does. When you build and export again and the link updates your project, a slot that has the same name keeps the material you put on it, as long as it is not Plynth's own material or the engine's default.
+
+- **Stays:** a slot whose wall, opening, room, stair or roof still has the same id. Moving a wall, changing its height or thickness, changing a material in Plynth and renaming a room all keep the names.
+- **Does not stay:** a wall that you delete, split or redraw gets a new id, so its faces get new slots and start with the plain material. The material you put on the old slot is reported as gone. The same holds for a deleted opening, room, stair or railing.
+
+Some slot names depend on counts that can change. If you add a roof section, the roof numbers of the sections after it can move, and so can the plane number of a covering face when the roof's shape changes. Check the list after such an edit.
+
 ## Importing the FBX into another tool
 
 This is advice, since Plynth does not run your tool. Import `<Name>.fbx`, or every group file, with these steps:

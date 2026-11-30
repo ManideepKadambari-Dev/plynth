@@ -13,8 +13,8 @@ from schema_check import load_schema, validate
 
 ENGINE_PREFIXES = ("SM_", "UCX_")
 PLAIN_CHECKS = ["build_current", "build_complete", "scale", "transforms", "naming", "uvs", "texel_density",
-                "triangles", "materials", "groups", "fbx_scale"]
-UNREAL_CHECKS = PLAIN_CHECKS[:9] + ["collision"] + PLAIN_CHECKS[9:] + ["kit_file"]
+                "triangles", "part_slots", "materials", "groups", "fbx_scale"]
+UNREAL_CHECKS = PLAIN_CHECKS[:10] + ["collision"] + PLAIN_CHECKS[10:] + ["kit_file"]
 
 
 # Returns every sample project of the export fixtures as (export job name, function giving its folders).

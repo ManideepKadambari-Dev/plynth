@@ -37,6 +37,17 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// Gives each used part slot the label of the job's part slot with the same name, unless it already has one.
+void addPartSlotLabels(std::vector<UsedPartSlot>& used, const std::vector<PartSlot>& parts)
+{
+    std::map<std::string, const PartSlot*> byName;
+    for (const PartSlot& part : parts) byName.emplace(part.name, &part);
+    for (UsedPartSlot& slot : used) {
+        if (!slot.label.empty()) continue;
+        if (const auto found = byName.find(slot.name); found != byName.end()) slot.label = found->second->label;
+    }
+}
+
 using lockfile::createExclusive;
 using lockfile::epochSeconds;
 using lockfile::lockIsLive;
@@ -315,6 +326,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.kit.pieces = previous.report.kit.pieces;
                 report.kit.placements = previous.report.kit.placements;
                 report.kit.triangles = previous.report.kit.triangles;
+                report.partSlots = previous.report.partSlots;
+                report.materialsFile = previous.report.materialsFile;
             }
         }
         if (const Status written = writeReport(exportDir, report); !written.ok() && report.status.ok()) report.status = written;
@@ -390,9 +403,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             }
         }
     }
+    // One material slot per part, named from the plan that was built and the objects of build/materials.json.
+    std::vector<PartSlot> parts;
+    if (builtPlan && materials.status.ok()) parts = partSlots(builtPlan->plan, builtMaterials, materials.objects);
     const Json job = makeExportJob(boundsSource, groups, builtMaterials, buildState, request.settings, request.projectFolder, staging,
                                    report.jobId, work / pathFromUtf8(kResultFileName), kitInJob ? &kit : nullptr,
-                                   catalog ? &tileSizes : nullptr);
+                                   catalog ? &tileSizes : nullptr, &parts);
     report.steps.push_back({"prepare", since(prepareStart)});
 
     progress(ExportStage::Blender);
@@ -424,6 +440,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     if (!request.library && request.settings.profile == ExportProfile::Unreal) softenNoLibraryChecks(report.checks);
     report.steps.insert(report.steps.end(), out.steps.begin(), out.steps.end());
     report.emptyGroups = out.emptyGroups;
+    report.partSlots = out.partSlots;
+    addPartSlotLabels(report.partSlots, parts);
 
     std::vector<std::string> failed;
     for (const QualityCheckResult& c : report.checks) {
@@ -692,6 +710,14 @@ Json exportReportToJson(const ExportReport& report)
     licenses["items"] = report.licenses.items;
     licenses["warnings"] = report.licenses.warnings;
     json["licenses"] = std::move(licenses);
+    Json usedSlots = Json::array();
+    for (const UsedPartSlot& slot : report.partSlots) {
+        Json used{{"name", slot.name}, {"base", slot.base}, {"object", slot.object}};
+        if (!slot.label.empty()) used["label"] = slot.label;
+        usedSlots.push_back(std::move(used));
+    }
+    json["part_slots"] = std::move(usedSlots);
+    json["materials_file"] = pathOrNull(report.materialsFile);
 
     Json steps = Json::array();
     for (const BuildStepTime& s : report.steps) steps.push_back(Json{{"step", s.step}, {"ms", s.ms}});
@@ -896,6 +922,22 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
             if (!textFile.empty()) report.licenses.textFile = pathFromUtf8(textFile);
             report.licenses.items = static_cast<int>(whole(licenses, "items", "/licenses"));
             report.licenses.warnings = static_cast<int>(whole(licenses, "warnings", "/licenses"));
+        }
+        if (json.contains("part_slots")) {
+            const Json& used = array(json, "part_slots", "");
+            for (std::size_t i = 0; i < used.size(); ++i) {
+                const std::string where = "/part_slots/" + std::to_string(i);
+                UsedPartSlot slot;
+                slot.name = text(used[i], "name", where);
+                slot.base = text(used[i], "base", where);
+                slot.object = text(used[i], "object", where);
+                if (used[i].contains("label")) slot.label = text(used[i], "label", where);
+                report.partSlots.push_back(std::move(slot));
+            }
+        }
+        if (json.contains("materials_file")) {
+            const std::string materialsFile = optionalText(json, "materials_file", "");
+            if (!materialsFile.empty()) report.materialsFile = pathFromUtf8(materialsFile);
         }
         const Json& steps = array(json, "steps", "");
         for (std::size_t i = 0; i < steps.size(); ++i) {

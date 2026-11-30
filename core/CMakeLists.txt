@@ -78,6 +78,7 @@ add_library(plynth_core STATIC
     src/MaterialSlots.cpp
     src/Exporter.cpp
     src/ExportJob.cpp
+    src/PartSlots.cpp
     src/Export.cpp
     src/Render.cpp
     src/PlanPicture.cpp

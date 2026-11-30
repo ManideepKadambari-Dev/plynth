@@ -321,6 +321,31 @@
                   }
                 }
               },
+              "part_slots": {
+                "description": "One material slot per part (core/include/plynth/core/PartSlots.h). Each face of an object named here takes the first entry of its object that matches, and gets a copy of its shared slot's material named after the part slot. Missing means none.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "object", "match"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+                    "object": { "description": "The object's name in building.blend.", "type": "string", "minLength": 1 },
+                    "match": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "wall": { "type": "string", "minLength": 1 },
+                        "side": { "enum": ["left", "right"] },
+                        "top": { "type": "boolean" },
+                        "opening": { "type": "string", "minLength": 1 },
+                        "roof_face": { "type": "integer", "minimum": 0 },
+                        "slot": { "description": "The shared slot's name, as in building.blend.", "type": "string", "minLength": 1 }
+                      }
+                    }
+                  }
+                }
+              },
               "expected_bounds": {
                 "description": "World bounds of every wall solid, worked out by core from the plan, for the scale checks. null when the plan has no walls.",
                 "oneOf": [

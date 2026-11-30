@@ -413,6 +413,20 @@
         "triangles": { "type": "integer", "minimum": 0 },
         "collision_objects": { "type": "integer", "minimum": 0 },
         "empty_groups": { "description": "Ids of the groups that got no object and were not written. Missing means none.", "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" } },
+        "part_slots": {
+          "description": "Each part slot that got at least one face, with the shared slot whose material it shows. For the unreal profile object is the joined group mesh. Missing means none.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "base", "object"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "base": { "type": "string", "minLength": 1 },
+              "object": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
         "kit": {
           "description": "The kit file, or null unless it was written. Missing means null.",
           "oneOf": [

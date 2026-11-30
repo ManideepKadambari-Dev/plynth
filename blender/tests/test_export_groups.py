@@ -13,7 +13,7 @@ from plynth.quality import collision
 from schema_check import load_schema, validate
 
 SURFACES = {"f1_r1_Floor", "f1_r1_Ceiling", "f1_Thresholds"}
-STEPS = ["open_blend", "prepare", "name_objects", "kit_pieces", "textures", "checks", "finish_objects", "write_fbx",
+STEPS = ["open_blend", "prepare", "part_slots", "name_objects", "kit_pieces", "textures", "checks", "finish_objects", "write_fbx",
          "write_kit", "file_checks"]
 
 

@@ -89,7 +89,7 @@ std::string slotNameWithMaterial(std::string_view base, std::string_view materia
 }
 
 // The slot key of a part surface that shows a project surface.
-PartSlot partSlot(const Project& project, Surface surface, const std::optional<std::string>& material)
+PartSurfaceSlot partSlot(const Project& project, Surface surface, const std::optional<std::string>& material)
 {
     const auto [name, look] = partSurfaceSlot(surface);
     std::optional<std::string> chosen = material;
@@ -98,9 +98,9 @@ PartSlot partSlot(const Project& project, Surface surface, const std::optional<s
 }
 
 // The slot key of a part surface with its own plain name and neutral surface.
-PartSlot partSlot(std::string_view name, std::string_view look, const std::optional<std::string>& material)
+PartSurfaceSlot partSlot(std::string_view name, std::string_view look, const std::optional<std::string>& material)
 {
-    PartSlot out;
+    PartSurfaceSlot out;
     out.material = material.value_or(std::string());
     out.slot = std::string(name) + "|" + std::string(look) + "|" + out.material;
     return out;
