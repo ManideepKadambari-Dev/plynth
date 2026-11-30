@@ -113,6 +113,7 @@ add_executable(plynth_core_tests
     core/GapTests.cpp
     core/JobProgressTests.cpp
     core/ExportJobTests.cpp
+    core/PartSlotsTests.cpp
     core/ExportGroupsTests.cpp
     core/ExportOptionsTests.cpp
     core/KitTests.cpp
@@ -138,6 +139,7 @@ add_executable(plynth_core_tests
     core/TrimProfileTests.cpp
     core/GameplayDataTests.cpp
     core/OpeningAssetsTests.cpp
+    core/OpeningFitTests.cpp
     core/DressingTests.cpp
     core/TrimTests.cpp
     core/VariationTests.cpp

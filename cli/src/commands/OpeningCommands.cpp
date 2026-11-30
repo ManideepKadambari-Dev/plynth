@@ -4,14 +4,18 @@
 #include <plynth/core/Facade.h>
 #include <plynth/core/OpeningAssets.h>
 #include <plynth/core/OpeningShapes.h>
+#include <plynth/core/TrimProfiles.h>
 #include <plynth/core/Openings.h>
 #include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/commands/FinishCommands.h>
 #include <plynth/core/commands/OpeningCommands.h>
+#include <plynth/core/commands/OpeningFitCommands.h>
 #include <plynth/core/catalog/CatalogChecks.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 
@@ -64,6 +68,17 @@ struct SetOptions {
     std::string swing;
     std::string frame;
     std::string fill;
+    std::string fit;
+    std::string plynthFrame;
+    std::string casing;
+    std::string sill;
+    std::string casingProfile;
+    std::string depth;
+};
+
+struct ShowOptions {
+    std::string project;
+    std::string id;
 };
 
 struct RemoveOptions {
@@ -208,14 +223,105 @@ bool checkFrameOption(const std::string& command, const RunContext& context, con
     return true;
 }
 
-// Changes the type, shape, hinge, swing, door or window asset or fill of an opening, as one step. What is left out
+// True when any of the fitting options is given.
+bool fittingGiven(const SetOptions& options) {
+    return !options.fit.empty() || !options.plynthFrame.empty() || !options.casing.empty() ||
+           !options.sill.empty() || !options.casingProfile.empty() || !options.depth.empty();
+}
+
+// Turns on, off or auto into a trim switch: empty for auto.
+std::optional<bool> switchValue(const std::string& text) {
+    if (text == "on") {
+        return true;
+    }
+    if (text == "off") {
+        return false;
+    }
+    return std::nullopt;
+}
+
+// The depth of the door or window asset when one is set and measured, otherwise the 0.1 m of the fill Plynth
+// builds. The app's depth buttons use the same rule.
+double fillDepthOf(const std::string& command, const RunContext& context, const SetOptions& options,
+                   const Opening& opening) {
+    constexpr double kBuiltFillDepth = 0.1;
+    if (!opening.frame) {
+        return kBuiltFillDepth;
+    }
+    OpenedCatalog opened;
+    Answer ignored;
+    if (!openCatalog(command, context, options.library, opened, ignored)) {
+        return kBuiltFillDepth;
+    }
+    const std::optional<AssetRecord> record = opened.catalog->asset(*opening.frame);
+    return record && record->size.depth > 0.0 ? record->size.depth : kBuiltFillDepth;
+}
+
+// Reads --depth: a number in metres, outside, inside, centre or none. Fills failed when it is none of them.
+bool readDepth(const std::string& command, const RunContext& context, const SetOptions& options, const Floor& floor,
+               const Opening& opening, std::optional<double>& depth, Answer& failed) {
+    if (options.depth == "none") {
+        depth.reset();
+        return true;
+    }
+    if (const auto face = openingFaceFromName(options.depth)) {
+        depth = openingDepthAt(*face, floor, opening, fillDepthOf(command, context, options, opening));
+        return true;
+    }
+    char* end = nullptr;
+    const double value = std::strtod(options.depth.c_str(), &end);
+    if (end == options.depth.c_str() || *end != '\0' || !std::isfinite(value)) {
+        failed = badArguments(command, "bad_arguments",
+                              "--depth is a number in metres, or outside, inside, centre or none.");
+        return false;
+    }
+    depth = value;
+    return true;
+}
+
+// The fitting an opening has once the given options are applied. What is left out stays. Fills failed on a bad value.
+bool readFitting(const std::string& command, const RunContext& context, const SetOptions& options,
+                 const Floor& floor, const Opening& opening, OpeningFitting& fitting, Answer& failed) {
+    fitting = {opening.fit, opening.trim, opening.depth};
+    if (!options.fit.empty()) {
+        fitting.fit = openingFitFromName(options.fit).value_or(fitting.fit);
+    }
+    if (!options.plynthFrame.empty()) {
+        fitting.trim.frame = switchValue(options.plynthFrame);
+    }
+    if (!options.casing.empty()) {
+        fitting.trim.casing = switchValue(options.casing);
+    }
+    if (!options.sill.empty()) {
+        fitting.trim.sill = switchValue(options.sill);
+    }
+    if (!options.casingProfile.empty()) {
+        if (options.casingProfile == "none") {
+            fitting.trim.casingProfile.reset();
+        } else {
+            if (findTrimProfile(options.casingProfile) == nullptr) {
+                failed = failure(command, fail(ErrorCode::NotFound, "There is no casing profile " +
+                                                                        options.casingProfile + "."));
+                return false;
+            }
+            fitting.trim.casingProfile = options.casingProfile;
+        }
+    }
+    if (!options.depth.empty()) {
+        return readDepth(command, context, options, floor, opening, fitting.depth, failed);
+    }
+    return true;
+}
+
+// Changes the type, shape, hinge, swing, asset, fill, fit, trim or depth of an opening, as one step. What is left out
 // stays.
 Answer openingSet(const RunContext& context, const SetOptions& options) {
     const std::string command = "opening set";
     const bool styled = !options.type.empty() || !options.shape.empty() || !options.hinge.empty() || !options.swing.empty();
-    if (!styled && options.frame.empty() && options.fill.empty()) {
+    if (!styled && options.frame.empty() && options.fill.empty() && !fittingGiven(options)) {
         return badArguments(command, "bad_arguments",
-                            "Give at least one of --type, --shape, --hinge, --swing, --frame and --fill.");
+                            "Give at least one of --type, --shape, --hinge, --swing, --frame, --fill, --fit, "
+                            "--plynth-frame, --casing, --sill, --casing-profile and --depth.");
     }
     const bool namedAsset = !options.frame.empty() && options.frame != "auto" && options.frame != "generated";
     if (namedAsset) {
@@ -263,11 +369,34 @@ Answer openingSet(const RunContext& context, const SetOptions& options) {
             // Added after the style, so the fill is checked against the new type when --type changes too.
             group->add(std::make_unique<SetOpeningFillCommand>(options.id, std::move(fill)));
         }
+        if (fittingGiven(options)) {
+            OpeningFitting fitting;
+            const Floor* floor = findFloorContaining(document.plan(), options.id);
+            if (!readFitting(command, context, options, *floor, *current, fitting, failed)) {
+                return failed;
+            }
+            // Added last, so the fit and trim are checked against the new type when --type changes too.
+            group->add(std::make_unique<SetOpeningFittingCommand>(options.id, fitting));
+        }
         if (!runCommand(command, document, std::move(group), failed)) {
             return failed;
         }
         return success(command, entryFor(document.plan(), options.id));
     });
+}
+
+// Shows one opening with its fit, trim and depth.
+Answer openingShow(const RunContext& context, const ShowOptions& options) {
+    const std::string command = "opening show";
+    Document document;
+    Answer failed;
+    if (!openProject(command, resolveProjectFolder(context, options.project), document, failed, true)) {
+        return failed;
+    }
+    if (resolveOpening(command, document.plan(), options.id, failed) == nullptr) {
+        return failed;
+    }
+    return success(command, entryFor(document.plan(), options.id));
 }
 
 // Removes an opening.
@@ -423,7 +552,7 @@ std::vector<CommandSpec> openingCommands() {
 
     CommandSpec set;
     set.words = {"opening", "set"};
-    set.description = "Change the type, shape, hinge, swing, door or window asset or fill of an opening.";
+    set.description = "Change the type, shape, hinge, swing, asset, fill, fit, trim or depth of an opening.";
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<SetOptions>();
         addProjectOption(sub, options->project);
@@ -448,8 +577,40 @@ std::vector<CommandSpec> openingCommands() {
                        "fixed_window or glass_wall for a window, or none for the type's own. Run 'opening fills' to "
                        "list them. Two glass walls that meet at a corner become corner glass with no post.")
             ->type_name("id|none");
+        sub.add_option("--fit", options->fit,
+                       "How the catalog door or window fills the opening: stretch, keep_proportions, repeat "
+                       "(windows only) or leaf_only.")
+            ->type_name("stretch|keep_proportions|repeat|leaf_only")
+            ->check(CLI::IsMember({"stretch", "keep_proportions", "repeat", "leaf_only"}));
+        sub.add_option("--plynth-frame", options->plynthFrame,
+                       "Plynth's own frame round a catalog door or window. auto: on for leaf_only only.")
+            ->type_name("on|off|auto")
+            ->check(CLI::IsMember({"on", "off", "auto"}));
+        sub.add_option("--casing", options->casing, "The casing round this opening. auto follows the project's trim.")
+            ->type_name("on|off|auto")
+            ->check(CLI::IsMember({"on", "off", "auto"}));
+        sub.add_option("--sill", options->sill, "The window sill of this opening. auto follows the project's trim.")
+            ->type_name("on|off|auto")
+            ->check(CLI::IsMember({"on", "off", "auto"}));
+        sub.add_option("--casing-profile", options->casingProfile,
+                       "The trim profile of this opening's casing, or none for the project's.")
+            ->type_name("id|none");
+        sub.add_option("--depth", options->depth,
+                       "Where the door or window sits across the wall: metres from the centre line toward the right "
+                       "side, outside, inside or centre for flush with a face, or none for the default.")
+            ->type_name("metres|outside|inside|centre|none");
         addLibraryOption(sub, options->library);
         return [options](const RunContext& context) { return openingSet(context, *options); };
+    };
+
+    CommandSpec show;
+    show.words = {"opening", "show"};
+    show.description = "Show one opening with its fit, trim and depth.";
+    show.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<ShowOptions>();
+        addProjectOption(sub, options->project);
+        sub.add_option("id", options->id, "Id of the opening.")->type_name("id")->required();
+        return [options](const RunContext& context) { return openingShow(context, *options); };
     };
 
     CommandSpec remove;
@@ -484,7 +645,7 @@ std::vector<CommandSpec> openingCommands() {
     fills.setup = [](CLI::App&) -> Handler { return openingFills; };
 
     // Commands that read shapes see the custom shapes of the library first.
-    for (CommandSpec* spec : {&add, &set, &list, &shapes}) {
+    for (CommandSpec* spec : {&add, &set, &list, &show, &shapes}) {
         const auto inner = spec->setup;
         spec->setup = [inner](CLI::App& sub) -> Handler {
             const Handler handler = inner(sub);
@@ -495,7 +656,7 @@ std::vector<CommandSpec> openingCommands() {
         };
     }
 
-    return {add, move, resize, set, remove, list, shapes, fills};
+    return {add, move, resize, set, show, remove, list, shapes, fills};
 }
 
 }

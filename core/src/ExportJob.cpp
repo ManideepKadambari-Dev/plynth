@@ -321,7 +321,7 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
                    const std::vector<BuiltMaterial>& materials, const ExportBuildState& build,
                    const ExportSettings& settings, const fs::path& projectFolder, const fs::path& stagingFolder,
                    std::string_view jobId, const fs::path& resultFile, const ModularKit* kit,
-                   const std::map<std::string, TileSize>* tileSizes)
+                   const std::map<std::string, TileSize>* tileSizes, const std::vector<PartSlot>* partSlots)
 {
     Json params = Json::object();
     Json info = Json::object();
@@ -378,6 +378,7 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
         materialList.push_back(std::move(entry));
     }
     params["materials"] = std::move(materialList);
+    if (partSlots && !partSlots->empty()) params["part_slots"] = partSlotsToJob(*partSlots);
 
     if (const std::optional<ExportBounds> bounds = expectedWallBounds(project)) {
         params["expected_bounds"] = Json{{"min", xyz(bounds->min)}, {"max", xyz(bounds->max)}};
@@ -428,6 +429,17 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             for (std::size_t i = 0; i < empty.size(); ++i) {
                 if (!empty[i].is_string()) throw Problem{"/output/empty_groups/" + std::to_string(i), "Must be text."};
                 out.emptyGroups.push_back(empty[i].get<std::string>());
+            }
+        }
+        if (output.contains("part_slots")) {
+            const Json& used = list(output, "part_slots", "/output");
+            for (std::size_t i = 0; i < used.size(); ++i) {
+                const std::string where = "/output/part_slots/" + std::to_string(i);
+                UsedPartSlot slot;
+                slot.name = text(used[i], "name", where);
+                slot.base = text(used[i], "base", where);
+                slot.object = text(used[i], "object", where);
+                out.partSlots.push_back(std::move(slot));
             }
         }
         if (output.contains("kit") && !output["kit"].is_null()) {

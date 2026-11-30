@@ -576,6 +576,17 @@ Json exportOutput(const Json& params, const std::string& mode)
     for (const char* step : kExportSteps) steps.push_back(Json{{"step", step}, {"ms", 2}});
 
     const int groups = static_cast<int>(files.size());
+    // Every part slot of the job got a face, with its shared slot from the match or a fixed one.
+    Json partSlots = Json::array();
+    if (write && params.contains("part_slots")) {
+        for (const Json& slot : params["part_slots"]) {
+            const Json& match = slot["match"];
+            partSlots.push_back(Json{{"name", slot["name"]},
+                                     {"base", match.contains("slot") ? match["slot"] : Json("Fake_Shared")},
+                                     {"object", slot["object"]}});
+        }
+    }
+
     Json out = Json::object();
     out["written"] = write;
     out["files"] = files;
@@ -584,6 +595,7 @@ Json exportOutput(const Json& params, const std::string& mode)
     out["triangles"] = 144 * groups;
     out["collision_objects"] = 3 * groups;
     out["empty_groups"] = emptyGroups;
+    if (!partSlots.empty()) out["part_slots"] = partSlots;
     out["kit"] = kitOutput;
     out["checks"] = checks;
     out["steps"] = steps;

@@ -77,6 +77,7 @@ add_library(plynth_core STATIC
     src/MaterialSlots.cpp
     src/Exporter.cpp
     src/ExportJob.cpp
+    src/PartSlots.cpp
     src/Export.cpp
     src/Render.cpp
     src/PlanPicture.cpp
@@ -138,6 +139,7 @@ add_library(plynth_core STATIC
     src/commands/LightStripCommands.cpp
     src/LightStrips.cpp
     src/commands/FinishCommands.cpp
+    src/commands/OpeningFitCommands.cpp
     src/trim/StairRailings.cpp
     src/BuildResolve.cpp
     src/catalog/BuildChoices.cpp

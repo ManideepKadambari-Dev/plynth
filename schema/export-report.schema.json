@@ -109,6 +109,21 @@
         "warnings": { "type": "integer", "minimum": 0 }
       }
     },
+    "part_slots": {
+      "description": "The material slots per part the export made (PartSlots.h): the slot, the shared slot whose material it shows and the exported object. May be missing in older reports.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "base", "object"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "base": { "type": "string", "minLength": 1 },
+          "object": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "materials_file": { "description": "export/<Stem>_materials.json, or null unless written. May be missing in older reports.", "type": ["string", "null"] },
     "gameplay": {
       "description": "The gameplay data file (gameplay.schema.json). May be missing in older reports.",
       "type": "object",

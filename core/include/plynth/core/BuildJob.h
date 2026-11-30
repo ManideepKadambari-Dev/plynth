@@ -78,8 +78,14 @@ using Json = nlohmann::ordered_json;
 //             "cutter": {"right": [[x, y, z], ...], "left": [[x, y, z], ...]}, "threshold": [[x, y], ...],
 //             "materials": {"reveal", "threshold", "door", "frame", "glass", "handle"},
 //             "slots": {"reveal", "threshold", "door", "frame", "glass", "handle"},
-//             "fill": "sliding_door", "corner": {"start": corner or null, "end": corner or null}}
+//             "fill": "sliding_door", "corner": {"start": corner or null, "end": corner or null},
+//             "depth": 0.05, "plynth_frame": true, "asset_repeats": [opening asset, ...]}
 //         fill and corner only when they apply (Facade.h has their meaning); corner: {"opening", "point", "u"}.
+//         depth only when not 0: build the fill (or the frame round an asset) with its middle that far along
+//         "right" from the centre line; an asset's location already has it. plynth_frame only when true: an
+//         opening with an "asset" also gets the frame part of its fill, the type's own fill frame built round
+//         inner_outline, in the frame slot, at depth. asset_repeats only for a repeat fit with more than one copy:
+//         the other copies, each placed like "asset".
 //   room: {"id", "type", "area", "floor_z", "ceiling_z", "floor_material", "ceiling_material",
 //          "floor_slot", "ceiling_slot",
 //          "polygons": [{"outline": [[x, y], ...], "holes": [[[x, y], ...], ...]}], "ceiling_polygons": [...]}
@@ -106,6 +112,10 @@ using Json = nlohmann::ordered_json;
 // f1_Thresholds, f1_r1_Floor and f1_r1_Ceiling, f1_o3_<part> for a door or window fill, sofa_i1 (<asset>_<item>),
 // <generator>_<item>, f1_Skirting and the other trim, f1_s1_Railing and f1_s1_Guard; collision meshes are
 // <object>_Collision_<NN>.
+// Face attributes for part slots (PartSlots.h): the walls object's faces carry plynth_wall, plynth_room and
+// plynth_side as before; the thresholds object's faces carry plynth_opening (index into the object's custom
+// property plynth_openings, a list of opening ids); each roof object's faces carry plynth_roof_face (the index of
+// the roof entry's face they were made from). building.blend keeps them; nothing else reads them.
 // Slab, stair and roof objects: <floor>_Slab (plynth_kind "slab", plynth_id the floor),
 // <floor>_<stair>_Stair ("stair", the stair id), <floor>_Roof_<NN> ("roof", the floor id, NN the index
 // from 00, custom properties plynth_roof_index and plynth_roof_section, the entry id or ""), each in its floor's
@@ -196,7 +206,8 @@ struct BuildSettings {
 //   asset_broken (error, the asset is Broken or its asset.blend is gone; the item is left out),
 //   missing_asset and asset_broken also for an opening's catalog door or window (error; object the opening; it
 //   gets the fill Plynth builds), stretched_frame (warning, a named door or window needs more than
-//   kMaxOpeningAssetStretch), trim_profile_missing (warning, the square profile was used; object the floor),
+//   kMaxOpeningAssetStretch), opening_fit_ignored (warning, the fit is not stretch but the opening gets no
+//   catalog asset, so the fit does nothing; object the opening), trim_profile_missing (warning, the square profile was used; object the floor),
 //   no_library (error, no library is set or it cannot open; every item is left out, object empty),
 //   and every other itemProblemName (warnings: no_room, outside_room, overlaps_item, overlaps_wall,
 //   overlaps_opening, off_wall, too_tall, size_changed),

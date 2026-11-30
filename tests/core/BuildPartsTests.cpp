@@ -236,7 +236,7 @@ TEST_CASE("the part maker registry keeps one maker per well formed id", "[core][
 
 TEST_CASE("partSlot names the surface's slot with the plan's material or the project default", "[core][parts]") {
     const Project project = makeNewProject();
-    const PartSlot deck = partSlot(project, Surface::Deck, std::nullopt);
+    const PartSurfaceSlot deck = partSlot(project, Surface::Deck, std::nullopt);
     CHECK(deck.material == std::string(kSampleOakPlanks));
     CHECK(deck.slot == "Deck|Deck|oak_planks");
     CHECK(partSlot(project, Surface::Deck, std::string("tile")).slot == "Deck|Deck|tile");
@@ -245,11 +245,11 @@ TEST_CASE("partSlot names the surface's slot with the plan's material or the pro
 
     Project bare = project;
     setMaterialDefault(bare.settings.materials, Surface::Ground, std::nullopt);
-    const PartSlot ground = partSlot(bare, Surface::Ground, std::nullopt);
+    const PartSurfaceSlot ground = partSlot(bare, Surface::Ground, std::nullopt);
     CHECK(ground.material.empty());
     CHECK(ground.slot == "Ground|Ground|");
 
-    const PartSlot soffit = partSlot("Soffit", "Soffit", std::nullopt);
+    const PartSurfaceSlot soffit = partSlot("Soffit", "Soffit", std::nullopt);
     CHECK(soffit.slot == "Soffit|Soffit|");
     CHECK(soffit.material.empty());
 }

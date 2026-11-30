@@ -244,7 +244,9 @@ std::vector<Sweep> faceTrim(const Floor& floor, const FloorBuild& build, const T
             if (skirting) {
                 if (o.sill >= style.height - 1e-9) continue;
                 double half = o.width / 2.0;
-                if (o.type == OpeningType::Door && settings.casing.enabled) half += settings.casing.height;
+                if (o.type == OpeningType::Door && o.trim.casing.value_or(settings.casing.enabled)) {
+                    half += settings.casing.height;
+                }
                 gaps.push_back({o.offset - half, o.offset + half});
             } else {
                 if (o.sill + o.height <= floor.ceilingHeight - style.height + 1e-9) continue;
@@ -302,17 +304,25 @@ Vec3 faceNormal(const WallCurve& curve, double offset, double side)
     return {right.x * side, right.y * side, 0.0};
 }
 
-// Casings round both faces of every door.
-std::vector<Sweep> casingTrim(const Floor& floor, const FloorBuild& build, const std::vector<Vec2>& profile)
+// Casings round both faces of every door that has one: the project's setting unless the door says otherwise,
+// with the door's own profile when it names one.
+std::vector<Sweep> casingTrim(const Floor& floor, const FloorBuild& build, const TrimStyle& style, bool& profileMissing)
 {
-    std::vector<Vec2> swapped;
-    for (const Vec2& p : profile) swapped.push_back({p.y, p.x});
     std::vector<Sweep> sweeps;
     for (const OpeningBuild& ob : build.openings) {
         if (ob.type != OpeningType::Door || ob.outline.size() < 3) continue;
         const Opening* opening = findOpening(floor, ob.id);
         const Wall* wall = opening ? findWall(floor, opening->wall) : nullptr;
         if (!wall) continue;
+        if (!opening->trim.casing.value_or(style.enabled)) continue;
+        TrimStyle used = style;
+        if (opening->trim.casingProfile) used.profile = *opening->trim.casingProfile;
+        bool missing = false;
+        const std::vector<Vec2> profile = styleOutline(used, missing);
+        profileMissing = profileMissing || missing;
+        if (profile.size() < 3) continue;
+        std::vector<Vec2> swapped;
+        for (const Vec2& p : profile) swapped.push_back({p.y, p.x});
         const WallCurve curve = wallCurve(floor, *wall);
         if (!curve.valid) continue;
 
@@ -371,6 +381,7 @@ std::vector<Sweep> sillTrim(const Floor& floor, const FloorBuild& build, const T
         const Opening* opening = findOpening(floor, ob.id);
         const Wall* wall = opening ? findWall(floor, opening->wall) : nullptr;
         if (!wall) continue;
+        if (!opening->trim.sill.value_or(style.enabled)) continue;
         const WallCurve curve = wallCurve(floor, *wall);
         if (!curve.valid) continue;
         double bottom = ob.outline[0].y;
@@ -421,15 +432,22 @@ std::vector<TrimBuild> trimBuild(const Floor& floor, const FloorBuild& build, co
     std::vector<TrimBuild> out;
     for (TrimKind kind : {TrimKind::Skirting, TrimKind::Cornice, TrimKind::Casing, TrimKind::Sill}) {
         const TrimStyle& style = trimStyle(settings, kind);
-        if (!style.enabled) continue;
+        // A casing or sill still gets built when the project has it off and an opening asks for it.
+        bool wanted = style.enabled;
+        for (const Opening& o : floor.openings) {
+            if (kind == TrimKind::Casing && o.trim.casing.value_or(false)) wanted = true;
+            if (kind == TrimKind::Sill && o.trim.sill.value_or(false)) wanted = true;
+        }
+        if (!wanted) continue;
         TrimBuild made;
         made.kind = kind;
         const std::vector<Vec2> profile = styleOutline(style, made.profileMissing);
         if (profile.size() < 3) continue;
+        if (kind == TrimKind::Casing) made.profileMissing = false;
         switch (kind) {
         case TrimKind::Skirting: made.sweeps = faceTrim(floor, build, settings, kind, profile, skipAtFloor); break;
         case TrimKind::Cornice: made.sweeps = faceTrim(floor, build, settings, kind, profile, skipAtCeiling); break;
-        case TrimKind::Casing: made.sweeps = casingTrim(floor, build, profile); break;
+        case TrimKind::Casing: made.sweeps = casingTrim(floor, build, style, made.profileMissing); break;
         case TrimKind::Sill: made.sweeps = sillTrim(floor, build, style, profile); break;
         case TrimKind::Railing: break;
         }
