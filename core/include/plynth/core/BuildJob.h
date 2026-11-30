@@ -78,8 +78,14 @@ using Json = nlohmann::ordered_json;
 //             "cutter": {"right": [[x, y, z], ...], "left": [[x, y, z], ...]}, "threshold": [[x, y], ...],
 //             "materials": {"reveal", "threshold", "door", "frame", "glass", "handle"},
 //             "slots": {"reveal", "threshold", "door", "frame", "glass", "handle"},
-//             "fill": "sliding_door", "corner": {"start": corner or null, "end": corner or null}}
+//             "fill": "sliding_door", "corner": {"start": corner or null, "end": corner or null},
+//             "depth": 0.05, "plynth_frame": true, "asset_repeats": [opening asset, ...]}
 //         fill and corner only when they apply (Facade.h has their meaning); corner: {"opening", "point", "u"}.
+//         depth only when not 0: build the fill (or the frame round an asset) with its middle that far along
+//         "right" from the centre line; an asset's location already has it. plynth_frame only when true: an
+//         opening with an "asset" also gets the frame part of its fill, the type's own fill frame built round
+//         inner_outline, in the frame slot, at depth. asset_repeats only for a repeat fit with more than one copy:
+//         the other copies, each placed like "asset".
 //   room: {"id", "type", "area", "floor_z", "ceiling_z", "floor_material", "ceiling_material",
 //          "floor_slot", "ceiling_slot",
 //          "polygons": [{"outline": [[x, y], ...], "holes": [[[x, y], ...], ...]}], "ceiling_polygons": [...]}
@@ -196,7 +202,8 @@ struct BuildSettings {
 //   asset_broken (error, the asset is Broken or its asset.blend is gone; the item is left out),
 //   missing_asset and asset_broken also for an opening's catalog door or window (error; object the opening; it
 //   gets the fill Plynth builds), stretched_frame (warning, a named door or window needs more than
-//   kMaxOpeningAssetStretch), trim_profile_missing (warning, the square profile was used; object the floor),
+//   kMaxOpeningAssetStretch), opening_fit_ignored (warning, the fit is not stretch but the opening gets no
+//   catalog asset, so the fit does nothing; object the opening), trim_profile_missing (warning, the square profile was used; object the floor),
 //   no_library (error, no library is set or it cannot open; every item is left out, object empty),
 //   and every other itemProblemName (warnings: no_room, outside_room, overlaps_item, overlaps_wall,
 //   overlaps_opening, off_wall, too_tall, size_changed),

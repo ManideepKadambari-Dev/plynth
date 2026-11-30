@@ -158,6 +158,11 @@ struct OpeningBuild {
     // corner point on that side.
     std::optional<OpeningCorner> cornerStart;
     std::optional<OpeningCorner> cornerEnd;
+    // Plan format 9 (OpeningAssets.h): the fit of a catalog asset, its depth across the wall (metres along right
+    // from the centre line, 0 when the opening has none), and whether Plynth builds its frame round the asset.
+    OpeningFit fit = OpeningFit::Stretch;
+    double depth = 0.0;
+    bool plynthFrame = false;
 
     bool operator==(const OpeningBuild&) const = default;
 };
