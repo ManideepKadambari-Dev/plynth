@@ -7,7 +7,7 @@ from ..exporters import fbx  # noqa: F401
 from ..registry import BUILD_STEPS
 
 ORDER = 135
-HIDDEN_KINDS = ("roof", "collision", "light")
+HIDDEN_KINDS = ("roof", "collision", "light", "sun")
 SITE_FILE = "site.fbx"
 
 

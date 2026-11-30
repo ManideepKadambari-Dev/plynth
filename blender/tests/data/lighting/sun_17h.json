@@ -1,0 +1,25 @@
+{
+ "sun": {
+  "direction": [
+   0.892539,
+   0.157379,
+   -0.422618
+  ],
+  "energy": 2.5,
+  "azimuth": 260,
+  "elevation": 25
+ },
+ "sky": {
+  "strength": 0.8,
+  "top_colour": [
+   0.2,
+   0.42,
+   0.9
+  ],
+  "horizon_colour": [
+   0.75,
+   0.82,
+   0.9
+  ]
+ }
+}
