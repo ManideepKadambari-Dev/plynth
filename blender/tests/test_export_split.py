@@ -4,7 +4,7 @@ import unittest
 import helpers
 import shape_helpers as sh
 from export_helpers import ExportTest, fixture_project, job_params, read_names
-from test_export_part_slots import fixture_part_slots
+from test_export_part_slots import fixture_part_slots, used_part_slot_names
 
 FILE = "Square.fbx"
 TWO_FLOORS = sh.FLOORS
@@ -133,7 +133,7 @@ class SplitFixtureTests(ExportTest):
         self.assertEqual([m["name"] for m in output["files"][0]["meshes"]], ["SM_Square_f1"])
         self.assertEqual({entry["object"] for entry in output["part_slots"]}, {"SM_Square_f1"})
         self.assertEqual(sorted(entry["name"] for entry in output["part_slots"]),
-                         sorted(s["name"] for s in fixture_part_slots()))
+                         used_part_slot_names())
         names = read_names(self.path("export", ".staging", "Square.fbx"))
         self.assertEqual([n for n in names if not n.startswith("UCX_")], ["SM_Square_f1"])
         self.assertTrue(all(n.startswith("UCX_SM_Square_f1_") for n in names if n.startswith("UCX_")))
