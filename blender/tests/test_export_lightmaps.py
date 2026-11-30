@@ -64,49 +64,28 @@ class LightmapAndLodTests(ExportTest):
         self.assertEqual(report["meshes"], total)
         self.assertEqual([n for n in meshes if "_LOD" in n], [])
 
-    # The unreal export does the same for the joined meshes, and writes simpler versions of the furniture only.
+    # The unreal export gives the joined meshes a clean lightmap map and writes no distance versions of solid
+    # furniture, which the engine draws with Nanite.
     def test_unreal_lods(self):
         output = self.run_groups("unreal")
         self.assertEqual(output["lightmap_uvs"]["overlapping"], [])
         lods = output["lods"]
-        self.assertEqual([e["mesh"] for e in lods["entries"]], [FURNITURE])
-        entry = lods["entries"][0]
-        self.assertEqual(entry["kind"], "furniture")
-        self.assertEqual(lods["meshes"], 1)
-        self.assertEqual(lods["objects"], len(entry["triangles"]) - 1)
-        self.assertEqual(len(lods["files"]), lods["objects"])
-        self.assertGreaterEqual(len(entry["triangles"]), 2)
-        self.assertEqual(entry["triangles"], sorted(entry["triangles"], reverse=True))
+        self.assertEqual(lods["entries"], [])
+        self.assertEqual(lods["meshes"], 0)
+        self.assertEqual(lods["objects"], 0)
+        self.assertEqual(lods["files"], [])
         self.assertEqual([c["id"] for c in output["checks"] if c["status"] in ("fail", "warning")], [])
         meshes = self.read("Square_Furniture_Living.fbx")
         self.assertEqual(sorted(n for n in meshes if not n.startswith("UCX_")), [FURNITURE])
         base = meshes[FURNITURE]
         self.assert_clean_lightmap(base)
         base.data.calc_loop_triangles()
-        self.assertEqual(len(base.data.loop_triangles), entry["triangles"][0])
-        base_materials = sorted(m.name for m in base.data.materials)
-        expected = ["Textures/Lods/%s_LOD%d.fbx" % (FURNITURE, i) for i in range(1, len(entry["triangles"]))]
-        self.assertEqual(lods["files"], expected)
-        self.assertEqual(self.files_under(self.path("export", ".staging", "Textures", "Lods")),
-                         [os.path.basename(f) for f in expected])
         self.assertEqual([t for t in output["textures"] if t.endswith(".fbx")], [])
-        for number, name in enumerate(expected, start=1):
-            found = read_meshes(self.path("export", ".staging", name))
-            self.assertEqual(list(found), ["%s_LOD%d" % (FURNITURE, number)])
-            obj = found["%s_LOD%d" % (FURNITURE, number)]
-            obj.data.calc_loop_triangles()
-            read_back = len(obj.data.loop_triangles)
-            self.assertGreater(read_back, 0)
-            self.assertLessEqual(read_back, entry["triangles"][number])
-            self.assertGreaterEqual(read_back, entry["triangles"][number] * 0.8)
-            self.assertLess(entry["triangles"][number], entry["triangles"][number - 1])
-            self.assertEqual(sorted(m.name for m in obj.data.materials), base_materials)
-            self.assert_clean_lightmap(obj)
         for group_file in ("Square_Walls.fbx", "Square_Floors.fbx"):
             self.assertEqual([n for n in self.read(group_file) if "_LOD" in n], [], group_file)
         written = {f["group"]: f for f in output["files"]}
         self.assertEqual(written["furniture_r1"]["objects"], 3)
-        self.assertEqual(written["furniture_r1"]["triangles"], entry["triangles"][0])
+        self.assertEqual(written["furniture_r1"]["triangles"], len(base.data.loop_triangles))
 
     # One group that holds walls and furniture together gets no distance versions, and the counts of the
     # building do not change from the plain export's.
