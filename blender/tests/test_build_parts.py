@@ -213,6 +213,11 @@ class BuildPartsTests(BuildTest):
         self.assertAlmostEqual(shader.inputs["Emission Strength"].default_value, 6.0, places=5)
         for got, want in zip(shader.inputs["Emission Color"].default_value, (1.0, 0.9, 0.8)):
             self.assertAlmostEqual(got, want, places=5)
+        self.assertEqual(entry["emission"]["colour"], [1.0, 0.9, 0.8])
+        self.assertAlmostEqual(entry["emission"]["strength"], 6.0, places=5)
+        for name, other in written.items():
+            if name != "Light_Strip":
+                self.assertNotIn("emission", other, name)
 
     # The along UVs of the beam run along its length: its top spans two metres in u and its width in v.
     def test_along_uvs(self):

@@ -78,8 +78,10 @@ def run(ctx):
                 report(ctx, "material_failed", "warning", "The material %s could not be loaded: %s" % (
                     slot["material"], error), None, None)
                 maps = None
+        glow = None
         if maps is None and is_light_strip(slot):
-            maps = shading.apply_light_strip(mat, folder, *strip_glow(ctx))
+            glow = strip_glow(ctx)
+            maps = shading.apply_light_strip(mat, folder, *glow)
         if maps is None:
             surface = slot["surface"] if slot["surface"] in surfaces.LOOKS else "Wall_Inside"
             maps = shading.apply_neutral(mat, surface, folder)
@@ -93,6 +95,8 @@ def run(ctx):
         }
         if surface is None:
             entry_out["tile_size"] = {"width": tile[0], "height": tile[1]}
+        if glow is not None:
+            entry_out["emission"] = emission_of(glow)
         built.append(entry_out)
         count(ctx, "materials")
     scale_uvs(objects, tiles)
@@ -133,19 +137,24 @@ def finish_late_objects(ctx, objects):
                     report(ctx, "material_failed", "warning", "The material %s could not be loaded: %s" % (
                         slot["material"], error), None, None)
                     maps = None
+            glow = None
             if maps is None and is_light_strip(slot):
-                maps = shading.apply_light_strip(mat, folder, *strip_glow(ctx))
+                glow = strip_glow(ctx)
+                maps = shading.apply_light_strip(mat, folder, *glow)
             if maps is None:
                 surface = slot["surface"] if slot["surface"] in surfaces.LOOKS else "Wall_Inside"
                 maps = shading.apply_neutral(mat, surface, folder)
             tiles[mat.name] = tile
-            ctx.state["built_materials"].append({
+            late = {
                 "name": mat.name,
                 "material": slot["material"] if surface is None else None,
                 "surface": surface,
                 "maps": maps,
                 "alpha_mode": "blend" if maps.get("opacity") else "opaque",
-            })
+            }
+            if glow is not None:
+                late["emission"] = emission_of(glow)
+            ctx.state["built_materials"].append(late)
             count(ctx, "materials")
     scale_uvs(objects, tiles)
     listed = ctx.state.setdefault("built_objects", [])
@@ -168,6 +177,13 @@ def strip_glow(ctx):
     colour = tuple(sum(float(light["colour"][i]) for light in strips) / len(strips) for i in range(3))
     power = sum(float(light["power"]) for light in strips) / len(strips)
     return colour, power / WATTS_PER_STRENGTH
+
+
+# Returns the emission entry of materials.json for a glow of (colour, strength): the colour that glows and how
+# strongly.
+def emission_of(glow):
+    colour, strength = glow
+    return {"colour": [float(c) for c in colour], "strength": float(strength)}
 
 
 # Returns the entry of a slot the table does not list: no material and the Wall_Inside look, or the Generated

@@ -9,7 +9,9 @@ TAG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 MAP_CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
 VALUE_CHANNELS = ("roughness", "metallic", "opacity", "occlusion")
 FIELDS = ("format", "version", "id", "name", "groups", "tags", "license", "tile_size", "maps", "values",
-          "base_color_value", "normal")
+          "base_color_value", "normal", "class")
+CLASSES = ("metal", "wood", "stone", "brick", "concrete", "plaster", "ceramic", "glass", "fabric", "plastic",
+           "ground", "light", "other")
 
 
 # Says whether value is a number from low to high.
@@ -37,6 +39,8 @@ def check(data, label):
             bad("%s must be a list of names" % key)
     if "license" in data and not (isinstance(data["license"], str) and ID_PATTERN.match(data["license"])):
         bad("the license is not a lower case name")
+    if "class" in data and data["class"] not in CLASSES:
+        bad("the class is not one of the material classes")
     if "tile_size" in data:
         size = data["tile_size"]
         if not (isinstance(size, dict) and is_number(size.get("width"), 0.01, 100)
@@ -74,4 +78,4 @@ def read(path):
 
 # Returns what material.json said as the result's source_info: only the fields that were there.
 def info_of(data):
-    return {key: data[key] for key in ("id", "name", "groups", "tags", "license") if key in data}
+    return {key: data[key] for key in ("id", "name", "groups", "tags", "license", "class") if key in data}
