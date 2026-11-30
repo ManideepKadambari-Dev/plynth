@@ -376,3 +376,15 @@ TEST_CASE("help lists the material import commands", "[cli][materials][import]")
         CHECK(text.find(words) != std::string::npos);
     }
 }
+
+TEST_CASE("materials import --class refuses an unknown class before any work", "[cli][materials][import][class]") {
+    MaterialSettingsReset reset;
+    TempFolder temp("mimport-class");
+    const auto fake = setUp(temp);
+    const auto set = makeSet(temp.path() / "in", "one", "one");
+    const auto outcome = runChecked({"materials", "import", utf8(set), "--class", "marble", "--blender", utf8(fake)});
+    CHECK(outcome.exitCode != kExitOk);
+    CHECK(errorCode(outcome) == "invalid_value");
+    const auto list = runChecked({"materials", "list"});
+    CHECK(list.answer.at("result").at("count") == 0);
+}

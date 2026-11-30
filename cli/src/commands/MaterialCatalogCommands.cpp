@@ -1,6 +1,7 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
 
+#include <plynth/core/catalog/MaterialClass.h>
 #include <plynth/core/catalog/MaterialInfo.h>
 #include <plynth/core/catalog/MaterialRescan.h>
 
@@ -18,6 +19,7 @@ struct FilterOptions {
     std::string group;
     std::vector<std::string> tags;
     std::string license;
+    std::string materialClass;
     bool uncategorized = false;
     int limit = 0;
 };
@@ -43,6 +45,7 @@ struct SetOptions {
     std::optional<std::string> license;
     std::optional<std::string> author;
     std::optional<std::string> tile;
+    std::optional<std::string> materialClass;
 };
 
 struct RescanOptions {
@@ -68,6 +71,20 @@ Answer notFound(const std::string& command, const std::string& what, const std::
     return failure(command, fail(ErrorCode::NotFound, "There is no " + what + " " + id + "."));
 }
 
+// The class for a class name, or invalid_value listing the names.
+bool parseClassName(const std::string& command, const std::string& text, MaterialClass& value, Answer& failed) {
+    if (const auto found = materialClassFromName(text)) {
+        value = *found;
+        return true;
+    }
+    std::string names;
+    for (const MaterialClass item : allMaterialClasses()) {
+        names += (names.empty() ? "" : ", ") + std::string(materialClassName(item));
+    }
+    failed = failure(command, fail(ErrorCode::InvalidValue, "--class is one of " + names + "."));
+    return false;
+}
+
 // A query from the filter options. Fails with not_found when a group or license is unknown.
 bool buildQuery(const std::string& command, const OpenedMaterialCatalog& opened, const FilterOptions& options,
                 MaterialQuery& query, Answer& failed) {
@@ -89,6 +106,13 @@ bool buildQuery(const std::string& command, const OpenedMaterialCatalog& opened,
         query.license = options.license;
     }
     query.tags = options.tags;
+    if (!options.materialClass.empty()) {
+        MaterialClass value = MaterialClass::Other;
+        if (!parseClassName(command, options.materialClass, value, failed)) {
+            return false;
+        }
+        query.materialClass = value;
+    }
     query.uncategorizedOnly = options.uncategorized;
     if (options.limit < 0) {
         failed = failure(command, fail(ErrorCode::InvalidValue, "The limit cannot be negative."));
@@ -185,13 +209,22 @@ Answer materialsSet(const RunContext& context, const SetOptions& options) {
         return badArguments(command, "bad_arguments", "Give --group or --no-groups, not both.");
     }
     const bool groupChange = options.noGroups || !options.groups.empty();
-    if (!options.name && !groupChange && options.tags.empty() && !options.license && !options.author && !options.tile) {
+    if (!options.name && !groupChange && options.tags.empty() && !options.license && !options.author && !options.tile &&
+        !options.materialClass) {
         return badArguments(command, "bad_arguments", "Give at least one option to change. Run 'plynth help'.");
     }
     MaterialEdit edit;
     edit.name = options.name;
     edit.license = options.license;
     edit.author = options.author;
+    if (options.materialClass) {
+        MaterialClass value = MaterialClass::Other;
+        Answer badClass;
+        if (!parseClassName(command, *options.materialClass, value, badClass)) {
+            return badClass;
+        }
+        edit.materialClass = value;
+    }
     if (groupChange) {
         edit.groups = options.groups;
     }
@@ -407,6 +440,8 @@ void addFilterOptions(CLI::App& sub, FilterOptions& options) {
     sub.add_option("--tag", options.tags, "Only materials with this tag. Repeat to require several.")
         ->type_name("tag");
     sub.add_option("--license", options.license, "Only materials with this license.")->type_name("id");
+    sub.add_option("--class", options.materialClass, "Only materials of this class, such as wood or metal.")
+        ->type_name("name");
     sub.add_flag("--uncategorized", options.uncategorized, "Only materials without a group.");
     sub.add_option("--limit", options.limit, "Show at most this many materials.")->type_name("number");
 }
@@ -451,7 +486,7 @@ std::vector<CommandSpec> materialCatalogCommands() {
 
     CommandSpec set;
     set.words = {"materials", "set"};
-    set.description = "Change a material's name, groups, tags, license or tile size.";
+    set.description = "Change a material's name, groups, tags, license, class or tile size.";
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<SetOptions>();
         addLibraryOption(sub, options->library);
@@ -466,6 +501,8 @@ std::vector<CommandSpec> materialCatalogCommands() {
             ->type_name("text");
         sub.add_option("--tile", options->tile, "Real world size of one tile in metres, 1.2x0.6 or 2.")
             ->type_name("WxH");
+        sub.add_option("--class", options->materialClass, "What it is made of, such as wood or metal.")
+            ->type_name("name");
         return [options](const RunContext& context) { return materialsSet(context, *options); };
     };
 
