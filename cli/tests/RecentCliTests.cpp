@@ -1,3 +1,4 @@
+#include "FakeBlender.h"
 #include "SampleProject.h"
 #include "SettingsGuard.h"
 
@@ -7,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 using plynth::cli::kExitFailed;
@@ -74,11 +76,50 @@ TEST_CASE("project recent --remove takes one entry off and keeps the folder", "[
     CHECK(errorCode(again) == "not_found");
 }
 
-TEST_CASE("opening and saving through the CLI does not add to the recent list", "[cli][project]") {
+TEST_CASE("project new, project save-as and session begin add to the recent list", "[cli][project]") {
     SettingsReset reset;
     const Sample sample("recent-cli");
-    REQUIRE(sample.run({"scale", "set", "--pixels-per-metre", "100"}).exitCode == kExitOk);
+    auto listed = runChecked({"project", "recent"});
+    REQUIRE(listed.answer.at("result").at("count") == 1);
+    CHECK(listed.answer.at("result").at("projects").at(0).at("path") == utf8(sample.folder));
+    CHECK(listed.answer.at("result").at("projects").at(0).at("name") == "flat");
+
     REQUIRE(sample.run({"project", "info"}).exitCode == kExitOk);
-    const auto listed = runChecked({"project", "recent"});
-    CHECK(listed.answer.at("result").at("count") == 0);
+    REQUIRE(sample.run({"scale", "set", "--pixels-per-metre", "100"}).exitCode == kExitOk);
+    CHECK(runChecked({"project", "recent"}).answer.at("result").at("count") == 1);
+
+    const auto copy = sample.temp.path() / "copy";
+    REQUIRE(sample.run({"project", "save-as", utf8(copy)}).exitCode == kExitOk);
+    listed = runChecked({"project", "recent"});
+    REQUIRE(listed.answer.at("result").at("count") == 2);
+    CHECK(listed.answer.at("result").at("projects").at(0).at("path") == utf8(copy));
+
+    REQUIRE(sample.run({"session", "begin"}).exitCode == kExitOk);
+    listed = runChecked({"project", "recent"});
+    REQUIRE(listed.answer.at("result").at("count") == 2);
+    CHECK(listed.answer.at("result").at("projects").at(0).at("path") == utf8(sample.folder));
+    REQUIRE(sample.run({"session", "end"}).exitCode == kExitOk);
+}
+
+TEST_CASE("build open --dry-run names the build file and the Blender and starts nothing", "[cli][build]") {
+    SettingsReset reset;
+    const Sample sample("build-open-dry");
+    const auto none = sample.run({"build", "open", "--dry-run"});
+    REQUIRE(none.exitCode == kExitFailed);
+    CHECK(errorCode(none) == "not_found");
+
+    std::filesystem::create_directories(sample.folder / "build");
+    std::ofstream(sample.folder / "build" / "building.blend") << "blend";
+    const auto fake = plynth::cli::testing::installFakeBlender(sample.temp.path() / "fb", "5.2.0");
+    const auto opened = sample.run({"build", "open", "--dry-run", "--blender", utf8(fake)});
+    REQUIRE(opened.exitCode == kExitOk);
+    const auto& result = opened.answer.at("result");
+    CHECK(result.at("blend_file") == utf8(sample.folder / "build" / "building.blend"));
+    CHECK(result.at("blender") == utf8(fake));
+    CHECK(result.at("started") == false);
+    CHECK(result.at("dry_run") == true);
+
+    const auto missing = sample.run({"build", "open", "--dry-run", "--blender", utf8(sample.temp.path() / "no.exe")});
+    CHECK(missing.exitCode == kExitFailed);
+    CHECK(errorCode(missing) == "blender_not_found");
 }

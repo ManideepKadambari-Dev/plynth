@@ -103,6 +103,7 @@ TEST_CASE("docs list, show and search read the help pages", "[cli][guide]") {
 }
 
 TEST_CASE("samples list and samples open copy only the project files", "[cli][guide][samples]") {
+    const plynth::cli::testing::GuardedSettingsReset reset;
     TempFolder temp("guide-samples");
     const fs::path samples = makeSamples(temp.path());
     const ScopedEnvironment variable("PLYNTH_SAMPLES", utf8(samples));
@@ -111,12 +112,17 @@ TEST_CASE("samples list and samples open copy only the project files", "[cli][gu
     REQUIRE(list.exitCode == kExitOk);
     CHECK(list.answer.at("result").at("license") == "cc0");
     REQUIRE(list.answer.at("result").at("projects").size() == 1);
+    CHECK(list.answer.at("result").at("projects").at(0).contains("plan_image"));
+    CHECK(list.answer.at("result").at("projects").at(0).at("plan_image").is_null());
 
     const fs::path into = temp.path() / "projects";
     const auto open = runChecked({"samples", "open", "apartment", "--to", utf8(into)});
     REQUIRE(open.exitCode == kExitOk);
     const fs::path copy = into / "Apartment";
     CHECK(open.answer.at("result").at("project_folder") == utf8(copy));
+    const auto recent = runChecked({"project", "recent"});
+    REQUIRE(recent.answer.at("result").at("count") == 1);
+    CHECK(recent.answer.at("result").at("projects").at(0).at("path") == utf8(copy));
     CHECK(fs::is_regular_file(copy / "project.json"));
     CHECK(fs::is_regular_file(copy / "plans" / "floor1.png"));
     CHECK_FALSE(fs::exists(copy / "build"));
