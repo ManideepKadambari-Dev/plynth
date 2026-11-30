@@ -25,11 +25,11 @@ namespace plynth {
 // filter. An opening is on the side of its wall. A cardinal side (north, east, south, west) takes bearings within
 // 45 degrees of it, an intercardinal side (north_east and so on) within 22.5 degrees, both ends included.
 
-enum class PartKind { Wall, Opening, Item, Room };
+enum class SelectKind { Wall, Opening, Item, Room };
 
 // The name used in files and the CLI: "wall", "opening", "item", "room".
-std::string_view partKindName(PartKind kind);
-std::optional<PartKind> partKindFromName(std::string_view name);
+std::string_view selectKindName(SelectKind kind);
+std::optional<SelectKind> selectKindFromName(std::string_view name);
 
 enum class Compass { North, NorthEast, East, SouthEast, South, SouthWest, West, NorthWest };
 
@@ -55,7 +55,7 @@ std::optional<double> wallOutwardBearing(const Floor& floor, const Wall& wall, d
 //   type     openings: "door", "window" or "plain"; rooms: the room type id; refused for walls and items
 //   asset    items: the asset id; openings: the frame asset id; refused for walls and rooms
 struct PartFilter {
-    PartKind kind = PartKind::Opening;
+    SelectKind kind = SelectKind::Opening;
     std::optional<Id> floor;
     std::optional<Id> room;
     std::optional<Compass> side;
@@ -111,6 +111,6 @@ bool changeIsEmpty(const PartChange& change);
 
 // Checks a change fits a kind: something is set, and nothing that the kind does not take. InvalidValue naming
 // the field.
-Status checkPartChange(PartKind kind, const PartChange& change);
+Status checkPartChange(SelectKind kind, const PartChange& change);
 
 }

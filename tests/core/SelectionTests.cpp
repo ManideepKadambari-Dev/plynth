@@ -69,7 +69,7 @@ std::vector<Id> idsOf(const PartSelection& s)
 PartFilter openings()
 {
     PartFilter f;
-    f.kind = PartKind::Opening;
+    f.kind = SelectKind::Opening;
     return f;
 }
 
@@ -169,7 +169,7 @@ TEST_CASE("selecting by type, floor, room, asset and id", "[core][selection]") {
     CHECK(idsOf(selectParts(p, filter)) == std::vector<Id>{"o1", "o5"});
 
     PartFilter walls;
-    walls.kind = PartKind::Wall;
+    walls.kind = SelectKind::Wall;
     walls.room = "r2";
     CHECK(idsOf(selectParts(p, walls)) == std::vector<Id>{"w21", "w22", "w23", "w24"});
     walls.room.reset();
@@ -177,14 +177,14 @@ TEST_CASE("selecting by type, floor, room, asset and id", "[core][selection]") {
     CHECK(idsOf(selectParts(p, walls)) == std::vector<Id>{"w14", "w24"});
 
     PartFilter items;
-    items.kind = PartKind::Item;
+    items.kind = SelectKind::Item;
     items.room = "r1";
     CHECK(idsOf(selectParts(p, items)) == std::vector<Id>{"i1", "i2"});
     items.asset = "table_a";
     CHECK(idsOf(selectParts(p, items)) == std::vector<Id>{"i2"});
 
     PartFilter rooms;
-    rooms.kind = PartKind::Room;
+    rooms.kind = SelectKind::Room;
     rooms.type = "office";
     CHECK(idsOf(selectParts(p, rooms)) == std::vector<Id>{"r2"});
     rooms.type.reset();
@@ -194,7 +194,7 @@ TEST_CASE("selecting by type, floor, room, asset and id", "[core][selection]") {
 TEST_CASE("a filter that does not fit the kind or names something unknown is refused", "[core][selection]") {
     const Project p = houseProject();
     PartFilter items;
-    items.kind = PartKind::Item;
+    items.kind = SelectKind::Item;
     items.side = Compass::North;
     CHECK(selectParts(p, items).status.code == ErrorCode::InvalidValue);
     items.side.reset();
@@ -202,12 +202,12 @@ TEST_CASE("a filter that does not fit the kind or names something unknown is ref
     CHECK(selectParts(p, items).status.code == ErrorCode::InvalidValue);
 
     PartFilter walls;
-    walls.kind = PartKind::Wall;
+    walls.kind = SelectKind::Wall;
     walls.asset = "x";
     CHECK(selectParts(p, walls).status.code == ErrorCode::InvalidValue);
 
     PartFilter rooms;
-    rooms.kind = PartKind::Room;
+    rooms.kind = SelectKind::Room;
     rooms.side = Compass::South;
     CHECK(selectParts(p, rooms).status.code == ErrorCode::InvalidValue);
 
@@ -228,24 +228,24 @@ TEST_CASE("a filter that does not fit the kind or names something unknown is ref
 TEST_CASE("checkPartChange accepts what a kind takes and names what it does not", "[core][selection]") {
     PartChange none;
     CHECK(changeIsEmpty(none));
-    CHECK(checkPartChange(PartKind::Wall, none).code == ErrorCode::InvalidValue);
+    CHECK(checkPartChange(SelectKind::Wall, none).code == ErrorCode::InvalidValue);
 
     PartChange size;
     size.width = 1.5;
-    CHECK(checkPartChange(PartKind::Opening, size).ok());
-    const Status refused = checkPartChange(PartKind::Wall, size);
+    CHECK(checkPartChange(SelectKind::Opening, size).ok());
+    const Status refused = checkPartChange(SelectKind::Wall, size);
     CHECK(refused.code == ErrorCode::InvalidValue);
     CHECK(refused.message.find("width") != std::string::npos);
 
     PartChange material;
     material.materialInside = "plaster";
-    CHECK(checkPartChange(PartKind::Wall, material).ok());
-    CHECK_FALSE(checkPartChange(PartKind::Room, material).ok());
+    CHECK(checkPartChange(SelectKind::Wall, material).ok());
+    CHECK_FALSE(checkPartChange(SelectKind::Room, material).ok());
 
     PartChange both;
     both.height = 2.0;
     both.clearHeight = true;
-    CHECK_FALSE(checkPartChange(PartKind::Wall, both).ok());
+    CHECK_FALSE(checkPartChange(SelectKind::Wall, both).ok());
 }
 
 TEST_CASE("BulkChangeCommand resizes every window on a side as one undo step", "[core][selection][commands]") {
@@ -263,7 +263,7 @@ TEST_CASE("BulkChangeCommand resizes every window on a side as one undo step", "
 
     const Project before = p;
     CommandStack stack;
-    requireOk(stack.push(std::make_unique<BulkChangeCommand>(PartKind::Opening, selection.parts, change), p));
+    requireOk(stack.push(std::make_unique<BulkChangeCommand>(SelectKind::Opening, selection.parts, change), p));
     CHECK(stack.count() == 1);
     for (const char* id : {"o1", "o2", "o3"}) {
         const Opening& o = *findOpening(p.plan.floors[0], id);
@@ -287,7 +287,7 @@ TEST_CASE("BulkChangeCommand changes the type and asset of openings", "[core][se
     change.type = "door";
     change.shape = "rectangle";
     change.asset = "door_b";
-    BulkChangeCommand cmd(PartKind::Opening, {{"o1", "f1"}, {"o3", "f1"}}, change);
+    BulkChangeCommand cmd(SelectKind::Opening, {{"o1", "f1"}, {"o3", "f1"}}, change);
     requireOk(cmd.apply(p));
     for (const char* id : {"o1", "o3"}) {
         const Opening& o = *findOpening(p.plan.floors[0], id);
@@ -296,7 +296,7 @@ TEST_CASE("BulkChangeCommand changes the type and asset of openings", "[core][se
     }
     PartChange clear;
     clear.asset = "";
-    BulkChangeCommand clearing(PartKind::Opening, {{"o1", "f1"}}, clear);
+    BulkChangeCommand clearing(SelectKind::Opening, {{"o1", "f1"}}, clear);
     requireOk(clearing.apply(p));
     CHECK_FALSE(findOpening(p.plan.floors[0], "o1")->frame.has_value());
     CHECK(findOpening(p.plan.floors[0], "o1")->autoFrame);
@@ -307,7 +307,7 @@ TEST_CASE("BulkChangeCommand changes walls, items and rooms through their own co
     PartChange walls;
     walls.thickness = 0.3;
     walls.materialOutside = "brick";
-    BulkChangeCommand wallCmd(PartKind::Wall, {{"w11", "f1"}, {"w12", "f1"}}, walls);
+    BulkChangeCommand wallCmd(SelectKind::Wall, {{"w11", "f1"}, {"w12", "f1"}}, walls);
     requireOk(wallCmd.apply(p));
     CHECK_THAT(findWall(p.plan.floors[0], "w11")->thickness, WithinAbs(0.3, 1e-9));
     CHECK(findWall(p.plan.floors[0], "w12")->materialOutside == "brick");
@@ -320,7 +320,7 @@ TEST_CASE("BulkChangeCommand changes walls, items and rooms through their own co
     PartChange swap;
     swap.asset = "sofa_b";
     swap.assetSize = ItemSize{1.8, 0.8, 0.8};
-    BulkChangeCommand itemCmd(PartKind::Item, {{"i1", "f1"}}, swap);
+    BulkChangeCommand itemCmd(SelectKind::Item, {{"i1", "f1"}}, swap);
     requireOk(itemCmd.apply(p));
     CHECK(findItem(p.plan.floors[0], "i1")->asset == "sofa_b");
     CHECK_THAT(findItem(p.plan.floors[0], "i1")->size.width, WithinAbs(1.8, 1e-9));
@@ -328,7 +328,7 @@ TEST_CASE("BulkChangeCommand changes walls, items and rooms through their own co
     PartChange room;
     room.type = "living";
     room.floorMaterial = "oak_planks";
-    BulkChangeCommand roomCmd(PartKind::Room, {{"r1", "f1"}, {"r2", "f2"}}, room);
+    BulkChangeCommand roomCmd(SelectKind::Room, {{"r1", "f1"}, {"r2", "f2"}}, room);
     requireOk(roomCmd.apply(p));
     CHECK(p.plan.floors[0].rooms[0].type == "living");
     CHECK(p.plan.floors[1].rooms[0].floorMaterial == "oak_planks");
@@ -341,26 +341,26 @@ TEST_CASE("BulkChangeCommand stops at the first refused part and leaves everythi
 
     PartChange wide;
     wide.width = 4.9; // fits no wall of the upper floor and is wider than the window room on w12
-    BulkChangeCommand tooWide(PartKind::Opening, {{"o1", "f1"}, {"o6", "f2"}}, wide);
+    BulkChangeCommand tooWide(SelectKind::Opening, {{"o1", "f1"}, {"o6", "f2"}}, wide);
     CHECK(tooWide.apply(p).code == ErrorCode::InvalidValue);
     CHECK(p == before);
 
-    BulkChangeCommand none(PartKind::Opening, {}, wide);
+    BulkChangeCommand none(SelectKind::Opening, {}, wide);
     CHECK(none.apply(p).code == ErrorCode::InvalidValue);
 
     PartChange wrongKind;
     wrongKind.thickness = 0.3;
-    BulkChangeCommand mismatch(PartKind::Opening, {{"o1", "f1"}}, wrongKind);
+    BulkChangeCommand mismatch(SelectKind::Opening, {{"o1", "f1"}}, wrongKind);
     CHECK(mismatch.apply(p).code == ErrorCode::InvalidValue);
 
     PartChange noSize;
     noSize.asset = "sofa_b";
-    BulkChangeCommand unmeasured(PartKind::Item, {{"i1", "f1"}}, noSize);
+    BulkChangeCommand unmeasured(SelectKind::Item, {{"i1", "f1"}}, noSize);
     CHECK(unmeasured.apply(p).code == ErrorCode::InvalidValue);
 
     PartChange ghost;
     ghost.width = 1.0;
-    BulkChangeCommand missing(PartKind::Opening, {{"o1", "f1"}, {"o99", "f1"}}, ghost);
+    BulkChangeCommand missing(SelectKind::Opening, {{"o1", "f1"}, {"o99", "f1"}}, ghost);
     CHECK(missing.apply(p).code == ErrorCode::NotFound);
     CHECK(p == before);
 }

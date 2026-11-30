@@ -93,14 +93,14 @@ Status addRoom(CommandGroup& group, const Project& project, const PartRef& part,
 
 }
 
-BulkChangeCommand::BulkChangeCommand(PartKind kind, std::vector<PartRef> parts, PartChange change)
+BulkChangeCommand::BulkChangeCommand(SelectKind kind, std::vector<PartRef> parts, PartChange change)
     : kind_(kind), parts_(std::move(parts)), change_(std::move(change))
 {
 }
 
 std::string BulkChangeCommand::name() const
 {
-    return "Change " + std::to_string(parts_.size()) + " " + std::string(partKindName(kind_)) + (parts_.size() == 1 ? "" : "s");
+    return "Change " + std::to_string(parts_.size()) + " " + std::string(selectKindName(kind_)) + (parts_.size() == 1 ? "" : "s");
 }
 
 // Builds one command per change per part on the first call, then applies them as a group.
@@ -113,10 +113,10 @@ Status BulkChangeCommand::apply(Project& project)
         for (const PartRef& part : parts_) {
             Status s;
             switch (kind_) {
-            case PartKind::Wall: s = addWall(*group, project, part, change_); break;
-            case PartKind::Opening: s = addOpening(*group, project, part, change_); break;
-            case PartKind::Item: s = addItem(*group, project, part, change_); break;
-            case PartKind::Room: s = addRoom(*group, project, part, change_); break;
+            case SelectKind::Wall: s = addWall(*group, project, part, change_); break;
+            case SelectKind::Opening: s = addOpening(*group, project, part, change_); break;
+            case SelectKind::Item: s = addItem(*group, project, part, change_); break;
+            case SelectKind::Room: s = addRoom(*group, project, part, change_); break;
             }
             if (!s.ok()) return s;
         }
@@ -135,10 +135,10 @@ unsigned BulkChangeCommand::changes() const
 {
     if (group_) return group_->changes();
     switch (kind_) {
-    case PartKind::Wall: return Change::Walls;
-    case PartKind::Opening: return Change::Openings;
-    case PartKind::Item: return Change::Items;
-    case PartKind::Room: return Change::Rooms;
+    case SelectKind::Wall: return Change::Walls;
+    case SelectKind::Opening: return Change::Openings;
+    case SelectKind::Item: return Change::Items;
+    case SelectKind::Room: return Change::Rooms;
     }
     return 0;
 }

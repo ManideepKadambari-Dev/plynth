@@ -46,29 +46,29 @@ bool wallOnSide(const Floor& floor, const Wall& wall, const PartFilter& filter, 
 }
 
 // The refusal for a field the kind does not take.
-Status notTaken(std::string_view field, PartKind kind)
+Status notTaken(std::string_view field, SelectKind kind)
 {
     return fail(ErrorCode::InvalidValue,
-                "The filter " + std::string(field) + " does not apply to " + std::string(partKindName(kind)) + "s.");
+                "The filter " + std::string(field) + " does not apply to " + std::string(selectKindName(kind)) + "s.");
 }
 
 }
 
-std::string_view partKindName(PartKind kind)
+std::string_view selectKindName(SelectKind kind)
 {
     switch (kind) {
-    case PartKind::Wall: return "wall";
-    case PartKind::Opening: return "opening";
-    case PartKind::Item: return "item";
-    case PartKind::Room: return "room";
+    case SelectKind::Wall: return "wall";
+    case SelectKind::Opening: return "opening";
+    case SelectKind::Item: return "item";
+    case SelectKind::Room: return "room";
     }
     return "wall";
 }
 
-std::optional<PartKind> partKindFromName(std::string_view name)
+std::optional<SelectKind> selectKindFromName(std::string_view name)
 {
-    for (const PartKind kind : {PartKind::Wall, PartKind::Opening, PartKind::Item, PartKind::Room}) {
-        if (partKindName(kind) == name) return kind;
+    for (const SelectKind kind : {SelectKind::Wall, SelectKind::Opening, SelectKind::Item, SelectKind::Room}) {
+        if (selectKindName(kind) == name) return kind;
     }
     return std::nullopt;
 }
@@ -150,11 +150,11 @@ PartSelection selectParts(const Project& project, const PartFilter& filter)
     }
     std::optional<OpeningType> openingType;
     switch (filter.kind) {
-    case PartKind::Wall:
+    case SelectKind::Wall:
         if (filter.type) { out.status = notTaken("type", filter.kind); return out; }
         if (filter.asset) { out.status = notTaken("asset", filter.kind); return out; }
         break;
-    case PartKind::Opening:
+    case SelectKind::Opening:
         if (filter.type) {
             openingType = openingTypeFromName(*filter.type);
             if (!openingType) {
@@ -163,11 +163,11 @@ PartSelection selectParts(const Project& project, const PartFilter& filter)
             }
         }
         break;
-    case PartKind::Item:
+    case SelectKind::Item:
         if (filter.side) { out.status = notTaken("side", filter.kind); return out; }
         if (filter.type) { out.status = notTaken("type", filter.kind); return out; }
         break;
-    case PartKind::Room:
+    case SelectKind::Room:
         if (filter.side) { out.status = notTaken("side", filter.kind); return out; }
         if (filter.asset) { out.status = notTaken("asset", filter.kind); return out; }
         break;
@@ -180,14 +180,14 @@ PartSelection selectParts(const Project& project, const PartFilter& filter)
             if (filter.ids.empty() || listed(filter.ids, id)) out.parts.push_back({id, floor.id});
         };
         switch (filter.kind) {
-        case PartKind::Wall:
+        case SelectKind::Wall:
             for (const Wall& wall : floor.walls) {
                 if (room && !roomHasWall(*room, wall.id)) continue;
                 if (!wallOnSide(floor, wall, filter, north)) continue;
                 add(wall.id);
             }
             break;
-        case PartKind::Opening:
+        case SelectKind::Opening:
             for (const Opening& opening : floor.openings) {
                 if (openingType && opening.type != *openingType) continue;
                 if (filter.asset && opening.frame.value_or("") != *filter.asset) continue;
@@ -199,14 +199,14 @@ PartSelection selectParts(const Project& project, const PartFilter& filter)
                 add(opening.id);
             }
             break;
-        case PartKind::Item:
+        case SelectKind::Item:
             for (const Item& item : floor.items) {
                 if (filter.asset && item.asset != *filter.asset) continue;
                 if (room && item.room != room->id) continue;
                 add(item.id);
             }
             break;
-        case PartKind::Room:
+        case SelectKind::Room:
             for (const Room& r : floor.rooms) {
                 if (room && r.id != room->id) continue;
                 if (filter.type && r.type.value_or("") != *filter.type) continue;
@@ -234,17 +234,17 @@ bool changeIsEmpty(const PartChange& c)
 }
 
 // Checks that every field set is one the kind takes.
-Status checkPartChange(PartKind kind, const PartChange& c)
+Status checkPartChange(SelectKind kind, const PartChange& c)
 {
     if (changeIsEmpty(c)) return fail(ErrorCode::InvalidValue, "The change sets nothing.");
     const auto refuse = [&](const char* field) {
         return fail(ErrorCode::InvalidValue,
-                    "The change " + std::string(field) + " does not apply to " + std::string(partKindName(kind)) + "s.");
+                    "The change " + std::string(field) + " does not apply to " + std::string(selectKindName(kind)) + "s.");
     };
-    const bool wall = kind == PartKind::Wall;
-    const bool opening = kind == PartKind::Opening;
-    const bool item = kind == PartKind::Item;
-    const bool room = kind == PartKind::Room;
+    const bool wall = kind == SelectKind::Wall;
+    const bool opening = kind == SelectKind::Opening;
+    const bool item = kind == SelectKind::Item;
+    const bool room = kind == SelectKind::Room;
     if (c.thickness && !wall) return refuse("thickness");
     if (c.height && !(wall || opening)) return refuse("height");
     if (c.clearHeight && !wall) return refuse("clear height");

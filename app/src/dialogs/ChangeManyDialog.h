@@ -55,7 +55,7 @@ private:
     QDoubleSpinBox* makeSpin(double min, double max, double value, const QString& tip);
     QComboBox* makeIdCombo(const std::vector<std::string>& ids, const QString& tip);
     void fillRooms();
-    plynth::PartKind kind() const;
+    plynth::SelectKind kind() const;
     plynth::PartFilter filter() const;
     plynth::PartChange change() const;
     void kindChanged();

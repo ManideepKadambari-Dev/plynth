@@ -44,7 +44,7 @@ struct SelectOptions {
 
 // Reads the kind and the filter from the options. Returns false and fills failed when one is wrong.
 bool makeFilter(const std::string& command, const SelectOptions& options, PartFilter& filter, Answer& failed) {
-    const std::optional<PartKind> kind = partKindFromName(options.kind);
+    const std::optional<SelectKind> kind = selectKindFromName(options.kind);
     if (!kind) {
         failed = failure(command, fail(ErrorCode::InvalidValue,
                                        "The kind '" + options.kind + "' is unknown. Use wall, opening, item or room."));
@@ -107,7 +107,7 @@ std::string nearestSide(double bearing) {
 }
 
 // What one part looks like in an answer.
-Json partEntry(const Project& project, PartKind kind, const PartRef& ref) {
+Json partEntry(const Project& project, SelectKind kind, const PartRef& ref) {
     const Floor* floor = findFloor(project.plan, ref.floor);
     Json entry = Json::object();
     entry["id"] = ref.id;
@@ -116,7 +116,7 @@ Json partEntry(const Project& project, PartKind kind, const PartRef& ref) {
         return entry;
     }
     switch (kind) {
-    case PartKind::Wall: {
+    case SelectKind::Wall: {
         const Wall* wall = findWall(*floor, ref.id);
         if (wall == nullptr) {
             break;
@@ -130,7 +130,7 @@ Json partEntry(const Project& project, PartKind kind, const PartRef& ref) {
         entry["side"] = bearing ? Json(nearestSide(*bearing)) : Json(nullptr);
         break;
     }
-    case PartKind::Opening: {
+    case SelectKind::Opening: {
         const Opening* opening = findOpening(*floor, ref.id);
         if (opening == nullptr) {
             break;
@@ -149,7 +149,7 @@ Json partEntry(const Project& project, PartKind kind, const PartRef& ref) {
         entry["side"] = bearing ? Json(nearestSide(*bearing)) : Json(nullptr);
         break;
     }
-    case PartKind::Item: {
+    case SelectKind::Item: {
         const Item* item = findItem(*floor, ref.id);
         if (item == nullptr) {
             break;
@@ -160,7 +160,7 @@ Json partEntry(const Project& project, PartKind kind, const PartRef& ref) {
         entry["y"] = item->y;
         break;
     }
-    case PartKind::Room: {
+    case SelectKind::Room: {
         const Room* room = findRoom(*floor, ref.id);
         if (room == nullptr) {
             break;
@@ -176,13 +176,13 @@ Json partEntry(const Project& project, PartKind kind, const PartRef& ref) {
 }
 
 // The list of selected parts as an answer result.
-Json selectionResult(const Project& project, PartKind kind, const std::vector<PartRef>& parts) {
+Json selectionResult(const Project& project, SelectKind kind, const std::vector<PartRef>& parts) {
     Json list = Json::array();
     for (const PartRef& ref : parts) {
         list.push_back(partEntry(project, kind, ref));
     }
     Json result = Json::object();
-    result["kind"] = std::string(partKindName(kind));
+    result["kind"] = std::string(selectKindName(kind));
     result["north"] = project.settings.lighting.sun.north;
     result["count"] = static_cast<int>(parts.size());
     result["parts"] = std::move(list);
@@ -279,7 +279,7 @@ Answer selectSet(const RunContext& context, const SelectOptions& options) {
             return failure(command, selection.status);
         }
         if (selection.parts.empty()) {
-            return failure(command, fail(ErrorCode::NotFound, "No " + std::string(partKindName(filter.kind)) + " matches the rule."));
+            return failure(command, fail(ErrorCode::NotFound, "No " + std::string(selectKindName(filter.kind)) + " matches the rule."));
         }
         if (apply) {
             Answer refused;

@@ -57,13 +57,13 @@ QLabel* makeName(const QString& text, const QString& tip, QWidget* parent)
 }
 
 // The name of the parts of a kind, as a count text.
-QString countPhrase(plynth::PartKind kind, int count)
+QString countPhrase(plynth::SelectKind kind, int count)
 {
     switch (kind) {
-    case plynth::PartKind::Wall: return QObject::tr("%n wall(s) match", nullptr, count);
-    case plynth::PartKind::Opening: return QObject::tr("%n opening(s) match", nullptr, count);
-    case plynth::PartKind::Item: return QObject::tr("%n item(s) match", nullptr, count);
-    case plynth::PartKind::Room: return QObject::tr("%n room(s) match", nullptr, count);
+    case plynth::SelectKind::Wall: return QObject::tr("%n wall(s) match", nullptr, count);
+    case plynth::SelectKind::Opening: return QObject::tr("%n opening(s) match", nullptr, count);
+    case plynth::SelectKind::Item: return QObject::tr("%n item(s) match", nullptr, count);
+    case plynth::SelectKind::Room: return QObject::tr("%n room(s) match", nullptr, count);
     }
     return QString();
 }
@@ -118,10 +118,10 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
     };
 
     kind_ = addCombo(tr("Change"), tr("What kind of part to select and change"), nullptr);
-    kind_->addItem(tr("Walls"), static_cast<int>(plynth::PartKind::Wall));
-    kind_->addItem(tr("Doors, windows and openings"), static_cast<int>(plynth::PartKind::Opening));
-    kind_->addItem(tr("Furniture items"), static_cast<int>(plynth::PartKind::Item));
-    kind_->addItem(tr("Rooms"), static_cast<int>(plynth::PartKind::Room));
+    kind_->addItem(tr("Walls"), static_cast<int>(plynth::SelectKind::Wall));
+    kind_->addItem(tr("Doors, windows and openings"), static_cast<int>(plynth::SelectKind::Opening));
+    kind_->addItem(tr("Furniture items"), static_cast<int>(plynth::SelectKind::Item));
+    kind_->addItem(tr("Rooms"), static_cast<int>(plynth::SelectKind::Room));
 
     floor_ = addCombo(tr("Floor"), tr("Only parts of this floor"), nullptr);
     floor_->addItem(tr("Any floor"), QString());
@@ -360,9 +360,9 @@ void ChangeManyDialog::fillRooms()
 }
 
 // The kind of part chosen.
-plynth::PartKind ChangeManyDialog::kind() const
+plynth::SelectKind ChangeManyDialog::kind() const
 {
-    return static_cast<plynth::PartKind>(kind_->currentData().toInt());
+    return static_cast<plynth::SelectKind>(kind_->currentData().toInt());
 }
 
 // The filter the rows describe.
@@ -374,13 +374,13 @@ plynth::PartFilter ChangeManyDialog::filter() const
         result.floor = floor.toStdString();
     if (const QString room = room_->currentData().toString(); !room.isEmpty())
         result.room = room.toStdString();
-    const bool usesSide = result.kind == plynth::PartKind::Wall || result.kind == plynth::PartKind::Opening;
+    const bool usesSide = result.kind == plynth::SelectKind::Wall || result.kind == plynth::SelectKind::Opening;
     if (const QString side = side_->currentData().toString(); usesSide && !side.isEmpty())
         result.side = plynth::compassFromName(side.toStdString());
-    const bool usesType = result.kind == plynth::PartKind::Opening || result.kind == plynth::PartKind::Room;
+    const bool usesType = result.kind == plynth::SelectKind::Opening || result.kind == plynth::SelectKind::Room;
     if (const QString type = type_->currentData().toString(); usesType && !type.isEmpty())
         result.type = type.toStdString();
-    const bool usesAsset = result.kind == plynth::PartKind::Item || result.kind == plynth::PartKind::Opening;
+    const bool usesAsset = result.kind == plynth::SelectKind::Item || result.kind == plynth::SelectKind::Opening;
     if (const QString asset = asset_->currentText().trimmed(); usesAsset && !asset.isEmpty())
         result.asset = asset.toStdString();
     return result;
@@ -394,7 +394,7 @@ plynth::PartChange ChangeManyDialog::change() const
     const auto text = [](const ChangeRow& row) { return static_cast<QComboBox*>(row.editor)->currentText().trimmed().toStdString(); };
     const auto data = [](const ChangeRow& row) { return static_cast<QComboBox*>(row.editor)->currentData().toString().toStdString(); };
     switch (kind()) {
-    case plynth::PartKind::Wall:
+    case plynth::SelectKind::Wall:
         if (wallThickness_.use->isChecked())
             result.thickness = spin(wallThickness_);
         if (wallHeight_.use->isChecked())
@@ -405,7 +405,7 @@ plynth::PartChange ChangeManyDialog::change() const
         if (wallOutside_.use->isChecked())
             result.materialOutside = text(wallOutside_);
         break;
-    case plynth::PartKind::Opening:
+    case plynth::SelectKind::Opening:
         if (openingType_.use->isChecked())
             result.type = data(openingType_);
         if (openingShape_.use->isChecked())
@@ -419,11 +419,11 @@ plynth::PartChange ChangeManyDialog::change() const
         if (openingAsset_.use->isChecked())
             result.asset = text(openingAsset_);
         break;
-    case plynth::PartKind::Item:
+    case plynth::SelectKind::Item:
         if (itemAsset_.use->isChecked())
             result.asset = text(itemAsset_);
         break;
-    case plynth::PartKind::Room:
+    case plynth::SelectKind::Room:
         if (roomType_.use->isChecked())
             result.type = data(roomType_);
         if (roomFloor_.use->isChecked())
@@ -440,10 +440,10 @@ plynth::PartChange ChangeManyDialog::change() const
 // Shows the filters and the change page that belong to the chosen kind and counts the matches again.
 void ChangeManyDialog::kindChanged()
 {
-    const plynth::PartKind chosen = kind();
-    const bool usesSide = chosen == plynth::PartKind::Wall || chosen == plynth::PartKind::Opening;
-    const bool usesType = chosen == plynth::PartKind::Opening || chosen == plynth::PartKind::Room;
-    const bool usesAsset = chosen == plynth::PartKind::Item || chosen == plynth::PartKind::Opening;
+    const plynth::SelectKind chosen = kind();
+    const bool usesSide = chosen == plynth::SelectKind::Wall || chosen == plynth::SelectKind::Opening;
+    const bool usesType = chosen == plynth::SelectKind::Opening || chosen == plynth::SelectKind::Room;
+    const bool usesAsset = chosen == plynth::SelectKind::Item || chosen == plynth::SelectKind::Opening;
     side_->setEnabled(usesSide);
     sideName_->setEnabled(usesSide);
     type_->setEnabled(usesType);
@@ -454,18 +454,18 @@ void ChangeManyDialog::kindChanged()
         const QSignalBlocker blocker(type_);
         type_->clear();
         type_->addItem(tr("Any type"), QString());
-        if (chosen == plynth::PartKind::Opening) {
+        if (chosen == plynth::SelectKind::Opening) {
             type_->addItem(tr("Door"), QStringLiteral("door"));
             type_->addItem(tr("Window"), QStringLiteral("window"));
             type_->addItem(tr("Plain opening"), QStringLiteral("plain"));
-        } else if (chosen == plynth::PartKind::Room) {
+        } else if (chosen == plynth::SelectKind::Room) {
             for (const plynth::RoomType& type : plynth::roomTypes())
                 type_->addItem(fromCore(type.name), fromCore(type.id));
         }
     }
-    const int page = chosen == plynth::PartKind::Wall      ? kWallPage
-                     : chosen == plynth::PartKind::Opening ? kOpeningPage
-                     : chosen == plynth::PartKind::Item    ? kItemPage
+    const int page = chosen == plynth::SelectKind::Wall      ? kWallPage
+                     : chosen == plynth::SelectKind::Opening ? kOpeningPage
+                     : chosen == plynth::SelectKind::Item    ? kItemPage
                                                            : kRoomPage;
     changes_->setCurrentIndex(page);
     result_->clear();
@@ -491,7 +491,7 @@ void ChangeManyDialog::apply()
     if (!apply_->isEnabled())
         return;
     plynth::PartChange wanted = change();
-    if (kind() == plynth::PartKind::Item && wanted.asset.has_value() && !wanted.asset->empty()) {
+    if (kind() == plynth::SelectKind::Item && wanted.asset.has_value() && !wanted.asset->empty()) {
         plynth::AssetCatalog* catalog = host_.catalog();
         if (catalog == nullptr) {
             result_->setText(tr("Open a library first. The new size comes from the asset."));

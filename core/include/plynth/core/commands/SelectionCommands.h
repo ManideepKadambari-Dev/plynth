@@ -17,7 +17,7 @@ namespace plynth {
 // kind changes: Walls, Openings, Items or Rooms.
 class BulkChangeCommand : public Command {
 public:
-    BulkChangeCommand(PartKind kind, std::vector<PartRef> parts, PartChange change);
+    BulkChangeCommand(SelectKind kind, std::vector<PartRef> parts, PartChange change);
 
     std::string name() const override;
     Status apply(Project& project) override;
@@ -26,7 +26,7 @@ public:
     Id floorId() const override;
 
 private:
-    PartKind kind_;
+    SelectKind kind_;
     std::vector<PartRef> parts_;
     PartChange change_;
     std::unique_ptr<CommandGroup> group_;
