@@ -573,7 +573,7 @@ TEST_CASE("runExport sends the part slots of the built plan and reports what the
     REQUIRE(report.partSlots.size() == 9);
     REQUIRE(report.partSlots[0].object == "f1_Walls");
     REQUIRE_FALSE(report.partSlots[0].base.empty());
-    REQUIRE(report.materialsFile.empty());
+    REQUIRE(report.materialsFile == folder / "export" / "Square_materials.json");
     const auto wallFace = std::ranges::find_if(report.partSlots, [](const UsedPartSlot& s) { return s.name == "Wall_w1_Left"; });
     REQUIRE(wallFace != report.partSlots.end());
     REQUIRE(wallFace->label.find("Wall w1") == 0);
@@ -584,8 +584,27 @@ TEST_CASE("runExport sends the part slots of the built plan and reports what the
     REQUIRE(reportProblem(reportFile).empty());
     const nlohmann::json written = nlohmann::json::parse(plynth::test::readTextFile(reportFile));
     REQUIRE(written["part_slots"].size() == 9);
-    REQUIRE(written["materials_file"].is_null());
+    REQUIRE(pathFromUtf8(written["materials_file"].get<std::string>()) == report.materialsFile);
     for (const nlohmann::json& slot : written["part_slots"]) REQUIRE_FALSE(slot["label"].get<std::string>().empty());
+
+    // The materials file lists every shared slot and every part slot; the fake worker gives the part slots a
+    // shared slot the build did not make, so they share one neutral entry of class other.
+    const nlohmann::json file = nlohmann::json::parse(plynth::test::readTextFile(report.materialsFile));
+    INFO(plynth::test::schemaProblem("export-materials.schema.json", file));
+    REQUIRE(plynth::test::schemaProblem("export-materials.schema.json", file).empty());
+    std::set<std::string> keys;
+    for (const nlohmann::json& m : file["materials"]) keys.insert(m["key"].get<std::string>());
+    REQUIRE(keys == std::set<std::string>{"Fake_Shared", "Neutral_Glass", "OakPlanks", "Sofa_Fabric"});
+    nlohmann::json faceSlot = nullptr;
+    for (const nlohmann::json& slot : file["slots"]) {
+        if (slot["slot"] == "Wall_w1_Left") faceSlot = slot;
+    }
+    REQUIRE(faceSlot.is_object());
+    REQUIRE(faceSlot["material"] == "Fake_Shared");
+    REQUIRE(faceSlot["base"] == "Fake_Shared");
+    REQUIRE(faceSlot["part"]["kind"] == "wall_face");
+    REQUIRE(faceSlot["part"]["side"] == "left");
+    REQUIRE(faceSlot["part"]["plan_id"] == "w1");
 
     const ExportReportRead again = readExportReport(folder);
     requireOk(again.status);

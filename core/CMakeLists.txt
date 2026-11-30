@@ -17,6 +17,7 @@ add_library(plynth_core STATIC
     src/catalog/ItemOverrides.cpp
     src/catalog/CatalogNames.cpp
     src/catalog/AssetCatalog.cpp
+    src/catalog/MaterialClass.cpp
     src/catalog/MaterialInfo.cpp
     src/catalog/MaterialCatalog.cpp
     src/catalog/MaterialJobs.cpp
@@ -79,6 +80,7 @@ add_library(plynth_core STATIC
     src/Exporter.cpp
     src/ExportJob.cpp
     src/PartSlots.cpp
+    src/ExportMaterials.cpp
     src/Export.cpp
     src/Render.cpp
     src/PlanPicture.cpp

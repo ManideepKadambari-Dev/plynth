@@ -10,6 +10,7 @@
     "metal",
     "steel"
   ],
+  "class": "metal",
   "tile_size": {
     "width": 0.5,
     "height": 0.5

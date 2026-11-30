@@ -28,6 +28,7 @@ MaterialInfo fullInfo()
     info.name = "Red brick ü";
     info.groups = {"wall", "exterior"};
     info.tags = {"brick", "red"};
+    info.materialClass = MaterialClass::Brick;
     info.license = "own_work";
     info.source = {"texture_set", "red_brick", *parseSessionTime("2026-11-21T10:00:00Z")};
     info.tileSize = {1.2, 0.6};
@@ -203,4 +204,58 @@ TEST_CASE("measureMaterialFiles adds sizes and takes the latest time", "[core][m
     fs::remove(folder / "textures" / "normal.png");
     const MaterialFiles fewer = measureMaterialFiles(folder, info.maps);
     REQUIRE(fewer.bytes < files.bytes);
+}
+
+TEST_CASE("the class is always written and read back", "[core][materialinfo][materialclass]") {
+    plynth::test::TempDir tmp("matinfo-class");
+    for (const MaterialClass value : allMaterialClasses()) {
+        MaterialInfo info = fullInfo();
+        info.materialClass = value;
+        const fs::path file = tmp.path() / std::string(materialClassName(value)) / "info.json";
+        plynth::test::requireOk(writeMaterialInfo(file, info));
+        const nlohmann::json json = nlohmann::json::parse(plynth::test::readTextFile(file));
+        REQUIRE(json["class"] == std::string(materialClassName(value)));
+        REQUIRE(schemaProblemFor(file).empty());
+        const MaterialInfoRead read = readMaterialInfo(file);
+        plynth::test::requireOk(read.status);
+        REQUIRE(read.info.materialClass == value);
+    }
+}
+
+TEST_CASE("an info.json without a class reads with the guess", "[core][materialinfo][materialclass]") {
+    plynth::test::TempDir tmp("matinfo-noclass");
+    const fs::path file = tmp.path() / "red_brick" / "info.json";
+    MaterialInfo info = fullInfo();
+    plynth::test::requireOk(writeMaterialInfo(file, info));
+    nlohmann::json json = nlohmann::json::parse(plynth::test::readTextFile(file));
+    json.erase("class");
+    plynth::test::writeBytes(file, json.dump(2));
+    REQUIRE(schemaProblemFor(file).empty());
+    const MaterialInfoRead read = readMaterialInfo(file, "red_brick");
+    plynth::test::requireOk(read.status);
+    REQUIRE(read.info.materialClass == MaterialClass::Brick);
+
+    info.name = "Mystery";
+    info.tags = {};
+    info.groups = {"metal"};
+    plynth::test::requireOk(writeMaterialInfo(file, info));
+    json = nlohmann::json::parse(plynth::test::readTextFile(file));
+    json.erase("class");
+    plynth::test::writeBytes(file, json.dump(2));
+    REQUIRE(readMaterialInfo(file, "red_brick").info.materialClass == MaterialClass::Metal);
+}
+
+TEST_CASE("an unknown class in info.json is refused", "[core][materialinfo][materialclass]") {
+    plynth::test::TempDir tmp("matinfo-badclass");
+    const fs::path file = tmp.path() / "red_brick" / "info.json";
+    plynth::test::requireOk(writeMaterialInfo(file, fullInfo()));
+    nlohmann::json json = nlohmann::json::parse(plynth::test::readTextFile(file));
+    for (const nlohmann::json& bad : {nlohmann::json("marble"), nlohmann::json("Metal"), nlohmann::json(""), nlohmann::json(3)}) {
+        json["class"] = bad;
+        plynth::test::writeBytes(file, json.dump(2));
+        const MaterialInfoRead read = readMaterialInfo(file, "red_brick");
+        REQUIRE(read.status.code == ErrorCode::BadFile);
+        REQUIRE(read.status.where == "/class");
+        REQUIRE_FALSE(schemaProblemFor(file).empty());
+    }
 }

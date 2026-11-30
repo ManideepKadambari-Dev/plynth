@@ -27,6 +27,10 @@
       "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$", "maxLength": 40 }
     },
     "license": { "description": "A license id of the materials catalog, for example unknown, cc0 or own_work.", "$ref": "#/definitions/catalogId" },
+    "class": {
+      "description": "What the material is made of. Engine links make one parent instance per class. Optional: a file without it is read with a class guessed from its tags, groups and name.",
+      "enum": ["metal", "wood", "stone", "brick", "concrete", "plaster", "ceramic", "glass", "fabric", "plastic", "ground", "light", "other"]
+    },
     "author": { "description": "Who made it, when known. Optional, shown in the license report of an export.", "type": ["string", "null"], "maxLength": 120 },
     "source": {
       "type": "object",

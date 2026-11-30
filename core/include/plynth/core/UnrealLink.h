@@ -32,10 +32,12 @@ using Json = nlohmann::ordered_json;
 // Building is exportFileStem of the project name:
 //   Meshes/     SM_<Building> (one building asset), or SM_<Building>_<Group> per group when grouped
 //   Kit/        SM_Kit_<id>, when the kit is on
-//   Textures/   T_<Material>_<Channel>, only with Pack with materials
-//   Materials/  M_Plynth_Opaque, M_Plynth_Masked, M_Plynth_Translucent (made by the script) and
-//               MI_<Slot> per material slot, only with Pack with materials
+//   Textures/   the textures of the materials file, only with Pack with materials
+//   Materials/  what the Plynth module makes from the materials file, only with Pack with materials
 //   Data/       the gameplay data and license report files, copied as files on disk next to the assets
+// A material slot whose material in the editor is the user's own (not one this building's link made, and not
+// the engine's default) is never changed by an update, also when the mesh is imported again; the result lists it
+// in user_slots.
 // Every asset gets the metadata tags PlynthBuilding (the building name), PlynthProject (the project folder) and
 // PlynthJob. A building folder whose PlynthProject names another project folder is never written into:
 // EngineFailed "Content/Plynth/<Building> belongs to the Plynth project <folder>. Rename this project.".
@@ -53,7 +55,8 @@ inline constexpr std::string_view kUnrealJobFileName = "unreal_job.json";
 inline constexpr std::string_view kUnrealResultFileName = "unreal_result.json";
 inline constexpr std::string_view kUnrealJobFormat = "plynth-unreal-job";
 inline constexpr std::string_view kUnrealResultFormat = "plynth-unreal-result";
-inline constexpr int kUnrealJobVersion = 1;
+inline constexpr int kUnrealJobVersion = 2;
+inline constexpr int kUnrealResultVersion = 1;
 
 // The Plynth scripts Unreal runs (the engines/unreal/ folder of the repository): the first folder holding
 // kUnrealLinkScript of the PLYNTH_UNREAL_SCRIPTS environment variable, the folder "unreal" next to the running
@@ -69,34 +72,32 @@ struct UnrealJobChecks {
     bool enabled = false;
     std::optional<ExportBounds> expectedBounds; // world bounds of the walls in metres (ExportJob.h)
     std::filesystem::path screenshot;           // where to save a picture of the level; empty for none
+    // Headless test only: before the import, the script puts the engine's own BasicShapeMaterial on this slot of
+    // the mesh that has it, as a user would, and the check "user_slots" then fails unless it is still there after
+    // the import. Empty for none.
+    std::string swapProbe;
 };
 
 // Makes the job file the script reads, in the form of schema/unreal-job.schema.json:
-//   {"format": "plynth-unreal-job", "version": 1, "job_id": "link-3f9a07c1", "plynth_version": "0.2.0",
+//   {"format": "plynth-unreal-job", "version": 2, "job_id": "link-3f9a07c1", "plynth_version": "0.2.0",
 //    "building": "My_Flat", "project_folder": "D:/Projects/My Flat",
 //    "content_path": "/Game/Plynth/My_Flat", "source_folder": "D:/Projects/My Flat/build/links/unreal/out",
 //    "pack_materials": true, "grouped": false,
 //    "meshes": [{"group": "building", "file": "My_Flat.fbx", "asset": "SM_My_Flat", "actor": "My_Flat"}],
 //    "kit": null or {"file": "My_Flat_Kit.fbx", "pieces": ["SM_Kit_Wall_50x300x20_3f9a07", ...]},
-//    "textures": [{"file": "Textures/T_OakPlanks_BaseColor.png", "asset": "T_OakPlanks_BaseColor",
-//                  "channel": "base_color", "srgb": true}],
-//    "materials": [{"slot": "Living_Floor", "asset": "MI_Living_Floor",
-//                   "blend": "opaque" | "masked" | "translucent", "two_sided": false,
-//                   "maps": {"base_color": "T_OakPlanks_BaseColor", "normal": ..., "roughness": ...,
-//                            "metallic": ..., "opacity": ..., "occlusion": ...} (null for a map it has none of),
-//                   "values": {"base_color": [r, g, b], "roughness": 0.5, "metallic": 0.0, "opacity": 1.0}}],
+//    "materials_file": "My_Flat_materials.json" or null,
 //    "data_files": ["My_Flat_gameplay.json", "My_Flat_licenses.json"],
 //    "level": {"place_actors": true, "tag": "Plynth:My_Flat"},
-//    "checks": null or {"expected_bounds": {"min": [x, y, z], "max": [x, y, z]}, "screenshot": "D:/.../shot.png"},
+//    "checks": null or {"expected_bounds": {"min": [x, y, z], "max": [x, y, z]}, "screenshot": "D:/.../shot.png",
+//                       "swap_probe": "Wall_w3_Left" or null},
 //    "result_file": "D:/Projects/My Flat/build/links/unreal/unreal_result.json"}
-// textures and materials are empty when pack_materials is false. blend is translucent for a material with an
-// opacity map or value below 1 that is glass (its slot surface is Glass), masked for any other opacity map, and
-// opaque otherwise. Paths are absolute, UTF-8, forward slashes; file entries are inside source_folder.
-// meshes are the export's group files: file as written, asset "SM_" and its stem, actor its stem, group the
-// group id (the walls group is "structure"). slot is the FBX material name: the slot name of a built surface, or
-// <Asset in PascalCase>_<material name> for furniture. A map is the texture the export copied for that channel,
-// T_<Material>_<Channel> (T_<slot>_<Channel> for a neutral look or furniture), null when there is none.
-// data_files also lists the kit layout when the kit was written.
+// materials_file is the export's materials file (ExportMaterials.h, schema/export-materials.schema.json) inside
+// source_folder; null when pack_materials is false. The Plynth module in the editor makes everything of the
+// materials from it: textures, parent materials, class instances, one instance per material and the slots. Core
+// knows nothing of how. The slot names of the meshes are the file's slots.
+// Paths are absolute, UTF-8, forward slashes; file entries are inside source_folder. meshes are the export's
+// group files: file as written, asset "SM_" and its stem, actor its stem, group the group id (the walls group is
+// "structure"). data_files also lists the kit layout when the kit was written.
 Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks,
                    const std::filesystem::path& resultFile);
 
@@ -107,7 +108,10 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
 // more, as a roof ridge and the site reach further), "normals" (no mesh has degenerate or
 // missing normals), "collision" (every static mesh has simple collision), "textures" (every texture asset
 // exists, normal maps use normal map compression, data maps are not sRGB), "material_slots" (every mesh's slot
-// names are the job's), "actors" (one actor per mesh with the building's tag).
+// names are the materials file's slots, each holds the Plynth instance of its material or the user's own),
+// "actors" (one actor per mesh with the building's tag), "user_slots" (only with a swap probe: the probe slot kept
+// the user's material) and "parents" (every parent material compiled with each of its static switches on, one at
+// a time).
 struct UnrealCheck {
     std::string id;
     std::string status;
@@ -120,6 +124,7 @@ struct UnrealCheck {
 //   {"format": "plynth-unreal-result", "version": 1, "job_id", "ok": true, "error": null or {"code", "message"},
 //    "engine_version": "5.8.0", "project_name": "MyGame", "content_path": "/Game/Plynth/My_Flat",
 //    "assets": [{"path", "kind", "action"}], "actors": [{"label", "asset", "action"}],
+//    "user_slots": [{"mesh", "slot", "material", "state": "kept" or "gone"}] (optional, missing reads as none),
 //    "checks": [{"id", "status", "message"}], "screenshot": null or "D:/.../shot.png", "ms": 5400}
 // Error codes: "not_editor" (run outside the editor), "bad_job", "folder_taken" (the folder belongs to another
 // project), "import_failed", "material_failed", "level_failed".
@@ -133,6 +138,7 @@ struct UnrealResult {
     std::string contentPath;
     std::vector<EngineAssetResult> assets;
     std::vector<EngineActorResult> actors;
+    std::vector<EngineSlotResult> userSlots;
     std::vector<UnrealCheck> checks;
     std::filesystem::path screenshot;
     long long ms = 0;

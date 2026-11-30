@@ -37,6 +37,16 @@
             }
           },
           "alpha_mode": { "description": "blend when there is an opacity map.", "enum": ["opaque", "blend"] },
+          "emission": {
+            "description": "The glow of the light strip look: linear colour and Blender emission strength. Written for that look only; older files have none.",
+            "type": "object",
+            "required": ["colour", "strength"],
+            "additionalProperties": false,
+            "properties": {
+              "colour": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+              "strength": { "type": "number", "minimum": 0, "maximum": 1000 }
+            }
+          },
           "tile_size": {
             "description": "The tile size the build divided the UVs of this catalog material by, in metres: width along U, height along V. Left out for a neutral look and for furniture, and may be missing in older files.",
             "type": "object",

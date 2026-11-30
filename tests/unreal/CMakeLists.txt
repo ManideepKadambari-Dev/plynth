@@ -4,6 +4,16 @@
 set(PLYNTH_UNREAL_EDITOR "C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe"
     CACHE FILEPATH "UnrealEditor.exe used by the headless Unreal test")
 
+# Plain Python tests of the module's tables and graph code. They use a stand-in for the engine's python module,
+# so they run anywhere with Python, and their name does not start with unreal_.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME engine_unreal_python
+        COMMAND "${Python3_EXECUTABLE}" -I -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}/python"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/python")
+    set_tests_properties(engine_unreal_python PROPERTIES LABELS engine)
+endif()
+
 if(NOT PLYNTH_UNREAL_TESTS)
     return()
 endif()

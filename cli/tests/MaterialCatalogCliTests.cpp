@@ -244,3 +244,29 @@ TEST_CASE("materials set --author saves the author", "[cli][materials][licenses]
     CHECK(readFile(library.item("oak_planks") / "info.json").find("Studio A") != std::string::npos);
     CHECK(errorCode(runChecked({"materials", "set", "oak_planks", "--author", std::string(121, 'b')})) == "invalid_value");
 }
+
+TEST_CASE("materials set --class, list --class and info show the class", "[cli][materials][class]") {
+    MaterialLibrary library("materials-class");
+
+    const auto before = runChecked({"materials", "info", "oak_planks"});
+    REQUIRE(before.exitCode == kExitOk);
+    CHECK(before.answer.at("result").at("class") == "other");
+
+    const auto set = runChecked({"materials", "set", "oak_planks", "--class", "wood"});
+    REQUIRE(set.exitCode == kExitOk);
+    CHECK(set.answer.at("result").at("class") == "wood");
+    CHECK(readFile(library.item("oak_planks") / "info.json").find("\"class\"") != std::string::npos);
+    CHECK(runChecked({"materials", "info", "oak_planks"}).answer.at("result").at("class") == "wood");
+
+    const auto wood = runChecked({"materials", "list", "--class", "wood"});
+    REQUIRE(wood.exitCode == kExitOk);
+    CHECK(foundIds(wood) == std::vector<std::string>{"oak_planks"});
+    const auto metal = runChecked({"materials", "list", "--class", "metal"});
+    REQUIRE(metal.exitCode == kExitOk);
+    CHECK(foundIds(metal).empty());
+    CHECK(runChecked({"materials", "search", "oak", "--class", "wood"}).answer.at("result").at("count") == 1);
+
+    CHECK(errorCode(runChecked({"materials", "set", "oak_planks", "--class", "marble"})) == "invalid_value");
+    CHECK(errorCode(runChecked({"materials", "list", "--class", "marble"})) == "invalid_value");
+    CHECK(runChecked({"materials", "info", "oak_planks"}).answer.at("result").at("class") == "wood");
+}

@@ -1,14 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:plynth:schema:unreal-job:1",
-  "title": "Plynth Unreal job, version 1",
+  "$id": "urn:plynth:schema:unreal-job:2",
+  "title": "Plynth Unreal job, version 2",
   "description": "The file the Unreal Engine link writes for its script inside the editor (core/include/plynth/core/UnrealLink.h). The script imports what it lists into content_path, places one actor per mesh in the open level and writes result_file (unreal-result.schema.json). Paths are absolute, UTF-8, forward slashes; file entries are relative to source_folder.",
   "type": "object",
-  "required": ["format", "version", "job_id", "plynth_version", "building", "project_folder", "content_path", "source_folder", "pack_materials", "grouped", "meshes", "kit", "textures", "materials", "data_files", "level", "checks", "result_file"],
+  "required": ["format", "version", "job_id", "plynth_version", "building", "project_folder", "content_path", "source_folder", "pack_materials", "grouped", "meshes", "kit", "materials_file", "data_files", "level", "checks", "result_file"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "plynth-unreal-job" },
-    "version": { "const": 1 },
+    "version": { "const": 2 },
     "job_id": { "type": "string", "pattern": "^link-[0-9a-f]{8}$" },
     "plynth_version": { "type": "string" },
     "building": { "description": "The folder name under Content/Plynth.", "$ref": "#/definitions/assetName" },
@@ -46,60 +46,9 @@
         }
       ]
     },
-    "textures": {
-      "description": "Empty when pack_materials is false.",
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["file", "asset", "channel", "srgb"],
-        "additionalProperties": false,
-        "properties": {
-          "file": { "type": "string", "pattern": "^Textures/[A-Za-z0-9_.-]+$" },
-          "asset": { "$ref": "#/definitions/assetName" },
-          "channel": { "$ref": "#/definitions/channel" },
-          "srgb": { "description": "True for base color only.", "type": "boolean" }
-        }
-      }
-    },
-    "materials": {
-      "description": "One per material slot. Empty when pack_materials is false.",
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["slot", "asset", "blend", "two_sided", "maps", "values"],
-        "additionalProperties": false,
-        "properties": {
-          "slot": { "$ref": "#/definitions/assetName" },
-          "asset": { "description": "The material instance, MI_<slot>.", "$ref": "#/definitions/assetName" },
-          "blend": { "enum": ["opaque", "masked", "translucent"] },
-          "two_sided": { "type": "boolean" },
-          "maps": {
-            "type": "object",
-            "required": ["base_color", "normal", "roughness", "metallic", "opacity", "occlusion"],
-            "additionalProperties": false,
-            "properties": {
-              "base_color": { "$ref": "#/definitions/optionalAsset" },
-              "normal": { "$ref": "#/definitions/optionalAsset" },
-              "roughness": { "$ref": "#/definitions/optionalAsset" },
-              "metallic": { "$ref": "#/definitions/optionalAsset" },
-              "opacity": { "$ref": "#/definitions/optionalAsset" },
-              "occlusion": { "$ref": "#/definitions/optionalAsset" }
-            }
-          },
-          "values": {
-            "description": "Used for a channel with no map.",
-            "type": "object",
-            "required": ["base_color", "roughness", "metallic", "opacity"],
-            "additionalProperties": false,
-            "properties": {
-              "base_color": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
-              "roughness": { "type": "number", "minimum": 0, "maximum": 1 },
-              "metallic": { "type": "number", "minimum": 0, "maximum": 1 },
-              "opacity": { "type": "number", "minimum": 0, "maximum": 1 }
-            }
-          }
-        }
-      }
+    "materials_file": {
+      "description": "The export's materials file inside source_folder (export-materials.schema.json); null when pack_materials is false.",
+      "oneOf": [ { "type": "string", "pattern": "^[A-Za-z0-9_.-]+_materials\\.json$" }, { "type": "null" } ]
     },
     "data_files": {
       "description": "Files copied as they are into Content/Plynth/<building>/Data/ on disk: the gameplay data and the license report.",
@@ -121,7 +70,7 @@
         { "type": "null" },
         {
           "type": "object",
-          "required": ["expected_bounds", "screenshot"],
+          "required": ["expected_bounds", "screenshot", "swap_probe"],
           "additionalProperties": false,
           "properties": {
             "expected_bounds": {
@@ -138,7 +87,11 @@
                 { "type": "null" }
               ]
             },
-            "screenshot": { "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] }
+            "screenshot": { "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] },
+            "swap_probe": {
+              "description": "A slot name: the script puts the engine's own material on it before the import and checks it is kept.",
+              "oneOf": [ { "type": "string", "pattern": "^[A-Za-z0-9_]+$" }, { "type": "null" } ]
+            }
           }
         }
       ]
@@ -147,8 +100,6 @@
   },
   "definitions": {
     "assetName": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "maxLength": 128 },
-    "optionalAsset": { "oneOf": [ { "$ref": "#/definitions/assetName" }, { "type": "null" } ] },
-    "channel": { "enum": ["base_color", "normal", "roughness", "metallic", "opacity", "occlusion"] },
     "xyz": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } }
   }
 }

@@ -1,10 +1,10 @@
-from .. import ue
+from .. import instance_state, ue
 from ..registry import step
 
 
 # Deletes this building's assets that the job no longer lists, such as the textures and materials of an
 # earlier send with Pack with materials, or the per group meshes after Grouped was turned off. Assets
-# without this building's tag are left alone.
+# without this building's tag are left alone, and so is a material instance the user changed.
 @step("cleanup", 110, "import_failed")
 def run(ctx):
     for path in ue.list_folder(ctx.content_path):
@@ -12,6 +12,12 @@ def run(ctx):
             continue
         asset = ue.load(path)
         if asset is None or ue.get_tag(asset, ue.TAG_BUILDING) != ctx.building:
+            continue
+        if changed_by_user(ctx, asset):
+            ue.warn("%s was changed after Plynth made it, so it is kept although the building no longer uses it"
+                    % path)
+            ctx.edited.append(path)
+            ctx.result.asset(path, ue.kind_of(asset), "unchanged")
             continue
         kind = ue.kind_of(asset)
         del asset
@@ -24,3 +30,12 @@ def run(ctx):
             ue.delete_folder_if_empty(folder)
         except Exception as error:
             ue.warn("could not remove the empty folder %s: %s" % (folder, error))
+
+
+# Returns True for a material instance that carries Plynth's note of its values and no longer matches it.
+def changed_by_user(ctx, asset):
+    if ue.kind_of(asset) != "material_instance":
+        return False
+    if not ue.get_tag(asset, instance_state.TAG_VALUES):
+        return False
+    return instance_state.user_edited(ctx, asset)

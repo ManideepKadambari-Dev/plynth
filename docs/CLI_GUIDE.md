@@ -4813,6 +4813,7 @@ Options:
 - `--group <id>`: a group. Repeat for several. An unknown one is `not_found`.
 - `--tag <tag>`: a tag. Repeat for several.
 - `--license <id>`: a license from `materials licenses`. It wins over any license an importer gives.
+- `--class <name>`: what the material is made of, one of the names in "Material classes" below. Default: the `class` of `material.json`, otherwise guessed from the name, tags and groups. An unknown name is `invalid_value` and nothing is imported.
 - `--tile <WxH>`: the real size of one tile in metres, `1.2x0.6`, or one number for a square. From 0.01 to 100. Anything else, such as `0x1`, is `invalid_value`.
 - `--material <name>`: which material to take from a `.blend`. Needed when it holds several.
 - `--map <channel=file>`: use this image for a channel. Repeat. The channels are `base_color`, `normal`, `roughness`, `metallic`, `opacity` and `occlusion`. It beats the file names and `material.json`.
@@ -4859,10 +4860,10 @@ plynth materials search --group floor --tag wood
 plynth materials search --uncategorized --limit 20
 ```
 
-Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `--license <id>`, `--uncategorized`, `--limit <n>`. An unknown group or license is `not_found`.
+Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `--license <id>`, `--class <name>`, `--uncategorized`, `--limit <n>`. An unknown group or license is `not_found`, and an unknown class is `invalid_value`.
 
 ```json
-{"ok":true,"command":"materials search","result":{"materials":[{"id":"red_brick","name":"Red brick","groups":["wall","exterior"],"tags":["brick"],"license":"own_work","source":{"kind":"texture_set","reference":"red_brick","imported_at":"2026-11-22T09:12:31Z"},"tile_size":{"width":1.2,"height":0.6},"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/materials/items/red_brick/thumb.png","error":null},"folder":"D:/Demo/Library/materials/items/red_brick"}],"count":1}}
+{"ok":true,"command":"materials search","result":{"materials":[{"id":"red_brick","name":"Red brick","groups":["wall","exterior"],"tags":["brick"],"class":"brick","license":"own_work","source":{"kind":"texture_set","reference":"red_brick","imported_at":"2026-11-22T09:12:31Z"},"tile_size":{"width":1.2,"height":0.6},"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/materials/items/red_brick/thumb.png","error":null},"folder":"D:/Demo/Library/materials/items/red_brick"}],"count":1}}
 ```
 
 #### The material entry
@@ -4872,6 +4873,7 @@ Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `-
 | `id`, `name` | The id used by commands and plans, and the name shown to people. |
 | `groups` | Group ids. Empty means uncategorized. |
 | `tags` | Sorted tags. |
+| `class` | What the material is made of, see "Material classes" below. |
 | `license` | A license id. |
 | `source` | `kind` (`texture_set` or `blend_material`), `reference` (the original folder or file name) and `imported_at` (UTC). |
 | `tile_size` | `width` and `height` of one tile in metres. |
@@ -4879,6 +4881,10 @@ Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `-
 | `problem` | Why the material is broken, otherwise `null`. |
 | `thumbnail` | `state` (`ok`, `failed` or `missing`), `file` and `error`. |
 | `folder` | The material's folder. |
+
+#### Material classes
+
+The class says what a material is made of, not where it goes (groups say that). The names are `metal`, `wood`, `stone`, `brick`, `concrete`, `plaster`, `ceramic`, `glass`, `fabric`, `plastic`, `ground`, `light` and `other`. A material whose `info.json` has no class is shown with a class guessed from its tags, then its groups, then the words of its name, and the guess is saved the next time the material is saved. Change it with `materials set --class`.
 
 ### materials list
 
@@ -4895,23 +4901,24 @@ plynth materials info oak_planks
 ```
 
 ```json
-{"ok":true,"command":"materials info","result":{"id":"oak_planks","name":"Oak planks","groups":["floor"],"tags":["wood","oak"],"license":"own_work","source":{"kind":"texture_set","reference":"oak_planks","imported_at":"2026-11-22T09:12:40Z"},"tile_size":{"width":2.0,"height":2.0},"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/materials/items/oak_planks/thumb.png","error":null},"folder":"D:/Demo/Library/materials/items/oak_planks","maps":{"base_color":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/base_color.jpg","from":"file","detail":"oak_Color.jpg"},"normal":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/normal.png","from":"file","detail":"NormalDX.png"},"roughness":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/roughness.png","from":"file","detail":"oak_Roughness.png"},"metallic":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/metallic.png","from":"value","detail":"0"},"opacity":{"file":null,"from":"none","detail":null},"occlusion":{"file":null,"from":"none","detail":null}},"texture_size":{"width":1024,"height":1024},"warnings":[]}}
+{"ok":true,"command":"materials info","result":{"id":"oak_planks","name":"Oak planks","groups":["floor"],"tags":["wood","oak"],"class":"wood","license":"own_work","source":{"kind":"texture_set","reference":"oak_planks","imported_at":"2026-11-22T09:12:40Z"},"tile_size":{"width":2.0,"height":2.0},"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/materials/items/oak_planks/thumb.png","error":null},"folder":"D:/Demo/Library/materials/items/oak_planks","maps":{"base_color":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/base_color.jpg","from":"file","detail":"oak_Color.jpg"},"normal":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/normal.png","from":"file","detail":"NormalDX.png"},"roughness":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/roughness.png","from":"file","detail":"oak_Roughness.png"},"metallic":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/metallic.png","from":"value","detail":"0"},"opacity":{"file":null,"from":"none","detail":null},"occlusion":{"file":null,"from":"none","detail":null}},"texture_size":{"width":1024,"height":1024},"warnings":[]}}
 ```
 
 Each map has the absolute `file` (or `null`), `from` (`file`, `value`, `baked` or `none`) and `detail` (the source file name, the value, or `null`). An unknown id is `not_found`.
 
 ### materials set
 
-Changes the name, groups, tags, license or tile size of a material. Give at least one option.
+Changes the name, groups, tags, license, class or tile size of a material. Give at least one option.
 
 ```
 plynth materials set red_brick --tile 1.2x0.6 --group wall --group exterior
 plynth materials set oak_planks --name "Oak boards" --tag wood --tag oak
 plynth materials set oak_planks --author "Studio A"
 plynth materials set red_brick --no-groups
+plynth materials set oak_planks --class wood
 ```
 
-Options: `--name <text>`, `--group <id>` (repeat; replaces all groups), `--no-groups`, `--tag <tag>` (repeat; replaces all tags), `--license <id>`, `--tile <WxH>`. `--group` with `--no-groups` is `bad_arguments`. The answer is the material entry. A new `--tile` makes the state `needs_refresh`, because the thumbnail shows the tile size. Run `materials thumbnail` to draw it again. An unknown group or license is `not_found` and nothing changes.
+Options: `--name <text>`, `--group <id>` (repeat; replaces all groups), `--no-groups`, `--tag <tag>` (repeat; replaces all tags), `--license <id>`, `--class <name>`, `--tile <WxH>`. An unknown class is `invalid_value`. `--group` with `--no-groups` is `bad_arguments`. The answer is the material entry. A new `--tile` makes the state `needs_refresh`, because the thumbnail shows the tile size. Run `materials thumbnail` to draw it again. An unknown group or license is `not_found` and nothing changes.
 
 ### materials remove
 

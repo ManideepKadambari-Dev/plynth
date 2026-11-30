@@ -4,6 +4,7 @@
 #include "../EditSession.h"
 #include "../Status.h"
 #include "AssetInfo.h"
+#include "MaterialClass.h"
 #include "MaterialMaps.h"
 
 #include <filesystem>
@@ -95,6 +96,9 @@ struct MaterialInfo {
     std::string name;
     std::vector<std::string> groups;  // group ids; empty means uncategorized
     std::vector<std::string> tags;    // sorted, no repeats
+    // What it is made of (MaterialClass.h). info.json "class", optional: a file without it reads with
+    // guessMaterialClass(name, tags, groups) and is not written back until the material is next saved.
+    MaterialClass materialClass = MaterialClass::Other;
     std::string license = std::string(kUnknownLicenseId);
     std::string author;               // who made it, empty when unknown; info.json "author", optional
     AssetSource source;               // kind is kSourceTextureSet, kSourceBlendMaterial and so on
@@ -118,6 +122,7 @@ struct MaterialInfoRead {
 };
 
 // Reads and checks info.json with the same rules as readAssetInfo (ids, names, tags, the folder name), plus:
+// an unknown class is BadFile at /class and a missing class is guessed;
 // base color, normal, roughness and metallic have a file, a map with origin None has no file and any other
 // has one, files are relative and inside textures/, and the tile size passes checkTileSize. BadFile with a
 // JSON pointer, CannotRead, UnsupportedVersion.

@@ -45,6 +45,7 @@
     "export": { "description": "The prepare step's report, in the form of export-report.schema.json, or null when it did not run.", "oneOf": [ { "type": "object" }, { "type": "null" } ] },
     "assets": { "type": "array", "items": { "type": "object", "required": ["path", "kind", "action"], "properties": { "path": { "type": "string" }, "kind": { "type": "string" }, "action": { "type": "string" } } } },
     "actors": { "type": "array", "items": { "type": "object", "required": ["label", "asset", "action"], "properties": { "label": { "type": "string" }, "asset": { "type": "string" }, "action": { "type": "string" } } } },
+    "user_slots": { "description": "Slots that hold the user's own material in the editor, kept or gone. May be missing in older reports.", "type": "array", "items": { "type": "object", "required": ["mesh", "slot", "material", "state"], "properties": { "mesh": { "type": "string" }, "slot": { "type": "string" }, "material": { "type": "string" }, "state": { "enum": ["kept", "gone"] } } } },
     "checks": { "description": "Only after a self check.", "type": "array", "items": { "type": "object", "required": ["id", "status", "message"], "properties": { "id": { "type": "string" }, "status": { "enum": ["pass", "warning", "fail"] }, "message": { "type": "string" } } } },
     "screenshot": { "oneOf": [ { "type": "string" }, { "type": "null" } ] },
     "report_file": { "type": "string" },

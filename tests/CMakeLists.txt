@@ -37,6 +37,7 @@ add_executable(plynth_core_tests
     core/LibraryTests.cpp
     core/AssetInfoTests.cpp
     core/AssetCatalogTests.cpp
+    core/MaterialClassTests.cpp
     core/MaterialInfoTests.cpp
     core/MaterialCatalogTests.cpp
     core/MaterialJobsTests.cpp
@@ -119,6 +120,7 @@ add_executable(plynth_core_tests
     core/JobProgressTests.cpp
     core/ExportJobTests.cpp
     core/PartSlotsTests.cpp
+    core/ExportMaterialsTests.cpp
     core/ExportGroupsTests.cpp
     core/ExportOptionsTests.cpp
     core/KitTests.cpp

@@ -84,6 +84,18 @@ struct EngineActorResult {
     bool operator==(const EngineActorResult&) const = default;
 };
 
+// A material slot that holds the user's own material in the editor, which the link kept (issue 70). state "kept":
+// the slot still exists and keeps it; "gone": the slot is no longer in the building (its wall or part was removed
+// or got a new id), so the user's material is no longer used there.
+struct EngineSlotResult {
+    std::string mesh;     // the editor's mesh path
+    std::string slot;     // the slot name, for example "Wall_w3_Left"
+    std::string material; // the editor's path of the user's material
+    std::string state;    // "kept" or "gone"
+
+    bool operator==(const EngineSlotResult&) const = default;
+};
+
 // What the link's deliver step is given.
 struct EngineDelivery {
     std::filesystem::path projectFolder;
@@ -96,6 +108,7 @@ struct EngineDelivery {
     std::string jobId;
     bool selfCheck = false;                 // from the request
     std::filesystem::path screenshot;
+    std::string swapProbe;                  // from the request, UnrealJobChecks::swapProbe
 };
 
 // One check the editor side ran after a self check delivery. status "pass", "warning" or "fail".
@@ -141,6 +154,7 @@ struct EngineLinkReport {
     ExportReport exported;       // the prepare step
     std::vector<EngineAssetResult> assets;
     std::vector<EngineActorResult> actors;
+    std::vector<EngineSlotResult> userSlots; // slots with the user's own material, kept or gone
     std::vector<EngineCheckResult> checks; // only after a self check
     std::filesystem::path screenshot;      // only after a self check that asked for one
     std::filesystem::path reportFile; // build/links/<id>/link_report.json, absolute
@@ -204,6 +218,7 @@ struct EngineLinkRequest {
     // the import after it (UnrealLink.h UnrealCheck) and saves a picture of the level. Off for users.
     bool selfCheck = false;
     std::filesystem::path screenshot;
+    std::string swapProbe; // headless test only, UnrealJobChecks::swapProbe
 };
 
 // Runs one link as the header says. Blocks; the app runs it on a worker thread and passes stop for Cancel.
