@@ -42,6 +42,22 @@ def uv_names(material):
     return names
 
 
+# Adds an orthographic camera straight above the unit square at the origin that sees exactly that square, makes it
+# the scene's camera and returns it.
+def build_camera():
+    scene = bpy.context.scene
+    data = bpy.data.cameras.new(CAMERA_NAME)
+    data.type = "ORTHO"
+    data.ortho_scale = 1.0
+    data.clip_start = 0.1
+    data.clip_end = 10.0
+    camera = bpy.data.objects.new(CAMERA_NAME, data)
+    camera.location = (0.5, 0.5, 2.0)
+    scene.collection.objects.link(camera)
+    scene.camera = camera
+    return camera
+
+
 # Adds a one metre tile at the origin with UVs from 0 to 1, and an orthographic camera straight above it that
 # sees exactly the tile. The tile has a UV map of each name the material asks for, all the same, since a name it
 # lacks reads as one corner of each image: a leaf atlas would bake to the black of its empty corner.
@@ -57,18 +73,8 @@ def build_tile(material):
             layer.data[loop].uv = uv
     mesh.materials.append(material)
     tile = bpy.data.objects.new(TILE_NAME, mesh)
-    scene = bpy.context.scene
-    scene.collection.objects.link(tile)
-    data = bpy.data.cameras.new(CAMERA_NAME)
-    data.type = "ORTHO"
-    data.ortho_scale = 1.0
-    data.clip_start = 0.1
-    data.clip_end = 10.0
-    camera = bpy.data.objects.new(CAMERA_NAME, data)
-    camera.location = (0.5, 0.5, 2.0)
-    scene.collection.objects.link(camera)
-    scene.camera = camera
-    return tile, camera
+    bpy.context.scene.collection.objects.link(tile)
+    return tile, build_camera()
 
 
 # Makes a copy of the material that shows one node output as emitted light and nothing else. A vector (the

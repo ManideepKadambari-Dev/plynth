@@ -82,8 +82,9 @@ def image_node(tree, image, label, x, y):
 # base_color is sRGB, the other maps are Non Color; grey maps feed their socket through the Color output; the
 # normal map goes through a Normal Map node; opacity feeds Alpha and puts the material in blended mode;
 # occlusion stays as a loose labelled node because Principled has no input for it. Every image is loaded
-# before the material is touched, so a map that fails leaves it unchanged. Raises MapError.
-def apply_maps(mat, maps):
+# before the material is touched, so a map that fails leaves it unchanged. uv_map names the UV map the images are
+# laid out in; None reads the first one. Raises MapError.
+def apply_maps(mat, maps, uv_map=None):
     images = {}
     for channel in CHANNELS:
         path = maps.get(channel)
@@ -104,8 +105,15 @@ def apply_maps(mat, maps):
     tree.links.new(shader.outputs["BSDF"], output.inputs["Surface"])
     sockets = {"base_color": "Base Color", "roughness": "Roughness", "metallic": "Metallic", "opacity": "Alpha"}
     y = 300
+    coordinates = None
+    if uv_map:
+        coordinates = tree.nodes.new("ShaderNodeUVMap")
+        coordinates.uv_map = uv_map
+        coordinates.location = (-600, 0)
     for channel, image in images.items():
         node = image_node(tree, image, channel, -300, y)
+        if coordinates is not None:
+            tree.links.new(coordinates.outputs["UV"], node.inputs["Vector"])
         y -= 280
         if channel in sockets:
             tree.links.new(node.outputs["Color"], shader.inputs[sockets[channel]])
