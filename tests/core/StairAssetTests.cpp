@@ -115,7 +115,7 @@ TEST_CASE("the frame of each kind of asset stair, turning left and right", "[cor
     for (const bool right : {true, false}) {
         const double s = right ? 1.0 : -1.0;
         const StairTurn turn = right ? StairTurn::Right : StairTurn::Left;
-        INFO(right ? "right" : "left");
+        INFO(std::string(right ? "right" : "left"));
 
         const StairAssetFrame straight = stairAssetFrame(assetStair("straight", 0, 0, 0, turn, assetOf(w, d)));
         CHECK(straight.footprint.size() == 4);
