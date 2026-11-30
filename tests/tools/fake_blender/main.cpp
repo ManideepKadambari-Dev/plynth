@@ -7,6 +7,7 @@
 // no_library_mixed (the same, with one more real error in build_complete),
 // quality_fail (an export job reports a failing naming check with a finding on w1), quality_warn (a warning),
 // empty_group (the last group of an export job gets no object, so it has no file),
+// light_strip (a build job lists a Light_Strip material with its emission in materials.json),
 // unreadable (a probe job fails with preferences_unreadable).
 // Several modes can be joined with "+", for example write_user+crash. write_user writes marker files into the
 // folders BLENDER_USER_CONFIG and BLENDER_USER_EXTENSIONS name, else into config and extensions under
@@ -372,8 +373,9 @@ int sumOf(const Json& floors, const char* key)
 }
 
 // The materials.json the fake build writes: each library material of the job, and a neutral Wall_Outside
-// when a ring edge has no material. Returns how many materials it lists.
-int writeBuiltMaterials(const fs::path& folder, const Json& params)
+// when a ring edge has no material, and with glow a Light_Strip look that carries its emission. Returns how many
+// materials it lists.
+int writeBuiltMaterials(const fs::path& folder, const Json& params, bool glow)
 {
     Json materials = Json::array();
     for (const Json& m : params["materials"]) {
@@ -402,6 +404,21 @@ int writeBuiltMaterials(const fs::path& folder, const Json& params)
                                                {"opacity", nullptr},
                                                {"occlusion", nullptr}}},
                                  {"alpha_mode", "opaque"}});
+    }
+    if (glow) {
+        const std::u8string utf8 = (folder / "textures" / "Light_Strip_").generic_u8string();
+        const std::string base(utf8.begin(), utf8.end());
+        materials.push_back(Json{{"name", "Light_Strip"},
+                                 {"material", nullptr},
+                                 {"surface", nullptr},
+                                 {"maps", Json{{"base_color", base + "base_color.png"},
+                                               {"normal", base + "normal.png"},
+                                               {"roughness", base + "roughness.png"},
+                                               {"metallic", base + "metallic.png"},
+                                               {"opacity", nullptr},
+                                               {"occlusion", nullptr}}},
+                                 {"alpha_mode", "opaque"},
+                                 {"emission", Json{{"colour", Json::array({1.0, 0.8, 0.5})}, {"strength", 12.5}}}});
     }
     const int count = static_cast<int>(materials.size());
     Json slots = Json::array();
@@ -454,7 +471,7 @@ Json buildOutput(const Json& params, const std::string& mode)
     writeFile(folder / "building.blend", "FAKEBLEND");
     const bool fbx = params["fbx_file"].is_string();
     if (fbx) writeFile(folder / "building.fbx", "FAKEFBX");
-    const int materialCount = fbx ? writeBuiltMaterials(folder, params) : static_cast<int>(params["materials"].size());
+    const int materialCount = fbx ? writeBuiltMaterials(folder, params, mode == "light_strip") : static_cast<int>(params["materials"].size());
 
     const Json& floors = params["floors"];
     const int solids = sumOf(floors, "wall_solids");

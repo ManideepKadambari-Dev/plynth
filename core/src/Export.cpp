@@ -6,6 +6,7 @@
 
 #include "plynth/core/Build.h"
 #include "plynth/core/BuildJob.h"
+#include "plynth/core/ExportMaterials.h"
 #include "plynth/core/GameplayData.h"
 #include "plynth/core/JobProgress.h"
 #include "plynth/core/catalog/LicensedItems.h"
@@ -492,6 +493,19 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
 
+    // The materials file is written by core from the worker's texture list and part slots, for both profiles.
+    const std::string materialsName = kitStem + std::string(kExportMaterialsSuffix);
+    {
+        const ExportMaterialSet set = exportMaterialSet(builtMaterials, out.partSlots, parts, out.textures,
+                                                        unreal ? std::string_view("T_") : std::string_view(), request.library);
+        const std::string text = exportMaterialsToJson(set, kitStem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+        if (const Status materialsWritten = fileio::writeAtomic(staging / pathFromUtf8(materialsName), text); !materialsWritten.ok()) {
+            report.status = materialsWritten;
+            finish(true);
+            return report;
+        }
+    }
+
     // The last good export goes only now: the files its report lists, then the old textures. Only names inside
     // the export folder are touched.
     const ExportReportRead previous = readExportReportFrom(exportDir);
@@ -499,7 +513,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         for (const fs::path& old : previous.report.files) {
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
-        for (const fs::path& old : {previous.report.kit.file, previous.report.kit.layoutFile}) {
+        for (const fs::path& old : {previous.report.kit.file, previous.report.kit.layoutFile, previous.report.materialsFile}) {
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
     }
@@ -523,6 +537,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             moved = moveInto(staging / pathFromUtf8(name), target) && moved;
         }
     }
+    const fs::path materialsTarget = exportDir / pathFromUtf8(materialsName);
+    fs::remove(materialsTarget, ec);
+    moved = moveInto(staging / pathFromUtf8(materialsName), materialsTarget) && moved;
     const fs::path stagedTextures = staging / pathFromUtf8(kExportTexturesFolder);
     if (fs::is_directory(stagedTextures, ec)) {
         moved = moveInto(stagedTextures, textures) && moved;
@@ -537,6 +554,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         finish(true);
         return report;
     }
+    report.materialsFile = materialsTarget;
     report.kit.written = kitWritten;
     report.kit.file = kitWritten ? exportDir / pathFromUtf8(out.kit->file) : fs::path();
     report.kit.layoutFile = kitWritten ? exportDir / pathFromUtf8(layoutName) : fs::path();

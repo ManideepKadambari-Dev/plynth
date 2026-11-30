@@ -96,6 +96,7 @@ public:
         if (delivery.selfCheck) {
             checks.expectedBounds = expectedWallBounds(delivery.project);
             checks.screenshot = delivery.screenshot;
+            checks.swapProbe = delivery.swapProbe;
         }
         const Json job = makeUnrealJob(delivery, checks, resultFile);
         report.contentPath = job["content_path"].get<std::string>();
@@ -138,6 +139,7 @@ public:
         if (!result.contentPath.empty()) report.contentPath = result.contentPath;
         report.assets = result.assets;
         report.actors = result.actors;
+        report.userSlots = result.userSlots;
         report.checks.clear();
         for (const UnrealCheck& c : result.checks) report.checks.push_back({c.id, c.status, c.message});
         report.screenshot = result.screenshot;

@@ -864,3 +864,23 @@ TEST_CASE("a build that would copy nothing never asks Blender for its add-ons", 
     const nlohmann::json job = nlohmann::json::parse(plynth::test::readTextFile(f.projectFolder / "build" / "job.json"));
     REQUIRE(job["params"]["floors"][0]["generator_items"].size() == 1);
 }
+
+TEST_CASE("a build lists the glow of the light strip in materials.json and reads it back", "[core][build][run][materials]") {
+    BuildFixture f("run-light-strip", "light_strip");
+    const BuildReport report = runBuild(f.request);
+    plynth::test::requireOk(report.status);
+    const nlohmann::json file = nlohmann::json::parse(plynth::test::readTextFile(report.materialsFile));
+    INFO(plynth::test::schemaProblem("build-materials.schema.json", file));
+    REQUIRE(plynth::test::schemaProblem("build-materials.schema.json", file).empty());
+
+    const BuiltMaterialsRead read = readBuiltMaterials(f.projectFolder);
+    plynth::test::requireOk(read.status);
+    const auto strip = std::find_if(read.materials.begin(), read.materials.end(), [](const BuiltMaterial& m) { return m.name == "Light_Strip"; });
+    REQUIRE(strip != read.materials.end());
+    REQUIRE(strip->emissionColour);
+    REQUIRE((*strip->emissionColour)[1] == Approx(0.8));
+    REQUIRE(strip->emissionStrength == Approx(12.5));
+    for (const BuiltMaterial& m : read.materials) {
+        if (m.name != "Light_Strip") REQUIRE_FALSE(m.emissionColour);
+    }
+}

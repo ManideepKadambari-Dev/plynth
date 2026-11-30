@@ -114,6 +114,7 @@ add_executable(plynth_core_tests
     core/JobProgressTests.cpp
     core/ExportJobTests.cpp
     core/PartSlotsTests.cpp
+    core/ExportMaterialsTests.cpp
     core/ExportGroupsTests.cpp
     core/ExportOptionsTests.cpp
     core/KitTests.cpp

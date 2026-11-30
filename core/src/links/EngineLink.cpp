@@ -176,6 +176,7 @@ ExportReport exportSummaryFromJson(const Json& json)
     report.blenderVersion = text("blender_version");
     report.exporter = text("exporter");
     if (const auto profile = exportProfileFromName(text("profile"))) report.profile = *profile;
+    if (const std::string materialsFile = text("materials_file"); !materialsFile.empty()) report.materialsFile = pathFromUtf8(materialsFile);
     if (json.contains("outputs") && json["outputs"].is_object()) {
         const Json& outputs = json["outputs"];
         if (outputs.contains("report_file") && outputs["report_file"].is_string()) {
@@ -420,6 +421,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     delivery.jobId = newJobId("link");
     delivery.selfCheck = request.selfCheck;
     delivery.screenshot = request.screenshot;
+    delivery.swapProbe = request.swapProbe;
     report.jobId = delivery.jobId;
     progress(EngineLinkStage::Delivering, "Sending the building to " + name + ".");
     const Status delivered = link->deliver(delivery, report, [&](const EngineLinkProgress& p) {
@@ -495,6 +497,11 @@ Json engineLinkReportToJson(const EngineLinkReport& report)
     Json actors = Json::array();
     for (const EngineActorResult& a : report.actors) actors.push_back(Json{{"label", a.label}, {"asset", a.asset}, {"action", a.action}});
     json["actors"] = std::move(actors);
+    Json userSlots = Json::array();
+    for (const EngineSlotResult& s : report.userSlots) {
+        userSlots.push_back(Json{{"mesh", s.mesh}, {"slot", s.slot}, {"material", s.material}, {"state", s.state}});
+    }
+    json["user_slots"] = std::move(userSlots);
     if (!report.checks.empty()) {
         Json checks = Json::array();
         for (const EngineCheckResult& c : report.checks) checks.push_back(Json{{"id", c.id}, {"status", c.status}, {"message", c.message}});
@@ -600,6 +607,16 @@ EngineLinkReportRead readEngineLinkReport(const fs::path& projectFolder, std::st
         for (std::size_t i = 0; i < actors.size(); ++i) {
             const std::string where = "/actors/" + std::to_string(i);
             report.actors.push_back({text(actors[i], "label", where), text(actors[i], "asset", where), text(actors[i], "action", where)});
+        }
+        if (json.contains("user_slots")) {
+            const Json& slots = array(json, "user_slots");
+            for (std::size_t i = 0; i < slots.size(); ++i) {
+                const std::string where = "/user_slots/" + std::to_string(i);
+                EngineSlotResult slot{text(slots[i], "mesh", where), text(slots[i], "slot", where), text(slots[i], "material", where),
+                                      text(slots[i], "state", where)};
+                if (slot.state != "kept" && slot.state != "gone") throw std::string(where + "/state");
+                report.userSlots.push_back(std::move(slot));
+            }
         }
         if (json.contains("checks")) {
             const Json& checks = array(json, "checks");

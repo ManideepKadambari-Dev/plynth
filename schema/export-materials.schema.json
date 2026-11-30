@@ -1,0 +1,143 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:export-materials:1",
+  "title": "Plynth export materials, version 1",
+  "description": "export/<Stem>_materials.json, written by core with every export. It lists every Plynth material of the export with its class, textures and adjustable settings, engine neutral, and every material slot of the exported meshes with the material it shows. Engine links make their materials from the same list. Paths are relative to the export folder, forward slashes.",
+  "type": "object",
+  "required": ["format", "version", "building", "classes", "materials", "slots"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "plynth-export-materials" },
+    "version": { "const": 1 },
+    "building": { "description": "exportFileStem of the project name.", "type": "string", "minLength": 1 },
+    "classes": {
+      "description": "Every class the materials use, in the order of MaterialClass.h.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/definitions/class" },
+          "name": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "materials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "material", "asset", "surface", "name", "class", "blend", "two_sided", "textures", "values", "settings"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+          "material": { "description": "The catalog id, or null.", "oneOf": [{ "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, { "type": "null" }] },
+          "asset": { "description": "The asset id for furniture, or null.", "oneOf": [{ "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, { "type": "null" }] },
+          "surface": { "description": "The neutral surface, or null.", "type": ["string", "null"] },
+          "name": { "type": "string", "minLength": 1 },
+          "class": { "$ref": "#/definitions/class" },
+          "blend": { "enum": ["opaque", "masked", "translucent"] },
+          "two_sided": { "type": "boolean" },
+          "textures": {
+            "type": "object",
+            "required": ["base_color", "normal", "roughness", "metallic", "opacity", "occlusion"],
+            "additionalProperties": false,
+            "properties": {
+              "base_color": { "$ref": "#/definitions/texture" },
+              "normal": { "$ref": "#/definitions/texture" },
+              "roughness": { "$ref": "#/definitions/texture" },
+              "metallic": { "$ref": "#/definitions/texture" },
+              "opacity": { "$ref": "#/definitions/texture" },
+              "occlusion": { "$ref": "#/definitions/texture" }
+            }
+          },
+          "values": {
+            "description": "Used for a channel without a texture. base_color is linear.",
+            "type": "object",
+            "required": ["base_color", "roughness", "metallic", "opacity"],
+            "additionalProperties": false,
+            "properties": {
+              "base_color": { "$ref": "#/definitions/colour" },
+              "roughness": { "$ref": "#/definitions/unit" },
+              "metallic": { "$ref": "#/definitions/unit" },
+              "opacity": { "$ref": "#/definitions/unit" }
+            }
+          },
+          "settings": {
+            "description": "What every engine material exposes. The defaults leave the material as it looks in Blender.",
+            "type": "object",
+            "required": ["mapping", "tiling", "offset", "rotation", "world_tile_size", "tint", "roughness_scale", "metallic_scale", "normal_strength", "occlusion_strength", "emissive"],
+            "additionalProperties": false,
+            "properties": {
+              "mapping": { "description": "uv: the mesh UVs; world: projected from world position at world_tile_size.", "enum": ["uv", "world"] },
+              "tiling": { "description": "U and V scale on top of the UVs.", "$ref": "#/definitions/pair" },
+              "offset": { "description": "In tiles.", "$ref": "#/definitions/pair" },
+              "rotation": { "description": "Degrees.", "type": "number", "minimum": -360, "maximum": 360 },
+              "world_tile_size": { "description": "Metres per tile, width and height.", "$ref": "#/definitions/pair" },
+              "tint": { "description": "Multiplies the base colour, linear.", "$ref": "#/definitions/colour" },
+              "roughness_scale": { "type": "number", "minimum": 0, "maximum": 4 },
+              "metallic_scale": { "type": "number", "minimum": 0, "maximum": 4 },
+              "normal_strength": { "type": "number", "minimum": 0, "maximum": 10 },
+              "occlusion_strength": { "type": "number", "minimum": 0, "maximum": 1 },
+              "emissive": {
+                "description": "The glow of the light strip look; null for every other material.",
+                "oneOf": [
+                  { "type": "null" },
+                  {
+                    "type": "object",
+                    "required": ["colour", "strength"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "colour": { "$ref": "#/definitions/colour" },
+                      "strength": { "description": "Blender emission strength.", "type": "number", "minimum": 0, "maximum": 1000 }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "slots": {
+      "description": "Every material slot of the exported meshes, sorted by slot.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slot", "material", "base", "part"],
+        "additionalProperties": false,
+        "properties": {
+          "slot": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+          "material": { "description": "The key of a materials entry.", "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
+          "base": { "description": "The shared build slot it came from; equal to slot when it is not a part slot.", "type": "string", "minLength": 1 },
+          "part": {
+            "description": "What a part slot stands for (PartSlots.h); null for a shared slot.",
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "required": ["kind", "object", "floor", "plan_id", "label"],
+                "additionalProperties": false,
+                "properties": {
+                  "kind": { "enum": ["wall_face", "wall_top", "threshold", "fill", "room_floor", "room_ceiling", "slab", "stair", "railing", "roof", "trim", "build_part"] },
+                  "object": { "type": "string", "minLength": 1 },
+                  "floor": { "type": ["string", "null"] },
+                  "plan_id": { "type": ["string", "null"] },
+                  "side": { "description": "Wall faces only.", "enum": ["left", "right"] },
+                  "label": { "type": "string", "minLength": 1 }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "class": { "enum": ["metal", "wood", "stone", "brick", "concrete", "plaster", "ceramic", "glass", "fabric", "plastic", "ground", "light", "other"] },
+    "texture": { "oneOf": [{ "type": "string", "pattern": "^Textures/[A-Za-z0-9_.-]+$" }, { "type": "null" }] },
+    "unit": { "type": "number", "minimum": 0, "maximum": 1 },
+    "colour": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+    "pair": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }
+  }
+}
