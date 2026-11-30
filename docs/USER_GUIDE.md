@@ -659,6 +659,15 @@ To fence a deck, click the deck instead. Plynth puts railings along its open edg
 
 If the style is not installed, the railing is built with posts and rails and an amber line says so. A railing whose deck was removed stands on its base height.
 
+### Railings from your own assets
+
+Two pickers in the Railing group put catalog assets into the railing. Each lists **None** and every ready asset of your library.
+
+- **Post asset** stands at every post place instead of the style's posts. The rails and the shoe stay.
+- **Panel asset** repeats between the posts instead of the style's bars, spindles, glass or cables. Each gap gets as many copies as fit its width, stretched a little to fill it.
+
+Pick None to go back to the style's own parts. Each pick is one undo step. If an asset is later removed from the library, the picker still shows its name and says it is not in the catalog.
+
 Columns are not railings. They are generators. The sample generators include round, square and tapered columns. Place one like furniture, then change its height and size in the Properties panel.
 
 ## Slat screens
