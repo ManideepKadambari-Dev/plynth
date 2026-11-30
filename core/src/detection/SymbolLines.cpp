@@ -26,6 +26,7 @@ constexpr double kRailingGap = 0.35;        // the widest gap in a dashed line
 constexpr double kRailingPair = 0.15;       // two parallel lines closer than this are one railing
 constexpr double kCornerSnap = 0.25;
 constexpr double kAttachReach = 0.2;        // how close a line end must come to a wall to be attached to it
+constexpr double kMaxPostSide = 0.2;        // a solid block no wider than this beside a railing line is a post
 constexpr double kOpeningProbe = 0.3;       // how far past an end a wall must continue to make a window symbol
 
 // Turns an angle in degrees into the range from 0 up to 360.
@@ -382,6 +383,27 @@ std::vector<ProposedRailing> findRailings(const SymbolLayers& layers, const std:
     cv::Mat freeNear;
     cv::dilate(free, freeNear, cv::getStructuringElement(cv::MORPH_RECT, {5, 5}));
 
+    // Posts are small solid blocks, thicker than a thin stroke, so they sit in the thick layer.
+    std::vector<cv::Point> postPixels;
+    {
+        cv::Mat labels;
+        cv::Mat stats;
+        cv::Mat centroids;
+        const int count = cv::connectedComponentsWithStats(layers.thick, labels, stats, centroids, 8, CV_32S);
+        const int maxSide = static_cast<int>(std::lround(kMaxPostSide * ppm));
+        std::vector<char> small(static_cast<std::size_t>(std::max(count, 1)), 0);
+        for (int i = 1; i < count; ++i) {
+            small[static_cast<std::size_t>(i)] =
+                stats.at<int>(i, cv::CC_STAT_WIDTH) <= maxSide && stats.at<int>(i, cv::CC_STAT_HEIGHT) <= maxSide ? 1 : 0;
+        }
+        for (int y = 0; y < labels.rows; ++y) {
+            const int* lab = labels.ptr<int>(y);
+            for (int x = 0; x < labels.cols; ++x) {
+                if (lab[x] > 0 && small[static_cast<std::size_t>(lab[x])]) postPixels.push_back({x, y});
+            }
+        }
+    }
+
     std::vector<cv::Vec4i> segments;
     const int threshold = std::max(15, static_cast<int>(0.3 * ppm));
     cv::HoughLinesP(free, segments, 1.0, std::numbers::pi / 180.0, threshold, std::max(8.0, kMinRailingLength * ppm),
@@ -505,6 +527,14 @@ std::vector<ProposedRailing> findRailings(const SymbolLayers& layers, const std:
                     ++otherInk;
                 }
             }
+        }
+        for (const cv::Point& px : postPixels) {
+            const cv::Point2f p(static_cast<float>(px.x), static_cast<float>(px.y));
+            double nearest = 1e18;
+            for (std::size_t i = 0; i + 1 < chain.points.size(); ++i) {
+                nearest = std::min(nearest, pointToSegment(p, chain.points[i], chain.points[i + 1]));
+            }
+            if (nearest <= reach && nearest > 0.02 * ppm) ++postInk;
         }
         const double explained = chainInk + otherInk > 0.0 ? chainInk / (chainInk + otherInk) : 1.0;
         if (explained < 0.75) continue;
