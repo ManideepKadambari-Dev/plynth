@@ -33,6 +33,32 @@ const std::vector<MigrationStep>& migrationSteps()
     return steps;
 }
 
+// Adds the class column to a materials.db made before it existed and fills it from the info.json files, so a
+// filter by class works at once. A material whose info.json cannot be read keeps "other" until rescan.
+void addClassColumn(Database& db, const LibraryPaths& paths)
+{
+    {
+        Statement s(db, "SELECT 1 FROM pragma_table_info('materials') WHERE name = 'class'");
+        if (s.step()) return;
+    }
+    Transaction tx(db);
+    db.exec("ALTER TABLE materials ADD COLUMN class TEXT NOT NULL DEFAULT 'other'");
+    std::vector<std::string> ids;
+    {
+        Statement s(db, "SELECT id FROM materials");
+        while (s.step()) ids.push_back(s.text(0));
+    }
+    for (const std::string& id : ids) {
+        const MaterialInfoRead read =
+            readMaterialInfo(paths.materialItems / pathFromUtf8(id) / pathFromUtf8(kMaterialInfoFileName), id);
+        if (!read.status.ok()) continue;
+        Statement s(db, "UPDATE materials SET class = ? WHERE id = ?");
+        s.bind(1, materialClassName(read.info.materialClass)).bind(2, id);
+        s.run();
+    }
+    tx.commit();
+}
+
 // The write time of a file in whole seconds, or the epoch when it cannot be read.
 SessionTime fileTime(const fs::path& file)
 {
@@ -179,9 +205,9 @@ void indexRows(Database& db, const MaterialInfo& info, const Measured& m, const 
     {
         Statement s(db,
                     "INSERT INTO materials (id, name, license, source_kind, source_ref, imported_at, tile_width, "
-                    "tile_height, state, problem, thumbnail, thumbnail_error, info_modified) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                    "ON CONFLICT(id) DO UPDATE SET name = excluded.name, license = excluded.license, "
+                    "tile_height, state, problem, thumbnail, thumbnail_error, info_modified, class) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET name = excluded.name, license = excluded.license, class = excluded.class, "
                     "source_kind = excluded.source_kind, source_ref = excluded.source_ref, "
                     "imported_at = excluded.imported_at, tile_width = excluded.tile_width, "
                     "tile_height = excluded.tile_height, state = excluded.state, problem = excluded.problem, "
@@ -191,7 +217,7 @@ void indexRows(Database& db, const MaterialInfo& info, const Measured& m, const 
             .bind(5, info.source.reference).bind(6, formatSessionTime(info.source.importedAt))
             .bind(7, info.tileSize.width).bind(8, info.tileSize.height).bind(9, materialStateName(m.state))
             .bind(10, m.problem).bind(11, thumbnailStateName(m.thumbnail)).bind(12, info.thumbnail.error)
-            .bind(13, infoModified);
+            .bind(13, infoModified).bind(14, materialClassName(info.materialClass));
         s.run();
     }
     {
@@ -352,7 +378,7 @@ struct MaterialCatalog::Impl {
         {
             Statement s(*db,
                         "SELECT id, name, license, source_kind, source_ref, imported_at, tile_width, tile_height, state, "
-                        "problem, thumbnail, thumbnail_error FROM materials WHERE id = ?");
+                        "problem, thumbnail, thumbnail_error, class FROM materials WHERE id = ?");
             s.bind(1, id);
             if (!s.step()) return std::nullopt;
             r.id = s.text(0);
@@ -367,6 +393,7 @@ struct MaterialCatalog::Impl {
             const std::string thumb = s.text(10);
             r.thumbnail = thumb == "ok" ? ThumbnailState::Ok : thumb == "failed" ? ThumbnailState::Failed : ThumbnailState::Missing;
             r.thumbnailError = s.text(11);
+            r.materialClass = materialClassFromName(s.text(12)).value_or(MaterialClass::Other);
         }
         {
             Statement s(*db,
@@ -430,6 +457,7 @@ std::unique_ptr<MaterialCatalog> MaterialCatalog::open(const LibraryPaths& libra
             steps[static_cast<std::size_t>(version - 1)](*impl->db);
             ++version;
         }
+        addClassColumn(*impl->db, library);
         catalog::seedMaterialBuiltIns(*impl->db);
     } catch (const DbError& e) {
         status = fail(ErrorCode::DatabaseError, std::string("The materials database could not be opened: ") + e.what());
@@ -640,6 +668,10 @@ std::vector<MaterialRecord> MaterialCatalog::search(const MaterialQuery& query) 
             sql += " AND m.license = ?";
             binds.push_back(*query.license);
         }
+        if (query.materialClass) {
+            sql += " AND m.class = ?";
+            binds.push_back(std::string(materialClassName(*query.materialClass)));
+        }
         if (query.uncategorizedOnly) sql += " AND NOT EXISTS (SELECT 1 FROM material_group_members g WHERE g.material = m.id)";
         sql += " ORDER BY m.name COLLATE NOCASE, m.id";
         if (query.limit > 0) sql += " LIMIT " + std::to_string(query.limit);
@@ -739,6 +771,7 @@ Status MaterialCatalog::editMaterial(std::string_view id, const MaterialEdit& ed
         }
         if (edit.license) info.license = *edit.license;
         if (edit.author) info.author = *edit.author;
+        if (edit.materialClass) info.materialClass = *edit.materialClass;
         if (edit.tileSize && !(*edit.tileSize == info.tileSize)) {
             info.tileSize = *edit.tileSize;
             // No map file can add up to zero bytes, so the record no longer matches the files: the material

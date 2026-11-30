@@ -332,7 +332,7 @@ Json materialOutput(const Json& params, const std::string& mode)
     Json info = nullptr;
     if (sourceFile.is_object()) {
         info = Json::object();
-        for (const char* key : {"id", "name", "groups", "tags", "license"}) {
+        for (const char* key : {"id", "name", "groups", "tags", "license", "class"}) {
             if (sourceFile.contains(key)) info[key] = sourceFile[key];
         }
     }

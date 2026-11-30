@@ -182,6 +182,25 @@ std::string sourceFileId(const fs::path& folder)
     return checkCatalogId(id).ok() ? id : std::string();
 }
 
+// The class a folder's material.json gives. Empty when there is no file or it gives none; InvalidValue when it
+// names a class that does not exist, so the import stops before Blender runs.
+Status sourceFileClass(const fs::path& folder, std::optional<MaterialClass>& out)
+{
+    out.reset();
+    std::error_code ec;
+    if (!fs::is_directory(folder, ec)) return {};
+    std::ifstream in(folder / pathFromUtf8(kMaterialSourceFileName), std::ios::binary);
+    if (!in) return {};
+    const Json json = Json::parse(in, nullptr, false);
+    if (!json.is_object() || !json.contains("class")) return {};
+    const std::string name = json["class"].is_string() ? json["class"].get<std::string>() : std::string();
+    out = materialClassFromName(name);
+    if (!out) {
+        return fail(ErrorCode::InvalidValue, "The class in " + std::string(kMaterialSourceFileName) + " is not one of the material classes.");
+    }
+    return {};
+}
+
 // The first name that passes the name rules.
 std::string firstValidName(const std::vector<std::string>& candidates)
 {
@@ -295,6 +314,8 @@ MaterialImportOutcome importMaterial(MaterialCatalog& catalog, const ImportConte
     }
     outcome.importer = std::string(importer->id());
     if (outcome.status = checkAgainstCatalog(catalog, request); !outcome.status.ok()) return outcome;
+    std::optional<MaterialClass> fileClass;
+    if (outcome.status = sourceFileClass(request.source.file, fileClass); !outcome.status.ok()) return outcome;
 
     if (!request.id.empty() && catalog.idTaken(request.id)) {
         if (request.skipExisting) {
@@ -435,6 +456,10 @@ MaterialImportOutcome importMaterial(MaterialCatalog& catalog, const ImportConte
         }
     }
     info.tags = sortedUnique(tags);
+    if (request.materialClass) info.materialClass = *request.materialClass;
+    else if (said.materialClass) info.materialClass = *said.materialClass;
+    else if (fileClass) info.materialClass = *fileClass;
+    else info.materialClass = guessMaterialClass(info.name, info.tags, info.groups);
     if (!request.license.empty()) info.license = request.license;
     else if (said.license && checkCatalogId(*said.license).ok()) info.license = *said.license;
     else if (!plan.license.empty() && licenseKnown(catalog, plan.license)) info.license = plan.license;
@@ -573,6 +598,7 @@ MaterialImportOutcome refreshMaterial(MaterialCatalog& catalog, const ImportCont
         info.id = std::string(materialId);
         info.name = record->name.empty() ? catalogNameFromStem(materialId) : record->name;
         info.source = {std::string(kSourceTextureSet), std::string(materialId), sessionNow()};
+        info.materialClass = guessMaterialClass(info.name, info.tags, info.groups);
     }
 
     const std::string jobId = newJobId(std::string(materialId));

@@ -507,3 +507,82 @@ TEST_CASE("the built-in groups cannot be renamed or removed", "[core][materialca
     REQUIRE(c.renameGroup("nope", "X").code == ErrorCode::NotFound);
     REQUIRE(c.removeGroup("nope").code == ErrorCode::NotFound);
 }
+
+TEST_CASE("an edit of the class saves, lists and filters", "[core][materialcatalog][materialclass]") {
+    MaterialTestLibrary lib("matcat-class-edit");
+    lib.add("oak", "Oak planks", {"floor"}, {"wood"});
+    lib.add("steel", "Brushed steel", {"metal"}, {"steel"});
+    lib.add("mystery", "Mystery");
+    MaterialCatalog& c = *lib.catalog;
+
+    // Written without a class by makeMaterialOnDisk, so the index starts on other for all three.
+    REQUIRE(c.material("oak")->materialClass == MaterialClass::Other);
+
+    requireOk(c.editMaterial("oak", {.materialClass = MaterialClass::Wood}));
+    requireOk(c.editMaterial("steel", {.materialClass = MaterialClass::Metal}));
+    REQUIRE(infoOnDisk(lib, "oak").materialClass == MaterialClass::Wood);
+    REQUIRE(c.material("oak")->materialClass == MaterialClass::Wood);
+    REQUIRE(c.material("steel")->materialClass == MaterialClass::Metal);
+    REQUIRE(c.info("oak").info.materialClass == MaterialClass::Wood);
+
+    MaterialQuery query;
+    query.materialClass = MaterialClass::Wood;
+    REQUIRE(ids(c.search(query)) == std::vector<std::string>{"oak"});
+    query.materialClass = MaterialClass::Other;
+    REQUIRE(ids(c.search(query)) == std::vector<std::string>{"mystery"});
+    query.materialClass = MaterialClass::Glass;
+    REQUIRE(c.search(query).empty());
+    query.materialClass = MaterialClass::Metal;
+    query.group = "metal";
+    REQUIRE(ids(c.search(query)) == std::vector<std::string>{"steel"});
+    query.group = "floor";
+    REQUIRE(c.search(query).empty());
+
+    // An edit of something else keeps the class.
+    requireOk(c.editMaterial("oak", {.name = "Oak boards"}));
+    REQUIRE(infoOnDisk(lib, "oak").materialClass == MaterialClass::Wood);
+
+    lib.reopen();
+    REQUIRE(lib.catalog->material("oak")->materialClass == MaterialClass::Wood);
+}
+
+TEST_CASE("a rescan reads the class from info.json", "[core][materialcatalog][materialclass]") {
+    MaterialTestLibrary lib("matcat-class-rescan");
+    MaterialInfo info = makeMaterialOnDisk(lib.paths, "grey_tile", "Grey tile", {"floor"}, {"tile"});
+    info.materialClass = MaterialClass::Ceramic;
+    requireOk(writeMaterialInfo(lib.folder("grey_tile") / "info.json", info));
+    lib.catalog->rescan();
+    REQUIRE(lib.catalog->material("grey_tile")->materialClass == MaterialClass::Ceramic);
+    MaterialQuery query;
+    query.materialClass = MaterialClass::Ceramic;
+    REQUIRE(ids(lib.catalog->search(query)) == std::vector<std::string>{"grey_tile"});
+}
+
+TEST_CASE("a database without the class column gets it filled from info.json", "[core][materialcatalog][materialclass]") {
+    MaterialTestLibrary lib("matcat-class-old");
+    MaterialInfo info = makeMaterialOnDisk(lib.paths, "red_brick", "Red brick", {"wall"}, {"brick"});
+    info.materialClass = MaterialClass::Brick;
+    requireOk(writeMaterialInfo(lib.folder("red_brick") / "info.json", info));
+    requireOk(lib.catalog->indexMaterial(info));
+    // A file written before the class existed has no class, so it is guessed.
+    makeMaterialOnDisk(lib.paths, "oak_planks", "Oak planks", {"floor"}, {"wood"});
+    nlohmann::json json = nlohmann::json::parse(readTextFile(lib.folder("oak_planks") / "info.json"));
+    json.erase("class");
+    writeBytes(lib.folder("oak_planks") / "info.json", json.dump(2));
+    lib.catalog->rescan();
+
+    lib.catalog.reset();
+    sqlite3* handle = nullptr;
+    REQUIRE(sqlite3_open(pathToUtf8(lib.paths.materialsDb).c_str(), &handle) == SQLITE_OK);
+    REQUIRE(sqlite3_exec(handle, "ALTER TABLE materials DROP COLUMN class", nullptr, nullptr, nullptr) == SQLITE_OK);
+    sqlite3_close(handle);
+
+    lib.reopen();
+    REQUIRE(lib.catalog->material("red_brick")->materialClass == MaterialClass::Brick);
+    REQUIRE(lib.catalog->material("oak_planks")->materialClass == MaterialClass::Wood);
+    MaterialQuery query;
+    query.materialClass = MaterialClass::Brick;
+    REQUIRE(ids(lib.catalog->search(query)) == std::vector<std::string>{"red_brick"});
+    lib.reopen();
+    REQUIRE(lib.catalog->materialCount() == 2);
+}

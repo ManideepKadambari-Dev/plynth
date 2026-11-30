@@ -206,6 +206,17 @@ TEST_CASE("bad cleanup_material results are BadFile", "[core][materialjobs]") {
     REQUIRE(readMaterialCleanupResult(goodResult("other"), "a-1").header.status.code == ErrorCode::BadFile);
 }
 
+TEST_CASE("the class in source_info is read and checked", "[core][materialjobs][materialclass]") {
+    Json json = goodResult("a-1");
+    REQUIRE_FALSE(readMaterialCleanupResult(json, "a-1").sourceInfo->materialClass.has_value());
+    json["output"]["source_info"]["class"] = "wood";
+    REQUIRE(resultProblem(json).empty());
+    REQUIRE(readMaterialCleanupResult(json, "a-1").sourceInfo->materialClass == MaterialClass::Wood);
+    json["output"]["source_info"]["class"] = "marble";
+    REQUIRE_FALSE(resultProblem(json).empty());
+    REQUIRE(readMaterialCleanupResult(json, "a-1").header.status.code == ErrorCode::BadFile);
+}
+
 TEST_CASE("a failed cleanup_material result reports the worker's message", "[core][materialjobs]") {
     Json json = goodResult("a-1");
     json["ok"] = false;

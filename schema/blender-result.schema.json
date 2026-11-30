@@ -481,7 +481,8 @@
                 "name": { "type": "string", "minLength": 1, "maxLength": 120 },
                 "groups": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" } },
                 "tags": { "type": "array", "items": { "type": "string" } },
-                "license": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+                "license": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+                "class": { "enum": ["metal", "wood", "stone", "brick", "concrete", "plaster", "ceramic", "glass", "fabric", "plastic", "ground", "light", "other"] }
               }
             }
           ]

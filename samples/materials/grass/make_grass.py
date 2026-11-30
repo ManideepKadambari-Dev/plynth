@@ -30,6 +30,7 @@ INFO = {
     "name": "Grass",
     "groups": ["exterior", "floor"],
     "tags": ["grass", "green", "lawn"],
+    "class": "ground",
     "tile_size": {"width": TILE, "height": TILE},
     "license": "cc0",
 }

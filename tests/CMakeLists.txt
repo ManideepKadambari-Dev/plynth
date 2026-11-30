@@ -34,6 +34,7 @@ add_executable(plynth_core_tests
     core/LibraryTests.cpp
     core/AssetInfoTests.cpp
     core/AssetCatalogTests.cpp
+    core/MaterialClassTests.cpp
     core/MaterialInfoTests.cpp
     core/MaterialCatalogTests.cpp
     core/MaterialJobsTests.cpp

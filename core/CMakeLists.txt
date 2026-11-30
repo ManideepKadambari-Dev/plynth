@@ -16,6 +16,7 @@ add_library(plynth_core STATIC
     src/catalog/AssetInfo.cpp
     src/catalog/CatalogNames.cpp
     src/catalog/AssetCatalog.cpp
+    src/catalog/MaterialClass.cpp
     src/catalog/MaterialInfo.cpp
     src/catalog/MaterialCatalog.cpp
     src/catalog/MaterialJobs.cpp
