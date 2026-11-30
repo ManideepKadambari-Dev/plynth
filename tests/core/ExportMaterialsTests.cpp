@@ -278,6 +278,41 @@ TEST_CASE("part slots show the material of their base, and one with no base gets
     CHECK(std::is_sorted(set.materials.begin(), set.materials.end(), [](const ExportMaterial& a, const ExportMaterial& b) { return a.key < b.key; }));
 }
 
+TEST_CASE("the glass slot of a window is listed when only its frame is reported", "[core][export][materials]")
+{
+    const auto fill = [](const std::string& name, const std::string& slot, const std::string& opening) {
+        PartSlot p;
+        p.name = name;
+        p.kind = PartKind::Fill;
+        p.object = "f1_" + opening + "_Window";
+        p.match.slot = slot;
+        p.floor = "f1";
+        p.planId = opening;
+        p.label = slot + " of window " + opening;
+        return p;
+    };
+    // The sash holds Glass_o2 but the worker reports only the frame; o3 reports nothing, so it stays out.
+    const std::vector<PartSlot> info{fill("Frame_o2", "Frame", "o2"), fill("Glass_o2", "Glass", "o2"), fill("Frame_o3", "Frame", "o3"),
+                                     fill("Glass_o3", "Glass", "o3")};
+    const std::vector<UsedPartSlot> used{{"Frame_o2", "Frame", "f1_o2_Window", ""}};
+    const ExportMaterialSet set = exportMaterialSet(house(), used, info, kTextures, "T_", std::nullopt);
+    INFO(fileProblem(set));
+    CHECK(fileProblem(set).empty());
+
+    const ExportSlot* glass = slotOf(set, "Glass_o2");
+    REQUIRE(glass);
+    CHECK(glass->base == "Glass");
+    CHECK(glass->material == slotOf(set, "Glass")->material);
+    REQUIRE(glass->part);
+    CHECK(glass->part->kind == PartKind::Fill);
+    CHECK(slotOf(set, "Frame_o2"));
+    CHECK_FALSE(slotOf(set, "Frame_o3"));
+    CHECK_FALSE(slotOf(set, "Glass_o3"));
+
+    const Json json = exportMaterialsToJson(set, "b");
+    CHECK(std::any_of(json["slots"].begin(), json["slots"].end(), [](const Json& s) { return s["slot"] == "Glass_o2" && s["base"] == "Glass"; }));
+}
+
 TEST_CASE("the same inputs always give the same set and a repeated slot is listed once", "[core][export][materials]")
 {
     std::vector<BuiltMaterial> list = house();

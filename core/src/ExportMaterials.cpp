@@ -329,8 +329,31 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
         set.materials.push_back(std::move(entry));
     }
 
+    // The worker reports only the slots of meshes that stay in the group files, so a door leaf or window sash
+    // held apart in its own file would lose its slot. Every planned fill slot of an opening that has a reported
+    // fill slot is listed too, so the file names every slot the export writes.
+    std::vector<UsedPartSlot> allParts = partSlots;
+    {
+        std::set<std::string> reported;
+        std::set<std::string> openings; // floor and opening id of the reported fill slots
+        for (const UsedPartSlot& used : partSlots) {
+            reported.insert(lowered(sanitized(used.name)));
+            for (const PartSlot& info : partInfo) {
+                if (info.name == used.name && info.kind == PartKind::Fill) openings.insert(info.floor + "
+" + info.planId);
+            }
+        }
+        for (const PartSlot& info : partInfo) {
+            if (info.kind != PartKind::Fill || info.match.slot.empty()) continue;
+            if (openings.count(info.floor + "
+" + info.planId) == 0) continue;
+            if (!reported.insert(lowered(sanitized(info.name))).second) continue;
+            allParts.push_back({info.name, info.match.slot, info.object, info.label});
+        }
+    }
+
     // A part slot shows the material of the shared slot it came from.
-    for (const UsedPartSlot& used : partSlots) {
+    for (const UsedPartSlot& used : allParts) {
         const std::string slot = sanitized(used.name);
         if (slot.empty() || !takenSlots.insert(lowered(slot)).second) continue;
         const std::string base = sanitized(used.base);
