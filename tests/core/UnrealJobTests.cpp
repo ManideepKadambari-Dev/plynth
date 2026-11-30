@@ -268,7 +268,7 @@ TEST_CASE("an Unreal job for the self check carries the walls' bounds and the pi
     checks.expectedBounds.reset();
     checks.screenshot.clear();
     const nlohmann::json bare = f.job(checks);
-    CHECK(bare["checks"] == nlohmann::json{{"expected_bounds", nullptr}, {"screenshot", nullptr}});
+    CHECK(bare["checks"] == nlohmann::json{{"expected_bounds", nullptr}, {"screenshot", nullptr}, {"swap_probe", nullptr}});
 }
 
 TEST_CASE("an Unreal job of two floors lists every mesh in file order and the instances", "[core][link][unreal][budget]")
