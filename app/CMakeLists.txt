@@ -106,6 +106,8 @@ add_executable(plynth WIN32
     src/panels/AssetsPanel.cpp
     src/panels/ExportPanel.h
     src/panels/ExportPanel.cpp
+    src/panels/ExportBudgetGroup.h
+    src/panels/ExportBudgetGroup.cpp
     src/panels/ExportSlotsList.h
     src/panels/ExportSlotsList.cpp
     src/panels/ExportGroupsList.h

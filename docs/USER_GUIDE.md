@@ -1460,7 +1460,7 @@ Everything goes into the project's `export` folder:
 - `Textures`, the images the FBX uses and no others. The names are `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg` and `OakPlanks_Normal.png`. A surface with no material gets a plain image named after its slot.
 - `export_report.json`, the report of the last export. It lists the checks, the files and the time.
 
-The FBX holds only relative texture paths. You can copy or move the whole `export` folder anywhere, and the textures are still found as long as `Textures` stays beside the FBX. Textures keep their full size. Only the 3D view uses smaller copies.
+The FBX holds only relative texture paths. You can copy or move the whole `export` folder anywhere, and the textures are still found as long as `Textures` stays beside the FBX. No texture is larger than the game budget allows (see "Game budget"); the 3D view uses even smaller copies.
 
 **Open folder** in the Export window, or **Build > Open export folder**, shows the folder in Explorer. The folder can be deleted at any time. A new export replaces the old files. An export that is blocked by a failed check leaves the old files exactly as they were, so check the time in the tab to know which export is on disk.
 
@@ -1557,6 +1557,43 @@ Floors, ceilings, thresholds, slabs, stairs, roofs and furniture are not in the 
 - Unreal's axes are not Blender's. The FBX import turns the model to suit Unreal, and the layout numbers have to be turned the same way. Expect the Y sign to flip, so a placement at (x, y, z) would go to (x*100, -y*100, z*100) and the turn would go the other way, -rotation_z_degrees. Treat this as a first guess.
 
 To check the signs, import the walls file (or the single file) and the kit file with the same import settings, place one corner piece and one wall piece from the layout, and see whether they sit on the walls. If they are mirrored or turned, change the signs once. The same signs then hold for every placement, because every file shares one origin.
+
+## Game budget
+
+A game engine runs well only when a building stays inside some limits. The game budget is five numbers saved with the project, and every export is measured against them. They only warn, so an export is never blocked by a number. The two texture sizes are the exception, because they are also applied to the files.
+
+**The numbers.** In the Export window, under **Game budget**:
+
+| Number | Default | What it limits |
+|---|---|---|
+| Materials | 16 | Different materials on the building's parts. Furniture and other items are listed but not counted. |
+| Texture size | 2048 px | The largest side of any texture the export writes. |
+| Small item texture | 1024 px | The same for textures only a small item uses, an item no longer than half a metre on its largest side, such as a cup or a lamp. |
+| Building triangles | 3 million | Triangles drawn in the whole export. A repeated item counts once for each place it stands. |
+| Item triangles | 150 000 | Triangles in one placed item. |
+
+Change a number and it is saved with the project, and you can undo it. **Use defaults** puts all five back. Texture sizes are powers of two from 128 to 8192, and the small item size cannot be above the other. On the command line, `plynth export budget` shows and sets the same numbers.
+
+**What the export tells you.** After an export or a check, the window lists what the export held against the budget: the materials against the limit, the material slots (and the mesh with the most), the triangles drawn and stored, the items over their limit, the repeated meshes with their placements, the hidden faces removed, and every texture with its size. A texture that was made smaller says "resized from" and its first size. A value over its limit is amber, and the quality list gains a "Game budget" check that warns in the same cases. The report file, `export_report.json`, holds the same numbers.
+
+**What the export does to textures.** Both the plain export and the Unreal Engine link:
+
+- Make a picture smaller when a side is above its limit, to the nearest power of two that keeps its shape. A 4096 pixel picture becomes 2048, and one that is 1000 by 600 becomes 1024 by 512. Pictures that are already small are left alone.
+- Write a picture once when two materials or assets use the same one.
+
+The picture files you gave Plynth are never changed. Only the copies in `Textures` are.
+
+**What the export does to hidden faces.** Both profiles remove faces nobody can see: the end of a wall that sits inside another wall, the underside of a floor lying on a slab, and the top of a wall under the next floor's slab. Faces a camera can see are kept, including the sides of door and window openings and all glass. The building looks the same in the file and has fewer triangles. The number removed is in the list.
+
+**What the Unreal Engine link adds.** The plain FBX stays as it is. When you send to Unreal, the link also:
+
+- Writes each repeated item, such as ten identical chairs or the windows of one kind, once, in `<Name>_Instances.fbx`. Their places are in `<Name>_instances.json`. In Unreal each becomes one instanced static mesh with all its placements, so it is drawn once with many copies. A mirrored door or window uses a mirrored copy of the mesh. An item with its own look, or an asset used only once, stays a real copy in its group.
+- Turns Nanite on for the building meshes, except those with see-through faces. Glass cannot use Nanite, so it goes into its own mesh.
+- Splits a building into one mesh for each floor, and glass apart, with no more than 64 material slots on any one mesh, so every mesh can use Nanite.
+- Sets collision to simple shapes used as complex, so the engine keeps the collision made from the building and does not read the render mesh.
+- Packs occlusion, roughness and metallic of a material into one picture (an `_ORM` texture), so a material needs fewer pictures.
+
+**Mesh names since version 0.2.0.** A building used to be one mesh called `SM_<Name>`. It is now one mesh for each floor, `SM_<Name>_<floor>`, for example `SM_<Name>_f1` and `SM_<Name>_f2`, and the see-through faces of a floor go into a mesh ending `_Glass`. A floor with more than 64 slots has its rest in meshes ending `_2`, `_3` and so on. The building's actor in the level is found again by its label, an actor from 0.2.0 included, and an actor you moved stays where you put it.
 
 ## Unreal Engine link
 
