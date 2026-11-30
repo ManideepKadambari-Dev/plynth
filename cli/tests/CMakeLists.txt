@@ -33,6 +33,7 @@ add_executable(plynth_cli_tests
     SlatScreenCliTests.cpp
     DormerCliTests.cpp
     ExportCliTests.cpp
+    ExportBudgetCliTests.cpp
     ExportGroupsCliTests.cpp
     MaterialCliTests.cpp
     MaterialCatalogCliTests.cpp

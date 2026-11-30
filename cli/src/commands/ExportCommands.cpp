@@ -5,14 +5,20 @@
 
 #include <plynth/core/Blender.h>
 #include <plynth/core/Export.h>
+#include <plynth/core/ExportBudget.h>
+#include <plynth/core/ExportBudgetReport.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ExportReady.h>
 #include <plynth/core/ProjectJson.h>
 #include <plynth/core/Settings.h>
 #include <plynth/core/catalog/LicensedItems.h>
+#include <plynth/core/commands/ExportBudgetCommands.h>
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -33,6 +39,13 @@ struct ExportArgs {
     bool quiet = false;
     bool check = false;
     bool force = false;
+    bool json = false;
+    bool reset = false;
+    std::string materials;
+    std::string textureSize;
+    std::string smallTextureSize;
+    std::string triangles;
+    std::string itemTriangles;
 };
 
 // Writes one progress line: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -64,7 +77,75 @@ std::string stageMessage(ExportStage stage) {
     return "Done";
 }
 
-// The export report as the answer's result, with the count of its part slots added.
+}
+
+namespace {
+
+// True when the report holds a measure of the budget. A report from before the budget reads as all zeros.
+bool budgetMeasured(const ExportReport& report) {
+    const ExportBudgetReport& measure = report.budget;
+    return measure.slots > 0 || measure.materials > 0 || measure.drawnTriangles > 0;
+}
+
+// A count of triangles in millions for the budget line: "1.2", "3", "0.04".
+std::string millions(long long triangles) {
+    const double value = static_cast<double>(triangles) / 1000000.0;
+    const double scale = value >= 0.095 ? 10.0 : 100.0;
+    std::string text = std::to_string(std::round(value * scale) / scale);
+    text.erase(text.find_last_not_of('0') + 1);
+    if (!text.empty() && text.back() == '.') {
+        text.pop_back();
+    }
+    return text;
+}
+
+// One warning for each finding of the report's budget check, so a script sees what is over.
+void addBudgetWarnings(Answer& answer, const ExportReport& report) {
+    for (const QualityCheckResult& check : report.checks) {
+        if (check.id != "budget" || check.status != QualityStatus::Warning) {
+            continue;
+        }
+        if (check.findings.empty()) {
+            answer.warnings.push_back({"over_budget", check.message});
+        }
+        for (const QualityFinding& finding : check.findings) {
+            answer.warnings.push_back({"over_budget", finding.message});
+        }
+    }
+}
+
+}
+
+// The one line that sums up an export against the budget: "12 of 16 materials, 240 slots, 1.2 of 3 million
+// triangles, 14 instanced meshes". The instanced part is left out when there are none. Empty when the report
+// holds no measure.
+std::string budgetLine(const ExportReport& report) {
+    if (!budgetMeasured(report)) {
+        return {};
+    }
+    const ExportBudgetReport& measure = report.budget;
+    std::string line = std::to_string(measure.materials) + " of " + std::to_string(measure.budget.materials) +
+                       " materials, " + std::to_string(measure.slots) + (measure.slots == 1 ? " slot, " : " slots, ") +
+                       millions(measure.drawnTriangles) + " of " + millions(measure.budget.buildingTriangles) +
+                       " million triangles";
+    if (measure.instanceMeshes > 0) {
+        line += ", " + std::to_string(measure.instanceMeshes) + " instanced " +
+                (measure.instanceMeshes == 1 ? "mesh" : "meshes");
+    }
+    return line;
+}
+
+// Adds the budget line to an answer's result and the budget check's findings as warnings.
+void addBudgetToAnswer(Answer& answer, const ExportReport& report) {
+    const std::string line = budgetLine(report);
+    answer.result["budget_line"] = line.empty() ? Json(nullptr) : Json(line);
+    addBudgetWarnings(answer, report);
+}
+
+namespace {
+
+// The export report as the answer's result, with the count of its part slots added. The budget line is added by
+// addBudgetToAnswer.
 Json reportResult(const ExportReport& report) {
     Json json = exportReportToJson(report);
     json["part_slot_count"] = report.partSlots.size();
@@ -141,11 +222,163 @@ Answer exportReport(const std::string& command, const ExportArgs& options, const
         return failure(command, read.status);
     }
     Answer answer = success(command, reportResult(read.report));
+    addBudgetToAnswer(answer, read.report);
     if (exportReportOutOfDate(read.report, folder)) {
         answer.warnings.push_back({"out_of_date", "This export was made from an older build. Export again to bring the "
                                                   "files up to date."});
     }
     return answer;
+}
+
+// The five limits as the answers print them.
+Json budgetLimits(const ExportBudget& budget) {
+    ExportBudgetReport report;
+    report.budget = budget;
+    return exportBudgetToJson(report).at("limits");
+}
+
+// Reads a whole number from an option. False with the refusal in failed when the text is anything else.
+bool parseBudgetNumber(const std::string& command, const char* option, const std::string& text, long long& value,
+                       Answer& failed) {
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    const auto [stop, error] = std::from_chars(begin, end, value);
+    if (text.empty() || error != std::errc() || stop != end) {
+        failed = failure(command, fail(ErrorCode::InvalidValue, std::string(option) + " must be a whole number, not '" +
+                                                                    text + "'."));
+        return false;
+    }
+    return true;
+}
+
+// Reads an option into an int. A number too big for an int is refused here; every other range is checked by the
+// budget check, which names the real limits.
+bool parseBudgetInt(const std::string& command, const char* option, const std::string& text, int& target,
+                    Answer& failed) {
+    long long value = 0;
+    if (!parseBudgetNumber(command, option, text, value, failed)) {
+        return false;
+    }
+    if (value < 0 || value > (std::numeric_limits<int>::max)()) {
+        failed = failure(command, fail(ErrorCode::InvalidValue, std::string(option) + " is out of range: " + text + "."));
+        return false;
+    }
+    target = static_cast<int>(value);
+    return true;
+}
+
+// True when a budget option was given.
+bool hasBudgetOptions(const ExportArgs& args) {
+    return args.reset || !args.materials.empty() || !args.textureSize.empty() || !args.smallTextureSize.empty() ||
+           !args.triangles.empty() || !args.itemTriangles.empty();
+}
+
+// The answer of 'export budget set': the limits now, the ones before and whether now is the defaults.
+Json budgetSetResult(const ExportBudget& budget, const ExportBudget& previous) {
+    Json result = Json::object();
+    result["budget"] = budgetLimits(budget);
+    result["previous"] = budgetLimits(previous);
+    result["is_default"] = budget == ExportBudget{};
+    result["defaults"] = budgetLimits(ExportBudget{});
+    return result;
+}
+
+// Shows the project's budget and what the last export measured against it.
+Answer budgetShow(const ExportArgs& args, const RunContext& context) {
+    const std::string command = "export budget";
+    if (args.check || args.force || hasBudgetOptions(args) || !args.name.empty() || !args.into.empty() ||
+        !args.to.empty()) {
+        return badArguments(command, "bad_arguments",
+                            "'export budget' takes only --project. Change the numbers with 'export budget set'.");
+    }
+    const std::filesystem::path folder = resolveProjectFolder(context, args.project);
+    Document document;
+    Answer failed;
+    if (!openProject(command, folder, document, failed, true)) {
+        return failed;
+    }
+    const ExportBudget& budget = document.project().settings.budget;
+    Json result = Json::object();
+    result["budget"] = budgetLimits(budget);
+    result["defaults"] = budgetLimits(ExportBudget{});
+    result["is_default"] = budget == ExportBudget{};
+    result["last_export"] = nullptr;
+    result["line"] = nullptr;
+
+    const ExportReportRead read = readExportReport(folder);
+    if (!read.status.ok() || !budgetMeasured(read.report)) {
+        Answer answer = success(command, std::move(result));
+        if (!read.status.ok() && read.status.code != ErrorCode::NotFound) {
+            answer.warnings.push_back({"report_unreadable", read.status.message});
+        }
+        return answer;
+    }
+    const ExportReport& report = read.report;
+    Json last = Json::object();
+    last["exported"] = report.exported;
+    last["checked_only"] = report.checkedOnly;
+    last["measure"] = exportBudgetToJson(report.budget);
+    last["within_budget"] = std::ranges::none_of(report.checks, [](const QualityCheckResult& check) {
+        return check.id == "budget" && check.status != QualityStatus::Pass;
+    });
+    last["same_limits"] = report.budget.budget == budget;
+    result["last_export"] = std::move(last);
+    result["line"] = budgetLine(report);
+    Answer answer = success(command, std::move(result));
+    addBudgetWarnings(answer, report);
+    if (!(report.budget.budget == budget)) {
+        answer.warnings.push_back({"budget_changed", "The last export was measured against other limits. Export again "
+                                                     "to measure it against these."});
+    }
+    if (exportReportOutOfDate(report, folder)) {
+        answer.warnings.push_back({"out_of_date", "This export was made from an older build. Export again to bring the "
+                                                  "files up to date."});
+    }
+    return answer;
+}
+
+// Changes the numbers that were given, or puts every one back to its default first with --reset. What is left out
+// stays. One undo step, and the project is saved.
+Answer budgetSet(const ExportArgs& args, const RunContext& context) {
+    const std::string command = "export budget set";
+    if (args.check || args.force || !args.name.empty() || !args.into.empty() || !args.to.empty()) {
+        return badArguments(command, "bad_arguments", "'export budget set' takes only --project and the budget options.");
+    }
+    if (!hasBudgetOptions(args)) {
+        return badArguments(command, "bad_arguments",
+                            "Give at least one of --materials, --texture-size, --small-texture-size, --triangles, "
+                            "--item-triangles or --reset.");
+    }
+    return editProject(command, context, args.project, [&](Document& document) {
+        const ExportBudget previous = document.project().settings.budget;
+        ExportBudget budget = args.reset ? ExportBudget{} : previous;
+        Answer failed;
+        long long value = 0;
+        if ((!args.materials.empty() && !parseBudgetInt(command, "--materials", args.materials, budget.materials, failed)) ||
+            (!args.textureSize.empty() &&
+             !parseBudgetInt(command, "--texture-size", args.textureSize, budget.textureSize, failed)) ||
+            (!args.smallTextureSize.empty() &&
+             !parseBudgetInt(command, "--small-texture-size", args.smallTextureSize, budget.smallItemTextureSize,
+                             failed))) {
+            return failed;
+        }
+        if (!args.triangles.empty()) {
+            if (!parseBudgetNumber(command, "--triangles", args.triangles, value, failed)) {
+                return failed;
+            }
+            budget.buildingTriangles = value;
+        }
+        if (!args.itemTriangles.empty()) {
+            if (!parseBudgetNumber(command, "--item-triangles", args.itemTriangles, value, failed)) {
+                return failed;
+            }
+            budget.itemTriangles = value;
+        }
+        if (!runCommand(command, document, std::make_unique<SetExportBudgetCommand>(budget), failed)) {
+            return failed;
+        }
+        return success(command, budgetSetResult(document.project().settings.budget, previous));
+    });
 }
 
 // Refuses an export the app's Export window would not start, with core's first blocker and its error: no build
@@ -226,6 +459,7 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
         return failure(command, report.status);
     }
     Answer answer = success(command, reportResult(report));
+    addBudgetToAnswer(answer, report);
     if (options.check) {
         for (const QualityCheckResult& check : report.checks) {
             if (check.status == QualityStatus::Fail) {
@@ -514,6 +748,15 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
     if (what[0] == "slots" && what.size() == 1) {
         return exportSlots(args, context);
     }
+    if (what[0] == "budget" && what.size() == 1) {
+        return budgetShow(args, context);
+    }
+    if (what[0] == "budget" && what.size() == 2 && what[1] == "set") {
+        return budgetSet(args, context);
+    }
+    if (hasBudgetOptions(args)) {
+        return badArguments("export", "bad_arguments", "The budget options belong to 'export budget set'.");
+    }
     if (what[0] == "cancel" && what.size() == 1 && plain) {
         return cancelRunning("export", context, args.project);
     }
@@ -530,7 +773,7 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
         return optionSwitch(what, args, context);
     }
     return badArguments("export", "bad_arguments",
-                        "Unknown form of 'export'. Use: export, export report, export slots, export cancel, export groups, export groups "
+                        "Unknown form of 'export'. Use: export, export report, export slots, export budget, export budget set, export cancel, export groups, export groups "
                         "rename|merge|move|new|reset, export kit, export kit on|off, export gameplay, export "
                         "gameplay on|off, export licenses, export licenses on|off.");
 }
@@ -545,6 +788,10 @@ std::vector<CommandSpec> exportCommands() {
         "With --check, only run the checks. With --force, export past failed checks. "
         "'export report' shows the last export report and 'export cancel' stops a running export. "
         "'export slots' lists the part slots of the last export. "
+        "'export budget' shows the game budget of the project and what the last export measured against it; "
+        "'export budget set' changes it with --materials, --texture-size, --small-texture-size, --triangles and "
+        "--item-triangles, or puts the defaults back with --reset. The budget only warns, and the export never "
+        "writes a texture larger than its size. "
         "'export groups' lists the files a grouped export writes. "
         "'export groups rename <group> --name <text>', 'export groups merge <group> --into <group>', "
         "'export groups move <kind>:<id> --to <group>' (<kind>:* for every object of a kind), "
@@ -557,7 +804,7 @@ std::vector<CommandSpec> exportCommands() {
     spec.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ExportArgs>();
         sub.add_option("what", options->what,
-                       "Nothing to export; 'report'; 'slots'; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
+                       "Nothing to export; 'report'; 'slots'; 'budget' or 'budget set'; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
                        "group or member; 'kit', 'gameplay' or 'licenses' with on or off.")
             ->expected(0, 3);
         addProjectOption(sub, options->project);
@@ -573,6 +820,22 @@ std::vector<CommandSpec> exportCommands() {
         sub.add_flag("--quiet", options->quiet, "Write no progress lines to standard error.");
         sub.add_flag("--check", options->check, "Run the checks without writing any export files.");
         sub.add_flag("--force", options->force, "Export even when a check failed.");
+        sub.add_flag("--json", options->json, "Accepted for scripts. Every answer is JSON.");
+        sub.add_flag("--reset", options->reset, "For 'export budget set': put every number back to its default first.");
+        sub.add_option("--materials", options->materials, "For 'export budget set': most building materials, 1 to 1000.")
+            ->type_name("count");
+        sub.add_option("--texture-size", options->textureSize, "For 'export budget set': largest texture side in pixels, "
+                       "a power of two from 128 to 8192.")
+            ->type_name("pixels");
+        sub.add_option("--small-texture-size", options->smallTextureSize, "For 'export budget set': largest side for "
+                       "textures only small items use, a power of two, at most --texture-size.")
+            ->type_name("pixels");
+        sub.add_option("--triangles,--building-triangles", options->triangles, "For 'export budget set': most triangles "
+                       "drawn in one export, 1000 to 1000000000.")
+            ->type_name("count");
+        sub.add_option("--item-triangles", options->itemTriangles, "For 'export budget set': most triangles in one "
+                       "placement of one item, 100 up to --triangles.")
+            ->type_name("count");
         return [options](const RunContext& context) { return exportDispatch(context, *options); };
     };
     return {spec};

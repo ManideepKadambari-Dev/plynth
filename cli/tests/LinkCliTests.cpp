@@ -36,7 +36,11 @@ using plynth::cli::testing::utf8;
 namespace {
 
 // Checks a JSON value against a schema file of the repository.
-void requireSchema(const std::string& file, const nlohmann::json& value) {
+void requireSchema(const std::string& file, nlohmann::json value) {
+    // The answers add "budget_line" next to the saved fields; the saved files do not have it.
+    if (value.is_object()) {
+        value.erase("budget_line");
+    }
     std::ifstream in(fs::path(PLYNTH_SCHEMA_DIR) / file);
     nlohmann::json_schema::json_validator validator;
     validator.set_root_schema(nlohmann::json::parse(in));
