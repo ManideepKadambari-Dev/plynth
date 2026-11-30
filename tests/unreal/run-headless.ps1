@@ -594,7 +594,9 @@ try {
             $meshes = @(Get-Assets $send @('static_mesh'))
             $actors = @(Get-Actors $send)
             $used = @($actors | ForEach-Object { $_.asset } | Sort-Object -Unique)
-            $passed = (Get-Value $result 'grouped') -eq $true -and $meshes.Count -gt 1 -and $actors.Count -eq $meshes.Count -and $used.Count -eq $actors.Count
+            $groupMeshes = @($actors | Where-Object { $_.asset -match '/SM_[^/]*_Grouped_[^/]*$' })
+            $groupUsed = @($groupMeshes | ForEach-Object { $_.asset } | Sort-Object -Unique)
+            $passed = (Get-Value $result 'grouped') -eq $true -and $meshes.Count -gt 1 -and $used.Count -eq $meshes.Count -and $groupMeshes.Count -gt 0 -and $groupUsed.Count -eq $groupMeshes.Count
             Add-Step "${label}: one actor per group" $passed "grouped $(Get-Value $result 'grouped'), $($meshes.Count) meshes, $($actors.Count) actors"
         }
     }
