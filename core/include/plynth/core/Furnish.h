@@ -78,7 +78,7 @@ public:
     virtual std::string_view roomType() const = 0;
     virtual int sortKey() const = 0;
     // The slots, in the order they are filled: a slot comes after the one it targets.
-    virtual std::vector<FurnishSlot> slots() const = 0;
+    virtual std::vector<FurnishSlot> fillSlots() const = 0;
 };
 
 // Adds a preset to the registry. Returns false and drops it when its id is taken or not a well formed lower case

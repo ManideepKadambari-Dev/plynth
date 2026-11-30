@@ -22,7 +22,7 @@ public:
     explicit ExportSlotsList(QWidget* parent = nullptr);
 
     // Shows the slots. A slot with no entry in labels gets a label worked out from its name.
-    void setSlots(const std::vector<plynth::UsedPartSlot>& slots, const std::map<std::string, std::string>& labels);
+    void setSlots(const std::vector<plynth::UsedPartSlot>& list, const std::map<std::string, std::string>& labels);
 
     // The plain words for a slot name such as Wall_w3_Left, from the naming rules in PartSlots.h.
     static QString labelFromName(const QString& name);

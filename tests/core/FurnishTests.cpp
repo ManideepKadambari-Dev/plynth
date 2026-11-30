@@ -92,7 +92,7 @@ TEST_CASE("the four furnishing presets are registered in order", "[core][furnish
     for (const FurnishPreset* p : allFurnishPresets()) {
         INFO(p->id());
         CHECK_FALSE(p->name().empty());
-        CHECK_FALSE(p->slots().empty());
+        CHECK_FALSE(p->fillSlots().empty());
     }
 }
 
@@ -103,7 +103,7 @@ TEST_CASE("a preset registered later is found and a taken id is refused", "[core
         std::string_view name() const override { return "Extra"; }
         std::string_view roomType() const override { return "extra_room_type"; }
         int sortKey() const override { return 9999; }
-        std::vector<FurnishSlot> slots() const override
+        std::vector<FurnishSlot> fillSlots() const override
         {
             FurnishSlot slot;
             slot.id = "bed";

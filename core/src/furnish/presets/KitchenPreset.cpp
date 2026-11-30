@@ -12,7 +12,7 @@ public:
     std::string_view roomType() const override { return "kitchen"; }
     int sortKey() const override { return 30; }
 
-    std::vector<FurnishSlot> slots() const override
+    std::vector<FurnishSlot> fillSlots() const override
     {
         return {
     {"units", {"kitchen_unit"}, FurnishWhere::Wall, FurnishPrefer::Packed, "", 3, true, false, 0.9, 0.0, 0.05, 0.0, 0.0},

@@ -42,7 +42,7 @@ Answer roomPresets() {
     Json presets = Json::array();
     for (const FurnishPreset* preset : allFurnishPresets()) {
         Json slots = Json::array();
-        for (const FurnishSlot& slot : preset->slots()) {
+        for (const FurnishSlot& slot : preset->fillSlots()) {
             Json entry = Json::object();
             entry["id"] = slot.id;
             entry["categories"] = slot.categories;

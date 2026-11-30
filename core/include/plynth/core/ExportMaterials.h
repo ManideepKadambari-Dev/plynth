@@ -104,7 +104,7 @@ struct ExportSlot {
 
 struct ExportMaterialSet {
     std::vector<ExportMaterial> materials; // sorted by key
-    std::vector<ExportSlot> slots;         // sorted by slot
+    std::vector<ExportSlot> slotList;        // sorted by slot
 
     bool operator==(const ExportMaterialSet&) const = default;
 };

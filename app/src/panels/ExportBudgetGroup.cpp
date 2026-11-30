@@ -322,10 +322,10 @@ void ExportBudgetList::rebuild()
     if (r.furnitureMaterials > 0)
         addRow(tr("Furniture"), tr("%1 materials, not counted").arg(r.furnitureMaterials),
                tr("Materials only furniture and items use. They do not count against the budget"), false);
-    QString slots = locale.toString(r.slotCount);
+    QString slotText = locale.toString(r.slotCount);
     if (r.maxMeshSlots > 0 && !r.maxSlotsMesh.empty())
-        slots += tr(", most on one mesh: %1 (%2)").arg(r.maxMeshSlots).arg(fromCore(r.maxSlotsMesh));
-    addRow(tr("Slots"), slots, tr("Material slots on every written mesh"), false);
+        slotText += tr(", most on one mesh: %1 (%2)").arg(r.maxMeshSlots).arg(fromCore(r.maxSlotsMesh));
+    addRow(tr("Slots"), slotText, tr("Material slots on every written mesh"), false);
     addRow(tr("Triangles"), tr("%1 of %2").arg(locale.toString(r.drawnTriangles)).arg(locale.toString(r.budget.buildingTriangles)),
            tr("Triangles drawn in the whole export. A repeated item counts for each place it stands"),
            r.drawnTriangles > r.budget.buildingTriangles);

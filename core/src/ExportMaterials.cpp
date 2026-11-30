@@ -267,7 +267,7 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
             if (entry.ormTexture.empty()) entry.ormTexture = findOrmTexture(copied, texturePrefix, identity.owner);
             dropPackedMaps(entry);
             keyOfSlot[slot] = entry.key;
-            set.slots.push_back({slot, entry.key, slot, std::nullopt});
+            set.slotList.push_back({slot, entry.key, slot, std::nullopt});
             continue;
         }
 
@@ -325,7 +325,7 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
         entry.key = uniqueKey(identity.key);
         byIdentity[identity.id] = set.materials.size();
         keyOfSlot[slot] = entry.key;
-        set.slots.push_back({slot, entry.key, slot, std::nullopt});
+        set.slotList.push_back({slot, entry.key, slot, std::nullopt});
         set.materials.push_back(std::move(entry));
     }
 
@@ -359,11 +359,11 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
                 break;
             }
         }
-        set.slots.push_back(std::move(out));
+        set.slotList.push_back(std::move(out));
     }
 
     std::sort(set.materials.begin(), set.materials.end(), [](const ExportMaterial& a, const ExportMaterial& b) { return a.key < b.key; });
-    std::sort(set.slots.begin(), set.slots.end(), [](const ExportSlot& a, const ExportSlot& b) { return a.slot < b.slot; });
+    std::sort(set.slotList.begin(), set.slotList.end(), [](const ExportSlot& a, const ExportSlot& b) { return a.slot < b.slot; });
     return set;
 }
 
@@ -427,7 +427,7 @@ Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view buildi
     json["materials"] = std::move(materials);
 
     Json slots = Json::array();
-    for (const ExportSlot& slot : set.slots) {
+    for (const ExportSlot& slot : set.slotList) {
         Json part = nullptr;
         if (slot.part) {
             const PartSlot& p = *slot.part;

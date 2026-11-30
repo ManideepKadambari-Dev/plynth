@@ -67,7 +67,7 @@ std::vector<std::string> translucentSlotNames(const std::vector<BuiltMaterial>& 
         if (m.blend == MaterialBlend::Translucent) translucentKeys.insert(m.key);
     }
     std::vector<std::string> names;
-    for (const ExportSlot& slot : set.slots) {
+    for (const ExportSlot& slot : set.slotList) {
         if (translucentKeys.count(slot.material) != 0) names.push_back(slot.slot);
     }
     return names;

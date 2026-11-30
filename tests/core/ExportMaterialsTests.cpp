@@ -63,7 +63,7 @@ const ExportMaterial* materialOf(const ExportMaterialSet& set, const std::string
 // The entry of a slot, or null.
 const ExportSlot* slotOf(const ExportMaterialSet& set, const std::string& slot)
 {
-    for (const ExportSlot& s : set.slots) {
+    for (const ExportSlot& s : set.slotList) {
         if (s.slot == slot) return &s;
     }
     return nullptr;
@@ -128,7 +128,7 @@ TEST_CASE("a material set gives each material one entry whatever slots show it",
 
     // Two slots of one material share the entry.
     std::vector<std::string> slots;
-    for (const ExportSlot& s : set.slots) slots.push_back(s.slot);
+    for (const ExportSlot& s : set.slotList) slots.push_back(s.slot);
     CHECK(slots == std::vector<std::string>{"Bedroom_Floor", "Glass", "Light_Strip", "Living_Floor", "Sofa_Fabric"});
     REQUIRE(slotOf(set, "Living_Floor"));
     CHECK(slotOf(set, "Living_Floor")->material == "OakPlanks");
@@ -274,7 +274,7 @@ TEST_CASE("part slots show the material of their base, and one with no base gets
     CHECK(set.materials.size() == 5);
 
     // Sorted by slot.
-    CHECK(std::is_sorted(set.slots.begin(), set.slots.end(), [](const ExportSlot& a, const ExportSlot& b) { return a.slot < b.slot; }));
+    CHECK(std::is_sorted(set.slotList.begin(), set.slotList.end(), [](const ExportSlot& a, const ExportSlot& b) { return a.slot < b.slot; }));
     CHECK(std::is_sorted(set.materials.begin(), set.materials.end(), [](const ExportMaterial& a, const ExportMaterial& b) { return a.key < b.key; }));
 }
 
@@ -286,7 +286,7 @@ TEST_CASE("the same inputs always give the same set and a repeated slot is liste
     const ExportMaterialSet first = exportMaterialSet(list, used, {}, kTextures, "T_", std::nullopt);
     const ExportMaterialSet second = exportMaterialSet(list, used, {}, kTextures, "T_", std::nullopt);
     CHECK(first == second);
-    CHECK(std::count_if(first.slots.begin(), first.slots.end(), [](const ExportSlot& s) { return s.slot == "Living_Floor"; }) == 1);
+    CHECK(std::count_if(first.slotList.begin(), first.slotList.end(), [](const ExportSlot& s) { return s.slot == "Living_Floor"; }) == 1);
     CHECK(slotOf(first, "Wall_w1_Left")->base == "Living_Floor");
 }
 

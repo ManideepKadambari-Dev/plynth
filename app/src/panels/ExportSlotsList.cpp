@@ -89,10 +89,10 @@ ExportSlotsList::ExportSlotsList(QWidget* parent)
 }
 
 // Keeps the slots and draws them.
-void ExportSlotsList::setSlots(const std::vector<plynth::UsedPartSlot>& slots,
+void ExportSlotsList::setSlots(const std::vector<plynth::UsedPartSlot>& list,
                                const std::map<std::string, std::string>& labels)
 {
-    slots_ = slots;
+    slots_ = list;
     labels_ = labels;
     rebuild();
 }

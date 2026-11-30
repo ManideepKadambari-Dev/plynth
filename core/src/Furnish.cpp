@@ -441,7 +441,7 @@ FurnishPlan planFurnishing(const Floor& floor, const Room& room, const FurnishPr
     }
 
     std::map<std::string, std::vector<Item>> placedBySlot;
-    for (const FurnishSlot& slot : preset.slots()) {
+    for (const FurnishSlot& slot : preset.fillSlots()) {
         if (slot.minRoomArea > c.area.area) continue;
         std::vector<const AssetChoice*> fitting;
         for (const AssetChoice& a : assets) {

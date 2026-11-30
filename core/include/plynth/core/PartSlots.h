@@ -99,7 +99,7 @@ std::vector<PartSlot> partSlots(const Plan& builtPlan, const std::vector<BuiltMa
 // The export job's "part_slots" list (ExportJob.h):
 //   [{"name", "object", "match": {"wall", "side", "top", "opening", "roof_face", "slot"}}]
 // with the match fields that are set and nothing else.
-Json partSlotsToJob(const std::vector<PartSlot>& slots);
+Json partSlotsToJob(const std::vector<PartSlot>& partSlots);
 
 // What the worker reports for each part slot it made (ExportJob.h result "part_slots"): the slot, its shared
 // slot and the object. Only slots that got at least one face are listed.
