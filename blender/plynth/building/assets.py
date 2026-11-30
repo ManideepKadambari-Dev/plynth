@@ -40,6 +40,7 @@ def run(ctx):
             else:
                 place(ctx, floor, item, collection)
             count(ctx, "items")
+        place_railing_assets(ctx, floor, loaded, failed)
 
 
 # Gives every material of an appended asset that the job lists the image maps of the job, so each one has image
@@ -97,6 +98,36 @@ def load_asset(asset):
             done.add(obj.data.name)
             meshes.make_viewer_safe(obj.data)
     return collection, ""
+
+
+# Places the posts and panels of the railings that use catalog assets, each as an instance of its asset's
+# collection like an opening asset: pivot at the location, turned about Z, scaled along its own axes. One asset
+# that did not load is reported once for the railing and the style's own pieces stay, as core planned them.
+def place_railing_assets(ctx, floor, loaded, failed):
+    reported = set()
+    for entry in floor.get("railing_assets", []):
+        collection = loaded.get(entry["asset"])
+        if collection is None:
+            key = (entry["railing"], entry["asset"])
+            if key not in reported:
+                reported.add(key)
+                why = failed.get(entry["asset"], "The asset is not in the job.")
+                report(ctx, "asset_load_failed", "error", "The asset %s of railing %s could not be loaded: %s" % (
+                    entry["asset"], entry["railing"], why), floor["id"], entry["railing"])
+            continue
+        empty = bpy.data.objects.new(entry["object"], None)
+        empty.empty_display_type = "PLAIN_AXES"
+        empty.empty_display_size = 0.1
+        empty.instance_type = "COLLECTION"
+        empty.instance_collection = collection
+        empty.location = tuple(entry["location"])
+        empty.rotation_euler = (0.0, 0.0, entry["rotation_z"])
+        empty.scale = tuple(entry["scale"])
+        empty["plynth_id"] = entry["railing"]
+        empty["plynth_kind"] = "railing"
+        empty["plynth_asset"] = entry["asset"]
+        empty["plynth_role"] = entry["role"]
+        ctx.state["collections"][floor["id"]].objects.link(empty)
 
 
 # Makes the instance empty of one item in the floor collection at the placement from the job.
