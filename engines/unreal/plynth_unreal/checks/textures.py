@@ -2,8 +2,8 @@ from .. import texture_settings, ue
 from ..registry import check
 
 
-# Checks every texture of the job exists with its channel's compression and sRGB, and that a send without
-# Pack with materials left no texture asset in the building folder.
+# Checks every texture of the materials file exists with its channel's compression and sRGB, and that a send
+# without Pack with materials left no texture asset in the building folder.
 @check("textures", 40)
 def run(ctx):
     if not ctx.pack:
@@ -13,7 +13,7 @@ def run(ctx):
                 len(left), ", ".join(path.rsplit("/", 1)[-1] for path in left[:10]))
         return "pass", "Pack with materials is off and the building has no texture assets."
     problems = []
-    for texture in ctx.job["textures"]:
+    for texture in ctx.texture_list:
         asset = ue.load(ctx.textures_folder + "/" + texture["asset"])
         if not texture_settings.is_texture(asset):
             problems.append("%s is missing" % texture["asset"])
@@ -25,4 +25,4 @@ def run(ctx):
             problems.append("%s %s" % (texture["asset"], problem))
     if problems:
         return "fail", "%d textures are wrong: %s." % (len(problems), "; ".join(problems[:10]))
-    return "pass", "All %d textures are there with the right compression and sRGB." % len(ctx.job["textures"])
+    return "pass", "All %d textures are there with the right compression and sRGB." % len(ctx.texture_list)

@@ -104,9 +104,14 @@ def module_getattr(name):
     return type(name, (base,), {})
 
 
-# Puts the stand-in in place of the engine's module and returns it.
+# Puts the stand-in in place of the engine's module and returns it. A second call returns the one already there,
+# so every test file and every module of the engine code sees the same stand-in.
 def install():
+    existing = sys.modules.get("unreal")
+    if existing is not None and getattr(existing, "PLYNTH_STAND_IN", False):
+        return existing
     module = types.ModuleType("unreal")
+    module.PLYNTH_STAND_IN = True
     module.__getattr__ = module_getattr
     module.LinearColor = LinearColor
     module.MaterialEditingLibrary = MaterialEditingLibrary

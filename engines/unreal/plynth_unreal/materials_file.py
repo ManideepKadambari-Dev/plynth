@@ -1,0 +1,158 @@
+import json
+import re
+
+from .errors import LinkError
+
+FORMAT = "plynth-export-materials"
+VERSION = 1
+BLENDS = ("opaque", "masked", "translucent")
+CLASSES = ("metal", "wood", "stone", "brick", "concrete", "plaster", "ceramic", "glass", "fabric", "plastic",
+           "ground", "light", "other")
+CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
+
+KEY = re.compile(r"^[A-Za-z0-9_]+$")
+TEXTURE_FILE = re.compile(r"^Textures/[A-Za-z0-9_.-]+$")
+
+
+# Reads and checks the materials file named by the job. Raises bad_job when it cannot be read or is wrong.
+def read(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            doc = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise LinkError("bad_job", "The materials file %s could not be read: %s" % (path, error))
+    validate(doc)
+    return doc
+
+
+# Raises bad_job naming the first part of the materials file that is wrong.
+def fail(where, what):
+    raise LinkError("bad_job", "The materials file is not valid: %s %s." % (where, what))
+
+
+# Checks a value is an object with at least the fields given.
+def need(value, where, names):
+    if not isinstance(value, dict):
+        fail(where, "is not an object")
+    for name in names:
+        if name not in value:
+            fail(where, "has no field %s" % name)
+
+
+# Checks a value is a list of numbers of the given length.
+def numbers(value, where, length):
+    if not isinstance(value, list) or len(value) != length:
+        fail(where, "is not %d numbers" % length)
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            fail(where, "is not %d numbers" % length)
+
+
+# Checks a value is a number.
+def number(value, where):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        fail(where, "is not a number")
+
+
+# Checks the whole file. Fields this module does not read are not checked, so a newer file still works.
+def validate(doc):
+    need(doc, "the file", ("format", "version", "building", "materials", "slots"))
+    if doc["format"] != FORMAT:
+        fail("format", "is not %s" % FORMAT)
+    if isinstance(doc["version"], bool) or doc["version"] != VERSION:
+        fail("version", "is not %d" % VERSION)
+    if not isinstance(doc["materials"], list) or not isinstance(doc["slots"], list):
+        fail("materials and slots", "are not lists")
+    keys = set()
+    for index, entry in enumerate(doc["materials"]):
+        validate_material(entry, "materials[%d]" % index)
+        if entry["key"] in keys:
+            fail("materials[%d].key" % index, "is listed twice")
+        keys.add(entry["key"])
+    slots = set()
+    for index, slot in enumerate(doc["slots"]):
+        where = "slots[%d]" % index
+        need(slot, where, ("slot", "material"))
+        if not isinstance(slot["slot"], str) or not KEY.match(slot["slot"]):
+            fail(where + ".slot", "has the wrong form")
+        if slot["material"] not in keys:
+            fail(where + ".material", "names a material the file does not have")
+        if slot["slot"].lower() in slots:
+            fail(where + ".slot", "is listed twice")
+        slots.add(slot["slot"].lower())
+
+
+# Checks one material entry.
+def validate_material(entry, where):
+    need(entry, where, ("key", "class", "blend", "two_sided", "textures", "values", "settings"))
+    if not isinstance(entry["key"], str) or not KEY.match(entry["key"]):
+        fail(where + ".key", "has the wrong form")
+    if entry["class"] not in CLASSES:
+        fail(where + ".class", "is not a known class")
+    if entry["blend"] not in BLENDS:
+        fail(where + ".blend", "is not opaque, masked or translucent")
+    if not isinstance(entry["two_sided"], bool):
+        fail(where + ".two_sided", "is not true or false")
+    need(entry["textures"], where + ".textures", CHANNELS)
+    for channel in CHANNELS:
+        file = entry["textures"][channel]
+        if file is not None and (not isinstance(file, str) or not TEXTURE_FILE.match(file)
+                                 or file.split("/")[-1].replace(".", "") == ""):
+            fail("%s.textures.%s" % (where, channel), "is not a file in Textures/")
+    need(entry["values"], where + ".values", ("base_color", "roughness", "metallic", "opacity"))
+    numbers(entry["values"]["base_color"], where + ".values.base_color", 3)
+    for name in ("roughness", "metallic", "opacity"):
+        number(entry["values"][name], "%s.values.%s" % (where, name))
+    settings = entry["settings"]
+    need(settings, where + ".settings", ("mapping", "tiling", "offset", "rotation", "world_tile_size", "tint",
+                                         "roughness_scale", "metallic_scale", "normal_strength",
+                                         "occlusion_strength", "emissive"))
+    if settings["mapping"] not in ("uv", "world"):
+        fail(where + ".settings.mapping", "is not uv or world")
+    for name in ("tiling", "offset", "world_tile_size"):
+        numbers(settings[name], "%s.settings.%s" % (where, name), 2)
+    numbers(settings["tint"], where + ".settings.tint", 3)
+    for name in ("rotation", "roughness_scale", "metallic_scale", "normal_strength", "occlusion_strength"):
+        number(settings[name], "%s.settings.%s" % (where, name))
+    emissive = settings["emissive"]
+    if emissive is not None:
+        need(emissive, where + ".settings.emissive", ("colour", "strength"))
+        numbers(emissive["colour"], where + ".settings.emissive.colour", 3)
+        number(emissive["strength"], where + ".settings.emissive.strength")
+
+
+# Returns the asset name for a texture file, for example Textures/OakPlanks_BaseColor.jpg becomes
+# T_OakPlanks_BaseColor.
+def texture_asset_name(file):
+    stem = file.split("/")[-1].rsplit(".", 1)[0]
+    return "T_" + re.sub(r"[^A-Za-z0-9_-]", "_", stem)[:120]
+
+
+# Returns the textures to import: one entry for each file the materials use, with its asset name, the channel it
+# is read as and whether it is sRGB. A file used for two channels keeps the first, which only happens with a
+# broken file. Two files that would get one name get a number added to the later one.
+def texture_list(doc):
+    found = {}
+    names = set()
+    for entry in doc["materials"]:
+        for channel in CHANNELS:
+            file = entry["textures"][channel]
+            if file is None or file in found:
+                continue
+            name = texture_asset_name(file)
+            base = name
+            count = 1
+            while name.lower() in names:
+                count += 1
+                name = "%s_%d" % (base, count)
+            names.add(name.lower())
+            found[file] = {"file": file, "asset": name, "channel": channel, "srgb": channel == "base_color"}
+    return list(found.values())
+
+
+# Returns the material entry for a key, or None.
+def material_by_key(doc, key):
+    for entry in doc["materials"]:
+        if entry["key"] == key:
+            return entry
+    return None

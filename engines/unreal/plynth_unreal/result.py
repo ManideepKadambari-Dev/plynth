@@ -15,6 +15,7 @@ class Result:
         self.content_path = ""
         self.assets = []
         self.actors = []
+        self.user_slots = []
         self.checks = []
         self.screenshot = None
         self.ms = 0
@@ -34,6 +35,16 @@ class Result:
             if entry["path"] == path:
                 return entry["action"]
         return None
+
+    # Records a slot that holds the user's own material, kept or gone. A later record of the same mesh and slot
+    # replaces the earlier one.
+    def user_slot(self, mesh, slot, material, state):
+        entry = {"mesh": mesh, "slot": slot, "material": material, "state": state}
+        for index, old in enumerate(self.user_slots):
+            if old["mesh"] == mesh and old["slot"] == slot:
+                self.user_slots[index] = entry
+                return
+        self.user_slots.append(entry)
 
     # Records what happened to one actor.
     def actor(self, label, asset, action):
@@ -60,6 +71,7 @@ class Result:
             "content_path": self.content_path,
             "assets": self.assets,
             "actors": self.actors,
+            "user_slots": self.user_slots,
             "checks": self.checks,
             "screenshot": self.screenshot,
             "ms": max(0, int(self.ms)),

@@ -1,6 +1,6 @@
 import os
 
-from .. import importing, ue
+from .. import importing, ue, user_slots
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
@@ -23,6 +23,8 @@ def run(ctx):
         for asset, path in zip(before, paths):
             ctx.claim(asset, path, "unchanged")
     else:
+        for path in paths:
+            user_slots.remember(ctx, path)
         importing.import_fbx(filename, ctx.kit_folder, None, pieces)
         for old, path in zip(before, paths):
             ctx.claim(ue.load(path), path, "created" if old is None else "updated", source_hash)
