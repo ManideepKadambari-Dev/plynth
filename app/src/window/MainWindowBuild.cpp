@@ -19,6 +19,7 @@
 #include <plynth/core/Blender.h>
 #include <plynth/core/BuildCheck.h>
 #include <plynth/core/BuildJob.h>
+#include <plynth/core/OpenInBlender.h>
 #include <plynth/core/Render.h>
 #include <plynth/core/Roofs.h>
 #include <plynth/core/SetupCheck.h>
@@ -341,7 +342,7 @@ void MainWindow::updateBuildUi()
     buildFolderAction_->setEnabled(doc_.hasFolder());
     if (variationsAction_ != nullptr)
         variationsAction_->setEnabled(doc_.hasFolder() && !running);
-    openBlenderAction_->setEnabled(files);
+    openBlenderAction_->setEnabled(doc_.hasFolder());
     save3dPictureAction_->setEnabled(files && !running);
     const bool checkStale = buildCheck_ && plynth::planFingerprint(doc_.project()) != buildCheck_->planFingerprint;
     buildPanel_->setResults(report_ ? &*report_ : nullptr, stale, buildCheck_ ? &*buildCheck_ : nullptr, checkStale);
@@ -474,18 +475,15 @@ void MainWindow::save3dPicture()
         statusBar_->showMessage(tr("Saved the 3D picture %1. The plan changed since the last build, so it shows the last build.").arg(shown), false);
 }
 
-// Opens building.blend in the Blender the settings choose, in a normal window.
+// Opens the last build in the Blender the settings choose, in a normal window, through the same core call as
+// "plynth build open".
 void MainWindow::openInBlender()
 {
-    if (!report_ || report_->blendFile.empty())
+    if (!doc_.hasFolder())
         return;
-    const plynth::BlenderChoice choice = plynth::chooseBlender(std::nullopt, host_->settings());
-    if (!choice.status.ok()) {
-        showError(tr("Open in Blender"), fromCore(choice.status.message));
-        return;
-    }
-    QProcess::startDetached(QString::fromStdWString(choice.install.executable.wstring()),
-                            {QString::fromStdWString(report_->blendFile.wstring())});
+    const plynth::OpenBuildResult result = plynth::openBuildInBlender(doc_.folder(), host_->settings());
+    if (!result.status.ok())
+        showError(tr("Open in Blender"), fromCore(result.status.message));
 }
 
 // For checks only: shows the Build report window.

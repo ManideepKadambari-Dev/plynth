@@ -2,6 +2,7 @@
 
 #include <plynth/core/EditSession.h>
 #include <plynth/core/OpeningShapes.h>
+#include <plynth/core/RecentProjects.h>
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/TrimProfiles.h>
 #include <plynth/core/catalog/MaterialRescan.h>
@@ -300,21 +301,16 @@ void LibraryHost::openMaterials()
     materials_ = plynth::openMaterialCatalog(paths_, status);
 }
 
-// Reads the settings file again, changes only the recent list with the given function, saves, and copies the
-// recent list back. Nothing happens when the file could not be read at start, so it is never overwritten with
-// defaults. Settings changed by the command line since the start are kept.
+// Changes only the recent list of the settings file through core, and copies the list back. A settings file that
+// could not be read at start is never written.
 bool LibraryHost::editRecent(const std::function<bool(plynth::MachineSettings&)>& change)
 {
     if (!settingsProblem_.isEmpty())
         return false;
-    plynth::SettingsLoad load = plynth::loadSettings();
-    if (!load.status.ok() || !load.exists)
+    std::vector<plynth::RecentProject> recent;
+    if (!plynth::editRecentProjects(plynth::settingsFile(), change, &recent).ok())
         return false;
-    if (!change(load.settings))
-        return false;
-    if (!plynth::saveSettings(load.settings).ok())
-        return false;
-    settings_.recentProjects = load.settings.recentProjects;
+    settings_.recentProjects = recent;
     emit recentChanged();
     return true;
 }
