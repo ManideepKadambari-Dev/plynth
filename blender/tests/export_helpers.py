@@ -18,7 +18,11 @@ MODELS = os.path.join(helpers.REPO_FOLDER, "samples", "models")
 BACKGROUND = [0.0549, 0.0667, 0.0863]
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
 LIMITS = {"object_triangles": 1000000, "total_triangles": 10000000, "low_texel_density": 256,
-          "texel_warning_ratio": 0.5, "texel_fail_ratio": 0.25, "bounds_tolerance": 0.001}
+          "texel_warning_ratio": 0.5, "texel_fail_ratio": 0.25, "bounds_tolerance": 0.001,
+          "hidden_face_gap": 0.02}
+SHAPING = {"remove_hidden_faces": False, "instances": False, "split_by_floor": False, "translucent_apart": False,
+           "max_mesh_slots": 0, "pack_orm": False, "instances_file": None, "floors": [], "translucent_slots": []}
+TEXTURE_BUDGET = {"max_size": 2048, "small_item_max_size": 1024, "small_item_size": 0.5}
 BOUNDS = {"min": [-0.1, -4.1, 0.0], "max": [4.1, 0.1, 3.0]}
 SOFAS = [("i1", 1.5, 2.0, 90.0), ("i2", 3.0, 3.0, 200.0)]
 
@@ -40,6 +44,8 @@ def job_params(write=True, force=False, profile="plain"):
         "expected_bounds": copy.deepcopy(BOUNDS),
         "build": {"report_found": True, "plan_changed": False, "problems": []},
         "limits": dict(LIMITS),
+        "shaping": copy.deepcopy(SHAPING),
+        "texture_budget": dict(TEXTURE_BUDGET),
         "force": force,
         "write": write,
     }

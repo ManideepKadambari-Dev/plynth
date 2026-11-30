@@ -183,7 +183,7 @@ def write_entry(entry, folder, size, source):
         packed = texture_budget.ORM_CHANNELS
     elif entry["convert"] or (size != source and size[0] and size[1]):
         texture_budget.write_resized(entry["source"], target, size[0] or source[0], size[1] or source[1])
-    else:
+    elif not (os.path.exists(target) and os.path.samefile(entry["source"], target)):
         shutil.copyfile(entry["source"], target)
     entry["target"] = target
     changed = bool(entry.get("orm")) or size != source

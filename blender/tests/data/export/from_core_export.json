@@ -374,7 +374,24 @@
    "low_texel_density": 256.0,
    "texel_warning_ratio": 0.5,
    "texel_fail_ratio": 0.25,
-   "bounds_tolerance": 0.001
+   "bounds_tolerance": 0.001,
+   "hidden_face_gap": 0.02
+  },
+  "shaping": {
+   "remove_hidden_faces": false,
+   "instances": false,
+   "split_by_floor": false,
+   "translucent_apart": false,
+   "max_mesh_slots": 0,
+   "pack_orm": false,
+   "instances_file": null,
+   "floors": [],
+   "translucent_slots": []
+  },
+  "texture_budget": {
+   "max_size": 2048,
+   "small_item_max_size": 1024,
+   "small_item_size": 0.5
   },
   "force": false,
   "write": true

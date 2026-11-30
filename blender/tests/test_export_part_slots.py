@@ -27,6 +27,12 @@ def fixture_part_slots():
     return slots
 
 
+# Returns the sorted names of the part slots a current build uses: every fixture slot but the fallback for
+# thresholds without an opening, which only an older building.blend reaches.
+def used_part_slot_names():
+    return sorted(s["name"] for s in fixture_part_slots() if s["name"] != "Threshold_f1")
+
+
 # Returns the material names of every mesh of the scene, by object name.
 def materials_by_object():
     return {o.name: [m.name if m else None for m in o.data.materials]
@@ -69,7 +75,7 @@ class PartSlotTests(ExportTest):
         self.assertEqual([c["id"] for c in output["checks"] if c["status"] != "pass"], [])
         self.assertEqual(output["textures"], before["output"]["textures"])
         used = {entry["name"]: entry for entry in output["part_slots"]}
-        self.assertEqual(sorted(used), sorted(s["name"] for s in fixture_part_slots()))
+        self.assertEqual(sorted(used), used_part_slot_names())
         self.assertEqual(used["Wall_w1_Left"]["object"], "f1_Walls")
         self.assertEqual(used["Wall_w1_Left"]["base"], "Living_Wall")
         self.assertEqual(used["Wall_w1_Right"]["base"], "Exterior_Wall")
@@ -114,7 +120,7 @@ class PartSlotTests(ExportTest):
         self.assertEqual([c["id"] for c in output["checks"] if c["status"] not in ("pass", "skipped")], [])
         self.assertEqual({entry["object"] for entry in output["part_slots"]}, {"SM_Square"})
         names = sorted(entry["name"] for entry in output["part_slots"])
-        self.assertEqual(names, sorted(s["name"] for s in fixture_part_slots()))
+        self.assertEqual(names, used_part_slot_names())
         export_helpers.read_names(self.path("export", ".staging", "Square.fbx"))
         read_back = {m.name for m in bpy.data.materials}
         for name in names:

@@ -177,11 +177,12 @@ def remove_placements(empties):
     names = {empty.name for empty in empties}
     hulls = [o for o in bpy.data.objects if o.get("plynth_kind") == COLLISION_KIND
              and o.get("plynth_collision_for") in names]
-    data = [o.data for o in hulls]
+    mesh_names = {o.data.name for o in hulls if o.data is not None}
     for obj in hulls + list(empties):
         bpy.data.objects.remove(obj, do_unlink=True)
-    for mesh in data:
-        if mesh is not None and mesh.name in bpy.data.meshes and mesh.users == 0:
+    for mesh_name in mesh_names:
+        mesh = bpy.data.meshes.get(mesh_name)
+        if mesh is not None and mesh.users == 0:
             bpy.data.meshes.remove(mesh)
 
 

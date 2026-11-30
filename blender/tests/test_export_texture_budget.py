@@ -38,6 +38,8 @@ class TextureBudgetTests(ExportTest):
         params["shaping"] = dict(copy.deepcopy(scenes.SHAPING), remove_hidden_faces=False, **(shaping or {}))
         if budget:
             params["texture_budget"] = dict(scenes.TEXTURE_BUDGET)
+        else:
+            params.pop("texture_budget", None)
         return params
 
     # Runs the export and returns the output.
@@ -86,7 +88,9 @@ class TextureBudgetTests(ExportTest):
         output = self.export(params=params)["output"]
         self.assertEqual(output["texture_files"][0]["width"], 4096)
         params = self.scene_params([{"name": "Big"}], budget=False)
-        output = self.export(params=params)["output"]
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        output = result["output"]
         self.assertEqual((output["texture_files"][0]["width"], output["texture_files"][0]["source_width"]), (4096, 4096))
 
     # A cup's map is capped at 1024 while the same size on a chair keeps 2048.
