@@ -41,8 +41,8 @@ std::string pdfString(std::string_view text)
         } else {
             while (i + 1 < text.size() && (static_cast<unsigned char>(text[i + 1]) & 0xC0) == 0x80) ++i;
         }
-        if (byte == '(' || byte == ')' || byte == '\') {
-            out += '\';
+        if (byte == '(' || byte == ')' || byte == '\\') {
+            out += '\\';
             out += static_cast<char>(byte);
         } else if (byte < 32) {
             out += ' ';
