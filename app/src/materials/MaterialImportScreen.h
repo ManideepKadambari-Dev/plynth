@@ -70,6 +70,7 @@ private:
     QListWidget* groups_ = nullptr;
     QLineEdit* tags_ = nullptr;
     QComboBox* license_ = nullptr;
+    QComboBox* class_ = nullptr;
     QCheckBox* setTile_ = nullptr;
     QDoubleSpinBox* tileWidth_ = nullptr;
     QDoubleSpinBox* tileHeight_ = nullptr;

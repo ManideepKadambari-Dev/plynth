@@ -68,6 +68,7 @@ private:
     void buildControls(QVBoxLayout* column);
     void buildDetails();
     void fillGroupFilter();
+    void fillClassFilter();
     void fillGrid();
     void showDetails();
     void fitDetails();
@@ -89,6 +90,7 @@ private:
     QLineEdit* search_ = nullptr;
     QTimer* searchTimer_ = nullptr;
     QComboBox* group_ = nullptr;
+    QComboBox* classFilter_ = nullptr;
     QPushButton* rescan_ = nullptr;
     QPushButton* addGroup_ = nullptr;
     QPushButton* renameGroup_ = nullptr;
@@ -117,6 +119,7 @@ private:
     QWidget* mapsBox_ = nullptr;
     QLabel* sourceLabel_ = nullptr;
     QComboBox* license_ = nullptr;
+    QComboBox* class_ = nullptr;
     QLineEdit* author_ = nullptr;
     QString shownAuthor_; // the author of the shown material as saved
     QListWidget* groups_ = nullptr;

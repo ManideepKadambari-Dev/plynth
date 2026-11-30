@@ -1188,6 +1188,10 @@ Open it with **Catalog > Materials catalog** (Ctrl+Shift+M), or click **Material
 
 A count under the controls says how many materials match. Each tile shows the thumbnail and the name.
 
+### Material classes
+
+Every material has a class that says what it is made of: metal, wood, stone, brick, concrete, plaster, ceramic, glass, fabric, plastic, ground, light or other. A group says where a material goes, a class says what it is. Engine links make one parent material for each class, so a change to that parent in the engine reaches every material of the class. In the Materials window, pick the class in the **Class** list of the details, and use the class list under the group filter to show one class. In the import screen, **Class** starts on Guess, which takes the class from material.json, else from the name, tags and groups. Materials made before classes existed get a guessed class until you change it.
+
 ### The thumbnail
 
 A thumbnail is a 512 pixel render from Blender: a sphere 1 m across on the left and a flat tile 1 m square on the right, lit like an asset thumbnail. The texture is drawn at its real world size. A brick material shows small bricks on the sphere, and a plank floor shows boards that are wide on the tile. A material that is see-through, such as glass, is drawn over a checkered background so you can see it. A tile can say **Rendering**, **Render failed** (select it and press **Retry render**) or **Broken**.
