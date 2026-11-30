@@ -209,6 +209,44 @@ TEST_CASE("site fence set and site wall set change one kind only, and remove tak
     CHECK(site.at("boundaries").at(0).at("id") == "sb2");
 }
 
+TEST_CASE("site fence set and site wall set turn one kind into the other with --kind and keep line, gates and id",
+          "[cli][site]") {
+    Sample sample("site-kind");
+    addCornerFence(sample);
+    REQUIRE(sample.run({"site", "gate", "add", "--boundary", "sb1", "--offset", "2"}).exitCode == kExitOk);
+
+    const auto toWall = sample.run({"site", "fence", "set", "sb1", "--kind", "wall", "--height", "1.8"});
+    REQUIRE(toWall.exitCode == kExitOk);
+    CHECK(toWall.answer.at("result").at("id") == "sb1");
+    CHECK(toWall.answer.at("result").at("kind") == "wall");
+    CHECK(toWall.answer.at("result").at("style").is_null());
+    CHECK(toWall.answer.at("result").at("points").size() == 3);
+    CHECK(toWall.answer.at("result").at("gates").size() == 1);
+
+    const auto back = sample.run({"site", "wall", "set", "sb1", "--kind", "fence"});
+    REQUIRE(back.exitCode == kExitOk);
+    CHECK(back.answer.at("result").at("kind") == "fence");
+    CHECK(back.answer.at("result").at("gates").size() == 1);
+    CHECK(back.answer.at("result").at("height").get<double>() <= 1.8);
+
+    const auto styled = sample.run({"site", "wall", "set", "sb1", "--kind", "wall"});
+    REQUIRE(styled.exitCode == kExitOk);
+    const auto fenced = sample.run({"site", "wall", "set", "sb1", "--kind", "fence", "--style", "cables", "--height", "1.1"});
+    REQUIRE(fenced.exitCode == kExitOk);
+    CHECK(fenced.answer.at("result").at("style") == "cables");
+
+    const std::string before = readFile(sample.folder / "plan.json");
+    CHECK(errorCode(sample.run({"site", "fence", "set", "sb1", "--kind", "wall", "--style", "cables"})) ==
+          "bad_arguments");
+    CHECK(errorCode(sample.run({"site", "fence", "set", "sb9", "--kind", "wall"})) == "not_found");
+    CHECK(sample.run({"site", "fence", "set", "sb1", "--kind", "gate"}).exitCode == kExitBadArguments);
+    CHECK(readFile(sample.folder / "plan.json") == before);
+
+    const auto added = sample.run({"site", "fence", "add", "--points", "12,-2", "12,6", "--kind", "wall"});
+    REQUIRE(added.exitCode == kExitOk);
+    CHECK(added.answer.at("result").at("kind") == "wall");
+}
+
 TEST_CASE("site gate add puts swinging and sliding gates on one straight piece of a line", "[cli][site]") {
     Sample sample("site-gate-add");
     addCornerFence(sample);

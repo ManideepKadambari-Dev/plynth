@@ -718,3 +718,46 @@ TEST_CASE("a refused stack builds no move", "[cli][item][stack]") {
     CHECK(move.command == nullptr);
     CHECK_FALSE(document.canUndo());
 }
+
+TEST_CASE("item put-under puts the other item on the dropped one, and swaps a lamp that stood on it",
+          "[cli][item][stack]") {
+    SettingsReset reset;
+    const Sample sample("item-put-under");
+    prepare(sample);
+    addStackAssets(sample);
+    REQUIRE(sample.run({"place", "table", "--x", "9", "--y", "3"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"place", "lamp", "--x", "8", "--y", "2"}).exitCode == kExitOk);
+
+    const auto under = sample.run({"item", "put-under", "i1", "i2"});
+    REQUIRE(under.exitCode == kExitOk);
+    CHECK(under.answer.at("command") == "item put-under");
+    CHECK(itemOf(under).at("id") == "i2");
+    CHECK(itemOf(under).at("on") == "i1");
+    CHECK_THAT(itemOf(under).at("z").get<double>(), WithinAbs(0.75, 1e-9));
+    CHECK(under.answer.at("result").at("dropped").at("id") == "i1");
+    CHECK(under.answer.at("result").at("dropped").at("on").is_null());
+
+    const auto swapped = sample.run({"item", "put-under", "i2", "i1"});
+    REQUIRE(swapped.exitCode == kExitOk);
+    CHECK(itemOf(swapped).at("id") == "i1");
+    CHECK(itemOf(swapped).at("on") == "i2");
+    CHECK(swapped.answer.at("result").at("dropped").at("on").is_null());
+}
+
+TEST_CASE("item put-under refuses missing items, itself and another floor without a change", "[cli][item][stack]") {
+    SettingsReset reset;
+    const Sample sample("item-put-under-refused");
+    prepare(sample);
+    addStackAssets(sample);
+    REQUIRE(sample.run({"place", "table", "--x", "9", "--y", "3"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"floor", "add", "--name", "Upper"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"place", "table", "--floor", "f2", "--x", "3", "--y", "3"}).exitCode == kExitOk);
+    const std::string before = readFile(sample.folder / "plan.json");
+
+    CHECK(errorCode(sample.run({"item", "put-under", "i1", "i9"})) == "not_found");
+    CHECK(errorCode(sample.run({"item", "put-under", "i9", "i1"})) == "not_found");
+    CHECK(errorCode(sample.run({"item", "put-under", "i1", "i1"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"item", "put-under", "i1", "i2"})) == "invalid_value");
+    CHECK(sample.run({"item", "put-under", "i1"}).exitCode == kExitBadArguments);
+    CHECK(readFile(sample.folder / "plan.json") == before);
+}
