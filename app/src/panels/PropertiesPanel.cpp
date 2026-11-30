@@ -21,6 +21,7 @@
 #include "panels/OpeningFitGroup.h"
 #include "panels/FurnishGroup.h"
 #include "panels/SlatScreenGroup.h"
+#include "panels/StairAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
@@ -543,6 +544,7 @@ void PropertiesPanel::buildStairPage()
     stairId_ = addLabelRow(grid, tr("Stair"));
     stairFloors_ = addLabelRow(grid, tr("Goes"));
     stairFloors_->setToolTip(tr("The floor the stair starts on and the floor it reaches"));
+    stairAssetGroup_ = new StairAssetGroup(document_, controller_, selection_, grid, materialHooks(), this);
     stairOutside_ = new QCheckBox(tr("Outside steps"), grid->parentWidget());
     stairOutside_->setFont(t.uiFont(t.sizeNormal()));
     stairOutside_->setStyle(t.controlStyle());
@@ -724,10 +726,15 @@ void PropertiesPanel::refreshStair()
     stairTurnLabel_->setVisible(usesTurn);
     stairTurn_->setCurrentIndex(stair->turn == plynth::StairTurn::Left ? 0 : 1);
 
+    stairAssetGroup_->refresh();
+    // An asset stair brings its own steps, cheeks and railings, so the rows about them are hidden.
+    const bool assetStair = stair->asset.has_value();
+    stairCheeks_->setVisible(!assetStair);
+    stairRailing_->setVisible(!assetStair);
     // A ramp has no steps to count, so its rows show the slope instead.
     const bool ramp = layout.status.ok() && plynth::isRampLayout(layout);
     for (QWidget* row : stepRows_)
-        row->setVisible(!ramp);
+        row->setVisible(!ramp && !assetStair);
     for (QWidget* row : rampRows_)
         row->setVisible(ramp);
     stairLength_->setToolTip(ramp ? tr("The length of the ramp from its foot to the upper floor")

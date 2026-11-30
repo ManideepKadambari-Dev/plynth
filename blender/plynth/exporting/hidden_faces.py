@@ -361,7 +361,8 @@ def remove_polygons(obj, polygons):
 
 
 # Takes out the faces nobody can see (DESIGN: the export's shaping.remove_hidden_faces): on the walls, slab,
-# floors, ceilings, roofs and stairs, never on items, instances, kit pieces, fills, glass or collision. Faces
+# floors, ceilings, roofs and stairs, never on items, instances, kit pieces, fills, glass or collision, nor on anything made from a catalog asset (an
+# asset stair keeps every face). Faces
 # are judged on the scene as the step finds it, all at once, so removing a face never changes another's answer.
 # An object that would lose every face is left as it is. The count goes to ctx.state["hidden_faces_removed"].
 def run(ctx):
@@ -371,7 +372,8 @@ def run(ctx):
         return
     names = set(shaping.get("translucent_slots") or [])
     gap = float((ctx.params.get("limits") or {}).get("hidden_face_gap", 0.02))
-    objects = sorted((o for o in ctx.state["meshes"] if o.get("plynth_kind") in KINDS), key=lambda o: o.name)
+    objects = sorted((o for o in ctx.state["meshes"] if o.get("plynth_kind") in KINDS and not o.get("plynth_asset")),
+                     key=lambda o: o.name)
     if not objects:
         return
     parts = [read_part(obj, names) for obj in objects]

@@ -119,7 +119,8 @@ def split_object(obj, entries, copies):
 # Gives every object the job's part_slots name its own material slots, a copy of the shared slot's material
 # for each part slot, in both profiles. An object of an older building.blend that lacks the face attributes keeps
 # its shared slots where it cannot tell the faces apart, and the part_slots check warns. Runs before the
-# materials are named, so the copies are named like any other material afterwards.
+# materials are named, so the copies are named like any other material afterwards. An object made from a catalog
+# asset (an asset stair) keeps its own slots whatever the job lists.
 def run(ctx):
     ctx.state["part_slot_copies"] = {}
     ctx.state["part_slot_made"] = []
@@ -133,7 +134,7 @@ def run(ctx):
     meshes = {o.name: o for o in ctx.state["meshes"]}
     for name in sorted(by_object):
         obj = meshes.get(name)
-        if obj is None or obj.type != "MESH":
+        if obj is None or obj.type != "MESH" or obj.get("plynth_asset"):
             continue
         made, kept, lacking = split_object(obj, by_object[name], ctx.state["part_slot_copies"])
         ctx.state["part_slot_made"].extend(made)

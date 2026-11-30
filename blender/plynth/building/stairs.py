@@ -13,10 +13,12 @@ FLAT_TOLERANCE = 1e-4
 
 
 # Builds every stair of every floor: one object per stair, each step a closed prism from its outline, or a
-# sloped solid when the step has a sloped top.
+# sloped solid when the step has a sloped top. A stair built from a catalog asset is left to the stair_assets step.
 def run(ctx):
     for floor in ctx.params["floors"]:
         for stair in floor["stairs"]:
+            if stair.get("asset"):
+                continue
             try:
                 make_stair(ctx, floor, stair)
             except Exception as error:

@@ -32,6 +32,8 @@ using Json = nlohmann::ordered_json;
 //   a room's floor and ceiling                    Floor_<room>, Ceiling_<room>
 //   a slab                                        SlabEdge_<floor>, StairWell_<floor>, SlabSoffit_<floor>
 //   a stair, railing or guard                     Stair_<stair>, Railing_<id>, Guard_<stair>
+//                                                 (an asset stair keeps its asset's own slots, like an item, and
+//                                                 gets no Stair_<stair>)
 //   a roof section, each covering plane           Roof_<floor>_<NN>_<PP>  (NN the roof index, PP the plane:
 //                                                 the covering face's place among the section's covering faces)
 //   a roof section, other parts                   Fascia_<floor>_<NN>, RoofSoffit_<floor>_<NN>,

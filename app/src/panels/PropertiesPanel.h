@@ -47,6 +47,7 @@ class OpeningFillGroup;
 class OpeningFitGroup;
 class OpeningAssetPicker;
 class ItemLookGroup;
+class StairAssetGroup;
 class RailingGroup;
 class SlatScreenGroup;
 class SymbolGroup;
@@ -432,6 +433,7 @@ private:
     QLabel* stripStair_ = nullptr;
     QLabel* stripProblems_ = nullptr;
     ItemLookGroup* itemLookGroup_ = nullptr;
+    StairAssetGroup* stairAssetGroup_ = nullptr;
     RailingGroup* railingGroup_ = nullptr;
     SlatScreenGroup* slatScreenGroup_ = nullptr;
     FurnishGroup* furnishGroup_ = nullptr;

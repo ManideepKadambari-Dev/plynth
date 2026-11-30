@@ -375,6 +375,40 @@ TEST_CASE("items, generator items and anything with a furniture material keep th
     REQUIRE(slots == partSlots(twoRoomPlan(), twoRoomMaterials(), twoRoomObjects()));
 }
 
+TEST_CASE("a stair built from an asset gets no Stair slot and the rest of the names stay", "[core][export][partslots]") {
+    Plan plain = twoRoomPlan();
+    Stair stair;
+    stair.id = "s1";
+    plain.floors[0].stairs.push_back(stair);
+    Plan withAsset = plain;
+    StairAsset asset;
+    asset.id = "straight_stair";
+    asset.size = ItemSize{1.0, 3.0, 2.8};
+    asset.top = 2.8;
+    withAsset.floors[0].stairs[0].asset = asset;
+
+    std::vector<BuiltMaterial> materials = twoRoomMaterials();
+    materials.push_back(slotMaterial("Stair_Wood"));
+    materials.push_back(slotMaterial("Guard_Metal"));
+    std::vector<BuiltObjectSlots> objects = twoRoomObjects();
+    objects.push_back(builtObject("f1_s1_Stair", {"Stair_Wood"}));
+    objects.push_back(builtObject("f1_s1_Guard", {"Guard_Metal"}));
+
+    const std::vector<PartSlot> before = partSlots(plain, materials, objects);
+    const std::vector<PartSlot> after = partSlots(withAsset, materials, objects);
+    REQUIRE(named(before, "Stair_s1"));
+    REQUIRE(named(after, "Stair_s1") == nullptr);
+    REQUIRE(named(after, "Guard_s1"));
+    for (const PartSlot& s : after) {
+        REQUIRE(s.object != "f1_s1_Stair");
+    }
+    std::vector<PartSlot> expected;
+    for (const PartSlot& s : before) {
+        if (s.name != "Stair_s1") expected.push_back(s);
+    }
+    REQUIRE(after == expected);
+}
+
 TEST_CASE("a gable roof gets a slot for each covering plane and for its fascia", "[core][export][partslots]") {
     Plan plan = roofshape::rectanglePlan();
     plan.roof.type = "gable";

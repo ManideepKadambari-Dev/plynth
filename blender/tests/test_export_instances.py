@@ -90,6 +90,14 @@ class InstanceStepTests(helpers.TempFolderTest):
         self.assertIn(obj.name, bpy.data.collections["Instances"].objects)
         self.assertGreater(signed_volume(obj), 0)
 
+    # A placing empty of kind stair is never taken, however often the asset is placed.
+    def test_stair_is_never_instanced(self):
+        self.make([("stair_s1", "stair", "s1", (1.0, 2.0, 0.0), 0.0, (1, 1, 1)),
+                   ("stair_s2", "stair", "s2", (3.0, 1.0, 0.0), 0.0, (1, 1, 1))])
+        ctx = self.run_step({"instances": True})
+        self.assertEqual(ctx.state["instance_records"], [])
+        self.assertEqual(len([o for o in bpy.data.objects if o.type == "EMPTY"]), 2)
+
     # Every placement takes the mesh to where the copy stood: the matrix times the mesh gives the copy's points.
     def test_matrices_reproduce_the_placements(self):
         empties = self.make(self.chairs())
