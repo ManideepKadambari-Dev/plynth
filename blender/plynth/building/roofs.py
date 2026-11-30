@@ -140,7 +140,7 @@ def make_roof(ctx, floor, roof, collection):
     obj["plynth_roof_index"] = roof["index"]
     obj["plynth_roof_section"] = roof["section"] or ""
     meshes.add_slots(obj, names)
-    count(ctx, "roofs")
+    count(ctx, "roofs", floor=floor["id"])
 
 
 BUILD_STEPS.register("roofs", Step(ORDER, "Building roofs", run))

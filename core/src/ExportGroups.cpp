@@ -551,7 +551,7 @@ Status readSwitch(const Json& json, const char* key, bool& out)
 Status readEngineLink(const Json& json, const std::string& where, EngineLinkOptions& out)
 {
     if (!json.is_object()) return fail(ErrorCode::BadFile, "The options of a link must be an object.", where);
-    if (Status s = checkFields(json, {"pack_materials", "grouped", "kit", "gameplay", "sync_after_build", "target"}, where); !s.ok()) {
+    if (Status s = checkFields(json, {"pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "target"}, where); !s.ok()) {
         return s;
     }
     EngineLinkOptions link;
@@ -562,6 +562,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     }
     if (Status s = readFlag(json, "kit", where, link.kit); !s.ok()) return s;
     if (Status s = readFlag(json, "gameplay", where, link.gameplay); !s.ok()) return s;
+    if (Status s = readFlag(json, "starter_level", where, link.starterLevel); !s.ok()) return s;
     if (Status s = readFlag(json, "sync_after_build", where, link.syncAfterBuild); !s.ok()) return s;
     if (const auto target = json.find("target"); target != json.end() && !target->is_null()) {
         const std::string at = where + "/target";
@@ -593,6 +594,7 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     json["grouped"] = link.grouped ? Json(*link.grouped) : Json(nullptr);
     json["kit"] = link.kit;
     json["gameplay"] = link.gameplay;
+    json["starter_level"] = link.starterLevel;
     json["sync_after_build"] = link.syncAfterBuild;
     if (link.target) {
         Json target = Json::object();

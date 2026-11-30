@@ -4,7 +4,7 @@ import bmesh
 import bpy
 
 from . import Step, count, report, slot_table
-from .. import shading, surfaces
+from .. import partial, shading, surfaces
 from ..jobs import WorkerError
 from ..registry import BUILD_STEPS
 
@@ -48,7 +48,8 @@ def clear_neutral_images(folder):
 def run(ctx):
     library = {m["id"]: m for m in ctx.params.get("materials", [])}
     slots = slot_table(ctx)
-    objects = built_objects()
+    objects = partial.own_objects(ctx, built_objects())
+    kept = ctx.state.get("kept_materials", {})
     used = []
     for obj in objects:
         for mat in obj.data.materials:
@@ -59,10 +60,13 @@ def run(ctx):
         os.makedirs(folder, exist_ok=True)
     except OSError as error:
         raise WorkerError("save_failed", "The textures folder could not be made: %s" % error)
-    clear_neutral_images(folder)
-    built = []
-    tiles = {}
+    if not partial.active(ctx):
+        clear_neutral_images(folder)
+    built = list(ctx.state.get("built_materials", []))
+    tiles = dict(ctx.state.get("material_tiles", {}))
     for name in sorted(used):
+        if name in kept:
+            continue
         mat = bpy.data.materials[name]
         slot = slots.get(name) or unlisted_slot(name)
         entry = library.get(slot["material"]) if slot["material"] else None
@@ -102,8 +106,9 @@ def run(ctx):
     scale_uvs(objects, tiles)
     ctx.state["built_materials"] = built
     ctx.state["material_tiles"] = tiles
-    ctx.state["built_objects"] = [{"name": o.name, "slots": [m.name if m else "" for m in o.data.materials]}
-                                  for o in sorted(objects, key=lambda o: o.name)]
+    listed = ctx.state.get("built_objects", []) + [
+        {"name": o.name, "slots": [m.name if m else "" for m in o.data.materials]} for o in objects]
+    ctx.state["built_objects"] = sorted(listed, key=lambda entry: entry["name"])
 
 
 # Gives objects made after this step (trim, railings) their materials the same way: a slot no earlier object
@@ -171,7 +176,8 @@ def is_light_strip(slot):
 # Returns the colour and glow strength of the light strip look from the job's strips: their mean colour, warm
 # white when there is none, and a strength of one for every 2 W per metre of their mean power.
 def strip_glow(ctx):
-    strips = [light for floor in ctx.params.get("floors", []) for light in floor.get("strip_lights", [])]
+    floors = ctx.state.get("all_floors") or ctx.params.get("floors", [])
+    strips = [light for floor in floors for light in floor.get("strip_lights", [])]
     if not strips:
         return STRIP_COLOUR, STRIP_POWER / WATTS_PER_STRENGTH
     colour = tuple(sum(float(light["colour"][i]) for light in strips) / len(strips) for i in range(3))

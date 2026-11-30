@@ -1,0 +1,41 @@
+from .. import ue
+from ..lod_rules import lightmap_index, lightmap_resolution
+from ..registry import step
+
+
+# Points each mesh at the lightmap UV map Plynth wrote after its own and turns off Unreal's own lightmap UV
+# generation, which would write over that map. A mesh with only one UV map keeps the generation on. The size of
+# the lightmap follows the size of the mesh.
+@step("lightmaps", 36, "import_failed")
+def run(ctx):
+    tools = ue.mesh_tools()
+    for path in ctx.all_mesh_paths():
+        mesh = ue.load(path)
+        if mesh is None:
+            continue
+        index = lightmap_index(tools.get_num_uv_channels(mesh, 0))
+        changed = apply(mesh, tools, index)
+        if changed:
+            ctx.touched(mesh, path)
+
+
+# Sets one mesh's lightmap index, generation switch and resolution. Returns True when something changed.
+def apply(mesh, tools, index):
+    changed = False
+    generate = index is None
+    for lod in range(tools.get_lod_count(mesh)):
+        settings = tools.get_lod_build_settings(mesh, lod)
+        if bool(ue.try_get(settings, "generate_lightmap_u_vs", True)) != generate:
+            settings.set_editor_property("generate_lightmap_u_vs", generate)
+            tools.set_lod_build_settings(mesh, lod, settings)
+            changed = True
+    if index is not None:
+        if ue.try_get(mesh, "light_map_coordinate_index", None) != index:
+            mesh.set_editor_property("light_map_coordinate_index", index)
+            changed = True
+        extent = mesh.get_bounds().box_extent
+        resolution = lightmap_resolution([extent.x * 2, extent.y * 2, extent.z * 2])
+        if ue.try_get(mesh, "light_map_resolution", None) != resolution:
+            mesh.set_editor_property("light_map_resolution", resolution)
+            changed = True
+    return changed

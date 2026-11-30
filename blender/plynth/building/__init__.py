@@ -18,10 +18,14 @@ def report(ctx, code, severity, message, floor=None, obj=None):
     })
 
 
-# Adds to one of the counts in the build output.
-def count(ctx, name, amount=1):
+# Adds to one of the counts in the build output. The floor it belongs to is kept too, so a rebuild of some
+# floors can add the counts of the floors it kept.
+def count(ctx, name, amount=1, floor=None):
     counts = ctx.state.setdefault("counts", {})
     counts[name] = counts.get(name, 0) + amount
+    if amount:
+        per_floor = ctx.state.setdefault("floor_counts", {}).setdefault(floor or "", {})
+        per_floor[name] = per_floor.get(name, 0) + amount
 
 
 # Returns the Blender material name of a face: the slot name the job gives it. The slot must be in the job's

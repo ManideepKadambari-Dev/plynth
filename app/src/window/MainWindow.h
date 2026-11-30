@@ -264,6 +264,9 @@ public:
     bool terminalFailed() const;
     // Starts a build of the project in memory. Asks to save a project that was never saved.
     void startBuild();
+    // Starts a build that makes everything again, even when only some floors changed.
+    void startFullBuild();
+    void beginBuild(bool full);
     // Lists the problems a build of the project in memory would have, as "plynth build --check" does, in the
     // Build report window. Runs no Blender and writes nothing.
     void checkBuild();
@@ -516,6 +519,7 @@ private:
     std::optional<plynth::ExportReport> exportReport_;
     QString exportError_;
     QAction* buildAction_ = nullptr;
+    QAction* buildEverythingAction_ = nullptr;
     QAction* checkBuildAction_ = nullptr;
     std::optional<plynth::BuildCheck> buildCheck_;
     QAction* cancelBuildAction_ = nullptr;

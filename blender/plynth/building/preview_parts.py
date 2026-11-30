@@ -66,7 +66,8 @@ def write_parts(ctx, folder):
         if old.endswith(".fbx") or old == "parts.json":
             os.remove(os.path.join(folder, old))
     parts = []
-    for floor in ctx.params["floors"]:
+    floors = ctx.state.get("all_floors") or ctx.params["floors"]
+    for floor in floors:
         storey, slabs, roofs = split_objects(ctx.state["collections"][floor["id"]])
         for kind, objects, file in (("storey", storey, "%s.fbx" % floor["id"]),
                                     ("slab", slabs, "%s_slab.fbx" % floor["id"]),
@@ -76,9 +77,9 @@ def write_parts(ctx, folder):
             exporters.write_file("fbx", objects, os.path.join(folder, file), "ABSOLUTE")
             parts.append({"floor": floor["id"], "kind": kind, "file": file})
     site = site_objects(ctx)
-    if site and ctx.params["floors"]:
+    if site and floors:
         exporters.write_file("fbx", site, os.path.join(folder, SITE_FILE), "ABSOLUTE")
-        parts.append({"floor": ctx.params["floors"][0]["id"], "kind": "site", "file": SITE_FILE})
+        parts.append({"floor": floors[0]["id"], "kind": "site", "file": SITE_FILE})
     listing = os.path.join(folder, "parts.json")
     temporary = os.path.join(folder, "parts.part.json")
     with open(temporary, "w", encoding="utf-8") as handle:

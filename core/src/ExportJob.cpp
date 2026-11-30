@@ -442,6 +442,13 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 out.partSlots.push_back(std::move(slot));
             }
         }
+        if (output.contains("lightmap_uvs") && output["lightmap_uvs"].is_object()) {
+            out.lightmapMeshes = count(output["lightmap_uvs"], "meshes", "/output/lightmap_uvs");
+        }
+        if (output.contains("lods") && output["lods"].is_object()) {
+            out.lodMeshes = count(output["lods"], "meshes", "/output/lods");
+            out.lodFiles = list(output["lods"], "files", "/output/lods").size();
+        }
         if (output.contains("kit") && !output["kit"].is_null()) {
             const Json& kit = output["kit"];
             if (!kit.is_object()) throw Problem{"/output/kit", "Must be an object or null."};
@@ -451,6 +458,16 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             wroteKit.objects = count(kit, "objects", "/output/kit");
             wroteKit.triangles = count(kit, "triangles", "/output/kit");
             out.kit = std::move(wroteKit);
+        }
+        if (output.contains("openings") && !output["openings"].is_null()) {
+            const Json& openings = output["openings"];
+            if (!openings.is_object()) throw Problem{"/output/openings", "Must be an object or null."};
+            ExportOpeningsOutput wrote;
+            wrote.file = fileName(openings, "file", "/output/openings");
+            wrote.data = fileName(openings, "data", "/output/openings");
+            wrote.pieces = static_cast<int>(count(openings, "pieces", "/output/openings"));
+            wrote.triangles = count(openings, "triangles", "/output/openings");
+            out.openings = std::move(wrote);
         }
         const Json& textures = list(output, "textures", "/output");
         for (std::size_t i = 0; i < textures.size(); ++i) {

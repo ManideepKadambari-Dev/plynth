@@ -112,7 +112,8 @@
       "additionalProperties": false,
       "properties": {
         "place_actors": { "type": "boolean" },
-        "tag": { "type": "string", "pattern": "^Plynth:[A-Za-z0-9_-]+$" }
+        "tag": { "type": "string", "pattern": "^Plynth:[A-Za-z0-9_-]+$" },
+        "starter_level": { "description": "Make a starter level with sky, sun, fog and exposure, once, when none exists. Missing means false.", "type": "boolean" }
       }
     },
     "checks": {

@@ -19,7 +19,7 @@ def run(ctx):
             ctx.result.asset(path, kind, "removed")
         else:
             ue.warn("could not delete %s, which this building no longer uses" % path)
-    for folder in (ctx.kit_folder, ctx.textures_folder, ctx.materials_folder):
+    for folder in (ctx.kit_folder, ctx.textures_folder, ctx.materials_folder, ctx.openings_folder, ctx.blueprints_folder):
         try:
             ue.delete_folder_if_empty(folder)
         except Exception as error:

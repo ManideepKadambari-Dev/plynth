@@ -219,6 +219,16 @@
                 }
               },
               "floors": { "type": "array", "items": { "$ref": "#/definitions/buildFloor" } },
+              "partial": {
+                "description": "Present when only some floors are rebuilt. The worker opens the last building.blend, removes what the listed floors made and builds them again, keeping every other floor. It refuses with partial_refused when it cannot do that safely, and core then builds everything. Missing for a build of everything.",
+                "type": "object",
+                "required": ["floors", "previous_job"],
+                "additionalProperties": false,
+                "properties": {
+                  "floors": { "description": "The ids of the floors to rebuild, a part of the job's floors.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                  "previous_job": { "description": "The job id of the build whose building.blend is opened. The worker checks it against the state file that build left beside it.", "type": "string", "minLength": 1 }
+                }
+              },
               "site_parts": { "description": "The build parts of the site, in a collection named Site. Missing when there is none.", "type": "array", "items": { "$ref": "#/definitions/buildPart" } },
               "generators": {
                 "description": "Each generator file a built generator item uses, once, sorted by id (core/include/plynth/core/GeneratorBuild.h). Empty when there are none.",

@@ -59,7 +59,7 @@ def build_fill(ctx, floor, opening):
         report(ctx, "fill_failed", "warning", "The fill could not be made: %s" % error, floor["id"], opening["id"])
         return False
     if made:
-        count(ctx, "fills")
+        count(ctx, "fills", floor=floor["id"])
     return bool(made)
 
 

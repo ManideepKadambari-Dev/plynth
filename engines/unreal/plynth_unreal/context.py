@@ -21,12 +21,17 @@ class Context:
         self.textures_folder = self.content_path + "/Textures"
         self.materials_folder = self.content_path + "/Materials"
         self.data_folder = self.content_path + "/Data"
+        self.openings_folder = self.content_path + "/Openings"
+        self.blueprints_folder = self.content_path + "/Blueprints"
+        self.levels_folder = self.content_path + "/Levels"
         self.pack = job["pack_materials"]
         self.expected = set()      # package paths of every asset this job keeps
         self.mesh_assets = {}      # mesh asset name to its package path, for the job's meshes and kit pieces
         self.parents = {}          # blend to the parent material
         self.instances = {}        # slot name, lower case, to its material instance
         self.ownership_checked = False
+        self.pieces = []           # the moving pieces: their openings file entry and the package path of their mesh
+        self.piece_blueprint = None  # the Blueprint class the moving pieces are placed with, when it was made
 
     # Returns the absolute path of a file the job names inside source_folder.
     def source(self, relative):
@@ -36,11 +41,12 @@ class Context:
     def mesh_path(self, asset_name):
         return self.meshes_folder + "/" + asset_name
 
-    # Returns the package paths of every static mesh of the job: the meshes, then the kit pieces.
+    # Returns the package paths of every static mesh of the job: the meshes, the kit pieces, then the moving pieces.
     def all_mesh_paths(self):
         paths = [self.mesh_path(mesh["asset"]) for mesh in self.job["meshes"]]
         if self.job["kit"] is not None:
             paths += [self.kit_folder + "/" + piece for piece in self.job["kit"]["pieces"]]
+        paths += [piece["path"] for piece in self.pieces]
         return paths
 
     # Marks an asset as one this job keeps, tags it as this building's and records what happened to it.

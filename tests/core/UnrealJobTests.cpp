@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -183,7 +184,7 @@ TEST_CASE("the Unreal job lists the meshes, kit, textures, materials and data fi
     CHECK(job["meshes"][0] == nlohmann::json{{"group", "building"}, {"file", "My_Flat.fbx"}, {"asset", "SM_My_Flat"}, {"actor", "My_Flat"}});
     CHECK(job["kit"] == nlohmann::json{{"file", "My_Flat_Kit.fbx"}, {"pieces", nlohmann::json::array({"SM_Kit_Wall_50x300x20_3f9a07"})}});
     CHECK(job["data_files"] == nlohmann::json{"My_Flat_gameplay.json", "My_Flat_licenses.json", "My_Flat_Kit_layout.json"});
-    CHECK(job["level"] == nlohmann::json{{"place_actors", true}, {"tag", "Plynth:My_Flat"}});
+    CHECK(job["level"] == nlohmann::json{{"place_actors", true}, {"tag", "Plynth:My_Flat"}, {"starter_level", true}});
     CHECK(job["checks"].is_null());
 
     const nlohmann::json floor = JobFixture::materialOf(job, "Living_Floor");
@@ -221,6 +222,24 @@ TEST_CASE("the Unreal job lists the meshes, kit, textures, materials and data fi
     CHECK(JobFixture::textureOf(job, "T_ChairOak_Wood_BaseColor")["file"] == "Textures/T_ChairOak_Wood_BaseColor.jpg");
     // A texture whose channel cannot be told is left out rather than guessed.
     CHECK(JobFixture::textureOf(job, "T_Handmade_scribble").is_null());
+}
+
+TEST_CASE("the Unreal job lists the moving pieces file and carries the starter level switch", "[core][link][unreal]")
+{
+    JobFixture f;
+    writeFile(f.out / "My_Flat_Openings.fbx", "FAKEFBX");
+    writeFile(f.out / "My_Flat_openings.json", "{}");
+    nlohmann::json job = f.job();
+    const nlohmann::json files = job["data_files"];
+    CHECK(std::find(files.begin(), files.end(), "My_Flat_openings.json") != files.end());
+    // Only the data file is listed; the pieces' FBX file is found through it and is never a building mesh.
+    REQUIRE(job["meshes"].size() == 1);
+    CHECK(job["meshes"][0]["asset"] == "SM_My_Flat");
+    CHECK(job["level"]["starter_level"] == true);
+
+    f.delivery.options.starterLevel = false;
+    job = f.job();
+    CHECK(job["level"]["starter_level"] == false);
 }
 
 TEST_CASE("an Unreal job without materials, grouped, holds meshes only", "[core][link][unreal]")

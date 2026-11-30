@@ -58,7 +58,7 @@ def make_stair(ctx, floor, stair):
         bm.free()
         raise
     meshes.add_slots(obj, [name])
-    count(ctx, "stairs")
+    count(ctx, "stairs", floor=floor["id"])
 
 
 # Adds one sloped solid and returns its faces: the outline at the bottom, each point raised to its own top height,

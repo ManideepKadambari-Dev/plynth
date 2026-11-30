@@ -1,7 +1,7 @@
 // A stand-in for blender.exe in tests. It answers --version and runs the Plynth worker protocol without
 // Blender: it reads the job file after "--", acts by the mode in fake_mode.txt next to the program (or the
 // FAKE_BLENDER_MODE variable), and writes a result file that follows schema/blender-result.schema.json.
-// Modes: ok (default), fail, crash, hang, hang_version, bad_result, no_thumbnail, no_fbx, build_problem,
+// Modes: ok (default), refuse_partial (a build job with a partial part fails with partial_refused), fail, crash, hang, hang_version, bad_result, no_thumbnail, no_fbx, build_problem,
 // several_materials (a cleanup_material job on a .blend with no material named fails with that error),
 // no_library_fail (build_complete and materials fail only for the no library and neutral look reasons),
 // no_library_mixed (the same, with one more real error in build_complete),
@@ -758,6 +758,14 @@ int main()
         const bool exporting = task == "export";
         result["error"] = Json{{"code", render ? "render_failed" : build ? "save_failed" : exporting ? "export_failed" : "import_failed"},
                                {"message", render ? "Fake render failure" : build ? "Fake save failure." : exporting ? "Fake export failure." : "Fake import failure."}};
+        result["output"] = nullptr;
+        writeResult(resultFile, result);
+        return 0;
+    }
+
+    if (mode == "refuse_partial" && task == "build" && params.contains("partial")) {
+        result["ok"] = false;
+        result["error"] = Json{{"code", "partial_refused"}, {"message", "The fake refuses to rebuild only some floors."}};
         result["output"] = nullptr;
         writeResult(resultFile, result);
         return 0;

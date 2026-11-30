@@ -5,6 +5,7 @@
 #include <plynth/core/catalog/AssetMaterials.h>
 #include <plynth/core/catalog/BlenderKit.h>
 #include <plynth/core/catalog/ImportPreview.h>
+#include <plynth/core/catalog/Integrations.h>
 #include <plynth/core/catalog/MaterialImport.h>
 #include <plynth/core/catalog/MaterialInfo.h>
 #include <plynth/core/catalog/SampleItems.h>
@@ -340,7 +341,18 @@ Answer materialsImport(const RunContext& context, const ImportOptions& options) 
         request.source.url = source.url;
         const std::string& name = source.text;
         if (options.importer.empty() && !source.url.empty() && pickMaterialImporter(request.source) == nullptr) {
-            return failure(command, parseBlenderKitAddress(source.url).status);
+            Status unreadable = parseBlenderKitAddress(source.url).status;
+            for (const Integration* integration : allIntegrations()) {
+                if (integration->takesAddresses() && !integration->materialImporters().empty() &&
+                    integration->checkAddress(source.url).ok()) {
+                    unreadable = {};
+                }
+            }
+            if (unreadable.ok()) {
+                unreadable = fail(ErrorCode::InvalidValue, "This is not an address of a store Plynth imports materials from: "
+                                                           "BlenderKit, Poly Haven or ambientCG.");
+            }
+            return failure(command, unreadable);
         }
         const MaterialImportOutcome outcome = importMaterial(*opened.catalog, importContext, request,
                                                              progressWriter(context, options.quiet, name), stopToken(context));
@@ -596,7 +608,7 @@ std::vector<CommandSpec> materialImportCommands() {
         addLibraryOption(sub, options->library);
         addBlenderOption(sub, options->blender);
         sub.add_option("path", options->paths,
-                       "A folder, zip, image, .blend or BlenderKit address. A last part with * or ? is expanded.")
+                       "A folder, zip, image, .blend, or a BlenderKit, Poly Haven or ambientCG address. A last part with * or ? is expanded.")
             ->type_name("path")
             ->required();
         sub.add_option("--id", options->id, "Id for the material. One path only. Default: material.json or the name.")

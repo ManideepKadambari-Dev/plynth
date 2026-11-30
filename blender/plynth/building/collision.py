@@ -121,7 +121,7 @@ def make_pieces(ctx, floor_id, target, plan_id, pieces, hulls, collection):
                    floor_id, plan_id)
             continue
         add_object(name, mesh, collection, target.name, target.get("plynth_id", plan_id))
-        count(ctx, "collision")
+        count(ctx, "collision", floor=floor_id)
 
 
 # Builds the closed prism of one piece: a bottom and a top face and one face per outline edge. Returns None
@@ -414,7 +414,7 @@ def make_item_hull(ctx, floor, item, empty, collection, hulls):
         return
     obj = add_object(collision_name(empty.name, 0), mesh, collection, empty.name, item["id"])
     obj.matrix_world = empty.matrix_world.copy()
-    count(ctx, "collision")
+    count(ctx, "collision", floor=floor["id"])
 
 
 # Makes the hull object of one generator item from the convex hull of its own mesh, placed where the item is.
@@ -430,7 +430,7 @@ def make_generator_hull(ctx, floor, item, target, collection):
         return
     obj = add_object(name, mesh, collection, target.name, item["id"])
     obj.matrix_world = target.matrix_world.copy()
-    count(ctx, "collision")
+    count(ctx, "collision", floor=floor["id"])
 
 
 BUILD_STEPS.register("collision", Step(ORDER, "Adding collision", run))

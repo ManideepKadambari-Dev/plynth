@@ -455,10 +455,12 @@ MaterialImportOutcome importMaterial(MaterialCatalog& catalog, const ImportConte
             if (checkTag(t).ok()) tags.push_back(t);
         }
     }
+    if (tags.empty()) tags = plan.tags;
     info.tags = sortedUnique(tags);
     if (request.materialClass) info.materialClass = *request.materialClass;
     else if (said.materialClass) info.materialClass = *said.materialClass;
     else if (fileClass) info.materialClass = *fileClass;
+    else if (plan.materialClass) info.materialClass = *plan.materialClass;
     else info.materialClass = guessMaterialClass(info.name, info.tags, info.groups);
     if (!request.license.empty()) info.license = request.license;
     else if (said.license && checkCatalogId(*said.license).ok()) info.license = *said.license;

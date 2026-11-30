@@ -2996,6 +2996,7 @@ The `build` word is a command, so a project folder named `build` has to be given
 | `--blender <exe>` | Use this Blender instead of the one the setup check chooses. |
 | `--quiet` | Write no progress lines to standard error. |
 | `--check` | List the problems without running Blender and without writing anything. |
+| `--full` | Build everything. Without it, a build after an edit on some floors makes only those floors again and keeps the others from the last build (see "Rebuilding only what changed"). |
 | `--no-sync` | Do not update the linked game engine editors after the build (see "Sync after the build"). |
 
 **Progress.** Unless you give `--quiet` or `--check`, `build` writes one JSON line to standard error for each stage and each Blender step, and then one answer on standard output as for every command. A script can read standard error line by line to show a progress bar, and read standard output once at the end.
@@ -3073,6 +3074,8 @@ plynth build --check
 `--check` also gives the facade warnings `cladding_outside_wall`, `fill_unknown` and `corner_glass_mismatch`, so a script can fix a cladding zone or a glass wall before it builds.
 
 Blender can find more problems while it builds (`cut_failed`, `fill_failed`, `asset_load_failed`, `bevel_failed`, `material_failed`, `slab_failed`, `stair_failed`, `roof_failed`, `preview_failed`), so a clean `--check` does not promise a clean build.
+
+**Rebuilding only what changed.** Every build records a fingerprint of each floor and of what the floors share (the settings, the material table and the images of the library materials, and the Blender version). When the last build is intact, the shared part is the same and only some floors differ, `build` opens the last `building.blend` and makes only those floors again, so a small edit is built in a few seconds. The report then lists them in `rebuilt_floors`. Anything uncertain builds everything: no earlier build, a changed setting, material or image, an added, removed or reordered floor, a building with catalog furniture, doors or windows from the library, generators, a site, set dressing or light strips, a partial build that Blender refuses or that fails, or `--full`. The result is the same as a full build.
 
 **Sync after the build.** After a good build, every engine link that has a linked project (see "link unreal send") and `sync_after_build` on updates that project when its editor is open, the same as the app does after its Build button. `--no-sync` leaves it out. When no link has a linked project, nothing is looked for and the answer is the build report alone. Otherwise the result also has a `links` list with one link report for each link that was run, in the shape of `link unreal send`:
 

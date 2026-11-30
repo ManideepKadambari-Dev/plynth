@@ -72,7 +72,10 @@ def run(ctx):
         "collision_objects": len(collision),
         "empty_groups": list(ctx.state.get("empty_groups", [])),
         "part_slots": part_slots.report(ctx),
+        "lightmap_uvs": ctx.state.get("lightmap_report"),
+        "lods": ctx.state.get("lod_report"),
         "kit": ctx.state.get("kit_output"),
+        "openings": ctx.state.get("openings_output"),
         "checks": ctx.state.get("check_results", []),
         "steps": timings,
     }

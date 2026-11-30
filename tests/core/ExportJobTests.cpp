@@ -360,6 +360,23 @@ TEST_CASE("readExportResult reads a result with empty groups and a kit", "[core]
     REQUIRE(readExportResult(result, "export-00000001").header.status.code == ErrorCode::BadFile);
 }
 
+TEST_CASE("readExportResult reads the file of the moving pieces", "[core][export]") {
+    Json result = readData("result-valid.json");
+    REQUIRE_FALSE(readExportResult(result, "export-00000001").openings.has_value());
+    result["output"]["openings"] = Json{{"file", "Flat_Openings.fbx"}, {"data", "Flat_openings.json"}, {"pieces", 4}, {"triangles", 96}};
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
+    requireOk(out.header.status);
+    REQUIRE(out.openings.has_value());
+    REQUIRE(*out.openings == ExportOpeningsOutput{"Flat_Openings.fbx", "Flat_openings.json", 4, 96});
+
+    result["output"]["openings"] = nullptr;
+    REQUIRE_FALSE(readExportResult(result, "export-00000001").openings.has_value());
+    result["output"]["openings"] = Json{{"file", "sub/Flat_Openings.fbx"}, {"data", "Flat_openings.json"}, {"pieces", 4}, {"triangles", 96}};
+    REQUIRE(readExportResult(result, "export-00000001").header.status.code == ErrorCode::BadFile);
+}
+
 TEST_CASE("readBuiltMaterials reads the tile size and makeExportJob prefers it", "[core][export]") {
     TempDir tmp("exportjob-tile");
     fs::create_directories(tmp.path() / "build");

@@ -167,6 +167,9 @@ struct ExportReport {
     ExportGameplayReport gameplay;
     ExportLicenseReport licenses;
     std::vector<UsedPartSlot> partSlots;   // the part slots the export made
+    long long lightmapMeshes = 0;          // meshes with a lightmap UV map for baked light
+    long long lodMeshes = 0;               // meshes with simpler distance versions (unreal profile)
+    long long lodFiles = 0;                // distance version files, in export/Textures/Lods
     std::filesystem::path materialsFile;   // export/<Stem>_materials.json, absolute; empty unless written
 
     bool passed() const;      // no check failed

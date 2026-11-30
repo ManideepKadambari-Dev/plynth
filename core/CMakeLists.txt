@@ -52,6 +52,7 @@ add_library(plynth_core STATIC
     src/BuildGeometry.cpp
     src/BuildJob.cpp
     src/Build.cpp
+    src/BuildPartial.cpp
     src/JobProgress.cpp
     src/MaterialDefaults.cpp
     src/Materials.cpp

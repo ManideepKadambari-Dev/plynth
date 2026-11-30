@@ -81,7 +81,7 @@ def make_walls(ctx, floor):
                 for loop in face.loops:
                     loop[uv].uv = (loop.vert.co.x, loop.vert.co.y)
             face.material_index = index_of(slots, name)
-        count(ctx, "wall_solids")
+        count(ctx, "wall_solids", floor=floor["id"])
 
     collection = ctx.state["collections"][floor["id"]]
     obj = meshes.make_object("%s_Walls" % floor["id"], bm, collection, floor["id"], "walls")

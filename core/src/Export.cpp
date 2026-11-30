@@ -327,6 +327,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.kit.placements = previous.report.kit.placements;
                 report.kit.triangles = previous.report.kit.triangles;
                 report.partSlots = previous.report.partSlots;
+                report.lightmapMeshes = previous.report.lightmapMeshes;
+                report.lodMeshes = previous.report.lodMeshes;
+                report.lodFiles = previous.report.lodFiles;
                 report.materialsFile = previous.report.materialsFile;
             }
         }
@@ -441,6 +444,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.steps.insert(report.steps.end(), out.steps.begin(), out.steps.end());
     report.emptyGroups = out.emptyGroups;
     report.partSlots = out.partSlots;
+    report.lightmapMeshes = out.lightmapMeshes;
+    report.lodMeshes = out.lodMeshes;
+    report.lodFiles = out.lodFiles;
     addPartSlotLabels(report.partSlots, parts);
 
     std::vector<std::string> failed;
@@ -492,6 +498,18 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
 
+    // The door leaves and window sashes that swing come in a file and a data file of their own.
+    if (out.openings) {
+        for (const std::string& name : {out.openings->file, out.openings->data}) {
+            if (!fs::is_regular_file(staging / pathFromUtf8(name), ec)) {
+                report.status = fail(ErrorCode::BlenderFailed, "Blender did not write " + name + ".
+The log is in " + pathToUtf8(report.logFile));
+                finish(true);
+                return report;
+            }
+        }
+    }
+
     // The last good export goes only now: the files its report lists, then the old textures. Only names inside
     // the export folder are touched.
     const ExportReportRead previous = readExportReportFrom(exportDir);
@@ -502,6 +520,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         for (const fs::path& old : {previous.report.kit.file, previous.report.kit.layoutFile}) {
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
+    }
+    // The moving pieces of an earlier export go too, even when this one has none, so the engine never reads old ones.
+    for (const fs::directory_entry& entry : fs::directory_iterator(exportDir, ec)) {
+        const std::string name = pathToUtf8(entry.path().filename());
+        const auto ends = [&](const std::string& tail) { return name.size() > tail.size() && name.compare(name.size() - tail.size(), tail.size(), tail) == 0; };
+        if (entry.is_regular_file(ec) && (ends(std::string(kOpeningsFileSuffix)) || ends(std::string(kOpeningsDataSuffix)))) fs::remove(entry.path(), ec);
     }
     const fs::path textures = exportDir / pathFromUtf8(kExportTexturesFolder);
     removeTree(textures);
@@ -518,6 +542,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     if (kitWritten) {
         for (const std::string& name : {out.kit->file, layoutName}) {
+            const fs::path target = exportDir / pathFromUtf8(name);
+            fs::remove(target, ec);
+            moved = moveInto(staging / pathFromUtf8(name), target) && moved;
+        }
+    }
+    if (out.openings) {
+        for (const std::string& name : {out.openings->file, out.openings->data}) {
             const fs::path target = exportDir / pathFromUtf8(name);
             fs::remove(target, ec);
             moved = moveInto(staging / pathFromUtf8(name), target) && moved;
@@ -717,6 +748,9 @@ Json exportReportToJson(const ExportReport& report)
         usedSlots.push_back(std::move(used));
     }
     json["part_slots"] = std::move(usedSlots);
+    json["lightmap_meshes"] = report.lightmapMeshes;
+    json["lod_meshes"] = report.lodMeshes;
+    json["lod_files"] = report.lodFiles;
     json["materials_file"] = pathOrNull(report.materialsFile);
 
     Json steps = Json::array();
@@ -935,6 +969,9 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
                 report.partSlots.push_back(std::move(slot));
             }
         }
+        if (json.contains("lightmap_meshes")) report.lightmapMeshes = whole(json, "lightmap_meshes", "");
+        if (json.contains("lod_meshes")) report.lodMeshes = whole(json, "lod_meshes", "");
+        if (json.contains("lod_files")) report.lodFiles = whole(json, "lod_files", "");
         if (json.contains("materials_file")) {
             const std::string materialsFile = optionalText(json, "materials_file", "");
             if (!materialsFile.empty()) report.materialsFile = pathFromUtf8(materialsFile);

@@ -164,6 +164,27 @@ TEST_CASE("a failed write leaves the old options file", "[core][exportoptions]")
     REQUIRE(readTextFile(dir.path() / "export-options.json") == before);
 }
 
+TEST_CASE("the starter level switch is on by default and round trips", "[core][exportoptions]") {
+    const TempDir dir("options-starter");
+    CHECK(EngineLinkOptions{}.starterLevel);
+    ExportOptions options;
+    options.links[std::string(kUnrealLinkId)].starterLevel = false;
+    plynth::test::requireOk(writeExportOptions(dir.path(), options));
+    const ExportOptionsRead read = readExportOptions(dir.path());
+    plynth::test::requireOk(read.status);
+    CHECK_FALSE(unrealOf(read.options).starterLevel);
+    const nlohmann::json written = nlohmann::json::parse(readTextFile(dir.path() / "export-options.json"));
+    CHECK(written["links"]["unreal"]["starter_level"] == false);
+    CHECK(schemaProblem("export-options.schema.json", written).empty());
+    // A link file that does not name the switch reads with it on.
+    const ExportOptionsRead plain = exportOptionsFromJson(Json::parse(
+        R"({"format": "plynth-export-options", "version": 4, "groups": [], "links": {"unreal": {"gameplay": true}}})"));
+    plynth::test::requireOk(plain.status);
+    CHECK(unrealOf(plain.options).starterLevel);
+    CHECK(exportOptionsFromJson(Json::parse(
+        R"({"format": "plynth-export-options", "version": 4, "groups": [], "links": {"unreal": {"starter_level": 1}}})")).status.ok() == false);
+}
+
 TEST_CASE("the schema takes English group names only", "[core][exportoptions]") {
     const auto problem = [](const std::string& name) {
         nlohmann::json json = {{"format", "plynth-export-options"}, {"version", 4}, {"groups", {{"renames", {{{"group", "a"}, {"name", name}}}}}}};

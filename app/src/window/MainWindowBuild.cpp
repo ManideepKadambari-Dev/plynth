@@ -65,8 +65,20 @@ bool MainWindow::buildBlocked(QString* reason) const
     return false;
 }
 
-// Starts a build of the project as it is in memory.
+// Starts a build of the project as it is in memory. Only the floors that changed are made again when that is safe.
 void MainWindow::startBuild()
+{
+    beginBuild(false);
+}
+
+// Starts a build that makes everything again.
+void MainWindow::startFullBuild()
+{
+    beginBuild(true);
+}
+
+// Starts a build of the project as it is in memory, of everything when full is true.
+void MainWindow::beginBuild(bool full)
 {
     if (workRunning())
         return;
@@ -91,6 +103,7 @@ void MainWindow::startBuild()
     plynth::BuildRequest request;
     request.projectFolder = doc_.folder();
     request.project = doc_.project();
+    request.full = full;
     if (host_->hasLibrary())
         request.library = host_->paths();
     buildProgressText_ = tr("Starting");
@@ -335,6 +348,7 @@ void MainWindow::updateBuildUi()
                                          : blocked ? tr("Open the setup check: %1").arg(reason)
                                                    : tr("Build the building in Blender (Ctrl+B)"));
     buildAction_->setEnabled(!running);
+    buildEverythingAction_->setEnabled(!running);
     cancelBuildAction_->setEnabled(running);
     const bool files = report_ && !report_->blendFile.empty();
     reportAction_->setEnabled(report_.has_value() || buildCheck_.has_value());

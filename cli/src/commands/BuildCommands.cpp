@@ -25,6 +25,7 @@ struct BuildOptions {
     bool quiet = false;
     bool check = false;
     bool noSync = false;
+    bool full = false;
 };
 
 // Writes one progress line: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -156,6 +157,7 @@ Answer buildProject(const RunContext& context, const BuildOptions& options) {
     }
     request.blender = choice.install;
     request.addonSource = blenderUserFolders(choice.install).extensions;
+    request.full = options.full;
 
     std::ostream* progress = options.quiet ? nullptr : context.progress;
     std::optional<BuildStage> lastStage;
@@ -217,6 +219,8 @@ std::vector<CommandSpec> buildCommands() {
         addBlenderOption(sub, options->blender);
         sub.add_flag("--quiet", options->quiet, "Write no progress lines to standard error.");
         sub.add_flag("--check", options->check, "List the problems without running Blender or writing anything.");
+        sub.add_flag("--full", options->full,
+                     "Build everything. Without it, a build after a small edit makes only the floors that changed again.");
         sub.add_flag("--no-sync", options->noSync,
                      "Do not update the linked game engine editors after the build.");
         return [options](const RunContext& context) { return buildProject(context, *options); };
