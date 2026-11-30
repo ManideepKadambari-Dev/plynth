@@ -91,7 +91,7 @@ def slot_name(slot):
 # Returns the material instance for a mesh slot, by its slot name or the name it was imported with.
 def instance_for(ctx, slot):
     for name in user_slots.slot_names(slot):
-        key = ctx.slot_keys.get(name.lower())
+        key = ctx.slot_key(name)
         if key is not None and key in ctx.instances:
             return ctx.instances[key]
     return None

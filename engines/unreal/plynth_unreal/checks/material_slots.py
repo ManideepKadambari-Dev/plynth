@@ -9,11 +9,16 @@ from ..registry import check
 # folder and no material asset is left there. Material instances the user changed are named as a warning.
 @check("material_slots", 50)
 def run(ctx):
-    expected = {}
+    keys = {}
     if ctx.pack:
         keys = dict((entry["key"], entry) for entry in ctx.doc["materials"])
-        expected = dict((slot, ctx.materials_folder + "/" + instance_plan.instance_name(keys[key]))
-                        for slot, key in ctx.slot_keys.items())
+
+    def expected_path(name):
+        key = ctx.slot_key(name)
+        if key is None or key not in keys:
+            return None
+        return ctx.materials_folder + "/" + instance_plan.instance_name(keys[key])
+
     problems = []
     slots = 0
     kept = 0
@@ -34,12 +39,12 @@ def run(ctx):
                 if material_path.startswith(ctx.content_path + "/"):
                     problems.append("%s slot %s still uses %s" % (mesh.get_name(), name, material_path))
                 continue
-            if name.lower() not in expected:
+            wanted = expected_path(name)
+            if wanted is None:
                 problems.append("%s has the slot %s, which the materials file does not name" % (mesh.get_name(), name))
-            elif material_path != expected[name.lower()]:
+            elif material_path != wanted:
                 problems.append("%s slot %s uses %s instead of %s" % (mesh.get_name(), name,
-                                                                     material_path or "no material",
-                                                                     expected[name.lower()]))
+                                                                     material_path or "no material", wanted))
     if not ctx.pack:
         left = [path for path in ue.list_folder(ctx.content_path)
                 if isinstance(ue.load(path), unreal.MaterialInterface)]

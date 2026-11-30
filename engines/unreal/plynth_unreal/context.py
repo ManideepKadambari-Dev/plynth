@@ -44,6 +44,18 @@ class Context:
         self.pieces = []           # the moving pieces: their openings file entry and the package path of their mesh
         self.piece_blueprint = None  # the Blueprint class the moving pieces are placed with, when it was made
 
+    # Returns the materials file key a slot name shows. A part slot the file does not list, such as Glass_o3, shows
+    # what its shorter base name (Glass) shows.
+    def slot_key(self, name):
+        name = name.lower()
+        while name:
+            if name in self.slot_keys:
+                return self.slot_keys[name]
+            if "_" not in name:
+                break
+            name = name.rsplit("_", 1)[0]
+        return None
+
     # Returns the absolute path of a file the job names inside source_folder.
     def source(self, relative):
         return self.source_folder + "/" + relative

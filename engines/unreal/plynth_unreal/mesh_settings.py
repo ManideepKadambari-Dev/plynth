@@ -22,7 +22,7 @@ def slot_blend(ctx, slot):
     if ctx.doc is None:
         return None
     for name in user_slots.slot_names(slot):
-        key = ctx.slot_keys.get(name.lower())
+        key = ctx.slot_key(name)
         for entry in ctx.doc["materials"]:
             if entry["key"] == key:
                 return entry["blend"]

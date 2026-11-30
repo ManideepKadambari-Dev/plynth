@@ -22,6 +22,13 @@ DOC = document([material("Plaster", klass="plaster"), material("OakPlanks")],
 
 class SlotTests(unittest.TestCase):
     # Starts a pretend project with a mesh with three slots and the two instances a send would have made.
+    # A part slot the file does not list shows what its base name shows.
+    def test_slot_key_falls_back_to_the_base_name(self):
+        ctx = fake_engine.context(self.folder, DOC)
+        self.assertEqual(ctx.slot_key("Wall_w1_Left"), "Plaster")
+        self.assertEqual(ctx.slot_key("Floor_f1_extra"), "OakPlanks")
+        self.assertIsNone(ctx.slot_key("Roof_f1"))
+
     def setUp(self):
         self.store = Store()
         self.folder_manager = temp_folder()
