@@ -1,11 +1,17 @@
 import os
 
+import bmesh
+
 from . import Step, count, report
 from .. import fills as fills_package
-from .. import registry
+from ..fills import common
+from .. import meshes, registry
 from ..registry import BUILD_STEPS, OPENING_FILLS
 
 ORDER = 26
+FRAME_PROUD = 0.005
+FRAME_DEPTH = 0.07
+FRAME_DEPTHS = {"fixed_window": 0.07, "window": 0.07, "glass_wall": 0.09, "sliding_door": 0.12}
 
 
 # Returns the fill entry that serves an opening type, or None.
@@ -48,13 +54,59 @@ def build_fill(ctx, floor, opening):
         report(ctx, "fill_failed", "warning", "The opening is too small for a frame.", floor["id"], opening["id"])
         return False
     try:
-        made = entry.build(ctx, floor, opening)
+        made = entry.build(ctx, floor, at_depth(opening))
     except Exception as error:
         report(ctx, "fill_failed", "warning", "The fill could not be made: %s" % error, floor["id"], opening["id"])
         return False
     if made:
         count(ctx, "fills")
     return bool(made)
+
+
+# Returns the opening with its middle moved across the wall by its depth (metres along "right" from the centre
+# line), which is where a fill or a frame is built. An opening with no depth is returned as it is.
+def at_depth(opening):
+    depth = opening.get("depth") or 0.0
+    if not depth:
+        return opening
+    moved = dict(opening)
+    moved["centre"] = [opening["centre"][0] + opening["right"][0] * depth,
+                       opening["centre"][1] + opening["right"][1] * depth]
+    return moved
+
+
+# Returns how deep, across the wall, the frame of an opening is: the door frame stands a little proud of the
+# wall, the others have the depth their fill gives its frame.
+def frame_depth(opening):
+    key = opening.get("fill") or opening.get("type")
+    if key == "door":
+        return opening["thickness"] + 2.0 * FRAME_PROUD
+    if key == "sliding_door":
+        return min(FRAME_DEPTHS[key], opening["thickness"] + 0.01)
+    return FRAME_DEPTHS.get(key, FRAME_DEPTH)
+
+
+# Builds only the frame of an opening, the band between its outline and its inner outline in the frame slot, at
+# its depth, for the opening of a catalog asset that Plynth frames. Returns true when the frame was made.
+def build_frame(ctx, floor, opening):
+    if not opening.get("inner_outline"):
+        report(ctx, "fill_failed", "warning", "The opening is too small for a frame.", floor["id"], opening["id"])
+        return False
+    try:
+        moved = at_depth(opening)
+        place = common.placer(floor, moved)
+        names, slot = common.part_slots(ctx, moved, [("Frame", "frame")])
+        bm = bmesh.new()
+        ring, holes = common.frame_band(moved["outline"], moved["inner_outline"])
+        half = frame_depth(moved) / 2.0
+        meshes.add_prism_uv(bm, ring, holes, -half, half, place, slot[0])
+        kind = "door" if moved.get("type") == "door" else "window"
+        common.finish(ctx, floor, moved, bm, "Frame", kind, names)
+    except Exception as error:
+        report(ctx, "fill_failed", "warning", "The frame could not be made: %s" % error, floor["id"], opening["id"])
+        return False
+    count(ctx, "frames")
+    return True
 
 
 BUILD_STEPS.register("opening_fills", Step(ORDER, "Fitting doors and windows", run))
