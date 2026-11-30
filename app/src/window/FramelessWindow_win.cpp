@@ -77,6 +77,18 @@ LRESULT hitTest(QWidget& window, TitleBar& titleBar, HWND hwnd, LPARAM lParam)
     return HTCLIENT;
 }
 
+// Gives the work area and the whole area of the monitor the window is on, in physical pixels.
+bool monitorAreas(HWND hwnd, RECT& work, RECT& full)
+{
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info))
+        return false;
+    work = info.rcWork;
+    full = info.rcMonitor;
+    return true;
+}
+
 // Asks Windows to tell us when the mouse leaves the non-client area.
 void trackNcLeave(HWND hwnd)
 {
@@ -112,15 +124,28 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         if (!msg->wParam)
             return false;
         auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
-        if (isMaximizedNow(msg->hwnd)) {
-            const UINT dpi = GetDpiForWindow(msg->hwnd);
-            const int frame = GetSystemMetricsForDpi(SM_CXFRAME, dpi)
-                              + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
-            params->rgrc[0].left += frame;
-            params->rgrc[0].right -= frame;
-            params->rgrc[0].top += frame;
-            params->rgrc[0].bottom -= frame;
-        }
+        RECT work{};
+        RECT full{};
+        if (isMaximizedNow(msg->hwnd) && monitorAreas(msg->hwnd, work, full))
+            params->rgrc[0] = work;
+        *result = 0;
+        return true;
+    }
+    case WM_GETMINMAXINFO: {
+        RECT work{};
+        RECT full{};
+        if (!monitorAreas(msg->hwnd, work, full))
+            return false;
+        auto* info = reinterpret_cast<MINMAXINFO*>(msg->lParam);
+        info->ptMaxPosition.x = work.left - full.left;
+        info->ptMaxPosition.y = work.top - full.top;
+        info->ptMaxSize.x = work.right - work.left;
+        info->ptMaxSize.y = work.bottom - work.top;
+        info->ptMaxTrackSize.x = full.right - full.left;
+        info->ptMaxTrackSize.y = full.bottom - full.top;
+        const qreal ratio = window.devicePixelRatioF();
+        info->ptMinTrackSize.x = qRound(window.minimumWidth() * ratio);
+        info->ptMinTrackSize.y = qRound(window.minimumHeight() * ratio);
         *result = 0;
         return true;
     }
