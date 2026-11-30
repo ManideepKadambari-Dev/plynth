@@ -37,6 +37,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <algorithm>
 #include <memory>
 
 namespace plynth::app {
@@ -343,6 +344,7 @@ void MainWindow::updateBuildUi()
         variationsAction_->setEnabled(doc_.hasFolder() && !running);
     openBlenderAction_->setEnabled(files);
     save3dPictureAction_->setEnabled(files && !running);
+    updateSelectionViewButtons();
     const bool checkStale = buildCheck_ && plynth::planFingerprint(doc_.project()) != buildCheck_->planFingerprint;
     buildPanel_->setResults(report_ ? &*report_ : nullptr, stale, buildCheck_ ? &*buildCheck_ : nullptr, checkStale);
     updateExportUi();
@@ -441,17 +443,70 @@ void MainWindow::openBuildFolder()
     QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(plynth::buildFolder(doc_.folder()).wstring())));
 }
 
+// The render options of the 3D page: its named view, roofs and cut.
+plynth::RenderOptions MainWindow::currentRenderOptions() const
+{
+    plynth::RenderOptions options;
+    options.view = preview_->preset() == ModelView::Preset::Top ? plynth::RenderView::Top : plynth::RenderView::ThreeQuarter;
+    options.showRoofs = showRoofs3d();
+    if (cutAtFloor() && !focus_->floorId().isEmpty())
+        options.cutFloor = focus_->floorId().toStdString();
+    return options;
+}
+
+// Turns the three selection buttons of the 3D page on for what the plan selection allows.
+void MainWindow::updateSelectionViewButtons()
+{
+    if (preview_ == nullptr)
+        return;
+    const SelectionKind kind = selection_->kind();
+    const bool built = report_ && !report_->blendFile.empty();
+    preview_->setSelectionChoices(built && (kind == SelectionKind::Item || kind == SelectionKind::Opening),
+                                  built && kind == SelectionKind::Room, built && kind == SelectionKind::Item);
+}
+
+// Puts the 3D page's camera where core's render would for the selection: 0 frames an item or opening, 1 stands in
+// a room, 2 shows one item alone. The plan it draws is the last build, as in the picture.
+void MainWindow::showSelectionIn3d(int mode)
+{
+    if (!doc_.hasFolder() || selection_->isEmpty())
+        return;
+    plynth::RenderOptions options = currentRenderOptions();
+    // The camera fits the page's own shape, so the picture on the page frames the same way as the saved one.
+    if (const ModelView* scene = preview_->scene()) {
+        options.width = std::clamp(scene->width(), plynth::kMinRenderSide, plynth::kMaxRenderSide);
+        options.height = std::clamp(scene->height(), plynth::kMinRenderSide, plynth::kMaxRenderSide);
+    }
+    const std::string id = selection_->id().toStdString();
+    if (mode == 0)
+        options.frame = id;
+    else if (mode == 1)
+        options.inside = plynth::RenderInside{id, std::nullopt, std::nullopt, plynth::kDefaultEyeHeight};
+    else
+        options.isolate = id;
+    const plynth::RenderPlan plan = plynth::prepareRender(doc_.folder(), doc_.project(), options);
+    if (!plan.status.ok()) {
+        statusBar_->showMessage(fromCore(plan.status.message));
+        preview_->clearSelectionView();
+        return;
+    }
+    preview_->showSelectionView(options, plan);
+}
+
 // Saves a picture of the last build as the 3D page shows it: its camera, roofs and cut. It goes through the same
 // render as "plynth render", so both give the same picture for the same view.
 void MainWindow::save3dPicture()
 {
     if (!doc_.hasFolder())
         return;
-    plynth::RenderOptions options;
-    options.view = preview_->preset() == ModelView::Preset::Top ? plynth::RenderView::Top : plynth::RenderView::ThreeQuarter;
-    options.showRoofs = showRoofs3d();
-    if (cutAtFloor() && !focus_->floorId().isEmpty())
-        options.cutFloor = focus_->floorId().toStdString();
+    plynth::RenderOptions options = currentRenderOptions();
+    if (const auto& chosen = preview_->selectionViewOptions()) {
+        options.target = chosen->target;
+        options.frame = chosen->frame;
+        options.inside = chosen->inside;
+        options.isolate = chosen->isolate;
+        options.fieldOfView = chosen->fieldOfView;
+    }
     const std::filesystem::path suggested = doc_.folder() / std::string(plynth::kRendersFolderName) /
                                             (std::string(plynth::renderViewName(options.view)) + ".png");
     const QString file = QFileDialog::getSaveFileName(dialogParent(), tr("Save 3D picture"),

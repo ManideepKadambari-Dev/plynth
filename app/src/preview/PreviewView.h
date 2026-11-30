@@ -3,10 +3,12 @@
 #include "ModelView.h"
 
 #include <plynth/core/Plan.h>
+#include <plynth/core/Render.h>
 
 #include <QWidget>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -41,6 +43,16 @@ public:
     void setPreset(ModelView::Preset preset);
     ModelView::Preset preset() const;
 
+    // Shows what core planned for a selection: the camera of plan and, for an isolated item, only the objects in
+    // plan.showOnly. options are kept so Save 3D picture can repeat the view. A named view button, a new build
+    // or clearSelectionView goes back to the whole building.
+    void showSelectionView(const plynth::RenderOptions& options, const plynth::RenderPlan& plan);
+    void clearSelectionView();
+    // The camera options of the selection view in use, empty when the camera is a named view.
+    const std::optional<plynth::RenderOptions>& selectionViewOptions() const { return selectionOptions_; }
+    // Enables the three selection buttons for what the plan selection allows.
+    void setSelectionChoices(bool canFrame, bool canLookInside, bool canShowOnly);
+
     bool hasModel() const;
     // True when the scene shows nothing or has drawn its loaded model.
     bool pictureReady() const;
@@ -55,6 +67,12 @@ public:
 
 signals:
     void presetChanged();
+    void frameSelectedRequested();
+    void lookInsideRequested();
+    // on is true to show only the selected item, false to show everything again.
+    void showOnlyRequested(bool on);
+    // The loaded model has none of the object names core asked to show, so nothing was hidden.
+    void showOnlyUnavailable();
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -69,6 +87,10 @@ private:
     QLabel* unavailable_ = nullptr;
     QToolButton* topButton_ = nullptr;
     QToolButton* angleButton_ = nullptr;
+    QToolButton* frameButton_ = nullptr;
+    QToolButton* insideButton_ = nullptr;
+    QToolButton* onlyButton_ = nullptr;
+    std::optional<plynth::RenderOptions> selectionOptions_;
     std::filesystem::path fbx_;
     bool showRoofs_ = true;
     QString cutFloorId_;

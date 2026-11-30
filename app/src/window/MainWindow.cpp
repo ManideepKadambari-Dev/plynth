@@ -214,6 +214,17 @@ MainWindow::MainWindow(QWidget* parent)
     centreStack_ = new QStackedWidget(centre);
     centreStack_->addWidget(splitter_);
     preview_ = new PreviewView(centreStack_);
+    connect(preview_, &PreviewView::frameSelectedRequested, this, [this]() { showSelectionIn3d(0); });
+    connect(preview_, &PreviewView::showOnlyUnavailable, this, [this]() {
+        statusBar_->showMessage(tr("The 3D view could not tell the items of this build apart, so it shows the whole building. Build again to refresh it"));
+    });
+    connect(preview_, &PreviewView::lookInsideRequested, this, [this]() { showSelectionIn3d(1); });
+    connect(preview_, &PreviewView::showOnlyRequested, this, [this](bool on) {
+        if (on)
+            showSelectionIn3d(2);
+        else
+            preview_->clearSelectionView();
+    });
     centreStack_->addWidget(preview_);
     centreColumn->addWidget(centreStack_, 1);
     centreColumn->addWidget(floorTabs_);
@@ -1945,6 +1956,7 @@ void MainWindow::refreshOverlay()
 void MainWindow::refreshSelection()
 {
     canvas_->setSelection(selection_->kind(), selection_->id());
+    updateSelectionViewButtons();
     updateToolActions();
     updateDeleteAction();
     updateWallView();
