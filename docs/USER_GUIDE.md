@@ -511,6 +511,24 @@ The stair's whole outline is cut out of the slab, the ceilings below and the roo
 
 A selected stair is amber. Drag its move handle to move it and its rotate handle to turn it. Each drag is one undo step. Delete removes the stair. The **Steps** material picks the material of the steps. Without one, the project default for stairs is used, oak planks to start with.
 
+### Stairs from the catalog
+
+A stair can be built from one asset of the library instead of Plynth's own steps, for a stair with a shape of its own, such as a timber stair with open treads and a rail. Select the stair and choose **Asset** in **Built by** in the Properties panel. A list opens with the assets of the category stair first. Turn on **Show all assets** to list every asset. Pick one and the stair is built from it. Choose **Plynth steps** to go back. A ramp cannot use an asset.
+
+The stair's **Type** still says what kind of stair the asset is: Straight, L shape, U shape or Spiral. Set the type to match the asset. **Turn** says which way an L, U or spiral asset turns. The asset is never mirrored.
+
+**How the asset must be made.** Like every asset, its pivot is the bottom centre of its box. The bottom step is at the front and the stair climbs toward the back. A straight or spiral stair leaves at its back. An L leaves on its turn side near the back. A U comes back out at its front, on its turn side. An asset made another way round is turned once with `assets orient` on the command line.
+
+**Where it goes.** The middle of the asset's front edge goes where the bottom step of a Plynth stair would start, with its back toward the climb. The asset keeps its size on the plan. The box of the asset is the hole cut in the slab, the ceilings below and the floors above, so there is clear height all along the climb. On the plan the stair is drawn as that box, with the asset's name and an arrow along the walk line. The guard round the hole stays open on the side where the stair arrives, and on the upper floor the outline follows the box. Plynth builds no side railings, cheeks or step lights for an asset stair, because the asset brings its own.
+
+**The top step.** **Top step height** is the height of the asset's top step above its bottom. Plynth guesses it from the asset's highest flat place and, when the asset has none, from its height. If the guess is wrong, set it, so the top step meets the floor above. The asset is stretched in height only, never on the plan, so the floor above is met. Plynth stretches it by 10 percent at most. Under that limit the panel says how many percent it stretches. Beyond it the asset stops at 10 percent, and the stair gets a warning that says how far the top step misses the floor above. Pick another asset, or change the ceiling height or the top step height.
+
+**The look.** The **Look** rows of a stair work as they do for furniture. Each material slot of the asset can take a library material, and **Reset** shows the asset's own material again. Each part has a switch to show or hide it, and **Reset look** takes every change off. Changes show in the 3D view after the next build.
+
+**What follows a swap.** Choosing another asset, or going back to Plynth steps, moves the hole, the guard round it and the outline on the floor above to the new box, and takes the look off. Picking the same asset again keeps the look and takes the size the library has now. If the asset is changed in the library later, the stair warns that the asset was resized, and keeps the size it has until you pick the asset again. If the asset is missing or broken, the build makes Plynth's steps for that stair instead, and says so in the Build report.
+
+**Walls.** The box of the asset is checked like any stair outline. A stair that crosses a wall, stands partly outside the floor, or arrives outside every room gets the warnings below.
+
 ### Stair problems
 
 The Properties panel lists the problems of a stair, and the Build report window shows them too. A stair with a warning is still built.
@@ -522,6 +540,9 @@ The Properties panel lists the problems of a stair, and the Build report window 
 | Stair arrives outside every room | warning | The top of the stair is not inside any room of the floor above. |
 | Stair has no floor above | error | The floor above was removed. The stair is left out. Add a floor again, or remove the stair. |
 | Unknown stair type | error | The plan names a type this copy of Plynth does not have. The stair is left out. |
+| Stair asset stretched too far | warning | The asset would have to stretch more than 10 percent to meet the floor above. The message says how far the top step misses. |
+| Stair asset resized | warning | The asset has another size in the library than the stair kept. Pick the asset again to take the new size. |
+| Stair asset missing or broken | error | The asset is not in the library or cannot be read. Plynth's own steps are built instead. |
 
 ## Roofs
 

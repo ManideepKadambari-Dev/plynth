@@ -370,6 +370,10 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         if (!layout.status.ok())
             continue;
         OverlayStair entry = makeOverlayStair(layout, ppm);
+        if (stair.asset) {
+            const std::optional<plynth::AssetRecord> record = catalog ? catalog->asset(stair.asset->id) : std::nullopt;
+            entry.asset = fromCore(record ? record->name : stair.asset->id);
+        }
         QStringList sentences;
         for (const plynth::StairProblem& problem : stairProblems)
             if (problem.stair == stair.id) {

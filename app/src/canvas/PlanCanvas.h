@@ -104,6 +104,7 @@ struct OverlayStair {
     bool problem = false;
     bool ramp = false;
     QString slope;   // a ramp's slope as text, such as "15.0 %"
+    QString asset;   // the name of the asset an asset stair is built from, empty for steps
 };
 
 // One roof section of the shown floor, in scene units. id is "<floor id>:<index>", the way Selection holds it.

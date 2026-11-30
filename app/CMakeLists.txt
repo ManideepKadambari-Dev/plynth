@@ -140,6 +140,8 @@ add_executable(plynth WIN32
     src/panels/ItemLookGroup.cpp
     src/panels/RailingGroup.h
     src/panels/RailingGroup.cpp
+    src/panels/StairAssetGroup.h
+    src/panels/StairAssetGroup.cpp
     src/panels/RightPanel.h
     src/panels/RightPanel.cpp
     src/panels/ToolStrip.h

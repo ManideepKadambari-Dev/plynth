@@ -761,13 +761,15 @@ Adds a stair to a floor. It climbs to the next floor up in the plan, and its ste
 | `--rise <metres\|none>` | Climb this many metres from the floor, from 0.1 to 6, for outside steps or a ramp up to a door or a deck. It needs no floor above and cuts no hole. Default `none`: the stair climbs to the next floor. |
 | `--cheeks on\|off` | Solid side walls along both sides of a straight flight. Default `off`. |
 | `--railing on\|off` | Build the stair's railings. Default `on`. |
+| `--asset <id>` | Build the stair from this catalog asset instead of its steps. See "Stairs from the catalog" below. |
+| `--asset-top <metres>` | The height of the asset's top step above its bottom, when the guess is wrong. Needs `--asset`. |
 
 ```
 plynth stair add --floor f1 --x 1 --y 1
 ```
 
 ```json
-{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"own_rise":null,"ramp":false,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}}
+{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"own_rise":null,"ramp":false,"asset":null,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}}
 ```
 
 | Field | Meaning |
@@ -775,6 +777,7 @@ plynth stair add --floor f1 --x 1 --y 1
 | `to_floor` | The floor the stair reaches. `null` when there is none, and always for outside steps. |
 | `outside`, `cheeks`, `railing` | Whether the stair is outside steps (it has its own rise), has solid side cheeks, and builds its railings. |
 | `own_rise` | The `--rise` the stair was given, or `null` when it climbs to the next floor. |
+| `asset` | `null` for a stair built from steps. For a stair built from a catalog asset: `id`, `size` (`width`, `depth`, `height` in metres, as kept in the plan), `top`, `stretch` (how far the asset must stretch to climb `rise`, 0.1 is 10 percent), `scale_z` (the stretch it gets, at most 10 percent), `materials` (`slot` and `material`) and `hidden_parts`. |
 | `ramp` | `true` for a ramp: one sloped walkway instead of steps. |
 | `rise` | The height climbed, from one level to the next, or `own_rise` when it is set. |
 | `riser_count`, `riser` | The number of steps up and the height of each. A riser is at most 0.19 m and all are equal. |
@@ -808,7 +811,7 @@ plynth stair add --x 6.5 --y 5.5 --rise 0.6 --width 1.2 --cheeks on
 ```
 
 ```json
-{"ok":true,"command":"stair add","result":{"id":"s2","floor":"f1","to_floor":null,"type":"straight","x":6.5,"y":5.5,"rotation":0.0,"width":1.2,"turn":"right","material":null,"outside":true,"cheeks":true,"railing":true,"own_rise":0.6,"ramp":false,"rise":0.6,"riser_count":4,"riser":0.15,"going":0.27,"length":0.81,"footprint":[[5.9,5.5],[7.1,5.5],[7.1,6.31],[5.9,6.31]],"arrival":[6.5,6.31],"problems":[]}}
+{"ok":true,"command":"stair add","result":{"id":"s2","floor":"f1","to_floor":null,"type":"straight","x":6.5,"y":5.5,"rotation":0.0,"width":1.2,"turn":"right","material":null,"outside":true,"cheeks":true,"railing":true,"own_rise":0.6,"ramp":false,"asset":null,"rise":0.6,"riser_count":4,"riser":0.15,"going":0.27,"length":0.81,"footprint":[[5.9,5.5],[7.1,5.5],[7.1,6.31],[5.9,6.31]],"arrival":[6.5,6.31],"problems":[]}}
 ```
 
 `--rise` outside 0.1 to 6 is `invalid_value`, and a value that is not a number is `bad_arguments`.
@@ -820,7 +823,7 @@ plynth stair add --floor f2 --type ramp --x 7 --y -20 --width 3
 ```
 
 ```json
-{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f2","to_floor":"f1","type":"ramp","x":7.0,"y":-20.0,"rotation":0.0,"width":3.0,"turn":"right","material":null,"own_rise":null,"ramp":true,"rise":2.8,"riser_count":15,"riser":0.18667,"going":0.27,"length":18.6667,"footprint":[[5.5,-20.0],[8.5,-20.0],[8.5,-1.3333],[5.5,-1.3333]],"arrival":[7.0,-1.3333],"problems":[]}}
+{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f2","to_floor":"f1","type":"ramp","x":7.0,"y":-20.0,"rotation":0.0,"width":3.0,"turn":"right","material":null,"own_rise":null,"ramp":true,"asset":null,"rise":2.8,"riser_count":15,"riser":0.18667,"going":0.27,"length":18.6667,"footprint":[[5.5,-20.0],[8.5,-20.0],[8.5,-1.3333],[5.5,-1.3333]],"arrival":[7.0,-1.3333],"problems":[]}}
 ```
 
 ### stair set
@@ -834,6 +837,8 @@ Changes a stair. Give the id and at least one option. Everything not given stays
 | `--material <id or none>` | Set the material of the steps, or clear it with `none`. |
 | `--rise <metres or none>` | Make the stair outside steps with this rise, or with `none` a stair to the next floor again. |
 | `--cheeks on\|off`, `--railing on\|off` | As for `stair add`. |
+| `--asset <id\|none>` | Build the stair from this catalog asset, or with `none` from its steps again. Putting on the asset it already has keeps its look and takes the library's size. |
+| `--asset-top <metres>` | Set the height of the asset's top step. The stair must be built from an asset. |
 
 ```
 plynth stair set s1 --type spiral --turn left
@@ -843,7 +848,82 @@ plynth stair set s1 --type spiral --turn left
 plynth stair set s2 --rise 0.45 --railing off
 ```
 
-The answer is the stair entry, as for `stair add`. A stair is not moved between floors: to do that, remove it and add it again. Refusals: `not_found` for an unknown stair or material, `invalid_value` for a bad value, `bad_arguments` when no option is given.
+The answer is the stair entry, as for `stair add`. A stair is not moved between floors: to do that, remove it and add it again. Refusals: `not_found` for an unknown stair, material or asset, `invalid_value` for a bad value, `bad_arguments` when no option is given.
+
+**Stairs from the catalog.** `--asset` builds the stair from one asset of the library instead of Plynth's steps. The stair keeps its `--type`, and the type says what kind of stair the asset is: `straight`, `l_shape`, `u_shape` or `spiral`. A ramp takes no asset. `--turn` says which way an L, U or spiral asset turns. The asset is never mirrored. Any asset that has been measured can be used. An asset made another way round is turned once with `assets orient`.
+
+```
+plynth stair add --floor f1 --x 1 --y 1 --asset oak_stair
+```
+
+```
+plynth stair set s1 --asset-top 3.05
+```
+
+```
+plynth stair set s1 --asset none
+```
+
+The asset's `size` stays in the plan and its box is the hole in the slab, so a swap moves the hole, the guard round it and the outline on the floor above. The asset keeps its size on the plan and is stretched in height only, so the top step meets the floor above. It stretches by at most 10 percent. Beyond that the stair gets the `stair_asset_stretched` warning, which says how far the top step misses. Plynth guesses the top step height from the asset's highest flat place, and `--asset-top` corrects it. No railings, cheeks or step lights are built for an asset stair, because the asset brings its own. The guard round the hole stays. Taking the asset off or swapping to another one clears its look; putting on the same asset again keeps it. An asset that is not in the library, or is broken, builds as the stair type instead. Refusals, with nothing changed: `not_found` for an unknown asset, `invalid_value` for a ramp, for an asset with no size yet ("Refresh it in the Assets window first."), for a top step height that is not above 0 or is above the asset's height, and for `--asset-top` on a stair with no asset, and `bad_arguments` for `--asset-top` without `--asset` on `stair add`, or together with `--asset none`.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `stair_asset_stretched` | warning | The asset would have to stretch more than 10 percent to meet the floor above. The message says how far the top step misses. |
+| `stair_asset_resized` | warning | The asset in the library has another size than the plan kept. Put the asset on again to take its new size. |
+| `stair_slot_missing` | warning | A material slot of the look is not in the asset any more. The material is not put on. |
+| `stair_part_missing` | warning | A hidden part is not in the asset any more. |
+
+### stair look
+
+Shows the material slots and the parts of a stair built from an asset, with what is set on them. With `--reset` it takes every material and every hidden part off the stair. It works like `item look`.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | The stair. It must be built from an asset. |
+| `--reset` | Take every material and every hidden part off. |
+| `--library <folder>` | The library to read the asset from. Default: the settings' library. |
+
+```
+plynth stair look s1
+```
+
+```json
+{"ok":true,"command":"stair look","result":{"stair":"s1","asset":"oak_stair","parts_known":true,"slots":[{"slot":"Wood","material":null,"in_asset":true},{"slot":"Metal","material":null,"in_asset":true}],"parts":[{"part":"stair_01","hidden":false,"materials":["Wood"],"in_asset":true},{"part":"rail_01","hidden":false,"materials":["Metal"],"in_asset":true}],"customised":false}}
+```
+
+`material` is the library material on the slot, or `null` for the asset's own. `hidden` says whether the part is left out of the build. `in_asset` is `false` for a slot or part the stair holds but the asset no longer has. `parts_known` is `false` for an asset imported before its parts were listed. The look warnings (`stair_slot_missing`, `stair_part_missing`) come with the answer. A stair without an asset is `invalid_value`, and an unknown stair or an asset that is not in the library is `not_found`.
+
+### stair material
+
+Puts a library material on one material slot of a stair's asset, or takes it off with `none`. The answer is the same as `stair look`.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | The stair. |
+| `--slot <name>` | Required. A material slot of the asset. `stair look` lists them. |
+| `--material <id\|none>` | Required. A library material id, or `none` to show the asset's own material. |
+
+```
+plynth stair material s1 --slot Wood --material red_brick
+```
+
+An unknown slot is `not_found`, and the message lists the slots the asset has. An unknown material is `not_found`.
+
+### stair hide
+
+Hides one part of a stair's asset, or shows it again with `--show`. The answer is the same as `stair look`.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | The stair. |
+| `--part <name>` | Required. A part of the asset. `stair look` lists them. |
+| `--show` | Show the part again instead of hiding it. |
+
+```
+plynth stair hide s1 --part rail_01
+```
+
+An unknown part is `not_found`. An asset imported before its parts were listed is `invalid_value`.
 
 ### stair remove
 
@@ -866,7 +946,7 @@ plynth stair list --floor f1
 ```
 
 ```json
-{"ok":true,"command":"stair list","result":{"stairs":[{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"own_rise":null,"ramp":false,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}]}}
+{"ok":true,"command":"stair list","result":{"stairs":[{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"own_rise":null,"ramp":false,"asset":null,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}]}}
 ```
 
 An unknown `--floor` is `not_found`.
