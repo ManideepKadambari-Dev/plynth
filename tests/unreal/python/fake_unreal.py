@@ -1,0 +1,115 @@
+import sys
+import types
+
+
+# A stand-in for the engine's python module, only for these plain tests. It records what a graph build does.
+class Expression:
+    # Makes an expression that remembers the properties set on it.
+    def __init__(self):
+        self.properties = {}
+
+    # Remembers a property.
+    def set_editor_property(self, name, value):
+        self.properties[name] = value
+
+    # Returns a remembered property.
+    def get_editor_property(self, name):
+        return self.properties.get(name)
+
+    # Accepts the material function the engine call takes.
+    def set_material_function(self, function):
+        self.properties["material_function"] = function
+
+
+class Recorder:
+    # Starts with nothing made and nothing connected.
+    def __init__(self):
+        self.made = []
+        self.links = []
+        self.outputs = {}
+        self.functions_exist = True
+        self.refuse = set()
+
+
+RECORDER = Recorder()
+
+
+class LinearColor:
+    # Holds four numbers.
+    def __init__(self, red=0.0, green=0.0, blue=0.0, alpha=1.0):
+        self.values = (red, green, blue, alpha)
+
+
+class MaterialEditingLibrary:
+    # Makes an expression of a class and remembers it.
+    @staticmethod
+    def create_material_expression(material, expression_class, x, y):
+        made = expression_class()
+        RECORDER.made.append(made)
+        return made
+
+    # Remembers a link, unless the test refused its target input.
+    @staticmethod
+    def connect_material_expressions(source, output, target, target_input):
+        if target_input in RECORDER.refuse:
+            return False
+        RECORDER.links.append((source, output, target, target_input))
+        return True
+
+    # Remembers which expression feeds a material output.
+    @staticmethod
+    def connect_material_property(source, output, prop):
+        RECORDER.outputs[prop] = source
+        return True
+
+    @staticmethod
+    def delete_all_material_expressions(material):
+        pass
+
+    @staticmethod
+    def layout_material_expressions(material):
+        pass
+
+    @staticmethod
+    def recompile_material(material):
+        pass
+
+
+class EnumStandIn:
+    # Names an enum so a value reads as Enum.VALUE.
+    def __init__(self, name):
+        self.name = name
+
+    # Returns the value text for a member name.
+    def __getattr__(self, item):
+        return "%s.%s" % (self.name, item)
+
+
+ENUMS = ("BlendMode", "MaterialShadingModel", "RefractionMode", "TranslucencyLightingMode", "MaterialSamplerType",
+         "TextureCompressionSettings", "TextureGroup", "MaterialProperty")
+
+
+# Returns a function object, or None when the test says the engine does not have it.
+def load_object(outer, path):
+    return object() if RECORDER.functions_exist else None
+
+
+# Makes any engine class a test asks for, named like it, so class lookups work.
+def module_getattr(name):
+    if name.startswith("__"):
+        raise AttributeError(name)
+    if name in ENUMS:
+        return EnumStandIn(name)
+    base = Expression if name.startswith("MaterialExpression") else object
+    return type(name, (base,), {})
+
+
+# Puts the stand-in in place of the engine's module and returns it.
+def install():
+    module = types.ModuleType("unreal")
+    module.__getattr__ = module_getattr
+    module.LinearColor = LinearColor
+    module.MaterialEditingLibrary = MaterialEditingLibrary
+    module.load_object = load_object
+    sys.modules["unreal"] = module
+    return module
