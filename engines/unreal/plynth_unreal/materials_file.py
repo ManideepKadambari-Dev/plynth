@@ -9,6 +9,8 @@ BLENDS = ("opaque", "masked", "translucent")
 CLASSES = ("metal", "wood", "stone", "brick", "concrete", "plaster", "ceramic", "glass", "fabric", "plastic",
            "ground", "light", "other")
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
+# The packed image: occlusion in R, roughness in G, metallic in B, linear. Optional in a material's textures.
+PACKED_CHANNEL = "orm"
 
 KEY = re.compile(r"^[A-Za-z0-9_]+$")
 TEXTURE_FILE = re.compile(r"^Textures/[A-Za-z0-9_.-]+$")
@@ -99,6 +101,10 @@ def validate_material(entry, where):
         if file is not None and (not isinstance(file, str) or not TEXTURE_FILE.match(file)
                                  or file.split("/")[-1].replace(".", "") == ""):
             fail("%s.textures.%s" % (where, channel), "is not a file in Textures/")
+    packed = entry["textures"].get("orm")
+    if packed is not None and (not isinstance(packed, str) or not TEXTURE_FILE.match(packed)
+                               or packed.split("/")[-1].replace(".", "") == ""):
+        fail(where + ".textures.orm", "is not a file in Textures/")
     need(entry["values"], where + ".values", ("base_color", "roughness", "metallic", "opacity"))
     numbers(entry["values"]["base_color"], where + ".values.base_color", 3)
     for name in ("roughness", "metallic", "opacity"):
@@ -135,8 +141,8 @@ def texture_list(doc):
     found = {}
     names = set()
     for entry in doc["materials"]:
-        for channel in CHANNELS:
-            file = entry["textures"][channel]
+        for channel in CHANNELS + (PACKED_CHANNEL,):
+            file = entry["textures"].get(channel)
             if file is None or file in found:
                 continue
             name = texture_asset_name(file)

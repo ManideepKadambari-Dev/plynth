@@ -132,6 +132,44 @@ class InstancePlanTests(unittest.TestCase):
         self.assertEqual(instance_plan.class_instance_name(material("M", blend="masked", klass="fabric")),
                          "MI_Class_Fabric_Masked")
 
+    def test_a_packed_image_is_listed_as_a_linear_orm_texture(self):
+        packed = material("Packed", textures={"base_color": "Textures/Packed_BaseColor.jpg",
+                                              "orm": "Textures/Packed_ORM.png"})
+        doc = document([packed], [])
+        materials_file.validate(doc)
+        listed = materials_file.texture_list(doc)
+        self.assertEqual([(item["asset"], item["channel"], item["srgb"]) for item in listed],
+                         [("T_Packed_BaseColor", "base_color", True), ("T_Packed_ORM", "orm", False)])
+
+    def test_a_bad_packed_image_name_is_refused(self):
+        packed = material("Packed", textures={"orm": "../x.png"})
+        with self.assertRaises(LinkError) as caught:
+            materials_file.validate(document([packed], []))
+        self.assertIn("textures.orm", caught.exception.message)
+
+    def test_a_material_without_the_orm_field_still_reads(self):
+        entry = oak()
+        entry["textures"].pop("orm", None)
+        materials_file.validate(document([entry], []))
+
+    def test_the_packed_image_turns_on_the_packed_switch_and_sets_the_map(self):
+        packed = material("Packed", textures={"orm": "Textures/Packed_ORM.png"})
+        wanted = instance_plan.plan(packed, {"Textures/Packed_ORM.png": "T_Packed_ORM"})
+        self.assertEqual(wanted["switches"], {"UsePackedORM": True})
+        self.assertEqual(wanted["textures"], {"ORMMap": "T_Packed_ORM"})
+
+    def test_the_orm_texture_gets_mask_compression_and_no_srgb(self):
+        from fake_engine import Obj
+        from plynth_unreal import texture_settings
+        texture = Obj(srgb=True, compression_settings=None, flip_green_channel=False)
+        texture_settings.apply(texture, "orm", False)
+        self.assertEqual(texture.props["compression_settings"], "TextureCompressionSettings.TC_MASKS")
+        self.assertFalse(texture.props["srgb"])
+        self.assertEqual(texture_settings.problem(texture, "orm", False), "")
+        texture.props["srgb"] = True
+        self.assertIn("sRGB", texture_settings.problem(texture, "orm", False))
+        self.assertEqual(texture_settings.sampler("orm"), "MaterialSamplerType.SAMPLERTYPE_MASKS")
+
 
 if __name__ == "__main__":
     unittest.main()

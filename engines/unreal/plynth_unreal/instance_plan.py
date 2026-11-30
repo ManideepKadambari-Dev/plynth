@@ -55,6 +55,10 @@ def plan(entry, texture_assets):
             switch_name, map_name, _ = MAP_PARAMETERS[channel]
             switches[switch_name] = True
             textures[map_name] = texture_assets[file]
+    packed = entry["textures"].get("orm")
+    if packed is not None:
+        switches["UsePackedORM"] = True
+        textures["ORMMap"] = texture_assets[packed]
     values = entry["values"]
     if "base_color" in channels and entry["textures"]["base_color"] is None:
         if not close_all(values["base_color"], VALUE_DEFAULTS["BaseColor"]):
