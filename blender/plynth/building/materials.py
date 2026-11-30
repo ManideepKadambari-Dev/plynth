@@ -98,8 +98,9 @@ def run(ctx):
     scale_uvs(objects, tiles)
     ctx.state["built_materials"] = built
     ctx.state["material_tiles"] = tiles
-    ctx.state["built_objects"] = [{"name": o.name, "slots": [m.name if m else "" for m in o.data.materials]}
-                                  for o in sorted(objects, key=lambda o: o.name)]
+    ctx.state["built_objects"] = sorted(
+        [{"name": o.name, "slots": [m.name if m else "" for m in o.data.materials]} for o in objects]
+        + ctx.state.get("item_objects", []), key=lambda entry: entry["name"])
 
 
 # Gives objects made after this step (trim, railings) their materials the same way: a slot no earlier object
@@ -152,6 +153,36 @@ def finish_late_objects(ctx, objects):
     for obj in sorted(objects, key=lambda o: o.name):
         listed.append({"name": obj.name, "slots": [m.name if m else "" for m in obj.data.materials]})
     listed.sort(key=lambda entry: entry["name"])
+
+
+# Returns the Blender material that puts the library material of one slot override on a placed asset, made once
+# for each build slot and kept in ctx.state, or None when the maps do not load (material_failed, and the asset
+# keeps its own material). The images use the asset's own UVs, one UV unit is one tile, so the tile size is
+# not applied. The material is listed for materials.json with the asset it was first made for.
+def item_slot_material(ctx, asset_id, entry):
+    made = ctx.state.setdefault("item_materials", {})
+    uv_map = ctx.state.get("asset_uv_maps", {}).get((asset_id, entry["slot"]))
+    name = entry["build_slot"] if not uv_map else "%s_%s" % (entry["build_slot"], uv_map)
+    if name in made:
+        return made[name]
+    library = {m["id"]: m for m in ctx.params.get("materials", [])}.get(entry["material"])
+    made[name] = None
+    if library is None:
+        return None
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    maps = {k: (v.replace("\\", "/") if v else None) for k, v in library["maps"].items()}
+    try:
+        shading.apply_maps(mat, maps, uv_map)
+    except shading.MapError as error:
+        report(ctx, "material_failed", "warning", "The material %s could not be loaded: %s" % (
+            entry["material"], error), None, None)
+        bpy.data.materials.remove(mat)
+        return None
+    ctx.state.setdefault("asset_materials", []).append({
+        "name": mat.name, "material": entry["material"], "surface": None, "asset": asset_id, "maps": maps,
+        "alpha_mode": "blend" if maps.get("opacity") else "opaque", "tile_size": library["tile_size"]})
+    made[name] = mat
+    return mat
 
 
 # Returns True for a light strip slot with no material of its own, which gets the built-in light strip look.

@@ -2,18 +2,20 @@ import os
 import re
 
 import bpy
+from mathutils import Matrix
 
-from . import Step, count, report
+from . import Step, count, materials, report
 from .. import meshes, shading
 from ..registry import BUILD_STEPS
 
 ORDER = 60
 
 
-# Appends every asset the items use once, then places each item as an instance of its asset collection. The
-# appended collections stay out of the scene. An asset that cannot be loaded leaves out its items and each one
-# is reported at its marker.
+# Appends every asset the items use once, then places each item as an instance of its asset collection, or as a
+# real copy of its objects when it has its own materials or hidden parts. The appended collections stay out of
+# the scene. An asset that cannot be loaded leaves out its items and each one is reported at its marker.
 def run(ctx):
+    ctx.state["asset_uv_maps"] = {}
     loaded = {}
     failed = {}
     for asset in ctx.params["assets"]:
@@ -33,7 +35,10 @@ def run(ctx):
                 report(ctx, "asset_load_failed", "error", "The asset %s could not be loaded: %s" % (item["asset"], why),
                        floor["id"], item["id"])
                 continue
-            place(ctx, floor, item, collection)
+            if item.get("materials") or item.get("hidden_parts"):
+                place_copy(ctx, floor, item, collection)
+            else:
+                place(ctx, floor, item, collection)
             count(ctx, "items")
 
 
@@ -42,6 +47,7 @@ def run(ctx):
 # suffix when another asset had the same name. Returns one entry for the materials file per material.
 def prepare_materials(ctx, asset, collection):
     wanted = {entry["name"]: entry["maps"] for entry in asset.get("materials", [])}
+    by_name = {entry["name"]: entry for entry in asset.get("materials", [])}
     found = []
     for obj in collection.all_objects:
         if obj.type != "MESH":
@@ -54,9 +60,11 @@ def prepare_materials(ctx, asset, collection):
         name = mat.name if mat.name in wanted else re.sub(r"\.\d{3}$", "", mat.name)
         if name not in wanted:
             continue
-        maps = {k: (v.replace("\\", "/") if v else None) for k, v in wanted[name].items()}
+        maps = {k: (v.replace("\\", "/") if v else None) for k, v in wanted[name].items() if k != "uv_map"}
+        uv_map = wanted[name].get("uv_map") or by_name[name].get("uv_map") or None
+        ctx.state["asset_uv_maps"][(asset["id"], name)] = uv_map
         try:
-            shading.apply_maps(mat, maps)
+            shading.apply_maps(mat, maps, uv_map)
         except shading.MapError as error:
             report(ctx, "material_failed", "warning", "The material %s of asset %s could not be loaded: %s" % (
                 name, asset["id"], error), None, None)
@@ -104,6 +112,60 @@ def place(ctx, floor, item, collection):
     empty["plynth_kind"] = "item"
     empty["plynth_asset"] = item["asset"]
     ctx.state["collections"][floor["id"]].objects.link(empty)
+
+
+# Returns a name without the number Blender adds to a repeated name.
+def plain_name(name):
+    return re.sub(r"\.\d{3}$", "", name)
+
+
+# Makes one item with its own look as a real mesh instead of an instance: a copy of the asset's objects without
+# the hidden parts, joined into one object named like the instance empty would be, with the library material of
+# each listed slot on every face of that slot. A slot whose material is missing keeps the asset's own material.
+# The mesh takes the empty's place, name, kind and plan id, so collision and export treat it like any item.
+def place_copy(ctx, floor, item, collection):
+    hidden = {plain_name(name) for name in item.get("hidden_parts", [])}
+    overrides = {}
+    for entry in item.get("materials", []):
+        if entry.get("material"):
+            overrides[entry["slot"]] = materials.item_slot_material(ctx, item["asset"], entry)
+    name = "%s_%s" % (item["asset"], item["id"])
+    shift = Matrix.Translation(-collection.instance_offset)
+    parts = []
+    for source in sorted(collection.all_objects, key=lambda o: o.name):
+        if source.type != "MESH" or plain_name(source.name) in hidden:
+            continue
+        mesh = source.data.copy()
+        matrix = shift @ source.matrix_world
+        mesh.transform(matrix)
+        if matrix.determinant() < 0:
+            mesh.flip_normals()
+        for index, mat in enumerate(mesh.materials):
+            if mat is not None and overrides.get(plain_name(mat.name)) is not None:
+                mesh.materials[index] = overrides[plain_name(mat.name)]
+        parts.append(bpy.data.objects.new(source.name, mesh))
+    target = ctx.state["collections"][floor["id"]]
+    for part in parts:
+        target.objects.link(part)
+    if not parts:
+        joined = bpy.data.objects.new(name, None)
+        joined.empty_display_size = 0.1
+        target.objects.link(joined)
+    else:
+        joined = parts[0]
+        if len(parts) > 1:
+            with bpy.context.temp_override(active_object=joined, object=joined, selected_objects=parts,
+                                           selected_editable_objects=parts):
+                bpy.ops.object.join()
+        joined.name = name
+        joined.data.name = name
+        ctx.state.setdefault("item_objects", []).append(
+            {"name": joined.name, "slots": [m.name if m else "" for m in joined.data.materials]})
+    joined.location = tuple(item["location"])
+    joined.rotation_euler = (0.0, 0.0, item["rotation_z"])
+    joined["plynth_id"] = item["id"]
+    joined["plynth_kind"] = "item"
+    joined["plynth_asset"] = item["asset"]
 
 
 BUILD_STEPS.register("assets", Step(ORDER, "Placing furniture", run))

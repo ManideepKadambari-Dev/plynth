@@ -1,8 +1,10 @@
 import math
+import re
 
 import bmesh
 import bpy
 import numpy as np
+from mathutils import Matrix
 
 from . import Step, count, report
 from ..quality import collision as quality_collision
@@ -384,17 +386,22 @@ def add_object(name, mesh, collection, target_name, plan_id):
     return obj
 
 
-# Returns the convex hull mesh of every mesh of an asset collection in the asset's own space (the asset's
-# collection origin), or None when there is no solid hull.
-def hull_mesh(name, asset_collection):
+# Returns a name without the number Blender adds to a repeated name.
+def plain_name(name):
+    return re.sub(r"\.\d{3}$", "", name)
+
+
+# Returns the convex hull mesh of every mesh of an asset collection, except the objects named in hidden, in the
+# asset's own space (the asset's collection origin), or None when there is no solid hull.
+def hull_mesh(name, asset_collection, hidden=()):
     parts = []
     for source in asset_collection.all_objects:
-        if source.type != "MESH" or len(source.data.vertices) == 0:
+        if source.type != "MESH" or len(source.data.vertices) == 0 or plain_name(source.name) in hidden:
             continue
         local = np.empty(len(source.data.vertices) * 3, dtype=np.float64)
         source.data.vertices.foreach_get("co", local)
         local = local.reshape(-1, 3)
-        matrix = np.array(source.matrix_world)
+        matrix = np.array(Matrix.Translation(-asset_collection.instance_offset) @ source.matrix_world)
         parts.append(local @ matrix[:3, :3].T + matrix[:3, 3])
     if not parts:
         return None
@@ -404,10 +411,12 @@ def hull_mesh(name, asset_collection):
 # Makes the hull object of one item, sharing the mesh of its asset's hull, placed where the item is.
 def make_item_hull(ctx, floor, item, empty, collection, hulls):
     asset = item["asset"]
-    if asset not in hulls:
+    hidden = tuple(sorted(plain_name(name) for name in item.get("hidden_parts", [])))
+    key = (asset, hidden)
+    if key not in hulls:
         source = ctx.state.get("asset_collections", {}).get(asset)
-        hulls[asset] = hull_mesh("%s_%s" % (asset, COLLISION_WORD), source) if source is not None else None
-    mesh = hulls[asset]
+        hulls[key] = hull_mesh("%s_%s" % (asset, COLLISION_WORD), source, hidden) if source is not None else None
+    mesh = hulls[key]
     if mesh is None:
         report(ctx, "collision_failed", "warning", "The furniture %s has no collision hull." % item["id"],
                floor["id"], item["id"])
