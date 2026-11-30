@@ -378,6 +378,31 @@ function Start-Editor {
     return $proc
 }
 
+# Measures a night picture: its mean brightness (0 to 255) and how many pixels are almost white, which is what a
+# glowing light strip gives. A black picture or one with no glow fails.
+function Measure-NightPicture([string]$path) {
+    if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object System.Drawing.Bitmap $path
+    try {
+        $sum = 0.0
+        $bright = 0
+        $count = 0
+        for ($y = 0; $y -lt $bitmap.Height; $y += 2) {
+            for ($x = 0; $x -lt $bitmap.Width; $x += 2) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                $value = 0.2126 * $pixel.R + 0.7152 * $pixel.G + 0.0722 * $pixel.B
+                $sum += $value
+                if ($value -gt 200) { $bright++ }
+                $count++
+            }
+        }
+        $mean = $sum / [Math]::Max(1, $count)
+        $passed = $mean -ge 6 -and $mean -le 120 -and $bright -ge 3
+        return @{ Passed = $passed; Note = ('mean brightness {0:N1}, {1} glowing sample points' -f $mean, $bright) }
+    } finally { $bitmap.Dispose() }
+}
+
 # Prints the table of every step and saves it in the run folder, and gives the number of failed steps.
 function Write-Summary {
     $lines = @('', 'Headless Unreal run', "Run folder: $script:run", '')
@@ -563,6 +588,9 @@ try {
             $null = Invoke-Send $label $first[$NightSample]
             $strips = @(Get-Assets $firstSends[$NightSample] @('material_instance') | Where-Object { $_.path -match 'Light_?Strip' })
             Add-Step "${label}: the light strip has its own material instance" ($strips.Count -gt 0) 'look at the night picture: the strips must glow'
+            $picture = Join-Path (Join-Path $script:run 'shots') "$label.png"
+            $measured = Measure-NightPicture $picture
+            Add-Step "${label}: the picture shows the building and glowing strips" $measured.Passed $measured.Note
         }
         $lit = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
             (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')

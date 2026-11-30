@@ -7,6 +7,8 @@ SUN_LUX = 12.0
 SUN_KELVIN = 4300.0
 EXPOSURE_BIAS = 1.5
 NIGHT_EXPOSURE_BIAS = 4.0
+MOON_LUX = 1.0
+MOON_KELVIN = 8500.0
 
 
 # Returns the first actor of a class in the open level, or a new one at the given place.
@@ -60,11 +62,13 @@ def finish():
     actor_of(unreal.SkyLight).get_editor_property("light_component").recapture_sky()
 
 
-# Turns the scene into a night: no sun, a faint sky and a higher exposure, so emissive light strips show. Run
+# Turns the scene into a night: a faint cool moon, a faint sky and a higher exposure, so emissive light strips show. Run
 # finish after it, as after setup, and setup again to get back to golden hour.
 def night():
     sun = actor_of(unreal.DirectionalLight)
-    sun.get_editor_property("directional_light_component").set_intensity(0.0)
+    moon = sun.get_editor_property("directional_light_component")
+    moon.set_editor_property("temperature", MOON_KELVIN)
+    moon.set_intensity(MOON_LUX)
     actor_of(unreal.SkyLight).get_editor_property("light_component").set_editor_property("intensity", 0.03)
     volume = actor_of(unreal.PostProcessVolume)
     settings = volume.get_editor_property("settings")
