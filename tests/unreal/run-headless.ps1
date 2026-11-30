@@ -6,15 +6,17 @@ param(
     [string]$Tools = '',
     [string]$Blender = '',
     [string]$Endpoint = '239.0.0.1:6866',
-    [string[]]$Samples = @('house', 'apartment'),
+    [string[]]$Samples = @('house', 'apartment', 'modern-villa'),
     [string]$ChangeSample = 'house',
+    [string]$NightSample = 'modern-villa',
     [int]$FirstStartMinutes = 90,
     [int]$StepMinutes = 40
 )
 
 # Runs the Unreal Engine link against a real Unreal Editor with no window: a copy of the test project, every
-# sample project sent with the self check, a second send after a plan change, Pack with materials off and
-# Grouped on. Every answer, report and screenshot lands in one run folder. Works in Windows PowerShell 5.1.
+# sample project sent with the self check, a second send after a plan change that also swaps the engine's own
+# material onto one wall slot and checks it is kept, night pictures of the villa with its glowing light strips,
+# Pack with materials off and Grouped on. Every answer, report and screenshot lands in one run folder. Works in Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
@@ -187,12 +189,12 @@ function Invoke-Build([string]$label, [string]$project) {
 # Sends one project copy to the test editor with the self check and a screenshot, and records the step. Every
 # sample lands at the origin, so the other buildings are moved out of sight first and this one's actors, when
 # an earlier send placed them, back to the origin.
-function Invoke-Send([string]$label, [string]$project) {
+function Invoke-Send([string]$label, [string]$project, [string[]]$extra = @()) {
     $shot = Join-Path $script:shots "$label.png"
     $keep = if ($script:buildingTags.ContainsKey($project)) { $script:buildingTags[$project] } else { '' }
     $parked = Invoke-EditorPython ($script:parkCode -replace 'KEEP_TAG', $keep)
     if (-not $parked) { Write-Host '      the other buildings could not be moved out of sight' }
-    $call = Invoke-Plynth "$label-send" @('link', 'unreal', 'send', '--project', $project, '--editor', $script:nodeId, '--self-check', '--screenshot', $shot)
+    $call = Invoke-Plynth "$label-send" (@('link', 'unreal', 'send', '--project', $project, '--editor', $script:nodeId, '--self-check', '--screenshot', $shot) + $extra)
     Save-LinkFiles $project $call.Name
     $job = Join-Path $project 'build/links/unreal/unreal_job.json'
     if (Test-Path $job) {
@@ -521,7 +523,8 @@ try {
         Add-Step "${label}: wall $($wall.id) raised to $height m" (-not $problem) $problem
         $built = Invoke-Build $label $copy
         if (-not (Get-AnswerProblem $built)) {
-            $second = Invoke-Send $label $copy
+            $probeSlot = "Wall_$($wall.id)_Left"
+            $second = Invoke-Send $label $copy @('--swap-probe', $probeSlot)
             if (-not (Get-AnswerProblem $second)) {
                 $before = @(Get-Actors $firstSends[$ChangeSample] | ForEach-Object { $_.label } | Sort-Object)
                 $after = @(Get-Actors $second | ForEach-Object { $_.label } | Sort-Object)
@@ -533,8 +536,31 @@ try {
                 $passed = $same -and $before.Count -gt 0 -and $spawned.Count -eq 0 -and $created.Count -eq 0
                 $note = "$($after.Count) actors, same labels $same, $($spawned.Count) spawned; meshes $($updated.Count) updated, $($created.Count) created"
                 Add-Step "${label}: actors kept and meshes updated in place" $passed $note
+                $secondResult = Get-Value $second.Answer 'result'
+                $kept = @(Get-List (Get-Value $secondResult 'user_slots') | Where-Object { $_.slot -ieq $probeSlot -and $_.state -eq 'kept' })
+                $probeCheck = @(Get-List (Get-Value $secondResult 'checks') | Where-Object { $_.id -eq 'user_slots' })
+                $probePassed = $kept.Count -gt 0 -and $probeCheck.Count -gt 0 -and $probeCheck[0].status -eq 'pass'
+                $checkNote = if ($probeCheck.Count) { $probeCheck[0].status } else { 'missing' }
+                Add-Step "${label}: the engine's own material on $probeSlot is kept" $probePassed "$($kept.Count) kept in the result, check $checkNote"
+                $materialsFile = Get-Value (Get-Value $secondResult 'export') 'materials_file'
+                Add-Step "${label}: the report names the materials file" ([bool]$materialsFile) "$materialsFile"
             }
         }
+    }
+
+    if ($first.ContainsKey($NightSample) -and $firstSends.ContainsKey($NightSample)) {
+        $label = "$NightSample-night"
+        $dark = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.night()') -and
+            (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+        Add-Step "${label}: the test level is set to night" $dark ''
+        if ($dark) {
+            $null = Invoke-Send $label $first[$NightSample]
+            $strips = @(Get-Assets $firstSends[$NightSample] @('material_instance') | Where-Object { $_.path -match 'Light_?Strip' })
+            Add-Step "${label}: the light strip has its own material instance" ($strips.Count -gt 0) 'look at the night picture: the strips must glow'
+        }
+        $lit = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
+            (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+        Add-Step 'the test level is back at golden hour' $lit ''
     }
 
     $baseName = Get-Value ([System.IO.File]::ReadAllText((Join-Path $repo "samples\projects\$ChangeSample\project.json")) | ConvertFrom-Json) 'name'

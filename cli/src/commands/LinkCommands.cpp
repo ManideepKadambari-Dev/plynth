@@ -26,6 +26,7 @@ struct LinkArgs {
     std::string library;
     std::string editor;
     std::string screenshot;
+    std::string swapProbe;
     bool force = false;
     bool selfCheck = false;
     bool quiet = false;
@@ -211,6 +212,9 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
     if (!args.screenshot.empty() && !args.selfCheck) {
         return badArguments(command, "bad_arguments", "--screenshot needs --self-check.");
     }
+    if (!args.swapProbe.empty() && !args.selfCheck) {
+        return badArguments(command, "bad_arguments", "--swap-probe needs --self-check.");
+    }
     Answer failed;
     if (refuseEmptyBlender(command, args.blender, failed)) {
         return failed;
@@ -240,6 +244,7 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
     request.settings.force = args.force;
     request.editor = args.editor;
     request.selfCheck = args.selfCheck;
+    request.swapProbe = args.swapProbe;
     if (!args.screenshot.empty()) {
         request.screenshot = userPath(context, args.screenshot);
     }
@@ -255,6 +260,13 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
         if (check.status == "fail") {
             answer.warnings.push_back({"check_failed", "The check '" + check.id + "' failed in " +
                                                            std::string(link.name()) + ": " + check.message});
+        }
+    }
+    for (const EngineSlotResult& slot : report.userSlots) {
+        if (slot.state == "gone") {
+            answer.warnings.push_back({"user_slot_gone", "The slot " + slot.slot + " is no longer in the building, so "
+                                                         "the material you put on it in " + std::string(link.name()) +
+                                                         " (" + slot.material + ") is not used."});
         }
     }
     return answer;
@@ -392,6 +404,10 @@ void addSendOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_flag("--self-check", args.selfCheck, "Let the editor check the import afterwards. For tests.");
     sub.add_option("--screenshot", args.screenshot, "With --self-check: save a picture of the level to this file.")
         ->type_name("file");
+    sub.add_option("--swap-probe", args.swapProbe,
+                   "With --self-check: put the engine's own material on this slot first and check that the import "
+                   "keeps it. For tests.")
+        ->type_name("slot");
     sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
 }
 

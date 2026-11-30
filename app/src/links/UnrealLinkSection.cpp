@@ -531,6 +531,8 @@ void UnrealLinkSection::addLastSend()
                tr("%1, version %2").arg(projectOf(*r.target), fromCore(r.target->engineVersion)), false);
     if (!r.contentPath.empty())
         addRow(grid, tr("Folder"), fromCore(r.contentPath), true);
+    if (!r.exported.materialsFile.empty())
+        addRow(grid, tr("Materials file"), nativePath(r.exported.materialsFile), true);
     addRow(grid, tr("Choices"),
            QStringList{r.packMaterials ? tr("Pack with materials") : tr("Meshes only"),
                        r.grouped ? tr("Grouped") : tr("One building asset")}
@@ -597,6 +599,23 @@ void UnrealLinkSection::addLastSend()
         if (gone > 0)
             parts.append(tr("%1 removed").arg(gone));
         addRow(grid, tr("In the level"), parts.join(QStringLiteral(", ")), false);
+    }
+    if (!r.userSlots.empty()) {
+        QStringList kept, gone;
+        for (const plynth::EngineSlotResult& slot : r.userSlots) {
+            const QString name = fromCore(slot.slot);
+            if (slot.state == "gone")
+                gone.append(name);
+            else
+                kept.append(tr("%1 (%2)").arg(name, fromCore(slot.material)));
+        }
+        if (!kept.isEmpty())
+            addRow(grid, tr("Your materials kept"), kept.join(QStringLiteral(", ")), false);
+        if (!gone.isEmpty())
+            addRow(grid, tr("Your materials gone"),
+                   tr("%1. The wall or part is no longer in the building, so these slots are not used.")
+                       .arg(gone.join(QStringLiteral(", "))),
+                   false);
     }
     if (!r.exported.checks.empty()) {
         int pass = 0, warn = 0, failed = 0;
