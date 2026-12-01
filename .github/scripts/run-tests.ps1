@@ -77,7 +77,8 @@ if ($env:TEST_LABELS) { $select += @('-L', $env:TEST_LABELS) }
 
 if ($sharded) {
     # Every shard lists the same tests in the same order and works out the same split, then runs its own part.
-    # The -I list starts with 0,0,0 so no range is added and only the listed test numbers run.
+    # CTest numbers and listing order can differ between calls, so the split works on sorted unique names
+    # and each part passes its names in a file.
     # The slow sweeps weigh as much as many ordinary tests, so each shard gets one or two of them, and the
     # plain Python tests share one fixture, so they stay together in the first shard.
     $listing = @(& ctest --test-dir $TestDir -C $config -N @select)
@@ -91,24 +92,27 @@ if ($sharded) {
         Write-Result @("### $title", '', 'No tests match the filter in this build.', '') 0
     }
     $load = New-Object 'double[]' $ShardCount
-    $mine = New-Object System.Collections.Generic.List[int]
+    $mine = New-Object System.Collections.Generic.List[string]
+    $tests = @($tests | Sort-Object Name -Unique)
     $slow = @($tests | Where-Object { $_.Name -match 'turned.*at every degree' } | Sort-Object Name)
     $python = @($tests | Where-Object { $_.Name -like 'python_*' })
     $rest = @($tests | Where-Object { $_.Name -notmatch 'turned.*at every degree' -and $_.Name -notlike 'python_*' })
-    foreach ($t in $python) { $load[0] += 1; if ($Shard -eq 0) { $mine.Add($t.Number) } }
+    foreach ($t in $python) { $load[0] += 1; if ($Shard -eq 0) { $mine.Add($t.Name) } }
     $weight = @{}
-    foreach ($t in $slow) { $weight[$t.Number] = 150.0 }
+    foreach ($t in $slow) { $weight[$t.Name] = 150.0 }
     foreach ($t in @($slow) + @($rest)) {
-        $w = if ($weight.ContainsKey($t.Number)) { $weight[$t.Number] } else { 1.0 }
+        $w = if ($weight.ContainsKey($t.Name)) { $weight[$t.Name] } else { 1.0 }
         $best = 0
         for ($i = 1; $i -lt $ShardCount; $i++) { if ($load[$i] -lt $load[$best]) { $best = $i } }
         $load[$best] += $w
-        if ($best -eq $Shard) { $mine.Add($t.Number) }
+        if ($best -eq $Shard) { $mine.Add($t.Name) }
     }
-    Write-Host "This part runs $($mine.Count) of $($tests.Count) tests, $(@($slow | Where-Object { $mine.Contains($_.Number) }).Count) of them slow sweeps."
+    Write-Host "This part runs $($mine.Count) of $($tests.Count) tests, $(@($slow | Where-Object { $mine.Contains($_.Name) }).Count) of them slow sweeps."
     if ($mine.Count -eq 0) { Write-Result @("### $title", '', 'No tests fall in this part.', '') 0 }
+    $nameFile = Join-Path $LogFolder "tests-$suffix.txt"
+    [System.IO.File]::WriteAllLines($nameFile, [string[]]$mine)
     $arguments = @('--test-dir', $TestDir, '-C', $config, '--output-on-failure') + $select +
-        @('-I', "0,0,0,$(($mine | Sort-Object) -join ',')")
+        @('--tests-from-file', $nameFile)
 } else {
     $arguments = @('--preset', $Preset) + $select
 }
