@@ -30,35 +30,34 @@ SymbolProposals find(const GrayImage& img, SymbolParams params = {})
     return result;
 }
 
-// A symbol to draw alone, with the size to draw it at and how far its direction may be read as the same after a
-// half turn or a quarter turn (its symmetry).
+// A symbol to draw alone, with the size to draw it at. How far its direction may be read as the same (its
+// symmetry) comes from the symbol set.
 struct Pose {
     const char* id;
     const char* kind;
     double width;
     double depth;
-    double period; // degrees after which the drawing looks the same
 };
 
 const std::vector<Pose>& poses()
 {
     static const std::vector<Pose> all = {
-        {"bed_double", "bed", 1.6, 2.0, 360.0},
-        {"bed_single", "bed", 0.95, 2.0, 360.0},
-        {"sofa_three", "sofa", 2.2, 0.9, 360.0},
-        {"sofa_two", "sofa", 1.5, 0.9, 360.0},
-        {"table_four", "table", 1.6, 1.2, 180.0},
-        {"table_six", "table", 2.4, 1.2, 180.0},
-        {"table_square", "table", 1.3, 1.3, 90.0},
-        {"table_round", "table", 1.4, 1.4, 90.0},
-        {"toilet", "toilet", 0.4, 0.7, 360.0},
-        {"basin", "basin", 0.6, 0.5, 360.0},
-        {"bath", "bath", 0.8, 1.7, 360.0},
-        {"shower", "shower", 0.9, 0.9, 180.0},
-        {"kitchen_counter_sink", "kitchen_counter", 2.0, 0.6, 360.0},
-        {"kitchen_counter_cabinets", "kitchen_counter", 2.4, 0.6, 180.0},
-        {"stove", "stove", 0.6, 0.6, 90.0},
-        {"fridge", "fridge", 0.7, 0.7, 360.0},
+        {"bed_double", "bed", 1.6, 2.0},
+        {"bed_single", "bed", 0.95, 2.0},
+        {"sofa_three", "sofa", 2.2, 0.9},
+        {"sofa_two", "sofa", 1.5, 0.9},
+        {"table_four", "table", 1.6, 1.2},
+        {"table_six", "table", 2.4, 1.2},
+        {"table_square", "table", 1.3, 1.3},
+        {"table_round", "table", 1.4, 1.4},
+        {"toilet", "toilet", 0.4, 0.7},
+        {"basin", "basin", 0.6, 0.5},
+        {"bath", "bath", 0.8, 1.7},
+        {"shower", "shower", 0.9, 0.9},
+        {"kitchen_counter_sink", "kitchen_counter", 2.0, 0.6},
+        {"kitchen_counter_cabinets", "kitchen_counter", 2.4, 0.6},
+        {"stove", "stove", 0.6, 0.6},
+        {"fridge", "fridge", 0.7, 0.7},
     };
     return all;
 }
@@ -80,6 +79,9 @@ TEST_CASE("the built-in symbol set registers itself", "[core][symbols][registry]
         REQUIRE(s->minWidth() < s->maxWidth());
         REQUIRE(s->minDepth() < s->maxDepth());
         REQUIRE(s->height() > 0.0);
+        REQUIRE(s->rotationPeriod() > 0.0);
+        REQUIRE(s->rotationPeriod() <= 360.0);
+        REQUIRE(std::fmod(360.0, s->rotationPeriod()) == 0.0);
     }
     const std::vector<const Symbol*> all = allSymbols();
     for (std::size_t i = 1; i < all.size(); ++i) REQUIRE(all[i - 1]->id() < all[i]->id());
@@ -162,7 +164,8 @@ TEST_CASE("every symbol is found at its place, size and direction", "[core][symb
                 REQUIRE(f.centre.y == Approx(2.4).margin(0.06));
                 // The size is the drawn size, or the same turned a quarter for a symbol that looks the same
                 // that way.
-                const bool quarter = p.period <= 90.0;
+                const double period = findSymbol(p.id)->rotationPeriod();
+                const bool quarter = period <= 90.0;
                 const bool same = f.width == Approx(p.width).margin(0.1) && f.depth == Approx(p.depth).margin(0.1);
                 const bool turned = f.width == Approx(p.depth).margin(0.1) && f.depth == Approx(p.width).margin(0.1);
                 REQUIRE((same || (quarter && turned)));
@@ -173,8 +176,9 @@ TEST_CASE("every symbol is found at its place, size and direction", "[core][symb
                 REQUIRE(f.height > 0.0);
                 REQUIRE(f.asset.empty());
                 if (same) {
-                    const double gap = std::fmod(angleGap(f.rotation, rotation), p.period);
-                    REQUIRE(std::min(gap, p.period - gap) < 4.0);
+                    const double gap = std::fmod(angleGap(f.rotation, rotation), period);
+                    REQUIRE(std::min(gap, period - gap) < 4.0);
+                    REQUIRE(f.rotation < period);
                 }
             }
         }
