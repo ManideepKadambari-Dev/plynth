@@ -250,6 +250,26 @@ jobs:
         shell: pwsh
         run: cmake --build --preset release
 
+      # The third party sources zip needs the archives vcpkg downloaded, which only this job has. A tag build
+      # restores no vcpkg cache, so every archive was really downloaded here.
+      - name: Gather the third party sources
+        id: sources
+        if: ${{ github.ref_type == 'tag' && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $out = "$env:GITHUB_WORKSPACE/out/third-party-sources"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          & "$env:GITHUB_WORKSPACE/installer/Sources.ps1" -Out $out -Version ($env:GITHUB_REF_NAME -replace '^v', '')
+
+      - name: Upload the third party sources
+        if: ${{ steps.sources.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: third-party-sources
+          path: out/third-party-sources/
+          if-no-files-found: error
+          retention-days: 30
+
       # The test shards download this as soon as the build is done.
       - name: Pack the test tree
         id: tree-pack
@@ -987,9 +1007,17 @@ jobs:
           path: ${{ runner.temp }}/plynth-dry-run/
           retention-days: 14
 
+      - name: Download the third party sources
+        id: sources-download
+        if: ${{ github.ref_type == 'tag' && steps.install-test.outcome == 'success' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: third-party-sources
+          path: out/release/files
+
       - name: Gather the release files
         id: release-files
-        if: ${{ github.ref_type == 'tag' && steps.install-test.outcome == 'success' }}
+        if: ${{ github.ref_type == 'tag' && steps.sources-download.outcome == 'success' }}
         shell: pwsh
         run: |
           $version = (Get-Content -Raw "$env:RUNNER_TEMP/plynth-stage/package.json" | ConvertFrom-Json).app_version
@@ -1011,7 +1039,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'the unpacked portable zip failed its check' }
           & "$env:GITHUB_WORKSPACE/installer/SmokeTest.ps1" -Package "$unpacked/Plynth"
           if ($LASTEXITCODE -ne 0) { throw 'the unpacked portable zip failed its check' }
-          & "$env:GITHUB_WORKSPACE/installer/Sources.ps1" -Out $files -Version $version
+          if (-not (Test-Path "$files/Plynth-$version-third-party-sources.zip")) { throw 'the third party sources zip from the build job is missing' }
           $sums = Get-ChildItem -File $files | Sort-Object Name | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant())  $($_.Name)" }
           $sums | Out-File -FilePath "$files/SHA256SUMS.txt" -Encoding utf8NoBOM
           Copy-Item "$env:GITHUB_WORKSPACE/installer/text/release-notes-$version.md" "$env:GITHUB_WORKSPACE/out/release/notes.md" -ErrorAction SilentlyContinue
