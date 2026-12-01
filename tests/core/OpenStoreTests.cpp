@@ -188,11 +188,10 @@ TEST_CASE("Poly Haven links off dl.polyhaven.org are never taken", "[core][opens
     files["Diffuse"]["2k"]["jpg"]["url"] = "https://evil.example/diff.jpg";
     files["Diffuse"]["2k"]["png"]["url"] = "http://dl.polyhaven.org/diff.png";
     const PolyHavenMaterial m = readPolyHavenMaterial(Json::parse(kPolyInfo), files, "2k");
-    CHECK(m.status.ok());
-    // 2k jpg is refused, so the base color is left out; the 1k jpg is not tried for it either.
-    bool hasColor = false;
-    for (const OpenMapDownload& map : m.maps) hasColor = hasColor || map.channel == "base_color";
-    CHECK_FALSE(hasColor);
+    // 2k jpg is refused, so there is no base color; the 1k jpg is not tried for it either, and an item
+    // without a color texture is refused whole.
+    CHECK_FALSE(m.status.ok());
+    CHECK(m.maps.empty());
 }
 
 TEST_CASE("an ambientCG answer gives the zip of the size asked", "[core][openstores]") {
