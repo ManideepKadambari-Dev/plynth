@@ -353,15 +353,16 @@ TEST_CASE("a flat with several rooms gives each piece of furniture once and noth
 TEST_CASE("closed shapes inside rooms that match nothing become plain footprints", "[core][symbols][footprint]") {
     GrayImage img = whiteCanvas(800, 600);
     roomWalls(img, 0.5, 0.5, 7.5, 5.5);
-    // A wardrobe: a plain box with one diagonal, 1.2 by 0.6 m, turned a little.
+    // A wardrobe: a plain box with one diagonal, 1.2 by 0.5 m, turned a little. It is thinner than any symbol that
+    // is a box with a diagonal (the shower), so it cannot be read as one.
     const double r = 20.0 * std::numbers::pi / 180.0;
     const double c = std::cos(r);
     const double s = std::sin(r);
     const auto corner = [&](double u, double v) { return std::pair<double, double>{3.0 + u * c - v * s, 2.5 + u * s + v * c}; };
-    const auto a = corner(-0.6, -0.3);
-    const auto b = corner(0.6, -0.3);
-    const auto d = corner(0.6, 0.3);
-    const auto e = corner(-0.6, 0.3);
+    const auto a = corner(-0.6, -0.25);
+    const auto b = corner(0.6, -0.25);
+    const auto d = corner(0.6, 0.25);
+    const auto e = corner(-0.6, 0.25);
     thinLine(img, a.first, a.second, b.first, b.second);
     thinLine(img, b.first, b.second, d.first, d.second);
     thinLine(img, d.first, d.second, e.first, e.second);
@@ -380,8 +381,8 @@ TEST_CASE("closed shapes inside rooms that match nothing become plain footprints
     REQUIRE(f.asset.empty());
     REQUIRE(f.centre.x == Approx(3.0).margin(0.06));
     REQUIRE(f.centre.y == Approx(2.5).margin(0.06));
-    const bool longWide = f.width == Approx(1.2).margin(0.08) && f.depth == Approx(0.6).margin(0.08);
-    const bool longDeep = f.width == Approx(0.6).margin(0.08) && f.depth == Approx(1.2).margin(0.08);
+    const bool longWide = f.width == Approx(1.2).margin(0.08) && f.depth == Approx(0.5).margin(0.08);
+    const bool longDeep = f.width == Approx(0.5).margin(0.08) && f.depth == Approx(1.2).margin(0.08);
     REQUIRE((longWide || longDeep));
     REQUIRE(f.height > 0.0);
 
