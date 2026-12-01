@@ -98,7 +98,13 @@ Answer pointJoin(const RunContext& context, const JoinOptions& options) {
         [&](const Plan& plan, const JoinPointCommand& join) {
             const Id merged = join.mergedWallId();
             // When two walls became one, the target point is gone, so the answer is the merged wall.
-            Json result = entryFor(plan, merged.empty() ? join.targetPointId() : merged);
+            Json result;
+            if (merged.empty()) {
+                result = entryFor(plan, join.targetPointId());
+            } else {
+                const Floor* floor = findFloorContaining(plan, merged);
+                result = wallEntry(*floor, *findWall(*floor, merged));
+            }
             result["removed_point"] = options.id;
             result["new_rooms"] = join.newRoomIds();
             result["merged_wall"] = merged.empty() ? Json(nullptr) : Json(merged);
