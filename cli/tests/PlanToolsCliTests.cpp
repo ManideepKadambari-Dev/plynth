@@ -1,3 +1,4 @@
+#include "FakeBlender.h"
 #include "SampleProject.h"
 #include "SettingsGuard.h"
 
@@ -27,7 +28,12 @@ using plynth::cli::testing::utf8;
 
 namespace {
 
-using SettingsReset = plynth::cli::testing::GuardedSettingsReset;
+// Resets the settings and points the sample folders at the source tree, since Release builds do not find it
+// by themselves.
+struct SettingsReset {
+    plynth::cli::testing::GuardedSettingsReset settings;
+    plynth::cli::testing::ScopedEnvironment samples{"PLYNTH_SAMPLES", PLYNTH_SAMPLES_DIR};
+};
 
 // Writes one asset folder by hand and indexes it.
 void makeAsset(const std::filesystem::path& library, const std::string& id, const std::string& category,
