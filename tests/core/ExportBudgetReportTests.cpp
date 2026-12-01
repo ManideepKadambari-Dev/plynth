@@ -210,8 +210,8 @@ TEST_CASE("budget: the report form round trips and validates", "[core][export][b
     REQUIRE(json.at("limits").at("materials") == 16);
     REQUIRE(json["drawn_triangles"] == 100000 + 12 * 3400);
     REQUIRE(json["items"][0]["name"] == "table");
-    REQUIRE(json["textures"][0]["packed"].empty());
-    REQUIRE(json["textures"][1]["packed"] == Json::array({"occlusion", "roughness", "metallic"}));
+    REQUIRE(json["textures"][1]["packed"].empty());
+    REQUIRE(json["textures"][0]["packed"] == Json::array({"occlusion", "roughness", "metallic"}));
 
     Status status;
     const std::optional<ExportBudgetReport> back = exportBudgetFromJson(json, status);
@@ -253,7 +253,8 @@ TEST_CASE("the instances file lists sorted meshes with sorted rounded placements
     w1.matrix = {1, 0, 0, 1.0000000004, 0, 1, 0, 0, 0, 0, 1, -0.0000000001, 0, 0, 0, 1};
     window.placements = {w1};
     ExportInstanceMesh chair;
-    chair.mesh = {"SM_Chair", 2, 500, true};
+    chair.mesh = {"SM_Chair", 2, 500, false};
+    chair.mirrored = true;
     chair.asset = "chair_oak";
     chair.kind = "item";
     ExportPlacement c1;
