@@ -339,14 +339,12 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
         for (const UsedPartSlot& used : partSlots) {
             reported.insert(lowered(sanitized(used.name)));
             for (const PartSlot& info : partInfo) {
-                if (info.name == used.name && info.kind == PartKind::Fill) openings.insert(info.floor + "
-" + info.planId);
+                if (info.name == used.name && info.kind == PartKind::Fill) openings.insert(info.floor + "/" + info.planId);
             }
         }
         for (const PartSlot& info : partInfo) {
             if (info.kind != PartKind::Fill || info.match.slot.empty()) continue;
-            if (openings.count(info.floor + "
-" + info.planId) == 0) continue;
+            if (openings.count(info.floor + "/" + info.planId) == 0) continue;
             if (!reported.insert(lowered(sanitized(info.name))).second) continue;
             allParts.push_back({info.name, info.match.slot, info.object, info.label});
         }
