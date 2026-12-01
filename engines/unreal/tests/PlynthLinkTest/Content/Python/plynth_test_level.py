@@ -7,7 +7,7 @@ SUN_LUX = 12.0
 SUN_KELVIN = 4300.0
 EXPOSURE_BIAS = 1.5
 NIGHT_EXPOSURE_BIAS = 4.0
-MOON_LUX = 1.0
+MOON_LUX = 0.4
 MOON_KELVIN = 8500.0
 
 
@@ -62,12 +62,18 @@ def finish():
     actor_of(unreal.SkyLight).get_editor_property("light_component").recapture_sky()
 
 
-# Turns the scene into a night: a faint cool moon, a faint sky and a higher exposure, so emissive light strips show. Run
+# Turns the scene into a night: a faint cool moon that is not the sky's sun, a faint sky and a higher exposure, so emissive light strips show. Run
 # finish after it, as after setup, and setup again to get back to golden hour.
 def night():
+    name = shown_level()
+    if name.startswith("L_"):
+        raise RuntimeError("the shown level %s is a starter level, not the test level" % name)
     sun = actor_of(unreal.DirectionalLight)
     moon = sun.get_editor_property("directional_light_component")
     moon.set_editor_property("temperature", MOON_KELVIN)
+    # With the sun on the sky atmosphere a dim light and a high exposure still gives a blue daylight sky, so the
+    # moon is kept off the atmosphere and the sky goes dark.
+    moon.set_editor_property("atmosphere_sun_light", False)
     moon.set_intensity(MOON_LUX)
     actor_of(unreal.SkyLight).get_editor_property("light_component").set_editor_property("intensity", 0.03)
     volume = actor_of(unreal.PostProcessVolume)
@@ -81,3 +87,17 @@ def night():
 def console(command):
     world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
     unreal.SystemLibrary.execute_console_command(world, command)
+
+
+# Returns the name of the level the editor shows.
+def shown_level():
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    return world.get_name()
+
+
+# Saves the open level, which starts as an untitled temporary one, as a level of the test project, so it has no
+# unsaved changes left and a starter level can be made and opened.
+def save_all():
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    unreal.EditorLoadingAndSavingUtils.save_map(world, "/Game/PlynthTestLevel")
+    unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
