@@ -93,7 +93,8 @@ Plynth's own source code is the tag `v0.3.0` of this repository.
 
 ## Known issues
 
-- PLACEHOLDER: known issues are filled in after testing.
+- Unreal Engine 5.8: the clear coat and subsurface shading settings are not applied. Materials that ask for them fall back to the default lit look and the link report shows a warning.
+- Light strips under slabs and overhangs glow, but they are small and easy to miss in a distant camera view.
 
 ## Notes
 
