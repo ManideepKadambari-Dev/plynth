@@ -17,7 +17,7 @@ runs:
   steps:
     - name: Report the compiler cache
       id: sccache-stats
-      if: ${{ !cancelled() && env.CACHES == 'true' }}
+      if: ${{ !cancelled() && env.COMPILER_CACHE == 'true' }}
       shell: pwsh
       env:
         CACHE_FILES_BEFORE: ${{ inputs.files }}

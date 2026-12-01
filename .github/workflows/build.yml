@@ -69,8 +69,11 @@ jobs:
       tree: ${{ steps.tree-upload.outcome }}
       packaged: ${{ steps.package.outcome }}
     env:
-      # A tag build restores and saves no cache, so nothing from another branch reaches a release.
+      # A tag build restores no vcpkg cache, so every source archive is really downloaded for the sources zip,
+      # and saves no cache at all. It does read the compiler cache, which only main or the tag itself can have
+      # written, since GitHub never lets a tag read the caches of other branches.
       CACHES: ${{ github.ref_type != 'tag' && 'true' || 'false' }}
+      COMPILER_CACHE: 'true'
       PLYNTH_GATE: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'true' || 'false' }}
       PACKAGE_CONFIG: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'Release' || 'Debug' }}
       TEST_FILTER: ${{ inputs.tests }}
@@ -213,8 +216,11 @@ jobs:
       tree: ${{ steps.tree-upload.outcome }}
       packaged: ${{ steps.package.outcome }}
     env:
-      # A tag build restores and saves no cache, so nothing from another branch reaches a release.
+      # A tag build restores no vcpkg cache, so every source archive is really downloaded for the sources zip,
+      # and saves no cache at all. It does read the compiler cache, which only main or the tag itself can have
+      # written, since GitHub never lets a tag read the caches of other branches.
       CACHES: ${{ github.ref_type != 'tag' && 'true' || 'false' }}
+      COMPILER_CACHE: 'true'
       PLYNTH_GATE: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'true' || 'false' }}
       PACKAGE_CONFIG: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'Release' || 'Debug' }}
       TEST_FILTER: ${{ inputs.tests }}
