@@ -473,11 +473,11 @@ TEST_CASE("AddWallCommand does not merge unless asked, at an angle or with anoth
 
 TEST_CASE("a wall that bridges two straight walls makes all three one wall", "[core][wall][join]")
 {
-    Project p = lineProject();
+    Project p = singleWallProject();
     p.plan.floors[0].points.push_back({"p4", 8.0, 0.0, 0.0});
     p.plan.floors[0].points.push_back({"p5", 11.0, 0.0, 0.0});
     addWall(p, "w3", "p4", "p5");
-    AddWallCommand add("p3", "p4", 0.3);
+    AddWallCommand add("p2", "p4", 0.3);
     add.setMergeWalls(true);
     applyOk(add, p);
     const Floor& f = p.plan.floors[0];
@@ -489,7 +489,7 @@ TEST_CASE("a wall that bridges two straight walls makes all three one wall", "[c
 
     add.undo(p);
     CHECK(f.walls.size() == 2);
-    CHECK(findPoint(f, "p3") != nullptr);
+    CHECK(findPoint(f, "p2") != nullptr);
     CHECK(findPoint(f, "p4") != nullptr);
 }
 
