@@ -29,7 +29,7 @@ def run(ctx):
                 report(ctx, "light_failed", "warning", "Light %s could not be made: %s" % (light.get("id"), error),
                        floor["id"], light.get("id"))
                 continue
-            count(ctx, "lights")
+            count(ctx, "lights", floor=floor["id"])
         for light in floor.get("strip_lights", []):
             number = numbers.get(light.get("id"), 0)
             numbers[light.get("id")] = number + 1
@@ -40,7 +40,7 @@ def run(ctx):
                 report(ctx, "light_failed", "warning", "A piece of the light strip %s could not be made: %s" % (
                     light.get("id"), error), floor["id"], light.get("id"))
                 continue
-            count(ctx, "lights")
+            count(ctx, "lights", floor=floor["id"])
 
 
 # Makes the area light of one strip piece: a rectangle as long as the piece and as wide as the strip, in the

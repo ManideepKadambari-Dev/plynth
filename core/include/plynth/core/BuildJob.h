@@ -12,6 +12,7 @@
 #include "Materials.h"
 #include "Plan.h"
 #include "Project.h"
+#include "RailingAssets.h"
 #include "Status.h"
 #include "catalog/MaterialInfo.h"
 
@@ -59,7 +60,12 @@ using Json = nlohmann::ordered_json;
 //                "generator_items": [generator item, ...],
 //                "trim": [trim, ...], "dressing": [prop, ...], "lights": [light, ...],
 //                "parts": [part, ...], "strip_lights": [strip light, ...]}],
-//    "site_parts": [part, ...]}
+//    "site_parts": [part, ...], "lighting": lighting}
+//   lighting (schema/blender-job-lighting.schema.json): {"sun": {"direction": [x, y, z], "energy", "azimuth",
+//   "elevation"} or null, "sky": {"strength", "top_colour", "horizon_colour"} or null}, from resolveLighting
+//   (Lighting.h) of the project; always written. The worker's step "lighting" (order after "lights") adds the
+//   Sun lamp and the world sky to building.blend only; building.fbx, the preview parts and every export leave
+//   both out.
 //   parts, strip_lights and site_parts are the build parts (BuildParts.h, schema/blender-job-parts.schema.json),
 //   each left out when empty. trim, dressing and lights are left out when empty, and an opening carries "asset" only when a catalog door or window is
 //   fitted (schema/blender-job-finish.schema.json):
@@ -78,12 +84,28 @@ using Json = nlohmann::ordered_json;
 //             "cutter": {"right": [[x, y, z], ...], "left": [[x, y, z], ...]}, "threshold": [[x, y], ...],
 //             "materials": {"reveal", "threshold", "door", "frame", "glass", "handle"},
 //             "slots": {"reveal", "threshold", "door", "frame", "glass", "handle"},
-//             "fill": "sliding_door", "corner": {"start": corner or null, "end": corner or null}}
+//             "fill": "sliding_door", "corner": {"start": corner or null, "end": corner or null},
+//             "depth": 0.05, "plynth_frame": true, "asset_repeats": [opening asset, ...]}
 //         fill and corner only when they apply (Facade.h has their meaning); corner: {"opening", "point", "u"}.
+//         depth only when not 0: build the fill (or the frame round an asset) with its middle that far along
+//         "right" from the centre line; an asset's location already has it. plynth_frame only when true: an
+//         opening with an "asset" also gets the frame part of its fill, the type's own fill frame built round
+//         inner_outline, in the frame slot, at depth. asset_repeats only for a repeat fit with more than one copy:
+//         the other copies, each placed like "asset".
 //   room: {"id", "type", "area", "floor_z", "ceiling_z", "floor_material", "ceiling_material",
 //          "floor_slot", "ceiling_slot",
 //          "polygons": [{"outline": [[x, y], ...], "holes": [[[x, y], ...], ...]}], "ceiling_polygons": [...]}
-//   item: {"id", "asset", "location": [x, y, z], "rotation_z", "size": {"width", "depth", "height"}, "wall"}
+//   item: {"id", "asset", "location": [x, y, z], "rotation_z", "size": {"width", "depth", "height"}, "wall",
+//          "materials": [{"slot": "Fabric", "material": "oak_planks" or null, "build_slot": "Furniture_OakPlanks"}],
+//          "hidden_parts": ["sofa_02"]}
+//          materials and hidden_parts only when the item has any that its asset still has (item_slot_missing and
+//          item_part_missing drop the rest). material is an id of "materials", or null when it is missing or
+//          broken (missing_material or material_broken, object the item; the slot then keeps the asset's own
+//          material). build_slot names an entry of "slots", made with partSlot("Furniture", "Generated",
+//          material). The worker makes such an item a real copy of the asset's objects instead of an instance, puts
+//          the slot's library material on every face of that slot, mapped by the asset's own UVs (one UV unit is
+//          one tile; the material's tile size is not used), and leaves out the objects named in hidden_parts
+//          (and their collision hull is made without them).
 //   generator item: {"id", "generator", "params", "location": [x, y, z], "rotation_z",
 //          "size": {"width", "depth", "height"}, "room", "wall", "slots": {<material param>: slot name}}
 //          see GeneratorBuild.h; both lists are always written, empty when there are no generators
@@ -94,8 +116,11 @@ using Json = nlohmann::ordered_json;
 //         sides has one entry per polygon and one name per ring edge (SlabPolygonSides); tops are the ledges,
 //         faces at top with the edge material and the edge slot.
 //   stair: {"id", "type", "to_floor", "rise", "riser_count", "riser", "material", "slot",
-//           "steps": [{"part": "step", "outline": [[x, y], ...], "bottom", "top"}], "hole": polygon}
+//           "steps": [{"part": "step", "outline": [[x, y], ...], "bottom", "top"}], "hole": polygon,
+//           "asset": stair asset}
 //          a ramp's step also has "sloped_top": [z, ...], one world Z per outline point (StairStepBuild)
+//          asset only on a stair built from a catalog asset (schema/blender-job-stair-asset.schema.json); steps is
+//          then empty, the asset is in "assets", and material and slot stay as for a plain stair but colour nothing
 //   roof: {"index", "section", "type", "faces": [{"part": "covering", "outline": [[x, y, z], ...],
 //          "holes": [[[x, y, z], ...], ...], "material", "slot"}]}
 //   collision entry: {"target": {"kind", "id"}, "index", "pieces": [piece, ...],
@@ -106,6 +131,10 @@ using Json = nlohmann::ordered_json;
 // f1_Thresholds, f1_r1_Floor and f1_r1_Ceiling, f1_o3_<part> for a door or window fill, sofa_i1 (<asset>_<item>),
 // <generator>_<item>, f1_Skirting and the other trim, f1_s1_Railing and f1_s1_Guard; collision meshes are
 // <object>_Collision_<NN>.
+// Face attributes for part slots (PartSlots.h): the walls object's faces carry plynth_wall, plynth_room and
+// plynth_side as before; the thresholds object's faces carry plynth_opening (index into the object's custom
+// property plynth_openings, a list of opening ids); each roof object's faces carry plynth_roof_face (the index of
+// the roof entry's face they were made from). building.blend keeps them; nothing else reads them.
 // Slab, stair and roof objects: <floor>_Slab (plynth_kind "slab", plynth_id the floor),
 // <floor>_<stair>_Stair ("stair", the stair id), <floor>_Roof_<NN> ("roof", the floor id, NN the index
 // from 00, custom properties plynth_roof_index and plynth_roof_section, the entry id or ""), each in its floor's
@@ -196,7 +225,8 @@ struct BuildSettings {
 //   asset_broken (error, the asset is Broken or its asset.blend is gone; the item is left out),
 //   missing_asset and asset_broken also for an opening's catalog door or window (error; object the opening; it
 //   gets the fill Plynth builds), stretched_frame (warning, a named door or window needs more than
-//   kMaxOpeningAssetStretch), trim_profile_missing (warning, the square profile was used; object the floor),
+//   kMaxOpeningAssetStretch), opening_fit_ignored (warning, the fit is not stretch but the opening gets no
+//   catalog asset, so the fit does nothing; object the opening), trim_profile_missing (warning, the square profile was used; object the floor),
 //   no_library (error, no library is set or it cannot open; every item is left out, object empty),
 //   and every other itemProblemName (warnings: no_room, outside_room, overlaps_item, overlaps_wall,
 //   overlaps_opening, off_wall, too_tall, size_changed),
@@ -223,7 +253,15 @@ struct BuildSettings {
 // part_failed (error: the part's mesh could not be made and is left out; object the part's plynth_id). The
 // makers' own codes are in their headers, for example canopy_outline_invalid, canopy_type_fallback,
 // canopy_unsupported and floor_overhang (Canopies.h).
-// Light strips (LightStrips.h): light_strip_stair_missing (error, object the strip).
+// Stair assets: each asset stair's asset joins "assets" like an item's (BuildAssetState with its materialNames and
+// parts). Found by core: missing_asset and asset_broken (errors, object the stair: the stair is built by its type
+// instead, and its hole, guard and side railings follow that type), then stairAssetProblems
+// (catalog/StairAssetInfo.h), then the stair's own problems. A look material that is missing or broken gets
+// missing_material or material_broken with the stair as object, and its slot keeps the asset's material.
+// Railing assets (RailingAssets.h): missing_asset and asset_broken (errors, object the railing, the style's own
+// posts or infill are built) and asset_unmeasured (warning, the same).
+// Light strips (LightStrips.h): light_strip_stair_missing (error, object the strip), light_strip_stair_asset
+// (warning, the same).
 // Generator items (GeneratorBuild.h): found by core missing_generator, generator_broken (errors),
 // generator_unavailable, generator_changed (warnings); found by the worker generator_failed (error),
 // generator_unavailable, generator_size (warnings). object is the item. generator_unavailable from runBuild,
@@ -251,6 +289,8 @@ struct BuildAssetState {
     std::string problem;             // why, when broken
     std::vector<BuildAssetMaterial> materials; // AssetInfo::materialMaps; empty before the asset is refreshed
     std::optional<ItemSize> size;    // the measured size, for fitting it into an opening; empty when unknown
+    std::vector<std::string> materialNames;           // AssetInfo::materials
+    std::optional<std::vector<AssetPart>> parts;       // AssetInfo::parts; empty when unknown
 };
 
 // Says what the library has for an asset id. Empty when the asset is not in the library.
@@ -425,6 +465,10 @@ struct BuildPlan {
     std::vector<BuildPart> siteParts;
     std::vector<RoofCut> roofCuts;
     std::vector<std::vector<StripLight>> stripLights;
+    // The catalog posts and panels of each entry of floors' railings (RailingAssets.h), same order; their assets
+    // are in assets. Problems for them (missing_asset, asset_broken, asset_unmeasured, object the railing) come
+    // from the railing maker, so they follow the floor's parts problems.
+    std::vector<std::vector<RailingAssetPlacement>> railingAssets;
 
     bool operator==(const BuildPlan&) const = default;
 };

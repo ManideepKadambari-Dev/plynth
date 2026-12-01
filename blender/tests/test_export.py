@@ -13,8 +13,9 @@ from export_helpers import ExportTest, fixture_project
 from plynth import quality, registry, scene
 from schema_check import load_schema, validate
 
-STEPS = ["open_blend", "prepare", "name_objects", "kit_pieces", "textures", "checks", "finish_objects", "write_fbx",
-         "write_kit", "file_checks"]
+STEPS = ["open_blend", "instances", "prepare", "hidden_faces", "part_slots", "opening_pieces", "name_objects", "kit_pieces",
+         "textures", "checks", "opening_pieces_apart", "finish_objects", "lods", "lightmap_uvs", "opening_pivots", "write_fbx",
+         "write_kit", "write_openings", "write_instances", "write_lods", "file_checks"]
 PROFILES = ("plain", "unreal")
 
 
@@ -94,6 +95,8 @@ class ExportTests(ExportTest):
         self.assertEqual(len(objects), len(names))
         for obj in objects:
             self.assertIsNone(obj.parent)
+            if obj.name.endswith(("_Leaf", "_Sash")):
+                continue
             for row in range(4):
                 for column in range(4):
                     self.assertAlmostEqual(obj.matrix_world[row][column], Matrix.Identity(4)[row][column], delta=1e-6)
@@ -114,9 +117,9 @@ class ExportTests(ExportTest):
         self.assertEqual([c["id"] for c in output["checks"] if c["status"] == "fail"], [])
         self.assertIn("collision", [c["id"] for c in output["checks"]])
         objects = scene.scene_objects()
-        names = sorted(o.name for o in objects if o.type == "MESH")
+        names = sorted(o.name for o in objects if o.type == "MESH" and not o.name.endswith(("_Leaf", "_Sash")))
         hulls = [n for n in names if n.startswith("UCX_")]
-        self.assertEqual([n for n in names if not n.startswith("UCX_")], ["SM_Square"])
+        self.assertEqual([n for n in names if not n.startswith("UCX_") and not n.endswith(("_Leaf", "_Sash"))], ["SM_Square"])
         self.assertEqual(hulls, ["UCX_SM_Square_%02d" % n for n in range(len(hulls))])
         self.assertGreaterEqual(len(hulls), 7)
         for name in hulls:
@@ -127,7 +130,7 @@ class ExportTests(ExportTest):
         written = export_helpers.read_names(self.path("export", ".staging", "Square.fbx"))
         self.assertEqual(sorted(written), names)
         plain = self.export(clean=True)["output"]
-        self.assertEqual(output["triangles"], plain["triangles"])
+        self.assertEqual(output["triangles"] + (output["openings"] or {}).get("triangles", 0), plain["triangles"])
     # Slot names are kept and furniture materials are named after their asset.
     def test_material_names(self):
         self.export(clean=True)

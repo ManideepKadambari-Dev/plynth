@@ -1,7 +1,9 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
 
+#include <plynth/core/Build.h>
 #include <plynth/core/BuildGeometry.h>
+#include <plynth/core/BuildJob.h>
 #include <plynth/core/Railings.h>
 #include <plynth/core/commands/RailingCommands.h>
 
@@ -30,6 +32,8 @@ struct EditOptions {
     std::string style;
     std::string material;      // an id, or none
     std::string glassMaterial; // an id, or none
+    std::string postAsset;     // an asset id, or none
+    std::string panelAsset;    // an asset id, or none
 };
 
 struct RemoveOptions {
@@ -39,6 +43,7 @@ struct RemoveOptions {
 
 struct ListOptions {
     std::string project;
+    std::string library;
     std::string floor;
 };
 
@@ -52,9 +57,54 @@ Json optionalText(const std::optional<std::string>& text) {
     return text ? Json(*text) : Json(nullptr);
 }
 
+// The library as far as railing answers need it: the asset catalog when one can be opened. Without one the asset
+// problems are not checked.
+struct RailingLibrary {
+    OpenedCatalog opened;
+    bool have = false;
+};
+
+// Opens the library when there is one. A library named with --library that cannot be opened is an error.
+bool openRailingLibrary(const std::string& command, const RunContext& context, const std::string& libraryOption,
+                        RailingLibrary& lib, Answer& failed) {
+    Answer refusal;
+    lib.have = openCatalog(command, context, libraryOption, lib.opened, refusal);
+    if (!lib.have && !libraryOption.empty()) {
+        failed = refusal;
+        return false;
+    }
+    return true;
+}
+
+// The asset problems the build would report for the railings of a project, from the core's own check. Empty
+// when there is no library or no railing names an asset.
+std::vector<BuildProblem> assetProblems(const Project& project, const RailingLibrary& lib) {
+    std::vector<BuildProblem> out;
+    if (!lib.have) {
+        return out;
+    }
+    bool any = false;
+    for (const Floor& floor : project.plan.floors) {
+        for (const Railing& railing : floor.railings) {
+            any = any || railing.postAsset || railing.panelAsset;
+        }
+    }
+    if (!any) {
+        return out;
+    }
+    const BuildAssetSource source = buildAssetSourceFor(*lib.opened.catalog);
+    for (BuildProblem& problem : makeBuildPlan(project, source).problems) {
+        if (problem.code == "missing_asset" || problem.code == "asset_broken" || problem.code == "asset_unmeasured") {
+            out.push_back(std::move(problem));
+        }
+    }
+    return out;
+}
+
 // The railing entry: its values, its length along the line, how many straight runs it has and the problems
 // the build would report for it.
-Json railingEntry(const Plan& plan, const Floor& floor, const Railing& railing) {
+Json railingEntry(const Plan& plan, const Floor& floor, const Railing& railing,
+                  const std::vector<BuildProblem>& assetIssues) {
     Json entry = Json::object();
     entry["id"] = railing.id;
     entry["floor"] = floor.id;
@@ -73,6 +123,8 @@ Json railingEntry(const Plan& plan, const Floor& floor, const Railing& railing) 
     entry["style"] = railing.style;
     entry["material"] = optionalText(railing.material);
     entry["glass_material"] = optionalText(railing.glassMaterial);
+    entry["post_asset"] = optionalText(railing.postAsset);
+    entry["panel_asset"] = optionalText(railing.panelAsset);
     const std::vector<RailingRun> runs = railingRuns(plan, floor, railing, floorElevations(plan));
     double length = 0.0;
     for (const RailingRun& run : runs) {
@@ -88,14 +140,42 @@ Json railingEntry(const Plan& plan, const Floor& floor, const Railing& railing) 
         item["message"] = problem.message;
         problems.push_back(std::move(item));
     }
+    for (const BuildProblem& problem : assetIssues) {
+        if (problem.object != railing.id) {
+            continue;
+        }
+        Json item = Json::object();
+        item["code"] = problem.code;
+        item["severity"] = problem.severity == BuildSeverity::Error ? "error" : "warning";
+        item["message"] = problem.message;
+        problems.push_back(std::move(item));
+    }
     entry["problems"] = std::move(problems);
     return entry;
 }
 
-// The railing entry of a railing that is in the plan.
-Json entryFor(const Plan& plan, const Id& id) {
-    const Floor* floor = findFloorContaining(plan, id);
-    return railingEntry(plan, *floor, *findRailing(*floor, id));
+// The railing entry of a railing that is in the project.
+Json entryFor(const Project& project, const Id& id, const RailingLibrary& lib) {
+    const Floor* floor = findFloorContaining(project.plan, id);
+    return railingEntry(project.plan, *floor, *findRailing(*floor, id), assetProblems(project, lib));
+}
+
+// Checks the asset ids that were given against the library, when there is one: each must be in it. Not used for
+// none or empty. Whether an asset can be used (broken, not measured) is reported as a problem by the core.
+bool checkAssets(const std::string& command, const RailingLibrary& lib, const EditOptions& options, Answer& failed) {
+    if (!lib.have) {
+        return true;
+    }
+    for (const std::string& id : {options.postAsset, options.panelAsset}) {
+        if (id.empty() || id == "none") {
+            continue;
+        }
+        if (!lib.opened.catalog->asset(id)) {
+            failed = failure(command, fail(ErrorCode::NotFound, "There is no asset " + id + " in the library."));
+            return false;
+        }
+    }
+    return true;
 }
 
 // Reads the numbers of --points, split by commas, semicolons or spaces, two to a point. False when one is not a
@@ -189,13 +269,15 @@ void applyOptions(const EditOptions& options, Railing& railing) {
     }
     applyText(options.material, railing.material);
     applyText(options.glassMaterial, railing.glassMaterial);
+    applyText(options.postAsset, railing.postAsset);
+    applyText(options.panelAsset, railing.panelAsset);
 }
 
 // The answer listing the railings that were added.
-Json addedJson(const Plan& plan, const std::vector<Id>& ids) {
+Json addedJson(const Project& project, const std::vector<Id>& ids, const RailingLibrary& lib) {
     Json railings = Json::array();
     for (const Id& id : ids) {
-        railings.push_back(entryFor(plan, id));
+        railings.push_back(entryFor(project, id, lib));
     }
     Json result = Json::object();
     result["railings"] = std::move(railings);
@@ -221,6 +303,11 @@ Answer railingAdd(const RunContext& context, const EditOptions& options) {
     }
     Answer refused;
     if (!checkMaterials(command, context, options, refused)) {
+        return refused;
+    }
+    RailingLibrary lib;
+    if (!openRailingLibrary(command, context, options.library, lib, refused) ||
+        !checkAssets(command, lib, options, refused)) {
         return refused;
     }
     return editProject(command, context, options.project, [&](Document& document) {
@@ -271,7 +358,7 @@ Answer railingAdd(const RunContext& context, const EditOptions& options) {
         for (const AddRailingCommand* add : adds) {
             ids.push_back(add->newRailingId());
         }
-        return success(command, addedJson(document.plan(), ids));
+        return success(command, addedJson(document.project(), ids, lib));
     });
 }
 
@@ -279,10 +366,11 @@ Answer railingAdd(const RunContext& context, const EditOptions& options) {
 Answer railingSet(const RunContext& context, const EditOptions& options) {
     const std::string command = "railing set";
     if (options.points.empty() && options.closed.empty() && options.host.empty() && !options.base &&
-        !options.height && options.style.empty() && options.material.empty() && options.glassMaterial.empty()) {
+        !options.height && options.style.empty() && options.material.empty() && options.glassMaterial.empty() &&
+        options.postAsset.empty() && options.panelAsset.empty()) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --points, --closed, --host, --base, --height, --style, --material "
-                            "and --glass-material.");
+                            "--glass-material, --post-asset and --panel-asset.");
     }
     std::vector<PlanXY> points;
     if (!options.points.empty() && !parsePoints(options.points, points)) {
@@ -290,6 +378,11 @@ Answer railingSet(const RunContext& context, const EditOptions& options) {
     }
     Answer refused;
     if (!checkMaterials(command, context, options, refused)) {
+        return refused;
+    }
+    RailingLibrary lib;
+    if (!openRailingLibrary(command, context, options.library, lib, refused) ||
+        !checkAssets(command, lib, options, refused)) {
         return refused;
     }
     return editProject(command, context, options.project, [&](Document& document) {
@@ -307,7 +400,7 @@ Answer railingSet(const RunContext& context, const EditOptions& options) {
         if (!runCommand(command, document, std::make_unique<SetRailingCommand>(options.id, values), failed)) {
             return failed;
         }
-        return success(command, entryFor(document.plan(), options.id));
+        return success(command, entryFor(document.project(), options.id, lib));
     });
 }
 
@@ -335,13 +428,18 @@ Answer railingList(const RunContext& context, const ListOptions& options) {
     if (!options.floor.empty() && findFloor(plan, options.floor) == nullptr) {
         return failure(command, fail(ErrorCode::NotFound, "There is no floor " + options.floor + "."));
     }
+    RailingLibrary lib;
+    if (!openRailingLibrary(command, context, options.library, lib, failed)) {
+        return failed;
+    }
+    const std::vector<BuildProblem> assetIssues = assetProblems(document.project(), lib);
     Json railings = Json::array();
     for (const Floor& floor : plan.floors) {
         if (!options.floor.empty() && floor.id != options.floor) {
             continue;
         }
         for (const Railing& railing : floor.railings) {
-            railings.push_back(railingEntry(plan, floor, railing));
+            railings.push_back(railingEntry(plan, floor, railing, assetIssues));
         }
     }
     Json result = Json::object();
@@ -376,6 +474,12 @@ void addEditOptions(CLI::App& sub, EditOptions& options) {
         ->type_name("id");
     sub.add_option("--glass-material", options.glassMaterial, "Material id for glass panels, or none.")
         ->type_name("id");
+    sub.add_option("--post-asset", options.postAsset,
+                   "Catalog asset repeated at every post place instead of the style's posts, or none.")
+        ->type_name("asset|none");
+    sub.add_option("--panel-asset", options.panelAsset,
+                   "Catalog asset repeated in each gap between posts instead of the style's infill, or none.")
+        ->type_name("asset|none");
 }
 
 }
@@ -430,6 +534,7 @@ std::vector<CommandSpec> railingCommands() {
     list.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ListOptions>();
         addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
         sub.add_option("--floor", options->floor, "Only the railings of this floor.")->type_name("id");
         return [options](const RunContext& context) { return railingList(context, *options); };
     };

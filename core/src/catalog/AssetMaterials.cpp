@@ -38,6 +38,10 @@ AssetMaterialRequest assetMaterialRequest(const LibraryPaths& library, std::stri
     out.request.source.file = folder / pathFromUtf8(kAssetBlendFileName);
     out.request.blendMaterial = std::string(materialName);
     out.request.groups = std::move(groups);
+    // The material's own name says most; the asset's tags settle a name that says nothing.
+    MaterialClass guessed = guessMaterialClass(materialName, {}, {});
+    if (guessed == MaterialClass::Other) guessed = guessMaterialClass(materialName, out.asset.tags, {});
+    if (guessed != MaterialClass::Other) out.request.materialClass = guessed;
     out.request.license = out.asset.license;
     out.request.origin = out.asset.source;
     return out;

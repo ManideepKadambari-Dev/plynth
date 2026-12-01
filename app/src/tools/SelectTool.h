@@ -46,7 +46,8 @@ public:
 
 private:
     void dragTo(const ToolMouse& mouse);
-    void showWallMenu(const ToolMouse& mouse);
+    bool showWallMenu(const ToolMouse& mouse);
+    bool showRoomMenu(const ToolMouse& mouse);
     bool showItemMenu(const ToolMouse& mouse);
     void bendTo(const ToolMouse& mouse);
     void moveOpeningTo(const ToolMouse& mouse);

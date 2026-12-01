@@ -44,10 +44,16 @@ class CladdingPage;
 class MaterialPicker;
 class MaterialRow;
 class OpeningFillGroup;
+class OpeningFitGroup;
 class OpeningAssetPicker;
+class ItemLookGroup;
+class StairAssetGroup;
 class RailingGroup;
 class SlatScreenGroup;
+class SymbolGroup;
+class FurnishGroup;
 class FoundationGroup;
+class LightingGroup;
 class SiteGroup;
 struct MaterialHooks;
 class TrimGroup;
@@ -265,6 +271,7 @@ private:
     CladdingList* claddingList_ = nullptr;
     CladdingPage* claddingPage_ = nullptr;
     OpeningFillGroup* fillGroup_ = nullptr;
+    OpeningFitGroup* fitGroup_ = nullptr;
 
     QLabel* openingId_ = nullptr;
     QLabel* openingWall_ = nullptr;
@@ -402,6 +409,7 @@ private:
     TrimGroup* trimGroup_ = nullptr;
     VariationGroup* variationGroup_ = nullptr;
     FoundationGroup* foundationGroup_ = nullptr;
+    LightingGroup* lightingGroup_ = nullptr;
     SiteGroup* siteGroup_ = nullptr;
 
     QLabel* lightId_ = nullptr;
@@ -424,8 +432,11 @@ private:
     QLabel* stripStairLabel_ = nullptr;
     QLabel* stripStair_ = nullptr;
     QLabel* stripProblems_ = nullptr;
+    ItemLookGroup* itemLookGroup_ = nullptr;
+    StairAssetGroup* stairAssetGroup_ = nullptr;
     RailingGroup* railingGroup_ = nullptr;
     SlatScreenGroup* slatScreenGroup_ = nullptr;
+    FurnishGroup* furnishGroup_ = nullptr;
     QLabel* dormerId_ = nullptr;
     QLabel* dormerRoof_ = nullptr;
     QComboBox* dormerType_ = nullptr;
@@ -458,6 +469,7 @@ private:
     QLabel* detectStatus_ = nullptr;
     QPushButton* acceptButton_ = nullptr;
     QPushButton* resetButton_ = nullptr;
+    SymbolGroup* symbolGroup_ = nullptr;
 };
 
 }

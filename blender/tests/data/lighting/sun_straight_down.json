@@ -1,0 +1,13 @@
+{
+ "sun": {
+  "direction": [
+   0,
+   0,
+   -1
+  ],
+  "energy": 3,
+  "azimuth": 0,
+  "elevation": 90
+ },
+ "sky": null
+}

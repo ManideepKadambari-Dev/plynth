@@ -9,6 +9,7 @@ from ..registry import EXPORT_STEPS
 ORDER = 20
 KEPT_PROPERTIES = ("plynth_id", "plynth_kind", "plynth_asset")
 OLD_PREFIX = "SM_"
+SUN_KIND = "sun"
 
 
 # Returns the world matrix of an object worked out from its parents, so objects of a collection that is not in
@@ -105,11 +106,19 @@ def drop_lights(ctx):
     ctx.state["lights"] = []
 
 
+# Removes the sun lamp the build added to building.blend. No export profile writes it, so the plain FBX has no
+# light named Sun and the Unreal Engine one keeps only the light markers.
+def drop_sun(ctx):
+    for obj in [o for o in scene.scene_objects() if o.get("plynth_kind") == SUN_KIND]:
+        bpy.data.objects.remove(obj, do_unlink=True)
+
+
 # Makes the scene ready: instances become real and one mesh per item, curves become meshes, modifiers are
 # applied, empties and parents go, every mesh has its own data and an identity transform. Everything then sits
 # at the building origin (DESIGN.md section 7.16). Collision meshes are told apart by their kind, never by name,
 # and the old SM_ start of a name is dropped.
 def run(ctx):
+    drop_sun(ctx)
     show_everything()
     bpy.context.view_layer.update()
     for empty in [o for o in scene.scene_objects() if o.type == "EMPTY" and o.instance_type == "COLLECTION"

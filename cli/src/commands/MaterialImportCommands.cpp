@@ -5,6 +5,7 @@
 #include <plynth/core/catalog/AssetMaterials.h>
 #include <plynth/core/catalog/BlenderKit.h>
 #include <plynth/core/catalog/ImportPreview.h>
+#include <plynth/core/catalog/Integrations.h>
 #include <plynth/core/catalog/MaterialImport.h>
 #include <plynth/core/catalog/MaterialInfo.h>
 #include <plynth/core/catalog/SampleItems.h>
@@ -28,6 +29,7 @@ struct ImportOptions {
     std::vector<std::string> groups;
     std::vector<std::string> tags;
     std::string license;
+    std::optional<std::string> materialClass;
     std::optional<std::string> tile;
     std::string material;
     std::vector<std::string> maps;
@@ -238,6 +240,17 @@ Answer materialsImport(const RunContext& context, const ImportOptions& options) 
     base.groups = options.groups;
     base.tags = options.tags;
     base.license = options.license;
+    if (options.materialClass) {
+        const auto parsed = materialClassFromName(*options.materialClass);
+        if (!parsed) {
+            std::string names;
+            for (const MaterialClass item : allMaterialClasses()) {
+                names += (names.empty() ? "" : ", ") + std::string(materialClassName(item));
+            }
+            return failure(command, fail(ErrorCode::InvalidValue, "--class is one of " + names + "."));
+        }
+        base.materialClass = *parsed;
+    }
     base.blendMaterial = options.material;
     base.bakeSize = options.bakeSize;
     base.skipExisting = options.skipExisting;
@@ -328,7 +341,18 @@ Answer materialsImport(const RunContext& context, const ImportOptions& options) 
         request.source.url = source.url;
         const std::string& name = source.text;
         if (options.importer.empty() && !source.url.empty() && pickMaterialImporter(request.source) == nullptr) {
-            return failure(command, parseBlenderKitAddress(source.url).status);
+            Status unreadable = parseBlenderKitAddress(source.url).status;
+            for (const Integration* integration : allIntegrations()) {
+                if (integration->takesAddresses() && !integration->materialImporters().empty() &&
+                    integration->checkAddress(source.url).ok()) {
+                    unreadable = {};
+                }
+            }
+            if (unreadable.ok()) {
+                unreadable = fail(ErrorCode::InvalidValue, "This is not an address of a store Plynth imports materials from: "
+                                                           "BlenderKit, Poly Haven or ambientCG.");
+            }
+            return failure(command, unreadable);
         }
         const MaterialImportOutcome outcome = importMaterial(*opened.catalog, importContext, request,
                                                              progressWriter(context, options.quiet, name), stopToken(context));
@@ -584,7 +608,7 @@ std::vector<CommandSpec> materialImportCommands() {
         addLibraryOption(sub, options->library);
         addBlenderOption(sub, options->blender);
         sub.add_option("path", options->paths,
-                       "A folder, zip, image, .blend or BlenderKit address. A last part with * or ? is expanded.")
+                       "A folder, zip, image, .blend, or a BlenderKit, Poly Haven or ambientCG address. A last part with * or ? is expanded.")
             ->type_name("path")
             ->required();
         sub.add_option("--id", options->id, "Id for the material. One path only. Default: material.json or the name.")
@@ -593,6 +617,8 @@ std::vector<CommandSpec> materialImportCommands() {
         sub.add_option("--group", options->groups, "A group id. Repeatable.")->type_name("id");
         sub.add_option("--tag", options->tags, "A tag. Repeatable.")->type_name("tag");
         sub.add_option("--license", options->license, "License id.")->type_name("id");
+        sub.add_option("--class", options->materialClass, "What it is made of, such as wood or metal. Default: guessed.")
+            ->type_name("name");
         sub.add_option("--tile", options->tile, "Real world size of one tile in metres, 1.2x0.6 or 2.")
             ->type_name("WxH");
         sub.add_option("--material", options->material, "The material to take from a .blend file.")

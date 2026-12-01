@@ -9,13 +9,21 @@
   ],
   "tags": [
     "facade",
+    "grey",
     "plaster",
-    "render",
-    "sand"
+    "render"
   ],
+  "class": "plaster",
   "tile_size": {
     "width": 1.0,
     "height": 1.0
   },
+  "maps": {
+    "base_color": "light_render_basecolor.jpg",
+    "normal": "light_render_normal.jpg",
+    "roughness": "light_render_roughness.jpg",
+    "occlusion": "light_render_ao.jpg"
+  },
+  "normal": "opengl",
   "license": "cc0"
 }

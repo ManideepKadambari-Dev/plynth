@@ -15,11 +15,13 @@
 #include "FloorTabs.h"
 #include "detection/DetectionSession.h"
 #include "document/Selection.h"
+#include "catalog/ImportOptionsDialog.h"
 #include "catalog/ImportQueue.h"
 #include "catalog/LibraryHost.h"
 #include "catalog/FabImportDialog.h"
 #include "catalog/LibraryWatcher.h"
 #include "catalog/StoreImports.h"
+#include "catalog/TurnUpright.h"
 #include "panels/ImportQueueView.h"
 #include "setup/SetupCheckDialog.h"
 #include "update/UpdateBar.h"
@@ -28,6 +30,8 @@
 #include "dialogs/NewProjectDialog.h"
 #include "dialogs/RoomTypesDialog.h"
 #include "dialogs/SettingsDialog.h"
+#include "dialogs/ChangeManyDialog.h"
+#include "dialogs/StyleDialog.h"
 #include "dialogs/VariationsDialog.h"
 #include "home/HomeScreen.h"
 #include "home/ProjectThumbnail.h"
@@ -68,6 +72,8 @@
 #include <plynth/core/commands/DeckCommands.h>
 #include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/DormerCommands.h>
+#include <plynth/core/commands/LightingCommands.h>
+#include <plynth/core/commands/ExportBudgetCommands.h>
 #include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/SetupCheck.h>
 #include <plynth/core/catalog/AssetImport.h>
@@ -123,6 +129,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cstdint>
 #include <array>
 #include <chrono>
 #include <functional>
@@ -213,6 +220,17 @@ MainWindow::MainWindow(QWidget* parent)
     centreStack_ = new QStackedWidget(centre);
     centreStack_->addWidget(splitter_);
     preview_ = new PreviewView(centreStack_);
+    connect(preview_, &PreviewView::frameSelectedRequested, this, [this]() { showSelectionIn3d(0); });
+    connect(preview_, &PreviewView::showOnlyUnavailable, this, [this]() {
+        statusBar_->showMessage(tr("The 3D view could not tell the items of this build apart, so it shows the whole building. Build again to refresh it"));
+    });
+    connect(preview_, &PreviewView::lookInsideRequested, this, [this]() { showSelectionIn3d(1); });
+    connect(preview_, &PreviewView::showOnlyRequested, this, [this](bool on) {
+        if (on)
+            showSelectionIn3d(2);
+        else
+            preview_->clearSelectionView();
+    });
     centreStack_->addWidget(preview_);
     centreColumn->addWidget(centreStack_, 1);
     centreColumn->addWidget(floorTabs_);
@@ -297,6 +315,13 @@ MainWindow::MainWindow(QWidget* parent)
     connect(exportPanel_, &ExportPanel::exportAnywayRequested, this, &MainWindow::exportAnyway);
     connect(exportPanel_, &ExportPanel::buildRequested, this, &MainWindow::startBuild);
     connect(exportPanel_, &ExportPanel::openFolderRequested, this, &MainWindow::openExportFolder);
+    connect(exportPanel_, &ExportPanel::budgetEdited, this, [this](const plynth::ExportBudget& budget) {
+        const plynth::Status status = doc_.execute(std::make_unique<plynth::SetExportBudgetCommand>(budget));
+        if (!status.ok()) {
+            statusBar_->showMessage(fromCore(status.message));
+            updateExportUi();
+        }
+    });
     connect(exportPanel_, &ExportPanel::findingActivated, this, &MainWindow::showProblem);
     connect(buildBar_, &BuildBar::viewRequested, this,
             [this](BuildBar::View view) { showCentreView(view == BuildBar::View::Scene3d); });
@@ -408,12 +433,20 @@ MainWindow::MainWindow(QWidget* parent)
     connect(assets_, &AssetsPanel::importRequested, this, &MainWindow::importDialog);
     connect(assets_, &AssetsPanel::rescanRequested, libraryWatcher_, &LibraryWatcher::rescanNow);
     connect(assets_, &AssetsPanel::setupRequested, this, &MainWindow::openSetupCheck);
-    connect(assets_, &AssetsPanel::filesDropped, this, &MainWindow::importPaths);
+    connect(assets_, &AssetsPanel::filesDropped, this, [this](const QStringList& paths) {
+        if (host_->hasLibrary() && ImportOptionsDialog::ask(tr("the dropped files"), dialogParent()))
+            importPaths(paths);
+    });
     connect(assets_, &AssetsPanel::retryRequested, this, [this](const QString& id) {
         const std::optional<plynth::AssetRecord> record =
             host_->catalog() ? host_->catalog()->asset(id.toStdString()) : std::nullopt;
         queue_->enqueueRefresh(id, record ? fromCore(record->name) : id);
     });
+    auto* turnUpright = new TurnUpright(
+        *host_, *queue_, [this]() { return &doc_.project(); },
+        [this](std::unique_ptr<plynth::Command> command) { return tools_->run(std::move(command)); }, this);
+    connect(assets_, &AssetsPanel::turnUprightRequested, turnUpright, &TurnUpright::turn);
+    connect(turnUpright, &TurnUpright::message, statusBar_, [this](const QString& text) { statusBar_->showMessage(text, false); });
     connect(importAction_, &QAction::triggered, this, &MainWindow::importDialog);
     connect(rescanAction_, &QAction::triggered, libraryWatcher_, &LibraryWatcher::rescanNow);
     const auto syncImportState = [this]() {
@@ -488,6 +521,7 @@ MainWindow::MainWindow(QWidget* parent)
     refreshFloorTabs();
     refreshImage();
     refreshOverlay();
+    applyLighting();
     updateTitle();
     updateActions();
 }
@@ -839,6 +873,17 @@ void MainWindow::buildMenus()
                                   {QKeySequence(Qt::Key_Delete), QKeySequence(Qt::Key_Backspace)});
     connect(deleteAction_, &QAction::triggered, this, &MainWindow::deleteSelection);
     updateDeleteAction();
+    edit->addSeparator();
+    styleAction_ = addMenuAction(edit, tr("St&yle..."),
+                                 tr("Change the look of the whole house with one choice: the default materials, trim, roof, "
+                                    "railings and window frames. Save the current look as a style of your own"),
+                                 {});
+    connect(styleAction_, &QAction::triggered, this, [this]() { showStyleDialog(true); });
+    changeManyAction_ = addMenuAction(edit, tr("Change &many..."),
+                                      tr("Pick walls, openings, furniture or rooms by floor, room, side of the house, type or "
+                                         "asset and change them all at once, as one undo step"),
+                                      {});
+    connect(changeManyAction_, &QAction::triggered, this, [this]() { showChangeManyDialog(true); });
 
     QList<QKeySequence> zoomOutKeys{QKeySequence(Qt::CTRL | Qt::Key_Minus)};
     for (const QKeySequence& key : QKeySequence::keyBindings(QKeySequence::ZoomOut))
@@ -900,6 +945,22 @@ void MainWindow::buildMenus()
                                       {});
     cutAtFloorAction_->setCheckable(true);
     connect(cutAtFloorAction_, &QAction::toggled, this, [this]() { applyPreviewRoofOptions(); });
+    sunAction_ = addMenuAction(titleBar_->viewMenu(), tr("Sun in 3&D"),
+                               tr("Turn the sun on or off. The sun and sky settings are in the side panel under Sun and sky"),
+                               {});
+    sunAction_->setCheckable(true);
+    connect(sunAction_, &QAction::triggered, this, [this](bool on) { setLightingPart(true, on); });
+    skyAction_ = addMenuAction(titleBar_->viewMenu(), tr("Sk&y light in 3D"),
+                               tr("Turn the even sky light on or off. The sun and sky settings are in the side panel under Sun and sky"),
+                               {});
+    skyAction_->setCheckable(true);
+    connect(skyAction_, &QAction::triggered, this, [this](bool on) { setLightingPart(false, on); });
+    compassAction_ = addMenuAction(titleBar_->viewMenu(), tr("Co&mpass on plan"),
+                                   tr("Show the compass in the top right corner of the plan. It points to the project's north"),
+                                   {});
+    compassAction_->setCheckable(true);
+    compassAction_->setChecked(true);
+    connect(compassAction_, &QAction::toggled, canvas_, &PlanCanvas::setCompassShown);
     titleBar_->viewMenu()->addSeparator();
     snapGridAction_ = addMenuAction(titleBar_->viewMenu(), tr("Snap to &grid"),
                                     tr("Snap new and moved points to the grid (G)"), {QKeySequence(Qt::Key_G)});
@@ -943,6 +1004,10 @@ void MainWindow::buildMenus()
     buildAction_ = addMenuAction(build, tr("&Build"), tr("Build the building in Blender (Ctrl+B)"),
                                  {QKeySequence(Qt::CTRL | Qt::Key_B)});
     connect(buildAction_, &QAction::triggered, this, &MainWindow::startBuild);
+    buildEverythingAction_ = addMenuAction(build, tr("Build &everything"),
+                                           tr("Build every floor again, even when only some floors changed since the last build"),
+                                           {});
+    connect(buildEverythingAction_, &QAction::triggered, this, &MainWindow::startFullBuild);
     checkBuildAction_ = addMenuAction(build, tr("Chec&k build"),
                                       tr("List the problems a build would have without running Blender, the same list as "
                                          "plynth build --check gives (Ctrl+Alt+B)"),
@@ -959,8 +1024,8 @@ void MainWindow::buildMenus()
     buildFolderAction_ = addMenuAction(build, tr("&Open build folder"), tr("Open the build folder of the project in Explorer"),
                                        {});
     connect(buildFolderAction_, &QAction::triggered, this, &MainWindow::openBuildFolder);
-    openBlenderAction_ = addMenuAction(build, tr("Open building.&blend in Blender"),
-                                       tr("Open the built Blender file in Blender"),
+    openBlenderAction_ = addMenuAction(build, tr("Open last build in &Blender"),
+                                       tr("Open the last build, building.blend, in Blender"),
                                        {});
     connect(openBlenderAction_, &QAction::triggered, this, &MainWindow::openInBlender);
     save3dPictureAction_ = addMenuAction(build, tr("Save 3D &picture..."),
@@ -981,6 +1046,14 @@ void MainWindow::buildMenus()
     exportFolderAction_ = addMenuAction(build, tr("Open e&xport folder"), tr("Open the export folder of the project in Explorer"),
                                         {});
     connect(exportFolderAction_, &QAction::triggered, this, &MainWindow::openExportFolder);
+    sheetsPdfAction_ = addMenuAction(build, tr("Export plan &sheets (PDF)"),
+                                     tr("Write each floor as a measured plan sheet with dimensions, room names and areas, as PDF files in export/sheets"),
+                                     {});
+    connect(sheetsPdfAction_, &QAction::triggered, this, [this]() { exportSheets(QStringLiteral("pdf")); });
+    sheetsSvgAction_ = addMenuAction(build, tr("Export plan sheets (&SVG)"),
+                                     tr("Write each floor as a measured plan sheet with dimensions, room names and areas, as SVG files in export/sheets"),
+                                     {});
+    connect(sheetsSvgAction_, &QAction::triggered, this, [this]() { exportSheets(QStringLiteral("svg")); });
     QAction* exportWindow = addMenuAction(build, tr("Export &window"),
                                           tr("Open the Export window: the plain FBX export and its quality checks (Ctrl+Shift+X)"),
                                           {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_X)});
@@ -1166,6 +1239,30 @@ void MainWindow::showFabImport(const QString& zip)
     fabDialog_ = storeImports_->openFabDialog({zip}, false, fab);
 }
 
+// For checks only: opens the Turn upright dialog, or runs a turn so the question after it opens.
+void MainWindow::turnCheck(const QString& spec)
+{
+    const QStringList parts = spec.split(QLatin1Char(':'));
+    if (parts.size() < 2)
+        return;
+    turnAsked_ = true;
+    const QString id = parts[1];
+    assets_->selectAsset(id);
+    if (parts[0] == QStringLiteral("dialog")) {
+        QTimer::singleShot(0, this, [this]() { assets_->askTurnUpright(); });
+        return;
+    }
+    const QStringList turns = parts.value(2).split(QLatin1Char(','));
+    if (auto* turn = findChild<TurnUpright*>())
+        turn->turn(id, turns.value(0).toInt(), turns.value(1).toInt(), turns.value(2).toInt());
+}
+
+// For checks only: true when no turn was asked for, or its window is open.
+bool MainWindow::turnPictureReady() const
+{
+    return !turnAsked_ || QApplication::activeModalWidget() != nullptr;
+}
+
 // For checks only: hands one chosen file to an integration as its import button would.
 void MainWindow::importIntegrationFile(const QString& integrationId, const QString& file)
 {
@@ -1239,6 +1336,20 @@ QImage MainWindow::grabPicture()
         p.setPen(t.line());
         p.drawRect(at.adjusted(0, 0, -1, -1));
     }
+    if (QWidget* modal = QApplication::activeModalWidget(); modal != nullptr && turnAsked_) {
+        const Theme& t = Theme::instance();
+        const QImage dialog = modal->grab().toImage();
+        const QSizeF shown = QSizeF(dialog.size()) / dialog.devicePixelRatio();
+        const QSizeF whole = QSizeF(image.size()) / image.devicePixelRatio();
+        QPainter p(&image);
+        QColor dim = t.ground();
+        dim.setAlpha(t.readOnlyDim());
+        p.fillRect(QRectF(QPointF(0, 0), whole), dim);
+        const QRectF at(QPointF((whole.width() - shown.width()) / 2, (whole.height() - shown.height()) / 2), shown);
+        p.drawImage(at, dialog);
+        p.setPen(t.line());
+        p.drawRect(at.adjusted(0, 0, -1, -1));
+    }
     if (QMenu* menu = floorTabs_->checkMenu(); menu != nullptr && menu->isVisible()) {
         const QImage picture = menu->grab().toImage();
         QPainter p(&image);
@@ -1266,6 +1377,44 @@ void MainWindow::showVariationsDialog(bool wait)
     variationsDialog_->setModal(false);
     variationsDialog_->show();
     variationsDialog_->adjustSize();
+}
+
+// Opens the Style window. The dialog changes the plan only through the command it hands to the tool controller.
+void MainWindow::showStyleDialog(bool wait)
+{
+    auto* dialog = new StyleDialog(
+        *host_, doc_, [this](std::unique_ptr<plynth::Command> command) { return tools_->run(std::move(command)); }, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    if (wait) {
+        dialog->exec();
+        return;
+    }
+    dialog->setModal(false);
+    dialog->show();
+    dialog->adjustSize();
+}
+
+// Opens the Change many window on a kind of part.
+void MainWindow::showChangeManyDialog(bool wait, int kindIndex)
+{
+    auto* dialog = new ChangeManyDialog(
+        *host_, doc_, [this](std::unique_ptr<plynth::Command> command) { return tools_->run(std::move(command)); }, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setKindIndex(kindIndex);
+    if (wait) {
+        dialog->exec();
+        return;
+    }
+    dialog->setModal(false);
+    dialog->show();
+    dialog->adjustSize();
+}
+
+// Selects a room of the shown floor and furnishes it, for checks.
+bool MainWindow::furnishRoomForCheck(const QString& roomId, const QString& preset, int seed)
+{
+    selection_->set(SelectionKind::Room, roomId);
+    return tools_->furnishRoom(roomId.toStdString(), preset.toStdString(), static_cast<std::uint32_t>(seed));
 }
 
 // Opens the Settings window and waits until it is closed. For checks it stays open without waiting, after
@@ -1477,6 +1626,9 @@ void MainWindow::importDialogFor(const QString& origin)
     if (files.isEmpty())
         return;
     lastAssetFolder_ = QFileInfo(files.first()).absolutePath();
+    if (!ImportOptionsDialog::ask(files.size() == 1 ? QFileInfo(files.first()).fileName() : tr("%1 files").arg(files.size()),
+                                  dialogParent()))
+        return;
     importPathsFrom(files, origin);
 }
 
@@ -1494,8 +1646,16 @@ void MainWindow::importPathsFrom(const QStringList& paths, const QString& origin
         return;
     if (origin.isEmpty())
         openToolWindow(QStringLiteral("assets"));
-    for (const QString& path : paths)
-        queue_->enqueueImport(path, origin);
+    const ImportOptions& options = ImportOptionsDialog::session();
+    for (const QString& path : paths) {
+        plynth::ImportRequest request;
+        request.source.file = toPath(path);
+        request.rotateX = options.rotateX;
+        request.rotateY = options.rotateY;
+        request.bakeSize = options.bakeSize;
+        request.surfaceBake = options.surfaceBake;
+        queue_->enqueueRequest(request, origin);
+    }
 }
 
 // For checks only: queues an import of a file or folder.
@@ -1648,6 +1808,29 @@ void MainWindow::showCentreView(bool scene3d)
 void MainWindow::applyPreviewRoofOptions()
 {
     preview_->setRoofOptions(showRoofs3d(), cutAtFloor() ? focus_->floorId() : QString());
+}
+
+// Gives the 3D page and the compass the project's sun and sky, and sets the View menu items to match.
+void MainWindow::applyLighting()
+{
+    const plynth::Lighting& lighting = doc_.project().settings.lighting;
+    preview_->setLighting(lighting);
+    canvas_->setNorth(lighting.sun.north);
+    const QSignalBlocker sun(sunAction_);
+    const QSignalBlocker sky(skyAction_);
+    sunAction_->setChecked(lighting.sun.enabled);
+    skyAction_->setChecked(lighting.sky.enabled);
+}
+
+// Turns the sun (sun true) or the sky light on or off with a command, so it can be undone.
+void MainWindow::setLightingPart(bool sun, bool on)
+{
+    plynth::Lighting lighting = doc_.project().settings.lighting;
+    (sun ? lighting.sun.enabled : lighting.sky.enabled) = on;
+    const plynth::Status status = doc_.execute(std::make_unique<plynth::SetLightingCommand>(lighting));
+    if (!status.ok())
+        statusBar_->showMessage(fromCore(status.message));
+    applyLighting();
 }
 
 // For checks only: turns the roof sections on the plan on or off.
@@ -1805,6 +1988,8 @@ void MainWindow::onDocumentChanged(unsigned changes)
                                                      : host_->projectsFolder());
         QTimer::singleShot(0, this, &MainWindow::syncWatcher);
     }
+    if (changes & (plynth::Change::Settings | plynth::Change::Folder))
+        applyLighting();
     if (changes & (plynth::Change::History | plynth::Change::Settings | plynth::Change::Folder)) {
         updateTitle();
         updateActions();
@@ -1902,6 +2087,7 @@ void MainWindow::refreshOverlay()
 void MainWindow::refreshSelection()
 {
     canvas_->setSelection(selection_->kind(), selection_->id());
+    updateSelectionViewButtons();
     updateToolActions();
     updateDeleteAction();
     updateWallView();

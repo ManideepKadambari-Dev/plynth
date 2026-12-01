@@ -55,8 +55,8 @@ private:
     Stair previous_;
 };
 
-// Replaces every value of a stair except its id (type, position, rotation, width, turn, material). NotFound for
-// an unknown stair, and whatever checkStair refuses.
+// Replaces every value of a stair except its id (type, position, rotation, width, turn, material, rise, cheeks,
+// railing, asset). NotFound for an unknown stair, and whatever checkStair refuses.
 class SetStairCommand : public Command {
 public:
     SetStairCommand(Id stairId, Stair values);

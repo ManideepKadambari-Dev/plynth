@@ -53,6 +53,9 @@ struct MaterialImportRequest {
     std::vector<std::string> groups;
     std::vector<std::string> tags;
     std::string license;
+    // The class of the new material. Empty: material.json's "class", then guessMaterialClass of the result's
+    // name, tags and groups.
+    std::optional<MaterialClass> materialClass;
     std::optional<TileSize> tileSize;
     std::string blendMaterial; // the material to take from a .blend; empty for the only one
     std::vector<std::pair<MapChannel, std::filesystem::path>> maps;

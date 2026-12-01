@@ -8,15 +8,23 @@
     "wall"
   ],
   "tags": [
-    "battens",
     "boards",
+    "dark",
+    "horizontal",
     "timber",
-    "vertical",
     "wood"
   ],
+  "class": "wood",
   "tile_size": {
     "width": 1.0,
     "height": 1.0
   },
+  "maps": {
+    "base_color": "timber_cladding_basecolor.jpg",
+    "normal": "timber_cladding_normal.jpg",
+    "roughness": "timber_cladding_roughness.jpg",
+    "occlusion": "timber_cladding_ao.jpg"
+  },
+  "normal": "opengl",
   "license": "cc0"
 }

@@ -214,11 +214,32 @@ Room readRoom(const Json& j, const std::string& where)
     return r;
 }
 
+// Reads a true or false value that may be missing or null.
+std::optional<bool> getOptionalBool(const Json& obj, const char* key, const std::string& where)
+{
+    auto it = obj.find(key);
+    if (it == obj.end() || it->is_null()) return std::nullopt;
+    if (!it->is_boolean()) refuse("This value must be true, false or null.", child(where, key));
+    return it->get<bool>();
+}
+
+// Reads the frame and trim settings of one opening.
+OpeningTrim readOpeningTrim(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"frame", "casing", "sill", "casing_profile"});
+    OpeningTrim t;
+    t.frame = getOptionalBool(j, "frame", where);
+    t.casing = getOptionalBool(j, "casing", where);
+    t.sill = getOptionalBool(j, "sill", where);
+    t.casingProfile = getOptionalString(j, "casing_profile", where);
+    return t;
+}
+
 // Reads one opening.
 Opening readOpening(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"id", "wall", "offset", "type", "shape", "width", "height", "sill", "hinge", "swing", "frame",
-                            "auto_frame", "fill"});
+                            "auto_frame", "fill", "fit", "trim", "depth"});
     Opening o;
     o.id = getString(j, "id", where);
     o.wall = getString(j, "wall", where);
@@ -243,6 +264,13 @@ Opening readOpening(const Json& j, const std::string& where)
     o.frame = getOptionalString(j, "frame", where);
     o.autoFrame = getBoolOr(j, "auto_frame", where, true);
     o.fill = getOptionalString(j, "fill", where);
+    if (j.contains("fit")) {
+        const auto fit = openingFitFromName(getString(j, "fit", where));
+        if (!fit) refuse("The fit must be \"stretch\", \"keep_proportions\", \"repeat\" or \"leaf_only\".", child(where, "fit"));
+        o.fit = *fit;
+    }
+    if (auto tit = j.find("trim"); tit != j.end()) o.trim = readOpeningTrim(*tit, child(where, "trim"));
+    o.depth = getOptionalNumber(j, "depth", where);
     return o;
 }
 
@@ -271,10 +299,55 @@ GeneratorUse readGeneratorUse(const Json& j, const std::string& where)
     return g;
 }
 
+// Reads a list of library materials on slots, "materials" of an item or a stair asset.
+std::vector<ItemMaterial> readLookMaterials(const Json& j, const std::string& where)
+{
+    return readList<ItemMaterial>(j, "materials", where, [](const Json& m, const std::string& at) {
+        expectObject(m, at, {"slot", "material"});
+        return ItemMaterial{getString(m, "slot", at), getString(m, "material", at)};
+    });
+}
+
+// Reads a list of hidden part names, "hidden_parts" of an item or a stair asset.
+std::vector<std::string> readLookParts(const Json& j, const std::string& where)
+{
+    std::vector<std::string> out;
+    if (const Json* parts = getArray(j, "hidden_parts", where, false)) {
+        for (std::size_t i = 0; i < parts->size(); ++i) {
+            const std::string at = child(child(where, "hidden_parts"), std::to_string(i));
+            if (!(*parts)[i].is_string()) refuse("This value must be text.", at);
+            out.push_back((*parts)[i].get<std::string>());
+        }
+    }
+    return out;
+}
+
+// A list of library materials as JSON.
+Json lookMaterialsToJson(const std::vector<ItemMaterial>& list)
+{
+    Json materials = Json::array();
+    for (const ItemMaterial& m : list) {
+        Json jm = Json::object();
+        jm["slot"] = m.slot;
+        jm["material"] = m.material;
+        materials.push_back(std::move(jm));
+    }
+    return materials;
+}
+
+// A list of hidden part names as JSON.
+Json lookPartsToJson(const std::vector<std::string>& list)
+{
+    Json hidden = Json::array();
+    for (const std::string& part : list) hidden.push_back(part);
+    return hidden;
+}
+
 // Reads one placed item.
 Item readItem(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"id", "asset", "room", "x", "y", "z", "rotation", "wall", "size", "generator", "on"});
+    expectObject(j, where, {"id", "asset", "room", "x", "y", "z", "rotation", "wall", "size", "generator", "on", "materials",
+                            "hidden_parts"});
     Item it;
     it.id = getString(j, "id", where);
     if (!j.contains("asset")) refuse("The field \"asset\" is missing.", child(where, "asset"));
@@ -296,13 +369,34 @@ Item readItem(const Json& j, const std::string& where)
     it.size.depth = getNumber(*sit, "depth", at);
     it.size.height = getNumber(*sit, "height", at);
     it.on = getOptionalString(j, "on", where);
+    it.materials = readLookMaterials(j, where);
+    it.hiddenParts = readLookParts(j, where);
     return it;
+}
+
+// Reads the asset of a stair.
+StairAsset readStairAsset(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"id", "size", "top", "materials", "hidden_parts"});
+    StairAsset a;
+    a.id = getString(j, "id", where);
+    auto sit = j.find("size");
+    if (sit == j.end()) refuse("The field \"size\" is missing.", child(where, "size"));
+    const std::string at = child(where, "size");
+    expectObject(*sit, at, {"width", "depth", "height"});
+    a.size.width = getNumber(*sit, "width", at);
+    a.size.depth = getNumber(*sit, "depth", at);
+    a.size.height = getNumber(*sit, "height", at);
+    a.top = getNumber(j, "top", where);
+    a.materials = readLookMaterials(j, where);
+    a.hiddenParts = readLookParts(j, where);
+    return a;
 }
 
 // Reads one stair.
 Stair readStair(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"id", "type", "x", "y", "rotation", "width", "turn", "material", "rise", "cheeks", "railing"});
+    expectObject(j, where, {"id", "type", "x", "y", "rotation", "width", "turn", "material", "rise", "cheeks", "railing", "asset"});
     Stair st;
     st.id = getString(j, "id", where);
     if (j.contains("type")) st.type = getString(j, "type", where);
@@ -319,6 +413,7 @@ Stair readStair(const Json& j, const std::string& where)
     st.rise = getOptionalNumber(j, "rise", where);
     st.cheeks = getBoolOr(j, "cheeks", where, false);
     st.railing = getBoolOr(j, "railing", where, true);
+    if (auto ait = j.find("asset"); ait != j.end() && !ait->is_null()) st.asset = readStairAsset(*ait, child(where, "asset"));
     return st;
 }
 
@@ -407,7 +502,8 @@ Deck readDeck(const Json& j, const std::string& where)
 // Reads one railing.
 Railing readRailing(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"id", "points", "closed", "host", "base", "height", "style", "material", "glass_material"});
+    expectObject(j, where, {"id", "points", "closed", "host", "base", "height", "style", "material", "glass_material", "post_asset",
+                            "panel_asset"});
     Railing r;
     r.id = getString(j, "id", where);
     r.points = readXYList(j, "points", where, true);
@@ -418,6 +514,8 @@ Railing readRailing(const Json& j, const std::string& where)
     if (j.contains("style")) r.style = getString(j, "style", where);
     r.material = getOptionalString(j, "material", where);
     r.glassMaterial = getOptionalString(j, "glass_material", where);
+    r.postAsset = getOptionalString(j, "post_asset", where);
+    r.panelAsset = getOptionalString(j, "panel_asset", where);
     return r;
 }
 
@@ -655,6 +753,8 @@ Json railingsToJson(const std::vector<Railing>& railings)
         jr["style"] = r.style;
         jr["material"] = optionalText(r.material);
         jr["glass_material"] = optionalText(r.glassMaterial);
+        jr["post_asset"] = optionalText(r.postAsset);
+        jr["panel_asset"] = optionalText(r.panelAsset);
         out.push_back(std::move(jr));
     }
     return out;
@@ -964,6 +1064,14 @@ Json planToJson(const Plan& plan)
             jo["frame"] = optString(o.frame);
             jo["auto_frame"] = o.autoFrame;
             jo["fill"] = optString(o.fill);
+            jo["fit"] = std::string(openingFitName(o.fit));
+            Json trim = Json::object();
+            trim["frame"] = o.trim.frame ? Json(*o.trim.frame) : Json(nullptr);
+            trim["casing"] = o.trim.casing ? Json(*o.trim.casing) : Json(nullptr);
+            trim["sill"] = o.trim.sill ? Json(*o.trim.sill) : Json(nullptr);
+            trim["casing_profile"] = optString(o.trim.casingProfile);
+            jo["trim"] = std::move(trim);
+            jo["depth"] = o.depth ? Json(*o.depth) : Json(nullptr);
             openings.push_back(std::move(jo));
         }
         jf["openings"] = std::move(openings);
@@ -986,6 +1094,8 @@ Json planToJson(const Plan& plan)
             ji["size"] = std::move(size);
             ji["generator"] = it.generator ? generatorUseToJson(*it.generator) : Json(nullptr);
             ji["on"] = optString(it.on);
+            ji["materials"] = lookMaterialsToJson(it.materials);
+            ji["hidden_parts"] = lookPartsToJson(it.hiddenParts);
             items.push_back(std::move(ji));
         }
         jf["items"] = std::move(items);
@@ -1010,6 +1120,21 @@ Json planToJson(const Plan& plan)
             js["rise"] = optNumber(st.rise);
             js["cheeks"] = st.cheeks;
             js["railing"] = st.railing;
+            if (st.asset) {
+                Json ja = Json::object();
+                ja["id"] = st.asset->id;
+                Json size = Json::object();
+                size["width"] = st.asset->size.width;
+                size["depth"] = st.asset->size.depth;
+                size["height"] = st.asset->size.height;
+                ja["size"] = std::move(size);
+                ja["top"] = st.asset->top;
+                ja["materials"] = lookMaterialsToJson(st.asset->materials);
+                ja["hidden_parts"] = lookPartsToJson(st.asset->hiddenParts);
+                js["asset"] = std::move(ja);
+            } else {
+                js["asset"] = nullptr;
+            }
             stairs.push_back(std::move(js));
         }
         jf["stairs"] = std::move(stairs);
@@ -1139,6 +1264,103 @@ Json variationToJson(const VariationSettings& v)
     return out;
 }
 
+// Turns the lighting settings into their project.json form.
+Json lightingToJson(const Lighting& l)
+{
+    Json sun = Json::object();
+    sun["enabled"] = l.sun.enabled;
+    sun["mode"] = std::string(sunModeName(l.sun.mode));
+    sun["time"] = l.sun.time;
+    sun["latitude"] = l.sun.latitude;
+    sun["north"] = l.sun.north;
+    sun["azimuth"] = l.sun.azimuth;
+    sun["elevation"] = l.sun.elevation;
+    sun["strength"] = l.sun.strength;
+    Json sky = Json::object();
+    sky["enabled"] = l.sky.enabled;
+    sky["strength"] = l.sky.strength;
+    Json out = Json::object();
+    out["sun"] = std::move(sun);
+    out["sky"] = std::move(sky);
+    return out;
+}
+
+// Reads the lighting settings, missing fields keeping their defaults.
+Lighting readLighting(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"sun", "sky"});
+    Lighting l;
+    if (auto sit = j.find("sun"); sit != j.end()) {
+        const std::string at = child(where, "sun");
+        expectObject(*sit, at, {"enabled", "mode", "time", "latitude", "north", "azimuth", "elevation", "strength"});
+        SunSettings& s = l.sun;
+        s.enabled = getBoolOr(*sit, "enabled", at, s.enabled);
+        if (sit->contains("mode")) {
+            const auto mode = sunModeFromName(getString(*sit, "mode", at));
+            if (!mode) refuse("The sun mode must be \"time\" or \"direction\".", child(at, "mode"));
+            s.mode = *mode;
+        }
+        s.time = getNumberOr(*sit, "time", at, s.time);
+        s.latitude = getNumberOr(*sit, "latitude", at, s.latitude);
+        s.north = getNumberOr(*sit, "north", at, s.north);
+        s.azimuth = getNumberOr(*sit, "azimuth", at, s.azimuth);
+        s.elevation = getNumberOr(*sit, "elevation", at, s.elevation);
+        s.strength = getNumberOr(*sit, "strength", at, s.strength);
+    }
+    if (auto kit = j.find("sky"); kit != j.end()) {
+        const std::string at = child(where, "sky");
+        expectObject(*kit, at, {"enabled", "strength"});
+        l.sky.enabled = getBoolOr(*kit, "enabled", at, l.sky.enabled);
+        l.sky.strength = getNumberOr(*kit, "strength", at, l.sky.strength);
+    }
+    if (Status s = checkLighting(l); !s.ok()) refuse(s.message, s.where.empty() ? where : s.where);
+    return l;
+}
+
+// Turns the game budget into its project.json form.
+Json budgetToJson(const ExportBudget& b)
+{
+    Json out = Json::object();
+    out["materials"] = b.materials;
+    out["texture_size"] = b.textureSize;
+    out["small_item_texture_size"] = b.smallItemTextureSize;
+    out["building_triangles"] = b.buildingTriangles;
+    out["item_triangles"] = b.itemTriangles;
+    return out;
+}
+
+// Reads one whole number of the budget, missing keeping the fallback.
+long long budgetWholeNumber(const Json& j, const char* key, const std::string& where, long long fallback)
+{
+    auto it = j.find(key);
+    if (it == j.end()) return fallback;
+    if (!it->is_number_integer()) refuse(std::string("The field \"") + key + "\" must be a whole number.", child(where, key));
+    return it->get<long long>();
+}
+
+// Reads the game budget, missing fields keeping their defaults.
+ExportBudget readBudget(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"materials", "texture_size", "small_item_texture_size", "building_triangles", "item_triangles"});
+    ExportBudget b;
+    const long long materials = budgetWholeNumber(j, "materials", where, b.materials);
+    const long long size = budgetWholeNumber(j, "texture_size", where, b.textureSize);
+    const long long small = budgetWholeNumber(j, "small_item_texture_size", where, b.smallItemTextureSize);
+    // Values far outside the range are refused here so the narrowing below never wraps.
+    if (materials < 0 || materials > 1000000) refuse("The material budget must be a whole number from 1 to 1000.", child(where, "materials"));
+    if (size < 0 || size > 1000000) refuse("The texture size must be a power of two from 128 to 8192.", child(where, "texture_size"));
+    if (small < 0 || small > 1000000) {
+        refuse("The small item texture size must be a power of two from 128 to 8192.", child(where, "small_item_texture_size"));
+    }
+    b.materials = static_cast<int>(materials);
+    b.textureSize = static_cast<int>(size);
+    b.smallItemTextureSize = static_cast<int>(small);
+    b.buildingTriangles = budgetWholeNumber(j, "building_triangles", where, b.buildingTriangles);
+    b.itemTriangles = budgetWholeNumber(j, "item_triangles", where, b.itemTriangles);
+    if (Status s = checkExportBudget(b); !s.ok()) refuse(s.message, where);
+    return b;
+}
+
 // Turns the default materials into their project.json form, every surface written.
 Json materialsToJson(const MaterialDefaults& defaults)
 {
@@ -1165,6 +1387,8 @@ Json settingsToJson(const ProjectSettings& settings)
     out["materials"] = materialsToJson(settings.materials);
     out["trim"] = trimToJson(settings.trim);
     out["variation"] = variationToJson(settings.variation);
+    out["lighting"] = lightingToJson(settings.lighting);
+    out["budget"] = budgetToJson(settings.budget);
     return out;
 }
 
@@ -1176,7 +1400,7 @@ SettingsRead settingsFromJson(const Json& json)
         Json copy = json;
         prepare(copy, kProjectFormatName, kProjectFormatVersion, projectMigrations(), result.fileVersion, result.migrated);
         expectObject(copy, "", {"format", "version", "name", "export_mode", "grid_size", "defaults", "materials", "trim",
-                                "variation"});
+                                "variation", "lighting", "budget"});
 
         ProjectSettings settings;
         settings.name = getString(copy, "name", "");
@@ -1240,6 +1464,8 @@ SettingsRead settingsFromJson(const Json& json)
             settings.variation.furniture = getBoolOr(*vit, "furniture", "/variation", true);
             settings.variation.materials = getBoolOr(*vit, "materials", "/variation", true);
         }
+        if (auto lit = copy.find("lighting"); lit != copy.end()) settings.lighting = readLighting(*lit, "/lighting");
+        if (auto bit = copy.find("budget"); bit != copy.end()) settings.budget = readBudget(*bit, "/budget");
         result.settings = std::move(settings);
     } catch (const ReadError& e) {
         result.status = e.status;
@@ -1508,6 +1734,48 @@ Status migratePlan7To8(Json& json)
     return {};
 }
 
+// Version 8 to 9: openings get their fit, trim and depth, items their materials and hidden parts, and railings
+// their post and panel assets.
+Status migratePlan8To9(Json& json)
+{
+    if (!json.is_object()) return {};
+    auto floors = json.find("floors");
+    if (floors == json.end() || !floors->is_array()) return {};
+    for (Json& floor : *floors) {
+        if (!floor.is_object()) continue;
+        if (auto openings = floor.find("openings"); openings != floor.end() && openings->is_array()) {
+            for (Json& opening : *openings) {
+                addMissing(opening, "fit", "stretch");
+                Json trim = Json::object();
+                for (const char* key : {"frame", "casing", "sill", "casing_profile"}) trim[key] = nullptr;
+                addMissing(opening, "trim", std::move(trim));
+                addMissing(opening, "depth", nullptr);
+            }
+        }
+        addEmptyListToEach(floor, "items", "materials");
+        addEmptyListToEach(floor, "items", "hidden_parts");
+        if (auto stairs = floor.find("stairs"); stairs != floor.end() && stairs->is_array()) {
+            for (Json& stair : *stairs) addMissing(stair, "asset", nullptr);
+        }
+        if (auto railings = floor.find("railings"); railings != floor.end() && railings->is_array()) {
+            for (Json& railing : *railings) {
+                addMissing(railing, "post_asset", nullptr);
+                addMissing(railing, "panel_asset", nullptr);
+            }
+        }
+    }
+    return {};
+}
+
+// Version 7 to 8: the project gets the lighting and game budget defaults.
+Status migrateProject7To8(Json& json)
+{
+    if (!json.is_object()) return {};
+    addMissing(json, "lighting", lightingToJson(Lighting{}));
+    addMissing(json, "budget", budgetToJson(ExportBudget{}));
+    return {};
+}
+
 // Version 6 to 7: the materials get the deck, foundation, ground, paving, fence and boundary wall defaults.
 Status migrateProject6To7(Json& json)
 {
@@ -1531,7 +1799,7 @@ Status migrateProject6To7(Json& json)
 std::span<const Migration> planMigrations()
 {
     static const std::vector<Migration> steps = {{1, migratePlan1To2}, {2, migratePlan2To3}, {3, migratePlan3To4}, {4, migratePlan4To5}, {5, migratePlan5To6},
-                                                  {6, migratePlan6To7}, {7, migratePlan7To8}};
+                                                  {6, migratePlan6To7}, {7, migratePlan7To8}, {8, migratePlan8To9}};
     return steps;
 }
 
@@ -1539,7 +1807,7 @@ std::span<const Migration> planMigrations()
 std::span<const Migration> projectMigrations()
 {
     static const std::vector<Migration> steps = {{1, migrateProject1To2}, {2, migrateProject2To3}, {3, migrateProject3To4}, {4, migrateProject4To5},
-                                                  {5, migrateProject5To6}, {6, migrateProject6To7}};
+                                                  {5, migrateProject5To6}, {6, migrateProject6To7}, {7, migrateProject7To8}};
     return steps;
 }
 

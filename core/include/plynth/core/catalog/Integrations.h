@@ -89,6 +89,9 @@ public:
     virtual std::vector<OptionField> optionFields() const { return {}; }
     // For one that takes addresses: the sentence to show beside a pasted text it cannot use.
     virtual Status checkAddress(std::string_view /*text*/) const { return {}; }
+    // For one that takes addresses: one plain sentence on which address to paste, for the field's tooltip.
+    // Empty means the app's general text.
+    virtual std::string_view addressHelp() const { return {}; }
 };
 
 // Adds an integration. False, and it is dropped, when its id is taken or not a well formed lower case name.

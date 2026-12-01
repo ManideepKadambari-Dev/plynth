@@ -128,7 +128,94 @@ PreviewView::PreviewView(QWidget* parent) : QWidget(parent)
     connect(angleButton_, &QToolButton::clicked, this, [this]() { setPreset(ModelView::Preset::ThreeQuarter); });
     topButton_->raise();
     angleButton_->raise();
+
+    const QString textStyle = QStringLiteral("QToolButton { background: %1; color: %2; border: 1px solid %3; border-radius: %4px; padding: 0 %5px; }"
+                                             "QToolButton:hover { border-color: %6; }"
+                                             "QToolButton:checked { border-color: %7; }"
+                                             "QToolButton:disabled { color: %6; }")
+                                  .arg(t.raised().name(), t.text().name(), t.line().name())
+                                  .arg(t.radius())
+                                  .arg(t.unit() * 2)
+                                  .arg(t.muted().name(), t.signalBlue().name());
+    auto makeTextButton = [&](const QString& label, const QString& tip, bool checkable) {
+        auto* button = new QToolButton(this);
+        button->setText(label);
+        button->setCheckable(checkable);
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setFixedHeight(side);
+        button->setToolTip(tip);
+        button->setStyleSheet(textStyle);
+        button->setEnabled(false);
+        return button;
+    };
+    frameButton_ = makeTextButton(tr("Frame selected"),
+                                  tr("Move the camera close to the item or opening selected on the plan, as plynth render --frame does. Select one on the plan first"),
+                                  false);
+    insideButton_ = makeTextButton(tr("Look from inside this room"),
+                                   tr("Stand in the room selected on the plan at eye height and look around, as plynth render --inside does. Select a room on the plan first"),
+                                   false);
+    onlyButton_ = makeTextButton(tr("Show only this item"),
+                                 tr("Hide the rest of the building and show the item selected on the plan with the walls and floors of its floor. Press again to show everything. Select an item on the plan first"),
+                                 true);
+    connect(scene_, &ModelView::showOnlyApplied, this, [this](int matched) {
+        if (matched != 0)
+            return;
+        onlyButton_->setChecked(false);
+        emit showOnlyUnavailable();
+    });
+    connect(frameButton_, &QToolButton::clicked, this, &PreviewView::frameSelectedRequested);
+    connect(insideButton_, &QToolButton::clicked, this, &PreviewView::lookInsideRequested);
+    connect(onlyButton_, &QToolButton::clicked, this, &PreviewView::showOnlyRequested);
     placeButtons();
+}
+
+// Enables each selection button for what the plan selection allows. The isolate button stays on while it is on.
+void PreviewView::setSelectionChoices(bool canFrame, bool canLookInside, bool canShowOnly)
+{
+    if (frameButton_ == nullptr)
+        return;
+    frameButton_->setEnabled(canFrame);
+    insideButton_->setEnabled(canLookInside);
+    onlyButton_->setEnabled(canShowOnly || onlyButton_->isChecked());
+}
+
+// Applies the camera and the hidden objects core planned for the selection.
+void PreviewView::showSelectionView(const plynth::RenderOptions& options, const plynth::RenderPlan& plan)
+{
+    if (scene_ == nullptr)
+        return;
+    selectionOptions_ = options;
+    QStringList names;
+    for (const std::string& name : plan.showOnly)
+        names.append(QString::fromStdString(name));
+    scene_->setShowOnly(names);
+    if (plan.camera) {
+        const plynth::RenderCamera& camera = *plan.camera;
+        scene_->setCamera(ModelView::fromBuildWorld(camera.position.x, camera.position.y, camera.position.z),
+                          ModelView::fromBuildWorld(camera.target.x, camera.target.y, camera.target.z), camera.fieldOfView);
+    } else {
+        scene_->clearCamera();
+    }
+    onlyButton_->setChecked(options.isolate.has_value());
+    topButton_->setChecked(false);
+    angleButton_->setChecked(false);
+}
+
+// Goes back to the whole building from the present named view.
+void PreviewView::clearSelectionView()
+{
+    if (scene_ == nullptr)
+        return;
+    const bool wasSet = selectionOptions_.has_value();
+    selectionOptions_.reset();
+    scene_->setShowOnly({});
+    scene_->clearCamera();
+    onlyButton_->setChecked(false);
+    if (wasSet) {
+        const bool top = scene_->preset() == ModelView::Preset::Top;
+        topButton_->setChecked(top);
+        angleButton_->setChecked(!top);
+    }
 }
 
 // Replaces the scene with the reason the 3D view cannot run and a link to the help page.
@@ -166,6 +253,13 @@ void PreviewView::placeButtons()
     topButton_->move(width() - gap - 2 * side - t.unit(), gap);
     topButton_->raise();
     angleButton_->raise();
+    int x = gap;
+    for (QToolButton* button : {frameButton_, insideButton_, onlyButton_}) {
+        button->setFixedWidth(button->sizeHint().width());
+        button->move(x, gap);
+        button->raise();
+        x += button->width() + t.unit();
+    }
 }
 
 // Keeps the buttons in the corner.
@@ -286,6 +380,7 @@ void PreviewView::loadFile(const plynth::Plan& plan)
 {
     if (scene_ == nullptr)
         return;
+    clearSelectionView();
     std::error_code ignored;
     if (fbx_.empty() || !std::filesystem::exists(fbx_, ignored)) {
         scene_->clearModel(tr("Build the plan to see it in 3D. (Ctrl+B)"));
@@ -341,11 +436,20 @@ void PreviewView::fit()
         scene_->fit();
 }
 
+// Hands the project's sun and sky to the scene.
+void PreviewView::setLighting(const plynth::Lighting& lighting)
+{
+    scene_->setLighting(lighting);
+}
+
 // Switches the camera angle and the checked button.
 void PreviewView::setPreset(ModelView::Preset preset)
 {
     if (scene_ == nullptr)
         return;
+    selectionOptions_.reset();
+    scene_->setShowOnly({});
+    onlyButton_->setChecked(false);
     topButton_->setChecked(preset == ModelView::Preset::Top);
     angleButton_->setChecked(preset == ModelView::Preset::ThreeQuarter);
     scene_->setPreset(preset);

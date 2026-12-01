@@ -19,7 +19,8 @@ namespace plynth {
 
 // Getting an asset in. Every route ends in the same steps:
 // 1. Check the request (ids, names, tags, categories and license known, scale above 0, rotateZ a multiple
-//    of 90) and choose the importer: request.importer when set (NotFound for an unknown id, InvalidValue when
+//    of 90, rotateX and rotateY too, bakeSize a power of two from kMinBakeSize to kMaxBakeSize) and choose
+//    the importer: request.importer when set (NotFound for an unknown id, InvalidValue when
 //    it cannot read the source), otherwise pickImporter (InvalidValue naming the endings that are read when
 //    none fits). Its options come from optionsForImporter (Integrations.h) and go into ImportSource::options.
 // 2. For a file or folder make the id now: the request's, or catalogIdFromName of the file stem, made unique
@@ -103,7 +104,8 @@ ImportOutcome importInboxEntry(AssetCatalog& catalog, const ImportContext& conte
 // Measures an asset again, renders its thumbnail and writes asset.fbx (the render_thumbnail job with measure
 // true and fbx_file set), then updates info.json and the index: used for the retry button and for assets
 // that rescan lists in needsRefresh. asset.blend is not changed by that job. An asset without material maps
-// (hasMaterialMaps false, every asset cleaned before those were made) is instead cleaned again: the cleanup_asset
+// (hasMaterialMaps false, every asset cleaned before those were made) or without parts (AssetInfo::parts)
+// is instead cleaned again: the cleanup_asset
 // job with its own asset.blend as the source (format blend, scale 1, no turn) into a staging folder, whose
 // asset.blend, asset.fbx, textures/ and thumb.png then replace the item's; name, categories, tags, license and
 // source stay; a store asset is never fetched again for this. A failed asset.fbx is a warning only. NotFound for
@@ -112,5 +114,15 @@ ImportOutcome importInboxEntry(AssetCatalog& catalog, const ImportContext& conte
 ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
                            const std::function<void(const ImportProgress&)>& onProgress = {},
                            std::stop_token stop = {});
+
+// Turns an asset in the catalog upright: the cleanup_asset job with its own asset.blend as the source (format
+// blend, scale 1) and these quarter turns, into a staging folder, whose asset.blend, asset.fbx, textures/ and
+// thumb.png then replace the item's, as refreshAsset does; name, categories, tags, license and source stay. Its
+// size is measured again. InvalidValue for a turn that is not 0, 90, 180 or 270, or all three 0. NotFound for an
+// unknown asset. Placed items keep their old size until the front end runs updateItemSizesCommand.
+ImportOutcome reorientAsset(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
+                            int rotateX, int rotateY, int rotateZ,
+                            const std::function<void(const ImportProgress&)>& onProgress = {},
+                            std::stop_token stop = {});
 
 }

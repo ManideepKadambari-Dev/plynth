@@ -189,7 +189,26 @@ def try_get(obj, name, fallback=None):
         return fallback
 
 
-# Returns an enum value by name, or None when this engine does not have it.
+# Returns an enum value by name, or None when this engine does not have it. When the exact name is missing it
+# looks for the same name ignoring case and underscores, and with a plural ending dropped, because engine
+# versions spell some of these differently.
 def enum_value(enum_name, value_name):
     enum = getattr(unreal, enum_name, None)
-    return getattr(enum, value_name, None) if enum is not None else None
+    if enum is None:
+        return None
+    found = getattr(enum, value_name, None)
+    if found is not None:
+        return found
+    wanted = _simple_name(value_name)
+    for name in dir(enum):
+        if name.startswith("_"):
+            continue
+        if _simple_name(name) == wanted:
+            return getattr(enum, name, None)
+    return None
+
+
+# Returns a name in capitals with no underscores and no plural ending, for loose matching.
+def _simple_name(name):
+    text = name.replace("_", "").upper()
+    return text[:-1] if text.endswith("S") else text

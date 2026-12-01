@@ -1,0 +1,60 @@
+{
+  "format": "plynth-style",
+  "version": 1,
+  "id": "modern",
+  "name": "Modern",
+  "description": "Smooth light render outside, white walls and grey tile inside, steel frames, a flat roof with a low parapet, slim square trim and glass railings.",
+  "materials": {
+    "wall_inside": "white_paint",
+    "wall_outside": "light_render",
+    "wall_top": "white_paint",
+    "floor": "grey_tile",
+    "ceiling": "white_paint",
+    "frame": "brushed_steel",
+    "roof": "concrete",
+    "flat_roof": "concrete",
+    "trim": "white_paint",
+    "railing": "brushed_steel",
+    "fence": "timber_cladding"
+  },
+  "trim": {
+    "skirting": {
+      "enabled": true,
+      "profile": "square",
+      "height": 0.08,
+      "depth": 0.012
+    },
+    "cornice": {
+      "enabled": false
+    },
+    "casing": {
+      "enabled": false
+    },
+    "sill": {
+      "enabled": true,
+      "profile": "square",
+      "height": 0.03,
+      "depth": 0.04
+    },
+    "railing": {
+      "enabled": true,
+      "profile": "square",
+      "height": 0.04,
+      "depth": 0.04
+    }
+  },
+  "roof": {
+    "type": "flat",
+    "overhang": 0.3,
+    "parapet": 0.3
+  },
+  "railing": {
+    "style": "glass"
+  },
+  "windows": {
+    "frame": true,
+    "casing": false,
+    "sill": true,
+    "casing_profile": "square"
+  }
+}

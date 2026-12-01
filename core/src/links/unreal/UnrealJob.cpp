@@ -1,6 +1,5 @@
 #include "plynth/core/UnrealLink.h"
 
-#include "plynth/core/Build.h"
 #include "plynth/core/Exporter.h"
 #include "plynth/core/Kit.h"
 #include "plynth/core/ProjectFiles.h"
@@ -15,10 +14,8 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <fstream>
-#include <map>
 #include <set>
 
 namespace plynth {
@@ -28,19 +25,6 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr std::size_t kMaxAssetName = 128;
-
-// One texture channel: its name in the job and the word the export puts at the end of a texture's name.
-struct Channel {
-    const char* job;
-    const char* word;
-};
-
-constexpr std::array<Channel, 6> kChannels{{{"base_color", "BaseColor"},
-                                            {"normal", "Normal"},
-                                            {"roughness", "Roughness"},
-                                            {"metallic", "Metallic"},
-                                            {"opacity", "Opacity"},
-                                            {"occlusion", "Occlusion"}}};
 
 // Reads an environment variable. Empty when it is not set.
 std::wstring environmentText(const wchar_t* name)
@@ -73,32 +57,6 @@ std::string sanitized(std::string_view text)
     std::string out;
     for (const char c : text) out.push_back(isAsciiAlnum(c) || c == '_' ? c : '_');
     return out;
-}
-
-// An id such as "oak_planks" as the export writes it in texture names: "OakPlanks".
-std::string pascalCase(std::string_view text)
-{
-    std::string out;
-    bool start = true;
-    for (const char c : text) {
-        if (!isAsciiAlnum(c)) {
-            start = true;
-            continue;
-        }
-        out.push_back(start ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c);
-        start = false;
-    }
-    return out;
-}
-
-// A material name without the number Blender adds to a repeated name, such as ".001".
-std::string withoutBlenderNumber(const std::string& name)
-{
-    if (name.size() > 4 && name[name.size() - 4] == '.' &&
-        std::all_of(name.end() - 3, name.end(), [](char c) { return c >= '0' && c <= '9'; })) {
-        return name.substr(0, name.size() - 4);
-    }
-    return name;
 }
 
 // A name cut to the longest an asset name may be.
@@ -143,47 +101,6 @@ std::string folderText(const fs::path& folder)
     std::string text = pathToUtf8(absolute.lexically_normal());
     while (text.size() > 3 && text.back() == '/') text.pop_back();
     return text;
-}
-
-// The job channel a texture's name ends with ("T_Oak_Normal" or "T_Oak_Normal_2" gives "normal"). Empty for none.
-std::string channelOfStem(std::string stem)
-{
-    if (const std::size_t cut = stem.find_last_of('_'); cut != std::string::npos && cut + 1 < stem.size() &&
-        std::all_of(stem.begin() + static_cast<std::ptrdiff_t>(cut) + 1, stem.end(), [](char c) { return c >= '0' && c <= '9'; })) {
-        stem.resize(cut);
-    }
-    for (const Channel& channel : kChannels) {
-        const std::string tail = std::string("_") + channel.word;
-        if (stem.size() > tail.size() && stem.compare(stem.size() - tail.size(), tail.size(), tail) == 0) return channel.job;
-    }
-    return {};
-}
-
-// The source image of one channel of a built material.
-const fs::path& channelSource(const BuiltMaterial& material, std::string_view channel)
-{
-    if (channel == "base_color") return material.baseColor;
-    if (channel == "normal") return material.normal;
-    if (channel == "roughness") return material.roughness;
-    if (channel == "metallic") return material.metallic;
-    if (channel == "opacity") return material.opacity;
-    return material.occlusion;
-}
-
-// The textures the export copied, by lower case file stem: the file name inside Textures/.
-std::map<std::string, std::string> texturesByStem(const fs::path& folder)
-{
-    std::map<std::string, std::string> out;
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(folder, ec)) {
-        if (!entry.is_regular_file(ec)) continue;
-        const std::string name = pathToUtf8(entry.path().filename());
-        if (!isPlainFileName(name)) continue;
-        const std::string stem = pathToUtf8(entry.path().stem());
-        if (!isAssetName(stem)) continue;
-        out.emplace(lowered(stem), name);
-    }
-    return out;
 }
 
 // The kit's piece mesh names from its layout file. Empty when the file cannot be read.
@@ -273,15 +190,35 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
 
     Json meshes = Json::array();
     std::set<std::string> takenAssets;
+    std::set<std::string> takenActors;
     for (const ExportFileOutput& file : exported.fileOutputs) {
         const fs::path name = pathFromUtf8(file.file);
         const std::string stem = pathToUtf8(name.stem());
         if (lowered(pathToUtf8(name.extension())) != ".fbx" || !isAssetName(stem)) continue;
-        const std::string asset = assetName("SM_" + sanitized(stem));
-        if (!takenAssets.insert(lowered(asset)).second) continue;
-        meshes.push_back(Json{{"group", jobGroupId(file.group)}, {"file", file.file}, {"asset", asset}, {"actor", assetName(stem)}});
+        if (!takenActors.insert(lowered(stem)).second) continue;
+        Json assets = Json::array();
+        for (const ExportMeshOutput& mesh : file.meshes) {
+            if (!isAssetName(mesh.name)) continue;
+            const std::string asset = assetName(mesh.name);
+            if (!takenAssets.insert(lowered(asset)).second) continue;
+            assets.push_back(Json{{"asset", asset}, {"translucent", mesh.translucent}});
+        }
+        if (assets.empty()) {
+            const std::string asset = assetName("SM_" + sanitized(stem));
+            if (!takenAssets.insert(lowered(asset)).second) continue;
+            assets.push_back(Json{{"asset", asset}, {"translucent", false}});
+        }
+        meshes.push_back(Json{{"group", jobGroupId(file.group)}, {"file", file.file}, {"actor", assetName(stem)}, {"assets", std::move(assets)}});
     }
     job["meshes"] = std::move(meshes);
+
+    Json instances = nullptr;
+    {
+        const std::string file = fileInside(exported.instancesFile, source);
+        const std::string placements = fileInside(exported.instancesData, source);
+        if (!file.empty() && !placements.empty()) instances = Json{{"file", file}, {"placements_file", placements}};
+    }
+    job["instances"] = std::move(instances);
 
     Json kit = nullptr;
     if (exported.kit.written) {
@@ -290,77 +227,35 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     }
     job["kit"] = std::move(kit);
 
-    Json textures = Json::array();
-    Json materials = Json::array();
+    Json materialsFile = nullptr;
     if (pack) {
-        const fs::path texturesFolder = source / pathFromUtf8(kExportTexturesFolder);
-        const std::map<std::string, std::string> copied = texturesByStem(texturesFolder);
-        std::map<std::string, std::string> channelOf; // lower case stem to job channel
-        std::set<std::string> takenSlots;
-        const BuiltMaterialsRead built = readBuiltMaterials(delivery.projectFolder);
-        for (const BuiltMaterial& m : built.materials) {
-            const std::string slot = assetName(m.asset.empty() ? sanitized(m.name)
-                                                               : pascalCase(m.asset) + "_" + sanitized(withoutBlenderNumber(m.name)));
-            if (!isAssetName(slot) || !takenSlots.insert(lowered(slot)).second) continue;
-            const std::string owner = m.asset.empty() && !m.material.empty() ? pascalCase(m.material) : slot;
-            const bool glass = lowered(m.surface) == "glass";
-
-            Json maps = Json::object();
-            for (const Channel& channel : kChannels) {
-                maps[channel.job] = nullptr;
-                if (channelSource(m, channel.job).empty()) continue;
-                const std::string stem = "T_" + owner + "_" + channel.word;
-                if (const auto it = copied.find(lowered(stem)); it != copied.end()) {
-                    const std::string texture = pathToUtf8(pathFromUtf8(it->second).stem());
-                    maps[channel.job] = texture;
-                    channelOf.emplace(lowered(texture), channel.job);
-                }
-            }
-            Json values = Json::object();
-            values["base_color"] = glass ? Json::array({0.80, 0.88, 0.92}) : Json::array({0.8, 0.8, 0.8});
-            values["roughness"] = glass ? 0.05 : 0.5;
-            values["metallic"] = 0.0;
-            values["opacity"] = glass ? 0.25 : 1.0;
-
-            const bool opacityMap = !maps["opacity"].is_null();
-            std::string blend = "opaque";
-            if (glass && (opacityMap || values["opacity"].get<double>() < 1.0)) blend = "translucent";
-            else if (opacityMap) blend = "masked";
-
-            materials.push_back(Json{{"slot", slot},
-                                     {"asset", assetName("MI_" + slot)},
-                                     {"blend", blend},
-                                     {"two_sided", glass},
-                                     {"maps", std::move(maps)},
-                                     {"values", std::move(values)}});
-        }
-        for (const auto& [stem, file] : copied) {
-            std::string channel;
-            if (const auto it = channelOf.find(stem); it != channelOf.end()) channel = it->second;
-            else channel = channelOfStem(pathToUtf8(pathFromUtf8(file).stem()));
-            if (channel.empty()) continue;
-            textures.push_back(Json{{"file", std::string(kExportTexturesFolder) + "/" + file},
-                                    {"asset", pathToUtf8(pathFromUtf8(file).stem())},
-                                    {"channel", channel},
-                                    {"srgb", channel == "base_color"}});
-        }
+        if (const std::string file = fileInside(exported.materialsFile, source); !file.empty()) materialsFile = file;
     }
-    job["textures"] = std::move(textures);
-    job["materials"] = std::move(materials);
+    job["materials_file"] = std::move(materialsFile);
 
     Json dataFiles = Json::array();
     for (const fs::path& file : {exported.gameplay.file, exported.licenses.jsonFile, exported.licenses.textFile,
                                  exported.kit.written ? exported.kit.layoutFile : fs::path()}) {
         if (const std::string name = fileInside(file, source); !name.empty()) dataFiles.push_back(name);
     }
+    // The file that says where each door leaf and window sash hinges, when the export wrote one.
+    std::error_code listing;
+    for (const fs::directory_entry& entry : fs::directory_iterator(source, listing)) {
+        const std::string name = pathToUtf8(entry.path().filename());
+        const std::string tail(kOpeningsDataSuffix);
+        if (entry.is_regular_file(listing) && name.size() > tail.size() && name.compare(name.size() - tail.size(), tail.size(), tail) == 0) {
+            dataFiles.push_back(name);
+        }
+    }
     job["data_files"] = std::move(dataFiles);
-    job["level"] = Json{{"place_actors", true}, {"tag", "Plynth:" + building}};
+    job["level"] = Json{{"place_actors", true}, {"tag", "Plynth:" + building}, {"starter_level", delivery.options.starterLevel}};
 
     if (checks.enabled) {
         Json bounds = nullptr;
         if (checks.expectedBounds) bounds = Json{{"min", xyz(checks.expectedBounds->min)}, {"max", xyz(checks.expectedBounds->max)}};
         job["checks"] = Json{{"expected_bounds", std::move(bounds)},
-                             {"screenshot", checks.screenshot.empty() ? Json(nullptr) : Json(pathToUtf8(fs::absolute(checks.screenshot)))}};
+                             {"screenshot", checks.screenshot.empty() ? Json(nullptr) : Json(pathToUtf8(fs::absolute(checks.screenshot)))},
+                             {"swap_probe", checks.swapProbe.empty() ? Json(nullptr) : Json(checks.swapProbe)}};
     } else {
         job["checks"] = nullptr;
     }
@@ -395,7 +290,7 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
         };
 
         if (text(json, "format", "") != kUnrealResultFormat) throw std::string("/format");
-        if (member(json, "version", "") != kUnrealJobVersion) throw std::string("/version");
+        if (member(json, "version", "") != kUnrealResultVersion) throw std::string("/version");
         if (text(json, "job_id", "") != jobId) throw std::string("/job_id");
         const Json& ok = member(json, "ok", "");
         if (!ok.is_boolean()) throw std::string("/ok");
@@ -420,6 +315,21 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
         for (std::size_t i = 0; i < actors.size(); ++i) {
             const std::string where = "/actors/" + std::to_string(i);
             result.actors.push_back({text(actors[i], "label", where), text(actors[i], "asset", where), text(actors[i], "action", where)});
+        }
+        if (json.contains("user_slots")) {
+            const Json& slots = array(json, "user_slots", "");
+            for (std::size_t i = 0; i < slots.size(); ++i) {
+                const std::string where = "/user_slots/" + std::to_string(i);
+                EngineSlotResult slot{text(slots[i], "mesh", where), text(slots[i], "slot", where), text(slots[i], "material", where),
+                                      text(slots[i], "state", where)};
+                if (slot.state != "kept" && slot.state != "gone") throw std::string(where + "/state");
+                result.userSlots.push_back(std::move(slot));
+            }
+        }
+        if (json.contains("instances")) {
+            const Json& placed = json["instances"];
+            if (!placed.is_number_integer() || placed.get<long long>() < 0) throw std::string("/instances");
+            result.instances = static_cast<int>(placed.get<long long>());
         }
         const Json& checks = array(json, "checks", "");
         for (std::size_t i = 0; i < checks.size(); ++i) {

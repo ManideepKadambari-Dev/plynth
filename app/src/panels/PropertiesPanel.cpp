@@ -9,13 +9,19 @@
 #include "materials/MaterialPicker.h"
 #include "materials/MaterialRow.h"
 #include "panels/CanopyGroup.h"
+#include "panels/SymbolGroup.h"
 #include "panels/FacadeGroups.h"
 #include "panels/FinishGroups.h"
 #include "panels/OpeningAssetPicker.h"
 #include "canvas/OverlayBuilder.h"
 #include "tools/LightStripTool.h"
+#include "panels/ItemLookGroup.h"
+#include "panels/LightingGroup.h"
 #include "panels/RailingGroup.h"
+#include "panels/OpeningFitGroup.h"
+#include "panels/FurnishGroup.h"
 #include "panels/SlatScreenGroup.h"
+#include "panels/StairAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
@@ -359,6 +365,10 @@ void PropertiesPanel::buildNothingPage()
             controller_.setNewWallThickness(value);
     });
 
+    lightingGroup_ = new LightingGroup(document_, controller_, grid, this);
+    for (QWidget* editor : lightingGroup_->editors())
+        editors_.push_back(editor);
+
     buildFloorSection(grid);
 
     foundationGroup_ = new FoundationGroup(document_, controller_, grid, materialHooks(), this);
@@ -534,6 +544,7 @@ void PropertiesPanel::buildStairPage()
     stairId_ = addLabelRow(grid, tr("Stair"));
     stairFloors_ = addLabelRow(grid, tr("Goes"));
     stairFloors_->setToolTip(tr("The floor the stair starts on and the floor it reaches"));
+    stairAssetGroup_ = new StairAssetGroup(document_, controller_, selection_, grid, materialHooks(), this);
     stairOutside_ = new QCheckBox(tr("Outside steps"), grid->parentWidget());
     stairOutside_->setFont(t.uiFont(t.sizeNormal()));
     stairOutside_->setStyle(t.controlStyle());
@@ -715,10 +726,15 @@ void PropertiesPanel::refreshStair()
     stairTurnLabel_->setVisible(usesTurn);
     stairTurn_->setCurrentIndex(stair->turn == plynth::StairTurn::Left ? 0 : 1);
 
+    stairAssetGroup_->refresh();
+    // An asset stair brings its own steps, cheeks and railings, so the rows about them are hidden.
+    const bool assetStair = stair->asset.has_value();
+    stairCheeks_->setVisible(!assetStair);
+    stairRailing_->setVisible(!assetStair);
     // A ramp has no steps to count, so its rows show the slope instead.
     const bool ramp = layout.status.ok() && plynth::isRampLayout(layout);
     for (QWidget* row : stepRows_)
-        row->setVisible(!ramp);
+        row->setVisible(!ramp && !assetStair);
     for (QWidget* row : rampRows_)
         row->setVisible(ramp);
     stairLength_->setToolTip(ramp ? tr("The length of the ramp from its foot to the upper floor")
@@ -1370,6 +1386,11 @@ void PropertiesPanel::buildRoomPage()
     ceiling.roomSurface = plynth::RoomSurface::Ceiling;
     addMaterialRow(grid, tr("Ceiling"), tr("The material of the ceiling of this room. Without one, the project default shows"),
                    ceiling);
+
+    furnishGroup_ = new FurnishGroup(controller_, selection_, grid, this);
+    for (QWidget* editor : furnishGroup_->editors())
+        editors_.push_back(editor);
+    connect(&controller_, &ToolController::furnishingChanged, furnishGroup_, &FurnishGroup::refresh);
 }
 
 // Adds a row with a slider: its name and value on one line, the slider under them.
@@ -1474,6 +1495,7 @@ void PropertiesPanel::buildDetectPage()
     buttons->addWidget(acceptButton_);
     buttons->addWidget(resetButton_);
     grid->addLayout(buttons, grid->rowCount(), 0, 1, 2);
+    symbolGroup_ = new SymbolGroup(controller_, controller_.detection().symbols(), grid, this);
 
     connect(thinSlider_, &QSlider::valueChanged, this, [this]() { detectSettingsEdited(thinSlider_); });
     connect(thickSlider_, &QSlider::valueChanged, this, [this]() { detectSettingsEdited(thickSlider_); });
@@ -1555,6 +1577,7 @@ void PropertiesPanel::refreshDetect()
     detectStatus_->setStyleSheet(QStringLiteral("color: %1;")
                                      .arg((session.statusIsRefusal() ? t.signalAmber() : t.text()).name()));
     acceptButton_->setEnabled(session.canAccept() && !document_.isReadOnly());
+    symbolGroup_->refresh(document_.isReadOnly());
 }
 
 // Fills the page for a selected room.
@@ -1591,6 +1614,7 @@ void PropertiesPanel::refreshRoom()
         roomDressing_->setChecked(room->dressing);
     }
     refreshMaterialRows(kRoomPage);
+    furnishGroup_->refresh();
 }
 
 // Adds a muted title that spans the page, above a group of material rows.
@@ -2000,6 +2024,7 @@ void PropertiesPanel::refresh()
     case SelectionKind::Item:
         page = kItemPage;
         refreshItem();
+        itemLookGroup_->refresh();
         break;
     case SelectionKind::Stair:
         page = kStairPage;
@@ -2194,6 +2219,7 @@ void PropertiesPanel::refreshNothing()
     refreshUnusedRoofEntries();
     trimGroup_->refresh();
     variationGroup_->refresh();
+    lightingGroup_->refresh();
     foundationGroup_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;
@@ -2358,6 +2384,8 @@ void PropertiesPanel::buildOpeningPage()
     openingHeight_ = addKeyedSpinRow(grid, tr("Height"), 0.01, 100.0, 0.05, tr("Height of the opening"));
     fillGroup_ = new OpeningFillGroup(controller_, selection_, grid, this);
     editors_.insert(editors_.end(), fillGroup_->editors().begin(), fillGroup_->editors().end());
+    fitGroup_ = new OpeningFitGroup(controller_, selection_, grid, this);
+    editors_.insert(editors_.end(), fitGroup_->editors().begin(), fitGroup_->editors().end());
     {
         const QString tip = tr("The door or window built into this opening: Automatic picks a fitting catalog asset, "
                                "Built by Plynth makes its own, or choose an asset of the door or window category");
@@ -2557,6 +2585,7 @@ void PropertiesPanel::refreshOpening()
     setSpin(openingWidth_, opening->width);
     setSpin(openingHeight_, opening->height);
     fillGroup_->refresh(*floor, *opening);
+    fitGroup_->refresh(*floor, *opening);
     // With a fill of its own the opening needs no catalog asset, so the Asset row shows only to clear a chosen one.
     const bool framed = opening->type != plynth::OpeningType::Plain &&
                         (!plynth::openingFill(*opening).has_value() || opening->frame.has_value());
@@ -3211,6 +3240,8 @@ void PropertiesPanel::buildItemPage()
     itemSwap_->setToolTip(tr("Pick another asset for this item. It keeps its place"));
     grid->addWidget(itemSwap_, grid->rowCount(), 0, 1, 2);
     editors_.push_back(itemSwap_);
+
+    itemLookGroup_ = new ItemLookGroup(document_, controller_, selection_, grid, materialHooks(), this);
 
     itemProblems_ = new QLabel(page);
     itemProblems_->setTextFormat(Qt::PlainText);

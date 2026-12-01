@@ -216,6 +216,7 @@ Status ApplyDetectionCommand::apply(Project& project)
         opening.width = proposed.width;
         opening.hinge = sameWay ? proposed.hinge : otherEnd(proposed.hinge);
         opening.swing = sameWay ? proposed.swing : otherSide(proposed.swing);
+        if (proposed.fill) opening.fill = proposed.fill;
         if (!fitIntoFreePart(*floor, *wall, opening)) {
             ++skippedOpenings;
             continue;

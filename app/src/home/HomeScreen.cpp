@@ -385,7 +385,9 @@ void HomeScreen::fillSide()
         for (const plynth::SampleProject& project : index.index.projects) {
             QPushButton* link = addLink(samplesColumn_, fromCore(project.name),
                                         tr("Open a copy of this sample project that you can change. %1").arg(fromCore(project.description)));
-            const QPixmap picture(QString::fromStdWString((sampleRoot / plynth::pathFromUtf8(project.image)).wstring()));
+            const std::filesystem::path planImage = plynth::samplePlanImage(sampleRoot, project);
+            const QPixmap picture(QString::fromStdWString(
+                (planImage.empty() ? sampleRoot / plynth::pathFromUtf8(project.image) : planImage).wstring()));
             if (!picture.isNull()) {
                 link->setIcon(QIcon(picture.scaled(t.unit() * 12, t.unit() * 8, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
                 link->setIconSize(QSize(t.unit() * 12, t.unit() * 8));

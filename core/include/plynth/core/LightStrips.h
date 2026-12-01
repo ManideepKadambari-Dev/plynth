@@ -28,8 +28,9 @@ namespace plynth {
 // file's lights with kind "strip", their two ends, facing, width and power (GameplayData.h), so an engine can
 // rebuild them as its own lights. The FBX carries them as lights, which engines import as point or area
 // lights depending on the engine.
-// Problems: light_strip_stair_missing (error: kind step and the stair is gone; not built). A step strip whose
-// stair cannot be built gives nothing; the stair has its own problem.
+// Problems: light_strip_stair_missing (error: kind step and the stair is gone; not built), light_strip_stair_asset
+// (warning: kind step on a stair built from an asset, which has no steps Plynth knows; not built). A step strip
+// whose stair cannot be built gives nothing; the stair has its own problem.
 
 inline constexpr double kStripWidth = 0.02;  // metres
 inline constexpr double kStripDepth = 0.015;

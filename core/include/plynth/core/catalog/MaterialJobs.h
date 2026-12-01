@@ -106,6 +106,7 @@ struct MaterialSourceInfo {
     std::optional<std::vector<std::string>> groups;
     std::optional<std::vector<std::string>> tags;
     std::optional<std::string> license;
+    std::optional<MaterialClass> materialClass; // "class"
 
     bool operator==(const MaterialSourceInfo&) const = default;
 };

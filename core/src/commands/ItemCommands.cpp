@@ -413,6 +413,10 @@ Status SwapItemAssetCommand::apply(Project& project)
     const Located found = locate(project, itemId_);
     if (!found.item) return noItem(itemId_);
     Item swapped = *found.item;
+    if (swapped.asset != asset_) {
+        swapped.materials.clear();
+        swapped.hiddenParts.clear();
+    }
     swapped.asset = asset_;
     swapped.generator.reset();
     swapped.size = size_;

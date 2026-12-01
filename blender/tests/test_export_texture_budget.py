@@ -1,0 +1,200 @@
+import copy
+import os
+import unittest
+
+import bpy
+import numpy as np
+
+import budget_helpers as scenes
+from export_helpers import ExportTest
+from plynth import shading
+
+
+class TextureBudgetTests(ExportTest):
+    # Writes the maps of a material into a folder of its own and returns them as {channel: path}. sizes gives the
+    # (width, height) of each channel and values the gray value of each.
+    def make_maps(self, name, sizes, values=None):
+        maps = {}
+        for channel, (width, height) in sizes.items():
+            path = self.path("maps", name, channel + ".png")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            scenes.write_gray(path, width, height, (values or {}).get(channel, 0.5))
+            maps[channel] = path
+        return maps
+
+    # Makes a material of the maps named as shading makes it, so its nodes are labelled by channel.
+    def make_material(self, name, maps):
+        material = bpy.data.materials.new(name)
+        shading.apply_maps(material, maps)
+        return material
+
+    # Saves the scene and returns the job params for it. entries are the job's materials list.
+    def scene_params(self, entries, shaping=None, budget=True, **kwargs):
+        path = self.path("scene", "building.blend")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
+        params = self.params(blend_file=path, force=True, **kwargs)
+        params["materials"] = entries
+        params["shaping"] = dict(copy.deepcopy(scenes.SHAPING), remove_hidden_faces=False, **(shaping or {}))
+        if budget:
+            params["texture_budget"] = dict(scenes.TEXTURE_BUDGET)
+        else:
+            params.pop("texture_budget", None)
+        return params
+
+    # Runs the export and returns the output.
+    def run_scene(self, entries, **kwargs):
+        result = self.export(params=self.scene_params(entries, **kwargs))
+        self.assertTrue(result["ok"], result["error"])
+        return result["output"]
+
+    # Returns the texture_files entries whose file name starts with the text, by file name.
+    def files_of(self, output, start):
+        return {e["file"]: e for e in output["texture_files"] if e["file"].startswith(start)}
+
+    # A 4096 wide map is written 2048 wide, a 1000 by 600 one 1024 by 512, a map already on powers of two within
+    # the cap is copied as it is, and every entry names the size it came from. The source stays as it was.
+    def test_caps_and_powers(self):
+        scenes.empty_scene()
+        big = self.make_maps("big", {"base_color": (4096, 2048)})
+        odd = self.make_maps("odd", {"base_color": (1000, 600)})
+        fine = self.make_maps("fine", {"base_color": (512, 256)})
+        for name, maps, x in (("Big", big, 0), ("Odd", odd, 5), ("Fine", fine, 10)):
+            scenes.add_box("Wall_" + name, (x, 0, 0), (x + 2, 0.2, 3), "walls", material=self.make_material(name, maps))
+        output = self.run_scene([{"name": "Big"}, {"name": "Odd"}, {"name": "Fine"}])
+        files = {e["file"]: e for e in output["texture_files"]}
+        self.assertEqual((files["Big_BaseColor.png"]["width"], files["Big_BaseColor.png"]["height"]), (2048, 1024))
+        self.assertEqual((files["Big_BaseColor.png"]["source_width"], files["Big_BaseColor.png"]["source_height"]),
+                         (4096, 2048))
+        self.assertEqual((files["Odd_BaseColor.png"]["width"], files["Odd_BaseColor.png"]["height"]), (1024, 512))
+        self.assertEqual((files["Fine_BaseColor.png"]["width"], files["Fine_BaseColor.png"]["height"]), (512, 256))
+        folder = self.path("export", ".staging", "Textures")
+        size, _ = scenes.read_picture(os.path.join(folder, "Big_BaseColor.png"))
+        self.assertEqual(size, (2048, 1024))
+        size, _ = scenes.read_picture(big["base_color"])
+        self.assertEqual(size, (4096, 2048))
+        self.assertEqual(open(os.path.join(folder, "Fine_BaseColor.png"), "rb").read(),
+                         open(fine["base_color"], "rb").read())
+        self.assertEqual(sorted(os.listdir(folder)), output["textures"])
+        self.assertEqual(files["Big_BaseColor.png"]["bytes"], os.path.getsize(os.path.join(folder, "Big_BaseColor.png")))
+
+    # A higher budget keeps the larger size, and a job with no budget copies every picture as it is.
+    def test_budget_choices(self):
+        scenes.empty_scene()
+        maps = self.make_maps("big", {"base_color": (4096, 1024)})
+        scenes.add_box("Wall", (0, 0, 0), (2, 0.2, 3), "walls", material=self.make_material("Big", maps))
+        params = self.scene_params([{"name": "Big"}])
+        params["texture_budget"]["max_size"] = 4096
+        output = self.export(params=params)["output"]
+        self.assertEqual(output["texture_files"][0]["width"], 4096)
+        params = self.scene_params([{"name": "Big"}], budget=False)
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        output = result["output"]
+        self.assertEqual((output["texture_files"][0]["width"], output["texture_files"][0]["source_width"]), (4096, 4096))
+
+    # A cup's map is capped at 1024 while the same size on a chair keeps 2048.
+    def test_small_item_cap(self):
+        scenes.empty_scene()
+        cup = self.make_maps("cup", {"base_color": (2048, 2048)})
+        chair = self.make_maps("chair", {"base_color": (2048, 2048)}, {"base_color": 0.7})
+        scenes.add_box("cup_i1", (0, 0, 0), (0.1, 0.1, 0.12), "item", asset="cup", material=self.make_material("Mug", cup))
+        scenes.add_box("chair_i2", (2, 0, 0), (2.9, 0.9, 1.0), "item", asset="chair",
+                       material=self.make_material("Seat", chair))
+        output = self.run_scene([{"name": "Mug", "asset": "cup"}, {"name": "Seat", "asset": "chair"}])
+        cups = self.files_of(output, "Cup_")
+        chairs = self.files_of(output, "Chair_")
+        self.assertEqual([e["width"] for e in cups.values()], [1024])
+        self.assertEqual([e["source_width"] for e in cups.values()], [2048])
+        self.assertEqual([e["width"] for e in chairs.values()], [2048])
+
+    # A picture that a small item and a larger thing both show gets the general cap.
+    def test_shared_with_large(self):
+        scenes.empty_scene()
+        maps = self.make_maps("shared", {"base_color": (2048, 2048)})
+        material = self.make_material("Shared", maps)
+        scenes.add_box("cup_i1", (0, 0, 0), (0.1, 0.1, 0.12), "item", asset="cup", material=material)
+        scenes.add_box("Wall", (2, 0, 0), (4, 0.2, 3), "walls", material=material)
+        output = self.run_scene([{"name": "Shared"}])
+        self.assertEqual([e["width"] for e in output["texture_files"]], [2048])
+
+    # Two assets that use one picture, copied to two paths, give one file that both materials point at.
+    def test_same_content_once(self):
+        scenes.empty_scene()
+        first = self.make_maps("one", {"base_color": (256, 256)}, {"base_color": 0.3})
+        second = self.make_maps("two", {"base_color": (256, 256)}, {"base_color": 0.3})
+        scenes.add_box("cup_i1", (0, 0, 0), (0.1, 0.1, 0.12), "item", asset="cup", material=self.make_material("A", first))
+        scenes.add_box("mug_i2", (1, 0, 0), (1.1, 0.1, 0.12), "item", asset="mug", material=self.make_material("B", second))
+        output = self.run_scene([{"name": "A", "asset": "cup"}, {"name": "B", "asset": "mug"}])
+        self.assertEqual(len(output["texture_files"]), 1)
+        self.assertEqual(len(output["textures"]), 1)
+        self.assertEqual(os.listdir(self.path("export", ".staging", "Textures")), output["textures"])
+        used = {os.path.basename(n.image.filepath) for m in bpy.data.materials if m.node_tree for n in m.node_tree.nodes
+                if n.type == "TEX_IMAGE" and n.image}
+        self.assertEqual(used, set(output["textures"]))
+
+    # With pack_orm a material with the three maps gets one ORM image: occlusion in red, roughness in green and
+    # metallic in blue, at the size of the largest map within the cap, and its three maps are not written.
+    def test_pack_orm(self):
+        scenes.empty_scene()
+        maps = self.make_maps("steel", {"base_color": (256, 256), "roughness": (512, 512), "metallic": (256, 256),
+                                        "occlusion": (128, 128)},
+                              {"roughness": 0.6, "metallic": 0.9, "occlusion": 0.2})
+        scenes.add_box("Wall", (0, 0, 0), (2, 0.2, 3), "walls", material=self.make_material("Steel", maps))
+        output = self.run_scene([{"name": "Steel"}], shaping={"pack_orm": True})
+        files = {e["file"]: e for e in output["texture_files"]}
+        self.assertEqual(sorted(files), ["Steel_BaseColor.png", "Steel_ORM.png"])
+        packed = files["Steel_ORM.png"]
+        self.assertEqual(packed["packed"], ["occlusion", "roughness", "metallic"])
+        self.assertEqual((packed["width"], packed["height"]), (512, 512))
+        self.assertEqual(files["Steel_BaseColor.png"]["packed"], [])
+        size, pixels = scenes.read_picture(self.path("export", ".staging", "Textures", "Steel_ORM.png"))
+        self.assertEqual(size, (512, 512))
+        for index, wanted in enumerate((0.2, 0.6, 0.9)):
+            self.assertTrue(np.allclose(pixels[:, :, index], wanted, atol=0.01), (index, pixels[0, 0]))
+
+    # A channel without a map takes the material's value, and a material with one map is not packed.
+    def test_pack_orm_missing_channel(self):
+        scenes.empty_scene()
+        maps = self.make_maps("two", {"base_color": (64, 64), "roughness": (64, 64), "metallic": (64, 64)},
+                              {"roughness": 0.4, "metallic": 0.1})
+        one = self.make_maps("one", {"base_color": (64, 64), "roughness": (64, 64)}, {"roughness": 0.3})
+        scenes.add_box("Wall_A", (0, 0, 0), (2, 0.2, 3), "walls", material=self.make_material("Two", maps))
+        scenes.add_box("Wall_B", (3, 0, 0), (5, 0.2, 3), "walls", material=self.make_material("One", one))
+        output = self.run_scene([{"name": "Two"}, {"name": "One"}], shaping={"pack_orm": True})
+        files = {e["file"]: e for e in output["texture_files"]}
+        self.assertIn("Two_ORM.png", files)
+        self.assertNotIn("One_ORM.png", files)
+        self.assertIn("One_Roughness.png", files)
+        self.assertNotIn("Two_Roughness.png", files)
+        _, pixels = scenes.read_picture(self.path("export", ".staging", "Textures", "Two_ORM.png"))
+        self.assertTrue(np.allclose(pixels[:, :, 0], 1.0, atol=0.01))
+        self.assertTrue(np.allclose(pixels[:, :, 1], 0.4, atol=0.01))
+        self.assertTrue(np.allclose(pixels[:, :, 2], 0.1, atol=0.01))
+
+    # The plain job keeps separate maps: without pack_orm no ORM file is written.
+    def test_no_orm_without_shaping(self):
+        scenes.empty_scene()
+        maps = self.make_maps("steel", {"base_color": (64, 64), "roughness": (64, 64), "metallic": (64, 64)})
+        scenes.add_box("Wall", (0, 0, 0), (2, 0.2, 3), "walls", material=self.make_material("Steel", maps))
+        output = self.run_scene([{"name": "Steel"}])
+        self.assertEqual(sorted(e["file"] for e in output["texture_files"]),
+                         ["Steel_BaseColor.png", "Steel_Metallic.png", "Steel_Roughness.png"])
+
+    # A check only job writes nothing and lists no texture files, the unreal profile keeps its prefix.
+    def test_check_only_and_prefix(self):
+        scenes.empty_scene()
+        maps = self.make_maps("steel", {"base_color": (64, 64), "roughness": (64, 64), "metallic": (64, 64)})
+        scenes.add_box("Wall", (0, 0, 0), (2, 0.2, 3), "walls", material=self.make_material("Steel", maps))
+        params = self.scene_params([{"name": "Steel"}], shaping={"pack_orm": True}, write=False)
+        output = self.export(params=params)["output"]
+        self.assertEqual(output["texture_files"], [])
+        self.assertEqual(output["textures"], [])
+        params = self.scene_params([{"name": "Steel"}], shaping={"pack_orm": True}, profile="unreal")
+        output = self.export(params=params)["output"]
+        self.assertEqual(sorted(e["file"] for e in output["texture_files"]),
+                         ["T_Steel_BaseColor.png", "T_Steel_ORM.png"])
+
+
+if __name__ == "__main__":
+    unittest.main()

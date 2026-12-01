@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -115,6 +116,9 @@ struct BuildRequest {
     // blenderUserFolders(blender).extensions after choosing Blender, and nothing else sets it. Empty, the
     // default: none are copied. runBuild never fills it in. run.extensionsFolder is not used.
     std::filesystem::path addonSource;
+    // True builds everything, even when only some floors changed ("plynth build --full", the app's "Build
+    // everything"). False lets runBuild rebuild only the changed floors when it can do so safely (BuildPartial.h).
+    bool full = false;
 };
 
 enum class BuildStage {
@@ -153,6 +157,10 @@ struct BuildReport {
     std::vector<BuildStepTime> steps; // "check" from core first, then the worker's steps in order
     // Core's problems (makeBuildPlan), then the worker's, each list in its own order.
     std::vector<BuildProblem> problems;
+    // The floors this build made again while it kept the others from the last build, in job order. Empty for a
+    // build of everything, which says why in fullBuildReason (empty when the report was read from a file).
+    std::vector<std::string> rebuiltFloors;
+    std::string fullBuildReason;
 
     int errorCount() const;
     int warningCount() const;
@@ -214,6 +222,9 @@ struct BuiltMaterial {
     std::string asset;                // the asset id for a material of furniture; empty for a built surface
     std::optional<TileSize> tileSize; // what the build divided a catalog material's UVs by (tile_size in the file);
                                       // empty for a neutral look, for furniture and when the file has none
+    // The glow of the light strip look, linear colour and Blender emission strength; empty for others.
+    std::optional<std::array<double, 3>> emissionColour;
+    double emissionStrength = 0.0;
 
     bool operator==(const BuiltMaterial&) const = default;
 };

@@ -135,8 +135,31 @@ std::vector<AssetMaterial> readMaterialMaps(const Json& list)
             materialMap(material.maps, channel) = readMap(maps, channel, where + "/maps");
             materialMap(material.previewMaps, channel) = readMap(preview, channel, where + "/preview_maps");
         }
+        const Json& uv = entry.contains("uv_map") ? entry["uv_map"] : Json(nullptr);
+        if (!uv.is_null() && !uv.is_string()) throw Problem{where + "/uv_map", "Must be text or null."};
+        material.uvMap = uv.is_string() ? uv.get<std::string>() : "";
         out.push_back(std::move(material));
     }
+    return out;
+}
+
+// Reads the parts of a cleanup output.
+std::vector<AssetPart> readParts(const Json& list)
+{
+    if (!list.is_array()) throw Problem{"/output/parts", "Must be a list."};
+    std::vector<AssetPart> out;
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const std::string where = "/output/parts/" + std::to_string(i);
+        const Json& entry = list[i];
+        const Json& name = field(entry, "name", where);
+        if (!name.is_string()) throw Problem{where + "/name", "Must be text."};
+        AssetPart part;
+        part.name = name.get<std::string>();
+        part.materials = textList(field(entry, "materials", where), where + "/materials");
+        part.triangles = count(entry, "triangles", where);
+        out.push_back(std::move(part));
+    }
+    if (const Status s = checkAssetParts(out); !s.ok()) throw Problem{"/output/parts", s.message};
     return out;
 }
 
@@ -187,8 +210,11 @@ Json makeCleanupJob(const CleanupJob& job, std::string_view jobId, const std::fi
     params["output_folder"] = pathToUtf8(job.outputFolder);
     params["scale"] = job.scale;
     params["rotate_z"] = job.rotateZ;
+    params["rotate_x"] = job.rotateX;
+    params["rotate_y"] = job.rotateY;
     params["triangle_warning"] = job.triangleWarning;
     params["bake_size"] = job.bakeSize;
+    params["surface_bake"] = job.surfaceBake;
     params["thumbnail"] = thumbnailJson(job.thumbnail);
     return makeBlenderJob(kCleanupAssetTask, jobId, resultFile, std::move(params));
 }
@@ -228,6 +254,7 @@ AssetJobOutput readCleanupResult(const Json& result, std::string_view jobId)
             out.supports = assetSupportsFromJson(output["supports"]);
             if (!out.supports) throw Problem{"/output/supports", "Must be a list of supports."};
         }
+        if (output.contains("parts")) out.parts = readParts(output["parts"]);
         readThumbnailPart(output, out);
     } catch (const Problem& p) {
         out.header.status = fail(ErrorCode::BadFile, "The Blender result is not valid: " + p.message, p.where);

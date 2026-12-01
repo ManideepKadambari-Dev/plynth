@@ -17,13 +17,20 @@ namespace plynth {
 // the first apply and is kept for redo. NotFound for an unknown point, InvalidValue when the points are
 // the same, on different floors, or thickness or height is not finite and above zero, AlreadyExists when
 // a wall already joins the two points in either direction.
+// When setMergeWalls(true) was called, an end where exactly one other wall ends is merged with that wall as
+// DrawWallCommand describes, in the same step. wallId() is then the wall that remains.
 class AddWallCommand : public Command {
 public:
     AddWallCommand(Id fromPointId, Id toPointId, double thickness = kDefaultWallThickness,
                    std::optional<double> height = {});
 
-    // The id of the new wall. Empty until apply has succeeded once.
+    // The id of the new wall, or of the wall it was merged into. Empty until apply has succeeded once.
     const Id& wallId() const;
+    // Asks for the new wall to be merged with straight walls it meets end to end. Off by default.
+    void setMergeWalls(bool merge);
+    // The walls and points removed by merging in the last apply, empty when nothing was merged.
+    const std::vector<Id>& mergedAwayWallIds() const;
+    const std::vector<Id>& mergedAwayPointIds() const;
 
     std::string name() const override;
     Status apply(Project& project) override;
@@ -34,6 +41,11 @@ public:
 private:
     Id floorId_;
     Wall wall_;
+    Id resultId_;
+    bool mergeWalls_ = false;
+    std::vector<Id> mergedWallIds_;
+    std::vector<Id> mergedPointIds_;
+    std::vector<std::unique_ptr<Command>> joins_;
 };
 
 // Removes a wall. NotFound for an unknown wall, InUse while a room lists it, an opening sits on it, a slat screen
@@ -196,6 +208,11 @@ WallEnd wallEndFromSnap(const SnapResult& snap);
 // NotFound for an unknown floor, point or wall. InvalidValue when an end is on another floor, a position is not
 // finite, both ends come to the same point, both ends are on the same wall (a wall cannot run along another
 // one), or as for SplitWallCommand and AddWallCommand. AlreadyExists when a wall already joins the two ends.
+// When setMergeWalls(true) was called, an end that is an existing point where exactly one other wall ends is
+// merged with that wall as JoinWallsCommand does, in the same step, if checkJoinWalls accepts the pair (straight
+// line, same thickness and height and materials, no third wall there). The older wall keeps its id and a wall
+// drawn between two such walls makes all three one wall. Ends that cannot join are left as they are. After a
+// merge wallId() is the wall that remains and a point id that was merged away (the joint) no longer exists.
 class DrawWallCommand : public Command {
 public:
     DrawWallCommand(Id floorId, WallEnd from, WallEnd to, std::optional<double> thickness = {},
@@ -210,6 +227,11 @@ public:
     const std::vector<Id>& splitWallIds() const;
     // The rooms made by splitting a room the new wall cuts in two.
     const std::vector<Id>& newRoomIds() const;
+    // Asks for the new wall to be merged with straight walls it meets end to end. Off by default.
+    void setMergeWalls(bool merge);
+    // The walls and points removed by merging in the last apply, empty when nothing was merged.
+    const std::vector<Id>& mergedAwayWallIds() const;
+    const std::vector<Id>& mergedAwayPointIds() const;
 
     std::string name() const override;
     Status apply(Project& project) override;
@@ -220,6 +242,9 @@ public:
 
 private:
     Id floorId_;
+    bool mergeWalls_ = false;
+    std::vector<Id> mergedWallIds_;
+    std::vector<Id> mergedPointIds_;
     WallEnd from_;
     WallEnd to_;
     std::optional<double> thickness_;
@@ -238,6 +263,47 @@ private:
 // Empty for a new point, a point no wall uses, or an unknown id.
 std::optional<double> joinedThickness(const Floor& floor, const WallEnd& end);
 
+// Two walls meet end to end within this angle of a straight line (about one degree) to be joined into one.
+inline constexpr double kJoinWallsAngle = 0.0175;
+
+// Merges two straight walls that meet end to end into one wall, with no seam. They must share one point that no
+// third wall uses, run in a straight line (within kJoinWallsAngle), have the same thickness and height (both
+// empty or both equal) and the same inside and outside materials. The first wall keeps its id and runs the
+// whole way; the second wall and the shared point are removed. The ends of the merged wall are the two far points.
+// Openings, wall items, slat screens and cladding zones of the second wall move to the first, with their offsets
+// moved along; when the second wall ran the other way round, hinges, swings, depths and sides are mirrored so
+// everything stays where it was on the plan. Rooms that list both walls list the merged one once.
+// NotFound for an unknown wall. InvalidValue when the walls are the same wall, are on different floors, do not
+// meet at exactly one point, another wall also ends at that point, a wall is curved, the thickness, height or a
+// material differs, or they are not in a straight line (the message says which). AlreadyExists when a wall
+// already joins the two far points. Undo puts the floor back exactly as it was.
+class JoinWallsCommand : public Command {
+public:
+    JoinWallsCommand(Id wallId, Id otherWallId);
+
+    // The wall that remains and the wall and point that were removed. Empty until apply has succeeded once.
+    const Id& keptWallId() const;
+    const Id& removedWallId() const;
+    const Id& removedPointId() const;
+
+    std::string name() const override;
+    Status apply(Project& project) override;
+    void undo(Project& project) override;
+    // Points, Walls, Rooms, Openings, Items and Outdoor.
+    unsigned changes() const override;
+    Id floorId() const override;
+
+private:
+    Id wallId_;
+    Id otherWallId_;
+    Id floorId_;
+    Id removedPointId_;
+    Floor previous_; // the floor before the join, for an exact undo
+};
+
+// Says whether two walls could be joined by JoinWallsCommand, with the same refusal and message it would give.
+Status checkJoinWalls(const Floor& floor, const Id& wallId, const Id& otherWallId);
+
 // Joins a point onto another point or onto a place on a wall, for a dragged point dropped there. A place on a wall
 // is split first, as SplitWallCommand does. The walls of the point then run to the other point instead and the
 // point is removed. Those walls take the thickness of the wall they join (joinedThickness of the target), except
@@ -246,7 +312,9 @@ std::optional<double> joinedThickness(const Floor& floor, const WallEnd& end);
 // NotFound for an unknown point or wall. InvalidValue when the target is a new point, on another floor, the point
 // itself, a wall that ends at the point, or a point a wall of the point already runs to, or when a curved wall
 // would no longer be a real arc. AlreadyExists when a wall of the point would then join the same two points as
-// another wall. A MovePointCommand of the same point and the same non zero mergeKey takes this command in, so a
+// another wall. When setMergeWalls(true) was called and the target is a point, the walls now meeting there are
+// merged as JoinWallsCommand does, in the same step, if exactly two meet there, one of them was moved and they
+// can be joined; otherwise they stay two walls. A MovePointCommand of the same point and the same non zero mergeKey takes this command in, so a
 // drag that ends in a join is one undo step.
 class JoinPointCommand : public Command {
 public:
@@ -256,6 +324,10 @@ public:
     // The point the walls now run to. Empty until apply has succeeded once.
     const Id& targetPointId() const;
     int mergeKey() const;
+    // Asks for two straight walls that end up meeting end to end to be merged into one. Off by default.
+    void setMergeWalls(bool merge);
+    // The wall that remains when two walls were merged by the last apply. Empty when none were.
+    Id mergedWallId() const;
     // The rooms made by splitting rooms that a moved wall cuts in two.
     std::vector<Id> newRoomIds() const;
 
@@ -274,6 +346,8 @@ private:
     Id targetPointId_;
     std::optional<SplitWallCommand> split_;
     std::vector<SplitRoomsByWallCommand> roomSplits_;
+    bool mergeWalls_ = false;
+    std::optional<JoinWallsCommand> merge_;
     Floor previous_; // the floor before the join, for an exact undo
 };
 

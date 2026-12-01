@@ -16,6 +16,7 @@ struct AddOptions {
     std::string to;
     double thickness = kDefaultWallThickness;
     std::optional<double> height;
+    bool noMerge = false;
 };
 
 // One end of a wall to draw: a point id, or a position.
@@ -34,12 +35,19 @@ struct DrawOptions {
     bool grid = false;
     std::optional<double> thickness;
     std::optional<double> height;
+    bool noMerge = false;
 };
 
 struct SplitOptions {
     std::string project;
     std::string id;
     double offset = 0.0;
+};
+
+struct JoinOptions {
+    std::string project;
+    std::string id;
+    std::string other;
 };
 
 struct SetOptions {
@@ -72,9 +80,16 @@ Answer wallAdd(const RunContext& context, const AddOptions& options) {
     return edit(
         "wall add", context, options.project,
         [&](const Plan&) {
-            return std::make_unique<AddWallCommand>(options.from, options.to, options.thickness, options.height);
+            auto add = std::make_unique<AddWallCommand>(options.from, options.to, options.thickness, options.height);
+            add->setMergeWalls(!options.noMerge);
+            return add;
         },
-        [&](const Plan& plan, const AddWallCommand& added) { return entryFor(plan, added.wallId()); });
+        [&](const Plan& plan, const AddWallCommand& added) {
+            Json result = entryFor(plan, added.wallId());
+            result["merged_walls"] = added.mergedAwayWallIds();
+            result["merged_points"] = added.mergedAwayPointIds();
+            return result;
+        });
 }
 
 // Says whether an end was given as exactly one of an id or a full position.
@@ -128,6 +143,7 @@ Answer wallDraw(const RunContext& context, const DrawOptions& options) {
         const WallEnd to = makeEnd(*floor, options.to, snapOptions, toAt);
 
         auto command = std::make_unique<DrawWallCommand>(floor->id, from, to, options.thickness, options.height);
+        command->setMergeWalls(!options.noMerge);
         const DrawWallCommand* raw = command.get();
         if (!runCommand(name, document, std::move(command), failed)) {
             return failed;
@@ -136,6 +152,8 @@ Answer wallDraw(const RunContext& context, const DrawOptions& options) {
         result["new_points"] = raw->newPointIds();
         result["split_walls"] = raw->splitWallIds();
         result["new_rooms"] = raw->newRoomIds();
+        result["merged_walls"] = raw->mergedAwayWallIds();
+        result["merged_points"] = raw->mergedAwayPointIds();
         return success(name, std::move(result));
     });
 }
@@ -153,6 +171,19 @@ Answer wallSplit(const RunContext& context, const SplitOptions& options) {
             Json result = Json::object();
             result["point"] = pointEntry(*floor, *findPoint(*floor, split.newPointId()));
             result["walls"] = std::move(walls);
+            return result;
+        });
+}
+
+// Joins two straight walls that meet end to end into one wall.
+Answer wallJoin(const RunContext& context, const JoinOptions& options) {
+    return edit(
+        "wall join", context, options.project,
+        [&](const Plan&) { return std::make_unique<JoinWallsCommand>(options.id, options.other); },
+        [&](const Plan& plan, const JoinWallsCommand& join) {
+            Json result = entryFor(plan, join.keptWallId());
+            result["removed_wall"] = join.removedWallId();
+            result["removed_point"] = join.removedPointId();
             return result;
         });
 }
@@ -266,6 +297,9 @@ std::vector<CommandSpec> wallCommands() {
             ->type_name("metres");
         sub.add_option("--height", options->height, "Wall height in metres. Default: the floor's ceiling height.")
             ->type_name("metres");
+        sub.add_flag("--no-merge", options->noMerge,
+                     "Keep the new wall separate even when it continues a straight wall of the same thickness and "
+                     "height from an end point.");
         return [options](const RunContext& context) { return wallAdd(context, *options); };
     };
 
@@ -289,6 +323,9 @@ std::vector<CommandSpec> wallCommands() {
         sub.add_option("--height", options->height, "Wall height in metres. Default: the floor's ceiling height.")
             ->type_name("metres");
         sub.add_option("--floor", options->floor, "Floor id. Default: the first floor.")->type_name("id");
+        sub.add_flag("--no-merge", options->noMerge,
+                     "Keep the new wall separate even when it continues a straight wall of the same thickness and "
+                     "height from an end point.");
         return [options](const RunContext& context) { return wallDraw(context, *options); };
     };
 
@@ -303,6 +340,17 @@ std::vector<CommandSpec> wallCommands() {
             ->type_name("metres")
             ->required();
         return [options](const RunContext& context) { return wallSplit(context, *options); };
+    };
+
+    CommandSpec join;
+    join.words = {"wall", "join"};
+    join.description = "Join two straight walls that meet end to end into one wall.";
+    join.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<JoinOptions>();
+        addProjectOption(sub, options->project);
+        sub.add_option("id", options->id, "Id of the wall that is kept.")->type_name("id")->required();
+        sub.add_option("other", options->other, "Id of the wall that is merged into it.")->type_name("id")->required();
+        return [options](const RunContext& context) { return wallJoin(context, *options); };
     };
 
     CommandSpec set;
@@ -343,7 +391,7 @@ std::vector<CommandSpec> wallCommands() {
         return [options](const RunContext& context) { return wallList(context, *options); };
     };
 
-    return {add, draw, split, set, remove, list};
+    return {add, draw, split, join, set, remove, list};
 }
 
 }

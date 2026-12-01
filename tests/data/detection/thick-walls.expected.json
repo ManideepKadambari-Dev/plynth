@@ -1,0 +1,87 @@
+{
+ "format": "plynth-detection-set",
+ "version": 1,
+ "image": "thick-walls.png",
+ "pixels_per_metre": 100,
+ "walls": [
+  {
+   "from": [
+    150,
+    150
+   ],
+   "to": [
+    450,
+    150
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    450,
+    150
+   ],
+   "to": [
+    750,
+    150
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    150,
+    550
+   ],
+   "to": [
+    450,
+    550
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    450,
+    550
+   ],
+   "to": [
+    750,
+    550
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    150,
+    150
+   ],
+   "to": [
+    150,
+    550
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    750,
+    150
+   ],
+   "to": [
+    750,
+    550
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    450,
+    150
+   ],
+   "to": [
+    450,
+    550
+   ],
+   "thickness": 45
+  }
+ ],
+ "rooms": [],
+ "openings": []
+}

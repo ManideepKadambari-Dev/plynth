@@ -1,0 +1,72 @@
+import os
+
+from .. import ue
+from ..lod_rules import lod_file, lod_screen_sizes
+from ..registry import step
+
+
+# Brings in the distance versions of each mesh and sets when each one shows. The export writes each version as a
+# file of its own beside the meshes (furniture and see-through meshes only), and this step imports them as the
+# levels of the mesh. A mesh with Nanite on gets none, as Nanite does its own, and a mesh without version files
+# is left as it is.
+@step("lods", 32, "import_failed")
+def run(ctx):
+    tools = ue.mesh_tools()
+    for _, asset_entry in ctx.group_assets():
+        path = ctx.mesh_path(asset_entry["asset"])
+        mesh = ue.load(path)
+        if mesh is None or nanite_on(mesh):
+            continue
+        files = version_files(ctx, asset_entry["asset"])
+        if not files and tools.get_lod_count(mesh) < 2:
+            continue
+        changed = bring_in(tools, mesh, files)
+        changed = set_sizes(tools, mesh) or changed
+        if changed:
+            ctx.touched(mesh, path)
+
+
+# Returns the version files of a mesh that exist in the export folder, nearest first, up to the first gap.
+def version_files(ctx, asset):
+    found = []
+    while True:
+        filename = ctx.source(lod_file(asset, len(found) + 1))
+        if not os.path.isfile(filename):
+            return found
+        found.append(filename)
+
+
+# Returns True when the mesh has Nanite turned on.
+def nanite_on(mesh):
+    settings = ue.try_get(mesh, "nanite_settings", None)
+    return bool(settings is not None and ue.try_get(settings, "enabled", False))
+
+
+# Makes the mesh's levels match the files: nothing to do when the count is right, else the old levels are
+# removed and every file imported again. Returns True when something changed.
+def bring_in(tools, mesh, files):
+    if tools.get_lod_count(mesh) == len(files) + 1:
+        return False
+    if tools.get_lod_count(mesh) > 1:
+        tools.remove_lods(mesh)
+    for level, filename in enumerate(files, start=1):
+        if tools.import_lod(mesh, level, filename) < 0:
+            ue.warn("%s: the distance version %s could not be imported" % (mesh.get_name(), filename))
+    return True
+
+
+# Sets the screen sizes of one mesh's levels and turns off the engine's own sizing. Returns True when they
+# changed.
+def set_sizes(tools, mesh):
+    count = tools.get_lod_count(mesh)
+    if count < 2:
+        return False
+    wanted = [round(size, 4) for size in lod_screen_sizes(count)]
+    reader = getattr(tools, "get_lod_screen_sizes", None)
+    current = [round(float(size), 4) for size in reader(mesh)] if reader else []
+    if current == wanted and not ue.try_get(mesh, "auto_compute_lod_screen_size", True):
+        return False
+    ue.try_set(mesh, "auto_compute_lod_screen_size", False)
+    if not tools.set_lod_screen_sizes(mesh, wanted):
+        ue.warn("%s: the screen sizes of its %d levels could not be set" % (mesh.get_name(), count))
+    return True

@@ -89,6 +89,7 @@ void WallTool::mousePressed(const ToolMouse& mouse)
     }
     auto command = std::make_unique<plynth::DrawWallCommand>(chainFloor_, start_, end, std::nullopt, std::nullopt,
                                                              host_.newWallThickness());
+    command->setMergeWalls(true);
     plynth::DrawWallCommand* raw = command.get();
     running_ = true;
     const plynth::Status status = host_.run(std::move(command));
@@ -105,9 +106,14 @@ void WallTool::mousePressed(const ToolMouse& mouse)
     }
     start_ = plynth::WallEnd::atPoint(reached);
     startAt_ = snap.position;
-    if (const plynth::Floor* now = host_.floor())
-        if (const plynth::Point* point = plynth::findPoint(*now, reached))
-            startAt_ = plynth::Vec2{point->x, point->y};
+    const plynth::Floor* now = host_.floor();
+    const plynth::Point* point = now ? plynth::findPoint(*now, reached) : nullptr;
+    if (point == nullptr) {
+        // The end point was merged away into a longer wall, so there is nothing to carry on from.
+        endChain();
+        return;
+    }
+    startAt_ = plynth::Vec2{point->x, point->y};
     refreshPreview();
 }
 

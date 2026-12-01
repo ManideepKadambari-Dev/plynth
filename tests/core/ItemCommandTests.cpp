@@ -7,6 +7,7 @@
 #include <plynth/core/Snapping.h>
 #include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/ItemCommands.h>
+#include <plynth/core/commands/ItemSizeCommands.h>
 #include <plynth/core/commands/RoomCommands.h>
 #include <plynth/core/commands/WallCommands.h>
 
@@ -824,4 +825,46 @@ TEST_CASE("SwapItemAssetCommand turns a generator item into an asset item", "[co
     REQUIRE_FALSE(get(p, column).generator.has_value());
     c.undo(p);
     REQUIRE(p == before);
+}
+
+TEST_CASE("updateItemSizesCommand gives every item of an asset its new size in one undo step", "[core][command][item]") {
+    Project p = houseWithRooms();
+    const Id a = place(p, newItem("sofa", 1.5, 2.0, kSofa));
+    const Id b = place(p, newItem("sofa", 4.5, 2.0, kSofa, 90.0));
+    const Id other = place(p, newItem("table", 1.5, 3.4, kTable));
+    const Id already = place(p, newItem("sofa", 4.5, 3.4, {1.0, 1.0, 1.0}));
+    const Project before = p;
+    const ItemSize upright{1.0, 1.0, 1.0};
+
+    SECTION("changes only the items of the asset that differ") {
+        std::unique_ptr<Command> c = updateItemSizesCommand(p, "sofa", upright);
+        REQUIRE(c);
+        REQUIRE(c->name() == "Update sizes");
+        CommandStack stack;
+        requireOk(stack.push(std::move(c), p));
+        REQUIRE(get(p, a).size == upright);
+        REQUIRE(get(p, b).size == upright);
+        REQUIRE(get(p, b).rotation == Approx(90.0));
+        REQUIRE(get(p, other).size == kTable);
+        REQUIRE(get(p, already).size == upright);
+        stack.undo(p);
+        REQUIRE(get(p, a).size == kSofa);
+        REQUIRE(get(p, b).size == kSofa);
+        REQUIRE(p == before);
+        REQUIRE_FALSE(stack.canUndo());
+    }
+    SECTION("null when no item uses the asset or all have the size") {
+        REQUIRE_FALSE(updateItemSizesCommand(p, "lamp", upright));
+        REQUIRE_FALSE(updateItemSizesCommand(p, "table", kTable));
+        REQUIRE(updateItemSizesCommand(p, "sofa", kSofa));
+        Project same = houseWithRooms();
+        place(same, newItem("sofa", 1.5, 2.0, kSofa));
+        REQUIRE_FALSE(updateItemSizesCommand(same, "sofa", kSofa));
+    }
+    SECTION("a size that fits no item changes nothing") {
+        std::unique_ptr<Command> c = updateItemSizesCommand(p, "sofa", {50.0, 50.0, 0.5});
+        REQUIRE(c);
+        if (c->apply(p).ok()) c->undo(p);
+        REQUIRE(p == before);
+    }
 }

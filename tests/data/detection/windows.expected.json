@@ -1,0 +1,79 @@
+{
+ "format": "plynth-detection-set",
+ "version": 1,
+ "image": "windows.png",
+ "pixels_per_metre": 100,
+ "walls": [
+  {
+   "from": [
+    50,
+    120
+   ],
+   "to": [
+    700,
+    120
+   ],
+   "thickness": 20
+  },
+  {
+   "from": [
+    50,
+    270
+   ],
+   "to": [
+    700,
+    270
+   ],
+   "thickness": 30
+  },
+  {
+   "from": [
+    50,
+    420
+   ],
+   "to": [
+    700,
+    420
+   ],
+   "thickness": 20
+  },
+  {
+   "from": [
+    850,
+    50
+   ],
+   "to": [
+    850,
+    650
+   ],
+   "thickness": 20
+  }
+ ],
+ "rooms": [],
+ "openings": [
+  {
+   "type": "window",
+   "x": 360,
+   "y": 120,
+   "width": 120
+  },
+  {
+   "type": "window",
+   "x": 325,
+   "y": 270,
+   "width": 150
+  },
+  {
+   "type": "plain",
+   "x": 375,
+   "y": 420,
+   "width": 150
+  },
+  {
+   "type": "window",
+   "x": 850,
+   "y": 265,
+   "width": 130
+  }
+ ]
+}

@@ -2,6 +2,7 @@ import json
 import os
 import re
 
+URN_PREFIX = "urn:plynth:schema:"
 SCHEMA_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "schema")
 
 
@@ -43,7 +44,11 @@ def validate(value, schema, root=None, path="$"):
     root = root if root is not None else schema
     problems = []
     if "$ref" in schema:
-        return validate(value, resolve(root, schema["$ref"]), root, path)
+        reference = schema["$ref"]
+        if reference.startswith(URN_PREFIX):
+            other = load_schema(reference[len(URN_PREFIX):].rsplit(":", 1)[0])
+            return validate(value, other, other, path)
+        return validate(value, resolve(root, reference), root, path)
     if "const" in schema and (value != schema["const"] or type(value) is not type(schema["const"])):
         problems.append("%s: expected %r" % (path, schema["const"]))
     if "enum" in schema and value not in schema["enum"]:

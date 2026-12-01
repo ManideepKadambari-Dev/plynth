@@ -296,7 +296,7 @@ class RoofFailureTests(RoofBuildTest):
 class RoofSampleMaterialTests(MaterialTest):
     # The roof and concrete samples clean without a warning, keep their tile sizes and stay under the size limit.
     def test_samples_clean(self):
-        for material_id, tile in (("roof_tiles", (1.0, 1.0)), ("concrete", (2.0, 2.0))):
+        for material_id, tile in (("roof_tiles", (2.0, 2.0)), ("concrete", (1.5, 1.5))):
             with self.subTest(material_id):
                 result = self.clean_ok(os.path.join(SAMPLES, material_id), output_folder=self.path("out", material_id))
                 self.assertEqual(result["warnings"], [])
@@ -309,10 +309,10 @@ class RoofSampleMaterialTests(MaterialTest):
         self.assertIn("normal", self.clean_ok(os.path.join(SAMPLES, "roof_tiles"),
                                               output_folder=self.path("again"))["output"]["maps"])
 
-    # All sample materials together stay under 10 MB, so the download stays small.
+    # All sample materials together stay under 64 MB: eleven are 2K scanned sets with height and occlusion maps.
     def test_size_limit(self):
         total = sum(os.path.getsize(os.path.join(root, name)) for root, _, files in os.walk(SAMPLES) for name in files)
-        self.assertLess(total, 10 * 1024 * 1024)
+        self.assertLess(total, 64 * 1024 * 1024)
 
 
 PLANS = os.path.join(SAMPLES, "..", "plans")

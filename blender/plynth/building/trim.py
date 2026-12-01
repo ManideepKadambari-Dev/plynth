@@ -22,7 +22,7 @@ def run(ctx):
                 continue
             if made is not None:
                 made_objects.append(made)
-                count(ctx, "trim")
+                count(ctx, "trim", floor=floor["id"])
     materials.finish_late_objects(ctx, made_objects)
 
 

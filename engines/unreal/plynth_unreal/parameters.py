@@ -29,7 +29,19 @@ DEFAULT_TEXTURES = {
     "color": ("T_Plynth_Default_Color", (255, 255, 255), "base_color", True),
     "normal": ("T_Plynth_Default_Normal", (128, 128, 255), "normal", False),
     "mask": ("T_Plynth_Default_Mask", (255, 255, 255), "roughness", False),
+    "height": ("T_Plynth_Default_Height", (128, 128, 128), "roughness", False),
+    "emissive": ("T_Plynth_Default_Emissive", (0, 0, 0), "base_color", True),
+    "orm": ("T_Plynth_Default_ORM", (255, 128, 0), "roughness", False),
 }
+
+# The one default texture that is not a flat color: a small grey noise for macro variation. The size is the
+# side in pixels and the seed keeps the picture the same on every machine.
+DEFAULT_NOISE = {"role": "noise", "name": "T_Plynth_Default_Noise", "size": 64, "seed": 7,
+                 "channel": "roughness", "srgb": False}
+
+# Every default texture by role: name, channel and sRGB, for the noise as well as the flat colors.
+ALL_DEFAULT_ROLES = dict((role, (entry[0], entry[2], entry[3])) for role, entry in DEFAULT_TEXTURES.items())
+ALL_DEFAULT_ROLES[DEFAULT_NOISE["role"]] = (DEFAULT_NOISE["name"], DEFAULT_NOISE["channel"], DEFAULT_NOISE["srgb"])
 
 
 # Returns which default texture a channel's sampler starts with.
@@ -39,3 +51,166 @@ def default_for(channel):
     if channel == "normal":
         return "normal"
     return "mask"
+
+
+# One parameter of a parent: its name, its kind (switch, texture, scalar or vector), its default value and,
+# for a texture, the default texture role and the channel it is read as.
+class Param:
+    # Makes a parameter description.
+    def __init__(self, name, kind, default=None, role=None, channel=None):
+        self.name = name
+        self.kind = kind
+        self.default = default
+        self.role = role
+        self.channel = channel
+
+
+# One group of parameters behind a static switch. A feature with no switch name is always on (the settings).
+class Feature:
+    # Makes a feature: its switch, the blends that have it and its parameters (the switch is not repeated).
+    def __init__(self, switch, params, blends=("opaque", "masked", "translucent")):
+        self.switch = switch
+        self.params = params
+        self.blends = blends
+
+
+# The settings every instance has (#71). Tiling and offset are U and V in the red and green of a vector. The
+# world tile size is in centimetres inside Unreal Engine; the module turns the file's metres into it.
+SETTINGS = Feature(None, [
+    Param("UseWorldMapping", "switch", False),
+    Param("WorldTileSize", "scalar", 100.0),
+    Param("Tiling", "vector", (1.0, 1.0, 0.0, 0.0)),
+    Param("Offset", "vector", (0.0, 0.0, 0.0, 0.0)),
+    Param("Rotation", "scalar", 0.0),
+    Param("Tint", "vector", (1.0, 1.0, 1.0, 1.0)),
+    Param("RoughnessScale", "scalar", 1.0),
+    Param("MetallicScale", "scalar", 1.0),
+    Param("NormalStrength", "scalar", 1.0),
+    Param("OcclusionStrength", "scalar", 1.0),
+])
+
+# The #72 features, each behind one static switch that is off by default.
+FEATURES = {
+    "height": Feature("UseHeight", [
+        Param("HeightMap", "texture", None, "height", "roughness"),
+        Param("HeightScale", "scalar", 0.05),
+        Param("ParallaxSteps", "scalar", 16.0),
+    ]),
+    "emissive": Feature("UseEmissive", [
+        Param("UseEmissiveMap", "switch", False),
+        Param("EmissiveMap", "texture", None, "emissive", "base_color"),
+        Param("EmissiveColor", "vector", (1.0, 1.0, 1.0, 1.0)),
+        Param("EmissiveStrength", "scalar", 1.0),
+    ]),
+    "detail_normal": Feature("UseDetailNormal", [
+        Param("DetailNormalMap", "texture", None, "normal", "normal"),
+        Param("DetailTiling", "scalar", 8.0),
+        Param("DetailNormalStrength", "scalar", 1.0),
+    ]),
+    "macro_variation": Feature("UseMacroVariation", [
+        Param("MacroVariationMap", "texture", None, "noise", "roughness"),
+        Param("MacroScale", "scalar", 0.1),
+        Param("MacroStrength", "scalar", 0.5),
+    ]),
+    "packed_orm": Feature("UsePackedORM", [
+        Param("ORMMap", "texture", None, "orm", "roughness"),
+    ]),
+    "subsurface": Feature("UseSubsurface", [
+        Param("SubsurfaceColor", "vector", (1.0, 0.4, 0.3, 1.0)),
+        Param("SubsurfaceOpacity", "scalar", 0.5),
+    ], blends=("opaque", "masked")),
+    "clear_coat": Feature("UseClearCoat", [
+        Param("ClearCoat", "scalar", 1.0),
+        Param("ClearCoatRoughness", "scalar", 0.1),
+    ], blends=("opaque", "masked")),
+    "refraction": Feature("UseRefraction", [
+        Param("RefractionIOR", "scalar", 1.5),
+    ], blends=("translucent",)),
+}
+
+
+# Returns every parameter a parent of this blend must have, as a dict of name to kind. Each name must be
+# made by exactly one node in the graph.
+def expected_parameters(blend):
+    found = {}
+    for channel in PARENT_CHANNELS[blend]:
+        switch_name, map_name, _ = MAP_PARAMETERS[channel]
+        found[switch_name] = "switch"
+        found[map_name] = "texture"
+        if channel in VALUE_PARAMETERS:
+            found[VALUE_PARAMETERS[channel]] = "vector" if channel == "base_color" else "scalar"
+    for param in SETTINGS.params:
+        found[param.name] = param.kind
+    for feature in FEATURES.values():
+        if blend in feature.blends:
+            found[feature.switch] = "switch"
+            for param in feature.params:
+                found[param.name] = param.kind
+    return found
+
+
+# Returns the switches of the features a blend has, by feature name.
+def feature_switches(blend):
+    return dict((name, feature.switch) for name, feature in FEATURES.items() if blend in feature.blends)
+
+
+# Returns the default value of a parameter by name, searching the settings and the features.
+def default_of(name):
+    for feature in [SETTINGS] + list(FEATURES.values()):
+        if feature.switch == name:
+            return False
+        for param in feature.params:
+            if param.name == name:
+                return param.default
+    return None
+
+
+# Returns the default texture roles the parents need, so every role has a default texture.
+def roles_used():
+    roles = set(default_for(channel) for channel in CHANNELS)
+    for feature in FEATURES.values():
+        for param in feature.params:
+            if param.kind == "texture":
+                roles.add(param.role)
+    return roles
+
+
+# The material function that does parallax occlusion, its input names and the output that holds the new
+# coordinates. Nothing outside Unreal Engine can check these names.
+POM_FUNCTION = {
+    "path": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/ParallaxOcclusionMapping.ParallaxOcclusionMapping",
+    "uvs": "UVs",
+    "height_map": "Heightmap Texture",
+    "channel": "Heightmap Channel",
+    "ratio": "Height Ratio",
+    "steps": "Max Steps",
+    "output": "Parallax UVs",
+}
+
+
+# Returns size by size grey values (0 to 255, row by row) of a smooth noise that repeats at its edges. The
+# same seed always gives the same values.
+def noise_values(size, seed, cell=8):
+    cells = max(2, size // cell)
+    state = seed & 0x7FFFFFFF
+    lattice = []
+    for _ in range(cells * cells):
+        state = (state * 1103515245 + 12345) & 0x7FFFFFFF
+        lattice.append((state >> 8) % 256)
+    values = []
+    for y in range(size):
+        fy = y * cells / size
+        y0 = int(fy)
+        ty = fy - y0
+        ty = ty * ty * (3 - 2 * ty)
+        for x in range(size):
+            fx = x * cells / size
+            x0 = int(fx)
+            tx = fx - x0
+            tx = tx * tx * (3 - 2 * tx)
+            x1 = (x0 + 1) % cells
+            y1 = (y0 + 1) % cells
+            top = lattice[y0 * cells + x0] * (1 - tx) + lattice[y0 * cells + x1] * tx
+            bottom = lattice[y1 * cells + x0] * (1 - tx) + lattice[y1 * cells + x1] * tx
+            values.append(int(round(top * (1 - ty) + bottom * ty)))
+    return values

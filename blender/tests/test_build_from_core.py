@@ -139,7 +139,8 @@ class FromCoreTests(BuildTest):
         fills = len([o for o in floor["openings"] if o["type"] in ("door", "window")])
         self.assertEqual(counts["fills"], fills)
         self.assertEqual(sorted(os.listdir(self.path("build"))),
-                         ["building.blend", "building.fbx", "materials.json", "preview", "textures"])
+                         ["building.blend", "building.fbx", "materials.json", "partial-state.json", "preview",
+                          "textures"])
 
     # The slab's ledges are built as upward faces at the top, with the area core gave them, and every side face
     # takes its side's material slot. With the mitred wall outline this job has no ledge (the rounded corner left
@@ -207,6 +208,7 @@ class LibraryBuildTest(material_helpers.MaterialTest, BuildTest):
     # Cleans sample materials into a scratch library the way the catalog stores them and returns its folder.
     def make_library(self, names):
         library = self.path("library")
+        self.cleaned = {}
         now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         for material_id in names:
             folder = self.path("library", "materials", "items", material_id)
@@ -214,6 +216,7 @@ class LibraryBuildTest(material_helpers.MaterialTest, BuildTest):
             result = self.run_task("cleanup_material", params, job_id="clean-" + material_id)
             self.assertTrue(result["ok"], result["error"])
             output = result["output"]
+            self.cleaned[material_id] = output["maps"]
             info = {
                 "format": "plynth-material", "version": 1, "id": material_id, "name": material_id,
                 "groups": [], "tags": [], "license": "own_work",
@@ -228,13 +231,19 @@ class LibraryBuildTest(material_helpers.MaterialTest, BuildTest):
                 json.dump(info, handle)
         return library
 
-    # Returns the params of a job fixture with its project folder and library folder filled in.
+    # Returns the params of a job fixture with its project folder and library folder filled in, and with the map
+    # files the cleanup really wrote (it keeps a jpg a source has).
     def make_params(self, name, materials):
         library = self.make_library(materials)
         path = os.path.join(helpers_data(), name + ".json")
         with open(path, "r", encoding="utf-8") as handle:
             text = handle.read().replace("@LIBRARY@", library).replace("@PROJECT@", self.path("project"))
-        return json.loads(text)["params"]
+        params = json.loads(text)["params"]
+        for entry in params["materials"]:
+            for channel, written in self.cleaned.get(entry["id"], {}).items():
+                entry["maps"][channel] = None if not written["file"] else os.path.join(
+                    library, "materials", "items", entry["id"], *written["file"].split("/")).replace("\\", "/")
+        return params
 
 
 class FromCoreMaterialsTests(LibraryBuildTest):

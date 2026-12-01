@@ -47,15 +47,18 @@ Everything the app does is also a command that answers in one line of JSON, so a
 - Doors, windows and gaps, with opening shapes you can add, and a wall view to see each wall from the side. Sliding doors, fixed windows, glass walls and corner glass, and cladding zones for a modern facade.
 - Several floors, with straight, L shape, U shape and spiral stairs, ramps and outside steps, and twenty roof types from flat, gable and hip to mansard, butterfly, dome and green roofs. Floors below ground make a basement.
 - Decks and terraces with outside steps, railings in six styles, canopies, dormers, light strips, and a site with ground, paths, fences, boundary walls, gates and a foundation band.
+- Thick wall lines found as one wall, with better door and window proposals, and furniture, railings and stairs proposed from the plan. Style presets, one-step room furnishing, editing many parts at once, and plan sheets as PDF and SVG.
 
 **Build**
 - One click builds the whole building: walls, cut openings with doors and windows, floors, ceilings, slabs, stairs and roofs.
-- A real 3D preview of the result. Orbit it, or fly through it with the right mouse button and W, A, S, D, like in Unreal Engine.
+- A real 3D preview of the result, with sun and sky and a time of day. Orbit it, or fly through it with the right mouse button and W, A, S, D, like in Unreal Engine.
+- Close-up and inside-room renders, and rebuilds that redo only what changed.
 - A build report lists anything that was left out. Click a line to see it on the plan.
 
 **Furnish and materials**
 - An assets catalog of your own model files, with thumbnails, in a library folder you control.
-- Optional imports from BlenderKit, with your own account, and from Fab zip files.
+- Fit doors and windows to their openings, turn imported models upright, bake their materials to textures, swap one material or hide one part of a placed model, and use models as railings or stairs.
+- Optional imports from BlenderKit, with your own account, and from Fab zip files. Materials from Poly Haven and ambientCG.
 - A materials catalog with paint, brick, wood, tile, concrete, steel and glass, and different looks for the inside and outside of a wall.
 - Generators for things such as columns and cabinets, plus set dressing, variations, light markers and trim.
 
@@ -63,9 +66,10 @@ Everything the app does is also a command that answers in one line of JSON, so a
 - A plain FBX any 3D tool can open: applied transforms, plain object names, named material slots such as `Living_Floor` and a `Textures` folder. Engine rules such as `SM_` names and `UCX_` collision are added by the engine link.
 - Grouped export: one FBX for each group of walls, floors and room furniture, which you can rename, merge and rearrange.
 - Modular kit: each unique wall, corner and opening piece written once, with a layout file that says where every copy goes.
+- One named material slot for every wall side and part, so you can swap any of them in your engine and keep it through updates. A game budget for materials, textures and triangles, with hidden faces removed.
 - Quality checks run before anything is written: scale, transforms, naming, UVs, texture sharpness, triangles, materials and more.
 - Optional gameplay data: room volumes, door positions and light positions as JSON.
-- Unreal Engine link: send the building into the Unreal project you have open, under `Content/Plynth/`, and have it updated after every build. Choose Pack with materials and Grouped. Your moves of furniture and groups in Unreal are kept. The link was tested headless against Unreal Engine 5.8.
+- Unreal Engine link: send the building into the Unreal project you have open, under `Content/Plynth/`, and have it updated after every build. Choose Pack with materials and Grouped. Your moves of furniture and groups in Unreal are kept. Full quality parent materials with adjustable instances, Nanite meshes for each floor, instanced repeats, lightmap UVs, doors and windows that swing, and a starter level. The link was tested headless against Unreal Engine 5.8.
 
 **Command line and automation**
 - `plynth` does everything the app does, from a terminal or a script. Every command prints one line of JSON.

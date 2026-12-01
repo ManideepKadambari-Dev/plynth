@@ -14,8 +14,11 @@ add_library(plynth_core STATIC
     src/catalog/Staging.cpp
     src/catalog/AssetImport.cpp
     src/catalog/AssetInfo.cpp
+    src/catalog/ItemOverrides.cpp
+    src/catalog/StairAssetInfo.cpp
     src/catalog/CatalogNames.cpp
     src/catalog/AssetCatalog.cpp
+    src/catalog/MaterialClass.cpp
     src/catalog/MaterialInfo.cpp
     src/catalog/MaterialCatalog.cpp
     src/catalog/MaterialJobs.cpp
@@ -51,9 +54,11 @@ add_library(plynth_core STATIC
     src/BuildGeometry.cpp
     src/BuildJob.cpp
     src/Build.cpp
+    src/BuildPartial.cpp
     src/JobProgress.cpp
     src/MaterialDefaults.cpp
     src/Materials.cpp
+    src/StairAssets.cpp
     src/Stairs.cpp
     src/Decks.cpp
     src/Site.cpp
@@ -71,11 +76,16 @@ add_library(plynth_core STATIC
     src/parts/DormerShape.cpp
     src/Dormers.cpp
     src/railings/RailingPlace.cpp
+    src/railings/RailingAssets.cpp
     src/Facade.cpp
     src/Collision.cpp
     src/MaterialSlots.cpp
     src/Exporter.cpp
+    src/PlanSheet.cpp
+    src/PlanSheetExport.cpp
     src/ExportJob.cpp
+    src/PartSlots.cpp
+    src/ExportMaterials.cpp
     src/Export.cpp
     src/Render.cpp
     src/PlanPicture.cpp
@@ -92,14 +102,18 @@ add_library(plynth_core STATIC
     src/commands/FloorCommands.cpp
     src/commands/PointCommands.cpp
     src/commands/WallCommands.cpp
+    src/commands/LightingCommands.cpp
     src/commands/SettingsCommands.cpp
     src/commands/RoomCommands.cpp
     src/commands/DeleteCommands.cpp
     src/commands/OpeningCommands.cpp
     src/commands/ItemCommands.cpp
+    src/commands/ItemSizeCommands.cpp
+    src/commands/ItemOverrideCommands.cpp
     src/commands/GeneratorCommands.cpp
     src/commands/StackCommands.cpp
     src/commands/MaterialCommands.cpp
+    src/commands/StairAssetCommands.cpp
     src/commands/StairCommands.cpp
     src/commands/DeckCommands.cpp
     src/commands/RailingCommands.cpp
@@ -109,10 +123,23 @@ add_library(plynth_core STATIC
     src/commands/DormerCommands.cpp
     src/commands/DetectionCommands.cpp
     src/commands/FacadeCommands.cpp
+    src/commands/StyleCommands.cpp
+    src/Styles.cpp
+    src/Furnish.cpp
+    src/commands/FurnishCommands.cpp
+    src/Selection.cpp
+    src/commands/SelectionCommands.cpp
     src/detection/Detection.cpp
+    src/detection/PlanSymbols.cpp
+    src/detection/SymbolDetect.cpp
+    src/detection/SymbolMatch.cpp
+    src/detection/SymbolLines.cpp
+    src/commands/SymbolCommands.cpp
+    src/catalog/SymbolAssets.cpp
     src/detection/Detector.cpp
     src/detection/GrayImage.cpp
     src/detection/OrthogonalDetection.cpp
+    src/detection/OpeningClassify.cpp
     src/guide/Resources.cpp
     src/guide/HelpPages.cpp
     src/guide/About.cpp
@@ -122,6 +149,10 @@ add_library(plynth_core STATIC
     src/catalog/SampleItems.cpp
     src/SeededChoice.cpp
     src/FinishSettings.cpp
+    src/Lighting.cpp
+    src/ExportBudget.cpp
+    src/ExportBudgetReport.cpp
+    src/commands/ExportBudgetCommands.cpp
     src/catalog/AssetSupports.cpp
     src/trim/TrimProfiles.cpp
     src/GameplayData.cpp
@@ -136,6 +167,7 @@ add_library(plynth_core STATIC
     src/commands/LightStripCommands.cpp
     src/LightStrips.cpp
     src/commands/FinishCommands.cpp
+    src/commands/OpeningFitCommands.cpp
     src/trim/StairRailings.cpp
     src/BuildResolve.cpp
     src/catalog/BuildChoices.cpp
@@ -147,9 +179,11 @@ add_library(plynth_core STATIC
     src/ExportReady.cpp
     src/catalog/CatalogChecks.cpp
     src/catalog/MaterialRescan.cpp
+    src/RecentProjects.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)
+    target_sources(plynth_core PRIVATE src/OpenInBlender_win.cpp)
     target_sources(plynth_core PRIVATE src/BlenderDiscovery_win.cpp)
     target_sources(plynth_core PRIVATE src/blender/BlenderDownload.cpp)
     target_sources(plynth_core PRIVATE src/links/unreal/UnrealRemote_win.cpp)
@@ -335,6 +369,16 @@ if(PLYNTH_EXPORTER_SOURCES)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_exporters>)
 endif()
 
+# Plan sheet formats (PlanSheet.h) register themselves the same way, so they are built as an object library too.
+file(GLOB PLYNTH_SHEET_FORMAT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/sheets/*.cpp)
+if(PLYNTH_SHEET_FORMAT_SOURCES)
+    add_library(plynth_sheet_formats OBJECT ${PLYNTH_SHEET_FORMAT_SOURCES})
+    target_include_directories(plynth_sheet_formats PRIVATE include src)
+    target_compile_features(plynth_sheet_formats PUBLIC cxx_std_20)
+    target_link_libraries(plynth_sheet_formats PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_sheet_formats>)
+endif()
+
 # Engine links register themselves the same way, so they are built as an object library too.
 file(GLOB PLYNTH_ENGINE_LINK_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/links/engines/*.cpp)
 if(PLYNTH_ENGINE_LINK_SOURCES)
@@ -362,4 +406,14 @@ if(PLYNTH_DRESSING_SOURCES)
     target_compile_features(plynth_dressing_rules PUBLIC cxx_std_20)
     target_link_libraries(plynth_dressing_rules PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_dressing_rules>)
+endif()
+
+# Furnish presets (Furnish.h) register themselves the same way: one file each in src/furnish/presets/.
+file(GLOB PLYNTH_FURNISH_PRESET_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/furnish/presets/*.cpp)
+if(PLYNTH_FURNISH_PRESET_SOURCES)
+    add_library(plynth_furnish_presets OBJECT ${PLYNTH_FURNISH_PRESET_SOURCES})
+    target_include_directories(plynth_furnish_presets PRIVATE include src)
+    target_compile_features(plynth_furnish_presets PUBLIC cxx_std_20)
+    target_link_libraries(plynth_furnish_presets PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_furnish_presets>)
 endif()

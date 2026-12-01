@@ -54,6 +54,7 @@ inline AssetInfo makeAssetOnDisk(const LibraryPaths& paths, const std::string& i
     info.blendModified = fileWriteTime(folder / "asset.blend");
     info.blenderVersion = "5.2.0";
     info.supports = std::vector<AssetSupport>{}; // measured: no flat places
+    info.parts = std::vector<AssetPart>{};       // measured: no parts listed
     if (withThumbnail) {
         writeBytes(folder / "thumb.png", "PNG");
         info.thumbnail.rendered = true;

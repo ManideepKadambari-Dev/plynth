@@ -27,7 +27,7 @@ To open a folder that is literally named after a command word, such as `project`
 
 ### Which project a command works on
 
-Like git, a command works on the project in the current folder. Add `--project <folder>` to use another one. It works on every command except `version`, `help`, `doctor`, `blender get`, `settings`, `update`, `library`, `assets`, `project recent` and `trim profiles`, which are about the machine and never open a project.
+Like git, a command works on the project in the current folder. Add `--project <folder>` to use another one. It works on every command except `version`, `help`, `doctor`, `blender get`, `settings`, `update`, `library`, `assets`, `project recent`, `trim profiles`, `room presets`, `style list`, `style show` and `style remove`, which are about the machine and never open a project.
 
 ```
 cd D:\Plans\MyApartment
@@ -263,7 +263,7 @@ plynth project recent
 
 - Most recent first, at most 30.
 - `exists` is false when the folder is gone. The entry stays until you remove it. Nothing is pruned by itself.
-- Only the app adds to the list, when it opens or saves a project. Opening or saving through the command line does not add anything.
+- The app adds a project when it opens or saves it. On the command line, `project new`, `project save-as`, `samples open` and `session begin` put the project at the top of the list. Other commands do not, so a script does not write the settings file on every edit. When the settings file cannot be written, the command still succeeds and the answer carries a warning.
 
 ```
 plynth project recent --remove D:/Plans/OldFlat
@@ -283,7 +283,7 @@ Saves the project into another folder with its plan images, as File > Save as do
 plynth project save-as D:\Plans\MyApartment-copy
 ```
 
-The answer is the same as `project info` for the new folder. A relative folder is taken from the current folder. `already_exists` when the new folder already holds a project, `not_found` when a plan image is missing. Images the save could not find are listed as `image_missing` warnings.
+The answer is the same as `project info` for the new folder, and the new folder goes to the top of the recent list. A relative folder is taken from the current folder. `already_exists` when the new folder already holds a project, `not_found` when a plan image is missing. Images the save could not find are listed as `image_missing` warnings.
 
 ### project recover
 
@@ -396,6 +396,7 @@ Joins a point onto another point, or onto a place on a wall, the way dropping a 
 | `<id>` | Required. The point to join. It is removed. |
 | `--to <id>` | The point to join it to. |
 | `--wall <id>` `--offset <metres>` | Or a place on a wall: the wall and the distance from its `from` point. |
+| `--no-merge` | Keep two straight walls that end up meeting end to end as two walls. By default they become one, as when dropping a point in the app. |
 
 Give exactly one of `--to` and `--wall` with `--offset`, otherwise it is `bad_arguments`.
 
@@ -407,7 +408,9 @@ plynth point join p9 --to p3
 {"ok":true,"command":"point join","result":{"id":"p3","floor":"f1","x":5.0,"y":7.0,"corner_radius":0.0,"corner_radius_used":0.0,"walls":["w2","w3","w9"],"removed_point":"p9","new_rooms":[]}}
 ```
 
-The answer is the point entry of the point the walls now run to, plus `removed_point` and `new_rooms`.
+The answer is the point entry of the point the walls now run to, plus `removed_point`, `new_rooms` and `merged_wall`.
+
+When the target is a point and exactly two walls end up meeting there, one of them the wall that was moved, in a straight line with the same thickness, height and materials (see `wall join`), they become one wall in the same step. `merged_wall` is its id and the answer is then its wall entry, because the target point is gone. Otherwise `merged_wall` is `null`.
 
 - The joined walls take the thickness of the wall they join: the wall that was split, or the first wall of the other point. A curved wall that would then be bent too tightly for its thickness keeps its own.
 - A joined wall that now cuts a room in two splits the room, as `wall draw` does. `new_rooms` lists the rooms made.
@@ -490,6 +493,7 @@ Adds a straight wall between two existing points.
 | `--to <id>` | Required. Id of the second point. |
 | `--thickness <metres>` | Default: 0.2. |
 | `--height <metres>` | Default: the floor's ceiling height. The answer shows `null` when it is not set. |
+| `--no-merge` | Keep the new wall separate. Without it, a wall that starts or ends at an existing point is merged with the wall that ends there when the two run in a straight line, have the same thickness, height and materials, and no third wall ends at that point. |
 
 ```
 plynth wall add --from p1 --to p2 --thickness 0.3
@@ -498,6 +502,8 @@ plynth wall add --from p1 --to p2 --thickness 0.3
 ```json
 {"ok":true,"command":"wall add","result":{"id":"w1","floor":"f1","from":"p1","to":"p2","thickness":0.3,"height":null,"bulge":0.0,"length":4.0,"radius":null,"height_used":3.0,"rooms":[],"openings":[]}}
 ```
+
+When walls are merged, the answer is the wall that remains (the older wall keeps its id) and `merged_walls` and `merged_points` list what was removed. A wall that bridges two such walls makes all three one wall. Merging is part of the same undo step, as in `wall join`.
 
 A wall that names a point that does not exist is refused with `not_found`, and the project files are not touched. A second wall between the same two points is refused with `already_exists`. A new wall is always straight. Bend it afterwards with `wall set --bulge`.
 
@@ -528,6 +534,7 @@ Give each end in one of two forms. Giving both forms, or neither, is `bad_argume
 | `--thickness <metres>` | Default: the thickness of the wall the start joins (the wall it lands on, or the first wall of that point), else of the wall the end joins, else 0.2. Given, it is used as it is. |
 | `--height <metres>` | Default: the floor's ceiling height. |
 | `--floor <id>` | Default: the first floor. |
+| `--no-merge` | Keep the new wall separate from a straight wall it continues. See `wall add`. |
 
 ```
 plynth wall draw --from-x 4 --from-y 1 --to-x 4 --to-y 5 --snap 0.1 --thickness 0.3
@@ -563,6 +570,30 @@ plynth wall split w5 --offset 1
 The old wall keeps its id and runs to the new point. A new wall runs on to the old end. Rooms that used the wall get the new wall too, so they stay closed. Openings that were past the cut move to the new wall and keep their place.
 
 A curved wall can be split. `--offset` is then measured along the curve. Both parts stay on the same circle, so they have the same radius and bend the same way, and the new point lies on the arc.
+
+### wall join
+
+Merges two straight walls that meet end to end into one wall with no seam. One undo step.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The wall that is kept. It runs the whole way and keeps its id. |
+| `<other>` | Required. The wall merged into it. It is removed, and so is the point where the two met. |
+
+```
+plynth wall join w1 w2
+```
+
+```json
+{"ok":true,"command":"wall join","result":{"id":"w1","floor":"f1","from":"p1","to":"p3","thickness":0.3,"height":null,"bulge":0.0,"length":8.0,"radius":null,"height_used":3.0,"rooms":[],"openings":[],"removed_wall":"w2","removed_point":"p2"}}
+```
+
+The answer is the wall entry of the merged wall plus `removed_wall` and `removed_point`.
+
+- The walls must share one point, run in a straight line (within about one degree), be straight, and have the same thickness, the same height (both unset or equal) and the same inside and outside materials. No third wall may end at the shared point. Anything else is `invalid_value` and the message says which rule failed, for example that the inside materials differ. A wall that already joins the two far points is `already_exists`. An unknown wall is `not_found`. Nothing changes in each case.
+- Openings, wall items, slat screens and cladding zones of the removed wall move onto the kept wall with their offsets moved along. When the removed wall was drawn the other way round, hinges, swings, depths and cladding sides are mirrored so they stay in the same place on the plan.
+- A room that listed both walls lists the merged wall once.
+- `point join` merges walls the same way when the joined point leaves two walls in a line. Use `--no-merge` to keep them apart.
 
 ### wall set
 
@@ -761,13 +792,15 @@ Adds a stair to a floor. It climbs to the next floor up in the plan, and its ste
 | `--rise <metres\|none>` | Climb this many metres from the floor, from 0.1 to 6, for outside steps or a ramp up to a door or a deck. It needs no floor above and cuts no hole. Default `none`: the stair climbs to the next floor. |
 | `--cheeks on\|off` | Solid side walls along both sides of a straight flight. Default `off`. |
 | `--railing on\|off` | Build the stair's railings. Default `on`. |
+| `--asset <id>` | Build the stair from this catalog asset instead of its steps. See "Stairs from the catalog" below. |
+| `--asset-top <metres>` | The height of the asset's top step above its bottom, when the guess is wrong. Needs `--asset`. |
 
 ```
 plynth stair add --floor f1 --x 1 --y 1
 ```
 
 ```json
-{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"own_rise":null,"ramp":false,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}}
+{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"own_rise":null,"ramp":false,"asset":null,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}}
 ```
 
 | Field | Meaning |
@@ -775,6 +808,7 @@ plynth stair add --floor f1 --x 1 --y 1
 | `to_floor` | The floor the stair reaches. `null` when there is none, and always for outside steps. |
 | `outside`, `cheeks`, `railing` | Whether the stair is outside steps (it has its own rise), has solid side cheeks, and builds its railings. |
 | `own_rise` | The `--rise` the stair was given, or `null` when it climbs to the next floor. |
+| `asset` | `null` for a stair built from steps. For a stair built from a catalog asset: `id`, `size` (`width`, `depth`, `height` in metres, as kept in the plan), `top`, `stretch` (how far the asset must stretch to climb `rise`, 0.1 is 10 percent), `scale_z` (the stretch it gets, at most 10 percent), `materials` (`slot` and `material`) and `hidden_parts`. |
 | `ramp` | `true` for a ramp: one sloped walkway instead of steps. |
 | `rise` | The height climbed, from one level to the next, or `own_rise` when it is set. |
 | `riser_count`, `riser` | The number of steps up and the height of each. A riser is at most 0.19 m and all are equal. |
@@ -808,7 +842,7 @@ plynth stair add --x 6.5 --y 5.5 --rise 0.6 --width 1.2 --cheeks on
 ```
 
 ```json
-{"ok":true,"command":"stair add","result":{"id":"s2","floor":"f1","to_floor":null,"type":"straight","x":6.5,"y":5.5,"rotation":0.0,"width":1.2,"turn":"right","material":null,"outside":true,"cheeks":true,"railing":true,"own_rise":0.6,"ramp":false,"rise":0.6,"riser_count":4,"riser":0.15,"going":0.27,"length":0.81,"footprint":[[5.9,5.5],[7.1,5.5],[7.1,6.31],[5.9,6.31]],"arrival":[6.5,6.31],"problems":[]}}
+{"ok":true,"command":"stair add","result":{"id":"s2","floor":"f1","to_floor":null,"type":"straight","x":6.5,"y":5.5,"rotation":0.0,"width":1.2,"turn":"right","material":null,"outside":true,"cheeks":true,"railing":true,"own_rise":0.6,"ramp":false,"asset":null,"rise":0.6,"riser_count":4,"riser":0.15,"going":0.27,"length":0.81,"footprint":[[5.9,5.5],[7.1,5.5],[7.1,6.31],[5.9,6.31]],"arrival":[6.5,6.31],"problems":[]}}
 ```
 
 `--rise` outside 0.1 to 6 is `invalid_value`, and a value that is not a number is `bad_arguments`.
@@ -820,7 +854,7 @@ plynth stair add --floor f2 --type ramp --x 7 --y -20 --width 3
 ```
 
 ```json
-{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f2","to_floor":"f1","type":"ramp","x":7.0,"y":-20.0,"rotation":0.0,"width":3.0,"turn":"right","material":null,"own_rise":null,"ramp":true,"rise":2.8,"riser_count":15,"riser":0.18667,"going":0.27,"length":18.6667,"footprint":[[5.5,-20.0],[8.5,-20.0],[8.5,-1.3333],[5.5,-1.3333]],"arrival":[7.0,-1.3333],"problems":[]}}
+{"ok":true,"command":"stair add","result":{"id":"s1","floor":"f2","to_floor":"f1","type":"ramp","x":7.0,"y":-20.0,"rotation":0.0,"width":3.0,"turn":"right","material":null,"own_rise":null,"ramp":true,"asset":null,"rise":2.8,"riser_count":15,"riser":0.18667,"going":0.27,"length":18.6667,"footprint":[[5.5,-20.0],[8.5,-20.0],[8.5,-1.3333],[5.5,-1.3333]],"arrival":[7.0,-1.3333],"problems":[]}}
 ```
 
 ### stair set
@@ -834,6 +868,8 @@ Changes a stair. Give the id and at least one option. Everything not given stays
 | `--material <id or none>` | Set the material of the steps, or clear it with `none`. |
 | `--rise <metres or none>` | Make the stair outside steps with this rise, or with `none` a stair to the next floor again. |
 | `--cheeks on\|off`, `--railing on\|off` | As for `stair add`. |
+| `--asset <id\|none>` | Build the stair from this catalog asset, or with `none` from its steps again. Putting on the asset it already has keeps its look and takes the library's size. |
+| `--asset-top <metres>` | Set the height of the asset's top step. The stair must be built from an asset. |
 
 ```
 plynth stair set s1 --type spiral --turn left
@@ -843,7 +879,82 @@ plynth stair set s1 --type spiral --turn left
 plynth stair set s2 --rise 0.45 --railing off
 ```
 
-The answer is the stair entry, as for `stair add`. A stair is not moved between floors: to do that, remove it and add it again. Refusals: `not_found` for an unknown stair or material, `invalid_value` for a bad value, `bad_arguments` when no option is given.
+The answer is the stair entry, as for `stair add`. A stair is not moved between floors: to do that, remove it and add it again. Refusals: `not_found` for an unknown stair, material or asset, `invalid_value` for a bad value, `bad_arguments` when no option is given.
+
+**Stairs from the catalog.** `--asset` builds the stair from one asset of the library instead of Plynth's steps. The stair keeps its `--type`, and the type says what kind of stair the asset is: `straight`, `l_shape`, `u_shape` or `spiral`. A ramp takes no asset. `--turn` says which way an L, U or spiral asset turns. The asset is never mirrored. Any asset that has been measured can be used. An asset made another way round is turned once with `assets orient`.
+
+```
+plynth stair add --floor f1 --x 1 --y 1 --asset oak_stair
+```
+
+```
+plynth stair set s1 --asset-top 3.05
+```
+
+```
+plynth stair set s1 --asset none
+```
+
+The asset's `size` stays in the plan and its box is the hole in the slab, so a swap moves the hole, the guard round it and the outline on the floor above. The asset keeps its size on the plan and is stretched in height only, so the top step meets the floor above. It stretches by at most 10 percent. Beyond that the stair gets the `stair_asset_stretched` warning, which says how far the top step misses. Plynth guesses the top step height from the asset's highest flat place, and `--asset-top` corrects it. No railings, cheeks or step lights are built for an asset stair, because the asset brings its own. The guard round the hole stays. Taking the asset off or swapping to another one clears its look; putting on the same asset again keeps it. An asset that is not in the library, or is broken, builds as the stair type instead. Refusals, with nothing changed: `not_found` for an unknown asset, `invalid_value` for a ramp, for an asset with no size yet ("Refresh it in the Assets window first."), for a top step height that is not above 0 or is above the asset's height, and for `--asset-top` on a stair with no asset, and `bad_arguments` for `--asset-top` without `--asset` on `stair add`, or together with `--asset none`.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `stair_asset_stretched` | warning | The asset would have to stretch more than 10 percent to meet the floor above. The message says how far the top step misses. |
+| `stair_asset_resized` | warning | The asset in the library has another size than the plan kept. Put the asset on again to take its new size. |
+| `stair_slot_missing` | warning | A material slot of the look is not in the asset any more. The material is not put on. |
+| `stair_part_missing` | warning | A hidden part is not in the asset any more. |
+
+### stair look
+
+Shows the material slots and the parts of a stair built from an asset, with what is set on them. With `--reset` it takes every material and every hidden part off the stair. It works like `item look`.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | The stair. It must be built from an asset. |
+| `--reset` | Take every material and every hidden part off. |
+| `--library <folder>` | The library to read the asset from. Default: the settings' library. |
+
+```
+plynth stair look s1
+```
+
+```json
+{"ok":true,"command":"stair look","result":{"stair":"s1","asset":"oak_stair","parts_known":true,"slots":[{"slot":"Wood","material":null,"in_asset":true},{"slot":"Metal","material":null,"in_asset":true}],"parts":[{"part":"stair_01","hidden":false,"materials":["Wood"],"in_asset":true},{"part":"rail_01","hidden":false,"materials":["Metal"],"in_asset":true}],"customised":false}}
+```
+
+`material` is the library material on the slot, or `null` for the asset's own. `hidden` says whether the part is left out of the build. `in_asset` is `false` for a slot or part the stair holds but the asset no longer has. `parts_known` is `false` for an asset imported before its parts were listed. The look warnings (`stair_slot_missing`, `stair_part_missing`) come with the answer. A stair without an asset is `invalid_value`, and an unknown stair or an asset that is not in the library is `not_found`.
+
+### stair material
+
+Puts a library material on one material slot of a stair's asset, or takes it off with `none`. The answer is the same as `stair look`.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | The stair. |
+| `--slot <name>` | Required. A material slot of the asset. `stair look` lists them. |
+| `--material <id\|none>` | Required. A library material id, or `none` to show the asset's own material. |
+
+```
+plynth stair material s1 --slot Wood --material red_brick
+```
+
+An unknown slot is `not_found`, and the message lists the slots the asset has. An unknown material is `not_found`.
+
+### stair hide
+
+Hides one part of a stair's asset, or shows it again with `--show`. The answer is the same as `stair look`.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | The stair. |
+| `--part <name>` | Required. A part of the asset. `stair look` lists them. |
+| `--show` | Show the part again instead of hiding it. |
+
+```
+plynth stair hide s1 --part rail_01
+```
+
+An unknown part is `not_found`. An asset imported before its parts were listed is `invalid_value`.
 
 ### stair remove
 
@@ -866,7 +977,7 @@ plynth stair list --floor f1
 ```
 
 ```json
-{"ok":true,"command":"stair list","result":{"stairs":[{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"own_rise":null,"ramp":false,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}]}}
+{"ok":true,"command":"stair list","result":{"stairs":[{"id":"s1","floor":"f1","to_floor":"f2","type":"straight","x":1.0,"y":1.0,"rotation":0.0,"width":1.0,"turn":"right","material":null,"outside":false,"cheeks":false,"railing":true,"own_rise":null,"ramp":false,"asset":null,"rise":3.2,"riser_count":17,"riser":0.18824,"going":0.27,"length":4.32,"footprint":[[0.5,1.0],[1.5,1.0],[1.5,5.32],[0.5,5.32]],"arrival":[1.0,5.32],"problems":[]}]}}
 ```
 
 An unknown `--floor` is `not_found`.
@@ -978,7 +1089,7 @@ A railing runs along a line drawn on the plan: a balcony, terrace, porch or deck
 A railing entry looks like this:
 
 ```json
-{"id":"rl1","floor":"f1","points":[[1.0,1.0],[5.0,1.0],[5.0,4.0]],"closed":false,"host":null,"base":0.0,"height":1.0,"style":"spindles","material":null,"glass_material":null,"length":7.0,"runs":2,"problems":[]}
+{"id":"rl1","floor":"f1","points":[[1.0,1.0],[5.0,1.0],[5.0,4.0]],"closed":false,"host":null,"base":0.0,"height":1.0,"style":"spindles","material":null,"glass_material":null,"post_asset":null,"panel_asset":null,"length":7.0,"runs":2,"problems":[]}
 ```
 
 | Field | Meaning |
@@ -989,8 +1100,9 @@ A railing entry looks like this:
 | `base` | The height of its foot above the floor's level when it has no host, from 0 to 20. |
 | `height` | From the foot to the top, from 0.3 to 3, and within the style's own range (see `railing styles`). |
 | `material`, `glass_material` | The posts, rails and infill, and the glass panels. `null` uses the project's railing and glass defaults. |
+| `post_asset`, `panel_asset` | A library asset repeated at every post place instead of the style's posts, and one repeated in each gap between posts instead of the style's infill and glass. The rails stay. `null` builds the style's own pieces. |
 | `length`, `runs` | The length along the line and the number of straight pieces it is built from. |
-| `problems` | What the build would report. `railing_style_unknown` (warning): the style is not installed here, so it is built with posts and rails. `railing_host_missing` (warning): the host deck is gone, so it stands on `base`. |
+| `problems` | What the build would report. `railing_style_unknown` (warning): the style is not installed here, so it is built with posts and rails. `railing_host_missing` (warning): the host deck is gone, so it stands on `base`. With a library: `missing_asset` and `asset_broken` (errors) and `asset_unmeasured` (warning) for a post or panel asset that cannot be used, so the style's own pieces are built instead. |
 
 The railing commands follow the edit rules of every command that changes the plan: they take an edit session and are `locked` while the app has the project open without one. `railing list` and `railing styles` only read.
 
@@ -1014,6 +1126,7 @@ Adds a railing along a line, or one railing along each open stretch of a deck's 
 | `--host <deck id>` | With `--points`: the deck the railing stands on. |
 | `--closed true\|false` | With `--points`: join the last point back to the first. A closed line needs three points. Default `false`. |
 | `--material <id>`, `--glass-material <id>` | Materials from the library. Default: none, so the project defaults apply. |
+| `--post-asset <id>`, `--panel-asset <id>` | Library assets used as the posts and as the panels. Default: none, so the style's own pieces are built. |
 | `--floor <id>` | Default: the first floor, or the deck's floor with `--around`. |
 
 ```
@@ -1024,10 +1137,10 @@ plynth railing add --around dk1 --style glass --height 1.1
 The answer lists the railings added, each as the railing entry:
 
 ```json
-{"ok":true,"command":"railing add","result":{"railings":[{"id":"rl1","floor":"f1","points":[[1.0,1.0],[5.0,1.0],[5.0,4.0]],"closed":false,"host":null,"base":0.0,"height":1.0,"style":"spindles","material":null,"glass_material":null,"length":7.0,"runs":2,"problems":[]}]}}
+{"ok":true,"command":"railing add","result":{"railings":[{"id":"rl1","floor":"f1","points":[[1.0,1.0],[5.0,1.0],[5.0,4.0]],"closed":false,"host":null,"base":0.0,"height":1.0,"style":"spindles","material":null,"glass_material":null,"post_asset":null,"panel_asset":null,"length":7.0,"runs":2,"problems":[]}]}}
 ```
 
-Several railings from `--around` are added as one step. Refusals, with nothing changed: `bad_arguments` for neither or both of `--points` and `--around`, for `--points` that are not pairs of numbers, for `--host` or `--closed` with `--around`, for `--host none` and for a missing `--style`. `invalid_value` for an unknown style, a piece of the line shorter than 0.1 m, a line longer than 1000 m, a height outside 0.3 to 3 or outside the style's range, a base outside 0 to 20, and for a deck with no open edge. `not_found` for an unknown floor, deck or material.
+Several railings from `--around` are added as one step. Refusals, with nothing changed: `bad_arguments` for neither or both of `--points` and `--around`, for `--points` that are not pairs of numbers, for `--host` or `--closed` with `--around`, for `--host none` and for a missing `--style`. `invalid_value` for an unknown style, a piece of the line shorter than 0.1 m, a line longer than 1000 m, a height outside 0.3 to 3 or outside the style's range, a base outside 0 to 20, and for a deck with no open edge. `not_found` for an unknown floor, deck, material or, when a library is open, asset.
 
 ### railing set
 
@@ -1039,9 +1152,11 @@ Changes a railing. Give the id and at least one option. Everything not given sta
 | `--points`, `--closed`, `--style`, `--height`, `--base` | As for `railing add`. `--points` replaces the whole line. |
 | `--host <deck id or none>` | Stand it on a deck of its floor, or clear the host with `none`. |
 | `--material <id or none>`, `--glass-material <id or none>` | Set a material, or clear it with `none`. |
+| `--post-asset <id or none>`, `--panel-asset <id or none>` | Set a post or panel asset, or clear it with `none`. |
 
 ```
 plynth railing set rl1 --style flat_bars --height 1.2
+plynth railing set rl1 --post-asset baluster --panel-asset none
 ```
 
 The answer is the railing entry. A railing is not moved between floors: remove it and add it again. Refusals: `not_found` for an unknown railing, deck or material, `invalid_value` for a bad value, `bad_arguments` when no option is given.
@@ -1060,14 +1175,14 @@ An unknown railing is `not_found`. When a deck is removed, its railings stay, lo
 
 ### railing list
 
-Lists the railings of one floor (`--floor <id>`) or of every floor, each as the railing entry, with its problems.
+Lists the railings of one floor (`--floor <id>`) or of every floor, each as the railing entry, with its problems and its post and panel assets. `--library <folder>` names the library the assets are checked in.
 
 ```
 plynth railing list --floor f1
 ```
 
 ```json
-{"ok":true,"command":"railing list","result":{"railings":[{"id":"rl1","floor":"f1","points":[[1.0,1.0],[5.0,1.0],[5.0,4.0]],"closed":false,"host":null,"base":0.0,"height":1.0,"style":"spindles","material":null,"glass_material":null,"length":7.0,"runs":2,"problems":[]}]}}
+{"ok":true,"command":"railing list","result":{"railings":[{"id":"rl1","floor":"f1","points":[[1.0,1.0],[5.0,1.0],[5.0,4.0]],"closed":false,"host":null,"base":0.0,"height":1.0,"style":"spindles","material":null,"glass_material":null,"post_asset":null,"panel_asset":null,"length":7.0,"runs":2,"problems":[]}]}}
 ```
 
 An unknown `--floor` is `not_found`.
@@ -1573,7 +1688,7 @@ plynth opening add --wall w2 --offset 2 --type door --swing right
 ```
 
 ```json
-{"ok":true,"command":"opening add","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null}}
+{"ok":true,"command":"opening add","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}}
 ```
 
 The same opening by place on the plan. This one snaps to wall `w4` and rounds the offset to 5 cm:
@@ -1583,7 +1698,7 @@ plynth opening add --x 1.05 --y 5 --type window --step 0.05
 ```
 
 ```json
-{"ok":true,"command":"opening add","result":{"id":"o4","floor":"f1","wall":"w4","offset":2.0,"type":"window","shape":"rectangle","width":1.2,"height":1.2,"sill":0.9,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":1.0,"y":5.0},"fits":true,"problem":null}}
+{"ok":true,"command":"opening add","result":{"id":"o4","floor":"f1","wall":"w4","offset":2.0,"type":"window","shape":"rectangle","width":1.2,"height":1.2,"sill":0.9,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":1.0,"y":5.0},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}}
 ```
 
 A round arch window and a plain pointed arch opening on a curved wall:
@@ -1623,7 +1738,7 @@ Every answer that shows an opening has the same shape (the "opening entry"):
 **When an opening stops fitting.** Changing a wall can break a rule after the fact: moving a point so the wall gets shorter, bending the wall, rounding a corner, making a wall thicker, or splitting. These changes are allowed, so you are never blocked from reshaping walls. The opening is kept, and `opening list` reports it with `"fits":false`:
 
 ```json
-{"id":"o1","floor":"f1","wall":"w1","offset":3.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":3.0,"y":0.0},"fits":false,"problem":"The opening reaches 0.25 m past the free part of wall w1 at its end, which stops 0.00 m before the wall's end."}
+{"id":"o1","floor":"f1","wall":"w1","offset":3.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":3.0,"y":0.0},"fits":false,"problem":"The opening reaches 0.25 m past the free part of wall w1 at its end, which stops 0.00 m before the wall's end.","fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}
 ```
 
 The app shows such openings with a dashed amber outline. Fix them with `opening move` or `opening resize`, or remove them. A script should read `problems` in `opening list` after reshaping walls.
@@ -1644,7 +1759,7 @@ plynth opening move o1 --offset 1.5 --sill 0.1
 ```
 
 ```json
-{"ok":true,"command":"opening move","result":{"id":"o1","floor":"f1","wall":"w2","offset":1.5,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.1,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":4.5},"fits":true,"problem":null}}
+{"ok":true,"command":"opening move","result":{"id":"o1","floor":"f1","wall":"w2","offset":1.5,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.1,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":4.5},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}}
 ```
 
 Moving to another wall keeps the opening's hinge and swing as they are, so check them if the new wall runs the other way. A wall on another floor is `invalid_value`. The fit rules apply: moving `o1` to `--wall w3 --offset 3.5` was refused with "The opening reaches 0.05 m past the free part of wall w3 at its end, which stops 0.10 m before the wall's end."
@@ -1666,12 +1781,12 @@ plynth opening resize o2 --width 1 --height 1.5
 ```
 
 ```json
-{"ok":true,"command":"opening resize","result":{"id":"o2","floor":"f1","wall":"w3","offset":2.0,"type":"window","shape":"round_arch","width":1.0,"height":1.5,"sill":0.9,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":3.0,"y":7.0},"fits":true,"problem":null}}
+{"ok":true,"command":"opening resize","result":{"id":"o2","floor":"f1","wall":"w3","offset":2.0,"type":"window","shape":"round_arch","width":1.0,"height":1.5,"sill":0.9,"hinge":"start","swing":"right","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":3.0,"y":7.0},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}}
 ```
 
 ### opening set
 
-Changes the type, shape, hinge, swing, door or window asset or fill of an opening. What you leave out stays. Give at least one option. All changes are one step.
+Changes the type, shape, hinge, swing, door or window asset, fill, fit, trim or depth of an opening. What you leave out stays. Give at least one option. All changes are one step.
 
 | Option | Meaning |
 |---|---|
@@ -1682,6 +1797,12 @@ Changes the type, shape, hinge, swing, door or window asset or fill of an openin
 | `--swing left\|right` | The side a door opens toward. |
 | `--frame <asset\|auto\|generated>` | What fills the opening. An asset id from the library sets that door or window. `auto` lets the build pick a catalog door or window that fits (the default for every opening). `generated` keeps the door or window Plynth builds itself. An asset is checked as the app's frame picker checks it: `not_found` when the library does not have it, and `invalid_value` for a plain opening, an asset outside the `door` category for a door or the `window` category for a window, a broken asset ("<name> cannot be fitted: <problem>") and one that is not measured yet ("<name> is not measured yet, so it cannot be fitted. Retry its render first."). |
 | `--fill <id\|none>` | The kind of door or window Plynth builds when no catalog asset is fitted: `sliding_door` for a door, `fixed_window` or `glass_wall` for a window, or `none` for the type's own (a hinged door or a framed window). `opening fills` lists them. |
+| `--fit stretch\|keep_proportions\|repeat\|leaf_only` | How a catalog door or window fills the opening. `stretch` (the default) stretches the asset to the opening, `keep_proportions` scales it evenly to the smaller side and centres it, `repeat` sets as many copies side by side as the asset fits across the opening, each stretched to share it (windows only) and `leaf_only` stretches the asset to the opening inside Plynth's frame. |
+| `--plynth-frame on\|off\|auto` | Plynth's own frame round the catalog asset. `auto` is on for `leaf_only` and off for the other fits. |
+| `--casing on\|off\|auto` | The casing round this opening. `auto` follows the project's trim settings. |
+| `--sill on\|off\|auto` | The window sill of this opening. `auto` follows the project's trim settings. |
+| `--casing-profile <id\|none>` | The trim profile of this opening's casing, from `trim profiles` or the library. `none` goes back to the project's profile. An unknown profile is `not_found`. |
+| `--depth <metres\|outside\|inside\|centre\|none>` | Where the door or window sits across the wall, in metres from the wall's centre line toward its right side. `outside` and `inside` put it flush with that face (outside is the side that looks into no room), `centre` puts it on the centre line and `none` clears the depth. The flush depths use the depth of the asset set with `--frame`, or 0.1 m for the fill Plynth builds. More than half the wall's thickness is `invalid_value`. |
 | `--library <folder>` | The library a `--frame` asset is checked in. Default: the one in the settings. |
 
 ```
@@ -1689,10 +1810,20 @@ plynth opening set o1 --hinge end --swing left
 ```
 
 ```json
-{"ok":true,"command":"opening set","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null}}
+{"ok":true,"command":"opening set","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}}
 ```
 
 Setting a shape that is not registered is refused, and so is a shape whose size rule the opening breaks, such as a round arch on an opening that is 0.9 m wide and 0.4 m high.
+
+**Fit, trim and depth.** Every opening entry also has `fit`, `trim` (`frame`, `casing`, `sill` and `casing_profile`, each `null` when it follows the default), `plynth_frame` (whether Plynth's frame is built round the asset, after the rules above) and `depth` (`null` when not set). `opening show` gives one entry and `opening list` gives them all.
+
+```
+plynth opening set o2 --fit keep_proportions --depth inside
+plynth opening set o1 --fit leaf_only --casing off --casing-profile none
+plynth opening show o1
+```
+
+`repeat` on a door, a depth beyond half the wall's thickness and a depth that is not a number or one of the names are refused and leave `plan.json` as it was. With `--type` and the fitting options together the fitting is checked against the new type.
 
 **Door and window assets.** Every opening entry has `frame`, the asset id the opening is set to or `null`, and `auto_frame`, which is true when the build may pick one. With `frame` null and `auto_frame` true, the build fits a rectangular door or window with an asset of category `door` or `window` whose width and height are within 10 percent of the opening, and keeps its own fill when none fits. `variation preview` shows what it picks.
 
@@ -1727,6 +1858,20 @@ plynth opening set o2 --fill glass_wall
 
 The last answer has `"fill":"glass_wall","corner_glass":["o1"]`, and `opening list --wall w1` shows `"corner_glass":["o2"]` on `o1`.
 
+### opening show
+
+Shows one opening, with its fit, trim and depth.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The opening. |
+
+```
+plynth opening show o1
+```
+
+The answer is the entry of `opening set`. An unknown opening is `not_found`.
+
 ### opening remove
 
 Removes an opening. Nothing else is removed.
@@ -1753,7 +1898,7 @@ plynth opening list --wall w2
 ```
 
 ```json
-{"ok":true,"command":"opening list","result":{"floor":"f1","openings":[{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null}],"problems":0}}
+{"ok":true,"command":"opening list","result":{"floor":"f1","openings":[{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}],"problems":0}}
 ```
 
 `problems` counts the openings in the list that do not fit. A wall that is not on the floor is `not_found`.
@@ -1984,6 +2129,40 @@ plynth room list
 
 The example is a plan with no rooms yet. Each room in the list is a room entry.
 
+### room furnish
+
+Fills a room with a preset set of furniture from the library in one step. The planner picks assets that are measured and in the categories the preset asks for, and puts each one where it fits: against a wall face, in a corner, in front of another piece, with free floor in front of it. It keeps clear of the room's walls and openings (the 0.9 m in front of a door, and the 0.4 m in front of a window for anything taller than its sill) and of everything already standing in the room. Everything it places is an ordinary item, so each one can be moved, turned, swapped or removed with `item`, and the whole step undoes at once.
+
+```
+plynth room furnish r1
+plynth room furnish r2 --preset bedroom
+plynth room furnish r1 --preset living_room --seed 3
+```
+
+- The room is the positional argument. `--preset` names a preset; without it the one that suits the room's type is used. A room with no type, or a type no preset suits, needs `--preset`.
+- `--seed` starts the choice of assets at another one of the same kind. The same seed always gives the same result. The default is 0, which takes the first fitting asset of each kind by id.
+- `--library <folder>` names the library. Without it the settings decide. The command needs a library with measured assets.
+
+```json
+{"ok":true,"command":"room furnish","result":{"room":"r1","floor":"f1","preset":"living_room","placed":[{"id":"i1","slot":"tv","asset":"tv_a","x":3.0,"y":3.13,"rotation":0.0,"width":1.23,"depth":0.06,"height":0.71}],"skipped":[{"slot":"sofa","reason":"No place in the room fits the sofa with its free space."}]}}
+```
+
+`placed` lists the new items with the preset slot each one fills. `skipped` lists the required slots that could not be filled and why: the library has no asset of that category, or nothing fits. Slots that only suit a bigger room, such as the desk of the bedroom preset, are left out of a small room without a note. A room that gets nothing at all is `invalid_value` with the reasons in the message, and nothing changes. An unknown room or preset is `not_found`, a room whose walls do not close is `invalid_value`, and a missing library is `no_library`.
+
+### room presets
+
+Lists the furnishing presets with their slots. It needs no project.
+
+```
+plynth room presets
+```
+
+```json
+{"ok":true,"command":"room presets","result":{"presets":[{"id":"bedroom","name":"Bedroom","room_type":"bedroom","slots":[{"id":"bed","categories":["bed"],"where":"wall","target":null,"count":1,"required":true,"min_room_area":0.0}]}]}}
+```
+
+The four built-in presets are `bedroom` (a bed on the longest wall, a wardrobe in a corner, and in a bigger room a desk with its chair), `living_room` (a TV on the longest wall, a sofa facing it, a coffee table, and in a bigger room an armchair and a shelf), `kitchen` (a row of kitchen units on the longest wall, a fridge in a corner, and in a bigger room a table with chairs) and `office` (a desk away from the door with its chair, a shelf and a cabinet). `where` says how a slot is placed: `wall`, `corner`, `in_front`, `beside` or `centre`.
+
 ### room types
 
 Lists the room types. With a library set, this is the library's list, including room types you added (see `assets room add`). Without one, it is the built-in list. It needs no project, so it does not take `--project`.
@@ -2139,6 +2318,52 @@ Lists the light strips of a floor, with `--floor <id>` (default: the first floor
 {"ok":true,"command":"light-strip list","result":{"floor":"f1","light_strips":[{"id":"ls1","floor":"f1","kind":"cove","points":[{"x":1.2,"y":3.2},{"x":4.8,"y":3.2}],"z":2.95,"stair":null,"power":10.0}]}}
 ```
 
+### Sun and sky
+
+Every project has one sun and one sky light. The build puts them into `building.blend`, the app's 3D view shows them and `render` draws with them. FBX exports and engine links carry neither, since a game level has its own sun. The settings are saved in `project.json` and can be undone like any other change.
+
+The sun's place is given in one of two ways. In `time` mode it follows the time of day: a simple model of the day of the equinox, in solar time, at the latitude given, with `--north` saying which way north lies on the plan (degrees clockwise from the top of the plan image, so 0 means the top of the image faces north). In `direction` mode `--azimuth` (degrees from north, clockwise, 90 is east) and `--elevation` (degrees above the horizon) give the place directly, and the time and latitude are kept but not used.
+
+### lighting show
+
+```
+plynth lighting show
+```
+
+```json
+{"ok":true,"command":"lighting show","result":{"sun":{"enabled":true,"mode":"time","time":15.0,"latitude":45.0,"north":0.0,"azimuth":225.0,"elevation":40.0,"strength":1.0},"sky":{"enabled":true,"strength":1.0},"resolved":{"azimuth":236.1,"elevation":35.3,"direction":[0.47,0.31,-0.58],"sun_energy":4.0}}}
+```
+
+`sun` and `sky` are the saved settings. `resolved` is where the sun stands with them, as the build uses it: `azimuth` and `elevation` in degrees, `direction` the unit vector from the sun toward the building in build coordinates, and `sun_energy` the lamp's strength in watts per square metre (4 times the sun strength).
+
+### lighting set
+
+Changes the sun or the sky. What you leave out stays. Give at least one option. All changes are one step.
+
+| Option | Meaning |
+|---|---|
+| `--sun on\|off` | Switches the sun. |
+| `--mode time\|direction` | How the sun's place is given. Without it, `--time` or `--latitude` switch to `time` and `--azimuth` or `--elevation` switch to `direction`. |
+| `--time <hours>` | Solar time, at least 0 and below 24. 12 is noon. In `time` mode the sun must be at least 2 degrees above the horizon at that time and latitude. |
+| `--latitude <degrees>` | -66 to 66. |
+| `--north <degrees>` | At least 0 and below 360. |
+| `--azimuth <degrees>` | At least 0 and below 360. |
+| `--elevation <degrees>` | 2 to 90. |
+| `--sun-strength <number>` | 0 to 10. 1 is a clear day, 0 gives no sunlight. |
+| `--sky on\|off` | Switches the sky light. |
+| `--sky-strength <number>` | 0 to 10. |
+| `--project <folder>` | The project. Default: the current folder. |
+
+```
+plynth lighting set --time 9 --latitude 52 --north 90
+plynth lighting set --azimuth 120 --elevation 35 --sun-strength 1.2
+plynth lighting set --sun off --sky-strength 2
+```
+
+The answer has the shape of `lighting show`. A value out of range, a sun below the horizon in `time` mode ("The sun is below the horizon at 5.0 h.") and an `on` or `off` or mode value that is none of them are `invalid_value`. No option, a `--time` or `--latitude` together with `--azimuth` or `--elevation` without `--mode`, and a value that is not a number are `bad_arguments`. It follows the edit rules of every command that changes the project.
+
+Run `build` again to put the new sun into `building.blend`. `render` and the app's 3D view follow the settings at once.
+
 ### The site and the foundation band
 
 The site is what lies round the building at ground level: the ground, paths and other flat surfaces, fences, boundary walls and their gates. The foundation band is a plinth round the bottom of the outer walls of the ground floor. All of it is drawn on the plan of the ground floor (`ground_floor`, or the lowest floor) in plan metres, so these commands take no `--floor`.
@@ -2256,13 +2481,16 @@ plynth site wall add --points 12,-2 12,6 --height 1.8 --thickness 0.2
 
 ### site fence set, site wall set
 
-`site fence set <id>` and `site wall set <id>` change what you give of `--points`, `--closed`, `--height`, `--thickness`, `--style` (fences only) and `--material`, as one step. Give at least one. The gates stay, so a new line must still hold them. The answer is the entry.
+`site fence set <id>` and `site wall set <id>` change what you give of `--points`, `--closed`, `--height`, `--thickness`, `--style` (fences only), `--kind` and `--material`, as one step. Give at least one. The gates stay, so a new line must still hold them. The answer is the entry.
 
 ```
 plynth site fence set sb1 --style cables --height 1.1
+plynth site fence set sb1 --kind wall --height 1.8
 ```
 
-An unknown id is `not_found`. An id of the other kind is `invalid_value`, and the message names the right command: "sb2 is a boundary wall. Use site wall set."
+`--kind fence|wall` turns the fence into a boundary wall or the other way. The id, line and gates stay. With `--kind` either command word takes an id of either kind. Turning a wall into a fence keeps its height within the fence style's range unless you give `--height`, and `--style` goes with `--kind fence`. `--style` with a boundary wall is `bad_arguments`. `site fence add` and `site wall add` take `--kind` too, to add the other kind.
+
+An unknown id is `not_found`. Without `--kind`, an id of the other kind is `invalid_value`, and the message names the right command: "sb2 is a boundary wall. Use site wall set."
 
 ### site fence remove, site wall remove
 
@@ -2644,6 +2872,16 @@ Takes an item off its wall. It keeps its place, rotation and height, and becomes
 plynth item detach i4
 ```
 
+### item put-under
+
+`item put-under <dropped> <other>` puts the other item on the dropped one, as dropping an item "under it" does in the app. The dropped item stays where it is. The other item stands on its top and comes along with what stands on it.
+
+```
+plynth item put-under i1 i2
+```
+
+The answer is the entry of `<other>` as `item` and the entry of `<dropped>` as `dropped`. If the dropped item stood on the other one, it first takes the other item's place (what it stands on and its height), so the two change places. Both items must be on the same floor and the other item must not hang on a wall. An unknown id is `not_found`, the same id twice, another floor, a loop or a wall item is `invalid_value`. Nothing is changed when it is refused, and `item move --on` does the same one item at a time.
+
 ### item params
 
 Changes the values of a generator item, as the generator's fields in Properties do. An item that places an asset has no values and is refused with `invalid_value`.
@@ -2665,6 +2903,70 @@ plynth item params i4 --fit
 
 The answer is the item entry, as `item list` gives it, with its new `size`.
 
+### item look
+
+Shows how a placed asset looks: each material slot of the asset with the library material set on it, and each part with whether it is hidden. These are the same slots, parts and settings as the Look group in Properties. With `--reset` it takes every material and every hidden part off the item in one step ("Reset look"). Only items that place an asset have a look: a generator item is refused with `invalid_value`.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The item. |
+| `--reset` | Take every material and every hidden part off the item. Needs no library when the asset is gone from it. |
+| `--library <folder>` | Default: the library in the settings. The slots and parts are read from the asset's entry in it. |
+
+```
+plynth item look i1
+```
+
+```json
+{"ok":true,"command":"item look","result":{"item":"i1","asset":"sofa","parts_known":true,"slots":[{"slot":"Fabric","material":"red_brick","in_asset":true},{"slot":"Wood","material":null,"in_asset":true}],"parts":[{"part":"sofa_01","hidden":false,"materials":["Fabric"],"in_asset":true},{"part":"sofa_02","hidden":false,"materials":["Wood"],"in_asset":true},{"part":"sofa_03","hidden":true,"materials":["Fabric"],"in_asset":true}],"customised":true}}
+```
+
+- `slots`: the asset's material slots. `material` is the library material id set on the slot, or `null` when the slot shows the asset's own material.
+- `parts`: the asset's parts, with the slots each one uses in `materials` and whether it is `hidden`. `parts_known` is false for an asset imported before parts were listed: `parts` is then empty (or holds only the parts the item hides), and `item hide` is refused until the asset is refreshed in the Assets window.
+- `in_asset` is false for a slot or part the item mentions but the asset no longer has. It stays listed so you can clear it, and the answer carries a warning `item_slot_missing` or `item_part_missing`. The build ignores it.
+- `customised` is true when the item has any material or hidden part.
+
+An unknown item is `not_found`; an asset that is not in the library is `not_found` too.
+
+### item material
+
+Puts a library material on one material slot of an asset item, or takes it off again with `--material none`, so the slot shows the asset's own material. The answer is the look, as `item look` gives it. A swap to another asset or a generator clears the looks.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The item. |
+| `--slot <name>` | Required. A material slot of the asset, as `item look` lists it. Names are case sensitive. |
+| `--material <id\|none>` | Required. A material of the library that is not broken, or `none`. |
+| `--library <folder>` | Default: the library in the settings. |
+
+```
+plynth item material i1 --slot Fabric --material red_brick
+```
+
+```json
+{"ok":true,"command":"item material","result":{"item":"i1","asset":"sofa","parts_known":true,"slots":[{"slot":"Fabric","material":"red_brick","in_asset":true},{"slot":"Wood","material":null,"in_asset":true}],"parts":[{"part":"sofa_01","hidden":false,"materials":["Fabric"],"in_asset":true},{"part":"sofa_02","hidden":false,"materials":["Wood"],"in_asset":true},{"part":"sofa_03","hidden":false,"materials":["Fabric"],"in_asset":true}],"customised":true}}
+```
+
+A slot the asset does not have is `not_found` and the message lists the slots it has. A material that is not in the library or is broken is refused as it is for any material. Setting the material a slot already has changes nothing and adds no undo step.
+
+### item hide
+
+Hides one part of an asset item, or shows it again with `--show`. A hidden part is left out of the build, with its collision. The answer is the look, as `item look` gives it.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The item. |
+| `--part <name>` | Required. A part of the asset, as `item look` lists it. |
+| `--show` | Show the part again. A part the asset no longer has can still be shown. |
+| `--library <folder>` | Default: the library in the settings. |
+
+```
+plynth item hide i1 --part sofa_03
+plynth item hide i1 --part sofa_03 --show
+```
+
+A part the asset does not have is `not_found` and the message lists its parts. An asset whose parts are not known is `invalid_value` with the advice to refresh it in the Assets window. Hiding a hidden part, or showing a shown one, changes nothing.
+
 ### item remove
 
 Removes an item. What stood on it goes down to where it stood: onto the item it stood on, or onto the floor. The answer is the extended `removed` shape described under `point remove`.
@@ -2685,12 +2987,14 @@ Looks at the plan image of a floor and proposes walls, rooms, and doors, windows
 
 The built-in detector (`orthogonal`, "Straight walls") finds horizontal and vertical walls. Walls a few degrees off, such as a slightly crooked scan, are found and drawn straight. Diagonal and curved walls are not found. Draw those with `wall draw`. It works best on a clean plan with dark, solid walls. Thin lines (text, dimension lines, door arcs, window lines, furniture) are ignored.
 
+The second detector, `area` ("Wall area"), fills walls that are drawn as two thin outlines first and then finds the straight walls from the solid area, so such a wall is found as one wall. Use `--detector area` for plans drawn that way. `plynth detect symbols` finds furniture, railings and stairs instead. See the next section.
+
 The `detect` word is a command, so a project folder named `detect` has to be given as `--project .\detect`.
 
 | Option | Meaning |
 |---|---|
 | `--floor <id>` | Default: the first floor. |
-| `--detector <id>` | Which detector to use. Default: `orthogonal`. An unknown id is `invalid_value`, and the message lists the ids. |
+| `--detector <id>` | Which detector to use, for example `orthogonal` or `area`. Default: `orthogonal`. An unknown id is `invalid_value`, and the message lists the ids. |
 | `--min-thickness <metres>` | Dark strokes thinner than this are not walls. Default: 0.08. |
 | `--max-thickness <metres>` | Dark areas thicker than this are not walls, for example a filled block. Default: 0.5. Must be above `--min-thickness`. |
 | `--sensitivity <0..1>` | Higher counts lighter grey as ink. Default: 0.5. |
@@ -2717,7 +3021,7 @@ The answer has these fields.
 - `counts` says how many proposals there are. `walls` is the total. `new_walls` are the ones `--apply` would add. `existing_walls` are already in the plan. `overlapping_walls` run partly along a wall that is already there. `new_rooms` are rooms not yet in the plan. `openings` is the total number of openings found, `new_openings` the ones `--apply` would add, and `existing_openings` the ones the plan already has.
 - `points` are the proposed corners and junctions, in metres, numbered by `index`.
 - `walls` join two points by their `index` (`from` and `to`). `thickness` and `length` are in metres. `state` is `new`, `existing` or `overlaps`.
-- `openings` sit on a wall (`wall` is a wall `index`). `type` is `door`, `window` or `plain`. `offset` is the distance from the wall's `from` point to the centre of the opening, `width` is its width, and `x` and `y` are its centre in metres. `hinge` and `swing` say how a door is hung, relative to the proposed wall: the jamb the leaf hangs on (`start` or `end`) and the side it opens toward (`left` or `right`, see "Left and right"). Windows and plain openings carry the default values. `state` is `new` or `existing`.
+- `openings` sit on a wall (`wall` is a wall `index`). `type` is `door`, `window` or `plain`. `fill` is the opening fill the symbol showed, for example `sliding_door` for two overlapping panels, or `null` for the type's own fill. `offset` is the distance from the wall's `from` point to the centre of the opening, `width` is its width, and `x` and `y` are its centre in metres. `hinge` and `swing` say how a door is hung, relative to the proposed wall: the jamb the leaf hangs on (`start` or `end`) and the side it opens toward (`left` or `right`, see "Left and right"). Windows and plain openings carry the default values. `state` is `new` or `existing`.
 - `rooms` are the closed areas of the proposed walls. `walls` lists wall `index` numbers. `inside` is a position surely inside the area. `centre_line_area` is measured between the wall centre lines, in square metres, rounded to 4 decimals. `state` is `new` or `existing`.
 - `applied` appears only with `--apply`. See below.
 
@@ -2754,6 +3058,58 @@ Errors:
 | `invalid_value` | The plan has no scale ("Set the scale first. Run 'scale from-points' or 'scale set'."), the detector id is unknown, or a setting is out of range: a number that is not finite, a thickness or length of 0 or less, a negative opening width, `--min-thickness` not below `--max-thickness`, or `--sensitivity` outside 0 to 1. |
 | `image_error` | The image cannot be decoded, or is too large to process. |
 | `locked` | With `--apply` only: the project is open in the app and no edit session is active. Plain `detect` is never refused. |
+
+### detect symbols
+
+Looks at the plan image of a floor and proposes furniture, railings and stairs. It is `detect` with the word `symbols` after it. It needs a plan image and a scale. Without `--apply` it only reads: nothing in the project changes. With `--apply` it adds the chosen proposals to the plan and saves, as one undoable step.
+
+It finds symbols by their drawn shapes, with no learning: beds, sofas, tables with chairs, toilets, basins, baths, showers, kitchen counters, stoves and fridges, plain footprints for closed shapes inside rooms that match nothing, thin lines along the open edges of balconies and decks (railings), and evenly spaced tread lines (stairs).
+
+Every proposal has an id: `f1`, `f2` for furniture, `r1` for railings and `s1` for stairs, numbered in the order listed. The ids belong to one run. They change when the plan image, the scale or the options change, so list again before choosing.
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | Default: the first floor. |
+| `--kinds <list>` | What to look for: any of `furniture`, `railings`, `stairs`, separated by commas. Default: all three. |
+| `--min-score <0..1>` | The lowest match that is listed. Default: 0.55. |
+| `--sensitivity <0..1>` | Higher counts lighter grey as ink. Default: 0.5. |
+| `--railing-height <metres>` | The height proposed railings get, 0.3 to 3. Default: 1. |
+| `--no-footprints` | Do not list closed shapes that match no furniture symbol. |
+| `--no-assets` | Do not pick library assets for the furniture. |
+| `--library <folder>` | The library to pick assets from. Default: the one in the settings. Without a library, furniture is listed with no asset. |
+| `--asset <id=asset>` | With a library: the asset for one piece of furniture, for example `f2=sofa_01`. Its size replaces the detected size. Repeat for more. |
+| `--only <ids>` | With `--apply`: accept only these proposals, for example `f1,f3,s1`. |
+| `--skip <ids>` | With `--apply`: leave these proposals out. |
+| `--apply` | Add the new, accepted proposals to the plan and save. |
+
+```
+plynth detect symbols --project D:\Plans\MyApartment
+plynth detect symbols --kinds stairs,railings --project D:\Plans\MyApartment
+plynth detect symbols --apply --skip f4 --project D:\Plans\MyApartment
+plynth detect symbols --apply --only f1,f2,s1 --asset f2=sofa_01 --project D:\Plans\MyApartment
+```
+
+The answer has these fields.
+
+- `floor`, `pixels_per_metre`, `image`, `params` (the settings that were used), `library` (true when assets were picked from a library) and `elapsed_ms`.
+- `counts`: `furniture`, `new_furniture`, `footprints`, `furniture_with_asset` (new, accepted and with an asset), `railings`, `new_railings`, `stairs` and `new_stairs`.
+- `furniture`: `id`, `kind` (`bed`, `sofa`, `table`, `toilet`, `basin`, `bath`, `shower`, `kitchen_counter`, `stove`, `fridge` or `footprint`), `symbol`, the centre `x` and `y` in metres, `width`, `depth` and `height`, `rotation` in degrees, `score` from 0 to 1, `asset` (an asset id or `null`), `state` and `accepted`.
+- `railings`: `id`, `points` in metres, `closed`, `length`, `height`, `style`, `double_line`, `dashed`, `posts`, `score`, `state` and `accepted`.
+- `stairs`: `id`, the start `x` and `y` (the middle of the bottom step), `rotation`, `width`, `length`, `treads`, `going`, `arrow`, `direction_known` (false when the climb direction is a guess to check), `score`, `state` and `accepted`.
+- `state` is `new` or `existing`. A proposal is `existing` when the floor already has an item within 0.25 m, a railing along the same line, or a stair starting within 0.5 m. `--apply` adds only new ones, so running it twice adds nothing the second time.
+- `applied` appears only with `--apply`: `items`, `railings` and `stairs` (the ids created), `skipped_furniture`, `skipped_railings` and `skipped_stairs` (proposals the plan refused), and `needs_asset`, the ids of new, accepted furniture that has no asset.
+
+**Furniture needs an asset.** A piece of furniture becomes an item of a library asset. One with no asset, because the library has none of that kind or because it is a plain footprint, is not added. It is named in `needs_asset`. Pick one with `--asset f2=<asset id>` (find ids with `asset list`) or leave it out with `--skip`. Railings are added with no deck and the style `posts_rails`. Stairs are added as straight stairs; set the type, turn and rise afterwards with `stair set`. A stair proposal on the top floor is refused as when placed by hand and counted in `skipped_stairs`.
+
+Errors:
+
+| Code | When |
+|---|---|
+| `not_found` | The floor does not exist, has no plan image, or the image is missing, or an `--asset` id is not in the library. |
+| `invalid_value` | No scale is set, a setting is out of range, `--kinds` names something else, `--only`, `--skip` or `--asset` names a proposal that is not in the list, or an asset is broken or not measured. |
+| `no_library` | `--asset` is used and there is no library. |
+| `image_error` | The image cannot be decoded, or is too large to process. |
+| `locked` | With `--apply` only: the project is open in the app and no edit session is active. |
 
 ### material set
 
@@ -2870,6 +3226,125 @@ plynth trim set railing --railing-height 1.0
 
 The answer has the shape of `trim show`. An unknown kind and a size out of range are `invalid_value`, an unknown profile `not_found`. No option, both `--on` and `--off`, and `--railing-height` with another kind are `bad_arguments`. Nothing changes after a refusal. `trim set` follows the edit rules of every command that changes the project.
 
+### Style presets
+
+A style preset changes the look of the whole house with one choice: the default materials for walls, floors, ceilings, roofs and the rest, the trim profiles and sizes, the roof type and its shape, the style of every drawn railing and fence, and the frames of every window. Three ship with Plynth, `modern`, `cottage` and `industrial`, as files in `samples/styles/`. You can save the look of a project as your own style and apply it to other projects. A style is one file, `<id>.style.json`, described by `schema/style.schema.json`. Whatever a style leaves out stays as it is.
+
+By default applying a style also clears the material set on single walls, rooms, roof sections, stairs, decks and railings for the surfaces the style sets, so the whole house follows it. `--keep-overrides` changes only the project defaults. The whole change is one undo step in the app.
+
+### style list
+
+Lists the styles: the ones that ship with Plynth, then the ones saved in the library (`<library>/styles/`). It needs no project.
+
+```
+plynth style list
+```
+
+```json
+{"ok":true,"command":"style list","result":{"styles":[{"id":"cottage","name":"Cottage","description":"Red brick outside, painted wood and oak inside.","materials":{"wall_inside":"white_paint"},"trim":{"skirting":{"enabled":true,"profile":"classic","height":0.14,"depth":0.02}},"roof":{"type":"gable","pitch":40,"overhang":0.5},"railing":{"style":"spindles"},"windows":{"frame":true,"casing":true,"sill":true,"casing_profile":"bevel"},"sample":true,"usable":true,"problem":null}],"refused":[]}}
+```
+
+`sample` is true for the styles that ship. `usable` is false and `problem` says why when the style names a roof type, railing style or trim profile this machine does not have. `refused` lists style files that could not be read or reuse an id, each with `file`, `code` and `message`. `--library <folder>` names the library.
+
+### style show
+
+Shows one style, in the shape of one entry of `style list`.
+
+```
+plynth style show modern
+```
+
+An unknown id is `not_found`.
+
+### style apply
+
+Puts a style on the whole project as one undo step.
+
+```
+plynth style apply modern
+plynth style apply cottage --keep-overrides
+```
+
+```json
+{"ok":true,"command":"style apply","result":{"style":"cottage","name":"Cottage","cleared_overrides":true,"materials_set":11,"trim_kinds_set":5,"roof_type":"gable","railing_style":"spindles","windows_changed":4,"railings_changed":2}}
+```
+
+`windows_changed` and `railings_changed` count the windows and drawn railings of the project the style reached. The style's roof type and numbers go on the default roof and on every roof section entry. A style that names a roof type, railing style or trim profile that is not registered is `not_found`, a value out of range is `invalid_value`, and the project is left as it was.
+
+### style save
+
+Saves the look of the project as a style in the library: every default material, all five trim kinds, the default roof type with its pitch, overhang and parapet, the style of the first drawn railing and the frame settings of the first window that has any.
+
+```
+plynth style save my_house --name "My house" --description "Brick and slate, deep eaves."
+plynth style save my_house --overwrite
+```
+
+The id is the positional argument: lower case letters, digits and `_`, starting with a letter. `--name` defaults to the id. The answer is the saved style, in the shape of `style show`, with the `file` that was written. An id that ships with Plynth, or one you saved before without `--overwrite`, is `already_exists`. It needs a library, so without one it is `no_library`.
+
+### style remove
+
+Removes a style you saved in the library. The ones that ship with Plynth cannot be removed (`invalid_value`). An id that is not saved is `not_found`.
+
+```
+plynth style remove my_house
+```
+
+### select list
+
+Lists the walls, openings, items or rooms that match a rule, so a whole group of parts can be found before it is changed. It does not change the project.
+
+```
+plynth select list --kind opening --side south
+plynth select list --kind opening --type window --floor f1
+plynth select list --kind wall --side west
+plynth select list --kind item --room r1 --asset sofa_a
+```
+
+| Option | Meaning |
+|---|---|
+| `--kind` | What to select: `wall`, `opening`, `item` or `room`. Required. |
+| `--floor <id>` | Only parts of this floor. |
+| `--room <id>` | Walls and openings on a wall of the room, items standing in it, or that room itself. |
+| `--side <side>` | Walls and openings on this side of the house: `north`, `north_east`, `east`, `south_east`, `south`, `south_west`, `west` or `north_west`. Not for items and rooms. |
+| `--type <type>` | Openings: `door`, `window` or `plain`. Rooms: the room type. |
+| `--asset <id>` | Items: the asset id. Openings: the asset id of the door or window. |
+| `--id <id>` | Only these parts. Repeat it for more. |
+
+The side of the house uses the project's north (the sun's `north` in the project's lighting settings): the plan direction `north` degrees clockwise from the top of the plan image points north, so with 0 the top of the image is north. A wall is on a side when its outward face points that way, which means the face that looks into no room, on a wall with a room on one side only. A wall between two rooms, or one that stands free, has no side. An opening is on the side of its wall. A cardinal side takes bearings within 45 degrees of it and an intercardinal side within 22.5 degrees, both ends included.
+
+```json
+{"ok":true,"command":"select list","result":{"kind":"opening","north":0.0,"count":1,"parts":[{"id":"o2","floor":"f1","wall":"w3","type":"window","shape":"rectangle","width":1.2,"height":1.2,"sill":0.9,"asset":null,"bearing":180.0,"side":"south"}]}}
+```
+
+Each part has its `id` and `floor` and the values of its kind. Walls and openings also have `bearing` and `side` (the nearest of the eight sides), or `null` when the wall faces no side. A filter that does not fit the kind, such as `--side` for items, is `invalid_value`. An unknown floor, room or id is `not_found`.
+
+### select set
+
+Changes every part a rule selects in one undo step. The filter options are those of `select list`; the change options say what to set, and each one belongs to some kinds only.
+
+```
+plynth select set --kind opening --side south --type window --width 1.8 --sill 0.6
+plynth select set --kind opening --type window --to-asset window_b
+plynth select set --kind wall --side north --material-outside brick --thickness 0.3
+plynth select set --kind room --type living --floor-material oak_planks
+plynth select set --kind item --asset sofa_a --to-asset sofa_b
+plynth select set --kind opening --side west --width 1 --dry-run
+```
+
+| Option | Kinds | Meaning |
+|---|---|---|
+| `--thickness`, `--height`, `--clear-height` | wall | Thickness and height in metres, or the height back to the floor's ceiling height. |
+| `--material-inside`, `--material-outside` | wall | A materials catalog id. Empty text clears it. |
+| `--width`, `--height`, `--sill` | opening | Size in metres. The opening keeps its centre. |
+| `--to-type` | opening, room | Opening: `door`, `window` or `plain`. Room: the room type. |
+| `--shape` | opening | An opening shape, for example `rectangle`. |
+| `--to-asset` | opening, item | The catalog door or window of an opening (empty text clears it) or the asset of an item (its size comes from the library). |
+| `--floor-material`, `--wall-material`, `--ceiling-material` | room | A materials catalog id. Empty text clears it. |
+| `--dry-run` | all | Only list what would change. Nothing is changed or saved. |
+
+Every part changes through the same rules as its own command, so a change that one part refuses, for example a window that no longer fits its wall, refuses the whole step and nothing is changed or saved. The answer is the selection of `select list` plus `changed`, with the values after the change. A change that sets nothing, or one the kind does not take, is `bad_arguments`. A rule that matches nothing is `not_found`. A material or asset that is not in the library is `not_found`, and without a library `no_library`.
+
 ### Variations
 
 A seed varies a copy of the plan when it is built, never the plan you marked. Seed 0 builds the plan exactly as marked. Another seed may swap furniture for another asset of the same category and a similar size, and swap floor, wall and outside materials for others of the same material group. Doors and windows set to `auto` are picked in the same pass, and the set dressing rules add their props. `variation preview` shows all of it before a build, and the build then uses exactly that.
@@ -2966,6 +3441,7 @@ The `build` word is a command, so a project folder named `build` has to be given
 | `--blender <exe>` | Use this Blender instead of the one the setup check chooses. |
 | `--quiet` | Write no progress lines to standard error. |
 | `--check` | List the problems without running Blender and without writing anything. |
+| `--full` | Build everything. Without it, a build after an edit on some floors makes only those floors again and keeps the others from the last build (see "Rebuilding only what changed"). |
 | `--no-sync` | Do not update the linked game engine editors after the build (see "Sync after the build"). |
 
 **Progress.** Unless you give `--quiet` or `--check`, `build` writes one JSON line to standard error for each stage and each Blender step, and then one answer on standard output as for every command. A script can read standard error line by line to show a progress bar, and read standard output once at the end.
@@ -3044,6 +3520,8 @@ plynth build --check
 
 Blender can find more problems while it builds (`cut_failed`, `fill_failed`, `asset_load_failed`, `bevel_failed`, `material_failed`, `slab_failed`, `stair_failed`, `roof_failed`, `preview_failed`), so a clean `--check` does not promise a clean build.
 
+**Rebuilding only what changed.** Every build records a fingerprint of each floor and of what the floors share (the settings, the material table and the images of the library materials, and the Blender version). When the last build is intact, the shared part is the same and only some floors differ, `build` opens the last `building.blend` and makes only those floors again, so a small edit is built in a few seconds. The report then lists them in `rebuilt_floors`. Anything uncertain builds everything: no earlier build, a changed setting, material or image, an added, removed or reordered floor, a building with catalog furniture, doors or windows from the library, generators, a site, set dressing or light strips, a partial build that Blender refuses or that fails, or `--full`. The result is the same as a full build.
+
 **Sync after the build.** After a good build, every engine link that has a linked project (see "link unreal send") and `sync_after_build` on updates that project when its editor is open, the same as the app does after its Build button. `--no-sync` leaves it out. When no link has a linked project, nothing is looked for and the answer is the build report alone. Otherwise the result also has a `links` list with one link report for each link that was run, in the shape of `link unreal send`:
 
 ```json
@@ -3096,6 +3574,9 @@ plynth export --check
 plynth export --force
 plynth export --project D:\Plans\MyApartment --quiet
 plynth export report
+plynth export slots
+plynth export budget
+plynth export budget set --materials 12 --texture-size 1024
 ```
 
 | Option | Meaning |
@@ -3107,7 +3588,9 @@ plynth export report
 | `--force` | Write the files even when a check failed. The report records it. |
 | `--quiet` | Write no progress lines to standard error. |
 
-`<Name>` is the project name with spaces and odd characters turned into `_`, for example `My_Flat_2`. The FBX holds only relative texture paths, so the `export` folder can be moved. `Textures` holds only the textures the FBX uses, named `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg`. Materials are named by slot, for example `Living_Floor` and `Exterior_Wall`. Objects have plain names such as `f1_Walls`, `f1_r1_Floor` and `sofa_i1`. A plain export has no collision shapes, and the Unreal rules (`SM_` meshes, `UCX_` collision, `T_` textures) belong to the Unreal Engine link (see "link unreal send"). See "Exporting" and "Material slot names" in the [User guide](USER_GUIDE.md).
+The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangles`, `--item-triangles` and `--reset` belong to `export budget set` only. Any other form of `export` refuses them with `bad_arguments`.
+
+`<Name>` is the project name with spaces and odd characters turned into `_`, for example `My_Flat_2`. The FBX holds only relative texture paths, so the `export` folder can be moved. `Textures` holds only the textures the FBX uses, named `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg`. Materials are named by slot, for example `Living_Floor` and `Exterior_Wall`. Objects have plain names such as `f1_Walls`, `f1_r1_Floor` and `sofa_i1`. `<Name>_materials.json` lists the materials, their classes and settings and the material of every slot, for any engine to read (see "Materials in Unreal Engine" in the User guide). A plain export has no collision shapes, and the Unreal rules (`SM_` meshes, `UCX_` collision, `T_` textures) belong to the Unreal Engine link (see "link unreal send"). See "Exporting" and "Material slot names" in the [User guide](USER_GUIDE.md).
 
 **Progress** is written to standard error as for `build`, with the stages `preparing`, `blender`, `finishing` and `done`. The Blender steps are `open_blend`, `prepare`, `name_objects`, `textures`, `checks`, `write_fbx` and `file_checks`.
 
@@ -3120,8 +3603,10 @@ plynth export report
 - `profile` is the export profile, `plain` for `export` and the app's Export window. A report written before 0.2.0 reads as `unreal`.
 - `exported` is true when the files were written. `checked_only` is true for `--check`. `forced` is true when `--force` was used, and `overridden` lists the ids of the failed checks it went past.
 - `quality.checks` has one entry for each check, in the order they ran. `status` is `pass`, `warning`, `fail` or `skipped`. `findings` holds at most 50 entries, and each one may name a plan id in `plan_id`.
-- The eleven checks of a plain export are `build_current`, `build_complete`, `scale`, `transforms`, `naming`, `uvs`, `texel_density`, `triangles`, `materials`, `groups` and `fbx_scale`. The engine checks `collision` and `kit_file` belong to the Unreal Engine link. They are explained in "The quality gate" in the [User guide](USER_GUIDE.md).
+- The twelve checks of a plain export are `build_current`, `build_complete`, `scale`, `transforms`, `naming`, `uvs`, `texel_density`, `triangles`, `materials`, `groups`, `fbx_scale` and `budget`. The engine checks `collision` and `kit_file` belong to the Unreal Engine link. They are explained in "The quality gate" in the [User guide](USER_GUIDE.md).
 - With `--check`, a failed check does not make the command fail. The answer is ok, and the top level `warnings` list has one entry with the code `quality_failed` for each failed check, for example "The check 'naming' failed." A script can read it to know what to fix.
+- `budget` is the measure of the export against the project's game budget (see "export budget"): unique building materials, slots, textures with their sizes, drawn and unique triangles, items, instanced meshes and placements. The check `budget` only ever passes or warns, so it never blocks an export. Every finding of it is also in the top level `warnings` list with the code `over_budget`, for example "chair_oak has 160000 triangles."
+- `budget_line` is one sentence that sums the measure up, for example "12 of 16 materials, 240 slots, 1.2 of 3 million triangles, 14 instanced meshes". The part about instanced meshes is left out when there are none. It is `null` for a report written before the budget. `export report` and `link unreal send` have it too. It is in the answer only, not in `export_report.json`.
 - A blocked export replaces nothing. The files of the last good export stay, and the report says `exported` is false.
 - `outputs.files` has one entry for each FBX file, with the `group` id, the group's `name` as people see it, the `file`, and its `objects` and `triangles`. A single project has one entry, with the group `building`. The kit file is not in this list. It is under `kit`.
 - `groups` has two lists. `empty` holds the ids of groups that got no object, so no file was written for them. `notes` holds the group edits that no longer fit the plan and were skipped, the same sentences `export groups` shows.
@@ -3149,6 +3634,109 @@ When the report comes from an older build than the last good one, the answer has
 ```json
 {"ok":true,"command":"export","result":{"format":"plynth-export-report","version":1,"ok":true,"exported":true},"warnings":[{"code":"out_of_date","message":"This export was made from an older build. Export again to bring the files up to date."}]}
 ```
+
+#### export slots
+
+Lists the part slots of the last export, read from `export\export_report.json`. A part slot is a material slot for one part of the building, for example one side of one wall. It takes only `--project`. It is `not_found` when the project has never been exported or checked, and has the same `out_of_date` warning as `export report`.
+
+```
+plynth export slots
+```
+
+```json
+{"ok":true,"command":"export","result":{"count":1,"slots":[{"name":"Wall_w3_Left","label":"Wall w3 Left","base":"Exterior_Wall","object":"f1_Walls"}],"materials_file":"D:/Plans/MyApartment/export/MyApartment_materials.json","materials":{}},"warnings":[]}
+```
+
+- `name` is the part slot, `base` is the shared slot whose material it shows, and `object` is the exported object it is on.
+- `label` is the slot name with spaces for underscores.
+- `materials_file` is the materials file the export wrote, or `null` when it wrote none. `materials` holds its contents, or `null` when there is no file or it cannot be read.
+- `export` and `export report` also have `part_slot_count`, the number of part slots, next to the saved report fields.
+
+#### export budget
+
+Shows the game budget of the project and what the last export measured against it. The budget is five numbers that every export is measured against. It only warns: an export over the budget still succeeds. The one thing it does is cap the textures, since an export never writes a texture with a side larger than its size. `export budget` only reads, takes only `--project`, and is never refused by the edit lock. `--json` is accepted and changes nothing, since every answer is JSON.
+
+```
+plynth export budget
+```
+
+```json
+{"ok":true,"command":"export budget","result":{"budget":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"defaults":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"is_default":true,"last_export":{"exported":true,"checked_only":false,"measure":{"limits":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"materials":12,"furniture_materials":9,"slots":240,"max_mesh_slots":61,"max_slots_mesh":"SM_Flat_f1","textures":[],"texture_bytes":0,"drawn_triangles":1200000,"unique_triangles":400000,"items":[],"instance_meshes":14,"placements":96,"hidden_faces_removed":1340},"within_budget":true,"same_limits":true},"line":"12 of 16 materials, 240 slots, 1.2 of 3 million triangles, 14 instanced meshes"}}
+```
+
+The example is shortened and written by hand from the code and the tests. It was not run.
+
+- `budget` is what the project has now, saved in `project.json`. `defaults` are the numbers a new project starts with, and `is_default` says whether the project still has them.
+- `last_export` is `null` when the project was never exported, or when the last report was written before the budget. Otherwise `measure` is the `budget` of the export report, `within_budget` is false when the check `budget` warned, and `same_limits` is false when the budget has been changed since that export. `exported` and `checked_only` say whether the files were written.
+- `line` is the same sentence as `budget_line` in `export report`, or `null`.
+- `materials` counts the unique materials of building parts, the ones you pick in Plynth. Furniture materials come with the assets and are listed in `furniture_materials`, not counted. `slots` counts every material slot on every written mesh, `max_mesh_slots` the most on one mesh and `max_slots_mesh` that mesh. `drawn_triangles` counts every placement of an instanced mesh, `unique_triangles` counts each instanced mesh once.
+- `measure.textures` lists each texture file with its size and the size of the picture it came from (`source_width`, `source_height`), so a resized texture shows. `measure.items` lists the items largest first, with `triangles` for one placement.
+- Warnings: `over_budget` for each finding of the check, for example a material count above the budget, a drawn triangle count above `building_triangles`, or an item with more than `item_triangles` in one placement. `budget_changed` when the last export was measured against other limits, and `out_of_date` as for `export report`. `report_unreadable` when `export_report.json` is there and cannot be read; the budget is still shown.
+
+#### export budget set
+
+Changes the budget of the project. What is left out stays. The change is saved in `project.json` and is one undo step in the app. It follows the rules of the edit commands and is refused with `locked` while the app has the project open without a session. It changes nothing else and never starts an export.
+
+```
+plynth export budget set --materials 12
+plynth export budget set --texture-size 1024 --small-texture-size 512
+plynth export budget set --triangles 2000000 --item-triangles 80000
+plynth export budget set --reset
+plynth export budget set --reset --materials 20
+```
+
+| Option | Meaning |
+|---|---|
+| `--materials <count>` | Most unique building materials. 1 to 1000. Default 16. |
+| `--texture-size <pixels>` | Largest side of any texture an export writes. A power of two from 128 to 8192. Default 2048. |
+| `--small-texture-size <pixels>` | The largest side for textures only small items use, assets whose largest side is at most 0.5 m. A power of two, not above `--texture-size`. Default 1024. |
+| `--triangles <count>` | Most triangles drawn in one export, each placement of an instanced mesh counted. 1000 to 1000000000. Default 3000000. `--building-triangles` is the same option. |
+| `--item-triangles <count>` | Most triangles in one placement of one item. 100 up to `--triangles`. Default 150000. |
+| `--reset` | Put every number back to its default first, then apply the other options. |
+
+At least one option is needed, or the answer is `bad_arguments`. The numbers must be whole numbers. Anything else, and any number outside its range, is `invalid_value` with a sentence that names the limit, and nothing is written. The answer has `budget` (now), `previous`, `defaults` and `is_default`.
+
+```json
+{"ok":true,"command":"export budget set","result":{"budget":{"materials":12,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"previous":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000},"is_default":false,"defaults":{"materials":16,"texture_size":2048,"small_item_texture_size":1024,"building_triangles":3000000,"item_triangles":150000}}}
+```
+
+The example is shortened and written by hand from the code and the tests. It was not run.
+
+### export sheets
+
+Writes each floor as a measured plan sheet, as PDF or SVG: the walls with their doors and windows cut out, the stairs, every room's name with its floor area (and its width and depth when it is a plain rectangle), dimension lines along the top and the left, and a title block with the project name, the floor, the scale and the list of rooms. It needs no build and no Blender, only reads the project, and so works while the app has the project open and during an edit session. The app's **Build > Export plan sheets** does the same thing.
+
+```
+plynth export sheets
+plynth export sheets --floor f1 --format svg
+plynth export sheets --paper a4 --out D:\Plans\Sheets
+plynth export sheets --floor f1 --out sheets\ground.pdf
+```
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | The floor to write. Default: every floor, one file each. |
+| `--format pdf\|svg` | The file type. Default: `pdf`. |
+| `--paper a3\|a4` | The paper. Default: `a3`. The sheet is turned to portrait or landscape and the scale is picked from the usual 1:10 to 1:5000 so the whole floor fits. |
+| `--out <path>` | A folder, or with one floor a file name that ends in the format's extension. A relative path is inside the project. Default: `export\sheets`. It may not be inside `plans`, `build` or `pack`. |
+| `--no-dimensions` | Leaves the dimension lines out. |
+| `--project <folder>` | The project. Default: the current folder. |
+
+Files in a folder are named `<Name>_<floor>.<format>`, for example `My_Flat_2_f1.pdf`. Every floor and the output path are checked and every sheet is drawn before the first file is written, so a refusal changes nothing, and a file is replaced through a temporary file. A floor with no walls cannot be drawn, so the command is refused when it is among the floors asked for. The PDF is one page with vector lines and the standard Helvetica fonts, and the SVG is in millimetres, so both print at the scale written in the title block.
+
+```json
+{"ok":true,"command":"export sheets","result":{"files":[{"floor":"f1","name":"Floor 1","file":"D:/Plans/MyApartment/export/sheets/MyApartment_f1.pdf","format":"pdf","paper":"a3","paper_mm":{"width":420.0,"height":297.0},"scale":"1:50","rooms":[{"id":"r1","name":"Living room","area":14.44,"width":3.8,"depth":3.8}],"total_area":14.44,"dimensions":2,"bytes":9120}]}}
+```
+
+`scale` is the sheet's scale. `rooms` lists the rooms with closed walls: `area` is the floor inside the walls in square metres, `width` and `depth` are the sides of its bounding box in metres. `dimensions` counts the dimension lines drawn. The numbers in the example are shortened and vary with the plan.
+
+| Code | When |
+|---|---|
+| `not_a_project` | The folder has no `project.json`. |
+| `not_found` | The plan has no floor with the `--floor` id. |
+| `invalid_value` | The format is not `pdf` or `svg`, the paper is not `a3` or `a4`, a floor has no walls, the output breaks the rules above, or a file name was given for several floors. |
+| `bad_arguments` | `--check`, `--force`, `--blender`, `--library` or a group option was given. Exit 2. The sheet options are also refused on the other forms of `export`. |
+| `cannot_write` | A sheet file or its folder could not be written. |
 
 ### export groups
 
@@ -3373,6 +3961,7 @@ plynth link unreal send --self-check --screenshot D:\Shots\flat.png
 | `--screenshot <file>` | With `--self-check`: the editor saves a picture of the level to this file. Without `--self-check` it is `bad_arguments`. |
 | `--blender <exe>` | Use this Blender for the export instead of the one the setup check chooses. |
 | `--library <folder>` | The library the kit takes its material slot names and custom opening shapes from. Default: the one in the settings. A folder you name here must be a library with a materials catalog, or the send is refused and nothing is sent. |
+| `--swap-probe <slot>` | With `--self-check`: before the import, the editor puts its own default material on this slot, as a user would, and the check `user_slots` passes only when the slot still has it afterwards. Made for tests. Without `--self-check` it is `bad_arguments`. |
 | `--quiet` | Write no progress lines to standard error. |
 
 **Progress** is written to standard error as for `build`, with the stages `finding`, `preparing` (with one more line for each Blender step of the export), `delivering` and `done`.
@@ -3388,7 +3977,10 @@ The example is written by hand from the code and the tests. It was not run.
 - `export` is the report of the link's export, in the shape of `export` with `profile` `unreal`. Its `kit` and `gameplay` say what happened to the kit and the gameplay data, as described under `export`. A kit that was left out, for example with no library ("No library is set, so the kit was left out.") or with a broken one, does not stop the send, and `kit.skipped` says why. Switching the kit off removes the old kit files from `build\links\unreal\out\` at the next send.
 - `assets` lists each asset in the editor with its `kind` (`static_mesh`, `texture`, `material`, `material_instance` or `file`) and its `action` (`created`, `updated`, `unchanged` or `removed`). `actors` lists the actors in the level with `spawned`, `kept` or `removed`.
 - `checks` is there only after `--self-check`: one entry for each check, with `pass`, `warning` or `fail`. Each failed one also adds a `check_failed` warning. They do not make the command fail.
+- `export.materials_file` names the materials file (`export\<Name>_materials.json`) the editor made its materials from: the classes, every material with its textures, blend and settings, and every slot with its material. The job file names it in `materials_file`, which is `null` with `--pack-materials off`.
+- `user_slots` lists the slots that hold the user's own material in the editor: `mesh`, `slot`, `material` and `state`, `kept` when the slot is still in the building and keeps it, `gone` when its wall or part no longer exists. Each `gone` one also adds a `user_slot_gone` warning. Without a swap it is empty, and with `--swap-probe` it holds the probe slot.
 - `log_file` holds what the editor printed while it ran the script.
+- `budget_line` is the one sentence about the link's export against the game budget, as under `export`, taken from the export report the send wrote, or `null` when that report holds no measure. Each finding of the check `budget` is also a warning with the code `over_budget`.
 
 | Code | When |
 |---|---|
@@ -3402,7 +3994,7 @@ The example is written by hand from the code and the tests. It was not run.
 | `blender_not_found`, `blender_failed` | As for `export`. |
 | `bad_file` | `export-options.json` cannot be read. |
 | `cancelled` | The send was stopped. |
-| `bad_arguments` | `--screenshot` without `--self-check`, or an unknown option. Exit 2. |
+| `bad_arguments` | `--screenshot` or `--swap-probe` without `--self-check`, or an unknown option. Exit 2. |
 
 ### link unreal set
 
@@ -3461,6 +4053,13 @@ plynth render --view top --out renders/top.png
 plynth render --size 1920x1080 --yaw 200 --pitch 35 --out renders/back.png
 plynth render --floor f1 --view top
 plynth render --no-roofs
+plynth render --time 9 --out renders/morning.png
+plynth render --sun-azimuth 120 --sun-elevation 35 --out renders/low-sun.png
+plynth render --target f1:4.2,3,1.2 --distance 3 --yaw 30 --out renders/corner.png
+plynth render --frame o2 --yaw 0 --out renders/front-door.png
+plynth render --inside r1 --yaw 180 --out renders/living-room.png
+plynth render --inside r1 --at 2.5,4 --eye-height 1.5 --fov 90
+plynth render --isolate i4 --yaw 60
 ```
 
 | Option | Meaning |
@@ -3472,9 +4071,24 @@ plynth render --no-roofs
 | `--pitch <degrees>` | How far the camera looks down, 2 to 89.9. Default: the view's. |
 | `--floor <id>` | Cuts the building at this floor: it and the floors below are shown, the floors above and this floor's roofs and slab are not. The id is looked up in the last build. |
 | `--no-roofs` | Hides every roof. |
+| `--time <hours>` | Lights this picture with the sun at this solar time, 0 up to below 24, using the project's latitude and north, with the sun switched on. The project is not changed. |
+| `--sun-azimuth <degrees>` | Lights this picture with the sun at this azimuth from north, 0 up to below 360. Goes with `--sun-elevation`. |
+| `--sun-elevation <degrees>` | The sun's height above the horizon for this picture, 2 to 90. Goes with `--sun-azimuth`. |
+| `--target <floor>:<x>,<y>,<z>` | Looks at one point instead of the whole building: `x` and `y` on that floor's plan in metres, `z` above the floor's level. For example `f1:4.2,3,1.2`. The camera stands `--distance` away at `--yaw` and `--pitch`. |
+| `--distance <metres>` | How far the camera stands from what it looks at, 0.3 to 1000. Goes with `--target`, `--frame` or `--isolate`. Default: 6 for a target, close enough to fill about two thirds of the picture for a frame. |
+| `--frame <id>` | Looks at one item or opening of the last build (`i4`, `o2`) at `--yaw` and `--pitch`. |
+| `--inside <room>` | Stands inside the room and looks around. `--yaw` turns the camera and `--pitch` tilts it below level, -60 to 60 (default 0). The floors above and the roofs stay, so the ceiling closes the view. |
+| `--at <x>,<y>` | With `--inside`: where to stand, on the plan in metres and inside the room. Default: the point of the room farthest from its walls. |
+| `--eye-height <metres>` | With `--inside`: the camera's height above the room's floor, above 0 and below the ceiling height. Default 1.6. |
+| `--fov <degrees>` | The camera's field of view up and down, 10 to 120. Default 45, or 75 with `--inside`. |
+| `--isolate <item>` | Shows only this item, with the walls and the floor faces of its floor. Framed like `--frame` unless `--target` or `--inside` is also given. |
 | `--project <folder>` | The project. Default: the current folder. |
 
-The camera always frames the whole building, or what is left of it after the cut, as tightly as the picture allows.
+Without `--time` or the two sun options the picture uses the project's sun and sky (`lighting show`). `--time` cannot be combined with `--sun-azimuth` and `--sun-elevation`.
+
+Without `--target`, `--frame`, `--inside` or `--isolate` the camera frames the whole building, or what is left of it after the cut, as tightly as the picture allows. Give at most one of `--target`, `--frame` and `--inside`. The camera options go with the build, not with `--plan`.
+
+With a camera option the answer also has `camera`, `{"position": [x, y, z], "target": [x, y, z], "field_of_view": 75.0}` in build coordinates (null when the camera frames the whole building), and `show_only`, the list of objects drawn (empty for everything).
 
 ```json
 {"ok":true,"command":"render","result":{"file":"D:/Plans/MyApartment/renders/three-quarter.png","width":1280,"height":720,"view":"three-quarter","yaw":45.0,"pitch":25.0,"floor":null,"roofs":true,"current":true}}
@@ -3490,10 +4104,10 @@ An existing picture is replaced only by a good new one. When a render fails or i
 
 | Code | When |
 |---|---|
-| `not_found` | The project has never been built ("Build the project first."), or the last build has no floor with the `--floor` id. |
+| `not_found` | The project has never been built ("Build the project first."), or the last build has no floor with the `--floor` id, no floor in `--target`, no item or opening with the `--frame` id, no room with the `--inside` id or no item with the `--isolate` id. |
 | `in_use` | A build or an export of the project is running. Render when it ends. |
-| `invalid_value` | The size, yaw, pitch or output file is out of range, or `--size` is not two whole numbers such as `1280x720`. |
-| `bad_arguments` | `--view` is not `three-quarter` or `top`, or `--yaw` or `--pitch` is not a number. Exit 2. |
+| `invalid_value` | The size, yaw, pitch, sun time, sun direction or output file is out of range, or the sun is below the horizon at the `--time`, or `--distance` or `--fov` is out of range, or `--distance` is given with nothing to look at, or more than one of `--target`, `--frame` and `--inside` is given, or the `--at` point is not in the room, or the eye height is not below the ceiling, or `--size` is not two whole numbers such as `1280x720`. |
+| `bad_arguments` | `--view` is not `three-quarter` or `top`, or `--yaw`, `--pitch` or a sun option is not a number, `--sun-azimuth` or `--sun-elevation` is given without the other, or `--time` is given with them, or `--target` is not `<floor>:<x>,<y>,<z>`, or `--at` is not `<x>,<y>`, or `--at` or `--eye-height` is given without `--inside`, or a camera option is given with `--plan`. Exit 2. |
 | `cannot_write` | The picture or its folder could not be written. |
 | `graphics_unavailable` | The 3D view cannot start on this machine. |
 | `render_failed` | The 3D view gave no usable picture within the time limit of 60 seconds. |
@@ -3530,7 +4144,7 @@ What the picture shows, in the colors of the plan view:
 | `--grid` | Adds a 1 m grid, stronger every 5 m, and a scale bar in the bottom left corner. The grid steps up to 5 m or 25 m when 1 m lines would sit too close. |
 | `--project <folder>` | The project. Default: the current folder. |
 
-`--view`, `--yaw`, `--pitch` and `--no-roofs` belong to pictures of the build and are refused with `--plan`, and `--no-image`, `--no-labels` and `--grid` are refused without it.
+`--view`, `--yaw`, `--pitch`, `--no-roofs`, `--time`, `--sun-azimuth` and `--sun-elevation` belong to pictures of the build and are refused with `--plan`, and `--no-image`, `--no-labels` and `--grid` are refused without it.
 
 ```json
 {"ok":true,"command":"render","result":{"file":"D:/Plans/MyApartment/renders/plan-f1.png","width":2000,"height":1412,"scale":181.818,"origin":{"x":-0.55,"y":-0.55},"floor":"f1","image":true,"labels":[{"id":"f1","kind":"floor","x":7,"y":7,"width":141,"height":43},{"id":"r2","kind":"room","x":1380,"y":690,"width":128,"height":43}]}}
@@ -3567,6 +4181,26 @@ plynth build cancel
 ```
 
 `requested` is false when nothing was running. It takes only `--project`.
+
+### build open
+
+`plynth build open` opens `builduilding.blend` of the project in Blender, in a normal window with your own Blender settings, and returns at once. Plynth does not wait for Blender, and Blender keeps running when the command ends. It is the same as "Open in Blender" in the app.
+
+| Option | Meaning |
+|---|---|
+| `--blender <exe>` | The Blender to use. Default: the one the settings choose. |
+| `--dry-run` | Start nothing and say what would open. |
+| `--project <folder>` | Default: the current folder. |
+
+```
+plynth build open --dry-run
+```
+
+```json
+{"ok":true,"command":"build open","result":{"blend_file":"D:/Plans/MyApartment/build/building.blend","blender":"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe","started":false,"dry_run":true}}
+```
+
+`not_found` with "There is no build yet. Build the project first." when the project has no `builduilding.blend`. `not_a_project` when the folder holds no project. `blender_not_found` and the other Blender errors of `build` when no usable Blender is found. `blender_failed` when the program does not start.
 
 ### pack
 
@@ -3660,7 +4294,7 @@ plynth session begin --tool my-script
 {"ok":true,"command":"session begin","result":{"state":"active","tool":"my-script","pid":4242,"started":"2026-11-21T10:00:00Z","last_activity":"2026-11-21T10:00:00Z","expires_at":"2026-11-21T10:05:00Z","already_active":false,"app_open":true,"app_modified":false}}
 ```
 
-Running it again while a session is active keeps `started`, refreshes `last_activity` and gives `already_active: true`. Times are UTC. `app_open` says whether the app has the project open. `app_modified` says whether the app has unsaved changes.
+The project goes to the top of the recent list (`project recent`). Running it again while a session is active keeps `started`, refreshes `last_activity` and gives `already_active: true`. Times are UTC. `app_open` says whether the app has the project open. `app_modified` says whether the app has unsaved changes.
 
 ### session end
 
@@ -3749,6 +4383,8 @@ Lists what comes in the `samples` folder beside the program (or where `PLYNTH_SA
 plynth samples list
 ```
 
+Each project has `id`, `name`, `description`, `folder`, `image` (the picture shown on the home screen) and `plan_image`: the plan image of its first floor that has one, as an absolute path, or `null` when the sample has no plan image.
+
 ### samples open
 
 Copies a sample project into a new folder, so you can change it and the sample stays as it was. The copy goes into the projects folder of the settings, or into the folder `--to` names, under the sample's name: "Apartment", then "Apartment (2)". Only the project files and the plan images are copied, never build output. The copy also gets an `AGENTS.md`, see `agent-guide`.
@@ -3762,7 +4398,7 @@ plynth samples open house --to D:\Work
 {"ok":true,"command":"samples open","result":{"id":"apartment","project_folder":"D:/Work/Apartment"}}
 ```
 
-An unknown sample is `not_found`. A `--to` folder inside the samples folder is `invalid_value`.
+The copy goes to the top of the recent list (`project recent`). An unknown sample is `not_found`. A `--to` folder inside the samples folder is `invalid_value`.
 
 ### agent-guide
 
@@ -4128,6 +4764,9 @@ Options:
 - `--license <id>`: a license from `assets licenses`. It wins over any license an importer gives. Default: the importer's license, otherwise `unknown`. See "Which license a Fab zip gets" below.
 - `--scale <number>`: multiply the size of the model. Use it when the file has other units, for example `--scale 0.01` for a model drawn in centimetres.
 - `--rotate <0|90|180|270>`: turn the model about the vertical axis. Use it when the front of the model does not face the way Plynth expects (see the user guide).
+- `--rotate-x <0|90|180|270>`, `--rotate-y <0|90|180|270>`: turn the model about the X axis and then the Y axis, before `--rotate`. Use them for a model that lies on its back or its side, such as one made with Y up. Default: 0. `assets orient` does the same for an asset already in the library.
+- `--bake-size <pixels>`: the width of a material map that Blender makes by baking, a power of two from 256 to 4096. Default: 1024.
+- `--no-surface-bake`: a material whose nodes use object or generated coordinates is normally baked over the model's own surface, so the maps look like the material did on the model. With this flag it is baked over the material's own UV square instead, which can look different and gives the warning `material_approximated`.
 - `--keep-original`: keep a zip after the import. Without it, an imported zip goes to the Windows Recycle Bin. Files and folders you point at are never touched, only zips.
 - `--importer <id>`: use this importer instead of the best match. `assets importers` lists the ids. An unknown id is `not_found`.
 - `--option <key=value>`: an option for the importer. Repeat for several. A dotted key makes nested options, so `maps.*.base_color=<entry>` sets one texture. A value that is valid JSON is read as JSON (`max_texture_size=2048`, `formats=["gltf","fbx"]`), anything else is text. A value without `=` is `invalid_value`. Options you do not give come from the saved ones (see `library integration set`). A material name with a dot in it needs the JSON form (see "Fab zips" below).
@@ -4147,11 +4786,36 @@ Problems with the model are warnings in the top level `warnings` list. The impor
 
 Cleanup warning codes: `high_polycount` (more triangles than the limit in the settings), `scale_suspicious` (largest side above 30 m or below 0.02 m), `missing_texture` (a texture file could not be found), `removed_objects` (cameras, lights or empties were removed), `unsupported_object`, `fbx_failed` (`asset.fbx`, which the app uses for the live 3D preview of the asset, could not be written; the asset itself is fine).
 
-Refusals: an ending no importer reads is `invalid_value` and names the endings. Text that is neither a file nor a BlenderKit address is `invalid_value` too. A rotation that is not 0, 90, 180 or 270 is `invalid_value`. A file that Blender cannot turn into a model is `blender_failed` with the reason. No Blender is `blender_not_found`. No library is `no_library`. Nothing is left in the library after a failed import.
+Refusals: an ending no importer reads is `invalid_value` and names the endings. Text that is neither a file nor a BlenderKit address is `invalid_value` too. A rotation that is not 0, 90, 180 or 270 is `invalid_value`, and so is a `--bake-size` that is not a power of two from 256 to 4096. A file that Blender cannot turn into a model is `blender_failed` with the reason. No Blender is `blender_not_found`. No library is `no_library`. Nothing is left in the library after a failed import.
 
 ```json
 {"ok":false,"command":"assets import","error":{"code":"invalid_value","message":"The rotation must be 0, 90, 180 or 270 degrees."}}
 ```
+
+### assets orient
+
+Turns an asset that is already in the library, for a model that lies on its back or its side. Blender runs the cleanup again on the asset's own `asset.blend` with these quarter turns, and the new `asset.blend`, `asset.fbx`, textures and thumbnail replace the old ones. The name, categories, tags, license and source stay. The size is measured again.
+
+```
+plynth assets orient chair --x 90
+plynth assets orient sofa --x 90 --z 180 --update-items --project D:\Demo\Flat
+```
+
+Options:
+
+- `<id>`: the asset.
+- `--x <0|90|180|270>`: turn about the X axis first. Default: 0.
+- `--y <0|90|180|270>`: turn about the Y axis second. Default: 0.
+- `--z <0|90|180|270>`: turn about the vertical axis third. Default: 0.
+- `--update-items`: give every item of this asset in the project its new size, as one undo step. Without it, placed items keep their old size until you run `item swap <id> <asset>` for each. The project is the one `--project` names (the same rule as every project command).
+
+Give at least one turn. The answer holds the asset entry, the turns that were made, `thumbnail_failed` and `items_updated`, the number of items that got a new size (0 without `--update-items`).
+
+```json
+{"ok":true,"command":"assets orient","result":{"asset":{"id":"sofa","name":"Sofa","categories":["sofa"],"tags":[],"license":"unknown","source":{"kind":"local_file","reference":"sofa.fbx","imported_at":"2026-11-21T16:40:56Z"},"size":{"width":2.0,"depth":0.9,"height":0.85},"triangles":800,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/sofa/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/sofa"},"turns":{"x":90,"y":0,"z":180},"thumbnail_failed":false,"items_updated":2}}
+```
+
+Refusals: a turn that is not 0, 90, 180 or 270, or one that is missing, is `invalid_value` or `bad_arguments`. An unknown asset is `not_found`. No Blender is `blender_not_found`. A failed run is `blender_failed` and the asset is left as it was.
 
 ### Store imports
 
@@ -4335,14 +4999,14 @@ plynth assets list --category chair
 
 ### assets info
 
-Shows one asset with more detail: the entry above plus the number of objects, the materials, the textures, the warnings from the last cleanup and the Blender version that cleaned it.
+Shows one asset with more detail: the entry above plus the number of objects, the materials, the textures, the parts (one per mesh object, with the material names of its slots and its triangle count), the warnings from the last cleanup and the Blender version that cleaned it. `parts` is an empty list for an asset cleaned before parts were recorded; `assets rescan` lists it for a refresh.
 
 ```
 plynth assets info chair_2
 ```
 
 ```json
-{"ok":true,"command":"assets info","result":{"id":"chair_2","name":"Tiny chair","categories":[],"tags":["small"],"license":"own_work","source":{"kind":"local_file","reference":"chair.obj","imported_at":"2026-11-21T16:40:58Z"},"size":{"width":0.0045,"depth":0.005,"height":0.009},"triangles":72,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/chair_2/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/chair_2","objects":6,"materials":["Fabric","Wood"],"textures":["textures/chair_wood.png"],"warnings":[{"code":"scale_suspicious","message":"The largest side is 0.0090 m, which is very small. The file may use other units. Import with a scale (for example --scale 100)."}],"blender_version":"5.2.0"}}
+{"ok":true,"command":"assets info","result":{"id":"chair_2","name":"Tiny chair","categories":[],"tags":["small"],"license":"own_work","source":{"kind":"local_file","reference":"chair.obj","imported_at":"2026-11-21T16:40:58Z"},"size":{"width":0.0045,"depth":0.005,"height":0.009},"triangles":72,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/chair_2/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/chair_2","objects":6,"materials":["Fabric","Wood"],"textures":["textures/chair_wood.png"],"parts":[{"name":"chair_seat","materials":["Fabric"],"triangles":36},{"name":"chair_legs","materials":["Wood"],"triangles":36}],"warnings":[{"code":"scale_suspicious","message":"The largest side is 0.0090 m, which is very small. The file may use other units. Import with a scale (for example --scale 100)."}],"blender_version":"5.2.0"}}
 ```
 
 An unknown id is `not_found`.
@@ -4566,6 +5230,7 @@ Options:
 - `--group <id>`: a group. Repeat for several. An unknown one is `not_found`.
 - `--tag <tag>`: a tag. Repeat for several.
 - `--license <id>`: a license from `materials licenses`. It wins over any license an importer gives.
+- `--class <name>`: what the material is made of, one of the names in "Material classes" below. Default: the `class` of `material.json`, otherwise guessed from the name, tags and groups. An unknown name is `invalid_value` and nothing is imported.
 - `--tile <WxH>`: the real size of one tile in metres, `1.2x0.6`, or one number for a square. From 0.01 to 100. Anything else, such as `0x1`, is `invalid_value`.
 - `--material <name>`: which material to take from a `.blend`. Needed when it holds several.
 - `--map <channel=file>`: use this image for a channel. Repeat. The channels are `base_color`, `normal`, `roughness`, `metallic`, `opacity` and `occlusion`. It beats the file names and `material.json`.
@@ -4612,10 +5277,10 @@ plynth materials search --group floor --tag wood
 plynth materials search --uncategorized --limit 20
 ```
 
-Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `--license <id>`, `--uncategorized`, `--limit <n>`. An unknown group or license is `not_found`.
+Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `--license <id>`, `--class <name>`, `--uncategorized`, `--limit <n>`. An unknown group or license is `not_found`, and an unknown class is `invalid_value`.
 
 ```json
-{"ok":true,"command":"materials search","result":{"materials":[{"id":"red_brick","name":"Red brick","groups":["wall","exterior"],"tags":["brick"],"license":"own_work","source":{"kind":"texture_set","reference":"red_brick","imported_at":"2026-11-22T09:12:31Z"},"tile_size":{"width":1.2,"height":0.6},"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/materials/items/red_brick/thumb.png","error":null},"folder":"D:/Demo/Library/materials/items/red_brick"}],"count":1}}
+{"ok":true,"command":"materials search","result":{"materials":[{"id":"red_brick","name":"Red brick","groups":["wall","exterior"],"tags":["brick"],"class":"brick","license":"own_work","source":{"kind":"texture_set","reference":"red_brick","imported_at":"2026-11-22T09:12:31Z"},"tile_size":{"width":1.2,"height":0.6},"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/materials/items/red_brick/thumb.png","error":null},"folder":"D:/Demo/Library/materials/items/red_brick"}],"count":1}}
 ```
 
 #### The material entry
@@ -4625,6 +5290,7 @@ Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `-
 | `id`, `name` | The id used by commands and plans, and the name shown to people. |
 | `groups` | Group ids. Empty means uncategorized. |
 | `tags` | Sorted tags. |
+| `class` | What the material is made of, see "Material classes" below. |
 | `license` | A license id. |
 | `source` | `kind` (`texture_set` or `blend_material`), `reference` (the original folder or file name) and `imported_at` (UTC). |
 | `tile_size` | `width` and `height` of one tile in metres. |
@@ -4632,6 +5298,10 @@ Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `-
 | `problem` | Why the material is broken, otherwise `null`. |
 | `thumbnail` | `state` (`ok`, `failed` or `missing`), `file` and `error`. |
 | `folder` | The material's folder. |
+
+#### Material classes
+
+The class says what a material is made of, not where it goes (groups say that). The names are `metal`, `wood`, `stone`, `brick`, `concrete`, `plaster`, `ceramic`, `glass`, `fabric`, `plastic`, `ground`, `light` and `other`. A material whose `info.json` has no class is shown with a class guessed from its tags, then its groups, then the words of its name, and the guess is saved the next time the material is saved. Change it with `materials set --class`.
 
 ### materials list
 
@@ -4648,23 +5318,24 @@ plynth materials info oak_planks
 ```
 
 ```json
-{"ok":true,"command":"materials info","result":{"id":"oak_planks","name":"Oak planks","groups":["floor"],"tags":["wood","oak"],"license":"own_work","source":{"kind":"texture_set","reference":"oak_planks","imported_at":"2026-11-22T09:12:40Z"},"tile_size":{"width":2.0,"height":2.0},"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/materials/items/oak_planks/thumb.png","error":null},"folder":"D:/Demo/Library/materials/items/oak_planks","maps":{"base_color":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/base_color.jpg","from":"file","detail":"oak_Color.jpg"},"normal":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/normal.png","from":"file","detail":"NormalDX.png"},"roughness":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/roughness.png","from":"file","detail":"oak_Roughness.png"},"metallic":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/metallic.png","from":"value","detail":"0"},"opacity":{"file":null,"from":"none","detail":null},"occlusion":{"file":null,"from":"none","detail":null}},"texture_size":{"width":1024,"height":1024},"warnings":[]}}
+{"ok":true,"command":"materials info","result":{"id":"oak_planks","name":"Oak planks","groups":["floor"],"tags":["wood","oak"],"class":"wood","license":"own_work","source":{"kind":"texture_set","reference":"oak_planks","imported_at":"2026-11-22T09:12:40Z"},"tile_size":{"width":2.0,"height":2.0},"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/materials/items/oak_planks/thumb.png","error":null},"folder":"D:/Demo/Library/materials/items/oak_planks","maps":{"base_color":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/base_color.jpg","from":"file","detail":"oak_Color.jpg"},"normal":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/normal.png","from":"file","detail":"NormalDX.png"},"roughness":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/roughness.png","from":"file","detail":"oak_Roughness.png"},"metallic":{"file":"D:/Demo/Library/materials/items/oak_planks/textures/metallic.png","from":"value","detail":"0"},"opacity":{"file":null,"from":"none","detail":null},"occlusion":{"file":null,"from":"none","detail":null}},"texture_size":{"width":1024,"height":1024},"warnings":[]}}
 ```
 
 Each map has the absolute `file` (or `null`), `from` (`file`, `value`, `baked` or `none`) and `detail` (the source file name, the value, or `null`). An unknown id is `not_found`.
 
 ### materials set
 
-Changes the name, groups, tags, license or tile size of a material. Give at least one option.
+Changes the name, groups, tags, license, class or tile size of a material. Give at least one option.
 
 ```
 plynth materials set red_brick --tile 1.2x0.6 --group wall --group exterior
 plynth materials set oak_planks --name "Oak boards" --tag wood --tag oak
 plynth materials set oak_planks --author "Studio A"
 plynth materials set red_brick --no-groups
+plynth materials set oak_planks --class wood
 ```
 
-Options: `--name <text>`, `--group <id>` (repeat; replaces all groups), `--no-groups`, `--tag <tag>` (repeat; replaces all tags), `--license <id>`, `--tile <WxH>`. `--group` with `--no-groups` is `bad_arguments`. The answer is the material entry. A new `--tile` makes the state `needs_refresh`, because the thumbnail shows the tile size. Run `materials thumbnail` to draw it again. An unknown group or license is `not_found` and nothing changes.
+Options: `--name <text>`, `--group <id>` (repeat; replaces all groups), `--no-groups`, `--tag <tag>` (repeat; replaces all tags), `--license <id>`, `--class <name>`, `--tile <WxH>`. An unknown class is `invalid_value`. `--group` with `--no-groups` is `bad_arguments`. The answer is the material entry. A new `--tile` makes the state `needs_refresh`, because the thumbnail shows the tile size. Run `materials thumbnail` to draw it again. An unknown group or license is `not_found` and nothing changes.
 
 ### materials remove
 
@@ -4863,6 +5534,7 @@ Codes in use:
 - The furniture codes listed under "Furniture items": `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `too_tall`, `missing_asset`, `size_changed`. `place` and the `item` commands that change an item give the problems of that item. With `--strict` they are refused instead.
 - The engine link codes: `link_skipped` and `link_failed` from the sync after `build`, and `check_failed` from `link unreal send --self-check`.
 - `out_of_date`: `export report` shows a report that comes from an older build than the last one. Export again.
+- `over_budget`, `budget_changed` and `report_unreadable`: the game budget codes listed under `export budget`. `over_budget` also comes with `export`, `export report` and `link unreal send`, one for each finding of the check `budget`.
 
 A project whose plan image was deleted, after `scale set`:
 

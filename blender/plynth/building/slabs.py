@@ -178,7 +178,7 @@ def make_slab(ctx, floor, slab):
         bm.free()
         raise
     meshes.add_slots(obj, used)
-    count(ctx, "slabs")
+    count(ctx, "slabs", floor=floor["id"])
 
 
 BUILD_STEPS.register("slabs", Step(ORDER, "Laying floor slabs", run))

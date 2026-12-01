@@ -8,7 +8,6 @@
 #include <QWidget>
 
 class QHBoxLayout;
-class QLabel;
 class QPushButton;
 
 namespace plynth::app {
@@ -63,7 +62,6 @@ protected:
 
 private:
     QMenu* makeMenu(const QString& floorId);
-    void styleTabText(QPushButton* tab) const;
     void showMenu(const QString& floorId, const QPoint& global);
 
     FloorFocus& focus_;

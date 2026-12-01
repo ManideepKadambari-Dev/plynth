@@ -360,6 +360,23 @@ TEST_CASE("readExportResult reads a result with empty groups and a kit", "[core]
     REQUIRE(readExportResult(result, "export-00000001").header.status.code == ErrorCode::BadFile);
 }
 
+TEST_CASE("readExportResult reads the file of the moving pieces", "[core][export]") {
+    Json result = readData("result-valid.json");
+    REQUIRE_FALSE(readExportResult(result, "export-00000001").openings.has_value());
+    result["output"]["openings"] = Json{{"file", "Flat_Openings.fbx"}, {"data", "Flat_openings.json"}, {"pieces", 4}, {"triangles", 96}};
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
+    requireOk(out.header.status);
+    REQUIRE(out.openings.has_value());
+    REQUIRE(*out.openings == ExportOpeningsOutput{"Flat_Openings.fbx", "Flat_openings.json", 4, 96});
+
+    result["output"]["openings"] = nullptr;
+    REQUIRE_FALSE(readExportResult(result, "export-00000001").openings.has_value());
+    result["output"]["openings"] = Json{{"file", "sub/Flat_Openings.fbx"}, {"data", "Flat_openings.json"}, {"pieces", 4}, {"triangles", 96}};
+    REQUIRE(readExportResult(result, "export-00000001").header.status.code == ErrorCode::BadFile);
+}
+
 TEST_CASE("readBuiltMaterials reads the tile size and makeExportJob prefers it", "[core][export]") {
     TempDir tmp("exportjob-tile");
     fs::create_directories(tmp.path() / "build");
@@ -396,4 +413,145 @@ TEST_CASE("readBuiltMaterials refuses a bad tile size", "[core][export]") {
     file["materials"][0]["tile_size"] = Json{{"width", "wide"}, {"height", 1.0}};
     std::ofstream(tmp.path() / "build" / "materials.json", std::ios::binary) << file.dump(2);
     REQUIRE(readBuiltMaterials(tmp.path()).status.code == ErrorCode::BadFile);
+}
+
+TEST_CASE("a plain job shapes hidden faces only and carries the texture budget", "[core][export][schema][budget]") {
+    TempDir tmp("exportjob-shaping");
+    Project project = squareProjectWithWalls();
+    project.settings.name = "Flat";
+    Floor upper = squareFloorWithWalls();
+    upper.id = "f2";
+    upper.name = "Floor 2";
+    project.plan.floors.push_back(upper);
+    ExportGroup group;
+    group.id = "building";
+    group.file = "Flat.fbx";
+
+    ExportSettings settings;
+    settings.budget.textureSize = 1024;
+    settings.budget.smallItemTextureSize = 512;
+    const Json job = makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
+                                   tmp.path() / "r.json");
+    INFO(jobProblem(job));
+    REQUIRE(jobProblem(job).empty());
+    const Json& params = job["params"];
+    const Json& shaping = params["shaping"];
+    REQUIRE(shaping["remove_hidden_faces"] == true);
+    REQUIRE(shaping["instances"] == false);
+    REQUIRE(shaping["split_by_floor"] == false);
+    REQUIRE(shaping["translucent_apart"] == false);
+    REQUIRE(shaping["max_mesh_slots"] == 0);
+    REQUIRE(shaping["pack_orm"] == false);
+    REQUIRE(shaping["instances_file"].is_null());
+    REQUIRE(shaping["translucent_slots"].empty());
+    REQUIRE(shaping["floors"].size() == 2);
+    REQUIRE(shaping["floors"][0]["id"] == "f1");
+    REQUIRE(shaping["floors"][0]["bottom"].get<double>() == Approx(0.0));
+    REQUIRE(shaping["floors"][0]["top"].get<double>() == Approx(project.plan.floors[0].ceilingHeight));
+    REQUIRE(shaping["floors"][1]["id"] == "f2");
+    REQUIRE(shaping["floors"][1]["bottom"].get<double>() > shaping["floors"][0]["top"].get<double>());
+    REQUIRE(params["texture_budget"]["max_size"] == 1024);
+    REQUIRE(params["texture_budget"]["small_item_max_size"] == 512);
+    REQUIRE(params["texture_budget"]["small_item_size"].get<double>() == Approx(kSmallItemSize));
+    REQUIRE(params["limits"]["hidden_face_gap"].get<double>() == Approx(kHiddenFaceGap));
+}
+
+TEST_CASE("a shaped job names the instances file and the translucent slots", "[core][export][schema][budget]") {
+    TempDir tmp("exportjob-shaped");
+    Project project = squareProjectWithWalls();
+    project.settings.name = "My Flat";
+    ExportGroup group;
+    group.id = "building";
+    group.file = "My_Flat.fbx";
+    ExportSettings settings;
+    settings.profile = ExportProfile::Unreal;
+    settings.shaping.instances = true;
+    settings.shaping.splitByFloor = true;
+    settings.shaping.translucentApart = true;
+    settings.shaping.maxMeshSlots = 64;
+    settings.shaping.packOrm = true;
+    const std::vector<std::string> glass{"Living_Glass", "Glass_o3"};
+    const Json job = makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
+                                   tmp.path() / "r.json", nullptr, nullptr, nullptr, &glass);
+    INFO(jobProblem(job));
+    REQUIRE(jobProblem(job).empty());
+    const Json& shaping = job["params"]["shaping"];
+    REQUIRE(shaping["instances"] == true);
+    REQUIRE(shaping["instances_file"] == "My_Flat_Instances.fbx");
+    REQUIRE(shaping["split_by_floor"] == true);
+    REQUIRE(shaping["max_mesh_slots"] == 64);
+    REQUIRE(shaping["pack_orm"] == true);
+    REQUIRE(shaping["translucent_slots"] == Json::array({"Living_Glass", "Glass_o3"}));
+
+    for (const char* key : {"shaping", "texture_budget"}) {
+        nlohmann::json missing = nlohmann::json::parse(job.dump());
+        missing["params"].erase(key);
+        REQUIRE_FALSE(plynth::test::schemaProblem("blender-job.schema.json", missing).empty());
+    }
+    nlohmann::json noGap = nlohmann::json::parse(job.dump());
+    noGap["params"]["limits"].erase("hidden_face_gap");
+    REQUIRE_FALSE(plynth::test::schemaProblem("blender-job.schema.json", noGap).empty());
+    nlohmann::json badSize = nlohmann::json::parse(job.dump());
+    badSize["params"]["texture_budget"]["max_size"] = 1000;
+    REQUIRE_FALSE(plynth::test::schemaProblem("blender-job.schema.json", badSize).empty());
+}
+
+TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances and hidden faces", "[core][export][budget]") {
+    Json result = readData("result-valid.json");
+    Json& output = result["output"];
+    output["files"][0]["slots"] = 70;
+    output["files"][0]["meshes"] = Json::array({Json{{"name", "SM_Flat_f1"}, {"slots", 61}, {"triangles", 9000}, {"translucent", false}},
+                                                Json{{"name", "SM_Flat_f1_Glass"}, {"slots", 9}, {"triangles", 100}, {"translucent", true}}});
+    output["texture_files"] = Json::array({Json{{"file", "T_OakPlanks_BaseColor.jpg"},
+                                                {"width", 2048},
+                                                {"height", 2048},
+                                                {"source_width", 4096},
+                                                {"source_height", 4096},
+                                                {"bytes", 2400000},
+                                                {"packed", Json::array()}}});
+    output["items"] = Json::array({Json{{"name", "chair_oak"}, {"kind", "asset"}, {"placed", 12}, {"instanced", true}, {"small", false}, {"triangles", 3400}}});
+    const Json moved = Json::array({1, 0, 0, 2, 0, 1, 0, 3, 0, 0, 1, 0, 0, 0, 0, 1});
+    const Json identity = Json::array({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
+    const Json placements = Json::array({Json{{"id", "i3"}, {"group", "furniture_r4"}, {"matrix", moved}},
+                                         Json{{"id", ""}, {"group", "building"}, {"matrix", identity}}});
+    const Json chair{{"name", "SM_ChairOak"}, {"slots", 2},         {"triangles", 3400}, {"translucent", false},
+                     {"asset", "chair_oak"},  {"kind", "item"},     {"mirrored", false}, {"placements", placements}};
+    output["instances"] = Json{{"file", "Flat_Instances.fbx"}, {"objects", 2}, {"triangles", 3400}, {"meshes", Json::array({chair})}};
+    output["hidden_faces_removed"] = 1340;
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+
+    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
+    requireOk(out.header.status);
+    REQUIRE(out.files[0].slotCount == 70);
+    REQUIRE(out.files[0].meshes.size() == 2);
+    REQUIRE(out.files[0].meshes[1] == ExportMeshOutput{"SM_Flat_f1_Glass", 9, 100, true});
+    REQUIRE(out.textureFiles.size() == 1);
+    REQUIRE(out.textureFiles[0].sourceWidth == 4096);
+    REQUIRE(out.textureFiles[0].bytes == 2400000);
+    REQUIRE(out.items.size() == 1);
+    REQUIRE(out.items[0] == ExportItemOutput{"chair_oak", "asset", 12, true, false, 3400});
+    REQUIRE(out.instances);
+    REQUIRE(out.instances->file == "Flat_Instances.fbx");
+    REQUIRE(out.instances->meshes.size() == 1);
+    REQUIRE(out.instances->meshes[0].placements.size() == 2);
+    REQUIRE(out.instances->meshes[0].placements[0].matrix[7] == 3.0);
+    REQUIRE(out.instances->meshes[0].placements[1].id.empty());
+    REQUIRE(out.hiddenFacesRemoved == 1340);
+
+    const ExportWorkerOutput old = readExportResult(readData("result-valid.json"), "export-00000001");
+    REQUIRE(old.textureFiles.empty());
+    REQUIRE(old.items.empty());
+    REQUIRE_FALSE(old.instances);
+    REQUIRE(old.hiddenFacesRemoved == 0);
+    REQUIRE(old.files[0].meshes.empty());
+
+    Json none = result;
+    none["output"]["instances"] = nullptr;
+    REQUIRE(resultProblem(none).empty());
+    REQUIRE_FALSE(readExportResult(none, "export-00000001").instances);
+    Json bad = result;
+    bad["output"]["instances"]["meshes"][0]["placements"][0]["matrix"].erase(15);
+    REQUIRE_FALSE(resultProblem(bad).empty());
+    REQUIRE(readExportResult(bad, "export-00000001").header.status.code == ErrorCode::BadFile);
 }

@@ -1,0 +1,22 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:blender-job-railing-assets:1",
+  "title": "Plynth build job railing assets",
+  "description": "The \"railing_assets\" field of a build job floor (blender-job.schema.json): catalog assets repeated along drawn railings as posts and panels (RailingAssets.h). Each asset is in the job's assets list. The worker places each like an opening asset: the asset's pivot (bottom centre) at location, turned about Z by rotation_z, scaled along its own axes, as the object named, plynth_kind \"railing\" and plynth_id the railing, in its floor's collection. Left out when a floor has none. Positions are world metres (X plan x, Y minus plan y, Z up).",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "type": "object",
+    "required": ["railing", "role", "object", "asset", "location", "rotation_z", "scale"],
+    "additionalProperties": false,
+    "properties": {
+      "railing": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
+      "role": { "enum": ["post", "panel"] },
+      "object": { "description": "<floor>_<railing>_Post_<NN> or <floor>_<railing>_Panel_<NN>, NN from 01 in run order.", "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*_(Post|Panel)_[0-9]{2,}$" },
+      "asset": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+      "location": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+      "rotation_z": { "description": "Radians about Z.", "type": "number" },
+      "scale": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0 } }
+    }
+  }
+}

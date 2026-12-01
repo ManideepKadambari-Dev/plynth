@@ -117,7 +117,7 @@ class FromCoreGroupedTests(helpers.TempFolderTest):
         items = {"%s_%s" % (o.get("plynth_asset"), o.get("plynth_id")) for o in bpy.data.objects
                  if o.get("plynth_kind") == "item"}
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        self.assertEqual(set(seen), built | items)
+        self.assertEqual({n for n in seen if not n.endswith(("_Leaf", "_Sash"))}, built | items)
         self.assertEqual(len(items), 3)
         self.assertEqual([n for n in seen if n.startswith(("SM_", "UCX_")) or "_Collision_" in n], [])
         self.assertEqual(len(seen), output["objects"])

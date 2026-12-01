@@ -19,12 +19,13 @@ def run(ctx):
     if bounds is None:
         return "warning", "The job gave no expected bounds, so the scale was not checked."
     boxes = {}
-    for mesh in ctx.job["meshes"]:
-        asset = ue.load(ctx.mesh_path(mesh["asset"]))
+    for mesh, entry in ctx.group_assets():
+        asset = ue.load(ctx.mesh_path(entry["asset"]))
         if asset is None:
-            return "fail", "The mesh %s is missing." % mesh["asset"]
+            return "fail", "The mesh %s is missing." % entry["asset"]
         box = asset.get_bounding_box()
-        boxes[mesh["group"]] = (vector(box.min), vector(box.max))
+        found = (vector(box.min), vector(box.max))
+        boxes[mesh["group"]] = union([boxes[mesh["group"]], found]) if mesh["group"] in boxes else found
     if ctx.job["grouped"] and STRUCTURE_GROUP in boxes:
         box, slack, what = boxes[STRUCTURE_GROUP], STRUCTURE_SLACK_CM, "The walls group"
     else:

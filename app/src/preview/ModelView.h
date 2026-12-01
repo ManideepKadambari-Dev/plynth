@@ -1,7 +1,10 @@
 #pragma once
 
+#include <plynth/core/Lighting.h>
+
 #include <QQuickWidget>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QVariantList>
 #include <QVector3D>
@@ -32,6 +35,14 @@ class ModelView : public QQuickWidget {
     Q_PROPERTY(QString emptyText READ emptyText NOTIFY emptyTextChanged)
     Q_PROPERTY(QString failure READ failure NOTIFY stateChanged)
     Q_PROPERTY(QVariantList builtMaterials READ builtMaterials NOTIFY materialsChanged)
+    Q_PROPERTY(QVector3D sunEuler READ sunEuler NOTIFY lightingChanged)
+    Q_PROPERTY(double sunScale READ sunScale NOTIFY lightingChanged)
+    Q_PROPERTY(double skyScale READ skyScale NOTIFY lightingChanged)
+    Q_PROPERTY(bool cameraSet READ cameraSet NOTIFY cameraChanged)
+    Q_PROPERTY(QVector3D cameraPosition READ cameraPosition NOTIFY cameraChanged)
+    Q_PROPERTY(QVector3D cameraTarget READ cameraTarget NOTIFY cameraChanged)
+    Q_PROPERTY(double cameraFov READ cameraFov NOTIFY cameraChanged)
+    Q_PROPERTY(QStringList showOnly READ showOnly NOTIFY showOnlyChanged)
 public:
     enum class Preset { ThreeQuarter = 0, Top = 1 };
     enum class State { Empty, Loading, Ready, Failed };
@@ -81,6 +92,14 @@ public:
     QVariantList builtMaterials() const { return materials_; }
     int builtMaterialCount() const { return static_cast<int>(materials_.size()); }
 
+    // Lights the scene like the project does: the key light turns to the sun's place, its brightness follows the
+    // sun's strength and the sky light follows the sky's strength. A view that never gets this keeps its fixed light.
+    void setLighting(const plynth::Lighting& lighting);
+    // The key light's rotation in degrees, and the factors for its brightness and the sky light's exposure.
+    QVector3D sunEuler() const { return sunEuler_; }
+    double sunScale() const { return sunScale_; }
+    double skyScale() const { return skyScale_; }
+
     // Loads these FBX files side by side, each by its own loader, all in scene metres. Same bounds rule as
     // setModel. The first part is the modelFile.
     void setParts(const QList<Part>& parts, const QVector3D& boundsMin, const QVector3D& boundsMax);
@@ -108,6 +127,28 @@ public:
     // Frames the whole model again.
     void fit();
 
+    // Puts the camera exactly here, in scene metres (X right, Y up, Z toward the front of the plan), looking at
+    // target, with this vertical field of view in degrees. It stays until clearCamera, setPreset or setAngle.
+    void setCamera(const QVector3D& position, const QVector3D& target, double fieldOfView);
+    // Goes back to the orbit of the named view or the free angle.
+    void clearCamera();
+    bool cameraSet() const { return cameraSet_; }
+    QVector3D cameraPosition() const { return cameraPosition_; }
+    QVector3D cameraTarget() const { return cameraTarget_; }
+    double cameraFov() const { return cameraFov_; }
+    // A point of the build's world (X plan x, Y minus plan y, Z up) as a scene point.
+    static QVector3D fromBuildWorld(double x, double y, double z);
+
+    // Shows only the nodes of the loaded FBX files with these object names, with their children. Every other
+    // node is hidden. An empty list shows everything. When no loaded node has any of the names the scene hides
+    // nothing and showOnlyMatched is 0.
+    void setShowOnly(const QStringList& names);
+    QStringList showOnly() const { return showOnly_; }
+    // How many nodes carried one of the names after the last load: -1 before a load or with no names.
+    int showOnlyMatched() const { return showOnlyMatched_; }
+    // Called by the QML scene after it applied the names.
+    Q_INVOKABLE void reportShowOnly(int matched);
+
     State state() const { return state_; }
     // True when the loaded model has been drawn, or nothing is loaded, or the load failed.
     bool pictureReady() const;
@@ -129,6 +170,11 @@ signals:
     void partVisibleChanged();
     void fitRequested();
     void materialsChanged();
+    void lightingChanged();
+    void cameraChanged();
+    void showOnlyChanged();
+    // The scene counted the nodes that matched the showOnly names.
+    void showOnlyApplied(int matched);
 
 private:
     void startFrameCount();
@@ -166,6 +212,15 @@ private:
     bool useMaterials_ = false;
     bool assetMaterials_ = false;
     QVariantList materials_;
+    QVector3D sunEuler_{-48.0f, 28.0f, 0.0f};
+    double sunScale_ = 1.0;
+    double skyScale_ = 1.0;
+    bool cameraSet_ = false;
+    QVector3D cameraPosition_;
+    QVector3D cameraTarget_;
+    double cameraFov_ = 40.0;
+    QStringList showOnly_;
+    int showOnlyMatched_ = -1;
 };
 
 }

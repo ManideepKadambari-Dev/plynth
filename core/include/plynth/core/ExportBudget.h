@@ -1,0 +1,134 @@
+#pragma once
+
+#include "Status.h"
+
+#include <array>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace plynth {
+
+// The game budget of a project (issue 73): how much one export may hold before the export's "budget" check warns.
+// Saved in project.json "budget" (format 8, optional there: missing reads as the defaults; always written). Every
+// export, both profiles, is measured against it (ExportBudgetReport.h) and it never blocks an export. The two
+// texture sizes are also applied: the export writes no texture with a side larger than its cap (ExportJob.h,
+// textures step). Nothing here is engine specific.
+
+inline constexpr int kDefaultMaterialBudget = 16;
+inline constexpr int kDefaultTextureSize = 2048;
+inline constexpr int kDefaultSmallItemTextureSize = 1024;
+inline constexpr long long kDefaultBuildingTriangles = 3000000;
+inline constexpr long long kDefaultItemTriangles = 150000;
+inline constexpr int kMinBudgetTextureSize = 128;
+inline constexpr int kMaxBudgetTextureSize = 8192;
+// An asset whose largest side is at most this many metres is a small item; its textures get the small cap.
+inline constexpr double kSmallItemSize = 0.5;
+// Two faces closer than this many metres along their normal are touching for hidden face removal.
+inline constexpr double kHiddenFaceGap = 0.02;
+
+struct ExportBudget {
+    int materials = kDefaultMaterialBudget;          // unique materials of building parts (furniture not counted)
+    int textureSize = kDefaultTextureSize;           // largest side of any exported texture, pixels, power of two
+    int smallItemTextureSize = kDefaultSmallItemTextureSize; // for textures only small items use
+    long long buildingTriangles = kDefaultBuildingTriangles; // drawn in the whole export, instances per placement
+    long long itemTriangles = kDefaultItemTriangles;         // one placement of one item
+
+    bool operator==(const ExportBudget&) const = default;
+};
+
+// Checks a budget. InvalidValue with one plain sentence when materials is not 1 to 1000, a texture size is not a
+// power of two from kMinBudgetTextureSize to kMaxBudgetTextureSize, smallItemTextureSize is above textureSize,
+// buildingTriangles is not 1000 to 1000000000, or itemTriangles is not 100 to buildingTriangles.
+Status checkExportBudget(const ExportBudget& budget);
+
+// How the worker reshapes the objects for whatever receives them, in engine neutral words. The plain export uses
+// the defaults; an engine link fills the rest for its engine (UnrealLink.h). ExportJob.h "shaping" says what each
+// does.
+struct ExportShaping {
+    bool removeHiddenFaces = true; // faces nobody can see go, both profiles
+    bool instances = false;        // a repeated asset is written once and placed by the instances file
+    bool splitByFloor = false;     // a joined group mesh is one mesh per floor
+    bool translucentApart = false; // faces with a translucent material go into their own mesh
+    int maxMeshSlots = 0;          // 0: no limit; else no mesh gets more material slots than this
+    bool packOrm = false;          // occlusion, roughness and metallic maps of a material in one image
+
+    bool operator==(const ExportShaping&) const = default;
+};
+
+// What the worker measured, read from its result (ExportJob.h, exportOutput). Every field is optional in the
+// result; missing reads as empty or zero.
+
+// One mesh in a written file.
+struct ExportMeshOutput {
+    std::string name;           // the mesh as named in the file
+    int slotCount = 0;          // material slots on it
+    long long triangles = 0;
+    bool translucent = false;   // at least one slot shows a translucent material
+
+    bool operator==(const ExportMeshOutput&) const = default;
+};
+
+// One texture file the export wrote into Textures/.
+struct ExportTextureOutput {
+    std::string file;           // the file name inside Textures/
+    int width = 0;
+    int height = 0;
+    int sourceWidth = 0;        // the size of the image it came from; equal to width and height when not resized
+    int sourceHeight = 0;
+    long long bytes = 0;
+    std::vector<std::string> packed; // for a packed image the channels in R, G, B order:
+                                     // {"occlusion", "roughness", "metallic"}; empty otherwise
+
+    bool operator==(const ExportTextureOutput&) const = default;
+};
+
+// One item of the export: every placement of one asset, or one generator item.
+struct ExportItemOutput {
+    std::string name;           // the asset id, or the generator item's object name
+    std::string kind;           // "asset" or "generator"
+    int placed = 0;             // placements in the export
+    bool instanced = false;     // written once and placed by the instances file
+    bool smallItem = false;     // largest side at most kSmallItemSize
+    long long triangles = 0;    // of one placement
+
+    bool operator==(const ExportItemOutput&) const = default;
+};
+
+// One placement of an instanced mesh. matrix is the 4 by 4 transform, row by row, in the building's frame (metres,
+// Z up, as building.blend), always with a positive determinant: a mirrored placement uses the mirrored mesh.
+struct ExportPlacement {
+    std::string id;             // the plan id of the item, opening or railing; empty for set dressing
+    std::string group;          // the export group the placement belongs to
+    std::array<double, 16> matrix{};
+
+    bool operator==(const ExportPlacement&) const = default;
+};
+
+// One mesh of the instances file and where it goes.
+struct ExportInstanceMesh {
+    ExportMeshOutput mesh;
+    std::string asset;          // the asset id
+    std::string kind;           // the placed object's plynth_kind: "item", "door", "window", "dressing", "railing"
+    bool mirrored = false;      // the asset mirrored on its own X axis, for mirrored placements
+    std::vector<ExportPlacement> placements;
+
+    bool operator==(const ExportInstanceMesh&) const = default;
+};
+
+struct ExportInstancesOutput {
+    std::string file;           // the instances FBX inside the staging folder
+    long long objects = 0;      // meshes and their collision
+    long long triangles = 0;    // each mesh once
+    std::vector<ExportInstanceMesh> meshes;
+
+    bool operator==(const ExportInstancesOutput&) const = default;
+};
+
+// The name of the instances FBX and of the placements file an export writes when shaping.instances is on.
+inline constexpr std::string_view kInstancesFileSuffix = "_Instances.fbx";
+inline constexpr std::string_view kInstancesDataSuffix = "_instances.json";
+inline constexpr std::string_view kExportInstancesFormat = "plynth-export-instances";
+inline constexpr int kExportInstancesVersion = 1;
+
+}

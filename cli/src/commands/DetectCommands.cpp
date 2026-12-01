@@ -1,4 +1,5 @@
 #include "../Common.h"
+#include "DetectSymbols.h"
 
 #include <plynth/core/commands/DetectionCommands.h>
 #include <plynth/core/detection/Detection.h>
@@ -22,6 +23,8 @@ struct DetectOptions {
     bool noRooms = false;
     bool noOpenings = false;
     bool apply = false;
+    std::string mode;
+    SymbolDetectOptions symbols;
 };
 
 // Rounds to a number of decimals, which hides the small error of the arithmetic in the answer.
@@ -119,6 +122,7 @@ void addProposalLists(Json& json, const DetectionResult& result) {
         item["width"] = rounded(opening.width, 1e2);
         item["hinge"] = std::string(hingeEndName(opening.hinge));
         item["swing"] = std::string(wallSideName(opening.swing));
+        item["fill"] = opening.fill ? Json(*opening.fill) : Json(nullptr);
         item["state"] = stateName(opening.state);
         item["x"] = rounded(a.x + (b.x - a.x) * along, 1e2);
         item["y"] = rounded(a.y + (b.y - a.y) * along, 1e2);
@@ -160,6 +164,14 @@ Json appliedJson(const ApplyDetectionCommand* command) {
 
 // Runs detection on a floor and lists the proposals. With apply, accepts the new ones in one step and saves.
 Answer detect(const RunContext& context, const DetectOptions& given) {
+    if (given.mode == "symbols") {
+        SymbolDetectOptions symbols = given.symbols;
+        symbols.project = given.project;
+        symbols.floor = given.floor;
+        symbols.apply = given.apply;
+        symbols.sensitivity = given.params.sensitivity;
+        return detectSymbolsCommand(context, symbols);
+    }
     const std::string name = "detect";
     DetectOptions options = given;
     options.params.rooms = !options.noRooms;
@@ -252,10 +264,14 @@ Answer detect(const RunContext& context, const DetectOptions& given) {
 std::vector<CommandSpec> detectCommands() {
     CommandSpec detectSpec;
     detectSpec.words = {"detect"};
-    detectSpec.description = "Find walls, rooms and openings in the plan image. With --apply, add them to the plan.";
+    detectSpec.description = "Find walls, rooms and openings in the plan image, or with 'symbols' furniture, railings and stairs. With --apply, add them to the plan.";
     detectSpec.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<DetectOptions>();
         addProjectOption(sub, options->project);
+        sub.add_option("mode", options->mode, "Leave out to find walls, rooms and openings. 'symbols' finds furniture, railings and stairs.")
+            ->type_name("walls|symbols")
+            ->check(CLI::IsMember({"walls", "symbols"}));
+        addSymbolDetectOptions(sub, options->symbols);
         sub.add_option("--floor", options->floor, "Floor id. Default: the first floor.")->type_name("id");
         sub.add_option("--detector", options->detector, "Detector id. Default: orthogonal.")->type_name("id");
         sub.add_option("--min-thickness", options->params.minThickness,

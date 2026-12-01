@@ -164,6 +164,8 @@ An amber band follows the mouse, with the thickness of the wall that would be dr
 
 **Thickness.** A wall drawn from or to an existing point or wall takes the thickness of the wall it joins, so walls that meet match. When both ends join walls of different thickness, the start wins. A wall that joins nothing gets the thickness in the "New walls" box, which the properties panel shows while the Wall tool is active. It starts at 0.2 m and is kept until you close Plynth. The amber band shows the thickness the wall will get. Changing a wall's thickness later in the properties panel changes only that wall.
 
+**Straight walls become one wall.** When a wall you draw starts or ends on the end point of an existing wall and the two run in a straight line, have the same thickness, height and materials, and no third wall ends there, they become one wall with no break. A wall drawn between two such walls joins all three. It is part of the same undo step as the drawing, and the older wall keeps its id. If the end point is merged away, the chain ends there. A wall at an angle, of another thickness or at a corner stays separate.
+
 **Splitting rooms.** A wall drawn across a room, from one point of its outline to another through its inside, splits the room in two in the same step. The part with the larger area keeps the room. The other part becomes a new room with the same type, materials and dressing setting, and furniture and lights standing in it move to it. A wall that only touches a room at one point, or runs outside it, leaves the room as it is. Ctrl+Z makes it one room again.
 
 Every wall is one undo step, even when it also made new points or cut another wall. Ctrl+Z removes the wall and puts the cut wall back together. If you undo, redo or reload while a chain is open, the chain ends.
@@ -176,6 +178,7 @@ Press V for the Select tool. It is the tool you start with.
 - Drag a point to move it. The walls at the point follow. It snaps like a click of the Wall tool: onto other points and walls, lined up with nearby points (a dashed line shows it), and to the grid. Shift keeps its move straight, and Ctrl moves it freely. A whole drag is one undo step.
 - Drop a dragged point on another point or on a wall to join it there. Its walls then run to that point, or to a new point that cuts the wall in two, and take the thickness of the wall they join. If that makes a wall cut a room in two, the room is split as when drawing. The drag and the join are one undo step. A dragged point does not snap where it cannot be joined, such as the other end of its own wall, or a place where two walls would then join the same two points.
 - Right click a wall and choose **Split here** to cut it in two at that place. A new point appears there, which you can drag or draw from. Openings and rooms stay with the right piece. A place covered by an opening cannot be split, and the status bar says so.
+- Two straight walls that meet end to end in a line become one wall with no seam. Drop a dragged point on the point where the walls meet and they merge on their own, as part of the same undo step. Or right click one of the walls and choose **Join walls** (when the other wall meets it, or was the one selected before the click, the menu offers it). The walls must be straight and in a line, have the same thickness and height and the same inside and outside materials, and no third wall may end at that point. The first wall keeps its id. Openings, wall items, slat screens and cladding zones move onto the merged wall and stay where they were. When the walls cannot be joined, the status bar says why, for example that the materials differ. Undo splits them back as they were.
 - Drag an opening along its wall to move it. See "Openings".
 - Drag a piece of furniture to move it, or the round handle beyond its front edge to turn it. See "Editing furniture".
 - Drag the blue ring in the middle of a selected wall to bend it. See "Curved walls".
@@ -257,6 +260,18 @@ A shape that cannot take the opening's size is refused, and the status bar or th
 - **Delete** with Delete, Backspace, Edit > Delete or the Delete button. One undo brings it back.
 
 When the Shape, Type, Hinge or Swing box has focus, typing a letter jumps to the matching entry, as in any list. It does not switch tools.
+
+### Fitting doors and windows
+
+A door or window from the catalog is fitted into its opening, and the Fitting rows on the opening's page set how. They show for doors and windows, not for plain openings.
+
+- **Fit** picks how the asset fills the opening. **Stretch** fits its width and height to the opening and keeps its depth, as older plans do. **Keep proportions** scales it evenly to the largest size that fits, centred across the opening and standing on the sill. **Repeat** is for windows only: it places copies side by side across the opening, as many as the opening is wider than one copy, each stretched to its share. **Leaf only** is for an asset that is just a leaf or a sash: it is stretched to the opening less a 5 cm frame, and Plynth builds its own frame round it.
+- **Plynth frame** is Plynth's own frame round the catalog asset. **Automatic** builds it for Leaf only and not for the other fits. **On** and **Off** override that.
+- **Casing** (doors) and **Sill trim** (windows) are the trim round this opening. **Automatic** follows the project's trim settings, **On** and **Off** override them for this opening only.
+- **Casing profile** is the shape of this door's casing. **Project default** uses the project's profile.
+- **Depth** is where the middle of the door or window sits across the wall, in metres from the wall's centre line toward its right side, looking from the wall's first point to its second. **Outside** and **Inside** put it flush with that face of the wall, **Centre** puts it on the centre line, and **Default** clears the depth. Type a number to place it anywhere within half the wall's thickness. Dragging or typing in the box is one undo step.
+
+On the plan, the door leaf, swing arc or window lines move across the wall with the depth. Repeat on a door, or a depth beyond the wall, is refused and the reason shows in amber under the rows. The wall view does not show the depth. The 3D build does.
 
 ### When an opening fits
 
@@ -350,6 +365,16 @@ Change a number and press Enter. Each box is one undo step per visit.
 **Swapping.** Press **Swap asset...** (or Edit > Swap item asset...). The picker opens at the item, starting at its room's categories. Pick another asset. The new one takes the item's place, turn, id and room. Its size is the new asset's size. A wall item stays flat on its wall and keeps the height of its centre. Esc cancels. Swapping works for a missing asset too, and is how you fix one.
 
 **Deleting.** Select the item and press Delete or Backspace, or use Edit > Delete or the Delete button. One undo brings it back. Deleting a room does not delete the furniture in it. The items stay and show no room. Adding a room gives it the items that stand inside it and have none, so rooms found by detection pick up their furniture. Deleting a wall does not delete the wall items on it either. They stay where they were, as floor items. See "Deleting".
+
+### Changing the look of a placed asset
+
+Select an item and find the **Look** group in the Properties panel. It changes one placed item. The asset in the library and other items of the same asset stay as they are.
+
+- **Materials.** Each material slot of the asset has a row with a swatch. Click it and pick a material from the library. The slot then shows that material on this item. **Reset** beside the row takes it off, and the slot shows the asset's own material again.
+- **Parts.** Each part of the asset has a switch. Untick it to hide the part, for example the cushions of a sofa. Tick it to show the part again. Part names come from the model, such as `sofa_01`, so the materials a part uses are written after its name in brackets to help you tell the parts apart.
+- **Reset look.** Takes every material and every hidden part off the item in one step.
+
+Each change is one undo step. The 3D view and the export show the change after the next build. Swapping the asset of an item, or turning it into a generator, clears its look. An asset imported before parts were listed shows "This asset was imported before parts were listed". Refresh it in the Assets window to hide its parts. From the command line, `item look`, `item material` and `item hide` do the same.
 
 ## Items on other items
 
@@ -489,6 +514,24 @@ The stair's whole outline is cut out of the slab, the ceilings below and the roo
 
 A selected stair is amber. Drag its move handle to move it and its rotate handle to turn it. Each drag is one undo step. Delete removes the stair. The **Steps** material picks the material of the steps. Without one, the project default for stairs is used, oak planks to start with.
 
+### Stairs from the catalog
+
+A stair can be built from one asset of the library instead of Plynth's own steps, for a stair with a shape of its own, such as a timber stair with open treads and a rail. Select the stair and choose **Asset** in **Built by** in the Properties panel. A list opens with the assets of the category stair first. Turn on **Show all assets** to list every asset. Pick one and the stair is built from it. Choose **Plynth steps** to go back. A ramp cannot use an asset.
+
+The stair's **Type** still says what kind of stair the asset is: Straight, L shape, U shape or Spiral. Set the type to match the asset. **Turn** says which way an L, U or spiral asset turns. The asset is never mirrored.
+
+**How the asset must be made.** Like every asset, its pivot is the bottom centre of its box. The bottom step is at the front and the stair climbs toward the back. A straight or spiral stair leaves at its back. An L leaves on its turn side near the back. A U comes back out at its front, on its turn side. An asset made another way round is turned once with `assets orient` on the command line.
+
+**Where it goes.** The middle of the asset's front edge goes where the bottom step of a Plynth stair would start, with its back toward the climb. The asset keeps its size on the plan. The box of the asset is the hole cut in the slab, the ceilings below and the floors above, so there is clear height all along the climb. On the plan the stair is drawn as that box, with the asset's name and an arrow along the walk line. The guard round the hole stays open on the side where the stair arrives, and on the upper floor the outline follows the box. Plynth builds no side railings, cheeks or step lights for an asset stair, because the asset brings its own.
+
+**The top step.** **Top step height** is the height of the asset's top step above its bottom. Plynth guesses it from the asset's highest flat place and, when the asset has none, from its height. If the guess is wrong, set it, so the top step meets the floor above. The asset is stretched in height only, never on the plan, so the floor above is met. Plynth stretches it by 10 percent at most. Under that limit the panel says how many percent it stretches. Beyond it the asset stops at 10 percent, and the stair gets a warning that says how far the top step misses the floor above. Pick another asset, or change the ceiling height or the top step height.
+
+**The look.** The **Look** rows of a stair work as they do for furniture. Each material slot of the asset can take a library material, and **Reset** shows the asset's own material again. Each part has a switch to show or hide it, and **Reset look** takes every change off. Changes show in the 3D view after the next build.
+
+**What follows a swap.** Choosing another asset, or going back to Plynth steps, moves the hole, the guard round it and the outline on the floor above to the new box, and takes the look off. Picking the same asset again keeps the look and takes the size the library has now. If the asset is changed in the library later, the stair warns that the asset was resized, and keeps the size it has until you pick the asset again. If the asset is missing or broken, the build makes Plynth's steps for that stair instead, and says so in the Build report.
+
+**Walls.** The box of the asset is checked like any stair outline. A stair that crosses a wall, stands partly outside the floor, or arrives outside every room gets the warnings below.
+
 ### Stair problems
 
 The Properties panel lists the problems of a stair, and the Build report window shows them too. A stair with a warning is still built.
@@ -500,6 +543,9 @@ The Properties panel lists the problems of a stair, and the Build report window 
 | Stair arrives outside every room | warning | The top of the stair is not inside any room of the floor above. |
 | Stair has no floor above | error | The floor above was removed. The stair is left out. Add a floor again, or remove the stair. |
 | Unknown stair type | error | The plan names a type this copy of Plynth does not have. The stair is left out. |
+| Stair asset stretched too far | warning | The asset would have to stretch more than 10 percent to meet the floor above. The message says how far the top step misses. |
+| Stair asset resized | warning | The asset has another size in the library than the stair kept. Pick the asset again to take the new size. |
+| Stair asset missing or broken | error | The asset is not in the library or cannot be read. Plynth's own steps are built instead. |
 
 ## Roofs
 
@@ -658,6 +704,15 @@ To fence a deck, click the deck instead. Plynth puts railings along its open edg
 - **Material** is for the posts, rails and infill. **Glass material** is for the glass panels.
 
 If the style is not installed, the railing is built with posts and rails and an amber line says so. A railing whose deck was removed stands on its base height.
+
+### Railings from your own assets
+
+Two pickers in the Railing group put catalog assets into the railing. Each lists **None** and every ready asset of your library.
+
+- **Post asset** stands at every post place instead of the style's posts. The rails and the shoe stay.
+- **Panel asset** repeats between the posts instead of the style's bars, spindles, glass or cables. Each gap gets as many copies as fit its width, stretched a little to fill it.
+
+Pick None to go back to the style's own parts. Each pick is one undo step. If an asset is later removed from the library, the picker still shows its name and says it is not in the catalog.
 
 Columns are not railings. They are generators. The sample generators include round, square and tapered columns. Place one like furniture, then change its height and size in the Properties panel.
 
@@ -827,6 +882,26 @@ Leaving the tool throws the proposals away. Nothing is added to the plan until y
 
 If detection cannot run, the panel says why in amber, for example when the plan has no scale or the image could not be read. While a command line session is editing the project, the Detect tool is off.
 
+### Furniture, railings and stairs
+
+The Detect tool also looks for drawn furniture, railings and stairs. They are listed under the wall settings, in the group "Furniture, railings and stairs". Nothing is added until you click **Add furniture, railings and stairs**.
+
+- **Furniture.** Beds, sofas, tables with chairs, toilets, basins, baths, showers, kitchen counters, stoves and fridges are recognised by their drawn shapes. Closed shapes inside rooms that match nothing are listed as plain footprints.
+- **Railings.** Thin lines along the open edges of balconies and decks.
+- **Stairs.** Evenly spaced tread lines. When an arrow is drawn, it sets the direction. Without one the direction is a guess, and the list says "check the direction".
+
+Each kind has its own list with a tick for every proposal. Untick a proposal to leave it out. On the plan, proposals are dashed blue outlines. Furniture with no asset yet is amber, an unticked proposal is faint, and the selected one is drawn thicker. Something the plan already has is listed as "already on the plan" and is never added twice.
+
+Click a proposal to edit it under "Selected proposal". For furniture you can change the kind, the width and depth, the rotation and the asset. For a railing you can change the height, and for a stair the width and the rotation.
+
+**Furniture needs an asset.** A piece of furniture becomes an item of an asset from your library. Plynth picks the asset of the right kind whose shape is closest to the drawing, and takes its real size. When the library has nothing of that kind, or the proposal is a plain footprint, the list says "needs an asset". Pick one from the Asset box. Furniture with no asset is not added. Without a library no asset can be picked, so only railings and stairs are added.
+
+**Minimum match** is how well a drawing must match a symbol to be listed. Raise it to list fewer proposals. Untick "Find furniture, railings and stairs" to look for walls only.
+
+Clicking the add button adds every ticked, new proposal in one step, and one Ctrl+Z removes all of them. Railings are added with no deck and the posts and rails style. Stairs are added as straight stairs. Set their type, turn and rise afterwards in the stair properties. A stair on the top floor is refused, as when you place one by hand.
+
+The Detector box also offers **Wall area** when it is installed. It fills walls drawn as two thin outlines first, so such a wall is found as one wall. Sliding doors found in the image are counted in the status line.
+
 ## Deleting
 
 Select something and press Delete or Backspace, use Edit > Delete, or use the Delete button under the selection in the properties panel. One undo brings everything back.
@@ -873,6 +948,8 @@ Building turns the plan into a real 3D building. Plynth starts Blender in the ba
 **To build**, press the blue **Build** button in the bar above the plan, press Ctrl+B, or use **Build > Build**. The project has to be saved first. If it never was, Plynth asks "The project has to be saved before it can be built. Save it now?" The build uses what is in the window, saved or not, so you do not need to save after every edit.
 
 While it runs, the bar shows a progress bar and the step it is on, for example "Cutting openings", with a **Cancel** button. Cancel stops the build. The last building stays as it was, so a cancelled or failed build never leaves you with half a file. A small flat takes a few seconds. Many openings and a large plan take longer, because every opening is cut one at a time. You can look at the plan while you wait, but you cannot start a second build.
+
+**Small edits build fast.** After a build, Plynth remembers each floor. When you change only some floors, the next build makes only those floors again and keeps the others, so a small edit shows in seconds. Plynth builds everything instead when it is not sure the shortcut is safe: the first build, a change to settings or materials, a floor added or removed, a building with library furniture, doors or windows, generators, a site, set dressing or light strips, or any problem during the shortcut. The result is the same either way. **Build > Build everything** forces a full build, and so does `plynth build --full`.
 
 When a build finishes, the 3D view opens by itself and the bar says "Built at 10:42 in 8.2 s". If you change the plan afterwards, the bar says "The plan changed since this build". Build again to catch up. If Blender fails, the bar says "The last build failed. See the Build report window." and the Build report window says why.
 
@@ -939,6 +1016,22 @@ The background is the theme's ground color, the same as behind the plan, and the
 The overlay on the plan draws only the shown floor.
 
 Before the first build the 3D view says "Build the plan to see it in 3D. (Ctrl+B)". That is not an error. When a project is opened again, the 3D view shows the last build, with the files in `preview` when they are there and `building.fbx` when they are not.
+
+## Sun and sky
+
+The 3D view, the build and the renders share one sun and one sky light, saved with the project. Set them in the **Sun and sky** group of the side panel (select nothing to see it). **View > Sun in 3D** and **View > Sky light in 3D** turn each on or off. Game exports and engine links carry neither, because a game level has its own sun.
+
+- **Sun** and **Sky light:** turn each on or off. With the sun off, only the sky lights the building.
+- **Sun place:** **Time of day** works the sun's place out from the time, the latitude and north. **Direction** lets you type the azimuth and the elevation instead.
+- **Time:** drag the slider to move the sun through the day and watch the shadows turn in the 3D view. The time is solar time, so 12:00 is the sun at its highest. One drag is one undo step.
+- **Latitude:** degrees north of the equator, negative in the south, up to 66. The sun climbs higher near the equator.
+- **North:** the direction of north on the plan, in degrees clockwise from the top of the plan image. The small compass in the top right corner of the plan points the same way. Hide it with **View > Compass on plan**.
+- **Azimuth** and **Elevation:** in Direction mode, where the sun stands in degrees clockwise from north, and how high above the horizon. 90 is east for the azimuth, and straight overhead for the elevation.
+- **Sun strength** and **Sky strength:** 1 is normal daylight. 0 puts the light out, and the top is 10.
+
+The model uses the day of the equinox, so the same settings always give the same light. In Time of day mode, a time when the sun is below the horizon is refused, and the group says so. In Direction mode the elevation is at least 2 degrees.
+
+The 3D view follows the settings at once. The build puts the same sun and sky into `building.blend`, and renders use them. The same settings are available from the command line with `plynth lighting`.
 
 ## Check build
 
@@ -1106,6 +1199,20 @@ Models from different places differ in size, orientation and where their middle 
 
 Your original file is not changed. The cleaned model is saved as `asset.blend` in `Library\assets\items\<id>\`, with `asset.fbx` for the live preview, `thumb.png` and an `info.json` that holds the name, categories, tags and license.
 
+### Import options and Turn upright
+
+A model that lies on its back or its side, such as one made with Y up, can be turned while it is imported, or later.
+
+**Options on every import.** The Import button and drag and drop open a small **Import options** window before anything is queued. It starts from the options you used last in this session. The Fab zip window has the same options for each zip, and `plynth assets import` has them as `--rotate-x`, `--rotate-y`, `--bake-size` and `--no-surface-bake`. Files that arrive in the inbox folder are imported with the default options. The options are:
+
+- **Turn X** and **Turn Y.** 0, 90, 180 or 270 degrees. The model is turned about X first, then about Y, before it is cleaned. A model lying on its back usually needs Turn X at 90. The usual turn about Z (`--rotate`) still comes last.
+- **Bake size.** The pixels across a texture that Plynth makes by baking a material, from 256 to 4096. The default is 1024. Larger is sharper and slower.
+- **Bake over the model's surface.** On by default. A material whose nodes use object or generated coordinates, such as a procedural brick, is baked over the model itself, so the maps look as the material did on the model. Off, it is baked over a flat square and the asset keeps the warning "material approximated". A material that depends on the view, such as a Fresnel mix, is still approximated.
+
+**Turn upright, for an asset already in the library.** Select the asset in the Assets window and press **Turn upright**. Pick Turn X, Turn Y and Turn Z (0, 90, 180 or 270; at least one must not be 0) and press **Turn**. The turn joins the import queue. Blender cleans the model again from its own `asset.blend`, then the size, the live 3D model and the thumbnail are made again. The name, categories, tags and license stay.
+
+**Update sizes.** Items already placed keep their old size when the asset is turned. When the job ends and the open project uses the asset, Plynth asks "Update the size of the 3 placed items?". **Update sizes** gives every placed item of that asset the new size. It is one step in Undo. **Not now** leaves the items as they are, and you can update one from its properties later.
+
 ### Warnings
 
 Problems with a model never stop an import. They show in amber under the asset's details and in the `warnings` list of the command line:
@@ -1175,6 +1282,10 @@ Open it with **Catalog > Materials catalog** (Ctrl+Shift+M), or click **Material
 - **Group.** "All groups", "Uncategorized", or one group. The built-in groups are floor, wall, ceiling, exterior, trim, door, glass and metal. **Add group**, **Rename** and **Remove** change the list. The eight built-in groups cannot be renamed or removed (the tooltip says "Built-in groups cannot be renamed or removed."). Your own groups can, and a material can still be moved between groups. Removing a group takes it off every material that has it. The materials stay.
 
 A count under the controls says how many materials match. Each tile shows the thumbnail and the name.
+
+### Material classes
+
+Every material has a class that says what it is made of: metal, wood, stone, brick, concrete, plaster, ceramic, glass, fabric, plastic, ground, light or other. A group says where a material goes, a class says what it is. Engine links make one parent material for each class, so a change to that parent in the engine reaches every material of the class. In the Materials window, pick the class in the **Class** list of the details, and use the class list under the group filter to show one class. In the import screen, **Class** starts on Guess, which takes the class from material.json, else from the name, tags and groups. Materials made before classes existed get a guessed class until you change it.
 
 ### The thumbnail
 
@@ -1386,6 +1497,40 @@ A Fab zip with one plain model, with no versions, goes through the normal import
 
 An item from BlenderKit or Fab is a normal asset or material. It shows in the catalog and works in plans like any other. It remembers where it came from: the address for BlenderKit, the zip's file name for Fab. The license is set from the store: BlenderKit gives the item's license, and a zip imported from the Fab card gets the card's **License** (Royalty free by default). A Fab zip that came in another way gets Unknown. You can change any license in the catalog. Remember that the store's own terms apply to your use of the item.
 
+## Styles
+
+A style changes the look of the whole house with one choice. It can set the project's default materials, the trim (skirting, cornices and the like), the roof type and shape, the style of every drawn railing and the frames, casings and sills of every window. Whatever a style leaves out stays as it is. Plynth comes with three: Cottage, Modern and Industrial. Your own styles are kept in the `styles` folder of your library.
+
+Open **Edit > Style...**. The list shows the built in styles and yours. Choose one to read what it sets. A style whose roof type, railing style or trim profile is not available on this machine is greyed, and its tooltip says what is missing.
+
+- **Apply** puts the style on the whole project as one undo step. By default it also clears the materials set on single walls, rooms, roof sections, stairs, decks and railings for the surfaces the style sets, so the whole house follows it. Tick **Keep materials set on single objects** to change only the project defaults and leave what you set by hand.
+- **Save current as style...** keeps the look of this project as a style of your own. It asks for a name and a short note. A name that belongs to a built in style is refused. A name you used before asks if it should be replaced.
+- **Remove** deletes a style of your own. Built in styles cannot be removed. Projects that used the style keep their look.
+
+From the command line the same things are `plynth style list`, `show`, `apply`, `save` and `remove`.
+
+## Furnishing a room
+
+**Furnish this room** fills a room with furniture from your library in one step: a bedroom gets a bed, a wardrobe and, in a big room, a desk and chair; a living room gets a TV, a sofa facing it, a coffee table and more. The items stand on the floor with their backs to the walls, clear of doors, windows and each other, with free floor in front where the piece needs it. Only assets that are measured and in the right categories are used. Each item is an ordinary item afterwards: move, turn, swap or delete it as you like.
+
+There are two ways in:
+
+- Right click a room with the Select tool. **Furnish this room** uses the preset that suits the room's type. **Furnish as** lets you pick another preset: Bedroom, Living room, Kitchen or Office. **Try another furnishing** takes back the furnishing you just made and places other assets of the same kind.
+- Select the room and use the **Furnish** group in Properties: choose a preset (the first choice follows the room's type), set a **Seed**, and press **Furnish this room**. The same seed always gives the same result. **Try another** takes back the last furnishing and furnishes again with the next seed. It works only while the furnishing is still the last change you made.
+
+The status bar says how many items were placed and, when a slot found nothing that fits (a room too small, or no asset of that kind in the library), why. The whole furnishing is one undo step. From the command line it is `plynth room furnish` and `plynth room presets`.
+
+## Changing many parts at once
+
+**Edit > Change many...** picks parts by rule and changes them together, for example every window on the south side, every sofa, or every bedroom.
+
+1. Choose what to change: walls, doors, windows and openings, furniture items, or rooms.
+2. Set the rules. **Floor** and **Room** work for every kind. **Side of the house** (walls and openings) uses the compass of the plan, with the project's north from the lighting settings: a wall is on a side when its outside face points that way. Walls between two rooms and loose walls have no side. **Type** is door, window or plain for openings, and the room type for rooms. **Asset** is the asset id for items, or the frame asset for openings.
+3. The line under the rules says how many parts match. Nothing changes yet.
+4. Tick what to change, set its new value and press **Apply**. Walls take thickness, height (or back to the ceiling height) and the inside and outside material. Openings take type, shape, width, height, sill and frame asset. Items take a new asset and keep their place. Rooms take a type and the floor, wall and ceiling materials. An empty material or asset clears the value.
+
+All matching parts change as one undo step. If one part is refused, for example a shape that cannot take an opening's size, none of them change and the window says why. From the command line this is `plynth select list` and `plynth select set`.
+
 ## Materials on walls, rooms and the project
 
 Every built surface gets a material by one set of rules. The most specific setting wins.
@@ -1444,11 +1589,19 @@ Everything goes into the project's `export` folder:
 - `Textures`, the images the FBX uses and no others. The names are `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg` and `OakPlanks_Normal.png`. A surface with no material gets a plain image named after its slot.
 - `export_report.json`, the report of the last export. It lists the checks, the files and the time.
 
-The FBX holds only relative texture paths. You can copy or move the whole `export` folder anywhere, and the textures are still found as long as `Textures` stays beside the FBX. Textures keep their full size. Only the 3D view uses smaller copies.
+The FBX holds only relative texture paths. You can copy or move the whole `export` folder anywhere, and the textures are still found as long as `Textures` stays beside the FBX. No texture is larger than the game budget allows (see "Game budget"); the 3D view uses even smaller copies.
 
 **Open folder** in the Export window, or **Build > Open export folder**, shows the folder in Explorer. The folder can be deleted at any time. A new export replaces the old files. An export that is blocked by a failed check leaves the old files exactly as they were, so check the time in the tab to know which export is on disk.
 
 The Export window shows the last export: when it ran, how long it took, the result, the number of objects and triangles, and the file paths. A grouped export lists each file with its group's name. If the plan changed after the last build, the "Build is up to date" check fails. Build again, then export. The window shows the last export again when you open the project later. If you built again since that export, an amber line says the export was made from an older build; export again to bring the files up to date. The window decides this the same way `plynth export` does, so the line also shows when the last build is newer than the export report.
+
+### Plan sheets
+
+A plan sheet is one floor drawn on paper for printing or handing on: the walls with their doors and windows cut out, the stairs, each room's name with its floor area (and its size when it is a plain rectangle), dimension lines along the top and the left, and a title block with the project name, the floor, the scale and the list of rooms. It is a clean black and white drawing with no plan image under it.
+
+Use **Build > Export plan sheets (PDF)** or **Export plan sheets (SVG)**. One file is written for each floor into `export\sheets`, named `<Name>_<Floor>.pdf`, for example `My_Flat_2_f1.pdf`. It needs no build and no Blender, and it works on the plan as you see it now, saved or not, once the project has a folder. PDF opens in any viewer and prints as it is. SVG is for editing in a drawing program or for putting on a web page.
+
+Plynth picks the paper (A3, turned to fit the plan) and the usual scale, such as 1:50 or 1:100, so the whole floor fits. The scale is written in the title block. A floor with no walls has nothing to draw and is refused. From the command line the same thing is `plynth export sheets`, which also takes A4 paper, one floor, and another folder.
 
 ### Export anyway
 
@@ -1541,6 +1694,43 @@ Floors, ceilings, thresholds, slabs, stairs, roofs and furniture are not in the 
 - Unreal's axes are not Blender's. The FBX import turns the model to suit Unreal, and the layout numbers have to be turned the same way. Expect the Y sign to flip, so a placement at (x, y, z) would go to (x*100, -y*100, z*100) and the turn would go the other way, -rotation_z_degrees. Treat this as a first guess.
 
 To check the signs, import the walls file (or the single file) and the kit file with the same import settings, place one corner piece and one wall piece from the layout, and see whether they sit on the walls. If they are mirrored or turned, change the signs once. The same signs then hold for every placement, because every file shares one origin.
+
+## Game budget
+
+A game engine runs well only when a building stays inside some limits. The game budget is five numbers saved with the project, and every export is measured against them. They only warn, so an export is never blocked by a number. The two texture sizes are the exception, because they are also applied to the files.
+
+**The numbers.** In the Export window, under **Game budget**:
+
+| Number | Default | What it limits |
+|---|---|---|
+| Materials | 16 | Different materials on the building's parts. Furniture and other items are listed but not counted. |
+| Texture size | 2048 px | The largest side of any texture the export writes. |
+| Small item texture | 1024 px | The same for textures only a small item uses, an item no longer than half a metre on its largest side, such as a cup or a lamp. |
+| Building triangles | 3 million | Triangles drawn in the whole export. A repeated item counts once for each place it stands. |
+| Item triangles | 150 000 | Triangles in one placed item. |
+
+Change a number and it is saved with the project, and you can undo it. **Use defaults** puts all five back. Texture sizes are powers of two from 128 to 8192, and the small item size cannot be above the other. On the command line, `plynth export budget` shows and sets the same numbers.
+
+**What the export tells you.** After an export or a check, the window lists what the export held against the budget: the materials against the limit, the material slots (and the mesh with the most), the triangles drawn and stored, the items over their limit, the repeated meshes with their placements, the hidden faces removed, and every texture with its size. A texture that was made smaller says "resized from" and its first size. A value over its limit is amber, and the quality list gains a "Game budget" check that warns in the same cases. The report file, `export_report.json`, holds the same numbers.
+
+**What the export does to textures.** Both the plain export and the Unreal Engine link:
+
+- Make a picture smaller when a side is above its limit, to the nearest power of two that keeps its shape. A 4096 pixel picture becomes 2048, and one that is 1000 by 600 becomes 1024 by 512. Pictures that are already small are left alone.
+- Write a picture once when two materials or assets use the same one.
+
+The picture files you gave Plynth are never changed. Only the copies in `Textures` are.
+
+**What the export does to hidden faces.** Both profiles remove faces nobody can see: the end of a wall that sits inside another wall, the underside of a floor lying on a slab, and the top of a wall under the next floor's slab. Faces a camera can see are kept, including the sides of door and window openings and all glass. The building looks the same in the file and has fewer triangles. The number removed is in the list.
+
+**What the Unreal Engine link adds.** The plain FBX stays as it is. When you send to Unreal, the link also:
+
+- Writes each repeated item, such as ten identical chairs or the windows of one kind, once, in `<Name>_Instances.fbx`. Their places are in `<Name>_instances.json`. In Unreal each becomes one instanced static mesh with all its placements, so it is drawn once with many copies. A mirrored door or window uses a mirrored copy of the mesh. An item with its own look, or an asset used only once, stays a real copy in its group.
+- Turns Nanite on for the building meshes, except those with see-through faces. Glass cannot use Nanite, so it goes into its own mesh.
+- Splits a building into one mesh for each floor, and glass apart, with no more than 64 material slots on any one mesh, so every mesh can use Nanite.
+- Sets collision to simple shapes used as complex, so the engine keeps the collision made from the building and does not read the render mesh.
+- Packs occlusion, roughness and metallic of a material into one picture (an `_ORM` texture), so a material needs fewer pictures.
+
+**Mesh names since version 0.2.0.** A building used to be one mesh called `SM_<Name>`. It is now one mesh for each floor, `SM_<Name>_<floor>`, for example `SM_<Name>_f1` and `SM_<Name>_f2`, and the see-through faces of a floor go into a mesh ending `_Glass`. A floor with more than 64 slots has its rest in meshes ending `_2`, `_3` and so on. The building's actor in the level is found again by its label, an actor from 0.2.0 included, and an actor you moved stays where you put it.
 
 ## Unreal Engine link
 
@@ -1694,6 +1884,94 @@ The room type is written with a capital at each word: `guest_room` gives `GuestR
 If one slot would show two different materials, each gets the material added. With oak floors in one bedroom and tiles in another, you get `Bedroom_Floor_OakPlanks` and `Bedroom_Floor_GreyTile`. A surface with no material gets `_Neutral`. Furniture materials are named `<Asset>_<Material>`, for example `Sofa_Fabric`.
 
 The same names are used in `building.blend` and in `building.fbx`. Builds from earlier versions used the catalog ids as material names, such as `oak_planks`. Build again to get the slot names, and assign your own materials again once.
+
+## Changing a material in your engine
+
+The slots above are the ones in `building.blend` and in the 3D view. An export goes further: every wall face and every other part of the building gets a slot of its own, so you can put a different material on one wall side, one door or one roof plane in your engine without touching the rest.
+
+After an export, the **Material slots** list in the Export window shows each slot with a plain description and a **Copy** button for its name. In your engine, open the mesh's Details panel, find the Materials list and look for that name. In Unreal Engine, paste it into the search box of the Materials list. The same list is on the command line with `plynth export slots`.
+
+Every slot starts with the material it would have shown before, so nothing looks different until you change one.
+
+### Slot names
+
+A name is made from plan ids only. It never holds a room type, a label or a material, so renaming a room or changing a material in Plynth does not rename a slot.
+
+| Part | Slot |
+|---|---|
+| A wall face | `Wall_<wall>_Left` or `Wall_<wall>_Right`, for example `Wall_w3_Left` |
+| Tops and bottoms of the walls of a floor | `WallTop_<floor>` |
+| A door or window threshold | `Threshold_<opening>` |
+| A door or window part | `Door_<opening>`, `Frame_<opening>`, `Glass_<opening>`, `Handle_<opening>` |
+| A room's floor and ceiling | `Floor_<room>`, `Ceiling_<room>` |
+| A slab | `SlabEdge_<floor>`, `StairWell_<floor>`, `SlabSoffit_<floor>` |
+| A stair, railing or guard | `Stair_<stair>`, `Railing_<id>`, `Guard_<stair>` |
+| A roof | `Roof_<floor>_<NN>_<PP>` for each covering plane, and `Fascia_`, `RoofSoffit_`, `Gable_` and `Glazing_` followed by `<floor>_<NN>` |
+| Skirting, cornice, casing and sills | `Skirting_<floor>`, `Cornice_<floor>`, `Casing_<floor>`, `Sill_<floor>` |
+
+Left and right are seen when you walk along the wall from its start point to its end. The start is the end where you began drawing the wall. A side that faces two rooms is still one slot. The end faces and the reveals of an opening go with the side that looks into the same room.
+
+Furniture and other placed items keep the slots of their own asset. Ten placed sofas of one asset share their slots, so a change on the sofa's fabric changes all ten.
+
+### What stays after an update
+
+Plynth never keeps your engine materials. The engine does. When you build and export again and the link updates your project, a slot that has the same name keeps the material you put on it, as long as it is not Plynth's own material or the engine's default.
+
+- **Stays:** a slot whose wall, opening, room, stair or roof still has the same id. Moving a wall, changing its height or thickness, changing a material in Plynth and renaming a room all keep the names.
+- **Does not stay:** a wall that you delete, split or redraw gets a new id, so its faces get new slots and start with the plain material. The material you put on the old slot is reported as gone. The same holds for a deleted opening, room, stair or railing.
+
+Some slot names depend on counts that can change. If you add a roof section, the roof numbers of the sections after it can move, and so can the plane number of a covering face when the roof's shape changes. Check the list after such an edit.
+
+## Materials in Unreal Engine
+
+The Unreal Engine link makes real, adjustable materials, not flat copies. Everything below is made inside your Unreal project, under `Content/Plynth/<building name>/Materials/`. Switch **Pack with materials** off and none of it is made.
+
+### The materials file
+
+Every export, plain or for a link, writes `export\<Name>_materials.json` beside the FBX files. It lists each Plynth material of the building once, with its class (see "Material classes"), its texture files, whether it is opaque, cut out (masked) or see-through (translucent), whether it shows both sides, and the settings below. It also lists every material slot of the meshes and the material each one shows. It does not belong to Unreal: any engine or script can read it, and a link for another engine makes its materials from the same file. `plynth export slots` prints it. Plynth never reads it back.
+
+### Parents and class instances
+
+Unreal gets three parent materials, `M_Plynth_Opaque`, `M_Plynth_Masked` and `M_Plynth_Translucent`, with every setting and feature below. On top of them, Plynth makes one **class instance** for each class the building uses, for example `MI_Class_Wood`, and one **material instance** for each Plynth material, for example `MI_OakPlanks`, whose parent is its class instance. A material used both on one side and on both sides gets two instances.
+
+- Plynth sets on a material instance only its textures, its plain values, its size in the world and the glow of light strips. Every other setting is left unset, so the class instance decides.
+- A class instance is made when it is missing and is never changed again. Change it to change every material of that class at once. Delete it and Plynth makes it again with its defaults at the next send.
+- A material instance you changed is yours. Plynth leaves it as it is, warns that it did, and does not delete it, even when the material is no longer in the building. Change a Plynth value in Plynth and the instance you did not touch is updated.
+
+### Settings
+
+Each material has these settings, all at their neutral value from Plynth. Change them in Unreal on the material instance or on its class instance.
+
+| Setting | What it does |
+|---|---|
+| `UseWorldMapping`, `WorldTileSize` | Lay the picture on the surface by its place in the world instead of the mesh's UVs. The size is the material's tile size in metres. |
+| `Tiling`, `Offset`, `Rotation` | Scale, move and turn the picture. Rotation is in degrees. |
+| `Tint` | Multiplies the base color. |
+| `RoughnessScale`, `MetallicScale` | Scale the roughness and metallic values or pictures. |
+| `NormalStrength`, `OcclusionStrength` | How strong the normal map and the occlusion map are. |
+
+### Feature switches
+
+These are switched off. Turn one on in a material instance, or in a class instance for all its materials, and give it the pictures it needs. Plynth has no picture for them yet, except the glow of light strips.
+
+| Switch | Parameters it adds |
+|---|---|
+| `UseHeight` | `HeightMap`, `HeightScale`, `ParallaxSteps`: depth in the surface (parallax occlusion). |
+| `UseEmissive` | `UseEmissiveMap`, `EmissiveMap`, `EmissiveColor`, `EmissiveStrength`: a glow. Plynth turns this on by itself for light strips. |
+| `UseDetailNormal` | `DetailNormalMap`, `DetailTiling`, `DetailNormalStrength`: a fine normal map laid over the first. |
+| `UseMacroVariation` | `MacroVariationMap`, `MacroScale`, `MacroStrength`: a large soft pattern that breaks up repeats. It has a noise picture ready. |
+| `UsePackedORM` | `ORMMap`: one picture with occlusion in red, roughness in green and metallic in blue, in place of the three. |
+| `UseSubsurface` | `SubsurfaceColor`, `SubsurfaceOpacity`: light passing into a surface such as leaves or wax. |
+| `UseClearCoat` | `ClearCoat`, `ClearCoatRoughness`: a glossy layer, for varnish or car paint. |
+| `UseRefraction` | `RefractionIOR` (1.5 for glass): bends what is seen through glass. Translucent parent only. |
+
+Open a material instance, tick the switch and fill the parameters that appear. Subsurface and clear coat change the material's shading model inside the parent, so they work on the parent that holds them without a second material.
+
+### Swapping a slot
+
+To put your own material on one part, open the mesh in Unreal, find the slot in the Materials list (see "Changing a material in your engine") and choose your material. At the next send Plynth leaves a slot that holds a material of yours, a material that is neither Plynth's for this building nor the engine's default, and puts it back after the mesh is imported again. The last report lists each such slot as **kept**, or as **gone** when its wall or part no longer exists. The command line prints the same list as `user_slots`.
+
+Plynth's own instances (`MI_<name>`) are not swaps. An older build's `MI_<Slot>` assets are removed at the next send, like any asset the building no longer has.
 
 ## Importing the FBX into another tool
 

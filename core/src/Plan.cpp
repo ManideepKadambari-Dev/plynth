@@ -5,6 +5,7 @@
 #include "plynth/core/Stairs.h"
 
 #include "IdSource.h"
+#include "StairAssetCheck.h"
 
 #include <algorithm>
 #include <cmath>
@@ -260,8 +261,69 @@ Status checkOpenings(const Floor& floor, const std::string& floorPath, IdSet& se
         if (!nonNegative(o.sill)) return fail(ErrorCode::InvalidValue, "The opening sill must be zero or more.", base + "/sill");
         if (auto s = checkOptionalName(o.frame, "frame", base + "/frame"); !s.ok()) return s;
         if (auto s = checkOptionalName(o.fill, "fill", base + "/fill"); !s.ok()) return s;
+        if (o.fit == OpeningFit::Repeat && o.type != OpeningType::Window) {
+            return fail(ErrorCode::InvalidValue, "Only a window can repeat its asset across the opening.", base + "/fit");
+        }
+        if (auto s = checkOptionalName(o.trim.casingProfile, "casing profile", base + "/trim/casing_profile"); !s.ok()) return s;
+        if (o.depth && (!std::isfinite(*o.depth) || std::abs(*o.depth) > kMaxOpeningDepth + 1e-9)) {
+            return fail(ErrorCode::InvalidValue, "The opening depth must be from -1 to 1 metre.", base + "/depth");
+        }
     }
     return {};
+}
+
+// Says whether a slot name has no control characters.
+bool plainText(std::string_view text)
+{
+    for (char c : text) {
+        const auto u = static_cast<unsigned char>(c);
+        if (u < 0x20 || u == 0x7f) return false;
+    }
+    return true;
+}
+
+// Checks a look: library materials on slots and hidden parts. noun is "item" or "stair" for the messages. An empty
+// base gives no place in the status.
+Status checkLookLists(const std::vector<ItemMaterial>& materials, const std::vector<std::string>& hiddenParts,
+                      const std::string& base, const std::string& noun)
+{
+    const auto place = [&base](const std::string& path) { return base.empty() ? std::string() : base + path; };
+    for (std::size_t i = 0; i < materials.size(); ++i) {
+        const ItemMaterial& m = materials[i];
+        const std::string at = place("/materials/" + std::to_string(i));
+        if (m.slot.empty() || m.slot.size() > kMaxItemSlotLength || !plainText(m.slot)) {
+            return fail(ErrorCode::InvalidValue, "The material slot must be 1 to 128 characters with no control characters.",
+                        at.empty() ? at : at + "/slot");
+        }
+        if (!isValidName(m.material)) {
+            return fail(ErrorCode::InvalidValue, "The material \"" + m.material + "\" is not a valid name.",
+                        at.empty() ? at : at + "/material");
+        }
+        if (i > 0 && !(materials[i - 1].slot < m.slot)) {
+            return fail(ErrorCode::InvalidValue, "The " + noun + " materials must be sorted by slot, each slot once.",
+                        at.empty() ? at : at + "/slot");
+        }
+    }
+    for (std::size_t i = 0; i < hiddenParts.size(); ++i) {
+        const std::string at = place("/hidden_parts/" + std::to_string(i));
+        if (!isValidName(hiddenParts[i])) {
+            return fail(ErrorCode::InvalidValue, "The hidden part \"" + hiddenParts[i] + "\" is not a valid name.", at);
+        }
+        if (i > 0 && !(hiddenParts[i - 1] < hiddenParts[i])) {
+            return fail(ErrorCode::InvalidValue, "The hidden parts must be sorted, each once.", at);
+        }
+    }
+    return {};
+}
+
+// Checks the library materials and hidden parts of one asset item.
+Status checkItemLook(const Item& it, const std::string& base)
+{
+    if (isGeneratorItem(it) && (!it.materials.empty() || !it.hiddenParts.empty())) {
+        return fail(ErrorCode::InvalidValue, "A generator item has no materials or hidden parts.",
+                    base + (it.materials.empty() ? "/hidden_parts" : "/materials"));
+    }
+    return checkLookLists(it.materials, it.hiddenParts, base, "item");
 }
 
 // Says whether a text is a generator or parameter name: a lowercase letter first, then lowercase letters,
@@ -357,6 +419,7 @@ Status checkItems(const Floor& floor, const std::string& floorPath, IdSet& seen)
         if (!positive(it.size.height)) {
             return fail(ErrorCode::InvalidValue, "The item height must be a number above zero.", base + "/size/height");
         }
+        if (auto s = checkItemLook(it, base); !s.ok()) return s;
         if (it.on) {
             if (*it.on == it.id) {
                 return fail(ErrorCode::InvalidValue, "The item " + it.id + " cannot stand on itself.", base + "/on");
@@ -394,6 +457,7 @@ Status checkStairs(const Floor& floor, const std::string& floorPath, IdSet& seen
         if (st.rise && !inRange(*st.rise, 0.1, 6.0)) {
             return fail(ErrorCode::InvalidValue, "The stair rise must be from 0.1 to 6 metres.", base + "/rise");
         }
+        if (auto s = checkStairAssetValues(st, base); !s.ok()) return s;
     }
     return {};
 }
@@ -486,6 +550,8 @@ Status checkRailings(const Floor& floor, const std::string& floorPath, IdSet& se
         if (!isValidName(r.style)) return fail(ErrorCode::InvalidValue, "The railing style is not a valid name.", base + "/style");
         if (auto s = checkOptionalName(r.material, "material", base + "/material"); !s.ok()) return s;
         if (auto s = checkOptionalName(r.glassMaterial, "material", base + "/glass_material"); !s.ok()) return s;
+        if (auto s = checkOptionalName(r.postAsset, "post asset", base + "/post_asset"); !s.ok()) return s;
+        if (auto s = checkOptionalName(r.panelAsset, "panel asset", base + "/panel_asset"); !s.ok()) return s;
     }
     return {};
 }
@@ -754,6 +820,31 @@ const Opening* findOpening(const Floor& floor, std::string_view id) { return fin
 // Says whether an item runs a generator rather than placing an asset.
 bool isGeneratorItem(const Item& item) { return item.generator.has_value(); }
 
+// Checks the asset of a stair.
+Status checkStairAssetValues(const Stair& stair, const std::string& base)
+{
+    if (!stair.asset) return {};
+    const StairAsset& a = *stair.asset;
+    const auto place = [&base](const char* path) { return base.empty() ? std::string() : base + "/asset" + path; };
+    if (stair.type == kRampStairId) return fail(ErrorCode::InvalidValue, "A ramp cannot use a stair asset.", place(""));
+    if (!isValidName(a.id)) {
+        return fail(ErrorCode::InvalidValue, "The stair asset \"" + a.id + "\" is not a valid name.", place("/id"));
+    }
+    const auto side = [&](double value, const char* name) -> Status {
+        if (std::isfinite(value) && value > 0.0) return {};
+        return fail(ErrorCode::InvalidValue, std::string("The stair asset ") + name + " must be a number above 0.",
+                    place((std::string("/size/") + name).c_str()));
+    };
+    if (auto s = side(a.size.width, "width"); !s.ok()) return s;
+    if (auto s = side(a.size.depth, "depth"); !s.ok()) return s;
+    if (auto s = side(a.size.height, "height"); !s.ok()) return s;
+    if (!std::isfinite(a.top) || !(a.top > 0.0) || a.top > a.size.height + 1e-9) {
+        return fail(ErrorCode::InvalidValue, "The height of the stair asset's top step must be above 0 and at most its height.",
+                    place("/top"));
+    }
+    return checkLookLists(a.materials, a.hiddenParts, base.empty() ? base : base + "/asset", "stair");
+}
+
 Stair* findStair(Floor& floor, std::string_view id) { return findById(floor.stairs, id); }
 const Stair* findStair(const Floor& floor, std::string_view id) { return findById(floor.stairs, id); }
 LightMarker* findLight(Floor& floor, std::string_view id) { return findById(floor.lights, id); }
@@ -957,6 +1048,28 @@ std::optional<OpeningType> openingTypeFromName(std::string_view name)
     if (name == "door") return OpeningType::Door;
     if (name == "window") return OpeningType::Window;
     if (name == "plain") return OpeningType::Plain;
+    return std::nullopt;
+}
+
+// The name used in files for an opening fit.
+std::string_view openingFitName(OpeningFit fit)
+{
+    switch (fit) {
+    case OpeningFit::Stretch: return "stretch";
+    case OpeningFit::KeepProportions: return "keep_proportions";
+    case OpeningFit::Repeat: return "repeat";
+    case OpeningFit::LeafOnly: return "leaf_only";
+    }
+    return "stretch";
+}
+
+// The opening fit for a name used in files.
+std::optional<OpeningFit> openingFitFromName(std::string_view name)
+{
+    if (name == "stretch") return OpeningFit::Stretch;
+    if (name == "keep_proportions") return OpeningFit::KeepProportions;
+    if (name == "repeat") return OpeningFit::Repeat;
+    if (name == "leaf_only") return OpeningFit::LeafOnly;
     return std::nullopt;
 }
 

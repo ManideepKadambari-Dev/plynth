@@ -6,12 +6,12 @@ from ..errors import LinkError
 from ..registry import step
 
 
-# Imports each texture of the job into Textures/ with the compression and sRGB of its channel.
+# Imports each texture of the materials file into Textures/ with the compression and sRGB of its channel.
 @step("textures", 50, "material_failed", applies=lambda ctx: ctx.pack)
 def run(ctx):
-    if ctx.job["textures"]:
+    if ctx.texture_list:
         ue.make_folder(ctx.textures_folder)
-    for texture in ctx.job["textures"]:
+    for texture in ctx.texture_list:
         filename = ctx.source(texture["file"])
         if not os.path.isfile(filename):
             raise LinkError("material_failed", "The texture file %s is missing." % filename)

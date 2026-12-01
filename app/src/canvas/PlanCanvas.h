@@ -19,6 +19,7 @@ class QGraphicsScene;
 
 namespace plynth::app {
 
+class Compass;
 class Tool;
 
 // One wall of the overlay: its band as drawn, with curves and rounded corners, in scene units (image pixels).
@@ -104,6 +105,7 @@ struct OverlayStair {
     bool problem = false;
     bool ramp = false;
     QString slope;   // a ramp's slope as text, such as "15.0 %"
+    QString asset;   // the name of the asset an asset stair is built from, empty for steps
 };
 
 // One roof section of the shown floor, in scene units. id is "<floor id>:<index>", the way Selection holds it.
@@ -295,14 +297,46 @@ struct ProposalOpening {
     bool swingRight = true;
 };
 
+// One proposed piece of furniture: its footprint corners, back right first and front last, in scene units. An
+// unticked one is drawn faint, one with no asset yet in amber, and the selected one thicker.
+struct ProposalFurniture {
+    QPolygonF footprint;
+    bool ticked = true;
+    bool needsAsset = false;
+    bool selected = false;
+};
+
+// One proposed railing line in scene units.
+struct ProposalRailing {
+    QPolygonF line;
+    bool closed = false;
+    bool ticked = true;
+    bool selected = false;
+};
+
+// One proposed stair: the four corners of its treads, the bottom edge first, so the climb runs from the first
+// two corners toward the last two.
+struct ProposalStair {
+    QPolygonF footprint;
+    bool ticked = true;
+    bool selected = false;
+};
+
 // Everything the canvas draws for detection proposals: only the new ones, as a dashed blue preview.
 struct ProposalOverlay {
     QVector<ProposalWall> walls;
     QVector<QPointF> points;
     QVector<QVector<QPolygonF>> rooms;
     QVector<ProposalOpening> openings;
+    QVector<ProposalFurniture> furniture;
+    QVector<ProposalRailing> railings;
+    QVector<ProposalStair> stairs;
 
-    bool isEmpty() const { return walls.isEmpty() && rooms.isEmpty() && openings.isEmpty(); }
+    bool isEmpty() const
+    {
+        return walls.isEmpty() && rooms.isEmpty() && openings.isEmpty() && furniture.isEmpty() &&
+               railings.isEmpty() && stairs.isEmpty();
+    }
 };
 
 // The plan sheet: shows one plan image and lets the user pan and zoom it.
@@ -364,6 +398,9 @@ public:
     // whether it is drawn. An empty image draws nothing.
     void setBuilding3d(const QImage& image, const QRectF& sceneRect);
     void setBuilding3dShown(bool shown);
+    // The compass in the top right corner of the plan: its north in degrees clockwise from up, and whether it shows.
+    void setNorth(double degrees);
+    void setCompassShown(bool shown);
     // Image alignment: while on, a left drag moves the plan image and the arrow keys nudge it. The canvas only
     // reports the gestures; the tools turn them into commands.
     void setAlignMode(bool on);
@@ -412,6 +449,7 @@ protected:
     void focusOutEvent(QFocusEvent* event) override;
     void enterEvent(QEnterEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void placeCompass();
     void showEvent(QShowEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
@@ -466,6 +504,8 @@ private:
     QImage building3d_;
     QRectF building3dRect_;
     bool building3dShown_ = false;
+    Compass* compass_ = nullptr;
+    bool compassShown_ = true;
     SelectionKind selectionKind_ = SelectionKind::None;
     QString selectionId_;
     double gridStep_ = 0.0;

@@ -5,6 +5,7 @@
 #include "canvas/RailingPaint.h"
 #include "canvas/StairPaint.h"
 #include "building/ProblemMark.h"
+#include "canvas/Compass.h"
 #include "theme/Theme.h"
 #include "tools/Tool.h"
 
@@ -129,6 +130,9 @@ PlanCanvas::PlanCanvas(QWidget* parent)
     setFocusPolicy(Qt::StrongFocus);
     setDragMode(QGraphicsView::NoDrag);
     setMouseTracking(true);
+    compass_ = new Compass(viewport());
+    compass_->resize(compass_->sizeHint());
+    placeCompass();
     viewport()->setMouseTracking(true);
     setToolTip(tr("Plan sheet. Wheel zooms at the cursor. Middle drag or Space and drag pans."));
     emptyText_ = defaultEmptyText();
@@ -1463,6 +1467,51 @@ void PlanCanvas::paintProposals(QPainter* painter)
         }
     }
 
+    // Furniture, railings and stairs. Unticked ones are faint, furniture with no asset is amber, the selected
+    // one is thicker.
+    const auto symbolPen = [&](bool ticked, bool selected, bool amber) {
+        QColor color = amber ? t.signalAmber() : t.signalBlue();
+        color.setAlpha(ticked ? t.proposalLineAlpha() : t.proposalLineAlpha() / 3);
+        QPen pen(color, selected ? 3.0 : 1.5);
+        pen.setDashPattern({double(t.proposalDash()), double(t.proposalDash())});
+        pen.setCapStyle(Qt::FlatCap);
+        return pen;
+    };
+    QColor symbolFill = t.signalBlue();
+    symbolFill.setAlpha(t.proposalFillAlpha());
+    for (const ProposalFurniture& piece : proposals_.furniture) {
+        if (piece.footprint.size() < 4)
+            continue;
+        painter->setPen(symbolPen(piece.ticked, piece.selected, piece.needsAsset));
+        painter->setBrush(piece.ticked ? QBrush(symbolFill) : QBrush(Qt::NoBrush));
+        painter->drawPolygon(view.map(piece.footprint));
+        // A line from the middle to the front edge shows which way it faces.
+        const QPointF middle = (piece.footprint[0] + piece.footprint[2]) / 2.0;
+        const QPointF frontMiddle = (piece.footprint[2] + piece.footprint[3]) / 2.0;
+        painter->drawLine(view.map(middle), view.map(frontMiddle));
+    }
+    painter->setBrush(Qt::NoBrush);
+    for (const ProposalRailing& railing : proposals_.railings) {
+        if (railing.line.size() < 2)
+            continue;
+        painter->setPen(symbolPen(railing.ticked, railing.selected, false));
+        QPolygonF line = railing.line;
+        if (railing.closed)
+            line << railing.line.first();
+        painter->drawPolyline(view.map(line));
+    }
+    for (const ProposalStair& stair : proposals_.stairs) {
+        if (stair.footprint.size() < 4)
+            continue;
+        painter->setPen(symbolPen(stair.ticked, stair.selected, false));
+        painter->setBrush(stair.ticked ? QBrush(symbolFill) : QBrush(Qt::NoBrush));
+        painter->drawPolygon(view.map(stair.footprint));
+        const QPointF bottom = (stair.footprint[0] + stair.footprint[1]) / 2.0;
+        const QPointF top = (stair.footprint[2] + stair.footprint[3]) / 2.0;
+        painter->drawLine(view.map(bottom), view.map(top));
+        painter->setBrush(Qt::NoBrush);
+    }
+
     painter->setPen(solid);
     const double radius = t.pointDot() / 2.0 + 1.0;
     for (const QPointF& point : proposals_.points)
@@ -1751,12 +1800,34 @@ void PlanCanvas::enterEvent(QEnterEvent* event)
 void PlanCanvas::resizeEvent(QResizeEvent* event)
 {
     QGraphicsView::resizeEvent(event);
+    placeCompass();
     if (!hasImage())
         return;
     if (fitMode_)
         applyFit();
     else
         updateSceneRect();
+}
+
+// Turns the compass arrow.
+void PlanCanvas::setNorth(double degrees)
+{
+    compass_->setNorth(degrees);
+}
+
+// Shows or hides the compass.
+void PlanCanvas::setCompassShown(bool shown)
+{
+    compassShown_ = shown;
+    compass_->setVisible(shown);
+}
+
+// Puts the compass in the top right corner of the view.
+void PlanCanvas::placeCompass()
+{
+    const int margin = Theme::instance().unit() * 3;
+    compass_->move(viewport()->width() - compass_->width() - margin, margin);
+    compass_->raise();
 }
 
 // Fits once the real size is known, in case the image was loaded before the first show.

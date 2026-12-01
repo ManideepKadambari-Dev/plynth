@@ -7,11 +7,16 @@
 #include <plynth/core/Geometry.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/Rooms.h>
+#include <plynth/core/catalog/AssetInfo.h>
 #include <plynth/core/catalog/CatalogChecks.h>
+#include <plynth/core/catalog/ItemOverrides.h>
+#include <plynth/core/catalog/MaterialCatalog.h>
 #include <plynth/core/catalog/ItemAssets.h>
 #include <plynth/core/catalog/MaterialRescan.h>
 #include <plynth/core/commands/GeneratorCommands.h>
 #include <plynth/core/commands/ItemCommands.h>
+#include <plynth/core/commands/ItemOverrideCommands.h>
+#include <plynth/core/commands/StackCommands.h>
 
 #include <algorithm>
 #include <cmath>
@@ -107,6 +112,13 @@ struct DetachOptions {
     std::string id;
 };
 
+struct PutUnderOptions {
+    std::string project;
+    std::string library;
+    std::string dropped;
+    std::string other;
+};
+
 struct ParamsOptions {
     std::string project;
     std::string library;
@@ -115,6 +127,29 @@ struct ParamsOptions {
     bool reset = false;
     bool fit = false;
     bool strict = false;
+};
+
+struct LookOptions {
+    std::string project;
+    std::string library;
+    std::string id;
+    bool reset = false;
+};
+
+struct MaterialOptions {
+    std::string project;
+    std::string library;
+    std::string id;
+    std::string slot;
+    std::string material;
+};
+
+struct HideOptions {
+    std::string project;
+    std::string library;
+    std::string id;
+    std::string part;
+    bool show = false;
 };
 
 struct RemoveOptions {
@@ -886,6 +921,33 @@ Answer itemDetach(const RunContext& context, const DetachOptions& options) {
     });
 }
 
+// Puts the other item on the dropped one. When the dropped item stood on the other one, the two change places.
+Answer itemPutUnder(const RunContext& context, const PutUnderOptions& options) {
+    const std::string command = "item put-under";
+    if (options.dropped == options.other) {
+        return failure(command, fail(ErrorCode::InvalidValue, "The item " + options.dropped + " cannot go under itself."));
+    }
+    return editProject(command, context, options.project, [&](Document& document) {
+        Answer failed;
+        if (resolveItem(command, document.plan(), options.dropped, failed) == nullptr ||
+            resolveItem(command, document.plan(), options.other, failed) == nullptr) {
+            return failed;
+        }
+        ItemLibrary lib;
+        if (!openItemLibrary(command, context, options.library, lib, failed)) {
+            return failed;
+        }
+        if (!runCommand(command, document, std::make_unique<PutItemUnderCommand>(options.dropped, options.other),
+                        failed)) {
+            return failed;
+        }
+        Answer answer = itemAnswer(command, document, options.other, lib, false);
+        const Floor* floor = findFloorContaining(document.plan(), options.dropped);
+        answer.result["dropped"] = itemEntry(*floor, *findItem(*floor, options.dropped), lib);
+        return answer;
+    });
+}
+
 // Changes the values of a generator item, puts its defaults back, or fits them to the generator as it is now.
 Answer itemParams(const RunContext& context, const ParamsOptions& options) {
     const std::string command = "item params";
@@ -945,6 +1007,241 @@ Answer itemParams(const RunContext& context, const ParamsOptions& options) {
 // Removes an item.
 Answer itemRemove(const RunContext& context, const RemoveOptions& options) {
     return removeCascade("item remove", "item", context, options.project, options.id);
+}
+
+// Fills info with the asset of an item, for the look commands. Returns false with failed filled when the item
+// runs a generator, the library is not there, the asset is not in it or its info cannot be read.
+bool readItemAsset(const std::string& command, const RunContext& context, const std::string& libraryOption,
+                   const Item& item, ItemLibrary& lib, AssetInfo& info, Answer& failed) {
+    if (isGeneratorItem(item)) {
+        failed = failure(command, fail(ErrorCode::InvalidValue,
+                                       "Item " + item.id + " runs a generator, so it has no materials or parts."));
+        return false;
+    }
+    if (!openItemLibrary(command, context, libraryOption, lib, failed, true)) {
+        return false;
+    }
+    const std::optional<AssetRecord> record = lib.opened.catalog->asset(item.asset);
+    if (!record) {
+        failed = failure(command, fail(ErrorCode::NotFound, "The asset " + item.asset + " of item " + item.id +
+                                                                " is not in the library."));
+        return false;
+    }
+    if (record->state == AssetState::Broken) {
+        failed = failure(command, fail(ErrorCode::InvalidValue,
+                                       "The asset " + item.asset + " is broken: " + record->problem));
+        return false;
+    }
+    const AssetInfoRead read = readAssetInfo(record->folder / "info.json", record->id);
+    if (!read.status.ok()) {
+        failed = failure(command, read.status);
+        return false;
+    }
+    info = read.info;
+    return true;
+}
+
+// The material set on a slot of an item, or null.
+Json slotMaterialJson(const Item& item, const std::string& slot) {
+    for (const ItemMaterial& entry : item.materials) {
+        if (entry.slot == slot) {
+            return entry.material;
+        }
+    }
+    return nullptr;
+}
+
+// The look of an item: each slot of the asset with its material and each part with whether it is hidden. info
+// is null when the asset is not known, and then only what the item itself holds is listed. Slots and parts the
+// item mentions but the asset no longer has are listed with in_asset false.
+Json lookEntry(const Item& item, const AssetInfo* info) {
+    Json slots = Json::array();
+    std::vector<std::string> seen;
+    if (info != nullptr) {
+        for (const std::string& slot : info->materials) {
+            Json entry = Json::object();
+            entry["slot"] = slot;
+            entry["material"] = slotMaterialJson(item, slot);
+            entry["in_asset"] = true;
+            slots.push_back(std::move(entry));
+            seen.push_back(slot);
+        }
+    }
+    for (const ItemMaterial& own : item.materials) {
+        if (std::ranges::find(seen, own.slot) == seen.end()) {
+            Json entry = Json::object();
+            entry["slot"] = own.slot;
+            entry["material"] = own.material;
+            entry["in_asset"] = info != nullptr ? Json(false) : Json(nullptr);
+            slots.push_back(std::move(entry));
+        }
+    }
+
+    const bool partsKnown = info != nullptr && info->parts.has_value();
+    Json parts = Json::array();
+    std::vector<std::string> seenParts;
+    if (partsKnown) {
+        for (const AssetPart& part : *info->parts) {
+            Json entry = Json::object();
+            entry["part"] = part.name;
+            entry["hidden"] = std::ranges::find(item.hiddenParts, part.name) != item.hiddenParts.end();
+            entry["materials"] = part.materials;
+            entry["in_asset"] = true;
+            parts.push_back(std::move(entry));
+            seenParts.push_back(part.name);
+        }
+    }
+    for (const std::string& hidden : item.hiddenParts) {
+        if (std::ranges::find(seenParts, hidden) == seenParts.end()) {
+            Json entry = Json::object();
+            entry["part"] = hidden;
+            entry["hidden"] = true;
+            entry["materials"] = Json::array();
+            entry["in_asset"] = partsKnown ? Json(false) : Json(nullptr);
+            parts.push_back(std::move(entry));
+        }
+    }
+
+    Json out = Json::object();
+    out["item"] = item.id;
+    out["asset"] = item.asset;
+    out["parts_known"] = partsKnown;
+    out["slots"] = std::move(slots);
+    out["parts"] = std::move(parts);
+    out["customised"] = !item.materials.empty() || !item.hiddenParts.empty();
+    return out;
+}
+
+// The answer of a look command: the look of the item as it is now, with the look problems as warnings.
+Answer lookAnswer(const std::string& command, const Document& document, const Id& id, const AssetInfo* info) {
+    const Floor* floor = findFloorContaining(document.plan(), id);
+    const Item* item = floor == nullptr ? nullptr : findItem(*floor, id);
+    if (item == nullptr) {
+        return failure(command, fail(ErrorCode::NotFound, "There is no item " + id + "."));
+    }
+    Answer answer = success(command, lookEntry(*item, info));
+    if (info != nullptr) {
+        for (const BuildProblem& problem : itemLookProblems(*floor, *item, *info)) {
+            answer.warnings.push_back({problem.code, problem.message});
+        }
+    }
+    return answer;
+}
+
+// Shows the slots and parts of an asset item with what is set on them, or takes every setting off with --reset.
+Answer itemLook(const RunContext& context, const LookOptions& options) {
+    const std::string command = "item look";
+    if (options.reset) {
+        return editProject(command, context, options.project, [&](Document& document) {
+            Answer failed;
+            const Item* item = resolveItem(command, document.plan(), options.id, failed);
+            if (item == nullptr) {
+                return failed;
+            }
+            if (isGeneratorItem(*item)) {
+                return failure(command, fail(ErrorCode::InvalidValue, "Item " + options.id +
+                                                                          " runs a generator, so it has no look to reset."));
+            }
+            if (!runCommand(command, document, std::make_unique<ResetItemLookCommand>(options.id), failed)) {
+                return failed;
+            }
+            ItemLibrary lib;
+            AssetInfo info;
+            Answer unused;
+            const bool known = readItemAsset(command, context, options.library, *item, lib, info, unused);
+            return lookAnswer(command, document, options.id, known ? &info : nullptr);
+        });
+    }
+    Document document;
+    Answer failed;
+    if (!openProject(command, resolveProjectFolder(context, options.project), document, failed, true)) {
+        return failed;
+    }
+    const Item* item = resolveItem(command, document.plan(), options.id, failed);
+    if (item == nullptr) {
+        return failed;
+    }
+    ItemLibrary lib;
+    AssetInfo info;
+    if (!readItemAsset(command, context, options.library, *item, lib, info, failed)) {
+        return failed;
+    }
+    return lookAnswer(command, document, options.id, &info);
+}
+
+// Puts a library material on one slot of an asset item, or takes it off with none.
+Answer itemMaterial(const RunContext& context, const MaterialOptions& options) {
+    const std::string command = "item material";
+    const bool clear = options.material == "none";
+    Answer invalid;
+    if (!clear && !checkIdArgument(command, options.material, invalid)) {
+        return invalid;
+    }
+    return editProject(command, context, options.project, [&](Document& document) {
+        Answer failed;
+        const Item* item = resolveItem(command, document.plan(), options.id, failed);
+        if (item == nullptr) {
+            return failed;
+        }
+        ItemLibrary lib;
+        AssetInfo info;
+        if (!readItemAsset(command, context, options.library, *item, lib, info, failed)) {
+            return failed;
+        }
+        const bool held = !slotMaterialJson(*item, options.slot).is_null();
+        if (!(clear && held)) {
+            const Status slot = checkItemSlot(info, options.slot);
+            if (!slot.ok()) {
+                return failure(command, slot);
+            }
+        }
+        std::optional<std::string> material;
+        if (!clear) {
+            OpenedMaterialCatalog materials;
+            if (!openMaterialCatalog(command, context, options.library, materials, failed)) {
+                return failed;
+            }
+            const MaterialForUse usable = materialForUse(*materials.catalog, options.material);
+            if (!usable.status.ok()) {
+                return failure(command, usable.status);
+            }
+            material = options.material;
+        }
+        if (!runCommand(command, document, std::make_unique<SetItemMaterialCommand>(options.id, options.slot, material),
+                        failed)) {
+            return failed;
+        }
+        return lookAnswer(command, document, options.id, &info);
+    });
+}
+
+// Hides one part of an asset item, or shows it again with --show.
+Answer itemHide(const RunContext& context, const HideOptions& options) {
+    const std::string command = "item hide";
+    return editProject(command, context, options.project, [&](Document& document) {
+        Answer failed;
+        const Item* item = resolveItem(command, document.plan(), options.id, failed);
+        if (item == nullptr) {
+            return failed;
+        }
+        ItemLibrary lib;
+        AssetInfo info;
+        if (!readItemAsset(command, context, options.library, *item, lib, info, failed)) {
+            return failed;
+        }
+        const bool hiddenNow = std::ranges::find(item->hiddenParts, options.part) != item->hiddenParts.end();
+        if (!(options.show && hiddenNow)) {
+            const Status part = checkItemPart(info, options.part);
+            if (!part.ok()) {
+                return failure(command, part);
+            }
+        }
+        if (!runCommand(command, document,
+                        std::make_unique<SetItemPartHiddenCommand>(options.id, options.part, !options.show), failed)) {
+            return failed;
+        }
+        return lookAnswer(command, document, options.id, &info);
+    });
 }
 
 // Adds the --strict flag.
@@ -1120,6 +1417,18 @@ std::vector<CommandSpec> itemCommands() {
         return [options](const RunContext& context) { return itemDetach(context, *options); };
     };
 
+    CommandSpec putUnder;
+    putUnder.words = {"item", "put-under"};
+    putUnder.description = "Put the other item on the dropped one. If the dropped one stood on it, they change places.";
+    putUnder.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<PutUnderOptions>();
+        addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
+        sub.add_option("dropped", options->dropped, "Id of the item that stays where it is.")->type_name("id")->required();
+        sub.add_option("other", options->other, "Id of the item that goes on top of it.")->type_name("id")->required();
+        return [options](const RunContext& context) { return itemPutUnder(context, *options); };
+    };
+
     CommandSpec remove;
     remove.words = {"item", "remove"};
     remove.description = "Remove an item.";
@@ -1130,7 +1439,52 @@ std::vector<CommandSpec> itemCommands() {
         return [options](const RunContext& context) { return itemRemove(context, *options); };
     };
 
-    return {place, list, show, move, rotate, swap, params, attach, detach, remove};
+    CommandSpec look;
+    look.words = {"item", "look"};
+    look.description =
+        "Show the material slots and parts of an asset item with what is set on them, or take every setting off.";
+    look.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<LookOptions>();
+        addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
+        sub.add_option("id", options->id, "Id of the item.")->type_name("id")->required();
+        sub.add_flag("--reset", options->reset, "Take every material and every hidden part off the item.");
+        return [options](const RunContext& context) { return itemLook(context, *options); };
+    };
+
+    CommandSpec material;
+    material.words = {"item", "material"};
+    material.description = "Put a library material on one material slot of an asset item, or take it off.";
+    material.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<MaterialOptions>();
+        addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
+        sub.add_option("id", options->id, "Id of the item.")->type_name("id")->required();
+        sub.add_option("--slot", options->slot, "Name of a material slot of the asset. item look lists them.")
+            ->type_name("name")
+            ->required();
+        sub.add_option("--material", options->material, "Material id, or none to show the asset's own material.")
+            ->type_name("id|none")
+            ->required();
+        return [options](const RunContext& context) { return itemMaterial(context, *options); };
+    };
+
+    CommandSpec hide;
+    hide.words = {"item", "hide"};
+    hide.description = "Hide one part of an asset item, or show it again with --show.";
+    hide.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<HideOptions>();
+        addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
+        sub.add_option("id", options->id, "Id of the item.")->type_name("id")->required();
+        sub.add_option("--part", options->part, "Name of a part of the asset. item look lists them.")
+            ->type_name("name")
+            ->required();
+        sub.add_flag("--show", options->show, "Show the part again instead of hiding it.");
+        return [options](const RunContext& context) { return itemHide(context, *options); };
+    };
+
+    return {place, list, show, move, rotate, swap, params, attach, detach, putUnder, remove, look, material, hide};
 }
 
 }

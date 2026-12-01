@@ -20,8 +20,11 @@ def check_params(params):
     scale = params.get("scale", 1.0)
     if isinstance(scale, bool) or not isinstance(scale, (int, float)) or scale <= 0:
         raise WorkerError("bad_job", "The scale must be above zero.")
-    if params.get("rotate_z", 0) not in (0, 90, 180, 270):
-        raise WorkerError("bad_job", "The rotation must be 0, 90, 180 or 270.")
+    for key in ("rotate_x", "rotate_y", "rotate_z"):
+        if params.get(key, 0) not in (0, 90, 180, 270):
+            raise WorkerError("bad_job", "The rotation must be 0, 90, 180 or 270.")
+    if not isinstance(params.get("surface_bake", False), bool):
+        raise WorkerError("bad_job", "surface_bake must be true or false.")
     if not isinstance(params.get("triangle_warning"), int):
         raise WorkerError("bad_job", "The job has no triangle warning limit.")
     if params.get("bake_size", 1024) not in BAKE_SIZES:
@@ -57,6 +60,7 @@ def run(ctx):
         "material_maps": ctx.state.get("material_maps", []),
         "thumbnail": ctx.state["thumbnail"],
         "supports": ctx.state.get("supports", []),
+        "parts": ctx.state.get("parts", []),
     }
 
 

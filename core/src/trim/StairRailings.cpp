@@ -243,9 +243,11 @@ std::vector<StairRailing> stairRailings(const Plan& plan, const TrimSettings& se
             if (!stair.railing) continue;
             const StairLayout layout = stairLayout(plan, floor, stair);
             if (!layout.status.ok()) continue;
-            StairRailing sides = stairSides(floor, stair, layout, elevations[i], settings, profile);
-            sides.profileMissing = missing;
-            if (!sides.sweeps.empty()) out.push_back(std::move(sides));
+            if (!stair.asset) {
+                StairRailing sides = stairSides(floor, stair, layout, elevations[i], settings, profile);
+                sides.profileMissing = missing;
+                if (!sides.sweeps.empty()) out.push_back(std::move(sides));
+            }
             const Floor* above = findFloor(plan, layout.toFloor);
             const auto upper = floorIndex(plan, layout.toFloor);
             if (!above || !upper || *upper >= elevations.size()) continue;

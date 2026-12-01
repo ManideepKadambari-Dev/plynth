@@ -2,6 +2,7 @@
 
 #include "../Status.h"
 #include "Importer.h"
+#include "MaterialClass.h"
 
 #include <filesystem>
 #include <memory>
@@ -48,6 +49,10 @@ struct MaterialImportPlan {
     // The material to take from a .blend when the importer knows it (a fetched BlenderKit material). The
     // request's blendMaterial wins over it. Empty for the only one.
     std::string blendMaterial;
+    // What the source itself says about the material, used when the request and material.json say nothing:
+    // tags (valid catalog tags), and the class guessed from the source's words (OpenStores.h).
+    std::vector<std::string> tags;
+    std::optional<MaterialClass> materialClass;
 };
 
 class MaterialImporter {

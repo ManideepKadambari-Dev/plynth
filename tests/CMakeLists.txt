@@ -24,6 +24,8 @@ add_executable(plynth_core_tests
     core/TestSetup.cpp
     core/VersionTests.cpp
     core/SettingsTests.cpp
+    core/OpenInBlenderTests.cpp
+    core/RecentProjectsTests.cpp
     core/ProcessTests.cpp
     core/BlenderTests.cpp
     core/BlenderDownloadTests.cpp
@@ -31,9 +33,11 @@ add_executable(plynth_core_tests
     core/SetupCheckTests.cpp
     core/ImporterTests.cpp
     core/AssetImportTests.cpp
+    core/AssetOrientTests.cpp
     core/LibraryTests.cpp
     core/AssetInfoTests.cpp
     core/AssetCatalogTests.cpp
+    core/MaterialClassTests.cpp
     core/MaterialInfoTests.cpp
     core/MaterialCatalogTests.cpp
     core/MaterialJobsTests.cpp
@@ -48,6 +52,7 @@ add_executable(plynth_core_tests
     core/GeneratorCommandsTests.cpp
     core/SampleGeneratorsTests.cpp
     core/ItemCommandTests.cpp
+    core/ItemOverrideTests.cpp
     core/StackingTests.cpp
     core/SearchTests.cpp
     core/RescanTests.cpp
@@ -77,14 +82,18 @@ add_executable(plynth_core_tests
     core/LowWallJoinTests.cpp
     core/BuildJobTests.cpp
     core/BuildTests.cpp
+    core/BuildPartialTests.cpp
     core/BuildPreviewTests.cpp
     core/BuildPartsTests.cpp
+    core/StairAssetBuildTests.cpp
+    core/StairAssetTests.cpp
     core/StairsTests.cpp
     core/StairCommandTests.cpp
     core/DeckTests.cpp
     core/DeckCommandTests.cpp
     core/DeckMaterialTests.cpp
     core/RailingTests.cpp
+    core/RailingAssetTests.cpp
     core/RailingCommandTests.cpp
     core/SiteTests.cpp
     core/SiteCommandTests.cpp
@@ -105,13 +114,17 @@ add_executable(plynth_core_tests
     core/MaterialSlotsTests.cpp
     core/ExportTests.cpp
     core/RenderTests.cpp
+    core/RenderCameraTests.cpp
     core/PlanPictureTests.cpp
+    core/PlanSheetTests.cpp
     core/StatusTests.cpp
     core/PackTests.cpp
     core/UnpackTests.cpp
     core/GapTests.cpp
     core/JobProgressTests.cpp
     core/ExportJobTests.cpp
+    core/PartSlotsTests.cpp
+    core/ExportMaterialsTests.cpp
     core/ExportGroupsTests.cpp
     core/ExportOptionsTests.cpp
     core/KitTests.cpp
@@ -122,26 +135,37 @@ add_executable(plynth_core_tests
     core/RoomTypesTests.cpp
     core/WallCommandTests.cpp
     core/WallJoinTests.cpp
+    core/JoinWallsTests.cpp
     core/RoomsTests.cpp
     core/RoomCommandTests.cpp
     core/DeleteCommandTests.cpp
     core/FakeDetector.cpp
     core/DetectionModelTests.cpp
     core/DetectionCommandTests.cpp
+    core/SymbolDetectionTests.cpp
+    core/SymbolLineTests.cpp
+    core/SymbolCommandTests.cpp
     core/GrayImageTests.cpp
     core/OrthogonalDetectorTests.cpp
     core/DetectionPerfTests.cpp
+    core/DetectionScoreTests.cpp
     core/FinishHeadersTests.cpp
     core/SeededChoiceTests.cpp
     core/AssetSupportsTests.cpp
     core/TrimProfileTests.cpp
     core/GameplayDataTests.cpp
     core/OpeningAssetsTests.cpp
+    core/OpeningFitTests.cpp
     core/DressingTests.cpp
     core/TrimTests.cpp
     core/VariationTests.cpp
     core/FinishFormatTests.cpp
     core/PlanFormat8Tests.cpp
+    core/PlanFormat9Tests.cpp
+    core/LightingTests.cpp
+    core/LightingBuildTests.cpp
+    core/ExportBudgetTests.cpp
+    core/ExportBudgetReportTests.cpp
     core/FacadeTests.cpp
     core/FormatFixtureTests.cpp
     core/BuildFinishTests.cpp
@@ -180,6 +204,7 @@ add_executable(plynth_core_tests
     core/StoreFetchChoiceTests.cpp
     core/LowIntegrityProcessTests.cpp
     core/BlenderKitAddressTests.cpp
+    core/OpenStoreTests.cpp
     core/IdTests.cpp
     core/IdGroupTests.cpp
     core/IdTestListener.cpp
@@ -192,6 +217,9 @@ add_executable(plynth_core_tests
     core/MaterialRescanTests.cpp
     core/SampleItemRequestsTests.cpp
     core/ExportReadyTests.cpp
+    core/StyleTests.cpp
+    core/FurnishTests.cpp
+    core/SelectionTests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core
@@ -204,7 +232,8 @@ target_compile_definitions(plynth_core_tests PRIVATE
     PLYNTH_SCHEMA_DIR="${PROJECT_SOURCE_DIR}/schema"
     PLYNTH_SAMPLES_DIR="${PROJECT_SOURCE_DIR}/samples"
     PLYNTH_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/core/data"
-    PLYNTH_FORMATS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/formats")
+    PLYNTH_FORMATS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/formats"
+    PLYNTH_DETECTION_SET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data/detection")
 
 if(PLYNTH_DEV_SAMPLES STREQUAL "ON")
     set(PLYNTH_TEST_DEV_SAMPLES 1)

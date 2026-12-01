@@ -71,6 +71,7 @@ public:
     // Switches the modular kit or the gameplay data of the link, as the boxes do.
     void setKitEnabled(bool enabled);
     void setGameplayEnabled(bool enabled);
+    void setStarterLevelEnabled(bool enabled);
     // For screenshots: true once the first search after showing has ended.
     bool pictureReady() const;
 

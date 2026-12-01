@@ -91,6 +91,22 @@ void paintRampLabel(QPainter& painter, const QPolygonF& walk, const QString& tex
     painter.restore();
 }
 
+// Writes the name of an asset stair in the middle of its box, left out when the box is too small to hold it.
+void paintAssetLabel(QPainter& painter, const QPolygonF& footprint, const QString& text, const QColor& color)
+{
+    if (footprint.isEmpty() || text.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QRectF box = footprint.boundingRect();
+    const QFont font = t.monoFont(t.sizeSmall());
+    const QFontMetricsF metrics(font);
+    if (metrics.horizontalAdvance(text) + t.unit() * 2 > box.width())
+        return;
+    painter.setFont(font);
+    painter.setPen(color);
+    painter.drawText(QPointF(box.center().x() - metrics.horizontalAdvance(text) / 2.0, box.center().y()), text);
+}
+
 }
 
 // Paints the steps, the footprint and the walk line of a stair. A ramp gets slope lines and its slope instead of
@@ -128,6 +144,7 @@ void paintStair(QPainter& painter, const OverlayStair& stair, const QTransform& 
     painter.drawPolygon(mapped(stair.footprint, view));
 
     const QPolygonF walk = mapped(stair.walkLine, view);
+    paintAssetLabel(painter, mapped(stair.footprint, view), stair.asset, stepLine);
     if (stair.ramp)
         paintRampSlope(painter, mapped(stair.footprint, view), walk, stepLine);
     if (walk.size() >= 2) {

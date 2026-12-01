@@ -6,6 +6,7 @@ import unreal
 
 from . import ue
 from .steps.level import has_tag
+from .steps.starter_level import recapture_sky
 
 WIDTH = 1280
 HEIGHT = 720
@@ -15,6 +16,10 @@ STREET_FIELD_OF_VIEW = 75.0
 EYE_HEIGHT_CM = 170.0
 # How far in front of the front walls the street picture is taken: past the front garden and across the road.
 STREET_DISTANCE_CM = 1600.0
+# A level whose sun is dimmer than this is a night scene, where the picture is the close street view so thin light
+# strips under the overhangs are seen big enough to glow.
+NIGHT_SUN_LUX = 3.0
+NIGHT_DISTANCE_CM = 900.0
 
 
 # Saves a picture of the building in the open level to the path with a scene capture placed to see all of
@@ -26,13 +31,27 @@ def take(ctx, path):
     if not ours:
         ue.warn("no actor of the building is in the level, so there is no picture")
         return None
+    bounds = (ctx.job.get("checks") or {}).get("expected_bounds")
+    if bounds is not None and is_night():
+        eye, target = street_view(bounds, NIGHT_DISTANCE_CM)
+        capture(path, eye, target, STREET_FIELD_OF_VIEW)
+        wait_for_rendering()
+        made = capture(path, eye, target, STREET_FIELD_OF_VIEW)
+        stem, extension = os.path.splitext(path)
+        far_eye, far_target = street_view(bounds)
+        capture(stem + "-street" + extension, far_eye, far_target, STREET_FIELD_OF_VIEW)
+        return made
     center, radius = view_of(ours)
-    wait_for_rendering()
     direction = view_direction()
     distance = radius / math.sin(math.radians(FIELD_OF_VIEW) / 2.0) * 1.05
     location = [center[axis] + direction[axis] * distance for axis in range(3)]
+    # The engine only asks for the shaders of a new material the first time it is drawn, so one picture is drawn
+    # and thrown away before waiting for the shaders, or the waiting has nothing to wait for.
+    recapture_sky()
+    capture(path, location, center, FIELD_OF_VIEW)
+    wait_for_rendering()
+    recapture_sky()
     made = capture(path, location, center, FIELD_OF_VIEW)
-    bounds = (ctx.job.get("checks") or {}).get("expected_bounds")
     if made and bounds is not None:
         stem, extension = os.path.splitext(path)
         eye, target = street_view(bounds)
@@ -40,15 +59,24 @@ def take(ctx, path):
     return made
 
 
+# Returns True when the level's sun is dim, which is how a night scene is lit.
+def is_night():
+    for actor in ue.actors().get_all_level_actors():
+        if isinstance(actor, unreal.DirectionalLight):
+            lux = ue.try_get(actor.get_editor_property("directional_light_component"), "intensity")
+            return lux is not None and float(lux) < NIGHT_SUN_LUX
+    return False
+
+
 # Returns where a person standing across the road stands and the point they look at, in centimetres. The
 # front is the side at the top of the plan drawing, which is the smallest Y in Unreal.
-def street_view(bounds):
+def street_view(bounds, distance=STREET_DISTANCE_CM):
     low = [value * 100.0 for value in bounds["min"]]
     high = [value * 100.0 for value in bounds["max"]]
     front = -high[1]
     middle_x = (low[0] + high[0]) / 2.0
     target = [middle_x, front, min(high[2], low[2] + 400.0)]
-    eye = [middle_x, front - STREET_DISTANCE_CM, low[2] + EYE_HEIGHT_CM]
+    eye = [middle_x, front - distance, low[2] + EYE_HEIGHT_CM]
     return eye, target
 
 

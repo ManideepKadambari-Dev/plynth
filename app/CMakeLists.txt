@@ -18,12 +18,18 @@ add_executable(plynth WIN32
     src/catalog/FabImportDialog.cpp
     src/catalog/ImportQueue.h
     src/catalog/ImportQueue.cpp
+    src/catalog/ImportOptionsDialog.h
+    src/catalog/ImportOptionsDialog.cpp
+    src/catalog/TurnUpright.h
+    src/catalog/TurnUpright.cpp
     src/catalog/LibraryHost.h
     src/catalog/LibraryHost.cpp
     src/catalog/LibraryWatcher.h
     src/catalog/LibraryWatcher.cpp
     src/catalog/StoreImports.h
     src/catalog/StoreImports.cpp
+    src/canvas/Compass.h
+    src/canvas/Compass.cpp
     src/canvas/OpeningPaint.h
     src/canvas/OpeningPaint.cpp
     src/canvas/LightPaint.h
@@ -46,6 +52,8 @@ add_executable(plynth WIN32
     src/detection/DetectionRunner.cpp
     src/detection/DetectionSession.h
     src/detection/DetectionSession.cpp
+    src/detection/SymbolSession.h
+    src/detection/SymbolSession.cpp
     src/home/HomeScreen.h
     src/home/HomeScreen.cpp
     src/home/ProjectThumbnail.h
@@ -68,6 +76,10 @@ add_executable(plynth WIN32
     src/furniture/GeneratorPreview.cpp
     src/furniture/FurniturePicker.h
     src/furniture/FurniturePicker.cpp
+    src/dialogs/ChangeManyDialog.h
+    src/dialogs/ChangeManyDialog.cpp
+    src/dialogs/StyleDialog.h
+    src/dialogs/StyleDialog.cpp
     src/dialogs/NewProjectDialog.h
     src/dialogs/NewProjectDialog.cpp
     src/dialogs/PackDialog.h
@@ -106,6 +118,10 @@ add_executable(plynth WIN32
     src/panels/AssetsPanel.cpp
     src/panels/ExportPanel.h
     src/panels/ExportPanel.cpp
+    src/panels/ExportBudgetGroup.h
+    src/panels/ExportBudgetGroup.cpp
+    src/panels/ExportSlotsList.h
+    src/panels/ExportSlotsList.cpp
     src/panels/ExportGroupsList.h
     src/panels/ExportGroupsList.cpp
     src/panels/MaterialsPanel.h
@@ -116,10 +132,18 @@ add_executable(plynth WIN32
     src/panels/FacadeGroups.cpp
     src/panels/FinishGroups.h
     src/panels/FinishGroups.cpp
+    src/panels/LightingGroup.h
+    src/panels/LightingGroup.cpp
+    src/panels/FurnishGroup.h
+    src/panels/FurnishGroup.cpp
     src/panels/SlatScreenGroup.h
     src/panels/SlatScreenGroup.cpp
+    src/panels/OpeningFitGroup.h
+    src/panels/OpeningFitGroup.cpp
     src/panels/CanopyGroup.h
     src/panels/CanopyGroup.cpp
+    src/panels/SymbolGroup.h
+    src/panels/SymbolGroup.cpp
     src/panels/SiteGroup.h
     src/panels/SiteGroup.cpp
     src/panels/OpeningAssetPicker.h
@@ -128,8 +152,12 @@ add_executable(plynth WIN32
     src/panels/IntegrationsPanel.cpp
     src/panels/PropertiesPanel.h
     src/panels/PropertiesPanel.cpp
+    src/panels/ItemLookGroup.h
+    src/panels/ItemLookGroup.cpp
     src/panels/RailingGroup.h
     src/panels/RailingGroup.cpp
+    src/panels/StairAssetGroup.h
+    src/panels/StairAssetGroup.cpp
     src/panels/RightPanel.h
     src/panels/RightPanel.cpp
     src/panels/ToolStrip.h
@@ -166,9 +194,11 @@ add_executable(plynth WIN32
     src/tools/StairTool.cpp
     src/tools/SelectTool.h
     src/tools/SelectTool.cpp
+    src/tools/SelectRoomMenu.cpp
     src/tools/Tool.h
     src/tools/ToolController.h
     src/tools/ToolController.cpp
+    src/tools/ToolControllerFurnish.cpp
     src/tools/WallTool.h
     src/tools/WallTool.cpp
     src/setup/SetupCheckDialog.h

@@ -9,8 +9,8 @@ from export_helpers import ExportTest
 from plynth import quality, registry
 
 CHECK_IDS = ["build_current", "build_complete", "scale", "transforms", "naming", "uvs", "texel_density",
-             "triangles", "materials", "collision", "groups", "fbx_scale", "kit_file"]
-PLAIN_CHECK_IDS = [c for c in CHECK_IDS if c not in ("collision", "kit_file")]
+             "triangles", "part_slots", "materials", "collision", "groups", "fbx_scale", "kit_file", "instances_file"]
+PLAIN_CHECK_IDS = [c for c in CHECK_IDS if c not in ("collision", "kit_file", "instances_file")]
 
 
 # Returns the L shaped prism used as a concave collision mesh.
@@ -71,10 +71,12 @@ class QualityTests(ExportTest):
     def assert_only(self, checks, check_id, status):
         self.assertEqual(checks[check_id]["status"], status, checks[check_id])
         for other in CHECK_IDS:
-            if other != check_id and other in checks and other not in ("fbx_scale", "kit_file"):
+            if other != check_id and other in checks and other not in ("fbx_scale", "kit_file", "instances_file"):
                 self.assertEqual(checks[other]["status"], "pass", checks[other])
         if check_id != "kit_file" and "kit_file" in checks:
             self.assertEqual(checks["kit_file"]["status"], "skipped", checks["kit_file"])
+        if "instances_file" in checks:
+            self.assertEqual(checks["instances_file"]["status"], "skipped", checks["instances_file"])
 
     # Returns the exported object with the name.
     def obj(self, ctx, name):
@@ -90,7 +92,7 @@ class QualityTests(ExportTest):
         elapsed = time.monotonic() - started
         self.assertEqual([c["id"] for c in self.output["checks"]], CHECK_IDS)
         for check_id in CHECK_IDS:
-            expected = "skipped" if check_id == "kit_file" else "pass"
+            expected = "skipped" if check_id in ("kit_file", "instances_file") else "pass"
             self.assertEqual(checks[check_id]["status"], expected, checks[check_id])
             self.assertEqual(checks[check_id]["findings"], [])
         self.assertEqual(checks["fbx_scale"]["phase"], "file")
@@ -394,7 +396,8 @@ class QualityTests(ExportTest):
         checks = self.checks(write=False)
         self.assertEqual(checks["fbx_scale"]["status"], "skipped")
         self.assertEqual(checks["kit_file"]["status"], "skipped")
-        for check_id in CHECK_IDS[:-2]:
+        self.assertEqual(checks["instances_file"]["status"], "skipped")
+        for check_id in CHECK_IDS[:-3]:
             self.assertEqual(checks[check_id]["status"], "pass", checks[check_id])
         self.assertFalse(self.output["written"])
 

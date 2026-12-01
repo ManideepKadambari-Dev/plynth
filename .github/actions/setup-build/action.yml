@@ -1,0 +1,146 @@
+name: Set up the build
+description: Installs Qt and the compiler cache, prepares vcpkg and configures the msvc preset. The job checks out the repository first.
+
+inputs:
+  config:
+    description: Debug or Release. It only names the cache keys, both configurations are configured.
+    required: true
+
+outputs:
+  sccache-key:
+    description: Key under which the compiler cache is saved.
+    value: ${{ steps.sccache-key.outputs.key }}
+  sccache-hit:
+    description: Whether the compiler cache was restored under exactly that key.
+    value: ${{ steps.sccache-cache.outputs.cache-hit }}
+  sccache-files:
+    description: Number of files in the compiler cache before the build.
+    value: ${{ steps.sccache-start.outputs.files }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Qt
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+      with:
+        version: 6.8.3
+        host: windows
+        target: desktop
+        arch: win64_msvc2022_64
+        modules: qtquick3d qtshadertools qtquicktimeline qtimageformats
+        cache: ${{ github.ref_type != 'tag' }}
+
+    - name: Point the presets at Qt
+      shell: pwsh
+      run: |
+        "QTDIR=$env:QT_ROOT_DIR" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+    - name: Load the MSVC environment
+      uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+      with:
+        arch: x64
+
+    - name: Prepare vcpkg
+      shell: pwsh
+      run: |
+        # Loading MSVC points VCPKG_ROOT at Visual Studio's copy, which cannot be bootstrapped.
+        $env:VCPKG_ROOT = 'C:\vcpkg'
+        "VCPKG_ROOT=$env:VCPKG_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        # The manifest baseline needs the full vcpkg history.
+        if ((git -C $env:VCPKG_ROOT rev-parse --is-shallow-repository) -eq 'true') {
+          git -C $env:VCPKG_ROOT fetch --unshallow
+        }
+        git -C $env:VCPKG_ROOT pull --ff-only
+        & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
+        New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+        "VCPKG_BINARY_SOURCES=clear;files,$env:VCPKG_DEFAULT_BINARY_CACHE,readwrite" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+    # The same check a contributor runs. The runner may have another Visual Studio version, which is reported, not failed.
+    - name: Check the build tools
+      shell: pwsh
+      run: '& "$env:GITHUB_WORKSPACE\tools\check-setup.cmd" -AllowOtherVisualStudio'
+
+    - name: Restore the vcpkg binary cache
+      id: vcpkg-cache
+      if: env.CACHES == 'true'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: vcpkg-binary-cache
+        key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**') }}-${{ inputs.config }}-${{ github.run_id }}
+        restore-keys: |
+          vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**') }}-
+          vcpkg-${{ runner.os }}-
+
+    - name: Count cached packages
+      id: before
+      shell: pwsh
+      run: |
+        $n = (Get-ChildItem -Recurse -File $env:VCPKG_DEFAULT_BINARY_CACHE | Measure-Object).Count
+        "count=$n" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+    - name: Install the compiler cache
+      if: env.CACHES == 'true'
+      uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
+
+    # One cache a day for each branch and configuration. A branch can also read main's. sccache only reuses an
+    # object whose preprocessed source, compiler and options are the same, and never stores a failed compile.
+    - name: Pick the compiler cache key
+      id: sccache-key
+      if: env.CACHES == 'true'
+      shell: pwsh
+      env:
+        CONFIG: ${{ inputs.config }}
+      run: |
+        $day = (Get-Date).ToUniversalTime().ToString('yyyyMMdd')
+        "key=sccache-$env:RUNNER_OS-$env:CONFIG-$env:GITHUB_REF_NAME-$day" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        "prefix=sccache-$env:RUNNER_OS-$env:CONFIG-$env:GITHUB_REF_NAME-" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+    - name: Restore the compiler cache
+      id: sccache-cache
+      if: env.CACHES == 'true'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: sccache
+        key: ${{ steps.sccache-key.outputs.key }}
+        restore-keys: |
+          ${{ steps.sccache-key.outputs.prefix }}
+          sccache-${{ runner.os }}-${{ inputs.config }}-main-
+
+    - name: Start the compiler cache
+      id: sccache-start
+      if: env.CACHES == 'true'
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force $env:SCCACHE_DIR | Out-Null
+        $files = (Get-ChildItem -Recurse -File $env:SCCACHE_DIR | Measure-Object).Count
+        "files=$files" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        sccache --start-server
+        sccache --zero-stats
+
+    # The launcher and embedded debug information are set here only, so local builds stay as they are.
+    # Embedded debug information changes where the debug data is kept, not the code. The headless Unreal
+    # test needs a real Unreal Editor, so it is turned off here as well as by default.
+    - name: Configure
+      shell: pwsh
+      run: |
+        if ($env:CACHES -eq 'true') {
+          cmake --preset msvc -DPLYNTH_UNREAL_TESTS=OFF -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>'
+        } else {
+          cmake --preset msvc -DPLYNTH_UNREAL_TESTS=OFF
+        }
+
+    - name: Check for new packages
+      if: always()
+      id: after
+      shell: pwsh
+      run: |
+        $n = (Get-ChildItem -Recurse -File $env:VCPKG_DEFAULT_BINARY_CACHE | Measure-Object).Count
+        $changed = if ($n -ne [int]'${{ steps.before.outputs.count }}') { 'true' } else { 'false' }
+        "changed=$changed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+    - name: Save the vcpkg binary cache
+      if: always() && steps.after.outputs.changed == 'true' && env.CACHES == 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: vcpkg-binary-cache
+        key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**') }}-${{ inputs.config }}-${{ github.run_id }}

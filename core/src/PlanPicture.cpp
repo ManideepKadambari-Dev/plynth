@@ -541,8 +541,9 @@ void drawLabels(Canvas& canvas, Labeller& labeller, const Floor& floor, std::vec
                      at(place.centre), false, false, out);
     }
     for (const Stair& stair : floor.stairs) {
-        labeller.add(stair.id, "stair", {printable(stair.id) + " " + printable(stair.type)}, at({stair.x, stair.y}), false,
-                     false, out);
+        const std::string& what = stair.asset ? stair.asset->id : stair.type;
+        labeller.add(stair.id, "stair", {printable(stair.id) + " " + printable(what)}, at({stair.x, stair.y}), false, false,
+                     out);
     }
     for (const Item& item : floor.items) {
         const std::string what = item.generator ? item.generator->name : item.asset;

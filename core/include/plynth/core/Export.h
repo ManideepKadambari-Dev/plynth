@@ -2,6 +2,7 @@
 
 #include "Blender.h"
 #include "EditSession.h"
+#include "ExportBudgetReport.h"
 #include "ExportGroups.h"
 #include "ExportJob.h"
 #include "Library.h"
@@ -31,6 +32,10 @@ using Json = nlohmann::ordered_json;
 //   export/Textures/            the images of every exported material (ExportJob.h names them)
 //   export/<Stem>_Kit.fbx       the modular kit: unreal profile only, when the link's options switch it on (Kit.h)
 //   export/<Stem>_Kit_layout.json  where each kit piece goes, written by core into the staging folder
+//   export/<Stem>_Instances.fbx    the repeated assets once each, only when shaping.instances is on
+//   export/<Stem>_instances.json   where each copy goes (ExportBudgetReport.h, schema/export-instances.schema.json)
+//   export/<Stem>_materials.json   the materials and slots of the export, engine neutral (ExportMaterials.h);
+//                                  written for both profiles whenever the files are written
 // The gameplay data file is written for the unreal profile only, when the link's options switch it on. The
 // license report is written for both profiles when the export options switch it on.
 //   export/export_report.json   the report of the last export, written for every export that got past the
@@ -164,6 +169,14 @@ struct ExportReport {
     ExportKitReport kit;
     ExportGameplayReport gameplay;
     ExportLicenseReport licenses;
+    std::vector<UsedPartSlot> partSlots;   // the part slots the export made
+    long long lightmapMeshes = 0;          // meshes with a lightmap UV map for baked light
+    long long lodMeshes = 0;               // meshes with simpler distance versions (unreal profile)
+    long long lodFiles = 0;                // distance version files, in export/Textures/Lods
+    std::filesystem::path materialsFile;   // export/<Stem>_materials.json, absolute; empty unless written
+    ExportBudgetReport budget;             // measureExportBudget of this export
+    std::filesystem::path instancesFile;   // export/<Stem>_Instances.fbx, absolute; empty unless written
+    std::filesystem::path instancesData;   // export/<Stem>_instances.json, absolute; empty unless written
 
     bool passed() const;      // no check failed
     int failCount() const;
@@ -175,11 +188,15 @@ struct ExportReport {
 // build, the saved edits for a reviewable exporter; an unreadable export-options.json is its BadFile and nothing
 // runs), takes build/build.lock (as runBuild does, a stale lock is taken over), reads
 // build/build.json (readBuildReport: the plan changed when its fingerprint differs from planFingerprint, or
-// there is none) and build/materials.json (readBuiltMaterials; missing is an empty list), empties
+// there is none) and build/materials.json (readBuiltMaterials; missing is an empty list), works out the part
+// slots (PartSlots.h) from the built plan and that file's objects and passes them to makeExportJob, empties
 // export/.staging, when the kit is switched on and a library is given modularKit of the built project with
 // makeBuildPlan (that library's materials catalog, no assets), makeExportJob, runBlenderJob in
 // build/export_work, readExportResult; then, when written and (passed or forced), writes the kit layout
-// (kitLayoutToJson) into the staging folder when the worker wrote the kit, moves the files into export/,
+// (kitLayoutToJson) into the staging folder when the worker wrote the kit, writes the materials file
+// (exportMaterialSet with the request's library, exportMaterialsToJson) into the staging folder, moves the files
+// into export/ (with the instances file and its placements file when the worker wrote one; the previous report's
+// are removed with the group files),
 // removes export/.staging, writes export/export_report.json and removes the lock, also after a failure. Blocks;
 // the app runs it on a worker thread and passes stop for its Cancel button.
 ExportReport runExport(const ExportRequest& request,

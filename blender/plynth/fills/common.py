@@ -2,6 +2,11 @@ from .. import meshes
 from ..building import slot_name
 
 EPSILON = 1e-6
+LEAF_ATTRIBUTE = "plynth_leaf"
+HINGE_POINT = "plynth_hinge"
+HINGE_OPEN = "plynth_hinge_open"
+DOOR_OPEN_ANGLE = 90.0
+SASH_OPEN_ANGLE = 70.0
 
 
 # Returns a function place(u, v, w) that gives the world point of a point in the opening box.
@@ -54,7 +59,7 @@ def frame_band(outline, inner):
 # Adds an axis aligned box in the opening box, from (u0, v0, w0) to (u1, v1, w1).
 def add_box(bm, place, u0, v0, w0, u1, v1, w1, slot):
     outline = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
-    meshes.add_prism_uv(bm, outline, [], w0, w1, place, slot)
+    return meshes.add_prism_uv(bm, outline, [], w0, w1, place, slot)
 
 
 # Works out the slots of a fill from its parts, each a (surface, key) pair: the key picks the opening's slot.
@@ -78,3 +83,32 @@ def finish(ctx, floor, opening, bm, suffix, kind, surface_names):
     obj = meshes.make_object(name, bm, collection, opening["id"], kind)
     meshes.add_slots(obj, surface_names)
     return obj
+
+
+# Adds the layer that marks the moving part. It must be made before any face, as a new layer moves the faces.
+def new_leaf_layer(bm):
+    bm.faces.layers.int.new(LEAF_ATTRIBUTE)
+
+
+# Marks faces as the part of a fill that swings open (a door leaf with its handle, a window sash), so the export
+# can make it a piece of its own.
+def mark_leaf(bm, faces):
+    layer = bm.faces.layers.int.get(LEAF_ATTRIBUTE)
+    for face in faces:
+        face[layer] = 1
+
+
+# Keeps on the made object where its moving part hangs: the hinge point at the bottom of the hinge side in world
+# metres, and the angle it opens by in degrees, positive when the free edge turns counter clockwise seen from
+# above. The hinge side and the side it swings toward come from the opening.
+def set_hinge(obj, floor, opening, place, inner, angle):
+    start = opening["hinge"] == "start"
+    us = [u for u, _ in inner]
+    u = min(us) if start else max(us)
+    point = place(u, min(v for _, v in inner), 0.0)
+    free = 1.0 if start else -1.0
+    toward = 1.0 if opening["swing"] == "right" else -1.0
+    t, r = opening["tangent"], opening["right"]
+    turn = (free * t[0]) * (toward * r[1]) - (free * t[1]) * (toward * r[0])
+    obj[HINGE_POINT] = [float(c) for c in point]
+    obj[HINGE_OPEN] = float(angle if turn > 0.0 else -angle)

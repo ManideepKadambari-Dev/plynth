@@ -328,7 +328,7 @@ class MaterialsFileTests(MaterialBuildTest):
         self.assert_result_valid(result)
         self.assertEqual(result["output"]["materials_file"], "materials.json")
         self.assertEqual(sorted(os.listdir(self.path("build"))),
-                         ["building.blend", "building.fbx", "materials.json", "textures"])
+                         ["building.blend", "building.fbx", "materials.json", "partial-state.json", "textures"])
         data = self.read_materials()
         self.assertEqual(validate(data, load_schema("build-materials")), [])
         built = sorted(o.name for o in bpy.data.objects

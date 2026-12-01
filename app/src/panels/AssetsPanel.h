@@ -41,6 +41,8 @@ public:
     // For checks only: true when the details show no 3D model, or it has been drawn.
     bool pictureReady() const;
     QString selectedId() const;
+    // Asks for the three quarter turns of the selected asset and sends them on. Also used by checks.
+    void askTurnUpright();
     // Scrolls the details to the category list and puts the focus on it.
     void showCategories();
     // Puts a widget (the import queue) between the grid and the details.
@@ -57,6 +59,8 @@ signals:
     void rescanRequested();
     void setupRequested();
     void retryRequested(const QString& id);
+    // Turn the asset upright with these quarter turns in degrees, then render it again.
+    void turnUprightRequested(const QString& id, int turnX, int turnY, int turnZ);
     void filesDropped(const QStringList& paths);
     // Take the material of this asset into the materials catalog.
     void addMaterialRequested(const QString& assetId, const QString& materialName);
@@ -122,6 +126,7 @@ private:
     QVBoxLayout* materialsColumn_ = nullptr;
     bool importMaterialsEnabled_ = false;
     QPushButton* retry_ = nullptr;
+    QPushButton* turnUpright_ = nullptr;
     QPushButton* openFolder_ = nullptr;
     QPushButton* remove_ = nullptr;
 };

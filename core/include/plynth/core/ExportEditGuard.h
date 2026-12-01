@@ -114,6 +114,8 @@ public:
 
     // Writes the gameplay data switch the same way as setKit.
     ExportEditResult setGameplay(SessionTime now, bool enabled);
+    // The same for the starter level switch.
+    ExportEditResult setStarterLevel(SessionTime now, bool enabled);
     // The same for the license report switch.
     ExportEditResult setLicenses(SessionTime now, bool enabled);
 

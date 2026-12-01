@@ -1,0 +1,761 @@
+#include "FakeBlender.h"
+#include "MaterialCatalogSupport.h"
+#include "SchemaSupport.h"
+#include "SquareFixtures.h"
+#include "TestSupport.h"
+
+#include <plynth/core/Build.h>
+#include <plynth/core/Export.h>
+#include <plynth/core/ExportBudgetReport.h>
+#include <plynth/core/ExportMaterials.h>
+#include <plynth/core/Exporter.h>
+#include <plynth/core/ProjectFiles.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <string>
+#include <vector>
+
+using namespace plynth;
+using namespace plynth::test;
+namespace fs = std::filesystem;
+
+namespace {
+
+// A built material with the given channels (0 base colour to 5 occlusion) pointing at some image.
+BuiltMaterial built(const std::string& name, const std::string& material, const std::string& surface = "",
+                    const std::string& asset = "", std::initializer_list<int> channels = {0, 1, 2, 3})
+{
+    BuiltMaterial m;
+    m.name = name;
+    m.material = material;
+    m.surface = surface;
+    m.asset = asset;
+    const auto image = [&](int channel) { return fs::path("D:/Images/" + name + "_" + std::to_string(channel) + ".png"); };
+    for (const int channel : channels) {
+        switch (channel) {
+        case 0: m.baseColor = image(0); break;
+        case 1: m.normal = image(1); break;
+        case 2: m.roughness = image(2); break;
+        case 3: m.metallic = image(3); break;
+        case 4: m.opacity = image(4); m.alphaMode = AlphaMode::Blend; break;
+        default: m.occlusion = image(5); break;
+        }
+    }
+    return m;
+}
+
+// The entry with a key, or null.
+const ExportMaterial* materialOf(const ExportMaterialSet& set, const std::string& key)
+{
+    for (const ExportMaterial& m : set.materials) {
+        if (m.key == key) return &m;
+    }
+    return nullptr;
+}
+
+// The entry of a slot, or null.
+const ExportSlot* slotOf(const ExportMaterialSet& set, const std::string& slot)
+{
+    for (const ExportSlot& s : set.slotList) {
+        if (s.slot == slot) return &s;
+    }
+    return nullptr;
+}
+
+// A part slot of the plan.
+PartSlot wallFace(const std::string& name, const std::string& wall, WallSide side)
+{
+    PartSlot p;
+    p.name = name;
+    p.kind = PartKind::WallFace;
+    p.object = "f1_Walls";
+    p.match.wall = wall;
+    p.match.side = side;
+    p.floor = "f1";
+    p.planId = wall;
+    p.label = "Wall " + wall + ", " + (side == WallSide::Left ? "left" : "right") + " side";
+    return p;
+}
+
+// The materials of a small building: an oak floor under two slots, neutral glass, a sofa's fabric, a light strip.
+std::vector<BuiltMaterial> house()
+{
+    std::vector<BuiltMaterial> list;
+    list.push_back(built("Living_Floor", "oak_planks"));
+    list.push_back(built("Bedroom_Floor", "oak_planks"));
+    list.push_back(built("Glass", "", "Glass", "", {0, 1, 2, 3, 4}));
+    list.push_back(built("Fabric.001", "", "", "sofa"));
+    BuiltMaterial strip = built("Light_Strip", "");
+    strip.emissionColour = std::array<double, 3>{1.0, 0.8, 0.5};
+    strip.emissionStrength = 12.5;
+    list.push_back(strip);
+    return list;
+}
+
+const std::vector<std::string> kTextures{"T_OakPlanks_BaseColor.png", "T_OakPlanks_Normal.png", "T_OakPlanks_Roughness.png",
+                                         "T_Glass_BaseColor.png",     "T_Glass_Opacity.png",     "T_Sofa_Fabric_BaseColor.jpg"};
+
+// The file form of a set as a plain JSON value, so it can be compared with literals.
+nlohmann::json asJson(const ExportMaterialSet& set)
+{
+    return nlohmann::json::parse(exportMaterialsToJson(set, "My_Flat").dump());
+}
+
+// The schema problem of the file form of a set, empty when it is valid.
+std::string fileProblem(const ExportMaterialSet& set)
+{
+    return schemaProblem("export-materials.schema.json", asJson(set));
+}
+
+}
+
+TEST_CASE("a material set gives each material one entry whatever slots show it", "[core][export][materials]")
+{
+    const ExportMaterialSet set = exportMaterialSet(house(), {}, {}, kTextures, "T_", std::nullopt);
+    INFO(fileProblem(set));
+    CHECK(fileProblem(set).empty());
+
+    std::vector<std::string> keys;
+    for (const ExportMaterial& m : set.materials) keys.push_back(m.key);
+    CHECK(keys == std::vector<std::string>{"Light_Strip", "Neutral_Glass", "OakPlanks", "Sofa_Fabric"});
+
+    // Two slots of one material share the entry.
+    std::vector<std::string> slots;
+    for (const ExportSlot& s : set.slotList) slots.push_back(s.slot);
+    CHECK(slots == std::vector<std::string>{"Bedroom_Floor", "Glass", "Light_Strip", "Living_Floor", "Sofa_Fabric"});
+    REQUIRE(slotOf(set, "Living_Floor"));
+    CHECK(slotOf(set, "Living_Floor")->material == "OakPlanks");
+    CHECK(slotOf(set, "Bedroom_Floor")->material == "OakPlanks");
+    CHECK(slotOf(set, "Living_Floor")->base == "Living_Floor");
+    CHECK_FALSE(slotOf(set, "Living_Floor")->part);
+
+    const ExportMaterial* oak = materialOf(set, "OakPlanks");
+    REQUIRE(oak);
+    CHECK(oak->material == "oak_planks");
+    CHECK(oak->asset.empty());
+    CHECK(oak->surface.empty());
+    CHECK(oak->name == "oak_planks");
+    CHECK(oak->materialClass == MaterialClass::Wood);
+    CHECK(oak->blend == MaterialBlend::Opaque);
+    CHECK_FALSE(oak->twoSided);
+    CHECK(oak->textures[0] == "Textures/T_OakPlanks_BaseColor.png");
+    CHECK(oak->textures[1] == "Textures/T_OakPlanks_Normal.png");
+    CHECK(oak->textures[2] == "Textures/T_OakPlanks_Roughness.png");
+    CHECK(oak->textures[3].empty());
+    CHECK(oak->textures[4].empty());
+    CHECK(oak->settings == MaterialSettings{});
+}
+
+TEST_CASE("glass is translucent and two sided, neutral looks and furniture are named from what they are", "[core][export][materials]")
+{
+    const ExportMaterialSet set = exportMaterialSet(house(), {}, {}, kTextures, "T_", std::nullopt);
+
+    const ExportMaterial* glass = materialOf(set, "Neutral_Glass");
+    REQUIRE(glass);
+    CHECK(glass->surface == "Glass");
+    CHECK(glass->name == "Neutral glass");
+    CHECK(glass->materialClass == MaterialClass::Glass);
+    CHECK(glass->blend == MaterialBlend::Translucent);
+    CHECK(glass->twoSided);
+    CHECK(glass->textures[4] == "Textures/T_Glass_Opacity.png");
+    CHECK(glass->opacity < 1.0);
+
+    const ExportMaterial* sofa = materialOf(set, "Sofa_Fabric");
+    REQUIRE(sofa);
+    CHECK(sofa->asset == "sofa");
+    CHECK(sofa->material.empty());
+    CHECK(sofa->name == "Fabric");
+    CHECK(sofa->materialClass == MaterialClass::Fabric);
+    CHECK(sofa->textures[0] == "Textures/T_Sofa_Fabric_BaseColor.jpg");
+    CHECK(slotOf(set, "Sofa_Fabric")->material == "Sofa_Fabric");
+}
+
+TEST_CASE("the light strip has its glow and the class light", "[core][export][materials]")
+{
+    const ExportMaterialSet set = exportMaterialSet(house(), {}, {}, kTextures, "T_", std::nullopt);
+    const ExportMaterial* strip = materialOf(set, "Light_Strip");
+    REQUIRE(strip);
+    CHECK(strip->materialClass == MaterialClass::Light);
+    REQUIRE(strip->settings.emissiveColour);
+    CHECK((*strip->settings.emissiveColour) == std::array<double, 3>{1.0, 0.8, 0.5});
+    CHECK(strip->settings.emissiveStrength == 12.5);
+    CHECK_FALSE(materialOf(set, "OakPlanks")->settings.emissiveColour);
+
+    const nlohmann::json file = asJson(set);
+    for (const nlohmann::json& m : file["materials"]) {
+        if (m["key"] == "Light_Strip") {
+            CHECK(m["settings"]["emissive"] == nlohmann::json{{"colour", {1.0, 0.8, 0.5}}, {"strength", 12.5}});
+        } else {
+            CHECK(m["settings"]["emissive"].is_null());
+        }
+    }
+
+    // A glow outside the schema's ranges is held inside them.
+    BuiltMaterial wild = built("Light_Strip", "");
+    wild.emissionColour = std::array<double, 3>{2.0, -1.0, 0.5};
+    wild.emissionStrength = 5000.0;
+    const ExportMaterialSet clamped = exportMaterialSet({wild}, {}, {}, {}, "T_", std::nullopt);
+    CHECK(fileProblem(clamped).empty());
+    CHECK((*clamped.materials[0].settings.emissiveColour) == std::array<double, 3>{1.0, 0.0, 0.5});
+    CHECK(clamped.materials[0].settings.emissiveStrength == 1000.0);
+}
+
+TEST_CASE("textures are found with the profile's prefix or without one, and a missing file leaves the channel empty", "[core][export][materials]")
+{
+    const std::vector<std::string> plain{"OakPlanks_BaseColor.png", "oakplanks_normal.png"};
+    const ExportMaterialSet set = exportMaterialSet({built("Living_Floor", "oak_planks")}, {}, {}, plain, "", std::nullopt);
+    REQUIRE(set.materials.size() == 1);
+    CHECK(set.materials[0].textures[0] == "Textures/OakPlanks_BaseColor.png");
+    CHECK(set.materials[0].textures[1] == "Textures/oakplanks_normal.png");
+    CHECK(set.materials[0].textures[2].empty());
+
+    // The unreal prefix finds nothing among plain names.
+    const ExportMaterialSet wrongPrefix = exportMaterialSet({built("Living_Floor", "oak_planks")}, {}, {}, plain, "T_", std::nullopt);
+    CHECK(wrongPrefix.materials[0].textures[0].empty());
+
+    // A file name the schema would refuse is never listed.
+    const ExportMaterialSet odd = exportMaterialSet({built("Living_Floor", "oak_planks")}, {}, {}, {"T_OakPlanks_BaseColor.png", "bad name.png"},
+                                                    "T_", std::nullopt);
+    CHECK(odd.materials[0].textures[0] == "Textures/T_OakPlanks_BaseColor.png");
+    CHECK(fileProblem(odd).empty());
+}
+
+TEST_CASE("an opacity map without glass makes the material masked", "[core][export][materials]")
+{
+    const ExportMaterialSet set = exportMaterialSet({built("Hedge", "leaves", "", "", {0, 1, 4})}, {}, {}, {"T_Leaves_BaseColor.png", "T_Leaves_Opacity.png"},
+                                                    "T_", std::nullopt);
+    REQUIRE(set.materials.size() == 1);
+    CHECK(set.materials[0].blend == MaterialBlend::Masked);
+    CHECK_FALSE(set.materials[0].twoSided);
+    CHECK(set.materials[0].textures[4] == "Textures/T_Leaves_Opacity.png");
+
+    // An opacity image the export did not copy leaves the material opaque.
+    const ExportMaterialSet none = exportMaterialSet({built("Hedge", "leaves", "", "", {0, 1, 4})}, {}, {}, {"T_Leaves_BaseColor.png"}, "T_", std::nullopt);
+    CHECK(none.materials[0].blend == MaterialBlend::Opaque);
+}
+
+TEST_CASE("part slots show the material of their base, and one with no base gets a neutral entry", "[core][export][materials]")
+{
+    const std::vector<UsedPartSlot> used{{"Wall_w1_Left", "Living_Floor", "f1_Walls", "Wall w1, left side"},
+                                         {"Wall_w1_Right", "Living_Floor", "f1_Walls", ""},
+                                         {"Wall_w9_Left", "Nowhere", "f1_Walls", ""},
+                                         {"Wall_w9_Right", "Nowhere", "f1_Walls", ""}};
+    const std::vector<PartSlot> info{wallFace("Wall_w1_Left", "w1", WallSide::Left), wallFace("Wall_w9_Right", "w9", WallSide::Right)};
+    const ExportMaterialSet set = exportMaterialSet(house(), used, info, kTextures, "T_", std::nullopt);
+    INFO(fileProblem(set));
+    CHECK(fileProblem(set).empty());
+
+    const ExportSlot* left = slotOf(set, "Wall_w1_Left");
+    REQUIRE(left);
+    CHECK(left->material == "OakPlanks");
+    CHECK(left->base == "Living_Floor");
+    REQUIRE(left->part);
+    CHECK(left->part->kind == PartKind::WallFace);
+    CHECK(left->part->planId == "w1");
+    CHECK(slotOf(set, "Wall_w1_Right")->material == "OakPlanks");
+    CHECK_FALSE(slotOf(set, "Wall_w1_Right")->part);
+
+    // The base the build never made: both part slots share one entry of class other.
+    CHECK(slotOf(set, "Wall_w9_Left")->material == "Nowhere");
+    CHECK(slotOf(set, "Wall_w9_Right")->material == "Nowhere");
+    CHECK(slotOf(set, "Wall_w9_Right")->part);
+    const ExportMaterial* neutral = materialOf(set, "Nowhere");
+    REQUIRE(neutral);
+    CHECK(neutral->materialClass == MaterialClass::Other);
+    CHECK(neutral->blend == MaterialBlend::Opaque);
+    CHECK(neutral->textures == std::array<std::string, 6>{});
+    CHECK(set.materials.size() == 5);
+
+    // Sorted by slot.
+    CHECK(std::is_sorted(set.slotList.begin(), set.slotList.end(), [](const ExportSlot& a, const ExportSlot& b) { return a.slot < b.slot; }));
+    CHECK(std::is_sorted(set.materials.begin(), set.materials.end(), [](const ExportMaterial& a, const ExportMaterial& b) { return a.key < b.key; }));
+}
+
+TEST_CASE("the glass slot of a window is listed when only its frame is reported", "[core][export][materials]")
+{
+    const auto fill = [](const std::string& name, const std::string& slot, const std::string& opening) {
+        PartSlot p;
+        p.name = name;
+        p.kind = PartKind::Fill;
+        p.object = "f1_" + opening + "_Window";
+        p.match.slot = slot;
+        p.floor = "f1";
+        p.planId = opening;
+        p.label = slot + " of window " + opening;
+        return p;
+    };
+    // The sash holds Glass_o2 but the worker reports only the frame; o3 reports nothing, so it stays out.
+    const std::vector<PartSlot> info{fill("Frame_o2", "Frame", "o2"), fill("Glass_o2", "Glass", "o2"), fill("Frame_o3", "Frame", "o3"),
+                                     fill("Glass_o3", "Glass", "o3")};
+    const std::vector<UsedPartSlot> used{{"Frame_o2", "Frame", "f1_o2_Window", ""}};
+    const ExportMaterialSet set = exportMaterialSet(house(), used, info, kTextures, "T_", std::nullopt);
+    INFO(fileProblem(set));
+    CHECK(fileProblem(set).empty());
+
+    const ExportSlot* glass = slotOf(set, "Glass_o2");
+    REQUIRE(glass);
+    CHECK(glass->base == "Glass");
+    CHECK(glass->material == slotOf(set, "Glass")->material);
+    REQUIRE(glass->part);
+    CHECK(glass->part->kind == PartKind::Fill);
+    CHECK(slotOf(set, "Frame_o2"));
+    CHECK_FALSE(slotOf(set, "Frame_o3"));
+    CHECK_FALSE(slotOf(set, "Glass_o3"));
+
+    const Json json = exportMaterialsToJson(set, "b");
+    CHECK(std::any_of(json["slots"].begin(), json["slots"].end(), [](const Json& s) { return s["slot"] == "Glass_o2" && s["base"] == "Glass"; }));
+}
+
+TEST_CASE("the same inputs always give the same set and a repeated slot is listed once", "[core][export][materials]")
+{
+    std::vector<BuiltMaterial> list = house();
+    list.push_back(built("Living_Floor", "oak_planks"));
+    const std::vector<UsedPartSlot> used{{"Wall_w1_Left", "Living_Floor", "f1_Walls", ""}, {"Wall_w1_Left", "Glass", "f1_Walls", ""}};
+    const ExportMaterialSet first = exportMaterialSet(list, used, {}, kTextures, "T_", std::nullopt);
+    const ExportMaterialSet second = exportMaterialSet(list, used, {}, kTextures, "T_", std::nullopt);
+    CHECK(first == second);
+    CHECK(std::count_if(first.slotList.begin(), first.slotList.end(), [](const ExportSlot& s) { return s.slot == "Living_Floor"; }) == 1);
+    CHECK(slotOf(first, "Wall_w1_Left")->base == "Living_Floor");
+}
+
+TEST_CASE("classes and tile sizes come from the library when it has the material", "[core][export][materials]")
+{
+    MaterialTestLibrary lib("export-materials-library");
+    MaterialInfo info = makeMaterialOnDisk(lib.paths, "oak_planks", "Oak planks");
+    info.materialClass = MaterialClass::Metal; // a class the words would never guess
+    info.tileSize = {2.0, 0.5};
+    requireOk(lib.catalog->indexMaterial(info));
+    lib.catalog.reset();
+
+    const ExportMaterialSet set = exportMaterialSet({built("Living_Floor", "oak_planks"), built("Walls", "unknown_stone")}, {}, {}, {}, "T_", lib.paths);
+    const ExportMaterial* oak = materialOf(set, "OakPlanks");
+    REQUIRE(oak);
+    CHECK(oak->materialClass == MaterialClass::Metal);
+    CHECK(oak->name == "Oak planks");
+    CHECK(oak->settings.worldTileSize == std::array<double, 2>{2.0, 0.5});
+
+    // A material the library does not have is guessed from its id.
+    const ExportMaterial* stone = materialOf(set, "UnknownStone");
+    REQUIRE(stone);
+    CHECK(stone->materialClass == MaterialClass::Stone);
+    CHECK(stone->name == "unknown_stone");
+    CHECK(stone->settings.worldTileSize == std::array<double, 2>{1.0, 1.0});
+
+    // The size the build used wins over the library's.
+    BuiltMaterial sized = built("Living_Floor", "oak_planks");
+    sized.tileSize = TileSize{3.0, 4.0};
+    const ExportMaterialSet withBuilt = exportMaterialSet({sized}, {}, {}, {}, "T_", lib.paths);
+    CHECK(withBuilt.materials[0].settings.worldTileSize == std::array<double, 2>{3.0, 4.0});
+    CHECK(fileProblem(withBuilt).empty());
+}
+
+TEST_CASE("the materials file is valid for an empty set and lists only the classes it uses in their order", "[core][export][materials]")
+{
+    const ExportMaterialSet empty;
+    CHECK(fileProblem(empty).empty());
+    const nlohmann::json none = asJson(empty);
+    CHECK(none["format"] == "plynth-export-materials");
+    CHECK(none["version"] == 1);
+    CHECK(none["building"] == "My_Flat");
+    CHECK(none["classes"].empty());
+    CHECK(none["materials"].empty());
+    CHECK(none["slots"].empty());
+
+    const ExportMaterialSet set = exportMaterialSet(house(), {{"Wall_w1_Left", "Living_Floor", "f1_Walls", ""}},
+                                                    {wallFace("Wall_w1_Left", "w1", WallSide::Left)}, kTextures, "T_", std::nullopt);
+    const nlohmann::json file = asJson(set);
+    std::vector<std::string> classes;
+    for (const nlohmann::json& c : file["classes"]) classes.push_back(c["id"].get<std::string>());
+    CHECK(classes == std::vector<std::string>{"wood", "glass", "fabric", "light"});
+    CHECK(file["classes"][0]["name"] == "Wood");
+
+    const nlohmann::json glass = [&]() {
+        for (const nlohmann::json& m : file["materials"]) {
+            if (m["key"] == "Neutral_Glass") return m;
+        }
+        return nlohmann::json(nullptr);
+    }();
+    REQUIRE(glass.is_object());
+    CHECK(glass["material"].is_null());
+    CHECK(glass["asset"].is_null());
+    CHECK(glass["surface"] == "Glass");
+    CHECK(glass["class"] == "glass");
+    CHECK(glass["blend"] == "translucent");
+    CHECK(glass["two_sided"] == true);
+    CHECK(glass["textures"]["base_color"] == "Textures/T_Glass_BaseColor.png");
+    CHECK(glass["textures"]["normal"].is_null());
+    CHECK(glass["settings"]["mapping"] == "uv");
+    CHECK(glass["settings"]["tiling"] == nlohmann::json::array({1.0, 1.0}));
+    CHECK(glass["settings"]["world_tile_size"] == nlohmann::json::array({1.0, 1.0}));
+
+    for (const nlohmann::json& slot : file["slots"]) {
+        if (slot["slot"] == "Wall_w1_Left") {
+            CHECK(slot["part"]["kind"] == "wall_face");
+            CHECK(slot["part"]["side"] == "left");
+            CHECK(slot["part"]["floor"] == "f1");
+            CHECK(slot["part"]["plan_id"] == "w1");
+            CHECK(slot["part"]["object"] == "f1_Walls");
+        } else {
+            CHECK(slot["part"].is_null());
+        }
+    }
+}
+
+TEST_CASE("the mapping and blend names read back", "[core][export][materials]")
+{
+    CHECK(materialMappingName(MaterialMapping::Uv) == "uv");
+    CHECK(materialMappingName(MaterialMapping::World) == "world");
+    CHECK(materialMappingFromName("world") == MaterialMapping::World);
+    CHECK(materialMappingFromName("uv") == MaterialMapping::Uv);
+    CHECK_FALSE(materialMappingFromName("planar"));
+    CHECK(materialBlendName(MaterialBlend::Opaque) == "opaque");
+    CHECK(materialBlendName(MaterialBlend::Masked) == "masked");
+    CHECK(materialBlendName(MaterialBlend::Translucent) == "translucent");
+}
+
+namespace {
+
+// A project folder with a stand in building.blend, a hand written build/materials.json and a fake Blender.
+struct MaterialsExportFixture {
+    explicit MaterialsExportFixture(const std::string& tag, const std::string& mode = "") : tmp(tag)
+    {
+        projectFolder = tmp.path() / "Project";
+        fs::create_directories(projectFolder / "build");
+        std::ofstream(projectFolder / "build" / "building.blend", std::ios::binary) << "FAKEBLEND";
+        fs::copy_file(fs::path(PLYNTH_TEST_DATA_DIR) / "export" / "materials.json", projectFolder / "build" / "materials.json",
+                      fs::copy_options::overwrite_existing);
+        blenderFolder = tmp.path() / "blender";
+        request.projectFolder = projectFolder;
+        request.project = squareProjectWithWalls();
+        request.project.settings.name = "Square";
+        request.blender = inspectBlender(makeFakeBlender(blenderFolder, "5.2.0", mode));
+        request.run.scriptsFolder = makeFakeScripts(tmp.path() / "scripts");
+    }
+
+    fs::path exportDir() const { return projectFolder / "export"; }
+
+    TempDir tmp;
+    fs::path projectFolder;
+    fs::path blenderFolder;
+    ExportRequest request;
+};
+
+}
+
+TEST_CASE("a plain export writes the materials file and names it in the report", "[core][export][materials][run]")
+{
+    MaterialsExportFixture f("materials-plain");
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    REQUIRE(report.exported);
+    CHECK(report.materialsFile == f.exportDir() / "Square_materials.json");
+    REQUIRE(fs::is_regular_file(report.materialsFile));
+
+    const nlohmann::json file = nlohmann::json::parse(readTextFile(report.materialsFile));
+    INFO(schemaProblem("export-materials.schema.json", file));
+    CHECK(schemaProblem("export-materials.schema.json", file).empty());
+    CHECK(file["building"] == "Square");
+
+    std::vector<std::string> keys;
+    for (const nlohmann::json& m : file["materials"]) keys.push_back(m["key"].get<std::string>());
+    CHECK(keys == std::vector<std::string>{"Neutral_Glass", "OakPlanks", "Sofa_Fabric"});
+    for (const nlohmann::json& m : file["materials"]) {
+        if (m["key"] == "Neutral_Glass") {
+            CHECK(m["class"] == "glass");
+            CHECK(m["blend"] == "translucent");
+            // The fake worker only copied T_Fake_BaseColor.png, so the plain profile finds no texture.
+            CHECK(m["textures"]["base_color"].is_null());
+        }
+        if (m["key"] == "OakPlanks") CHECK(m["class"] == "wood");
+    }
+
+    const ExportReportRead read = readExportReport(f.projectFolder);
+    requireOk(read.status);
+    CHECK(read.report.materialsFile == report.materialsFile);
+
+}
+
+TEST_CASE("a blocked export keeps the last materials file and the report keeps naming it", "[core][export][materials][run]")
+{
+    MaterialsExportFixture blocked("materials-blocked", "quality_fail");
+    blocked.request.settings.force = true;
+    requireOk(runExport(blocked.request).status);
+    REQUIRE(fs::is_regular_file(blocked.exportDir() / "Square_materials.json"));
+    std::ofstream(blocked.exportDir() / "Square_materials.json", std::ios::binary | std::ios::trunc) << "{\"mark\": 1}";
+    blocked.request.settings.force = false;
+    const ExportReport stopped = runExport(blocked.request);
+    CHECK(stopped.status.code == ErrorCode::QualityFailed);
+    CHECK_FALSE(stopped.exported);
+    CHECK(stopped.materialsFile == blocked.exportDir() / "Square_materials.json");
+    CHECK(readTextFile(blocked.exportDir() / "Square_materials.json") == "{\"mark\": 1}");
+}
+
+TEST_CASE("a checks only export writes no materials file", "[core][export][materials][run]")
+{
+    MaterialsExportFixture f("materials-checks-only");
+    f.request.settings.write = false;
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    CHECK(report.materialsFile.empty());
+    CHECK_FALSE(fs::exists(f.exportDir() / "Square_materials.json"));
+}
+
+TEST_CASE("the unreal profile writes the materials file into its own folder with the prefixed texture names", "[core][export][materials][run]")
+{
+    MaterialsExportFixture f("materials-unreal");
+    f.request.settings.profile = ExportProfile::Unreal;
+    f.request.outputFolder = f.tmp.path() / "out";
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    REQUIRE(report.exported);
+    CHECK(report.materialsFile == f.tmp.path() / "out" / "Square_materials.json");
+    CHECK_FALSE(fs::exists(f.exportDir() / "Square_materials.json"));
+
+    const nlohmann::json file = nlohmann::json::parse(readTextFile(report.materialsFile));
+    CHECK(schemaProblem("export-materials.schema.json", file).empty());
+    CHECK(file["materials"].size() == 3);
+}
+
+TEST_CASE("a rename removes the materials file of the old name", "[core][export][materials][run]")
+{
+    MaterialsExportFixture f("materials-rename");
+    requireOk(runExport(f.request).status);
+    REQUIRE(fs::exists(f.exportDir() / "Square_materials.json"));
+    f.request.project.settings.name = "Other";
+    requireOk(runExport(f.request).status);
+    CHECK(fs::exists(f.exportDir() / "Other_materials.json"));
+    CHECK_FALSE(fs::exists(f.exportDir() / "Square_materials.json"));
+}
+
+TEST_CASE("the built materials file reads the glow of the light strip", "[core][export][materials]")
+{
+    TempDir tmp("built-emission");
+    const fs::path folder = tmp.path() / "Project";
+    fs::create_directories(folder / "build");
+    const auto write = [&](const nlohmann::json& emission) {
+        nlohmann::json file = nlohmann::json::parse(readTextFile(fs::path(PLYNTH_TEST_DATA_DIR) / "export" / "materials.json"));
+        file["materials"][0]["emission"] = emission;
+        std::ofstream(folder / "build" / "materials.json", std::ios::binary | std::ios::trunc) << file.dump(2);
+        return file;
+    };
+
+    const nlohmann::json good = write({{"colour", {1.0, 0.75, 0.5}}, {"strength", 8.0}});
+    INFO(schemaProblem("build-materials.schema.json", good));
+    CHECK(schemaProblem("build-materials.schema.json", good).empty());
+    const BuiltMaterialsRead read = readBuiltMaterials(folder);
+    requireOk(read.status);
+    REQUIRE(read.materials.size() == 3);
+    REQUIRE(read.materials[0].emissionColour);
+    CHECK((*read.materials[0].emissionColour) == std::array<double, 3>{1.0, 0.75, 0.5});
+    CHECK(read.materials[0].emissionStrength == 8.0);
+    CHECK_FALSE(read.materials[1].emissionColour);
+    CHECK(read.materials[1].emissionStrength == 0.0);
+
+    // An older file with no emission reads with none.
+    std::ofstream(folder / "build" / "materials.json", std::ios::binary | std::ios::trunc)
+        << readTextFile(fs::path(PLYNTH_TEST_DATA_DIR) / "export" / "materials.json");
+    const BuiltMaterialsRead old = readBuiltMaterials(folder);
+    requireOk(old.status);
+    for (const BuiltMaterial& m : old.materials) CHECK_FALSE(m.emissionColour);
+
+    // A glow with the wrong shape is refused.
+    for (const nlohmann::json& bad : {nlohmann::json{{"colour", {1.0, 0.5}}, {"strength", 1.0}},
+                                      nlohmann::json{{"colour", {1.0, 0.5, "x"}}, {"strength", 1.0}},
+                                      nlohmann::json{{"colour", {1.0, 0.5, 0.5}}, {"strength", -1.0}},
+                                      nlohmann::json{{"colour", {1.0, 0.5, 0.5}}},
+                                      nlohmann::json("glow")}) {
+        write(bad);
+        INFO(bad.dump());
+        CHECK(readBuiltMaterials(folder).status.code == ErrorCode::BadFile);
+    }
+}
+
+TEST_CASE("an ORM texture fills ormTexture and empties the three maps", "[core][export][materials][budget]")
+{
+    std::vector<std::string> textures{"T_OakPlanks_BaseColor.png", "T_OakPlanks_Normal.png", "T_OakPlanks_ORM.png",
+                                      "T_OakPlanks_Roughness.png"};
+    const ExportMaterialSet set = exportMaterialSet(house(), {}, {}, textures, "T_", std::nullopt);
+    const ExportMaterial* oak = materialOf(set, "OakPlanks");
+    REQUIRE(oak);
+    CHECK(oak->ormTexture == "Textures/T_OakPlanks_ORM.png");
+    CHECK(oak->textures[0] == "Textures/T_OakPlanks_BaseColor.png");
+    CHECK(oak->textures[1] == "Textures/T_OakPlanks_Normal.png");
+    CHECK(oak->textures[2].empty());
+    CHECK(oak->textures[3].empty());
+    CHECK(oak->textures[5].empty());
+
+    const ExportMaterial* glass = materialOf(set, "Neutral_Glass");
+    REQUIRE(glass);
+    CHECK(glass->ormTexture.empty());
+
+    INFO(fileProblem(set));
+    CHECK(fileProblem(set).empty());
+    const nlohmann::json file = asJson(set);
+    bool found = false;
+    for (const nlohmann::json& m : file["materials"]) {
+        if (m["key"] == "OakPlanks") {
+            found = true;
+            CHECK(m["textures"]["orm"] == "Textures/T_OakPlanks_ORM.png");
+            CHECK(m["textures"]["roughness"].is_null());
+        } else {
+            CHECK(m["textures"]["orm"].is_null());
+        }
+    }
+    CHECK(found);
+
+    // Without the packed image the separate maps stay, and the plain prefix finds an ORM image too.
+    const ExportMaterialSet separate = exportMaterialSet(house(), {}, {}, kTextures, "T_", std::nullopt);
+    CHECK(materialOf(separate, "OakPlanks")->ormTexture.empty());
+    CHECK(materialOf(separate, "OakPlanks")->textures[2] == "Textures/T_OakPlanks_Roughness.png");
+    const ExportMaterialSet plainNames = exportMaterialSet(house(), {}, {}, {"OakPlanks_ORM.png"}, "", std::nullopt);
+    CHECK(materialOf(plainNames, "OakPlanks")->ormTexture == "Textures/OakPlanks_ORM.png");
+
+    // A part slot of the same material shares the entry and its packed image.
+    PartSlot part;
+    part.name = "Wall_w1_Left";
+    UsedPartSlot used{"Wall_w1_Left", "Living_Floor", "f1_Walls", {}};
+    const ExportMaterialSet withPart = exportMaterialSet(house(), {used}, {part}, textures, "T_", std::nullopt);
+    CHECK(materialOf(withPart, "OakPlanks")->ormTexture == "Textures/T_OakPlanks_ORM.png");
+}
+
+namespace {
+
+// The params of the job the last export sent to the fake Blender.
+nlohmann::json sentParams(const MaterialsExportFixture& f)
+{
+    return nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
+}
+
+}
+
+TEST_CASE("the job names the translucent slots and takes the texture budget from the project", "[core][export][budget][run]")
+{
+    MaterialsExportFixture f("budget-job");
+    f.request.project.settings.budget.textureSize = 512;
+    f.request.project.settings.budget.smallItemTextureSize = 256;
+    requireOk(runExport(f.request).status);
+    const nlohmann::json params = sentParams(f);
+    CHECK(params["shaping"]["translucent_slots"] == nlohmann::json::array({"Glass"}));
+    CHECK(params["shaping"]["remove_hidden_faces"] == true);
+    CHECK(params["shaping"]["instances"] == false);
+    CHECK(params["shaping"]["instances_file"].is_null());
+    CHECK(params["texture_budget"]["max_size"] == 512);
+    CHECK(params["texture_budget"]["small_item_max_size"] == 256);
+    CHECK(schemaProblem("blender-job.schema.json", nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))).empty());
+}
+
+TEST_CASE("an export measures itself against the budget and the report keeps it", "[core][export][budget][run]")
+{
+    MaterialsExportFixture f("budget-report");
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    REQUIRE(report.exported);
+    CHECK(report.budget.materials == 2);
+    CHECK(report.budget.furnitureMaterials == 1);
+    CHECK(report.budget.slotCount == 2);
+    CHECK(report.budget.textures.size() == 1);
+    CHECK(report.budget.textures[0].width == 2048);
+    CHECK(report.budget.drawnTriangles == 144);
+    CHECK(report.budget.hiddenFacesRemoved == 5);
+    CHECK(report.budget.items.size() == 1);
+    CHECK(report.budget.items[0].name == "sofa");
+    CHECK(report.instancesFile.empty());
+    CHECK(report.instancesData.empty());
+    REQUIRE_FALSE(report.checks.empty());
+    CHECK(report.checks.back().id == "budget");
+    CHECK(report.checks.back().status == QualityStatus::Pass);
+
+    const nlohmann::json written = nlohmann::json::parse(readTextFile(report.reportFile));
+    INFO(schemaProblem("export-report.schema.json", written));
+    CHECK(schemaProblem("export-report.schema.json", written).empty());
+    CHECK(written["budget"]["materials"] == 2);
+    CHECK(written["instances_file"].is_null());
+
+    const ExportReportRead read = readExportReport(f.projectFolder);
+    requireOk(read.status);
+    CHECK(read.report.budget == report.budget);
+
+    // A report from before the budget reads, with an empty budget.
+    nlohmann::json old = written;
+    old.erase("budget");
+    old.erase("instances_file");
+    old.erase("instances_data");
+    std::ofstream(report.reportFile, std::ios::binary | std::ios::trunc) << old.dump(2);
+    const ExportReportRead older = readExportReport(f.projectFolder);
+    requireOk(older.status);
+    CHECK(older.report.budget == ExportBudgetReport{});
+    CHECK(older.report.instancesFile.empty());
+
+    // A budget of the wrong type is a bad report.
+    nlohmann::json bad = written;
+    bad["budget"]["slots"] = "many";
+    std::ofstream(report.reportFile, std::ios::binary | std::ios::trunc) << bad.dump(2);
+    CHECK(readExportReport(f.projectFolder).status.code == ErrorCode::BadFile);
+}
+
+TEST_CASE("the budget only warns: an export over it is still written", "[core][export][budget][run]")
+{
+    MaterialsExportFixture f("budget-warn");
+    f.request.project.settings.budget.textureSize = 128;
+    f.request.project.settings.budget.smallItemTextureSize = 128;
+    f.request.project.settings.budget.materials = 1;
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    REQUIRE(report.exported);
+    CHECK(report.passed());
+    CHECK(report.warningCount() == 1);
+    const QualityCheckResult& check = report.checks.back();
+    CHECK(check.id == "budget");
+    CHECK(check.status == QualityStatus::Warning);
+    CHECK(check.findings.size() == 2);
+    CHECK(report.budget.budget.textureSize == 128);
+}
+
+TEST_CASE("instances are written, moved with the group files and removed by the next export", "[core][export][budget][run]")
+{
+    MaterialsExportFixture f("budget-instances");
+    f.request.settings.shaping.instances = true;
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    REQUIRE(report.exported);
+    CHECK(report.instancesFile == f.exportDir() / "Square_Instances.fbx");
+    CHECK(report.instancesData == f.exportDir() / "Square_instances.json");
+    REQUIRE(fs::is_regular_file(report.instancesFile));
+    REQUIRE(fs::is_regular_file(report.instancesData));
+    CHECK(sentParams(f)["shaping"]["instances_file"] == "Square_Instances.fbx");
+    CHECK_FALSE(fs::exists(f.exportDir() / ".staging"));
+
+    const nlohmann::json data = nlohmann::json::parse(readTextFile(report.instancesData));
+    INFO(schemaProblem("export-instances.schema.json", data));
+    CHECK(schemaProblem("export-instances.schema.json", data).empty());
+    CHECK(data["building"] == "Square");
+    CHECK(data["file"] == "Square_Instances.fbx");
+    REQUIRE(data["meshes"].size() == 1);
+    CHECK(data["meshes"][0]["mesh"] == "SM_FakeChair");
+    CHECK(data["meshes"][0]["placements"][0]["id"] == "i1");
+    CHECK(data["meshes"][0]["placements"][1]["id"] == "i2");
+    CHECK(report.budget.instanceMeshes == 1);
+    CHECK(report.budget.placements == 2);
+    CHECK(report.budget.drawnTriangles == 144 + 2 * 300);
+    CHECK(report.budget.uniqueTriangles == 144 + 300);
+
+    const nlohmann::json written = nlohmann::json::parse(readTextFile(report.reportFile));
+    CHECK(schemaProblem("export-report.schema.json", written).empty());
+    CHECK(written["instances_file"] == pathToUtf8(report.instancesFile));
+    CHECK(readExportReport(f.projectFolder).report.instancesData == report.instancesData);
+
+    // A blocked export leaves them, a later one without instances removes them.
+    f.request.settings.shaping.instances = false;
+    const ExportReport again = runExport(f.request);
+    requireOk(again.status);
+    CHECK(again.instancesFile.empty());
+    CHECK_FALSE(fs::exists(f.exportDir() / "Square_Instances.fbx"));
+    CHECK_FALSE(fs::exists(f.exportDir() / "Square_instances.json"));
+}

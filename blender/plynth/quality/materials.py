@@ -30,12 +30,18 @@ def mesh_findings(meshes):
 
 
 # Returns the findings for the materials: the neutral look, a missing file, a map that is all magenta and a base
-# color that is not an image.
+# color that is not an image. The copies of a shared slot's material that the part slots show are reported once,
+# under the shared slot.
 def material_findings(ctx):
     findings = []
     missing = set()
     magenta = {}
-    for name, material in sorted(ctx.state["materials"].items()):
+    reported = set()
+    for final_name, material in sorted(ctx.state["materials"].items()):
+        name = material.get("base") or final_name
+        if name in reported:
+            continue
+        reported.add(name)
         entry = material["entry"]
         if entry is not None and entry.get("surface") and not entry.get("asset"):
             findings.append(finding("The slot %s has no material, so it shows the neutral %s look." % (

@@ -327,6 +327,10 @@ int main(int argc, char* argv[])
     QCommandLineOption fabImportOption(QStringLiteral("fab-import"),
                                        QStringLiteral("Open the Fab import dialog for this model zip. For checks only."),
                                        QStringLiteral("zip"));
+    QCommandLineOption turnCheckOption(QStringLiteral("turn-check"),
+                                       QStringLiteral("dialog:<asset> opens Turn upright, run:<asset>:<x>,<y>,<z> turns it and shows the "
+                                                      "Update sizes question. For checks only."),
+                                       QStringLiteral("spec"));
     QCommandLineOption integrationFileOption(QStringLiteral("integration-file"),
                                              QStringLiteral("Followed by an integration id and a file: does what its import button does with that file. For checks only."),
                                              QStringLiteral("id"));
@@ -376,6 +380,16 @@ int main(int argc, char* argv[])
                                            QStringLiteral("Show the Trim and Variation groups of the project. For checks only."));
     QCommandLineOption variationsDialogOption(QStringLiteral("variations-dialog"),
                                               QStringLiteral("Open Build > Make variations. For checks only."));
+    QCommandLineOption styleDialogOption(QStringLiteral("style-dialog"),
+                                         QStringLiteral("Open Edit > Style. For checks only."));
+    QCommandLineOption changeManyDialogOption(QStringLiteral("change-many-dialog"),
+                                              QStringLiteral("Open Edit > Change many on a kind of part: 0 walls, 1 openings, "
+                                                             "2 items, 3 rooms. For checks only."),
+                                              QStringLiteral("kind"));
+    QCommandLineOption furnishRoomOption(QStringLiteral("furnish-room"),
+                                         QStringLiteral("Select a room of the shown floor and furnish it, as room[,preset[,seed]]. "
+                                                        "For checks only."),
+                                         QStringLiteral("room"));
     QCommandLineOption openingAssetPickerOption(QStringLiteral("opening-asset-picker"),
                                                 QStringLiteral("Open the door and window picker of the selected opening, or of the "
                                                                "first door. For checks only."));
@@ -489,6 +503,9 @@ int main(int argc, char* argv[])
     parser.addOption(unrealFakeEditorOption);
     parser.addOption(unrealNotOpenOption);
     parser.addOption(variationsDialogOption);
+    parser.addOption(styleDialogOption);
+    parser.addOption(changeManyDialogOption);
+    parser.addOption(furnishRoomOption);
     QCommandLineOption settingsDialogOption(QStringLiteral("settings-dialog"),
                                             QStringLiteral("Open File > Settings. For checks only."));
     QCommandLineOption settingsSkillFolderOption(QStringLiteral("settings-skill-folder"),
@@ -543,6 +560,7 @@ int main(int argc, char* argv[])
     parser.addOption(integrationsTabOption);
     parser.addOption(blenderKitAddressOption);
     parser.addOption(fabImportOption);
+    parser.addOption(turnCheckOption);
     parser.addOption(integrationFileOption);
     parser.addOption(alignImageOption);
     parser.addOption(roofSectionsOption);
@@ -1219,6 +1237,19 @@ int main(int argc, char* argv[])
         QTimer::singleShot(150, &window, [&window]() { window.showVariationPreview(); });
     if (parser.isSet(variationsDialogOption))
         QTimer::singleShot(0, &window, [&window]() { window.showVariationsDialog(false); });
+    if (parser.isSet(styleDialogOption))
+        QTimer::singleShot(0, &window, [&window]() { window.showStyleDialog(false); });
+    if (parser.isSet(changeManyDialogOption)) {
+        const int kindIndex = parser.value(changeManyDialogOption).toInt();
+        QTimer::singleShot(0, &window, [&window, kindIndex]() { window.showChangeManyDialog(false, kindIndex); });
+    }
+    if (parser.isSet(furnishRoomOption)) {
+        const QStringList parts = parser.value(furnishRoomOption).split(QLatin1Char(','));
+        const QString roomId = parts.value(0);
+        const QString preset = parts.value(1);
+        const int seed = parts.value(2).toInt();
+        QTimer::singleShot(100, &window, [&window, roomId, preset, seed]() { window.furnishRoomForCheck(roomId, preset, seed); });
+    }
     if (parser.isSet(settingsDialogOption) || parser.isSet(settingsSkillFolderOption)) {
         const QString skills = parser.value(settingsSkillFolderOption);
         QTimer::singleShot(0, &window, [&window, skills]() { window.showSettingsDialog(false, skills); });
@@ -1241,6 +1272,10 @@ int main(int argc, char* argv[])
     if (parser.isSet(fabImportOption)) {
         const QString zip = parser.value(fabImportOption);
         QTimer::singleShot(0, &window, [&window, zip]() { window.showFabImport(zip); });
+    }
+    if (parser.isSet(turnCheckOption)) {
+        const QString spec = parser.value(turnCheckOption);
+        QTimer::singleShot(0, &window, [&window, spec]() { window.turnCheck(spec); });
     }
     if (parser.isSet(integrationFileOption)) {
         const QString id = parser.value(integrationFileOption);
@@ -1355,6 +1390,8 @@ int main(int argc, char* argv[])
             if (!window.previewPictureReady() && !waited.hasExpired(wantsBuild ? kBuildWaitMs : kPreviewWaitMs))
                 return;
             if ((!window.setupPictureReady() || !window.importPictureReady()) && !waited.hasExpired(kSetupWaitMs))
+                return;
+            if (!window.turnPictureReady() && !waited.hasExpired(kSetupWaitMs))
                 return;
             if (!window.materialsPictureReady() && !waited.hasExpired(kBuildWaitMs))
                 return;

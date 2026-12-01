@@ -3,6 +3,7 @@
 
 #include <plynth/core/Blender.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/catalog/AssetMaterials.h>
 #include <plynth/core/catalog/MaterialImport.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -684,4 +685,61 @@ TEST_CASE("a refresh that fails in Blender changes nothing", "[core][materialimp
 TEST_CASE("refresh of an unknown material is NotFound", "[core][materialimport]") {
     ImportFixture f("mi-refresh-unknown");
     REQUIRE(refreshMaterial(*f.lib.catalog, f.context, "ghost").status.code == ErrorCode::NotFound);
+}
+
+TEST_CASE("an import sets the class from the request, then material.json, then the guess", "[core][materialimport][materialclass]") {
+    ImportFixture f("mi-class");
+    const auto classOf = [&](const std::string& id) {
+        const MaterialInfoRead read = readMaterialInfo(f.lib.paths.materialItems / pathFromUtf8(id) / "info.json", id);
+        plynth::test::requireOk(read.status);
+        REQUIRE(infoProblem(f.lib.paths.materialItems / pathFromUtf8(id) / "info.json").empty());
+        return read.info.materialClass;
+    };
+
+    // The words give wood (tags "wood", "warm").
+    plynth::test::requireOk(importMaterial(*f.lib.catalog, f.context, f.request(f.folder("guess_set", kOakJson))).status);
+    REQUIRE(classOf("oak_planks") == MaterialClass::Wood);
+    REQUIRE(f.lib.catalog->material("oak_planks")->materialClass == MaterialClass::Wood);
+
+    // material.json states a class that the words do not give.
+    const std::string stated = R"({"format": "plynth-material-source", "version": 1, "id": "painted_steel", "name": "Painted steel",
+ "class": "plaster", "tags": ["steel"]})";
+    plynth::test::requireOk(importMaterial(*f.lib.catalog, f.context, f.request(f.folder("stated_set", stated))).status);
+    REQUIRE(classOf("painted_steel") == MaterialClass::Plaster);
+
+    // The request wins over material.json.
+    const std::string other = R"({"format": "plynth-material-source", "version": 1, "id": "rough_set", "name": "Rough set", "class": "plaster"})";
+    MaterialImportRequest request = f.request(f.folder("rough_dir", other));
+    request.materialClass = MaterialClass::Fabric;
+    plynth::test::requireOk(importMaterial(*f.lib.catalog, f.context, request).status);
+    REQUIRE(classOf("rough_set") == MaterialClass::Fabric);
+
+    // Nothing gives a class: other.
+    const std::string plain = R"({"format": "plynth-material-source", "version": 1, "id": "mystery", "name": "Mystery"})";
+    plynth::test::requireOk(importMaterial(*f.lib.catalog, f.context, f.request(f.folder("plain_dir", plain))).status);
+    REQUIRE(classOf("mystery") == MaterialClass::Other);
+}
+
+TEST_CASE("a material.json with an unknown class stops the import before Blender", "[core][materialimport][materialclass]") {
+    ImportFixture f("mi-class-bad");
+    const std::string bad = R"({"format": "plynth-material-source", "version": 1, "id": "odd", "name": "Odd", "class": "marble"})";
+    const MaterialImportOutcome outcome = importMaterial(*f.lib.catalog, f.context, f.request(f.folder("odd_dir", bad)));
+    REQUIRE(outcome.status.code == ErrorCode::InvalidValue);
+    REQUIRE(f.jobs().empty());
+    REQUIRE(f.itemFolders() == 0);
+    REQUIRE(f.stagingEntries() == 0);
+}
+
+TEST_CASE("a material taken from an asset is guessed from its name, then the asset's tags", "[core][materialimport][materialclass]") {
+    plynth::test::MaterialTestLibrary lib("mi-class-asset");
+    AssetInfo info = plynth::test::makeAssetOnDisk(lib.paths, "chair", "Chair", {}, {"oak", "furniture"});
+    info.materials = {"Leather seat", "Seat", "Frame"};
+    plynth::test::requireOk(writeAssetInfo(lib.paths.assetItems / "chair" / "info.json", info));
+    REQUIRE(assetMaterialRequest(lib.paths, "chair", "Leather seat").request.materialClass == MaterialClass::Fabric);
+    REQUIRE(assetMaterialRequest(lib.paths, "chair", "Seat").request.materialClass == MaterialClass::Wood);
+
+    AssetInfo plain = plynth::test::makeAssetOnDisk(lib.paths, "stool", "Stool", {}, {"furniture"});
+    plain.materials = {"Seat"};
+    plynth::test::requireOk(writeAssetInfo(lib.paths.assetItems / "stool" / "info.json", plain));
+    REQUIRE_FALSE(assetMaterialRequest(lib.paths, "stool", "Seat").request.materialClass.has_value());
 }

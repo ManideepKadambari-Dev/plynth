@@ -1,6 +1,8 @@
 #pragma once
 
+#include "ExportBudget.h"
 #include "FinishSettings.h"
+#include "Lighting.h"
 #include "MaterialDefaults.h"
 #include "Plan.h"
 #include "Status.h"
@@ -59,6 +61,8 @@ struct ProjectSettings {
     MaterialDefaults materials; // project.json "materials" (format 4)
     TrimSettings trim;          // project.json "trim" (format 6)
     VariationSettings variation; // project.json "variation" (format 6)
+    Lighting lighting;           // project.json "lighting" (format 8)
+    ExportBudget budget;         // project.json "budget" (format 8, optional, always written)
 
     bool operator==(const ProjectSettings&) const = default;
 };

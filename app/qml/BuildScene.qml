@@ -19,14 +19,17 @@ Item {
     property real flyScale: 1
     property var heldKeys: ({})
 
-    readonly property real fieldOfView: 40
+    // The vertical field of view: the host's own while it sets the camera, else the orbit's.
+    readonly property real orbitFieldOfView: 40
+    readonly property real fieldOfView: root.cameraActive ? scene.cameraFov : root.orbitFieldOfView
+    // True while the host has put the camera at an exact place (a close-up or an inside view).
+    property bool cameraActive: false
     readonly property real fitMargin: 1.06
     readonly property real minPitch: 2
     readonly property real maxPitch: 89.9
     readonly property real orbitSpeed: 0.4
     readonly property real zoomStep: 0.88
     readonly property real fbxUnit: 0.01
-    readonly property real shadowBias: 5
     readonly property real lookSpeed: 0.25
     readonly property real flyPitchLimit: 89.9
     readonly property real flySpeedPerSize: 0.4
@@ -46,6 +49,9 @@ Item {
     }
     // How far the camera is from the far side of the building, so the far clip plane never cuts it.
     property real farReach: 0
+
+    // Shadow bias in metres: about one shadow map texel, so it stops acne but is far smaller than a wall's thickness.
+    readonly property real shadowBias: Math.max(0.03, Math.min(0.12, root.buildingSize * 0.004))
 
     readonly property bool topOrtho: scene.orthoScale > 0
 
@@ -132,6 +138,7 @@ Item {
 
     // Frames the whole building again from the present side, back on an orbit above it.
     function frameAll() {
+        root.cameraActive = false
         root.pitch = Math.max(root.minPitch, Math.min(root.maxPitch, root.pitch))
         fit()
     }
@@ -140,6 +147,10 @@ Item {
     function fit() {
         if (root.width <= 0 || root.height <= 0)
             return
+        if (root.cameraActive && !root.userMoved) {
+            applyCamera()
+            return
+        }
         if (root.topOrtho) {
             updateCamera()
             return
@@ -174,6 +185,7 @@ Item {
 
     // Sets the angle of a named view, or the free angle the host gave, then frames the model.
     function applyPreset() {
+        root.cameraActive = false
         if (scene.customAngle) {
             root.yaw = scene.angleYaw
             root.pitch = Math.max(root.minPitch, Math.min(root.maxPitch, scene.anglePitch))
@@ -182,6 +194,88 @@ Item {
             root.pitch = scene.preset === 1 ? root.maxPitch : 25
         }
         fit()
+    }
+
+    // Puts the camera where the host says. The orbit values are worked out from it, so a drag goes on from
+    // here and the position is the same as the one the host gave.
+    function applyCamera() {
+        var pos = scene.cameraPosition
+        var tgt = scene.cameraTarget
+        var v = Qt.vector3d(pos.x - tgt.x, pos.y - tgt.y, pos.z - tgt.z)
+        var d = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+        if (d < 0.001)
+            return
+        root.cameraActive = true
+        root.target = tgt
+        root.distance = d
+        root.pitch = Math.asin(Math.max(-1, Math.min(1, v.y / d))) * 180 / Math.PI
+        root.yaw = Math.atan2(v.x, v.z) * 180 / Math.PI
+        root.userMoved = false
+        root.flown = true
+        updateCamera()
+    }
+
+    // The node name without the pivot suffix the FBX reader may add.
+    function plainName(node) {
+        return ("" + node.objectName).replace(/_\$AssimpFbx\$_.*$/, "")
+    }
+
+    // Counts the nodes below this one whose name is in the list. A match is not searched further.
+    function countNamed(node, names) {
+        if (names.indexOf(plainName(node)) >= 0)
+            return 1
+        var n = 0
+        for (var i = 0; i < node.children.length; i++)
+            n += countNamed(node.children[i], names)
+        return n
+    }
+
+    // Shows a node with the children of every matching node and hides the nodes with no match inside. Returns
+    // true when this node stays.
+    function markNamed(node, names) {
+        var keep = names.indexOf(plainName(node)) >= 0
+        if (!keep) {
+            for (var i = 0; i < node.children.length; i++) {
+                if (markNamed(node.children[i], names))
+                    keep = true
+            }
+        }
+        node.visible = keep
+        return keep
+    }
+
+    // Shows everything below this node again.
+    function showAll(node) {
+        for (var i = 0; i < node.children.length; i++) {
+            node.children[i].visible = true
+            showAll(node.children[i])
+        }
+    }
+
+    // Applies the host's showOnly names to every loaded part and tells the host how many nodes matched. When
+    // none match nothing is hidden, so a picture is never empty because the names did not arrive.
+    function applyShowOnly() {
+        var names = scene.showOnly
+        var matched = 0
+        var count = partLoaders.count
+        for (var i = 0; i < count; i++) {
+            var loader = partLoaders.objectAt(i)
+            if (loader && loader.status === RuntimeLoader.Success) {
+                showAll(loader)
+                if (names.length > 0)
+                    matched += countNamed(loader, names)
+            }
+        }
+        if (names.length > 0 && matched > 0) {
+            for (var j = 0; j < count; j++) {
+                var part = partLoaders.objectAt(j)
+                if (!part || part.status !== RuntimeLoader.Success)
+                    continue
+                for (var k = 0; k < part.children.length; k++)
+                    markNamed(part.children[k], names)
+            }
+        }
+        scene.reportShowOnly(names.length > 0 ? matched : -1)
     }
 
     property var madeObjects: []
@@ -261,6 +355,7 @@ Item {
                     for (var j = 0; j < count; j++)
                         replaceIn(partLoaders.objectAt(j), list)
                 }
+                applyShowOnly()
             }
             scene.reportStatus(1, "")
         } else {
@@ -315,12 +410,21 @@ Item {
     Component.onCompleted: {
         root.partList = scene.parts
         applyPreset()
+        if (scene.cameraSet)
+            applyCamera()
     }
 
     Connections {
         target: scene
         function onPresetChanged() { root.applyPreset() }
         function onFitRequested() { root.fit() }
+        function onCameraChanged() {
+            if (scene.cameraSet)
+                root.applyCamera()
+            else
+                root.applyPreset()
+        }
+        function onShowOnlyChanged() { if (root.applied) root.applyShowOnly() }
         function onBoundsChanged() { root.fit() }
         function onPartsChanged() { root.takeParts() }
     }
@@ -352,11 +456,12 @@ Item {
                     groundBottomColor: Theme.groundBottomColor
                 }
             }
-            probeExposure: Theme.probeExposure
+            probeExposure: Theme.probeExposure * scene.skyScale
             aoEnabled: true
             aoStrength: Theme.aoStrength
-            aoDistance: 0.5
-            aoSoftness: 50
+            aoDistance: 0.25
+            aoSoftness: 30
+            aoBias: 0.03
             aoSampleRate: 3
             aoDither: true
         }
@@ -378,9 +483,10 @@ Item {
         }
 
         DirectionalLight {
-            eulerRotation: Qt.vector3d(-48, 28, 0)
+            eulerRotation: scene.sunEuler
             color: Theme.lightColor
-            brightness: Theme.keyLightBrightness
+            brightness: Theme.keyLightBrightness * scene.sunScale
+            visible: scene.sunScale > 0
             castsShadow: scene.shadows
             shadowFactor: 55
             shadowMapQuality: Light.ShadowMapQualityHigh

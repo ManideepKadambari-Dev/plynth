@@ -6,15 +6,18 @@ param(
     [string]$Tools = '',
     [string]$Blender = '',
     [string]$Endpoint = '239.0.0.1:6866',
-    [string[]]$Samples = @('house', 'apartment'),
+    [int]$Affinity = 0,
+    [string[]]$Samples = @('house', 'apartment', 'modern-villa'),
     [string]$ChangeSample = 'house',
+    [string]$NightSample = 'modern-villa',
     [int]$FirstStartMinutes = 90,
     [int]$StepMinutes = 40
 )
 
 # Runs the Unreal Engine link against a real Unreal Editor with no window: a copy of the test project, every
-# sample project sent with the self check, a second send after a plan change, Pack with materials off and
-# Grouped on. Every answer, report and screenshot lands in one run folder. Works in Windows PowerShell 5.1.
+# sample project sent with the self check, a second send after a plan change that also swaps the engine's own
+# material onto one wall slot and checks it is kept, night pictures of the villa with its glowing light strips,
+# Pack with materials off and Grouped on, and last the starter level with its own picture. Every answer, report and screenshot lands in one run folder. Works in Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
@@ -160,7 +163,7 @@ function Test-Send($call, [string]$shot) {
 }
 
 # Copies a sample project into the run folder, with a new project name when one is given.
-function Copy-Sample([string]$sample, [string]$folderName, [string]$newName = '') {
+function Copy-Sample([string]$sample, [string]$folderName, [string]$newName = '', [string]$starter = 'off') {
     $source = Join-Path $repo "samples\projects\$sample"
     if (-not (Test-Path $source)) { throw "There is no sample project $sample." }
     $target = Join-Path $script:samplesFolder $folderName
@@ -173,6 +176,10 @@ function Copy-Sample([string]$sample, [string]$folderName, [string]$newName = ''
         $text = $pattern.Replace($text, '$1"' + $newName + '"', 1)
         [System.IO.File]::WriteAllText($file, $text, $utf8)
     }
+    # The starter level opens its own level on the first send, so the lit test level would no longer be shown.
+    $set = Invoke-Plynth "$folderName-starter-$starter" @('link', 'unreal', 'set', '--starter-level', $starter, '--project', $target) 5
+    $problem = Get-AnswerProblem $set
+    if ($problem) { Add-Step "${folderName}: link unreal set --starter-level $starter" $false $problem }
     return (Resolve-Path $target).Path
 }
 
@@ -187,12 +194,13 @@ function Invoke-Build([string]$label, [string]$project) {
 # Sends one project copy to the test editor with the self check and a screenshot, and records the step. Every
 # sample lands at the origin, so the other buildings are moved out of sight first and this one's actors, when
 # an earlier send placed them, back to the origin.
-function Invoke-Send([string]$label, [string]$project) {
+function Invoke-Send([string]$label, [string]$project, [string[]]$extra = @()) {
+    Set-TreeLimit $script:editorProcess.Id
     $shot = Join-Path $script:shots "$label.png"
     $keep = if ($script:buildingTags.ContainsKey($project)) { $script:buildingTags[$project] } else { '' }
     $parked = Invoke-EditorPython ($script:parkCode -replace 'KEEP_TAG', $keep)
     if (-not $parked) { Write-Host '      the other buildings could not be moved out of sight' }
-    $call = Invoke-Plynth "$label-send" @('link', 'unreal', 'send', '--project', $project, '--editor', $script:nodeId, '--self-check', '--screenshot', $shot)
+    $call = Invoke-Plynth "$label-send" (@('link', 'unreal', 'send', '--project', $project, '--editor', $script:nodeId, '--self-check', '--screenshot', $shot) + $extra)
     Save-LinkFiles $project $call.Name
     $job = Join-Path $project 'build/links/unreal/unreal_job.json'
     if (Test-Path $job) {
@@ -267,6 +275,7 @@ function Wait-Pong([int]$minutes) {
     try {
         while ((Get-Date) -lt $deadline) {
             if ($script:editorProcess.HasExited) { return '' }
+            Set-TreeLimit $script:editorProcess.Id
             Send-Remote $socket 'ping' '' $null
             $until = (Get-Date).AddSeconds(5)
             while ((Get-Date) -lt $until) {
@@ -345,6 +354,24 @@ function Stop-EditorCleanly([int]$minutes) {
     return $script:editorProcess.WaitForExit($minutes * 60000)
 }
 
+# Pins a process and every process below it to the run's cores at below normal priority. The editor starts helper
+# processes of its own, so this is repeated while the run waits for it and after each step that talks to it.
+function Set-TreeLimit([int]$id) {
+    if ($Affinity -eq 0) { return }
+    $ids = @($id)
+    $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId -ErrorAction SilentlyContinue)
+    for ($i = 0; $i -lt $ids.Count; $i++) {
+        foreach ($child in @($all | Where-Object { $_.ParentProcessId -eq $ids[$i] })) { $ids += [int]$child.ProcessId }
+    }
+    foreach ($one in $ids) {
+        try {
+            $p = [System.Diagnostics.Process]::GetProcessById($one)
+            $p.ProcessorAffinity = [IntPtr]$Affinity
+            $p.PriorityClass = 'BelowNormal'
+        } catch { }
+    }
+}
+
 # Starts the editor offscreen on the run's copy of the test project, with Unreal's normal user folders.
 function Start-Editor {
     $section = '[/Script/PythonScriptPlugin.PythonScriptPluginSettings]'
@@ -367,7 +394,75 @@ function Start-Editor {
         if ($key -like 'PLYNTH_*' -or $key -like 'BLENDER_*') { $info.EnvironmentVariables.Remove($key) }
     }
     [System.IO.File]::WriteAllText((Join-Path $script:logs 'editor-command.txt'), "$Editor $($info.Arguments)", $utf8)
-    return [System.Diagnostics.Process]::Start($info)
+    $proc = [System.Diagnostics.Process]::Start($info)
+    for ($i = 0; $i -lt 10; $i++) { Set-TreeLimit $proc.Id; Start-Sleep -Milliseconds 300 }
+    return $proc
+}
+
+# Measures a night picture. The sky (top fifth) must be dark, which a daylight picture never is, and the building
+# band below it must hold almost white pixels, which is what a glowing light strip gives.
+function Measure-NightPicture([string]$path) {
+    if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object System.Drawing.Bitmap $path
+    try {
+        $skyEnd = [int]($bitmap.Height * 0.2)
+        $buildingStart = [int]($bitmap.Height * 0.25)
+        $buildingEnd = [int]($bitmap.Height * 0.9)
+        $sum = 0.0
+        $count = 0
+        $skySum = 0.0
+        $skyCount = 0
+        $bright = 0
+        for ($y = 0; $y -lt $bitmap.Height; $y += 2) {
+            for ($x = 0; $x -lt $bitmap.Width; $x += 2) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                $value = 0.2126 * $pixel.R + 0.7152 * $pixel.G + 0.0722 * $pixel.B
+                $sum += $value
+                $count++
+                if ($y -lt $skyEnd) { $skySum += $value; $skyCount++ }
+                elseif ($y -ge $buildingStart -and $y -lt $buildingEnd -and $value -gt 200) { $bright++ }
+            }
+        }
+        $mean = $sum / [Math]::Max(1, $count)
+        $sky = $skySum / [Math]::Max(1, $skyCount)
+        $passed = $sky -le 30 -and $mean -ge 6 -and $mean -le 120 -and $bright -ge 3
+        return @{ Passed = $passed; Note = ('sky brightness {0:N1} (at most 30), mean {1:N1}, {2} glowing sample points in the building band' -f $sky, $mean, $bright) }
+    } finally { $bitmap.Dispose() }
+}
+
+# Measures a daylight picture of the starter level. It must be lit: a mean brightness of at least 60 of 255, where
+# the old unlit level scored 28. It must show ground: the bottom fifth of the picture must be bright enough
+# and far from the dark blue the empty level shows in every corner.
+function Measure-DayPicture([string]$path) {
+    if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object System.Drawing.Bitmap $path
+    try {
+        $sum = 0.0; $count = 0
+        $groundSum = 0.0; $groundCount = 0
+        $groundR = 0.0; $groundG = 0.0; $groundB = 0.0
+        $groundStart = [int]($bitmap.Height * 0.8)
+        for ($y = 0; $y -lt $bitmap.Height; $y += 4) {
+            for ($x = 0; $x -lt $bitmap.Width; $x += 4) {
+                $pixel = $bitmap.GetPixel($x, $y)
+                $light = 0.2126 * $pixel.R + 0.7152 * $pixel.G + 0.0722 * $pixel.B
+                $sum += $light
+                $count++
+                if ($y -ge $groundStart) {
+                    $groundSum += $light; $groundCount++
+                    $groundR += $pixel.R; $groundG += $pixel.G; $groundB += $pixel.B
+                }
+            }
+        }
+        $mean = $sum / [Math]::Max(1, $count)
+        $n = [Math]::Max(1, $groundCount)
+        $ground = $groundSum / $n
+        $away = [Math]::Sqrt([Math]::Pow($groundR / $n - 4, 2) + [Math]::Pow($groundG / $n - 20, 2) + [Math]::Pow($groundB / $n - 57, 2))
+        $lit = $mean -ge 60
+        $hasGround = $ground -ge 40 -and $away -ge 60
+        return @{ Passed = ($lit -and $hasGround); Note = ('mean brightness {0:N1} (at least 60), lower fifth brightness {1:N1} (at least 40), {2:N0} away from the empty level blue (at least 60)' -f $mean, $ground, $away) }
+    } finally { $bitmap.Dispose() }
 }
 
 # Prints the table of every step and saves it in the run folder, and gives the number of failed steps.
@@ -521,7 +616,8 @@ try {
         Add-Step "${label}: wall $($wall.id) raised to $height m" (-not $problem) $problem
         $built = Invoke-Build $label $copy
         if (-not (Get-AnswerProblem $built)) {
-            $second = Invoke-Send $label $copy
+            $probeSlot = "Wall_$($wall.id)_Left"
+            $second = Invoke-Send $label $copy @('--swap-probe', $probeSlot)
             if (-not (Get-AnswerProblem $second)) {
                 $before = @(Get-Actors $firstSends[$ChangeSample] | ForEach-Object { $_.label } | Sort-Object)
                 $after = @(Get-Actors $second | ForEach-Object { $_.label } | Sort-Object)
@@ -533,8 +629,34 @@ try {
                 $passed = $same -and $before.Count -gt 0 -and $spawned.Count -eq 0 -and $created.Count -eq 0
                 $note = "$($after.Count) actors, same labels $same, $($spawned.Count) spawned; meshes $($updated.Count) updated, $($created.Count) created"
                 Add-Step "${label}: actors kept and meshes updated in place" $passed $note
+                $secondResult = Get-Value $second.Answer 'result'
+                $kept = @(Get-List (Get-Value $secondResult 'user_slots') | Where-Object { $_.slot -ieq $probeSlot -and $_.state -eq 'kept' })
+                $probeCheck = @(Get-List (Get-Value $secondResult 'checks') | Where-Object { $_.id -eq 'user_slots' })
+                $probePassed = $kept.Count -gt 0 -and $probeCheck.Count -gt 0 -and $probeCheck[0].status -eq 'pass'
+                $checkNote = if ($probeCheck.Count) { $probeCheck[0].status } else { 'missing' }
+                Add-Step "${label}: the engine's own material on $probeSlot is kept" $probePassed "$($kept.Count) kept in the result, check $checkNote"
+                $materialsFile = Get-Value (Get-Value $secondResult 'export') 'materials_file'
+                Add-Step "${label}: the report names the materials file" ([bool]$materialsFile) "$materialsFile"
             }
         }
+    }
+
+    if ($first.ContainsKey($NightSample) -and $firstSends.ContainsKey($NightSample)) {
+        $label = "$NightSample-night"
+        $dark = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.night()') -and
+            (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+        Add-Step "${label}: the test level is set to night" $dark ''
+        if ($dark) {
+            $null = Invoke-Send $label $first[$NightSample]
+            $strips = @(Get-Assets $firstSends[$NightSample] @('material_instance') | Where-Object { $_.path -match 'Light_?Strip' })
+            Add-Step "${label}: the light strip has its own material instance" ($strips.Count -gt 0) 'look at the night picture: the strips must glow'
+            $picture = Join-Path (Join-Path $script:run 'shots') "$label.png"
+            $measured = Measure-NightPicture $picture
+            Add-Step "${label}: the picture shows the building and glowing strips" $measured.Passed $measured.Note
+        }
+        $lit = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
+            (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
+        Add-Step 'the test level is back at golden hour' $lit ''
     }
 
     $baseName = Get-Value ([System.IO.File]::ReadAllText((Join-Path $repo "samples\projects\$ChangeSample\project.json")) | ConvertFrom-Json) 'name'
@@ -562,8 +684,32 @@ try {
             $meshes = @(Get-Assets $send @('static_mesh'))
             $actors = @(Get-Actors $send)
             $used = @($actors | ForEach-Object { $_.asset } | Sort-Object -Unique)
-            $passed = (Get-Value $result 'grouped') -eq $true -and $meshes.Count -gt 1 -and $actors.Count -eq $meshes.Count -and $used.Count -eq $actors.Count
+            $groupMeshes = @($actors | Where-Object { $_.asset -match '/SM_[^/]*_Grouped_[^/]*$' })
+            $groupUsed = @($groupMeshes | ForEach-Object { $_.asset } | Sort-Object -Unique)
+            $passed = (Get-Value $result 'grouped') -eq $true -and $meshes.Count -gt 1 -and $used.Count -eq $meshes.Count -and $groupMeshes.Count -gt 0 -and $groupUsed.Count -eq $groupMeshes.Count
             Add-Step "${label}: one actor per group" $passed "grouped $(Get-Value $result 'grouped'), $($meshes.Count) meshes, $($actors.Count) actors"
+        }
+    }
+
+    # The starter level is checked last and on its own copy, because it opens its own level and ends the lit test level.
+    $label = "$ChangeSample-starter"
+    $starterName = "$baseName Starter"
+    $copy = Copy-Sample $ChangeSample $label $starterName 'on'
+    $saved = Invoke-EditorPython 'import plynth_test_level; plynth_test_level.save_all()'
+    Add-Step "${label}: the test level is saved so the starter level can open" $saved ''
+    $built = Invoke-Build $label $copy
+    if (-not (Get-AnswerProblem $built)) {
+        $send = Invoke-Send $label $copy
+        if (-not (Get-AnswerProblem $send)) {
+            $result = Get-Value $send.Answer 'result'
+            $made = @(Get-Assets $send @('file') | Where-Object { $_.path -match '/L_[^/]*$' -and $_.action -eq 'created' })
+            $check = @(Get-List (Get-Value $result 'checks') | Where-Object { $_.id -eq 'lighting' })
+            $checkNote = if ($check.Count) { $check[0].status } else { 'missing' }
+            $passed = $made.Count -gt 0 -and $check.Count -gt 0 -and $check[0].status -eq 'pass'
+            Add-Step "${label}: the starter level is made and opened" $passed "$($made.Count) level files created, check $checkNote"
+            $picture = Join-Path $script:shots "$label.png"
+            $sky = Measure-DayPicture $picture
+            Add-Step "${label}: the starter level picture is lit" $sky.Passed $sky.Note
         }
     }
 } catch {

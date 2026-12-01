@@ -3,6 +3,8 @@
 -- milestone 9 seeds the groups and licenses and fills it. Shares nothing with assets.db.
 -- Each connection sets: PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000.
 -- Times are UTC text. Lengths are metres.
+-- materials.class holds a material class name (core/include/plynth/core/catalog/MaterialClass.h). A database made
+-- before the column existed gets it when MaterialCatalog opens it, filled from the info.json files.
 
 CREATE TABLE material_groups (
     id       TEXT PRIMARY KEY NOT NULL,
@@ -23,6 +25,7 @@ CREATE TABLE materials (
     id              TEXT PRIMARY KEY NOT NULL,
     name            TEXT NOT NULL,
     license         TEXT NOT NULL DEFAULT 'unknown',
+    class           TEXT NOT NULL DEFAULT 'other',
     source_kind     TEXT NOT NULL DEFAULT '',
     source_ref      TEXT NOT NULL DEFAULT '',
     imported_at     TEXT NOT NULL DEFAULT '',

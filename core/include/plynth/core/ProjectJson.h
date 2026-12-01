@@ -21,19 +21,22 @@ using Json = nlohmann::ordered_json;
 // generator item), version 7 adds "lights" to floors, "dressing" to rooms and "auto_frame" to openings,
 // version 8 adds "cladding" to walls, "fill" to openings, "on" to items, "rise", "cheeks" and "railing" to
 // stairs, "second_pitch", "break_ratio", "ridge_offset" and "rise" to roof settings, "decks", "railings",
-// "canopies", "dormers" and "light_strips" to floors, and "ground_floor", "site" and "foundation" to the plan.
+// "canopies", "dormers" and "light_strips" to floors, and "ground_floor", "site" and "foundation" to the plan,
+// version 9 adds "fit", "trim" and "depth" to openings, "materials" and "hidden_parts" to items, and "post_asset"
+// and "panel_asset" to railings.
 // Version 2 of project.json adds "defaults", version 3 adds "wall_item_centre" to them, version 4 adds
 // "materials" (MaterialDefaults.h), version 5 adds "roof", "flat_roof" and "stair" to "materials", version 6
 // adds "trim" and "variation" (FinishSettings.h) and "trim" and "railing" to "materials", version 7 adds "deck",
-// "foundation", "ground", "paving", "fence" and "boundary_wall" to "materials".
-// The plan is written as version 8 and the project as version 7 once the steps below are in; every older version
+// "foundation", "ground", "paving", "fence" and "boundary_wall" to "materials", and version 8 of project.json adds
+// "lighting" (Lighting.h) and "budget" (ExportBudget.h), optional: missing reads as the defaults.
+// The plan is written as version 9 and the project as version 8 once the steps below are in; every older version
 // stays readable for ever (docs/COMPATIBILITY.md), with a saved file of each kept under tests/data/formats/.
 // The schema for the current version is schema/plan.schema.json and schema/project.schema.json; older
 // versions stay as schema/plan.vN.schema.json and schema/project.vN.schema.json.
 inline constexpr std::string_view kPlanFormatName = "plynth-plan";
-inline constexpr int kPlanFormatVersion = 8;
+inline constexpr int kPlanFormatVersion = 9;
 inline constexpr std::string_view kProjectFormatName = "plynth-project";
-inline constexpr int kProjectFormatVersion = 7;
+inline constexpr int kProjectFormatVersion = 8;
 
 // Turns a plan into its plan.json form. Every field is written, absent values as null. A floor's "slat_screens" list is written
 // only when it has screens, so files of plans without them stay as they were.
@@ -100,6 +103,9 @@ Status migrateJson(Json& json, int currentVersion, std::span<const Migration> st
 // "second_pitch": 15, "break_ratio": 0.5, "ridge_offset": 0 and "rise": 1, every floor "decks", "railings",
 // "canopies", "dormers" and "light_strips" as [], and the plan "ground_floor": null, "site" with the ground off
 // and no boundaries or surfaces, and "foundation" off with its defaults, each unless already there.
+// 8 to 9: every opening gets "fit": "stretch", "trim": {"frame": null, "casing": null, "sill": null, "casing_profile":
+// null} and "depth": null, every item "materials": [] and "hidden_parts": [], every railing "post_asset": null and
+// "panel_asset": null, each unless already there.
 // When the format changes: raise kPlanFormatVersion, add a step here, keep the old schema as
 // plan.vN.schema.json and update plan.schema.json.
 std::span<const Migration> planMigrations();
@@ -114,6 +120,8 @@ std::span<const Migration> planMigrations();
 // with their defaults, each unless already there.
 // 6 to 7: adds "deck": "oak_planks", "foundation": "concrete", "ground": "grass", "paving": "concrete",
 // "fence": "painted_wood" and "boundary_wall": "red_brick" to "materials", each unless already there.
+// 7 to 8: adds "lighting" with the Lighting defaults and "budget" with the ExportBudget defaults, each unless
+// already there.
 std::span<const Migration> projectMigrations();
 
 }

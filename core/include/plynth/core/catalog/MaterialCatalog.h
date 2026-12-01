@@ -16,7 +16,8 @@
 namespace plynth {
 
 // The materials catalog (DESIGN.md section 7.11): groups, then materials, all user editable, indexed in
-// Library/materials/materials.db (SQLite, schema/materials-db.sql, version 1 unchanged). It shares nothing
+// Library/materials/materials.db (SQLite, schema/materials-db.sql, version 1 unchanged; a database made before
+// the class column was added gets the column when it is opened, filled from the info.json files). It shares nothing
 // with the assets catalog: its own groups, its own license table (seeded with the same built-in list), its
 // own search. Edits are plain calls, not commands, as for assets: info.json first, the index second.
 // One MaterialCatalog is one database connection used from one thread, in WAL mode with a 5 second busy
@@ -49,6 +50,7 @@ struct MaterialRecord {
     std::string name;
     std::vector<std::string> groups;
     std::vector<std::string> tags;
+    MaterialClass materialClass = MaterialClass::Other;
     std::string license;
     std::string sourceKind;
     std::string sourceReference;
@@ -72,6 +74,7 @@ struct MaterialQuery {
     std::optional<std::string> group;
     std::vector<std::string> tags;
     std::optional<std::string> license;
+    std::optional<MaterialClass> materialClass;
     bool uncategorizedOnly = false;
     int limit = 0;
 };
@@ -84,6 +87,7 @@ struct MaterialEdit {
     std::optional<std::vector<std::string>> tags;
     std::optional<std::string> license;
     std::optional<std::string> author; // empty clears it
+    std::optional<MaterialClass> materialClass;
     std::optional<TileSize> tileSize;
 };
 

@@ -7,6 +7,8 @@
 #include <plynth/core/catalog/ImportPreview.h>
 #include <plynth/core/catalog/Importer.h>
 #include <plynth/core/catalog/Integrations.h>
+#include <plynth/core/catalog/MaterialJobs.h>
+#include <plynth/core/commands/ItemSizeCommands.h>
 
 #include <memory>
 #include <optional>
@@ -26,10 +28,25 @@ struct ImportOptions {
     std::string license;
     double scale = 1.0;
     int rotate = 0;
+    int rotateX = 0;
+    int rotateY = 0;
+    int bakeSize = kDefaultBakeSize;
+    bool noSurfaceBake = false;
     bool keepOriginal = false;
     std::string importer;
     std::vector<std::string> optionPairs;
     bool dryRun = false;
+};
+
+struct OrientOptions {
+    std::string library;
+    std::string project;
+    BlenderOption blender;
+    std::string id;
+    int x = 0;
+    int y = 0;
+    int z = 0;
+    bool updateItems = false;
 };
 
 struct IntegrationsOptions {
@@ -73,6 +90,11 @@ Json warningsJson(const std::vector<BlenderWarning>& warnings) {
     return list;
 }
 
+// Whether a turn is one of the four quarter turns.
+bool isQuarterTurn(int degrees) {
+    return degrees == 0 || degrees == 90 || degrees == 180 || degrees == 270;
+}
+
 // Imports one file, folder, zip or address, or with --dry-run shows what that would do.
 Answer assetsImport(const RunContext& context, const ImportOptions& options) {
     const std::string command = "assets import";
@@ -89,8 +111,18 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
     if (options.scale <= 0.0 || options.scale != options.scale) {
         return failure(command, fail(ErrorCode::InvalidValue, "The scale must be above 0."));
     }
-    if (options.rotate != 0 && options.rotate != 90 && options.rotate != 180 && options.rotate != 270) {
+    if (!isQuarterTurn(options.rotate)) {
         return failure(command, fail(ErrorCode::InvalidValue, "The rotation must be 0, 90, 180 or 270 degrees."));
+    }
+    if (!isQuarterTurn(options.rotateX) || !isQuarterTurn(options.rotateY)) {
+        return failure(command,
+                       fail(ErrorCode::InvalidValue, "--rotate-x and --rotate-y must be 0, 90, 180 or 270 degrees."));
+    }
+    if (options.bakeSize < kMinBakeSize || options.bakeSize > kMaxBakeSize ||
+        (options.bakeSize & (options.bakeSize - 1)) != 0) {
+        return failure(command, fail(ErrorCode::InvalidValue, "--bake-size must be a power of two from " +
+                                                                  std::to_string(kMinBakeSize) + " to " +
+                                                                  std::to_string(kMaxBakeSize) + "."));
     }
     Json importerOptions;
     if (!parseOptionPairs(command, options.optionPairs, importerOptions, failed)) {
@@ -112,6 +144,10 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
     request.license = options.license;
     request.scale = options.scale;
     request.rotateZ = options.rotate;
+    request.rotateX = options.rotateX;
+    request.rotateY = options.rotateY;
+    request.bakeSize = options.bakeSize;
+    request.surfaceBake = !options.noSurfaceBake;
     if (options.keepOriginal) {
         request.keepOriginal = true;
     }
@@ -251,6 +287,78 @@ Answer assetsThumbnail(const RunContext& context, const ThumbnailOptions& option
         return failure(command, outcome.status);
     }
     return success(command, assetEntry(*opened.catalog->asset(options.id)));
+}
+
+// Turns an asset upright with quarter turns and, with --update-items, gives the placed items the new size.
+Answer assetsOrient(const RunContext& context, const OrientOptions& options) {
+    const std::string command = "assets orient";
+    Answer failed;
+    if (!checkIdArgument(command, options.id, failed)) {
+        return failed;
+    }
+    if (refuseEmptyBlender(command, options.blender, failed)) {
+        return failed;
+    }
+    if (!isQuarterTurn(options.x) || !isQuarterTurn(options.y) || !isQuarterTurn(options.z)) {
+        return failure(command, fail(ErrorCode::InvalidValue, "Each turn must be 0, 90, 180 or 270 degrees."));
+    }
+    if (options.x == 0 && options.y == 0 && options.z == 0) {
+        return badArguments(command, "bad_arguments", "Give at least one of --x, --y and --z.");
+    }
+    OpenedCatalog opened;
+    if (!openCatalog(command, context, options.library, opened, failed)) {
+        return failed;
+    }
+    if (!opened.catalog->asset(options.id)) {
+        return failure(command, fail(ErrorCode::NotFound, "There is no asset " + options.id + "."));
+    }
+    ImportContext importContext;
+    if (!makeImportContext(command, context, opened, options.blender, importContext, failed)) {
+        return failed;
+    }
+    const ImportOutcome outcome = reorientAsset(*opened.catalog, importContext, options.id, options.x, options.y,
+                                                options.z, {}, stopToken(context));
+    if (!outcome.status.ok()) {
+        return failure(command, outcome.status);
+    }
+    const auto record = opened.catalog->asset(options.id);
+    Json result = Json::object();
+    result["asset"] = record ? assetEntry(*record) : Json(nullptr);
+    Json turns = Json::object();
+    turns["x"] = options.x;
+    turns["y"] = options.y;
+    turns["z"] = options.z;
+    result["turns"] = std::move(turns);
+    result["thumbnail_failed"] = outcome.thumbnailFailed;
+    std::size_t updated = 0;
+    if (options.updateItems && record) {
+        const ItemSize size{record->size.width, record->size.depth, record->size.height};
+        const Answer edited = editProject(command, context, options.project, [&](Document& document) {
+            for (const Floor& floor : document.plan().floors) {
+                for (const Item& item : floor.items) {
+                    if (item.asset == options.id && !(item.size == size)) {
+                        ++updated;
+                    }
+                }
+            }
+            if (auto update = updateItemSizesCommand(document.project(), options.id, size)) {
+                Answer refused;
+                if (!runCommand(command, document, std::move(update), refused)) {
+                    return refused;
+                }
+            }
+            return success(command, Json::object());
+        });
+        if (!edited.ok) {
+            return edited;
+        }
+    }
+    result["items_updated"] = updated;
+    Answer answer = success(command, std::move(result));
+    for (const BlenderWarning& warning : outcome.warnings) {
+        answer.warnings.push_back({warning.code, warning.message});
+    }
+    return answer;
 }
 
 // The importers, with what each reads.
@@ -441,6 +549,16 @@ std::vector<CommandSpec> importCommands() {
         sub.add_option("--scale", options->scale, "Multiply the size of the model. Default: 1.")->type_name("number");
         sub.add_option("--rotate", options->rotate, "Turn the model around the vertical axis. Default: 0.")
             ->type_name("0|90|180|270");
+        sub.add_option("--rotate-x", options->rotateX,
+                       "Turn the model about the X axis first, for one that lies on its back. Default: 0.")
+            ->type_name("0|90|180|270");
+        sub.add_option("--rotate-y", options->rotateY, "Turn the model about the Y axis second. Default: 0.")
+            ->type_name("0|90|180|270");
+        sub.add_option("--bake-size", options->bakeSize,
+                       "Pixels across a material map made by baking, a power of two from 256 to 4096. Default: 1024.")
+            ->type_name("pixels");
+        sub.add_flag("--no-surface-bake", options->noSurfaceBake,
+                     "Bake over the material's own UV square instead of the model's surface.");
         sub.add_flag("--keep-original", options->keepOriginal, "Keep a zip after it was imported.");
         sub.add_option("--importer", options->importer, "Use this importer instead of the best match.")
             ->type_name("id");
@@ -449,6 +567,25 @@ std::vector<CommandSpec> importCommands() {
             ->type_name("key=value");
         sub.add_flag("--dry-run", options->dryRun, "Show the importer, options and plan. Imports nothing.");
         return [options](const RunContext& context) { return assetsImport(context, *options); };
+    };
+
+    CommandSpec orient;
+    orient.words = {"assets", "orient"};
+    orient.description = "Turn an asset upright with quarter turns, and optionally update its placed items.";
+    orient.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<OrientOptions>();
+        addLibraryOption(sub, options->library);
+        addBlenderOption(sub, options->blender);
+        sub.add_option("id", options->id, "Id of the asset.")->type_name("id")->required();
+        sub.add_option("--x", options->x, "Turn about the X axis first, in degrees. Default: 0.")
+            ->type_name("0|90|180|270");
+        sub.add_option("--y", options->y, "Turn about the Y axis second. Default: 0.")->type_name("0|90|180|270");
+        sub.add_option("--z", options->z, "Turn about the vertical axis third. Default: 0.")
+            ->type_name("0|90|180|270");
+        sub.add_flag("--update-items", options->updateItems,
+                     "Give the items of this asset in the project their new size, as one undo step.");
+        addProjectOption(sub, options->project);
+        return [options](const RunContext& context) { return assetsOrient(context, *options); };
     };
 
     CommandSpec inbox;
@@ -534,7 +671,7 @@ std::vector<CommandSpec> importCommands() {
         return [options](const RunContext& context) { return integrationReset(context, *options); };
     };
 
-    return {import, inbox, rescan, thumbnail, importers, integrations, show, set, reset};
+    return {import, orient, inbox, rescan, thumbnail, importers, integrations, show, set, reset};
 }
 
 }

@@ -42,7 +42,7 @@ permissions:
   contents: read
 
 # A newer push cancels an older push of the same branch and mode. Every manual run has a group of its own,
-# so it never cancels another run and is never cancelled by one.
+# so it never cancels another run and is never cancelled by one. Main and tags are never cancelled.
 concurrency:
   group: build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id) || ((github.ref == 'refs/heads/main' || github.ref_type == 'tag') && 'gate' || 'debug') }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref_type != 'tag' }}
@@ -57,31 +57,26 @@ env:
   SCCACHE_IDLE_TIMEOUT: 0
 
 jobs:
-  windows:
-    name: >-
-      ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug'))
-      && (format('{0}{1}{2}', inputs.tests, inputs.labels, inputs.write_fixture) != '' && 'Debug and Release, filtered, not a gate' || 'Release gate')
-      || (format('{0}{1}{2}', inputs.tests, inputs.labels, inputs.write_fixture) != '' && 'Debug only, filtered' || 'Debug only') }}
+  # Builds Debug once, uploads the build for the test shards right away, then makes the ready to run copy.
+  build-debug:
+    name: Debug build
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.license_texts) }}
     runs-on: windows-latest
-    # A tag run may wait twice for the code signing approval.
-    timeout-minutes: ${{ github.ref_type == 'tag' && 300 || 180 }}
-    # SignPath downloads the files to sign from this run's artifacts with the run's token.
+    timeout-minutes: ${{ github.ref_type == 'tag' && 300 || 120 }}
     permissions:
       contents: read
-      actions: read
+    outputs:
+      tree: ${{ steps.tree-upload.outcome }}
+      packaged: ${{ steps.package.outcome }}
     env:
       # A tag build restores and saves no cache, so nothing from another branch reaches a release.
       CACHES: ${{ github.ref_type != 'tag' && 'true' || 'false' }}
-      PLYNTH_PATH_ENTRY: '1'
       PLYNTH_GATE: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'true' || 'false' }}
       PACKAGE_CONFIG: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'Release' || 'Debug' }}
       TEST_FILTER: ${{ inputs.tests }}
       TEST_LABELS: ${{ inputs.labels }}
       WRITE_FIXTURE: ${{ inputs.write_fixture }}
-      SCREENS: ${{ inputs.screens }}
       TEST_PROGRAMS: ${{ inputs.test_programs }}
-      APP_OPTIONS: ${{ inputs.app_options }}
     steps:
       - name: Check out
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -100,127 +95,11 @@ jobs:
             exit 1
           }
 
-      - name: Install Qt
-        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+      - name: Set up the build
+        id: setup
+        uses: ./.github/actions/setup-build
         with:
-          version: 6.8.3
-          host: windows
-          target: desktop
-          arch: win64_msvc2022_64
-          modules: qtquick3d qtshadertools qtquicktimeline qtimageformats
-          cache: ${{ github.ref_type != 'tag' }}
-
-      - name: Point the presets at Qt
-        shell: pwsh
-        run: |
-          "QTDIR=$env:QT_ROOT_DIR" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
-      - name: Load the MSVC environment
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
-        with:
-          arch: x64
-
-      - name: Prepare vcpkg
-        shell: pwsh
-        run: |
-          # Loading MSVC points VCPKG_ROOT at Visual Studio's copy, which cannot be bootstrapped.
-          $env:VCPKG_ROOT = 'C:\vcpkg'
-          "VCPKG_ROOT=$env:VCPKG_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          # The manifest baseline needs the full vcpkg history.
-          if ((git -C $env:VCPKG_ROOT rev-parse --is-shallow-repository) -eq 'true') {
-            git -C $env:VCPKG_ROOT fetch --unshallow
-          }
-          git -C $env:VCPKG_ROOT pull --ff-only
-          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
-          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
-          "VCPKG_BINARY_SOURCES=clear;files,$env:VCPKG_DEFAULT_BINARY_CACHE,readwrite" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
-      # The same check a contributor runs. The runner may have another Visual Studio version, which is reported, not failed.
-      - name: Check the build tools
-        shell: pwsh
-        run: '& "$env:GITHUB_WORKSPACE\tools\check-setup.cmd" -AllowOtherVisualStudio'
-
-      - name: Restore the vcpkg binary cache
-        id: vcpkg-cache
-        if: env.CACHES == 'true'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: vcpkg-binary-cache
-          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**') }}-${{ github.run_id }}
-          restore-keys: |
-            vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**') }}-
-            vcpkg-${{ runner.os }}-
-
-      - name: Count cached packages
-        id: before
-        shell: pwsh
-        run: |
-          $n = (Get-ChildItem -Recurse -File $env:VCPKG_DEFAULT_BINARY_CACHE | Measure-Object).Count
-          "count=$n" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
-      - name: Install the compiler cache
-        if: env.CACHES == 'true'
-        uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
-      # One cache a day for each branch. A branch can also read main's. sccache only reuses an object whose
-      # preprocessed source, compiler and options are the same, and never stores a failed compile.
-      - name: Pick the compiler cache key
-        id: sccache-key
-        if: env.CACHES == 'true'
-        shell: pwsh
-        run: |
-          $day = (Get-Date).ToUniversalTime().ToString('yyyyMMdd')
-          "key=sccache-$env:RUNNER_OS-$env:GITHUB_REF_NAME-$day" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "prefix=sccache-$env:RUNNER_OS-$env:GITHUB_REF_NAME-" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
-      - name: Restore the compiler cache
-        id: sccache-cache
-        if: env.CACHES == 'true'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: sccache
-          key: ${{ steps.sccache-key.outputs.key }}
-          restore-keys: |
-            ${{ steps.sccache-key.outputs.prefix }}
-            sccache-${{ runner.os }}-main-
-
-      - name: Start the compiler cache
-        id: sccache-start
-        if: env.CACHES == 'true'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force $env:SCCACHE_DIR | Out-Null
-          $files = (Get-ChildItem -Recurse -File $env:SCCACHE_DIR | Measure-Object).Count
-          "files=$files" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          sccache --start-server
-          sccache --zero-stats
-
-      # The launcher and embedded debug information are set here only, so local builds stay as they are.
-      # Embedded debug information changes where the debug data is kept, not the code. The headless Unreal
-      # test needs a real Unreal Editor, so it is turned off here as well as by default.
-      - name: Configure
-        shell: pwsh
-        run: |
-          if ($env:CACHES -eq 'true') {
-            cmake --preset msvc -DPLYNTH_UNREAL_TESTS=OFF -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>'
-          } else {
-            cmake --preset msvc -DPLYNTH_UNREAL_TESTS=OFF
-          }
-
-      - name: Check for new packages
-        if: always()
-        id: after
-        shell: pwsh
-        run: |
-          $n = (Get-ChildItem -Recurse -File $env:VCPKG_DEFAULT_BINARY_CACHE | Measure-Object).Count
-          $changed = if ($n -ne [int]'${{ steps.before.outputs.count }}') { 'true' } else { 'false' }
-          "changed=$changed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
-      - name: Save the vcpkg binary cache
-        if: always() && steps.after.outputs.changed == 'true' && env.CACHES == 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: vcpkg-binary-cache
-          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'ports/**') }}-${{ github.run_id }}
+          config: Debug
 
       - name: Describe the run
         shell: pwsh
@@ -236,13 +115,31 @@ jobs:
           @($lines) + @('') | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Build Debug
-        id: build-debug
+        id: build
         shell: pwsh
         run: cmake --build --preset debug
 
+      # The test shards download this as soon as the build is done.
+      - name: Pack the test tree
+        id: tree-pack
+        if: ${{ steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/pack-test-tree.ps1" -Config Debug -Destination "$env:GITHUB_WORKSPACE/out/test-tree"'
+
+      - name: Upload the test tree
+        id: tree-upload
+        if: ${{ steps.tree-pack.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-tree-debug
+          path: out/test-tree/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
+
       - name: Pack the test programs
         id: test-programs
-        if: github.event_name == 'workflow_dispatch' && env.TEST_PROGRAMS == 'true' && steps.build-debug.outcome == 'success'
+        if: github.event_name == 'workflow_dispatch' && env.TEST_PROGRAMS == 'true' && steps.build.outcome == 'success'
         shell: pwsh
         run: '& "$env:GITHUB_WORKSPACE/.github/scripts/pack-test-programs.ps1" -Destination "$env:GITHUB_WORKSPACE/out/test-programs"'
 
@@ -270,28 +167,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Test Debug
-        if: ${{ !cancelled() && steps.build-debug.outcome == 'success' }}
-        shell: pwsh
-        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/run-tests.ps1" -Preset debug -LogFolder "$env:GITHUB_WORKSPACE/test-logs"'
-
-      - name: Build Release
-        id: build-release
-        if: env.PLYNTH_GATE == 'true' && !cancelled() && steps.build-debug.outcome == 'success'
-        shell: pwsh
-        run: cmake --build --preset release
-
-      - name: Test Release
-        if: env.PLYNTH_GATE == 'true' && !cancelled() && steps.build-release.outcome == 'success'
-        shell: pwsh
-        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/run-tests.ps1" -Preset release -LogFolder "$env:GITHUB_WORKSPACE/test-logs"'
-
       - name: Make the ready to run copy
         id: package
         if: >-
-          ${{ !cancelled()
-          && ((env.PACKAGE_CONFIG == 'Debug' && steps.build-debug.outcome == 'success')
-          || (env.PACKAGE_CONFIG == 'Release' && steps.build-release.outcome == 'success')) }}
+          ${{ !cancelled() && steps.build.outcome == 'success' && env.PACKAGE_CONFIG == 'Debug' }}
         shell: pwsh
         run: '& "$env:GITHUB_WORKSPACE/.github/scripts/make-package.ps1" -Config $env:PACKAGE_CONFIG -Destination "$env:GITHUB_WORKSPACE/out/package/plynth" -LogFolder "$env:GITHUB_WORKSPACE/test-logs"'
 
@@ -304,10 +183,356 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ env.PLYNTH_GATE == 'true' && 30 || 14 }}
 
+      - name: Finish the compiler cache
+        uses: ./.github/actions/finish-cache
+        with:
+          key: ${{ steps.setup.outputs.sccache-key }}
+          hit: ${{ steps.setup.outputs.sccache-hit }}
+          files: ${{ steps.setup.outputs.sccache-files }}
+
+      - name: Upload build logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-logs-debug
+          path: |
+            out/build/msvc/vcpkg-manifest-install.log
+            out/build/msvc/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Builds Release once, uploads the build for the test shards right away, then makes the ready to run copy.
+  build-release:
+    name: Release build
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.license_texts) && (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) }}
+    runs-on: windows-latest
+    timeout-minutes: ${{ github.ref_type == 'tag' && 300 || 120 }}
+    permissions:
+      contents: read
+    outputs:
+      tree: ${{ steps.tree-upload.outcome }}
+      packaged: ${{ steps.package.outcome }}
+    env:
+      # A tag build restores and saves no cache, so nothing from another branch reaches a release.
+      CACHES: ${{ github.ref_type != 'tag' && 'true' || 'false' }}
+      PLYNTH_GATE: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'true' || 'false' }}
+      PACKAGE_CONFIG: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'Release' || 'Debug' }}
+      TEST_FILTER: ${{ inputs.tests }}
+      TEST_LABELS: ${{ inputs.labels }}
+      WRITE_FIXTURE: ${{ inputs.write_fixture }}
+      TEST_PROGRAMS: ${{ inputs.test_programs }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.ref_type == 'tag' && 0 || 1 }}
+
+      - name: Refuse scratch work on main, milestone branches and tags
+        shell: pwsh
+        run: |
+          $guarded = $env:GITHUB_REF_TYPE -eq 'tag' -or $env:GITHUB_REF_NAME -eq 'main' -or $env:GITHUB_REF_NAME -match '^m\d+-'
+          $markers = @(git ls-files | Where-Object { (Split-Path $_ -Leaf) -eq 'SCRATCH-NOT-FOR-MAIN' })
+          if ($guarded -and $markers.Count -gt 0) {
+            "Scratch work must not reach $env:GITHUB_REF_NAME. Found: $($markers -join ', ')" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Write-Error "This tree holds $($markers -join ', '), which marks scratch work. Remove it before this branch or tag is built."
+            exit 1
+          }
+
+      - name: Set up the build
+        id: setup
+        uses: ./.github/actions/setup-build
+        with:
+          config: Release
+
+      - name: Build Release
+        id: build
+        shell: pwsh
+        run: cmake --build --preset release
+
+      # The test shards download this as soon as the build is done.
+      - name: Pack the test tree
+        id: tree-pack
+        if: ${{ steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/pack-test-tree.ps1" -Config Release -Destination "$env:GITHUB_WORKSPACE/out/test-tree"'
+
+      - name: Upload the test tree
+        id: tree-upload
+        if: ${{ steps.tree-pack.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-tree-release
+          path: out/test-tree/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
+
+      # The driver links core's private test hooks, so it is built here only, after the test tree was uploaded,
+      # and it never reaches a package. A branch without update code skips this with a note.
+      - name: Build the update driver
+        id: update-driver
+        if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && steps.tree-upload.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "$env:GITHUB_WORKSPACE/core/src/update/UpdateInternals.h")) {
+            'The update test was skipped: core has no update code in this branch.' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            exit 0
+          }
+          cmake --preset msvc -DPLYNTH_UPDATE_DRIVER=ON
+          if ($LASTEXITCODE -ne 0) { throw "configuring the update driver failed with code $LASTEXITCODE" }
+          cmake --build --preset release --target plynth_update_driver
+          if ($LASTEXITCODE -ne 0) { throw "building the update driver failed with code $LASTEXITCODE" }
+          $build = "$env:GITHUB_WORKSPACE/out/build/msvc"
+          $driver = Get-ChildItem -Recurse -File "$build/tests" -Filter update_driver.exe | Where-Object { $_.FullName -match '\\Release\\' } | Select-Object -First 1
+          if (-not $driver) { throw 'update_driver.exe was not found after the build' }
+          $target = Join-Path "$env:GITHUB_WORKSPACE/out/update-driver" ([System.IO.Path]::GetRelativePath($build, $driver.DirectoryName))
+          robocopy $driver.DirectoryName $target /E /XF *.pdb *.ilk *.lib *.exp *.obj /NFL /NDL /NJH /NJS /NP | Out-Null
+          if ($LASTEXITCODE -ge 8) { throw "copying the update driver failed with code $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
+
+      - name: Upload the update driver
+        if: ${{ !cancelled() && steps.update-driver.outcome == 'success' && hashFiles('out/update-driver/**') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: update-driver
+          path: out/update-driver/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 1
+
+      - name: Make the ready to run copy
+        id: package
+        if: >-
+          ${{ !cancelled() && steps.build.outcome == 'success' && env.PACKAGE_CONFIG == 'Release' }}
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/make-package.ps1" -Config $env:PACKAGE_CONFIG -Destination "$env:GITHUB_WORKSPACE/out/package/plynth" -LogFolder "$env:GITHUB_WORKSPACE/test-logs"'
+
+      - name: Upload the ready to run copy
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ env.PACKAGE_CONFIG == 'Release' && 'plynth-windows-release' || 'plynth-windows-debug' }}
+          path: out/package/plynth/
+          if-no-files-found: error
+          retention-days: ${{ env.PLYNTH_GATE == 'true' && 30 || 14 }}
+
+      - name: Finish the compiler cache
+        uses: ./.github/actions/finish-cache
+        with:
+          key: ${{ steps.setup.outputs.sccache-key }}
+          hit: ${{ steps.setup.outputs.sccache-hit }}
+          files: ${{ steps.setup.outputs.sccache-files }}
+
+      - name: Upload build logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-logs-release
+          path: |
+            out/build/msvc/vcpkg-manifest-install.log
+            out/build/msvc/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Each part runs its own share of the tests from the build the build job uploaded.
+  test-debug:
+    name: Debug tests ${{ matrix.shard }}
+    needs: build-debug
+    if: ${{ !cancelled() && needs.build-debug.outputs.tree == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    env:
+      TEST_FILTER: ${{ inputs.tests }}
+      TEST_LABELS: ${{ inputs.labels }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: 6.8.3
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtquick3d qtshadertools qtquicktimeline qtimageformats
+          cache: ${{ github.ref_type != 'tag' }}
+
+      - name: Point the presets at Qt
+        shell: pwsh
+        run: |
+          "QTDIR=$env:QT_ROOT_DIR" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Load the MSVC environment
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        with:
+          arch: x64
+
+      - name: Download the build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: test-tree-debug
+          path: out/build/msvc
+
+      - name: Test Debug
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/run-tests.ps1" -Preset debug -Shard ${{ matrix.shard }} -ShardCount 12 -LogFolder "$env:GITHUB_WORKSPACE/test-logs"'
+
+      - name: Upload the result
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-result-debug-${{ matrix.shard }}
+          path: test-logs/result-*.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload test logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-logs-debug-${{ matrix.shard }}
+          path: test-logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Each part runs its own share of the tests from the build the build job uploaded.
+  test-release:
+    name: Release tests ${{ matrix.shard }}
+    needs: build-release
+    if: ${{ !cancelled() && needs.build-release.outputs.tree == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    env:
+      TEST_FILTER: ${{ inputs.tests }}
+      TEST_LABELS: ${{ inputs.labels }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: 6.8.3
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtquick3d qtshadertools qtquicktimeline qtimageformats
+          cache: ${{ github.ref_type != 'tag' }}
+
+      - name: Point the presets at Qt
+        shell: pwsh
+        run: |
+          "QTDIR=$env:QT_ROOT_DIR" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Load the MSVC environment
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        with:
+          arch: x64
+
+      - name: Download the build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: test-tree-release
+          path: out/build/msvc
+
+      - name: Test Release
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/run-tests.ps1" -Preset release -Shard ${{ matrix.shard }} -ShardCount 6 -LogFolder "$env:GITHUB_WORKSPACE/test-logs"'
+
+      - name: Upload the result
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-result-release-${{ matrix.shard }}
+          path: test-logs/result-*.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload test logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-logs-release-${{ matrix.shard }}
+          path: test-logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Checks on the ready to run copy: the notices, the graphics tests and the screenshots.
+  package-checks:
+    name: Checks on the ready to run copy
+    needs: [build-debug, build-release]
+    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && inputs.license_texts) && (((github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && needs.build-release.outputs.packaged == 'success') || (!(github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && needs.build-debug.outputs.packaged == 'success')) }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      PACKAGE_CONFIG: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'Release' || 'Debug' }}
+      SCREENS: ${{ inputs.screens }}
+      APP_OPTIONS: ${{ inputs.app_options }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.ref_type == 'tag' && 0 || 1 }}
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: 6.8.3
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtquick3d qtshadertools qtquicktimeline qtimageformats
+          cache: ${{ github.ref_type != 'tag' }}
+
+      - name: Point the presets at Qt
+        shell: pwsh
+        run: |
+          "QTDIR=$env:QT_ROOT_DIR" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Load the MSVC environment
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        with:
+          arch: x64
+
+      - name: Download the build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ env.PACKAGE_CONFIG == 'Release' && 'test-tree-release' || 'test-tree-debug' }}
+          path: out/build/msvc
+
+      - name: Download the ready to run copy
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ env.PACKAGE_CONFIG == 'Release' && 'plynth-windows-release' || 'plynth-windows-debug' }}
+          path: out/package/plynth
+
       # A branch without the notices scripts skips these steps with a note.
       - name: Gather the notice inputs
         id: notice-inputs
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $script = "$env:GITHUB_WORKSPACE/.github/scripts/notice-inputs.ps1"
@@ -333,7 +558,7 @@ jobs:
 
       # A tag without the script is an error here too.
       - name: Check the third party notices
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $script = "$env:GITHUB_WORKSPACE/.github/scripts/check-notices.ps1"
@@ -350,7 +575,7 @@ jobs:
       # Failures here do not fail the run yet. The outcome goes into the summary.
       - name: Run the graphics tests
         id: graphics
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         continue-on-error: true
         shell: pwsh
         run: '& "$env:GITHUB_WORKSPACE/.github/scripts/graphics-tests.ps1" -Package "$env:GITHUB_WORKSPACE/out/package/plynth"'
@@ -364,10 +589,79 @@ jobs:
           "Graphics tests: $env:GRAPHICS_OUTCOME. They do not fail the run yet." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           if ($env:GRAPHICS_OUTCOME -ne 'success') { Write-Host "::warning::The graphics tests ended with $env:GRAPHICS_OUTCOME" }
 
-      # From here the Release build becomes the installer. Every gate run does this, so a fault shows before a tag.
+      - name: Take screenshots
+        id: screens
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && env.SCREENS == 'true' }}
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/screenshots.ps1" -Package "$env:GITHUB_WORKSPACE/out/package/plynth" -OutFolder "$env:GITHUB_WORKSPACE/out/screenshots"'
+
+      - name: Upload screenshots
+        if: ${{ !cancelled() && steps.screens.outcome != 'skipped' && github.event_name == 'workflow_dispatch' && env.SCREENS == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: screenshots
+          path: out/screenshots/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # From here the Release build becomes the installer. Every gate run does this, so a fault shows before a tag.
+  installer:
+    name: Installer, signing and update test
+    needs: build-release
+    # The installer, signing and update test run only for main and version tags, never for other branches or by hand.
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && !(github.event_name == 'workflow_dispatch' && inputs.license_texts) && needs.build-release.outputs.tree == 'success' }}
+    runs-on: windows-latest
+    # A tag run may wait twice for the code signing approval.
+    timeout-minutes: ${{ github.ref_type == 'tag' && 300 || 120 }}
+    # SignPath downloads the files to sign from this run's artifacts with the run's token.
+    permissions:
+      contents: read
+      actions: read
+    env:
+      PLYNTH_PATH_ENTRY: '1'
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.ref_type == 'tag' && 0 || 1 }}
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: 6.8.3
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtquick3d qtshadertools qtquicktimeline qtimageformats
+          cache: ${{ github.ref_type != 'tag' }}
+
+      - name: Point the presets at Qt
+        shell: pwsh
+        run: |
+          "QTDIR=$env:QT_ROOT_DIR" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Load the MSVC environment
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        with:
+          arch: x64
+
+      - name: Download the build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: test-tree-release
+          path: out/build/msvc
+
+      - name: Download the update driver
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: update-driver
+          path: out/build/msvc
+
       - name: Find or install Inno Setup
         id: inno
-        if: ${{ !cancelled() && env.PLYNTH_GATE == 'true' && steps.build-release.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           # Finds ISCC.exe in the usual folders or on PATH.
@@ -649,9 +943,8 @@ jobs:
             -NewerVersion $env:PLYNTH_TEST_NEWER -NewerNoRuntimeSetup "$env:RUNNER_TEMP\plynth-setup-newer-no-runtime\PlynthSetup.exe" `
             -LowerSetup "$env:RUNNER_TEMP\plynth-setup-lower\PlynthSetup.exe"
 
-      # The update driver links core's private test hooks, so it is built here only, after the stage was made
-      # and checked, and it never reaches a package. A branch without update code skips this with a note.
-      - name: Build the update driver
+      # The update driver was built by the build job and never reaches a package. A branch without update code skips this.
+      - name: Find the update driver
         id: update-driver
         if: ${{ !cancelled() && steps.install-test.outcome == 'success' }}
         shell: pwsh
@@ -661,12 +954,8 @@ jobs:
             'built=false' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
             exit 0
           }
-          cmake --preset msvc -DPLYNTH_UPDATE_DRIVER=ON
-          if ($LASTEXITCODE -ne 0) { throw "configuring the update driver failed with code $LASTEXITCODE" }
-          cmake --build --preset release --target plynth_update_driver
-          if ($LASTEXITCODE -ne 0) { throw "building the update driver failed with code $LASTEXITCODE" }
           $driver = Get-ChildItem -Recurse -File "$env:GITHUB_WORKSPACE/out/build/msvc/tests" -Filter update_driver.exe | Where-Object { $_.FullName -match '\\Release\\' } | Select-Object -First 1
-          if (-not $driver) { throw 'update_driver.exe was not found after the build' }
+          if (-not $driver) { throw 'update_driver.exe was not found in the update-driver artifact' }
           "UPDATE_DRIVER=$($driver.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           'built=true' | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
@@ -737,68 +1026,64 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Take screenshots
-        id: screens
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && env.SCREENS == 'true' && steps.package.outcome == 'success' }}
-        shell: pwsh
-        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/screenshots.ps1" -Package "$env:GITHUB_WORKSPACE/out/package/plynth" -OutFolder "$env:GITHUB_WORKSPACE/out/screenshots"'
-
-      - name: Upload screenshots
-        if: ${{ !cancelled() && steps.screens.outcome != 'skipped' && github.event_name == 'workflow_dispatch' && env.SCREENS == 'true' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+  # The verdict of the run. It keeps the name the single job had, and fails when any job failed or was cancelled.
+  windows:
+    name: >-
+      ${{ ((github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')))
+      && (format('{0}{1}{2}', inputs.tests, inputs.labels, inputs.write_fixture) != '' && 'Debug and Release, filtered, not a gate' || 'Release gate')
+      || (format('{0}{1}{2}', inputs.tests, inputs.labels, inputs.write_fixture) != '' && 'Debug only, filtered' || 'Debug only') }}
+    needs: [build-debug, build-release, test-debug, test-release, package-checks, installer]
+    if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.license_texts) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download the test results
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: screenshots
-          path: out/screenshots/
-          if-no-files-found: warn
-          retention-days: 14
+          pattern: test-result-*
+          path: results
+          merge-multiple: true
 
-      - name: Report the compiler cache
-        id: sccache-stats
-        if: ${{ !cancelled() && env.CACHES == 'true' }}
-        shell: pwsh
+      - name: Summarize
+        shell: bash
         env:
-          CACHE_FILES_BEFORE: ${{ steps.sccache-start.outputs.files }}
+          NEEDS: ${{ toJSON(needs) }}
+          GATE: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'true' || 'false' }}
+          FILTERED: ${{ format('{0}{1}{2}', inputs.tests, inputs.labels, inputs.write_fixture) != '' }}
         run: |
-          $stats = sccache --show-stats | Out-String
-          $stats
-          $hits = if ($stats -match '(?m)^Cache hits\s+(\d+)') { [int]$Matches[1] } else { 0 }
-          $misses = if ($stats -match '(?m)^Cache misses\s+(\d+)') { [int]$Matches[1] } else { 0 }
-          $rate = if ($hits + $misses) { '{0:N0} percent' -f (100 * $hits / ($hits + $misses)) } else { 'no compiles' }
-          # Stopping the server first makes sure every object is on disk before the files are counted.
-          sccache --stop-server | Out-Null
-          $before = [int]$env:CACHE_FILES_BEFORE
-          $after = (Get-ChildItem -Recurse -File $env:SCCACHE_DIR | Measure-Object).Count
-          $added = [math]::Max(0, $after - $before)
-          @('### Compiler cache', '', "$hits hits, $misses misses ($rate). $added new files in the cache, $after in all.", '') |
-            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-          "added=$added" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
-      - name: Save the compiler cache
-        if: ${{ !cancelled() && env.CACHES == 'true' && steps.sccache-cache.outputs.cache-hit != 'true' && steps.sccache-stats.outputs.added != '0' && steps.sccache-stats.outputs.added != '' }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: sccache
-          key: ${{ steps.sccache-key.outputs.key }}
-
-      - name: Upload test logs
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: test-logs
-          path: |
-            test-logs/
-            out/build/msvc/vcpkg-manifest-install.log
-            out/build/msvc/CMakeFiles/CMakeConfigureLog.yaml
-          if-no-files-found: ignore
-          retention-days: 14
+          set -uo pipefail
+          {
+            if [[ "$GATE" == "true" ]]; then
+              echo 'Release gate: Debug and Release are built and every test but the real Blender suite runs in both.'
+            else
+              echo 'Debug only. Release is not built, so this run is not the Release gate.'
+            fi
+            if [[ "$FILTERED" == "true" ]]; then echo; echo 'A filter or a fixture run was set, so this run is not a gate.'; fi
+            echo
+            echo '| Job | Result |'
+            echo '|---|---|'
+            echo "$NEEDS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"'
+            echo
+            echo '### Failed tests'
+            echo
+            rows=$(cat results/result-*.txt 2>/dev/null | grep -E '^\| ' | grep -vE '^\| (Test|---)' || true)
+            if [[ -n "$rows" ]]; then echo '| Test | Result | CTest status |'; echo '|---|---|---|'; echo "$rows"; else echo 'None.'; fi
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          bad=$(echo "$NEEDS" | jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "\(.key) \(.value.result)"')
+          if [[ -n "$bad" ]]; then
+            echo "$bad" | while read -r job result; do echo "::error::The job $job ended with $result"; done
+            exit 1
+          fi
 
   # Makes a draft release from the files of a tag run. It checks out nothing, runs none of the repo's
   # programs and holds no signing key. It attests PlynthSetup.exe, so the owner can check where the installer
   # came from before signing it. The owner then adds PlynthSetup.exe.minisig to the draft, looks it over and
   # publishes it by hand. This job never publishes.
   draft-release:
-    needs: windows
-    if: ${{ github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && github.repository == 'ManideepKadambari-Dev/plynth' && needs.windows.result == 'success' }}
+    needs: [windows, installer]
+    if: ${{ github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && github.repository == 'ManideepKadambari-Dev/plynth' && needs.windows.result == 'success' && needs.installer.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

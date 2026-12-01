@@ -19,7 +19,7 @@
     "preview_texture_size": 1024,
     "plan": {
       "format": "plynth-plan",
-      "version": 8,
+      "version": 9,
       "scale": {
         "pixels_per_metre": null
       },
@@ -190,7 +190,15 @@
               "swing": "right",
               "frame": null,
               "auto_frame": true,
-              "fill": null
+              "fill": null,
+              "fit": "stretch",
+              "trim": {
+                "frame": null,
+                "casing": null,
+                "sill": null,
+                "casing_profile": null
+              },
+              "depth": null
             },
             {
               "id": "o2",
@@ -205,7 +213,15 @@
               "swing": "right",
               "frame": null,
               "auto_frame": true,
-              "fill": null
+              "fill": null,
+              "fit": "stretch",
+              "trim": {
+                "frame": null,
+                "casing": null,
+                "sill": null,
+                "casing_profile": null
+              },
+              "depth": null
             },
             {
               "id": "o3",
@@ -220,7 +236,15 @@
               "swing": "right",
               "frame": null,
               "auto_frame": true,
-              "fill": null
+              "fill": null,
+              "fit": "stretch",
+              "trim": {
+                "frame": null,
+                "casing": null,
+                "sill": null,
+                "casing_profile": null
+              },
+              "depth": null
             },
             {
               "id": "o4",
@@ -235,7 +259,15 @@
               "swing": "right",
               "frame": null,
               "auto_frame": true,
-              "fill": null
+              "fill": null,
+              "fit": "stretch",
+              "trim": {
+                "frame": null,
+                "casing": null,
+                "sill": null,
+                "casing_profile": null
+              },
+              "depth": null
             },
             {
               "id": "o5",
@@ -250,7 +282,15 @@
               "swing": "right",
               "frame": null,
               "auto_frame": true,
-              "fill": null
+              "fill": null,
+              "fit": "stretch",
+              "trim": {
+                "frame": null,
+                "casing": null,
+                "sill": null,
+                "casing_profile": null
+              },
+              "depth": null
             },
             {
               "id": "o6",
@@ -265,7 +305,15 @@
               "swing": "right",
               "frame": null,
               "auto_frame": true,
-              "fill": null
+              "fill": null,
+              "fit": "stretch",
+              "trim": {
+                "frame": null,
+                "casing": null,
+                "sill": null,
+                "casing_profile": null
+              },
+              "depth": null
             },
             {
               "id": "o7",
@@ -280,7 +328,15 @@
               "swing": "right",
               "frame": null,
               "auto_frame": true,
-              "fill": null
+              "fill": null,
+              "fit": "stretch",
+              "trim": {
+                "frame": null,
+                "casing": null,
+                "sill": null,
+                "casing_profile": null
+              },
+              "depth": null
             }
           ],
           "items": [],
@@ -16412,6 +16468,31 @@
           }
         ]
       }
-    ]
+    ],
+    "lighting": {
+      "sun": {
+        "direction": [
+          0.707107,
+          0.5,
+          -0.5
+        ],
+        "energy": 4.0,
+        "azimuth": 234.73561,
+        "elevation": 30.0
+      },
+      "sky": {
+        "strength": 1.0,
+        "top_colour": [
+          0.3,
+          0.45,
+          0.75
+        ],
+        "horizon_colour": [
+          0.75,
+          0.8,
+          0.88
+        ]
+      }
+    }
   }
 }

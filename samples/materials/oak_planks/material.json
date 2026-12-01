@@ -11,9 +11,17 @@
     "oak",
     "wood"
   ],
+  "class": "wood",
   "tile_size": {
-    "width": 2.0,
-    "height": 2.0
+    "width": 1.2,
+    "height": 1.2
   },
+  "maps": {
+    "base_color": "oak_planks_basecolor.jpg",
+    "normal": "oak_planks_normal.jpg",
+    "roughness": "oak_planks_roughness.jpg",
+    "occlusion": "oak_planks_ao.jpg"
+  },
+  "normal": "opengl",
   "license": "cc0"
 }

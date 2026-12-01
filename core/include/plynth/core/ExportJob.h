@@ -2,10 +2,12 @@
 
 #include "BlenderJob.h"
 #include "Build.h"
+#include "ExportBudget.h"
 #include "BuildGeometry.h"
 #include "BuildJob.h"
 #include "Exporter.h"
 #include "Kit.h"
+#include "PartSlots.h"
 #include "catalog/MaterialInfo.h"
 #include "Project.h"
 
@@ -62,10 +64,23 @@ using Json = nlohmann::ordered_json;
 //               an id of null is an empty ExportMember::id; Exporter.h says which group an object goes to)
 //    "materials": [...the "materials" list of build/materials.json, each catalog material with "tile_size":
 //                  {"width", "height"}: the built one, else the library's, else left out...],
+//    "part_slots": [{"name": "Wall_w3_Left", "object": "f1_Walls", "match": {"wall": "w3", "side": "left"}},
+//                   {"name": "WallTop_f1", "object": "f1_Walls", "match": {"top": true}},
+//                   {"name": "Floor_r1", "object": "f1_r1_Floor", "match": {}},
+//                   {"name": "Fascia_f1_00", "object": "f1_Roof_00", "match": {"slot": "Fascia"}},
+//                   {"name": "Roof_f1_00_01", "object": "f1_Roof_00", "match": {"roof_face": 1}}, ...],
+//    (partSlotsToJob of partSlots, PartSlots.h; optional in the schema, missing means none)
 //    "expected_bounds": {"min": [x, y, z], "max": [x, y, z]} or null,
 //    "build": {"report_found": true, "plan_changed": false, "problems": [buildProblem, ...]},
 //    "limits": {"object_triangles": 1000000, "total_triangles": 10000000, "low_texel_density": 256,
-//               "texel_warning_ratio": 0.5, "texel_fail_ratio": 0.25, "bounds_tolerance": 0.001},
+//               "texel_warning_ratio": 0.5, "texel_fail_ratio": 0.25, "bounds_tolerance": 0.001,
+//               "hidden_face_gap": 0.02},
+//    "shaping": {"remove_hidden_faces": true, "instances": false, "split_by_floor": false,
+//                "translucent_apart": false, "max_mesh_slots": 0, "pack_orm": false,
+//                "instances_file": null or "Flat_Instances.fbx",
+//                "floors": [{"id": "f1", "bottom": 0.0, "top": 3.0}],
+//                "translucent_slots": ["Living_Glass", "Glass_o3"]},
+//    "texture_budget": {"max_size": 2048, "small_item_max_size": 1024, "small_item_size": 0.5},
 //    "force": false, "write": true,
 //    "kit": null or {"file": "Flat_Kit.fbx", "fill_openings": true,
 //                    "bevel": {"width": 0.01, "segments": 2},
@@ -76,6 +91,12 @@ using Json = nlohmann::ordered_json;
 //    openings have the build job's form (BuildJob.h), and ring edges may have "kit_cut": true. fills lists the
 //    openings whose door or window this piece gets.)
 //
+// shaping is ExportSettings::shaping; floors are the plan's floors, bottom the elevation and top the elevation
+// plus the ceiling height, in plan order; translucent_slots are the shared and part slot names whose material is
+// translucent by exportMaterialSet's blend rule (ExportMaterials.h), so the worker and the materials file agree;
+// instances_file is exportFileStem + kInstancesFileSuffix when instances is on, else null. texture_budget comes
+// from the project's budget, small_item_size is kSmallItemSize.
+//
 // What the worker does, in order (blender/plynth/exporting/, one registered step per file):
 //   open_blend      opens blend_file; no mesh with a plynth_kind in it is no_geometry
 //   prepare         makes item instances real and joins each item's parts into one mesh named after the item
@@ -83,6 +104,13 @@ using Json = nlohmann::ordered_json;
 //                   parents, so every object sits at the building origin with an identity transform and all
 //                   files line up (DESIGN.md section 7.16); finds collision meshes by plynth_kind "collision"
 //                   and drops a leading "SM_" from the names of an older build
+//   part_slots      (order 25) for every object the job's part_slots name: each face takes the first entry of
+//                   its object that matches (PartSlots.h, PartMatch), and gets a copy of its shared slot's
+//                   material named after the part slot, with the custom property plynth_base_slot holding the
+//                   shared slot's name; the copy keeps the images and every other custom property. Each object's
+//                   slots are then in name order. Faces no entry takes keep the shared slot. Both profiles.
+//                   Objects of an older building.blend without plynth_wall on their faces keep their shared
+//                   slots, and the check part_slots warns
 //   name_objects    by the profile: plain drops the collision meshes and keeps every mesh's plain name;
 //                   unreal names every mesh SM_<name> and every collision mesh UCX_<its mesh>_<NN>. In both,
 //                   characters other than letters, digits and "_" become "_", a name already taken gets _2, _3
@@ -103,6 +131,8 @@ using Json = nlohmann::ordered_json;
 //                   maps (AssetInfo.h; full size, never the preview copies), <material name>_<image file stem>
 //                   for anything a user added by hand in building.blend; a name already taken gets _2, _3 and so
 //                   on; a file is copied byte for byte and once, however many materials use it
+//                   (a part slot's copy is named like its shared slot's material, so one catalog material still gives
+//                   one set of files)
 //   checks          runs every quality check of phase "scene" that the profile lists
 //   finish_objects  (order 55) by the profile, and only when the files will be written: plain leaves every object
 //                   as it is; unreal joins the meshes of each group into one mesh named after the group's file,
@@ -116,6 +146,30 @@ using Json = nlohmann::ordered_json;
 //                   kit.file in output_folder, with the same profile
 //   file_checks     runs every check of phase "file" that the profile lists on the written files; skipped when
 //                   nothing was written
+// The steps below were added for the game budget and the engine links (ExportBudget.h):
+//   instances       (order 15) only with shaping.instances: every collection instance of an asset (items, door and
+//                   window assets, set dressing, railing assets) that two or more placements use is taken out of
+//                   the scene before prepare and joined once, at the asset's own origin, into one mesh of
+//                   plynth_kind "instance"; a placement that turns the asset inside out uses a second, mirrored
+//                   mesh, so every placement matrix has a positive determinant. An asset used once stays where it
+//                   is. Instance meshes are never in a group, never joined and never split. It always lists the
+//                   items for the output
+//   hidden_faces    (order 23) only with shaping.remove_hidden_faces, before part_slots: on walls, slab, floor,
+//                   ceiling, roof and stair objects only, a face goes when every sample point of it is covered by
+//                   an opaque face within hidden_face_gap, or lies inside a closed solid. A face partly hidden
+//                   stays whole. Counts the faces it removed
+//   textures        as above, and: a picture larger than its cap is written at the cap, sides go to a power of two,
+//                   the cap is texture_budget.small_item_max_size for pictures only small items use and max_size
+//                   for the rest, files of the same content are written once, and with shaping.pack_orm a
+//                   material with two or more of its occlusion, roughness and metallic maps gets one
+//                   <prefix><Material>_ORM.png in place of those maps. Source pictures are never changed
+//   finish_objects  for unreal, with shaping.split_by_floor each joined group is one mesh per floor
+//                   (<group mesh>_<floor id>), with shaping.translucent_apart faces with a slot of
+//                   translucent_slots go to <name>_Glass, and with max_mesh_slots above 0 a mesh with more slots
+//                   is cut into _2, _3 and so on, each with at most that many
+//   write_instances (order 66) when instance meshes were made and write_fbx wrote: every instance mesh and its
+//                   collision into shaping.instances_file in output_folder, each at the origin
+//
 // A check never stops the job: it reports pass, warning, fail or skipped. The job fails only for errors such as
 // a missing blend file (import_failed), no_geometry or export_failed.
 //
@@ -140,12 +194,18 @@ using Json = nlohmann::ordered_json;
 //   texel_density   "Texture sharpness": pixels per metre of each material's base color on the surfaces it
 //                   covers; warning below low_texel_density or below texel_warning_ratio of the median, fail
 //                   below texel_fail_ratio of the median; constant images (kConstantMapSize) are skipped
+//                   (part slot copies count as their shared slot, plynth_base_slot, so the median is the same as
+//                   before)
 //   triangles       "Triangle counts": fail for a mesh with no triangles; warning above object_triangles for
 //                   one mesh or total_triangles in all
 //   materials       "Materials and textures": fail for a mesh without materials, a face on an empty slot, a
 //                   slot with the neutral look (no material assigned, or one that failed to load), an image
 //                   file that is missing, or a base color that is not an image (a procedural material: Plynth
 //                   cannot bake it, because baking needs Cycles)
+//   part_slots      (order 85) "Material slots per part": warning when a built object of kind walls, floor,
+//                   ceiling, slab, roof, stair, railing, guard, trim, door or window kept a shared slot because
+//                   building.blend has no part information ("Build again to get one material slot per wall face
+//                   and part."), pass otherwise
 //   collision       "Collision", unreal only: fail for a mesh of plynth_kind walls, floor, slab, stair, roof,
 //                   item, kit or generator without a UCX_ mesh, each object on its own, so every roof section
 //                   needs one (ceilings, thresholds and door and window fills need none), and for a UCX_ mesh
@@ -168,11 +228,29 @@ using Json = nlohmann::ordered_json;
 //                "findings": [{"object": "f1_Walls", "plan_id": "w3", "message": "..."}]}],
 //    "steps": [{"step": "open_blend", "ms": 410}, ...],
 //    "empty_groups": ["furniture_r4"],
-//    "kit": null or {"file": "Flat_Kit.fbx", "pieces": 14, "objects": 40, "triangles": 3100}}
+//    "part_slots": [{"name": "Wall_w3_Left", "base": "Living_Wall", "object": "f1_Walls"}, ...],
+//    "kit": null or {"file": "Flat_Kit.fbx", "pieces": 14, "objects": 40, "triangles": 3100},
+//    "texture_files": [{"file": "T_OakPlanks_BaseColor.jpg", "width": 2048, "height": 2048,
+//                       "source_width": 4096, "source_height": 4096, "bytes": 2400000, "packed": []}],
+//    "items": [{"name": "chair_oak", "kind": "asset", "placed": 12, "instanced": true, "small": false,
+//               "triangles": 3400}],
+//    "instances": null or {"file": "Flat_Instances.fbx", "objects": 16, "triangles": 41000,
+//                          "meshes": [{"name": "SM_ChairOak", "slots": 2, "triangles": 3400, "translucent": false,
+//                                      "asset": "chair_oak", "kind": "item", "mirrored": false,
+//                                      "placements": [{"id": "i3", "group": "furniture_r4",
+//                                                      "matrix": [16 numbers]}]}]},
+//    "hidden_faces_removed": 1340}
+// files items also hold optional "slots" (the material slots over the file) and "meshes" (each mesh with its
+// "name", "slots", "triangles" and "translucent"). texture_files, items, instances, hidden_faces_removed, slots
+// and meshes are optional in the schema; missing reads as none or zero. texture_files is empty when written is
+// false. items lists every asset (by plynth_asset) and generator item, with triangles of one placement. objects
+// and triangles of the output still count the building objects only; instances has its own counts.
 // files and textures are empty when written is false. findings holds at most kMaxQualityFindings entries per
 // check; the message then says how many there were. empty_groups and kit are optional in the schema (missing
 // reads as none); kit is null unless the kit was written. objects, triangles and collision_objects count the
 // building objects only, not the kit; collision_objects is 0 for the plain profile.
+// part_slots lists each part slot that got a face (UsedPartSlot, PartSlots.h); for the unreal profile object is
+// the joined group mesh. Optional in the schema; missing reads as none.
 
 inline constexpr std::string_view kExportTexturesFolder = "Textures";
 inline constexpr int kMaxQualityFindings = 50;
@@ -252,6 +330,8 @@ struct ExportSettings {
     bool force = false; // write even when checks fail (DESIGN.md section 7.17: "unless the user overrides them")
     bool write = true;  // false runs the checks only and writes nothing
     ExportProfile profile = ExportProfile::Plain;
+    ExportShaping shaping;  // hidden faces only by default; an engine link fills the rest (UnrealLink.h)
+    ExportBudget budget;    // runExport overwrites it with the project's budget; the job's texture_budget
 
     bool operator==(const ExportSettings&) const = default;
 };
@@ -261,13 +341,16 @@ struct ExportSettings {
 // absolute, UTF-8, forward slashes. The plain profile always writes "kit": null. kit null writes "kit": null; otherwise kit.file is exportFileStem(project name) + kKitFileSuffix,
 // fill_openings and bevel are the build's defaults (BuildSettings). A materials entry's "tile_size", for the kit
 // UVs, is its BuiltMaterial::tileSize, the size it was built with, which always wins. tileSizes (catalog material
-// id to tile size in metres, from the library) is only used for an entry that has none.
+// id to tile size in metres, from the library) is only used for an entry that has none. partSlots null or
+// empty writes no "part_slots". translucentSlots null or empty writes "translucent_slots": [].
 Json makeExportJob(const Project& project, const std::vector<ExportGroup>& groups,
                    const std::vector<BuiltMaterial>& materials, const ExportBuildState& build,
                    const ExportSettings& settings, const std::filesystem::path& projectFolder,
                    const std::filesystem::path& stagingFolder, std::string_view jobId,
                    const std::filesystem::path& resultFile, const ModularKit* kit = nullptr,
-                   const std::map<std::string, TileSize>* tileSizes = nullptr);
+                   const std::map<std::string, TileSize>* tileSizes = nullptr,
+                   const std::vector<PartSlot>* partSlots = nullptr,
+                   const std::vector<std::string>* translucentSlots = nullptr);
 
 // One file the worker wrote.
 struct ExportFileOutput {
@@ -276,6 +359,8 @@ struct ExportFileOutput {
     long long objects = 0;
     long long triangles = 0;
     std::string name; // the group's name; filled by core from its groups, never read from the result
+    int slotCount = 0;                    // material slots over the file's meshes; 0 when the result has none
+    std::vector<ExportMeshOutput> meshes; // each mesh of the file in file order; empty when the result has none
 
     bool operator==(const ExportFileOutput&) const = default;
 };
@@ -288,6 +373,21 @@ struct ExportKitOutput {
     long long triangles = 0;
 
     bool operator==(const ExportKitOutput&) const = default;
+};
+
+// The end of the names of the moving pieces' FBX file and data file, next to the group files in export/.
+inline constexpr std::string_view kOpeningsFileSuffix = "_Openings.fbx";
+inline constexpr std::string_view kOpeningsDataSuffix = "_openings.json";
+
+// The file of the door leaves and window sashes that swing, and its data file, as the worker wrote them (the
+// unreal profile only).
+struct ExportOpeningsOutput {
+    std::string file; // the FBX file name inside the staging folder
+    std::string data; // the JSON file beside it that says where each piece hinges
+    int pieces = 0;
+    long long triangles = 0;
+
+    bool operator==(const ExportOpeningsOutput&) const = default;
 };
 
 // The export task's result, read and checked. BadFile when a field is missing or has the wrong type, a status or
@@ -303,7 +403,16 @@ struct ExportWorkerOutput {
     std::vector<QualityCheckResult> checks;
     std::vector<BuildStepTime> steps;
     std::vector<std::string> emptyGroups;  // group ids that got no object; empty when the result has none
+    std::vector<UsedPartSlot> partSlots;   // the part slots that got a face; empty when the result has none
+    long long lightmapMeshes = 0;          // meshes that got a lightmap UV map; 0 when the result has none
+    long long lodMeshes = 0;               // meshes that got simpler distance versions
+    long long lodFiles = 0;                // the distance version files written into Textures/Lods
     std::optional<ExportKitOutput> kit;    // empty unless the kit was written
+    std::vector<ExportTextureOutput> textureFiles; // the pictures written, with sizes; empty when none
+    std::vector<ExportItemOutput> items;           // every asset and generator item, one placement's triangles
+    std::optional<ExportInstancesOutput> instances; // empty unless an instances file was written
+    long long hiddenFacesRemoved = 0;
+    std::optional<ExportOpeningsOutput> openings; // empty unless the moving pieces were written
 };
 
 ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId);

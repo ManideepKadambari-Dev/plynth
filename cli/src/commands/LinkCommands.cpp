@@ -26,6 +26,7 @@ struct LinkArgs {
     std::string library;
     std::string editor;
     std::string screenshot;
+    std::string swapProbe;
     bool force = false;
     bool selfCheck = false;
     bool quiet = false;
@@ -33,6 +34,7 @@ struct LinkArgs {
     std::string grouped;
     std::string kit;
     std::string gameplay;
+    std::string starterLevel;
     std::string sync;
 };
 
@@ -101,6 +103,7 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["grouped_now"] = linkGrouped(options, project);
     json["kit"] = options.kit;
     json["gameplay"] = options.gameplay;
+    json["starter_level"] = options.starterLevel;
     json["sync_after_build"] = options.syncAfterBuild;
     json["target"] = targetJson(options.target);
     return json;
@@ -211,6 +214,9 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
     if (!args.screenshot.empty() && !args.selfCheck) {
         return badArguments(command, "bad_arguments", "--screenshot needs --self-check.");
     }
+    if (!args.swapProbe.empty() && !args.selfCheck) {
+        return badArguments(command, "bad_arguments", "--swap-probe needs --self-check.");
+    }
     Answer failed;
     if (refuseEmptyBlender(command, args.blender, failed)) {
         return failed;
@@ -240,6 +246,7 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
     request.settings.force = args.force;
     request.editor = args.editor;
     request.selfCheck = args.selfCheck;
+    request.swapProbe = args.swapProbe;
     if (!args.screenshot.empty()) {
         request.screenshot = userPath(context, args.screenshot);
     }
@@ -255,6 +262,18 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
         if (check.status == "fail") {
             answer.warnings.push_back({"check_failed", "The check '" + check.id + "' failed in " +
                                                            std::string(link.name()) + ": " + check.message});
+        }
+    }
+    // The send exported the building first; its report holds the budget measure.
+    const ExportReportRead exported = readExportReport(folder);
+    if (exported.status.ok()) {
+        addBudgetToAnswer(answer, exported.report);
+    }
+    for (const EngineSlotResult& slot : report.userSlots) {
+        if (slot.state == "gone") {
+            answer.warnings.push_back({"user_slot_gone", "The slot " + slot.slot + " is no longer in the building, so "
+                                                         "the material you put on it in " + std::string(link.name()) +
+                                                         " (" + slot.material + ") is not used."});
         }
     }
     return answer;
@@ -273,9 +292,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     const std::string id(link.id());
     const std::string command = "link " + id + " set";
     if (args.packMaterials.empty() && args.grouped.empty() && args.kit.empty() && args.gameplay.empty() &&
-        args.sync.empty()) {
+        args.starterLevel.empty() && args.sync.empty()) {
         return badArguments(command, "bad_arguments",
-                            "Give at least one of --pack-materials, --grouped, --kit, --gameplay or --sync.");
+                            "Give at least one of --pack-materials, --grouped, --kit, --gameplay, --starter-level or --sync.");
     }
     const std::filesystem::path folder = resolveProjectFolder(context, args.project);
     Document document;
@@ -299,6 +318,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     if (const auto value = onOff(args.gameplay)) {
         options.gameplay = *value;
+    }
+    if (const auto value = onOff(args.starterLevel)) {
+        options.starterLevel = *value;
     }
     if (const auto value = onOff(args.sync)) {
         options.syncAfterBuild = *value;
@@ -392,6 +414,10 @@ void addSendOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_flag("--self-check", args.selfCheck, "Let the editor check the import afterwards. For tests.");
     sub.add_option("--screenshot", args.screenshot, "With --self-check: save a picture of the level to this file.")
         ->type_name("file");
+    sub.add_option("--swap-probe", args.swapProbe,
+                   "With --self-check: put the engine's own material on this slot first and check that the import "
+                   "keeps it. For tests.")
+        ->type_name("slot");
     sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
 }
 
@@ -406,6 +432,10 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
         ->check(CLI::IsMember({"on", "off", "auto"}));
     sub.add_option("--kit", args.kit, "Send the modular kit.")->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--gameplay", args.gameplay, "Send the gameplay data file.")->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--starter-level", args.starterLevel,
+                   "on: also make a starter level with sky, sun, fog and exposure, once. A level that is already there "
+                   "is never changed.")
+        ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--sync", args.sync, "Update the linked editor after every good build.")
         ->check(CLI::IsMember({"on", "off"}));
 }
@@ -477,7 +507,7 @@ std::vector<CommandSpec> linkCommands() {
                                  &linkSend, &addSendOptions));
         specs.push_back(linkSpec(link, "set",
                                  "Change the " + name + " link's settings: --pack-materials, --grouped, --kit, "
-                                 "--gameplay and --sync.",
+                                 "--gameplay, --starter-level and --sync.",
                                  &linkSet, &addSetOptions));
         specs.push_back(linkSpec(link, "unlink",
                                  "Forget the " + name + " project this building is linked to, so builds no longer "

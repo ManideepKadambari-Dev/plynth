@@ -4,6 +4,7 @@
 #include "RingClean.h"
 
 #include "plynth/core/Facade.h"
+#include "plynth/core/OpeningAssets.h"
 #include "plynth/core/OpeningShapes.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/Rooms.h"
@@ -645,6 +646,9 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
     out.swing = opening.swing;
     out.frame = opening.frame;
     out.fill = openingFill(opening);
+    out.fit = opening.fit;
+    out.depth = opening.depth.value_or(0.0);
+    out.plynthFrame = plynthFrameOn(opening);
     out.cornerStart = openingCorner(floor, opening, HingeEnd::Start);
     out.cornerEnd = openingCorner(floor, opening, HingeEnd::End);
     out.thickness = wall->thickness;

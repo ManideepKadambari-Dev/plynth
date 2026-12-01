@@ -61,6 +61,12 @@ SamplesRead readSamples(const std::filesystem::path& samplesFolder);
 // Reads samples.json text. The same rules as readSamples.
 SamplesRead parseSamples(std::string_view jsonText);
 
+// The plan image a sample project shows in the samples list of Home and in "plynth samples list": the image of
+// its first floor that has one, read from the sample's plan.json, as an absolute path. Empty when the sample has
+// no plan image, its plan cannot be read or the file is not there. SampleProject::image stays the larger Home
+// picture.
+std::filesystem::path samplePlanImage(const std::filesystem::path& samplesFolder, const SampleProject& sample);
+
 struct SampleCopy {
     Status status; // NotFound for an unknown id, InvalidValue for a target inside the samples, CannotWrite
     std::filesystem::path projectFolder;

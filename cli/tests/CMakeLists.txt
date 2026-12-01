@@ -12,9 +12,11 @@ add_executable(plynth_cli_tests
     OpeningCliTests.cpp
     CurvedCliTests.cpp
     OpeningEditCliTests.cpp
+    OpeningFitCliTests.cpp
     SettingsCliTests.cpp
     UpdateCliTests.cpp
     AssetCliTests.cpp
+    AssetOrientCliTests.cpp
     LibraryCliTests.cpp
     DoctorCliTests.cpp
     ImportCliTests.cpp
@@ -24,14 +26,19 @@ add_executable(plynth_cli_tests
     BuildCliTests.cpp
     FloorCliTests.cpp
     StairCliTests.cpp
+    StairAssetCliTests.cpp
     DeckCliTests.cpp
     RailingCliTests.cpp
     BasementCliTests.cpp
     RoofCliTests.cpp
     CanopyCliTests.cpp
     SlatScreenCliTests.cpp
+    ItemLookCliTests.cpp
+    PlanToolsCliTests.cpp
+    DetectSymbolsCliTests.cpp
     DormerCliTests.cpp
     ExportCliTests.cpp
+    ExportBudgetCliTests.cpp
     ExportGroupsCliTests.cpp
     MaterialCliTests.cpp
     MaterialCatalogCliTests.cpp
@@ -47,6 +54,7 @@ add_executable(plynth_cli_tests
     RenderCliTests.cpp
     RenderProcessTests.cpp
     PlanRenderCliTests.cpp
+    SheetCliTests.cpp
     GapCliTests.cpp
     PackCliTests.cpp
     SessionKeeperTests.cpp
@@ -58,6 +66,7 @@ add_executable(plynth_cli_tests
     FormatCliTests.cpp
     LightCliTests.cpp
     LightStripCliTests.cpp
+    LightingCliTests.cpp
     SiteCliTests.cpp
     TrimCliTests.cpp
     FacadeCliTests.cpp

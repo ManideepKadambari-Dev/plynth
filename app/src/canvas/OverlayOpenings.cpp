@@ -66,10 +66,16 @@ OverlayOpening makeOverlayOpening(const plynth::Floor& floor, const plynth::Open
     out.startJamb = jamb(place.start, place.startTangent, half, ppm);
     out.endJamb = jamb(place.end, place.endTangent, half, ppm);
 
+    // The fill line sits across the wall by the opening's depth, toward the wall's right side.
+    const plynth::Vec2 across = plynth::rightOf(unit(place.start, place.end));
+    const double depth = opening.depth.value_or(0.0);
+    const plynth::Vec2 moved{across.x * depth, across.y * depth};
     if (out.type == 1) {
         const bool hingeAtStart = opening.hinge == plynth::HingeEnd::Start;
-        const plynth::Vec2 hinge = hingeAtStart ? place.start : place.end;
-        const plynth::Vec2 other = hingeAtStart ? place.end : place.start;
+        const plynth::Vec2 hinge{(hingeAtStart ? place.start : place.end).x + moved.x,
+                                 (hingeAtStart ? place.start : place.end).y + moved.y};
+        const plynth::Vec2 otherEnd = hingeAtStart ? place.end : place.start;
+        const plynth::Vec2 other{otherEnd.x + moved.x, otherEnd.y + moved.y};
         const plynth::Vec2 along = unit(hinge, other);
         plynth::Vec2 side = plynth::rightOf(unit(place.start, place.end));
         if (opening.swing == plynth::WallSide::Left)
@@ -84,8 +90,8 @@ OverlayOpening makeOverlayOpening(const plynth::Floor& floor, const plynth::Open
             out.arc << px({hinge.x + along.x * c + side.x * s, hinge.y + along.y * c + side.y * s}, ppm);
         }
     } else if (out.type == 2) {
-        out.glassA = shifted(place.centreLine, place.thickness / 6.0, ppm);
-        out.glassB = shifted(place.centreLine, -place.thickness / 6.0, ppm);
+        out.glassA = shifted(place.centreLine, place.thickness / 6.0 + depth, ppm);
+        out.glassB = shifted(place.centreLine, -place.thickness / 6.0 + depth, ppm);
     }
     return out;
 }

@@ -36,7 +36,11 @@ using plynth::cli::testing::utf8;
 namespace {
 
 // Checks a JSON value against a schema file of the repository.
-void requireSchema(const std::string& file, const nlohmann::json& value) {
+void requireSchema(const std::string& file, nlohmann::json value) {
+    // The answers add "budget_line" next to the saved fields; the saved files do not have it.
+    if (value.is_object()) {
+        value.erase("budget_line");
+    }
     std::ifstream in(fs::path(PLYNTH_SCHEMA_DIR) / file);
     nlohmann::json_schema::json_validator validator;
     validator.set_root_schema(nlohmann::json::parse(in));
@@ -86,22 +90,39 @@ public:
             result["assets"].push_back({{"path", path}, {"kind", kind}, {"action", known ? "updated" : "created"}});
         };
         for (const nlohmann::json& mesh : job.at("meshes")) {
-            const std::string path = content + "/Meshes/" + mesh.at("asset").get<std::string>();
-            asset(path, "static_mesh");
-            const std::string label = mesh.at("actor").get<std::string>();
-            const bool kept = !actors_.insert(label).second;
-            result["actors"].push_back({{"label", label}, {"asset", path}, {"action", kept ? "kept" : "spawned"}});
+            bool first = true;
+            for (const nlohmann::json& entry : mesh.at("assets")) {
+                const std::string name = entry.at("asset").get<std::string>();
+                const std::string path = content + "/Meshes/" + name;
+                asset(path, "static_mesh");
+                const std::string label = first ? mesh.at("actor").get<std::string>() : name;
+                first = false;
+                const bool kept = !actors_.insert(label).second;
+                result["actors"].push_back({{"label", label}, {"asset", path}, {"action", kept ? "kept" : "spawned"}});
+            }
         }
-        for (const nlohmann::json& texture : job.at("textures")) {
-            asset(content + "/Textures/" + texture.at("asset").get<std::string>(), "texture");
-        }
-        for (const nlohmann::json& material : job.at("materials")) {
-            asset(content + "/Materials/" + material.at("asset").get<std::string>(), "material_instance");
+        result["user_slots"] = nlohmann::json::array();
+        if (job.at("materials_file").is_string()) {
+            const fs::path file = plynth::pathFromUtf8(job.at("source_folder").get<std::string>()) /
+                                  plynth::pathFromUtf8(job.at("materials_file").get<std::string>());
+            const nlohmann::json materials = nlohmann::json::parse(readFile(file), nullptr, false);
+            if (materials.is_object()) {
+                for (const nlohmann::json& material : materials.at("materials")) {
+                    asset(content + "/Materials/MI_" + material.at("key").get<std::string>(), "material_instance");
+                }
+            }
         }
         if (job.at("checks").is_object()) {
             result["checks"].push_back({{"id", "scale"}, {"status", "pass"}, {"message", "The building has the size of its walls."}});
             result["checks"].push_back({{"id", "collision"}, {"status", "fail"}, {"message", "One mesh has no collision."}});
             result["screenshot"] = job.at("checks").at("screenshot");
+            if (job.at("checks").at("swap_probe").is_string()) {
+                const std::string slot = job.at("checks").at("swap_probe").get<std::string>();
+                const std::string mesh = content + "/Meshes/" + job.at("meshes").at(0).at("assets").at(0).at("asset").get<std::string>();
+                result["user_slots"].push_back({{"mesh", mesh}, {"slot", slot},
+                                                {"material", "/Engine/BasicShapes/BasicShapeMaterial"},
+                                                {"state", slot.starts_with("Gone") ? "gone" : "kept"}});
+            }
         }
         std::ofstream(plynth::pathFromUtf8(job.at("result_file").get<std::string>()), std::ios::binary) << result.dump(2);
         return {{"Info", "plynth_link: ok"}};
@@ -270,8 +291,24 @@ TEST_CASE("link list names the Unreal Engine link and the project's settings", "
     CHECK(settings.at("grouped").is_null());
     CHECK(settings.at("kit") == false);
     CHECK(settings.at("gameplay") == false);
+    CHECK(settings.at("starter_level") == true);
     CHECK(settings.at("sync_after_build") == true);
     CHECK(settings.at("target").is_null());
+}
+
+TEST_CASE("link unreal set switches the starter level and keeps it in the options file", "[cli][link]") {
+    LinkSample flat("link-starter", 7049);
+    const auto off = flat.link({"set", "--starter-level", "off"});
+    REQUIRE(off.exitCode == kExitOk);
+    CHECK(off.answer.at("result").at("settings").at("starter_level") == false);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("starter_level") == false);
+    CHECK(flat.link({"status"}).answer.at("result").at("settings").at("starter_level") == false);
+    const auto on = flat.link({"set", "--starter-level", "on"});
+    REQUIRE(on.exitCode == kExitOk);
+    CHECK(on.answer.at("result").at("settings").at("starter_level") == true);
+    CHECK(flat.link({"set", "--starter-level", "maybe"}).exitCode != kExitOk);
 }
 
 TEST_CASE("link unreal set changes only the settings given and refuses bad values", "[cli][link]") {
@@ -534,8 +571,8 @@ TEST_CASE("pack materials off sends no textures and grouped on sends every group
     CHECK(sent.answer.at("result").at("grouped") == true);
     const nlohmann::json job = flat.script.job();
     CHECK(job.at("pack_materials") == false);
-    CHECK(job.at("textures").empty());
-    CHECK(job.at("materials").empty());
+    CHECK(job.at("version") == 2);
+    CHECK(job.at("materials_file").is_null());
     CHECK(job.at("meshes").size() > 1);
 }
 
@@ -704,4 +741,41 @@ TEST_CASE("the link commands never change plan.json or project.json", "[cli][lin
     REQUIRE(flat.link({"unlink"}).exitCode == kExitOk);
     CHECK(readFile(flat.sample.folder / "plan.json") == plan);
     CHECK(readFile(flat.sample.folder / "project.json") == project);
+}
+
+TEST_CASE("the link sends the materials file by name and reports the slots kept with the user's material", "[cli][link][materials]") {
+    LinkSample flat("link-materials-file", 7052);
+    flat.openEditor("Game");
+    const auto sent = flat.send({"--self-check", "--swap-probe", "Wall_w1_Left"});
+    REQUIRE(sent.exitCode == kExitOk);
+    const nlohmann::json job = flat.script.job();
+    CHECK(job.at("version") == 2);
+    REQUIRE(job.at("materials_file").is_string());
+    CHECK(job.at("materials_file").get<std::string>().ends_with("_materials.json"));
+    CHECK(job.at("checks").at("swap_probe") == "Wall_w1_Left");
+    const auto& result = sent.answer.at("result");
+    CHECK(result.at("export").at("materials_file").is_string());
+    REQUIRE(result.at("user_slots").size() == 1);
+    CHECK(result.at("user_slots").at(0).at("slot") == "Wall_w1_Left");
+    CHECK(result.at("user_slots").at(0).at("state") == "kept");
+    bool listed = false;
+    for (const auto& asset : result.at("assets")) {
+        listed = listed || asset.at("path").get<std::string>().find("/Materials/MI_") != std::string::npos;
+    }
+    CHECK(listed);
+}
+
+TEST_CASE("a slot that is gone gives a warning and a swap probe needs the self check", "[cli][link][materials]") {
+    LinkSample flat("link-slot-gone", 7053);
+    flat.openEditor("Game");
+    const auto refused = flat.send({"--swap-probe", "Wall_w1_Left"});
+    CHECK(refused.exitCode == kExitBadArguments);
+    const auto sent = flat.send({"--self-check", "--swap-probe", "Gone_Slot"});
+    REQUIRE(sent.exitCode == kExitOk);
+    CHECK(sent.answer.at("result").at("user_slots").at(0).at("state") == "gone");
+    bool warned = false;
+    for (const auto& warning : sent.answer.at("warnings")) {
+        warned = warned || warning.at("code") == "user_slot_gone";
+    }
+    CHECK(warned);
 }

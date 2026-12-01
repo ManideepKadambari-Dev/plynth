@@ -177,6 +177,20 @@
         "textures": { "type": "array", "items": { "type": "string" } },
         "missing_textures": { "description": "Image files the model names that were not found.", "type": "array", "items": { "type": "string" } },
         "thumbnail": { "$ref": "#/definitions/thumbnail" },
+        "parts": {
+          "description": "One per mesh object of asset.blend, by name, with the material names of its slots in slot order. Missing from workers before 0.3.0.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "materials", "triangles"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "materials": { "type": "array", "items": { "type": "string" } },
+              "triangles": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
         "supports": {
           "description": "The flat places set dressing may use, as asset-supports.schema.json. Missing from workers before milestone 15.",
           "type": "array",
@@ -338,7 +352,19 @@
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "maps": { "$ref": "#/definitions/assetMaps" },
-        "preview_maps": { "$ref": "#/definitions/assetMaps" }
+        "preview_maps": { "$ref": "#/definitions/assetMaps" },
+        "uv_map": { "description": "PlynthBake when the maps were baked over the model's own surface; null or missing: the model's first UV map.", "type": ["string", "null"] }
+      }
+    },
+    "meshSummary": {
+      "type": "object",
+      "required": ["name", "slots", "triangles", "translucent"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "slots": { "type": "integer", "minimum": 0 },
+        "triangles": { "type": "integer", "minimum": 0 },
+        "translucent": { "description": "At least one slot shows a translucent material.", "type": "boolean" }
       }
     },
     "qualityCheck": {
@@ -385,7 +411,9 @@
               "group": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
               "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.fbx$" },
               "objects": { "type": "integer", "minimum": 0 },
-              "triangles": { "type": "integer", "minimum": 0 }
+              "triangles": { "type": "integer", "minimum": 0 },
+              "slots": { "description": "Material slots over the file's meshes. Missing means 0.", "type": "integer", "minimum": 0 },
+              "meshes": { "description": "Each mesh of the file in file order. Missing means none.", "type": "array", "items": { "$ref": "#/definitions/meshSummary" } }
             }
           }
         },
@@ -397,7 +425,140 @@
         "objects": { "description": "Exported building meshes, collision included; the kit is counted in kit.", "type": "integer", "minimum": 0 },
         "triangles": { "type": "integer", "minimum": 0 },
         "collision_objects": { "type": "integer", "minimum": 0 },
+        "texture_files": {
+          "description": "Every picture written into Textures/ with its size and the size it came from. Empty when written is false. Missing means none.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "width", "height", "source_width", "source_height", "bytes", "packed"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string", "pattern": "^[A-Za-z0-9_]+\\.(png|jpg|jpeg|tga|tif|tiff|bmp|exr)$" },
+              "width": { "type": "integer", "minimum": 0 },
+              "height": { "type": "integer", "minimum": 0 },
+              "source_width": { "type": "integer", "minimum": 0 },
+              "source_height": { "type": "integer", "minimum": 0 },
+              "bytes": { "type": "integer", "minimum": 0 },
+              "packed": { "description": "For a packed image the channels in R, G, B order; empty otherwise.", "type": "array", "items": { "enum": ["occlusion", "roughness", "metallic"] } }
+            }
+          }
+        },
+        "items": {
+          "description": "Every asset and generator item with the triangles of one placement. Missing means none.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "kind", "placed", "instanced", "small", "triangles"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "kind": { "enum": ["asset", "generator"] },
+              "placed": { "type": "integer", "minimum": 0 },
+              "instanced": { "type": "boolean" },
+              "small": { "type": "boolean" },
+              "triangles": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "instances": {
+          "description": "The instances file, or null unless it was written. Missing means null.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["file", "objects", "triangles", "meshes"],
+              "additionalProperties": false,
+              "properties": {
+                "file": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+_Instances\\.fbx$" },
+                "objects": { "description": "Meshes and their collision.", "type": "integer", "minimum": 0 },
+                "triangles": { "description": "Each mesh once.", "type": "integer", "minimum": 0 },
+                "meshes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["name", "slots", "triangles", "translucent", "asset", "kind", "mirrored", "placements"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": { "type": "string", "minLength": 1 },
+                      "slots": { "type": "integer", "minimum": 0 },
+                      "triangles": { "type": "integer", "minimum": 0 },
+                      "translucent": { "type": "boolean" },
+                      "asset": { "type": "string", "minLength": 1 },
+                      "kind": { "enum": ["item", "door", "window", "dressing", "railing"] },
+                      "mirrored": { "type": "boolean" },
+                      "placements": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": ["id", "group", "matrix"],
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": { "description": "The plan id; null or empty for set dressing.", "type": ["string", "null"] },
+                            "group": { "type": "string", "minLength": 1 },
+                            "matrix": { "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" } }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "hidden_faces_removed": { "description": "Faces removed because nothing can see them. Missing means 0.", "type": "integer", "minimum": 0 },
         "empty_groups": { "description": "Ids of the groups that got no object and were not written. Missing means none.", "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" } },
+        "part_slots": {
+          "description": "Each part slot that got at least one face, with the shared slot whose material it shows. For the unreal profile object is the joined group mesh. Missing means none.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "base", "object"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "base": { "type": "string", "minLength": 1 },
+              "object": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "lightmap_uvs": {
+          "description": "The second UV map every written mesh got for baked light (exporting/lightmap_uvs.py): how many meshes, the gap between islands in texels at the mesh's lightmap resolution, the meshes whose islands still overlap or leave the 0 to 1 square, and how many were too large to test. Missing means none were made.",
+          "type": "object",
+          "required": ["meshes", "padding_texels", "overlapping", "unchecked"],
+          "additionalProperties": false,
+          "properties": {
+            "meshes": { "type": "integer", "minimum": 0 },
+            "padding_texels": { "type": "integer", "minimum": 0 },
+            "overlapping": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "unchecked": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "lods": {
+          "description": "The simpler distance versions written beside furniture and see-through meshes (exporting/lods.py), only for a profile that asks for them: how many meshes got some, how many version objects were made, the files they were written to, each mesh with its triangle counts (the mesh's own first) and the meshes left alone because they hold see-through and solid faces together. Missing means none were made.",
+          "type": "object",
+          "required": ["meshes", "objects", "files", "entries", "mixed"],
+          "additionalProperties": false,
+          "properties": {
+            "meshes": { "type": "integer", "minimum": 0 },
+            "objects": { "type": "integer", "minimum": 0 },
+            "files": { "description": "One FBX file for each version object, relative to the export folder (Textures/Lods/<mesh>_LOD<n>.fbx). Empty when nothing was written.", "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_-]+/Lods/[A-Za-z0-9_-]+_LOD[0-9]+\\.fbx$" } },
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["mesh", "kind", "triangles"],
+                "additionalProperties": false,
+                "properties": {
+                  "mesh": { "type": "string", "minLength": 1 },
+                  "kind": { "enum": ["furniture", "translucent"] },
+                  "triangles": { "type": "array", "minItems": 2, "items": { "type": "integer", "minimum": 1 } }
+                }
+              }
+            },
+            "mixed": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          }
+        },
         "kit": {
           "description": "The kit file, or null unless it was written. Missing means null.",
           "oneOf": [
@@ -410,6 +571,23 @@
                 "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Kit\\.fbx$" },
                 "pieces": { "type": "integer", "minimum": 1 },
                 "objects": { "description": "Piece meshes and their collision.", "type": "integer", "minimum": 1 },
+                "triangles": { "type": "integer", "minimum": 0 }
+              }
+            }
+          ]
+        },
+        "openings": {
+          "description": "The file of the door leaves and window sashes that swing, and its data file, or null unless they were written (the unreal profile). Missing means null.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["file", "data", "pieces", "triangles"],
+              "additionalProperties": false,
+              "properties": {
+                "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Openings\\.fbx$" },
+                "data": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_openings\\.json$" },
+                "pieces": { "type": "integer", "minimum": 1 },
                 "triangles": { "type": "integer", "minimum": 0 }
               }
             }
@@ -481,7 +659,8 @@
                 "name": { "type": "string", "minLength": 1, "maxLength": 120 },
                 "groups": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" } },
                 "tags": { "type": "array", "items": { "type": "string" } },
-                "license": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }
+                "license": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+                "class": { "enum": ["metal", "wood", "stone", "brick", "concrete", "plaster", "ceramic", "glass", "fabric", "plastic", "ground", "light", "other"] }
               }
             }
           ]

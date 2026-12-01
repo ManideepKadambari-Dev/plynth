@@ -31,6 +31,7 @@ struct JoinOptions {
     std::string to;
     std::string wall;
     std::optional<double> offset;
+    bool noMerge = false;
 };
 
 struct RemoveOptions {
@@ -88,11 +89,25 @@ Answer pointJoin(const RunContext& context, const JoinOptions& options) {
     }
     const WallEnd target = toPoint ? WallEnd::atPoint(options.to) : WallEnd::onWall(options.wall, *options.offset);
     return edit(
-        name, context, options.project, [&](const Plan&) { return std::make_unique<JoinPointCommand>(options.id, target); },
+        name, context, options.project,
+        [&](const Plan&) {
+            auto join = std::make_unique<JoinPointCommand>(options.id, target);
+            join->setMergeWalls(!options.noMerge);
+            return join;
+        },
         [&](const Plan& plan, const JoinPointCommand& join) {
-            Json result = entryFor(plan, join.targetPointId());
+            const Id merged = join.mergedWallId();
+            // When two walls became one, the target point is gone, so the answer is the merged wall.
+            Json result;
+            if (merged.empty()) {
+                result = entryFor(plan, join.targetPointId());
+            } else {
+                const Floor* floor = findFloorContaining(plan, merged);
+                result = wallEntry(*floor, *findWall(*floor, merged));
+            }
             result["removed_point"] = options.id;
             result["new_rooms"] = join.newRoomIds();
+            result["merged_wall"] = merged.empty() ? Json(nullptr) : Json(merged);
             return result;
         });
 }
@@ -181,6 +196,8 @@ std::vector<CommandSpec> pointCommands() {
         sub.add_option("--wall", options->wall, "Id of the wall to join it to. The wall is split there.")->type_name("id");
         sub.add_option("--offset", options->offset, "With --wall: distance from the wall's first point, in metres.")
             ->type_name("metres");
+        sub.add_flag("--no-merge", options->noMerge,
+                     "Keep two straight walls that end up meeting end to end as two walls. By default they become one.");
         return [options](const RunContext& context) { return pointJoin(context, *options); };
     };
 

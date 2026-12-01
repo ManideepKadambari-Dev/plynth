@@ -6,6 +6,7 @@
 #include "theme/WheelGuard.h"
 
 #include <plynth/core/catalog/FabZip.h>
+#include <plynth/core/catalog/MaterialJobs.h>
 #include <plynth/core/catalog/MaterialInfo.h>
 
 #include <QCheckBox>
@@ -278,6 +279,9 @@ void FabImportDialog::fill(int index)
         page.layout->addWidget(combo);
     }
 
+    if (!material_)
+        addImportOptions(index);
+
     const Json textures = details.value("textures", Json::array());
     page.layout->addWidget(heading(tr("Textures"), page.body));
     if (details.contains("texture_resolution") && details["texture_resolution"].is_number_integer()) {
@@ -362,6 +366,74 @@ void FabImportDialog::fill(int index)
     }
     page.layout->addStretch(1);
     updateButtons();
+}
+
+// Draws the import options of an asset page: two quarter turns, the bake size and the surface bake.
+void FabImportDialog::addImportOptions(int index)
+{
+    const Theme& t = Theme::instance();
+    Page& page = pages_[static_cast<size_t>(index)];
+    page.layout->addWidget(heading(tr("Import options"), page.body));
+    page.layout->addWidget(caption(tr("Turn a model that lies on its back or its side upright before it is cleaned. "
+                                      "The turns are made about X, then Y, then the usual Z."),
+                                   page.body));
+
+    const auto turnRow = [&](const QString& label, int Page::*field, const QString& tip) {
+        auto* wrap = new QWidget(page.body);
+        auto* row = new QHBoxLayout(wrap);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(t.unit() * 2);
+        auto* name = new QLabel(label, wrap);
+        name->setFont(t.uiFont(t.sizeNormal()));
+        name->setToolTip(tip);
+        row->addWidget(name, 1);
+        auto* combo = new QComboBox(wrap);
+        combo->setStyle(t.controlStyle());
+        combo->setFont(t.uiFont(t.sizeSmall()));
+        for (const int degrees : {0, 90, 180, 270})
+            combo->addItem(tr("%1 degrees").arg(degrees), degrees);
+        combo->setCurrentIndex(std::max(0, combo->findData(page.*field)));
+        combo->setToolTip(tip);
+        WheelGuard::guard(combo);
+        connect(combo, &QComboBox::activated, this, [this, index, field, combo](int at) {
+            pages_[static_cast<size_t>(index)].*field = combo->itemData(at).toInt();
+        });
+        row->addWidget(combo);
+        page.layout->addWidget(wrap);
+    };
+    turnRow(tr("Turn X"), &Page::rotateX, tr("Turn the model about the X axis, in quarter turns, before anything else"));
+    turnRow(tr("Turn Y"), &Page::rotateY, tr("Turn the model about the Y axis, in quarter turns, after Turn X"));
+
+    auto* wrap = new QWidget(page.body);
+    auto* row = new QHBoxLayout(wrap);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(t.unit() * 2);
+    auto* name = new QLabel(tr("Bake size"), wrap);
+    name->setFont(t.uiFont(t.sizeNormal()));
+    const QString bakeTip = tr("Pixels across a texture made by baking a material. Larger is sharper and slower.");
+    name->setToolTip(bakeTip);
+    row->addWidget(name, 1);
+    auto* size = new QComboBox(wrap);
+    size->setStyle(t.controlStyle());
+    size->setFont(t.uiFont(t.sizeSmall()));
+    for (int pixels = plynth::kMinBakeSize; pixels <= plynth::kMaxBakeSize; pixels *= 2)
+        size->addItem(tr("%1 pixels").arg(pixels), pixels);
+    size->setCurrentIndex(std::max(0, size->findData(page.bakeSize)));
+    size->setToolTip(bakeTip);
+    WheelGuard::guard(size);
+    connect(size, &QComboBox::activated, this, [this, index, size](int at) {
+        pages_[static_cast<size_t>(index)].bakeSize = size->itemData(at).toInt();
+    });
+    row->addWidget(size);
+    page.layout->addWidget(wrap);
+
+    auto* surface = new QCheckBox(tr("Bake over the model's surface"), page.body);
+    surface->setStyle(t.controlStyle());
+    surface->setChecked(page.surfaceBake);
+    surface->setToolTip(tr("On: a material that uses object or generated coordinates is baked over the model, so the "
+                           "maps match how it looked. Off: it is baked over a flat square and may look different."));
+    connect(surface, &QCheckBox::toggled, this, [this, index](bool on) { pages_[static_cast<size_t>(index)].surfaceBake = on; });
+    page.layout->addWidget(surface);
 }
 
 // Shows one page and the navigation for it.
@@ -481,7 +553,7 @@ std::vector<FabImportDialog::Pick> FabImportDialog::picks() const
     std::vector<Pick> out;
     for (const Page& page : pages_)
         if (page.ready && !page.leaveOut->isChecked())
-            out.push_back({page.zip, page.options});
+            out.push_back({page.zip, page.options, page.rotateX, page.rotateY, page.bakeSize, page.surfaceBake});
     return out;
 }
 

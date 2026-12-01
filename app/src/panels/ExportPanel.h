@@ -1,6 +1,7 @@
 #pragma once
 
 #include <plynth/core/Export.h>
+#include <plynth/core/ExportBudget.h>
 #include <plynth/core/ExportEditGuard.h>
 #include <plynth/core/ExportGroups.h>
 
@@ -12,6 +13,8 @@
 #include <QWidget>
 
 #include <filesystem>
+#include <map>
+#include <string>
 
 class QCheckBox;
 class QFileSystemWatcher;
@@ -25,7 +28,10 @@ class QVBoxLayout;
 
 namespace plynth::app {
 
+class ExportBudgetGroup;
+class ExportBudgetList;
 class ExportGroupsList;
+class ExportSlotsList;
 
 // What the Export window needs to know besides the report.
 struct ExportPanelState {
@@ -36,6 +42,7 @@ struct ExportPanelState {
     QString error;             // the sentence of the last export that failed before it had a report
     bool folderExists = false; // the export folder is there to open
     bool grouped = false;      // the project exports one FBX for each group
+    bool readOnly = false;     // the project is read only, so the game budget cannot be changed
     bool built = false;        // the project has a build, so its groups can be shown
     bool reportOutOfDate = false; // the last export was made from an older build than the one there now
     QString optionsProblem;    // why export-options.json cannot be read; empty when it can
@@ -45,6 +52,7 @@ struct ExportPanelState {
     std::filesystem::path projectFolder;               // empty when the project is not saved
     const plynth::Project* project = nullptr;          // used only during setReport; null when there is no project
     const plynth::ExportGroupReview* review = nullptr; // as core gave it, in every mode; null without a project folder
+    std::map<std::string, std::string> slotLabels;     // part slot name to its plain label from core; a missing one is worked out from the name
 };
 
 // The Export window. Its first part is the plain FBX export for any tool: the Export and Check buttons, the
@@ -86,6 +94,8 @@ signals:
     void findingActivated(const QString& planId);
     // The groups were edited, an options file appeared or changed, or the window was shown: ask for a new review.
     void refreshRequested();
+    // The game budget was edited to numbers core accepts; the window runs SetExportBudgetCommand with them.
+    void budgetEdited(const plynth::ExportBudget& budget);
     // A line from the Unreal Engine link for the status bar. refusal shows it in amber.
     void linkMessage(const QString& text, bool refusal);
 
@@ -109,6 +119,8 @@ private:
     void askForReview();
     void afterWrite();
     void addKitReport(const plynth::ExportReport& report);
+    void addBudgetGroup(const ExportPanelState& state);
+    void addSlotsReport(const plynth::ExportReport& report, const ExportPanelState& state);
     void fitGroupsTree();
     void fitGroupsColumns();
     void watchFolder(const std::filesystem::path& folder);
@@ -118,6 +130,8 @@ private:
     QHash<QString, bool> expanded_;
     plynth::ExportEditGuard guard_; // the one judge of every write to export-options.json
     ExportGroupsList* groups_ = nullptr;
+    ExportBudgetGroup* budgetGroup_ = nullptr; // kept across redraws so a number being typed is not lost
+    ExportBudgetList* budgetList_ = nullptr;
     UnrealLinkSection* unreal_ = nullptr; // kept across redraws, like the groups list
     bool stale_ = false;        // the last review was out of date, so the old body is shown greyed
     bool refreshDue_ = false;   // a refresh waits for the name editor to close

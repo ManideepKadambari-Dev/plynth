@@ -158,6 +158,11 @@ struct OpeningBuild {
     // corner point on that side.
     std::optional<OpeningCorner> cornerStart;
     std::optional<OpeningCorner> cornerEnd;
+    // Plan format 9 (OpeningAssets.h): the fit of a catalog asset, its depth across the wall (metres along right
+    // from the centre line, 0 when the opening has none), and whether Plynth builds its frame round the asset.
+    OpeningFit fit = OpeningFit::Stretch;
+    double depth = 0.0;
+    bool plynthFrame = false;
 
     bool operator==(const OpeningBuild&) const = default;
 };
@@ -206,7 +211,18 @@ struct ItemPlacement {
 // Works out where an item goes on a floor at a level.
 ItemPlacement itemPlacement(const Item& item, double elevation);
 
-// One placed item as the build makes it.
+// One library material put on a slot of a placed asset, as the build makes it. material is the library id, empty
+// when it is missing or broken; buildSlot is a slot key (BuildParts.h, partSlot) until makeBuildPlan names it.
+struct ItemMaterialBuild {
+    std::string slot;
+    std::string material;
+    std::string buildSlot;
+
+    bool operator==(const ItemMaterialBuild&) const = default;
+};
+
+// One placed item as the build makes it. materials and hiddenParts are the look the item has and its asset still
+// has the slots and parts for (catalog/ItemOverrides.h).
 struct ItemBuild {
     Id id;
     std::string asset;
@@ -214,6 +230,8 @@ struct ItemBuild {
     double rotationZ = 0.0;
     ItemSize size;
     std::optional<Id> wall;
+    std::vector<ItemMaterialBuild> materials;
+    std::vector<std::string> hiddenParts;
 
     bool operator==(const ItemBuild&) const = default;
 };
@@ -230,6 +248,22 @@ struct StairStepBuild {
     bool operator==(const StairStepBuild&) const = default;
 };
 
+// The asset an asset stair is built from, as the build makes it (StairAssets.h). The asset's pivot goes to location,
+// turned about Z by rotationZ and scaled along its own axes. materials and hiddenParts are the look the asset still
+// has the slots and parts for. hull is the collision hull core makes for a straight asset stair (world points: the
+// box's front edge at its bottom, its back edge at the bottom and at the top step), empty for the others.
+struct StairAssetBuild {
+    std::string id;
+    Vec3 location;
+    double rotationZ = 0.0;
+    Vec3 scale{1.0, 1.0, 1.0};
+    std::vector<ItemMaterialBuild> materials;
+    std::vector<std::string> hiddenParts;
+    std::vector<Vec3> hull;
+
+    bool operator==(const StairAssetBuild&) const = default;
+};
+
 // One stair as the build makes it.
 struct StairBuild {
     Id id;
@@ -240,6 +274,7 @@ struct StairBuild {
     double riser = 0.0;
     std::vector<StairStepBuild> steps;
     WorldPolygon hole; // the footprint, cut from the slab, this floor's ceilings and the next floor's floors
+    std::optional<StairAssetBuild> asset; // set for a stair built from a catalog asset; steps is then empty
 
     bool operator==(const StairBuild&) const = default;
 };

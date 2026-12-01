@@ -16,8 +16,8 @@ COLORS = {"white_paint": (235, 235, 230), "grey_tile": (120, 125, 130), "oak_pla
           "red_brick": (160, 70, 55), "painted_wood": (190, 190, 180), "brushed_steel": (180, 180, 185),
           "clear_glass": (200, 220, 230), "concrete": (150, 150, 148), "roof_tiles": (170, 80, 60)}
 ASSETS = ("sofa", "table")
-PLAIN_CHECKS = 11
-UNREAL_CHECKS = 13
+PLAIN_CHECKS = 12
+UNREAL_CHECKS = 15
 SURFACE_KINDS = ("floor", "ceiling", "thresholds", "slab", "stair", "roof")
 _project = {}
 
@@ -427,7 +427,8 @@ class HouseExportTests(helpers.TempFolderTest):
         self.assertEqual(len([n for n in names if n.startswith("UCX_SM_f1_s1_Stair_")]), 16)
         build = fill(load_job("from_core_house"), *shared_house())
         wanted = sum(len(c["pieces"]) + len(c["hulls"]) for f in build["params"]["floors"] for c in f["collision"])
-        self.assertEqual(len([n for n in names if n.startswith("UCX_")]), wanted)
+        pieces = ("_Leaf_", "_Sash_")
+        self.assertEqual(len([n for n in names if n.startswith("UCX_") and not any(p in n for p in pieces)]), wanted)
         job = self.job()
         self.assertTrue(self.run_task("export", job["params"], job_id=job["job_id"])["ok"])
         scene.clear_scene()

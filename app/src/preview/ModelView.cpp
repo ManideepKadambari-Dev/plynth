@@ -16,6 +16,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <cmath>
 
 namespace plynth::app {
 
@@ -294,10 +295,33 @@ void ModelView::clearModel(const QString& emptyText)
     emit stateChanged();
 }
 
+// Turns the key light to the sun's place and sets how strong the sun and the sky light are.
+void ModelView::setLighting(const plynth::Lighting& lighting)
+{
+    const plynth::ResolvedLighting light = plynth::resolveLighting(lighting);
+    // Build world is X plan x, Y minus plan y, Z up. The scene is X right, Y up, Z toward the front of the plan.
+    const double x = light.direction[0];
+    const double y = light.direction[2];
+    const double z = -light.direction[1];
+    constexpr double kDegrees = 57.29577951308232;
+    const double pitch = std::asin(std::clamp(y, -1.0, 1.0)) * kDegrees;
+    const double yaw = std::atan2(-x, -z) * kDegrees;
+    const QVector3D euler(static_cast<float>(pitch), static_cast<float>(yaw), 0.0f);
+    const double sun = light.sun ? light.sunEnergy / plynth::kSunEnergy : 0.0;
+    const double sky = light.sky ? light.skyStrength : 0.0;
+    if (euler == sunEuler_ && sun == sunScale_ && sky == skyScale_)
+        return;
+    sunEuler_ = euler;
+    sunScale_ = sun;
+    skyScale_ = sky;
+    emit lightingChanged();
+}
+
 // Switches to a named view and frames the model.
 void ModelView::setPreset(Preset preset)
 {
     preset_ = preset;
+    cameraSet_ = false;
     customAngle_ = false;
     emit presetChanged();
 }
@@ -306,9 +330,52 @@ void ModelView::setPreset(Preset preset)
 void ModelView::setAngle(double yaw, double pitch)
 {
     customAngle_ = true;
+    cameraSet_ = false;
     angleYaw_ = yaw;
     anglePitch_ = pitch;
     emit presetChanged();
+}
+
+// Puts the camera at a position the host worked out.
+void ModelView::setCamera(const QVector3D& position, const QVector3D& target, double fieldOfView)
+{
+    cameraSet_ = true;
+    cameraPosition_ = position;
+    cameraTarget_ = target;
+    cameraFov_ = fieldOfView;
+    emit cameraChanged();
+}
+
+// Returns to the orbit camera and frames the model.
+void ModelView::clearCamera()
+{
+    if (!cameraSet_)
+        return;
+    cameraSet_ = false;
+    emit cameraChanged();
+}
+
+// Build world is X plan x, Y minus plan y, Z up. The scene is X right, Y up, Z toward the front of the plan.
+QVector3D ModelView::fromBuildWorld(double x, double y, double z)
+{
+    return QVector3D(static_cast<float>(x), static_cast<float>(z), static_cast<float>(-y));
+}
+
+// Remembers which nodes to show and lets the scene apply it.
+void ModelView::setShowOnly(const QStringList& names)
+{
+    if (names == showOnly_)
+        return;
+    showOnly_ = names;
+    showOnlyMatched_ = -1;
+    emit showOnlyChanged();
+}
+
+// Takes the count of matching nodes from the scene.
+void ModelView::reportShowOnly(int matched)
+{
+    showOnlyMatched_ = matched;
+    emit showOnlyApplied(matched);
 }
 
 // Asks the scene to frame the model again.

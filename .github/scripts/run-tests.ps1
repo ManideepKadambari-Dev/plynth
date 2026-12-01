@@ -1,13 +1,20 @@
 param(
     [Parameter(Mandatory)][ValidateSet('debug', 'release')][string]$Preset,
-    [Parameter(Mandatory)][string]$LogFolder
+    [Parameter(Mandatory)][string]$LogFolder,
+    [int]$Shard = 0,
+    [int]$ShardCount = 1,
+    [string]$TestDir = (Join-Path $env:GITHUB_WORKSPACE 'out/build/msvc')
 )
 
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $LogFolder | Out-Null
-$log = Join-Path $LogFolder "ctest-$Preset.log"
-$junit = Join-Path $LogFolder "ctest-$Preset.xml"
+$sharded = $ShardCount -gt 1
+$suffix = if ($sharded) { "$Preset-$Shard" } else { $Preset }
+$config = if ($Preset -eq 'debug') { 'Debug' } else { 'Release' }
+$log = Join-Path $LogFolder "ctest-$suffix.log"
+$junit = Join-Path $LogFolder "ctest-$suffix.xml"
 $title = if ($Preset -eq 'debug') { 'Debug tests' } else { 'Release tests' }
+if ($sharded) { $title += " (part $($Shard + 1) of $ShardCount)" }
 
 # Sorts a CTest result word into failed, timed out, not run or crashed.
 function Get-Kind([string]$status, [string]$output) {
@@ -52,21 +59,70 @@ function Get-Problems {
     return $found
 }
 
+# Writes the summary and the result file, then ends with the given code.
+function Write-Result([string[]]$lines, [int]$code) {
+    $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+    $lines[2..($lines.Count - 1)] | Out-File -FilePath (Join-Path $LogFolder "result-$suffix.txt") -Encoding utf8
+    exit $code
+}
+
 # Every test blender/CMakeLists.txt registers is named blender_, and the real Unreal test unreal_. The labels cannot
 # be used: with tags as labels, the core tests tagged [blender] or [unreal] carry them too.
 # The sweeps that build a turned plan at every degree take about ten minutes in Debug on a hosted runner.
 $timeout = if ($Preset -eq 'debug') { '1500' } else { '600' }
-$arguments = @('--preset', $Preset, '-E', '^(blender|unreal)_', '-LE', '^gpu$', '--timeout', $timeout, '--no-tests=error',
-               '-j', [string][Environment]::ProcessorCount,
-               '--output-log', $log, '--output-junit', $junit)
+$select = @('-E', '^(blender|unreal)_', '-LE', '^gpu$')
 # The filter comes from the environment so its text is never part of a script line.
-if ($env:TEST_FILTER) { $arguments += @('-R', $env:TEST_FILTER) }
-if ($env:TEST_LABELS) { $arguments += @('-L', $env:TEST_LABELS) }
+if ($env:TEST_FILTER) { $select += @('-R', $env:TEST_FILTER) }
+if ($env:TEST_LABELS) { $select += @('-L', $env:TEST_LABELS) }
+
+if ($sharded) {
+    # Every shard lists the same tests in the same order and works out the same split, then runs its own part.
+    # CTest numbers and listing order can differ between calls, so the split works on sorted unique names
+    # and each part passes its names in a file.
+    # The slow sweeps weigh as much as many ordinary tests, so each shard gets one or two of them, and the
+    # plain Python tests share one fixture, so they stay together in the first shard.
+    $listing = @(& ctest --test-dir $TestDir -C $config -N @select)
+    if ($LASTEXITCODE -ne 0) { throw "listing the tests failed with code $LASTEXITCODE" }
+    $tests = @()
+    foreach ($line in $listing) {
+        if ($line -match '^\s*Test\s+#(\d+):\s*(.+?)\s*$') { $tests += [pscustomobject]@{ Number = [int]$Matches[1]; Name = $Matches[2] } }
+    }
+    if ($tests.Count -eq 0) {
+        if ($Shard -eq 0 -and -not ($env:TEST_FILTER -or $env:TEST_LABELS)) { throw 'CTest listed no tests' }
+        Write-Result @("### $title", '', 'No tests match the filter in this build.', '') 0
+    }
+    $load = New-Object 'double[]' $ShardCount
+    $mine = New-Object System.Collections.Generic.List[string]
+    $tests = @($tests | Sort-Object Name -Unique)
+    $slow = @($tests | Where-Object { $_.Name -match 'turned.*at every degree' } | Sort-Object Name)
+    $python = @($tests | Where-Object { $_.Name -like 'python_*' })
+    $rest = @($tests | Where-Object { $_.Name -notmatch 'turned.*at every degree' -and $_.Name -notlike 'python_*' })
+    foreach ($t in $python) { $load[0] += 1; if ($Shard -eq 0) { $mine.Add($t.Name) } }
+    $weight = @{}
+    foreach ($t in $slow) { $weight[$t.Name] = 150.0 }
+    foreach ($t in @($slow) + @($rest)) {
+        $w = if ($weight.ContainsKey($t.Name)) { $weight[$t.Name] } else { 1.0 }
+        $best = 0
+        for ($i = 1; $i -lt $ShardCount; $i++) { if ($load[$i] -lt $load[$best]) { $best = $i } }
+        $load[$best] += $w
+        if ($best -eq $Shard) { $mine.Add($t.Name) }
+    }
+    Write-Host "This part runs $($mine.Count) of $($tests.Count) tests, $(@($slow | Where-Object { $mine.Contains($_.Name) }).Count) of them slow sweeps."
+    if ($mine.Count -eq 0) { Write-Result @("### $title", '', 'No tests fall in this part.', '') 0 }
+    $nameFile = Join-Path $LogFolder "tests-$suffix.txt"
+    [System.IO.File]::WriteAllLines($nameFile, [string[]]$mine)
+    $arguments = @('--test-dir', $TestDir, '-C', $config, '--output-on-failure') + $select +
+        @('--tests-from-file', $nameFile)
+} else {
+    $arguments = @('--preset', $Preset) + $select
+}
+$arguments += @('--timeout', $timeout, '--no-tests=error', '-j', [string][Environment]::ProcessorCount,
+                '--output-log', $log, '--output-junit', $junit)
 & ctest @arguments
 $code = $LASTEXITCODE
 
-$lastTest = Join-Path $env:GITHUB_WORKSPACE 'out/build/msvc/Testing/Temporary/LastTest.log'
-if (Test-Path $lastTest) { Copy-Item $lastTest (Join-Path $LogFolder "LastTest-$Preset.log") }
+$lastTest = Join-Path $TestDir 'Testing/Temporary/LastTest.log'
+if (Test-Path $lastTest) { Copy-Item $lastTest (Join-Path $LogFolder "LastTest-$suffix.log") }
 
 $total = $null
 if (Test-Path $log) {
@@ -98,7 +154,4 @@ if ($problems.Count -gt 0) {
     if ($problems.Count -gt 300) { $lines += '' ; $lines += "$($problems.Count - 300) more are in the test-logs artifact." }
 }
 $lines += ''
-$lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-$lines[2..($lines.Count - 1)] | Out-File -FilePath (Join-Path $LogFolder "result-$Preset.txt") -Encoding utf8
-
-exit $code
+Write-Result $lines $code

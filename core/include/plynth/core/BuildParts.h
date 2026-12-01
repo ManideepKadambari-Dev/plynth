@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -111,6 +112,17 @@ struct StripLight {
     bool operator==(const StripLight&) const = default;
 };
 
+// What the library says about one asset, for a maker that places catalog assets (RailingAssets.h): broken when
+// the asset is Broken or its file is gone (problem says why), size when it has been measured.
+struct PartAssetState {
+    bool broken = false;
+    std::string problem;
+    std::optional<ItemSize> size;
+};
+
+// Says what the library has for an asset id. Empty when it is not in the library.
+using PartAssetLookup = std::function<std::optional<PartAssetState>(std::string_view assetId)>;
+
 // What a maker is given.
 struct PartInput {
     const Project* project = nullptr;     // the resolved project
@@ -118,6 +130,7 @@ struct PartInput {
     std::size_t floorIndex = 0;
     const std::vector<double>* levels = nullptr; // floorElevations, ground floor at 0
     const std::vector<FloorBuild>* floors = nullptr; // everything made so far, roofs included
+    PartAssetLookup asset;                // empty when there is no library: catalog assets are not used
 };
 
 // What a maker gives for one call.
@@ -167,15 +180,15 @@ std::vector<const PartMaker*> allPartMakers();
 // makeBuildPlan checks its material with the library (missing_material, material_broken, object the part's id,
 // or empty for a project default) and turns every key into the final slot name. A slot field may also hold a
 // plain name with no material (for example "Light_Strip"): its neutral surface is the same name.
-struct PartSlot {
+struct PartSurfaceSlot {
     std::string slot;     // the key: "<plain name>|<neutral surface>|<material>"
     std::string material; // the material it names before the library check; empty for the neutral look
 };
-PartSlot partSlot(const Project& project, Surface surface, const std::optional<std::string>& material);
+PartSurfaceSlot partSlot(const Project& project, Surface surface, const std::optional<std::string>& material);
 
 // The same for a slot that is no project surface, such as Soffit or Fascia: name is its plain name, look its
 // neutral surface (BuildJob.h "surface" of a slot), material empty for the neutral look.
-PartSlot partSlot(std::string_view name, std::string_view look, const std::optional<std::string>& material);
+PartSurfaceSlot partSlot(std::string_view name, std::string_view look, const std::optional<std::string>& material);
 
 // The job form, written by makeBuildJob into each floor as "parts", "strip_lights", and once at the top level as
 // "site_parts", each left out when empty (schema/blender-job-parts.schema.json):

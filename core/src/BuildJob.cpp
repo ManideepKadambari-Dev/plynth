@@ -7,9 +7,14 @@
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/ProjectJson.h"
 #include "plynth/core/Roofs.h"
+#include "plynth/core/StairAssets.h"
 #include "plynth/core/Stairs.h"
+#include "plynth/core/TrimProfiles.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/catalog/AssetInfo.h"
+#include "railings/RailingAssetUse.h"
+#include "plynth/core/catalog/ItemOverrides.h"
+#include "plynth/core/catalog/StairAssetInfo.h"
 
 #include "PlanRingClean.h"
 #include "parts/RoofCuts.h"
@@ -189,6 +194,7 @@ Json openingJson(const OpeningBuild& o, const OpeningMaterialIds& ids)
     slots["handle"] = slot(ids.handleSlot, kHandleSlot);
     json["slots"] = std::move(slots);
     if (o.fill) json["fill"] = *o.fill;
+    if (o.depth != 0.0) json["depth"] = o.depth;
     if (o.cornerStart || o.cornerEnd) {
         const auto cornerJson = [](const std::optional<OpeningCorner>& c) {
             if (!c) return Json(nullptr);
@@ -314,6 +320,27 @@ Json stairJson(const StairBuild& s, const StairMaterialId* material)
     json["slot"] = material && !material->slot.empty() ? material->slot : std::string(kStairSlot);
     json["steps"] = std::move(steps);
     json["hole"] = polygonJson(s.hole);
+    if (s.asset) {
+        const StairAssetBuild& a = *s.asset;
+        Json asset = Json::object();
+        asset["id"] = a.id;
+        asset["location"] = xyz(a.location);
+        asset["rotation_z"] = a.rotationZ;
+        asset["scale"] = xyz(a.scale);
+        if (!a.materials.empty()) {
+            Json list = Json::array();
+            for (const ItemMaterialBuild& m : a.materials) {
+                Json entry = Json::object();
+                entry["slot"] = m.slot;
+                entry["material"] = textOrNull(m.material);
+                entry["build_slot"] = m.buildSlot;
+                list.push_back(std::move(entry));
+            }
+            asset["materials"] = std::move(list);
+        }
+        if (!a.hiddenParts.empty()) asset["hidden_parts"] = a.hiddenParts;
+        json["asset"] = std::move(asset);
+    }
     return json;
 }
 
@@ -394,6 +421,18 @@ Json itemJson(const ItemBuild& i)
     json["rotation_z"] = i.rotationZ;
     json["size"] = std::move(size);
     json["wall"] = i.wall ? Json(*i.wall) : Json(nullptr);
+    if (!i.materials.empty()) {
+        Json list = Json::array();
+        for (const ItemMaterialBuild& m : i.materials) {
+            Json entry = Json::object();
+            entry["slot"] = m.slot;
+            entry["material"] = textOrNull(m.material);
+            entry["build_slot"] = m.buildSlot;
+            list.push_back(std::move(entry));
+        }
+        json["materials"] = std::move(list);
+    }
+    if (!i.hiddenParts.empty()) json["hidden_parts"] = i.hiddenParts;
     return json;
 }
 
@@ -509,10 +548,13 @@ Json finishLightsJson(const FloorFinish& finish)
     return list;
 }
 
+Json railingAssetsJson(const std::vector<RailingAssetPlacement>& placements);
+
 // One floor as the worker reads it.
 Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::vector<CollisionShape>* collision,
                const GeneratorFloorBuild* generators, const MaterialUsable& usable, const FloorFinish* finish,
-               const std::vector<BuildPart>* parts, const std::vector<StripLight>* lights)
+               const std::vector<BuildPart>* parts, const std::vector<StripLight>* lights,
+               const std::vector<RailingAssetPlacement>* railingAssets)
 {
     Json solids = Json::array();
     for (const WallSolid& s : f.wallSolids) {
@@ -533,12 +575,21 @@ Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::
         if (finish) {
             for (const OpeningAssetPlacement& a : finish->openingAssets) {
                 if (a.opening != f.openings[i].id) continue;
-                Json asset = Json::object();
-                asset["id"] = a.build.asset;
-                asset["location"] = xyz(a.build.location);
-                asset["rotation_z"] = a.build.rotationZ;
-                asset["scale"] = xyz(a.build.scale);
-                opening["asset"] = std::move(asset);
+                const auto assetJson = [](const OpeningAssetBuild& b) {
+                    Json entry = Json::object();
+                    entry["id"] = b.asset;
+                    entry["location"] = xyz(b.location);
+                    entry["rotation_z"] = b.rotationZ;
+                    entry["scale"] = xyz(b.scale);
+                    return entry;
+                };
+                opening["asset"] = assetJson(a.build);
+                if (f.openings[i].plynthFrame) opening["plynth_frame"] = true;
+                if (!a.repeats.empty()) {
+                    Json repeats = Json::array();
+                    for (const OpeningAssetBuild& r : a.repeats) repeats.push_back(assetJson(r));
+                    opening["asset_repeats"] = std::move(repeats);
+                }
             }
         }
         openings.push_back(std::move(opening));
@@ -585,6 +636,7 @@ Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::
         for (const StripLight& light : *lights) list.push_back(stripLightToJson(light));
         json["strip_lights"] = std::move(list);
     }
+    if (railingAssets && !railingAssets->empty()) json["railing_assets"] = railingAssetsJson(*railingAssets);
     return json;
 }
 
@@ -625,6 +677,13 @@ public:
     {
         if (id.empty()) return {};
         return check(id, item, floor, "Item " + item);
+    }
+
+    // The id to put in the job for a material a stair asset's look names, or empty for the asset's own material.
+    std::string useForStair(const std::string& id, const Id& stair, const Id& floor)
+    {
+        if (id.empty()) return {};
+        return check(id, stair, floor, "Stair " + stair);
     }
 
     // The id to put in the job for a material a build part names, or empty for the neutral look. object and floor
@@ -1248,6 +1307,37 @@ void registerPartSlots(const Project& project, std::vector<BuildPart>& parts, co
     }
 }
 
+// The plain slot name of a library material put on an asset's slot.
+constexpr std::string_view kItemSlotName = "Furniture";
+
+// Checks the library material of every slot an item puts a material on and registers its build slot, so the slot
+// can be named once every surface has its slot.
+void registerItemSlots(FloorBuild& floor, MaterialChecker& checker, SlotNamer& namer, std::vector<PartSlotUse>& uses)
+{
+    for (ItemBuild& item : floor.items) {
+        for (ItemMaterialBuild& m : item.materials) {
+            m.material = checker.useForItem(m.material, item.id, floor.id);
+            m.buildSlot = partSlot(kItemSlotName, kGeneratedSurface, m.material.empty() ? std::nullopt : std::optional<std::string>(m.material)).slot;
+            namer.use(std::string(kItemSlotName), m.material, kGeneratedSurface);
+            uses.push_back({&m.buildSlot, std::string(kItemSlotName), m.material});
+        }
+    }
+}
+
+// The same for the look of every stair built from an asset.
+void registerStairSlots(FloorBuild& floor, MaterialChecker& checker, SlotNamer& namer, std::vector<PartSlotUse>& uses)
+{
+    for (StairBuild& stair : floor.stairs) {
+        if (!stair.asset) continue;
+        for (ItemMaterialBuild& m : stair.asset->materials) {
+            m.material = checker.useForStair(m.material, stair.id, floor.id);
+            m.buildSlot = partSlot(kItemSlotName, kGeneratedSurface, m.material.empty() ? std::nullopt : std::optional<std::string>(m.material)).slot;
+            namer.use(std::string(kItemSlotName), m.material, kGeneratedSurface);
+            uses.push_back({&m.buildSlot, std::string(kItemSlotName), m.material});
+        }
+    }
+}
+
 // Reads one problem of a result.
 BuildProblem readProblem(const Json& json, const std::string& where)
 {
@@ -1297,16 +1387,131 @@ std::optional<BuildSeverity> buildSeverityFromName(std::string_view name)
 }
 
 // Works out the build plan of a project without generators.
+namespace {
+
+// What the part makers may ask of the library about an asset: whether it is broken and how big it is.
+PartAssetLookup partAssetLookup(const BuildAssetSource& assets)
+{
+    if (!assets) return {};
+    return [&assets](std::string_view id) -> std::optional<PartAssetState> {
+        const std::optional<BuildAssetState> state = assets(id);
+        if (!state) return std::nullopt;
+        return PartAssetState{state->broken, state->problem, state->size};
+    };
+}
+
+// The stairs whose asset the library does not have or has broken, with the error of each, and the project to build:
+// a copy of the plan with those stairs' assets taken off, so the hole, guard and railings follow the stair's type.
+struct StairAssetScan {
+    Project stripped;
+    bool any = false;
+    std::map<Id, BuildProblem> errors;
+};
+
+// Looks at the asset of every asset stair.
+StairAssetScan scanStairAssets(const Project& project, const BuildAssetSource& assets)
+{
+    StairAssetScan scan;
+    for (const Floor& floor : project.plan.floors) {
+        for (const Stair& stair : floor.stairs) {
+            if (!stair.asset) continue;
+            const std::optional<BuildAssetState> state = assets ? assets(stair.asset->id) : std::nullopt;
+            if (state && !state->broken) continue;
+            std::string message = "Stair " + stair.id + " uses the asset " + stair.asset->id;
+            if (!state) {
+                message += ", which is not in the library, so it is built from its type.";
+            } else {
+                message += ", which is broken";
+                message += state->problem.empty() ? "." : ": " + state->problem;
+                message += " It is built from its type.";
+            }
+            scan.errors.emplace(stair.id, checkProblem(state ? "asset_broken" : "missing_asset", BuildSeverity::Error,
+                                                       std::move(message), floor.id, stair.id));
+            scan.any = true;
+        }
+    }
+    if (!scan.any) return scan;
+    scan.stripped = project;
+    for (Floor& floor : scan.stripped.plan.floors) {
+        for (Stair& stair : floor.stairs) {
+            if (scan.errors.count(stair.id) != 0) stair.asset.reset();
+        }
+    }
+    return scan;
+}
+
+// The collision hull of a straight asset stair: its box's front edge at the bottom, its back edge at the bottom and
+// at the height its top step reaches (world points).
+std::vector<Vec3> straightStairHull(const Stair& stair, double rise, double elevation)
+{
+    if (stair.type != kStraightStairId || !stair.asset) return {};
+    const double r = stair.rotation * 3.14159265358979323846 / 180.0;
+    const Vec2 climb{-std::sin(r), std::cos(r)};
+    const Vec2 right = rightOf(climb);
+    const double reach = stair.asset->top * stairAssetScaleZ(stair, rise);
+    const auto world = [&](double u, double v, double z) {
+        const Vec2 w = planToWorld({stair.x + v * climb.x + u * right.x, stair.y + v * climb.y + u * right.y});
+        return Vec3{w.x, w.y, z};
+    };
+    const double half = stair.asset->size.width / 2;
+    const double depth = stair.asset->size.depth;
+    return {world(-half, 0.0, elevation),   world(half, 0.0, elevation),   world(-half, depth, elevation),
+            world(half, depth, elevation), world(-half, depth, elevation + reach), world(half, depth, elevation + reach)};
+}
+
+// The catalog posts and panels of the railings of one floor, and their assets added to the job's list.
+std::vector<RailingAssetPlacement> floorRailingAssets(const Project& project, const Floor& floor, const std::vector<double>& levels,
+                                                      const BuildAssetSource& assets, std::map<std::string, BuildAsset>& used)
+{
+    std::vector<RailingAssetPlacement> out;
+    const PartAssetLookup lookup = partAssetLookup(assets);
+    if (!lookup) return out;
+    for (const Railing& railing : floor.railings) {
+        if (!railing.postAsset && !railing.panelAsset) continue;
+        const railing::RailingAssetUse use = railing::railingAssetUse(floor, railing, lookup);
+        for (RailingAssetPlacement& placement :
+             railingAssetPlacements(project.plan, floor, railing, levels, use.postSize, use.panelSize)) {
+            const std::optional<BuildAssetState> state = assets(placement.build.asset);
+            if (!state) continue;
+            used.emplace(placement.build.asset, BuildAsset{placement.build.asset, state->blendFile, state->materials});
+            out.push_back(std::move(placement));
+        }
+    }
+    return out;
+}
+
+// The "railing_assets" of a floor in the job (schema/blender-job-railing-assets.schema.json).
+Json railingAssetsJson(const std::vector<RailingAssetPlacement>& placements)
+{
+    Json list = Json::array();
+    for (const RailingAssetPlacement& p : placements) {
+        Json entry = Json::object();
+        entry["railing"] = p.railing;
+        entry["role"] = std::string(railingAssetRoleName(p.role));
+        entry["object"] = p.object;
+        entry["asset"] = p.build.asset;
+        entry["location"] = xyz(p.build.location);
+        entry["rotation_z"] = p.build.rotationZ;
+        entry["scale"] = xyz(p.build.scale);
+        list.push_back(std::move(entry));
+    }
+    return list;
+}
+
+}
+
 BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, const BuildMaterialSource& materials)
 {
     return makeBuildPlan(project, assets, materials, nullptr, std::nullopt);
 }
 
 // Works out the build plan of a project with the library's generators.
-BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, const BuildMaterialSource& materials,
+BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets, const BuildMaterialSource& materials,
                         const GeneratorLibrary* generators, const std::optional<AddonCache>& addons,
                         const BuildChoices* choices)
 {
+    const StairAssetScan stairScan = scanStairAssets(original, assets);
+    const Project& project = stairScan.any ? stairScan.stripped : original;
     const std::uint32_t seed = project.settings.variation.seed;
     static const std::vector<AssetChoice> noChoices;
     BuildPlan plan;
@@ -1344,6 +1549,22 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
 
         std::vector<BuildProblem> stairProblemList;
         {
+            for (const Stair& stair : floor.stairs) {
+                if (const auto error = stairScan.errors.find(stair.id); error != stairScan.errors.end()) {
+                    stairProblemList.push_back(error->second);
+                    continue;
+                }
+                if (!stair.asset || !assets) continue;
+                const std::optional<BuildAssetState> state = assets(stair.asset->id);
+                if (!state) continue;
+                AssetInfo info;
+                info.id = stair.asset->id;
+                info.size = state->size ? AssetSize{state->size->width, state->size->depth, state->size->height}
+                                        : AssetSize{stair.asset->size.width, stair.asset->size.depth, stair.asset->size.height};
+                info.materials = state->materialNames;
+                info.parts = state->parts;
+                for (BuildProblem& problem : stairAssetProblems(floor, stair, info)) stairProblemList.push_back(std::move(problem));
+            }
             std::set<Id> refused;
             for (const StairProblem& problem : stairProblems(project.plan, floor)) {
                 if (problem.error) refused.insert(problem.stair);
@@ -1356,6 +1577,32 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
                 if (!layout.status.ok()) continue;
                 StairBuild built = stairBuild(layout, level);
                 built.type = stair.type;
+                if (stair.asset) {
+                    const std::optional<BuildAssetState> state = assets(stair.asset->id);
+                    if (state) {
+                        used.emplace(stair.asset->id, BuildAsset{stair.asset->id, state->blendFile, state->materials});
+                        const OpeningAssetBuild place = stairAssetBuild(stair, layout, level);
+                        StairAssetBuild asset;
+                        asset.id = place.asset;
+                        asset.location = place.location;
+                        asset.rotationZ = place.rotationZ;
+                        asset.scale = place.scale;
+                        AssetInfo info;
+                        info.id = stair.asset->id;
+                        info.materials = state->materialNames;
+                        info.parts = state->parts;
+                        for (const ItemMaterial& m : stair.asset->materials) {
+                            if (!checkItemSlot(info, m.slot).ok()) continue;
+                            asset.materials.push_back({m.slot, m.material, std::string()});
+                        }
+                        for (const std::string& part : stair.asset->hiddenParts) {
+                            if (state->parts && !checkItemPart(info, part).ok()) continue;
+                            asset.hiddenParts.push_back(part);
+                        }
+                        asset.hull = straightStairHull(stair, layout.rise, level);
+                        built.asset = std::move(asset);
+                    }
+                }
                 build.stairs.push_back(std::move(built));
             }
         }
@@ -1397,6 +1644,22 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
         if (assets) {
             for (ItemProblem& problem : itemProblems(floor)) itemWarnings[problem.item].push_back(std::move(problem));
         }
+        // Adds the item's problems about its look and puts the look the asset still has into the build.
+        const auto addLook = [&](const Item& item, const Floor& onFloor, const BuildAssetState& state, ItemBuild& built) {
+            AssetInfo info;
+            info.id = item.asset;
+            info.materials = state.materialNames;
+            info.parts = state.parts;
+            for (BuildProblem& problem : itemLookProblems(onFloor, item, info)) plan.problems.push_back(std::move(problem));
+            for (const ItemMaterial& m : item.materials) {
+                if (!checkItemSlot(info, m.slot).ok()) continue;
+                built.materials.push_back({m.slot, m.material, std::string()});
+            }
+            for (const std::string& part : item.hiddenParts) {
+                if (state.parts && !checkItemPart(info, part).ok()) continue;
+                built.hiddenParts.push_back(part);
+            }
+        };
         const auto addWarnings = [&](const Item& item) {
             for (const ItemProblem& problem : itemWarnings[item.id]) {
                 plan.problems.push_back(checkProblem(std::string(itemProblemName(problem.kind)), BuildSeverity::Warning,
@@ -1444,8 +1707,9 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
             built.rotationZ = placement.rotationZ;
             built.size = item.size;
             built.wall = item.wall;
-            build.items.push_back(std::move(built));
             addWarnings(item);
+            addLook(item, floor, *state, built);
+            build.items.push_back(std::move(built));
         }
         while (nextProblem < made.problems.size() && made.problems[nextProblem].floor == floor.id) {
             plan.problems.push_back(made.problems[nextProblem++]);
@@ -1484,6 +1748,7 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
                 input.floorIndex = index;
                 input.levels = &levels;
                 input.floors = &plan.floors;
+                input.asset = partAssetLookup(assets);
                 const PartSink sink{&plan.floorParts.back(), &plan.stripLights.back(), floor.id};
                 for (RoofCut& cut : takeMakerOutput(maker->floorParts(input), *maker, sink, partObjects, plan.problems)) {
                     for (std::size_t k = 0; k < plan.floors.size(); ++k) {
@@ -1494,6 +1759,7 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
             }
             for (const std::size_t k : recut) plan.collision[k] = floorCollision(project.plan.floors[k], plan.floors[k]);
         }
+        plan.railingAssets.push_back(floorRailingAssets(project, floor, levels, assets, used));
         FloorFinish finish;
         finish.floor = floor.id;
         {
@@ -1503,9 +1769,12 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
             for (const TrimBuild& t : finish.trim) {
                 if (!t.profileMissing) continue;
                 const std::string kind(trimKindName(t.kind));
+                const std::string& projectProfile = trimStyle(project.settings.trim, t.kind).profile;
+                const bool own = t.kind == TrimKind::Casing && findTrimProfile(projectProfile);
                 plan.problems.push_back(checkProblem("trim_profile_missing", BuildSeverity::Warning,
-                                                     "The " + kind + " profile " + trimStyle(project.settings.trim, t.kind).profile +
-                                                         " is not installed, so the square profile is used.",
+                                                     own ? "A casing profile chosen for an opening is not installed, so the square profile is used."
+                                                         : "The " + kind + " profile " + projectProfile +
+                                                               " is not installed, so the square profile is used.",
                                                      floor.id, floor.id));
             }
             if (!finish.trim.empty()) {
@@ -1515,10 +1784,20 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
         }
         for (const OpeningBuild& built : current.openings) {
             const Opening* opening = findOpening(floor, built.id);
-            if (!opening || !assets) continue;
+            if (!opening) continue;
             const std::vector<AssetChoice>& offered = choices ? choices->assets : noChoices;
-            const std::optional<std::string> chosen = chooseOpeningAsset(*opening, opening->autoFrame && choices, offered, seed);
-            if (!chosen) continue;
+            const std::optional<std::string> chosen =
+                assets ? chooseOpeningAsset(*opening, opening->autoFrame && choices, offered, seed) : std::nullopt;
+            if (!chosen) {
+                if (opening->fit != OpeningFit::Stretch) {
+                    plan.problems.push_back(checkProblem("opening_fit_ignored", BuildSeverity::Warning,
+                                                         "Opening " + opening->id + " has the fit " +
+                                                             std::string(openingFitName(opening->fit)) +
+                                                             " but gets no catalog door or window, so the fit does nothing.",
+                                                         floor.id, opening->id));
+                }
+                continue;
+            }
             const std::optional<BuildAssetState> state = assets(*chosen);
             if (!state || state->broken) {
                 std::string message = "Opening " + opening->id + " names the asset " + *chosen;
@@ -1545,7 +1824,12 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
             }
             const OpeningRooms sides = openingRooms(floor, *opening);
             const bool outsideOnRight = !(sides.right && !sides.left);
-            finish.openingAssets.push_back({built.id, openingAssetBuild(built, level, *chosen, size, outsideOnRight)});
+            std::vector<OpeningAssetBuild> copies = openingAssetBuilds(built, level, *chosen, size, outsideOnRight);
+            OpeningAssetPlacement placement;
+            placement.opening = built.id;
+            placement.build = copies.front();
+            placement.repeats.assign(copies.begin() + 1, copies.end());
+            finish.openingAssets.push_back(std::move(placement));
             used.emplace(*chosen, BuildAsset{*chosen, state->blendFile, state->materials});
         }
         if (choices && assets) {
@@ -1621,10 +1905,16 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
         registerPartSlots(project, plan.floorParts[i], plan.floors[i].id, checker, namer, partSlotUses);
     }
     registerPartSlots(project, plan.siteParts, Id(), checker, namer, partSlotUses);
+    std::vector<PartSlotUse> itemSlotUses;
+    for (std::size_t i = 0; i < plan.floors.size(); ++i) {
+        registerItemSlots(plan.floors[i], checker, namer, itemSlotUses);
+        registerStairSlots(plan.floors[i], checker, namer, itemSlotUses);
+    }
     // A caller that gives an assets source has a library; the materials source then speaks for itself.
     checker.finish(plan, noLibrary || static_cast<bool>(assets));
     finishSlots(plan, namer);
     for (const PartSlotUse& use : partSlotUses) *use.field = namer.name(use.name, use.material);
+    for (const PartSlotUse& use : itemSlotUses) *use.field = namer.name(use.name, use.material);
     nameGeneratorSlots(plan, namer);
     return plan;
 }
@@ -1649,6 +1939,40 @@ Status checkBuildable(const Plan& plan)
         if (!floor.walls.empty()) return {};
     }
     return fail(ErrorCode::InvalidValue, "The plan has no walls to build.");
+}
+
+namespace {
+
+// Rounds a number to six places so the job text is the same on every machine.
+double sixPlaces(double value)
+{
+    return std::round(value * 1e6) / 1e6 + 0.0;
+}
+
+// The "lighting" field of a build job: the project's sun and sky as resolveLighting works them out.
+Json lightingJson(const Lighting& lighting)
+{
+    const ResolvedLighting resolved = resolveLighting(lighting);
+    Json out = Json::object();
+    if (resolved.sun) {
+        out["sun"] = {{"direction", Json::array({sixPlaces(resolved.direction[0]), sixPlaces(resolved.direction[1]),
+                                                 sixPlaces(resolved.direction[2])})},
+                      {"energy", sixPlaces(resolved.sunEnergy)},
+                      {"azimuth", sixPlaces(resolved.position.azimuth)},
+                      {"elevation", sixPlaces(resolved.position.elevation)}};
+    } else {
+        out["sun"] = nullptr;
+    }
+    if (resolved.sky) {
+        out["sky"] = {{"strength", sixPlaces(resolved.skyStrength)},
+                      {"top_colour", Json::array({kSkyTopColour[0], kSkyTopColour[1], kSkyTopColour[2]})},
+                      {"horizon_colour", Json::array({kSkyHorizonColour[0], kSkyHorizonColour[1], kSkyHorizonColour[2]})}};
+    } else {
+        out["sky"] = nullptr;
+    }
+    return out;
+}
+
 }
 
 // Makes the build job.
@@ -1740,7 +2064,8 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
                                    generators == plan.generators.floors.end() ? nullptr : &*generators, usable,
                                    finish == plan.finish.end() ? nullptr : &*finish,
                                    index < plan.floorParts.size() ? &plan.floorParts[index] : nullptr,
-                                   index < plan.stripLights.size() ? &plan.stripLights[index] : nullptr));
+                                   index < plan.stripLights.size() ? &plan.stripLights[index] : nullptr,
+                                   index < plan.railingAssets.size() ? &plan.railingAssets[index] : nullptr));
     }
     params["floors"] = std::move(floors);
     if (!plan.siteParts.empty()) {
@@ -1748,6 +2073,7 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
         for (const BuildPart& part : plan.siteParts) site.push_back(buildPartToJson(part));
         params["site_parts"] = std::move(site);
     }
+    params["lighting"] = lightingJson(project.settings.lighting);
     return makeBlenderJob(kBuildTask, jobId, resultFile, std::move(params));
 }
 

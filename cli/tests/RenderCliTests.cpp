@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -45,8 +46,12 @@ void writePngHead(const std::filesystem::path& file, int width, int height) {
 
 // A sample project with the square drawn and a stand in build of it.
 struct BuiltSample {
-    explicit BuiltSample(const std::string& name) : sample(name) {
-        sample.drawSquare();
+    explicit BuiltSample(const std::string& name, bool withRoom = false) : sample(name) {
+        if (withRoom) {
+            sample.drawRoomSquare();
+        } else {
+            sample.drawSquare();
+        }
         build();
     }
 
@@ -77,6 +82,7 @@ struct FakeHost {
     int calls = 0;
     plynth::RenderOptions seen;
     int cut = -2;
+    std::optional<plynth::RenderCamera> camera;
 
     CliHost get() {
         CliHost host;
@@ -84,6 +90,7 @@ struct FakeHost {
             ++calls;
             seen = shot.plan.options;
             cut = shot.plan.cutFloorIndex;
+            camera = shot.plan.camera;
             writePngHead(shot.temporaryPng, shot.plan.options.width, shot.plan.options.height);
             return plynth::Status{};
         };
@@ -209,6 +216,140 @@ TEST_CASE("a failing renderer gives its code and keeps the old picture", "[cli][
     CHECK(plynth::cli::testing::readFile(old) == "OLD");
 }
 
+TEST_CASE("render --time lights one picture and leaves the project alone", "[cli][render][lighting]") {
+    BuiltSample built("render-time");
+    FakeHost fake;
+    REQUIRE(built.sample.run({"lighting", "set", "--sun", "off", "--latitude", "30", "--north", "90"}).exitCode == kExitOk);
+    const std::string before = plynth::cli::testing::readFile(built.sample.folder / "project.json");
+    const Outcome outcome = built.run({"render", "--time", "9"}, fake.get());
+    REQUIRE(outcome.exitCode == kExitOk);
+    REQUIRE(fake.seen.lighting.has_value());
+    CHECK(fake.seen.lighting->sun.enabled);
+    CHECK(fake.seen.lighting->sun.mode == plynth::SunMode::Time);
+    CHECK(fake.seen.lighting->sun.time == 9.0);
+    CHECK(fake.seen.lighting->sun.latitude == 30.0);
+    CHECK(fake.seen.lighting->sun.north == 90.0);
+    CHECK(outcome.answer.at("result").at("sun").at("elevation").get<double>() > 2.0);
+    CHECK(plynth::cli::testing::readFile(built.sample.folder / "project.json") == before);
+}
+
+TEST_CASE("render --sun-azimuth and --sun-elevation set the sun's direction for one picture", "[cli][render][lighting]") {
+    BuiltSample built("render-direction");
+    FakeHost fake;
+    const Outcome outcome = built.run({"render", "--sun-azimuth", "120", "--sun-elevation", "35"}, fake.get());
+    REQUIRE(outcome.exitCode == kExitOk);
+    REQUIRE(fake.seen.lighting.has_value());
+    CHECK(fake.seen.lighting->sun.mode == plynth::SunMode::Direction);
+    CHECK(fake.seen.lighting->sun.azimuth == 120.0);
+    CHECK(fake.seen.lighting->sun.elevation == 35.0);
+    CHECK(outcome.answer.at("result").at("sun").at("azimuth") == 120.0);
+    CHECK(outcome.answer.at("result").at("sun").at("elevation") == 35.0);
+}
+
+TEST_CASE("render without sun options uses the project's lighting", "[cli][render][lighting]") {
+    BuiltSample built("render-project-sun");
+    FakeHost fake;
+    const Outcome outcome = built.run({"render"}, fake.get());
+    REQUIRE(outcome.exitCode == kExitOk);
+    CHECK_FALSE(fake.seen.lighting.has_value());
+}
+
+TEST_CASE("render refuses bad sun options and draws nothing", "[cli][render][lighting]") {
+    BuiltSample built("render-sun-refusals");
+    FakeHost fake;
+    const auto refused = [&](std::vector<std::string> args, const std::string& code, int exit) {
+        args.insert(args.begin(), "render");
+        const Outcome outcome = built.run(args, fake.get());
+        INFO(outcome.text);
+        CHECK(outcome.exitCode == exit);
+        CHECK(errorCode(outcome) == code);
+    };
+    refused({"--time", "24"}, "invalid_value", kExitFailed);
+    refused({"--time", "4"}, "invalid_value", kExitFailed);
+    refused({"--sun-azimuth", "360", "--sun-elevation", "30"}, "invalid_value", kExitFailed);
+    refused({"--sun-azimuth", "90", "--sun-elevation", "1"}, "invalid_value", kExitFailed);
+    refused({"--sun-azimuth", "90"}, "bad_arguments", kExitBadArguments);
+    refused({"--sun-elevation", "30"}, "bad_arguments", kExitBadArguments);
+    refused({"--time", "9", "--sun-azimuth", "90", "--sun-elevation", "30"}, "bad_arguments", kExitBadArguments);
+    refused({"--time", "noon"}, "bad_arguments", kExitBadArguments);
+    refused({"--plan", "--time", "9"}, "bad_arguments", kExitBadArguments);
+    CHECK(fake.calls == 0);
+}
+
+TEST_CASE("render --target fills the target and works out a camera", "[cli][render][camera]") {
+    BuiltSample built("render-target");
+    FakeHost fake;
+    const Outcome outcome = built.run({"render", "--target", "f1:2.5,3,1.2", "--distance", "4", "--fov", "60",
+                                       "--yaw", "90", "--pitch", "20"},
+                                      fake.get());
+    REQUIRE(outcome.exitCode == kExitOk);
+    REQUIRE(fake.seen.target.has_value());
+    CHECK(fake.seen.target->floor == "f1");
+    CHECK(fake.seen.target->x == 2.5);
+    CHECK(fake.seen.target->y == 3.0);
+    CHECK(fake.seen.target->z == 1.2);
+    CHECK(*fake.seen.distance == 4.0);
+    CHECK(*fake.seen.fieldOfView == 60.0);
+    CHECK(fake.camera.has_value());
+    CHECK_FALSE(outcome.answer.at("result").at("camera").is_null());
+}
+
+TEST_CASE("render --inside fills the standing point and the eye height", "[cli][render][camera]") {
+    BuiltSample built("render-inside", true);
+    FakeHost fake;
+    const Outcome outcome = built.run({"render", "--inside", "r1", "--at", "3,5", "--eye-height", "1.5", "--yaw", "180"},
+                                      fake.get());
+    REQUIRE(outcome.exitCode == kExitOk);
+    REQUIRE(fake.seen.inside.has_value());
+    CHECK(fake.seen.inside->room == "r1");
+    CHECK(*fake.seen.inside->x == 3.0);
+    CHECK(*fake.seen.inside->y == 5.0);
+    CHECK(fake.seen.inside->eyeHeight == 1.5);
+    CHECK(fake.camera.has_value());
+}
+
+TEST_CASE("render --frame and --isolate look their ids up in the build", "[cli][render][camera]") {
+    BuiltSample built("render-frame");
+    FakeHost fake;
+    const Outcome framed = built.run({"render", "--frame", "o9"}, fake.get());
+    CHECK(framed.exitCode == kExitFailed);
+    CHECK(errorCode(framed) == "not_found");
+    const Outcome isolated = built.run({"render", "--isolate", "i9", "--distance", "2"}, fake.get());
+    CHECK(isolated.exitCode == kExitFailed);
+    CHECK(errorCode(isolated) == "not_found");
+    CHECK(fake.calls == 0);
+}
+
+TEST_CASE("render refuses bad camera options and draws nothing", "[cli][render][camera]") {
+    BuiltSample built("render-camera-refusals");
+    FakeHost fake;
+    const auto refused = [&](std::vector<std::string> args, const std::string& code, int exit) {
+        args.insert(args.begin(), "render");
+        const Outcome outcome = built.run(args, fake.get());
+        INFO(outcome.text);
+        CHECK(outcome.exitCode == exit);
+        CHECK(errorCode(outcome) == code);
+    };
+    refused({"--target", "2,3,1"}, "bad_arguments", kExitBadArguments);
+    refused({"--target", "f1:2,3"}, "bad_arguments", kExitBadArguments);
+    refused({"--target", "f1:2,3,x"}, "bad_arguments", kExitBadArguments);
+    refused({"--target", ":2,3,1"}, "bad_arguments", kExitBadArguments);
+    refused({"--inside", "r1", "--at", "2"}, "bad_arguments", kExitBadArguments);
+    refused({"--at", "2,3"}, "bad_arguments", kExitBadArguments);
+    refused({"--eye-height", "1.6"}, "bad_arguments", kExitBadArguments);
+    refused({"--fov", "wide"}, "bad_arguments", kExitBadArguments);
+    refused({"--plan", "--target", "f1:1,1,1"}, "bad_arguments", kExitBadArguments);
+    refused({"--plan", "--fov", "60"}, "bad_arguments", kExitBadArguments);
+    refused({"--target", "f9:1,1,1"}, "not_found", kExitFailed);
+    refused({"--inside", "r9"}, "not_found", kExitFailed);
+    refused({"--target", "f1:1,1,1", "--distance", "0.1"}, "invalid_value", kExitFailed);
+    refused({"--target", "f1:1,1,1", "--fov", "5"}, "invalid_value", kExitFailed);
+    refused({"--distance", "3"}, "invalid_value", kExitFailed);
+    refused({"--target", "f1:1,1,1", "--frame", "o1"}, "invalid_value", kExitFailed);
+    CHECK(fake.calls == 0);
+    CHECK_FALSE(std::filesystem::exists(built.sample.folder / "renders"));
+}
+
 TEST_CASE("help lists render with its options", "[cli][render]") {
     const Outcome outcome = runChecked({"help"});
     bool found = false;
@@ -221,7 +362,7 @@ TEST_CASE("help lists render with its options", "[cli][render]") {
         for (const auto& option : command.at("options")) {
             names.push_back(option.at("name").get<std::string>());
         }
-        for (const char* wanted : {"--project", "--out", "--size", "--view", "--yaw", "--pitch", "--floor", "--no-roofs"}) {
+        for (const char* wanted : {"--project", "--out", "--size", "--view", "--yaw", "--pitch", "--floor", "--no-roofs", "--time", "--sun-azimuth", "--sun-elevation", "--target", "--distance", "--frame", "--inside", "--at", "--eye-height", "--fov", "--isolate"}) {
             INFO(wanted);
             CHECK(std::find(names.begin(), names.end(), std::string(wanted)) != names.end());
         }

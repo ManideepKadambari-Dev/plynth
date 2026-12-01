@@ -9,6 +9,7 @@
 #include <plynth/core/Export.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/Render.h>
 
 #include <QEvent>
 #include <QImage>
@@ -61,6 +62,8 @@ class LibraryWatcher;
 class SetupCheckDialog;
 class SettingsDialog;
 class VariationsDialog;
+class StyleDialog;
+class ChangeManyDialog;
 class ProjectWatcher;
 class OutsideJobWatch;
 class TerminalDock;
@@ -219,6 +222,10 @@ public:
     void setBlenderKitAddress(const QString& text);
     // For checks only: opens the Fab import dialog for a zip without waiting for it.
     void showFabImport(const QString& zip);
+    // For checks only: "dialog:<asset>" opens Turn upright for that asset, "run:<asset>:<x>,<y>,<z>" turns it through
+    // the queue, so the Update sizes question follows. The picture waits for the window that opens.
+    void turnCheck(const QString& spec);
+    bool turnPictureReady() const;
     // For checks only: does what an integration's import button does once this file is chosen. Assets when
     // the integration imports assets, otherwise materials.
     void importIntegrationFile(const QString& integrationId, const QString& file);
@@ -264,6 +271,9 @@ public:
     bool terminalFailed() const;
     // Starts a build of the project in memory. Asks to save a project that was never saved.
     void startBuild();
+    // Starts a build that makes everything again, even when only some floors changed.
+    void startFullBuild();
+    void beginBuild(bool full);
     // Lists the problems a build of the project in memory would have, as "plynth build --check" does, in the
     // Build report window. Runs no Blender and writes nothing.
     void checkBuild();
@@ -284,6 +294,14 @@ public:
     void showExportTab();
     // Opens Build > Make variations. For checks it opens without waiting, so a screenshot shows it.
     void showVariationsDialog(bool wait = true);
+    // Opens Edit > Style. For checks it opens without waiting, so a screenshot shows it.
+    void showStyleDialog(bool wait = true);
+    // Opens Edit > Change many on a kind of part (0 walls, 1 openings, 2 items, 3 rooms). For checks it opens without
+    // waiting, so a screenshot shows it.
+    void showChangeManyDialog(bool wait = true, int kindIndex = 0);
+    // For checks only: selects a room of the shown floor and furnishes it with a preset (empty for the one that suits
+    // its type) and a seed, as the Furnish group of Properties does.
+    bool furnishRoomForCheck(const QString& roomId, const QString& preset, int seed);
     // Opens File > Settings. For checks it opens without waiting, so a screenshot shows it, and first writes the
     // skill file into skillsFolder when one is given, without asking about a file that is there.
     void showSettingsDialog(bool wait = true, const QString& skillsFolder = QString());
@@ -421,6 +439,8 @@ private:
     void refreshOverlay();
     void refreshPreview();
     void applyPreviewRoofOptions();
+    void applyLighting();
+    void setLightingPart(bool sun, bool on);
     void refreshProblemMarkers();
     void refreshBuilding3d();
     void buildFinished(const plynth::BuildReport& report);
@@ -430,6 +450,9 @@ private:
     void openBuildFolder();
     void openInBlender();
     void save3dPicture();
+    void showSelectionIn3d(int mode);
+    void updateSelectionViewButtons();
+    plynth::RenderOptions currentRenderOptions() const;
     void packProjectDialog();
     void unpackProjectDialog();
     bool buildBlocked(QString* reason) const;
@@ -439,6 +462,7 @@ private:
     void loadExportReport();
     void updateExportUi();
     void openExportFolder();
+    void exportSheets(const QString& format);
     void cancelWork();
     bool workRunning() const;
     void outsideJobEnded(const QString& kind, const QString& jobId);
@@ -505,6 +529,9 @@ private:
     QAction* roofSectionsAction_ = nullptr;
     QAction* showRoofs3dAction_ = nullptr;
     QAction* cutAtFloorAction_ = nullptr;
+    QAction* sunAction_ = nullptr;
+    QAction* skyAction_ = nullptr;
+    QAction* compassAction_ = nullptr;
     QAction* problemsOnPlanAction_ = nullptr;
     BuildPanel* buildPanel_ = nullptr;
     ExportController* exporter_ = nullptr;
@@ -513,9 +540,12 @@ private:
     QAction* checkExportAction_ = nullptr;
     QAction* exportAnywayAction_ = nullptr;
     QAction* exportFolderAction_ = nullptr;
+    QAction* sheetsPdfAction_ = nullptr;
+    QAction* sheetsSvgAction_ = nullptr;
     std::optional<plynth::ExportReport> exportReport_;
     QString exportError_;
     QAction* buildAction_ = nullptr;
+    QAction* buildEverythingAction_ = nullptr;
     QAction* checkBuildAction_ = nullptr;
     std::optional<plynth::BuildCheck> buildCheck_;
     QAction* cancelBuildAction_ = nullptr;
@@ -555,11 +585,14 @@ private:
     QPointer<VariationsDialog> variationsDialog_;
     QPointer<SettingsDialog> settingsDialog_;
     QAction* variationsAction_ = nullptr;
+    QAction* styleAction_ = nullptr;
+    QAction* changeManyAction_ = nullptr;
     IntegrationsPanel* integrations_ = nullptr;
     StoreImports* storeImports_ = nullptr;
     QPointer<FabImportDialog> fabDialog_;
     bool integrationsAsked_ = false;
     bool importAsked_ = false;
+    bool turnAsked_ = false;
     QString setupScrollTo_;
     QSplitter* splitter_ = nullptr;
     WallView* wallView_ = nullptr;
