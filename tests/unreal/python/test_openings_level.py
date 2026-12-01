@@ -277,12 +277,16 @@ class StarterLevelTests(Fixture):
         self.assertFalse(starter_level.wanted(ctx))
         self.assertEqual(lighting.run(ctx)[0], "pass")
 
-    # The starter level is made once with the sky, the sun, the fog, the exposure and a reflection capture around
-    # the building, tagged, in an outliner folder, and saved.
+    # The starter level is made once with the sky, the sun, the fog, the exposure, a reflection capture, a ground
+    # under the house and a player start in front of the door, tagged, in outliner folders, and saved.
     def test_made(self):
         ctx = self.context(starter=True)
         self.world.assets[CONTENT + "/Meshes/SM_Square"] = fake_engine_pieces.StaticMesh("SM_Square")
         self.world.assets[CONTENT + "/Meshes/SM_Square"].size = (4000.0, 800.0, 300.0)
+        self.world.assets["/Engine/BasicShapes/Cube"] = fake_engine_pieces.Asset("Cube")
+        self.world.assets["/Engine/BasicShapes/BasicShapeMaterial"] = fake_engine_pieces.Asset("BasicShapeMaterial")
+        ctx.pieces = [{"kind": "door", "hinge": [20.0, -0.5, 0.0]}, {"kind": "door", "hinge": [30.0, 3.0, 3.0]},
+                      {"kind": "window", "hinge": [2.0, -9.0, 1.0]}]
         starter_level.run(ctx)
         path = CONTENT + "/Levels/L_Square"
         self.assertEqual(self.world.level, path)
@@ -290,7 +294,7 @@ class StarterLevelTests(Fixture):
         self.assertEqual(ctx.result.asset_action(path), "created")
         labels = [a.get_actor_label() for a in self.world.actors]
         self.assertEqual(labels, ["Sky atmosphere", "Sky light", "Sun", "Height fog", "Exposure and reflections",
-                                  "Reflection capture"])
+                                  "Reflection capture", "Ground", "Player start"])
         by_label = {a.get_actor_label(): a for a in self.world.actors}
         sun = by_label["Sun"].get_editor_property("light_component")
         self.assertTrue(sun.get_editor_property("atmosphere_sun_light"))
@@ -304,8 +308,29 @@ class StarterLevelTests(Fixture):
         self.assertEqual(capture.location.x, 2000.0)
         self.assertEqual(capture.get_editor_property("capture_component").get_editor_property("influence_radius"),
                          3000.0)
+        ground = by_label["Ground"]
+        self.assertEqual(ground.location.x, 2000.0)
+        self.assertLess(ground.location.z, -2.0)
+        self.assertGreater(ground.scale.x * 100.0, 4000.0)
+        start = by_label["Player start"]
+        self.assertEqual(start.location.y, 50.0 - 350.0)
+        self.assertEqual(start.location.x, 2000.0)
+        self.assertAlmostEqual(start.rotation.yaw, 90.0)
         self.assertEqual(by_label["Sun"].tags, ["Plynth:Square:Starter"])
+        self.assertEqual(by_label["Ground"].folder, "Plynth/Square/Scene")
         self.assertEqual(lighting.run(ctx)[0], "pass")
+
+    # Without doors or engine shapes the level still gets its player start, and the missing ground is a warning.
+    def test_made_without_doors_or_shapes(self):
+        ctx = self.context(starter=True)
+        self.world.assets[CONTENT + "/Meshes/SM_Square"] = fake_engine_pieces.StaticMesh("SM_Square")
+        starter_level.run(ctx)
+        labels = [a.get_actor_label() for a in self.world.actors]
+        self.assertIn("Player start", labels)
+        self.assertNotIn("Ground", labels)
+        self.assertTrue(any("no ground" in w for w in self.world.warnings))
+        start = next(a for a in self.world.actors if a.get_actor_label() == "Player start")
+        self.assertLess(start.location.y, 0.0)
 
     # A level that is already there is never touched.
     def test_existing_level_is_left(self):

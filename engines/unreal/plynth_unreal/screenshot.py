@@ -6,6 +6,7 @@ import unreal
 
 from . import ue
 from .steps.level import has_tag
+from .steps.starter_level import recapture_sky
 
 WIDTH = 1280
 HEIGHT = 720
@@ -46,8 +47,10 @@ def take(ctx, path):
     location = [center[axis] + direction[axis] * distance for axis in range(3)]
     # The engine only asks for the shaders of a new material the first time it is drawn, so one picture is drawn
     # and thrown away before waiting for the shaders, or the waiting has nothing to wait for.
+    recapture_sky()
     capture(path, location, center, FIELD_OF_VIEW)
     wait_for_rendering()
+    recapture_sky()
     made = capture(path, location, center, FIELD_OF_VIEW)
     if made and bounds is not None:
         stem, extension = os.path.splitext(path)

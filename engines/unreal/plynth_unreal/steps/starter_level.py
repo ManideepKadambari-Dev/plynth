@@ -1,16 +1,27 @@
+import math
+
 import unreal
 
 from .. import ue
 from ..registry import step
 
 LEVEL_PREFIX = "L_"
-SUN_ROTATION = (0.0, -50.0, 35.0)
+SUN_ROTATION = (0.0, -38.0, 55.0)
 SKY_LIGHT_INTENSITY = 1.0
 SUN_LUX = 10.0
-EXPOSURE_MIN = 1.0
+EXPOSURE_MIN = 0.25
 EXPOSURE_MAX = 8.0
-EXPOSURE_BIAS = 0.0
-FOG_DENSITY = 0.01
+EXPOSURE_BIAS = 1.0
+FOG_DENSITY = 0.006
+GROUND_SHAPE = "/Engine/BasicShapes/Cube"
+GROUND_MATERIAL = "/Engine/BasicShapes/BasicShapeMaterial"
+GROUND_BELOW_CM = 2.0
+GROUND_THICKNESS_CM = 50.0
+GROUND_MIN_HALF_CM = 25000.0
+GROUND_SPAN_FACTOR = 8.0
+START_DISTANCE_CM = 350.0
+START_HEIGHT_CM = 100.0
+START_FRONT_CM = 600.0
 REFLECTION_MARGIN = 1.5
 REFLECTION_MIN_RADIUS_CM = 1000.0
 
@@ -25,10 +36,11 @@ def level_path(ctx):
     return ctx.levels_folder + "/" + LEVEL_PREFIX + ctx.building
 
 
-# Makes a starter level for the building, once, and opens it so the building's actors land in it: a sky
-# atmosphere, a sky light, a directional sun, height fog, a post process volume with exposure and Lumen set for
-# buildings, and a reflection capture around the building. A level that is already there is never touched, and
-# the level the user has open is left alone when it has changes that are not saved. The new level is saved.
+# Makes a starter level for the building, once, and opens it so the building's actors land in it: a ground
+# under the house, a sky atmosphere, a sky light, a directional afternoon sun, height fog, a post process volume
+# with exposure and Lumen set for buildings, a reflection capture around the building and a player start in
+# front of the main door. A level that is already there is never touched, and the level the user has open is
+# left alone when it has changes that are not saved. The new level is saved. None of this is in the export files.
 @step("starter_level", 95, "level_failed", applies=wanted)
 def run(ctx):
     path = level_path(ctx)
@@ -46,7 +58,7 @@ def run(ctx):
         ue.warn("Unreal Engine could not make the level %s" % path)
         return
     tag = ctx.job["level"]["tag"] + ":Starter"
-    for label, make in LIGHTS:
+    for label, make, folder in ACTORS:
         try:
             actor = make(ctx)
         except Exception as error:
@@ -56,11 +68,25 @@ def run(ctx):
             actor.set_actor_label(label)
             actor.set_editor_property("tags", [unreal.Name(tag)])
             try:
-                actor.set_folder_path(unreal.Name("Plynth/%s/Lighting" % ctx.building))
+                actor.set_folder_path(unreal.Name("Plynth/%s/%s" % (ctx.building, folder)))
             except Exception as error:
                 ue.warn("could not put %s in an outliner folder: %s" % (label, error))
+    recapture_sky()
     editor.save_current_level()
     ctx.result.asset(path, "file", "created")
+
+
+# Asks every sky light to capture the sky again, so the first picture and the first frame are lit by the sky as
+# it now is. A sky light that cannot is left to its real time capture.
+def recapture_sky():
+    for actor in ue.actors().get_all_level_actors():
+        if not isinstance(actor, unreal.SkyLight):
+            continue
+        light = ue.try_get(actor, "light_component")
+        try:
+            light.recapture_sky()
+        except Exception as error:
+            ue.warn("the sky light could not capture the sky at once: %s" % error)
 
 
 # Returns the names of the maps that have unsaved changes.
@@ -119,6 +145,7 @@ def make_fog(ctx):
     if fog is not None:
         ue.try_set(fog, "fog_density", FOG_DENSITY)
         ue.try_set(fog, "volumetric_fog", True)
+        ue.try_set(fog, "start_distance", 2000.0)
     return actor
 
 
@@ -159,8 +186,8 @@ def make_reflection_capture(ctx):
     return actor
 
 
-# Returns the middle of the imported building meshes and a radius that holds them, in centimetres.
-def building_sphere(ctx):
+# Returns the lowest and highest corner of the imported building meshes in centimetres, or None when none loads.
+def building_bounds(ctx):
     low, high = None, None
     for _, entry in ctx.group_assets():
         asset = ue.load(ctx.mesh_path(entry["asset"]))
@@ -172,12 +199,104 @@ def building_sphere(ctx):
         low = mins if low is None else [min(a, b) for a, b in zip(low, mins)]
         high = maxs if high is None else [max(a, b) for a, b in zip(high, maxs)]
     if low is None:
+        return None
+    return low, high
+
+
+# Returns the middle of the imported building meshes and a radius that holds them, in centimetres.
+def building_sphere(ctx):
+    bounds = building_bounds(ctx)
+    if bounds is None:
         return (0.0, 0.0, 150.0), REFLECTION_MIN_RADIUS_CM
+    low, high = bounds
     centre = [(a + b) / 2.0 for a, b in zip(low, high)]
     half = max(b - a for a, b in zip(low, high)) / 2.0
     return centre, max(REFLECTION_MIN_RADIUS_CM, half * REFLECTION_MARGIN)
 
 
-LIGHTS = (("Sky atmosphere", make_sky_atmosphere), ("Sky light", make_sky_light), ("Sun", make_sun),
-          ("Height fog", make_fog), ("Exposure and reflections", make_post_process),
-          ("Reflection capture", make_reflection_capture))
+# Returns the top of the ground: a little under the lowest point of the house, so the floors never fight it.
+def ground_top(ctx):
+    bounds = building_bounds(ctx)
+    return (bounds[0][2] if bounds else 0.0) - GROUND_BELOW_CM
+
+
+# Makes the ground: a big thin box of the engine's own basic shape and material, centred under the house and
+# sized from its bounds. A box is used because it has collision, so a person can walk on it.
+def make_ground(ctx):
+    bounds = building_bounds(ctx)
+    if bounds is None:
+        centre, span = (0.0, 0.0), 0.0
+    else:
+        low, high = bounds
+        centre = ((low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0)
+        span = max(high[0] - low[0], high[1] - low[1])
+    half = max(GROUND_MIN_HALF_CM, span * GROUND_SPAN_FACTOR)
+    shape = ue.load(GROUND_SHAPE)
+    if shape is None:
+        ue.warn("the engine shape %s was not found, so the starter level has no ground" % GROUND_SHAPE)
+        return None
+    middle = ground_top(ctx) - GROUND_THICKNESS_CM / 2.0
+    actor = ue.actors().spawn_actor_from_object(shape, unreal.Vector(centre[0], centre[1], middle),
+                                                unreal.Rotator(0.0, 0.0, 0.0))
+    if actor is None:
+        ue.warn("Unreal Engine could not place the ground")
+        return None
+    side = half * 2.0 / 100.0
+    try:
+        actor.set_actor_scale3d(unreal.Vector(side, side, GROUND_THICKNESS_CM / 100.0))
+    except Exception as error:
+        ue.warn("could not size the ground: %s" % error)
+    component = ue.try_get(actor, "static_mesh_component")
+    material = ue.load(GROUND_MATERIAL)
+    if component is not None and material is not None:
+        try:
+            component.set_material(0, material)
+        except Exception as error:
+            ue.warn("could not give the ground its material: %s" % error)
+    return actor
+
+
+# Returns the hinge of the main door in centimetres in the level, or None: the front most door of the lowest
+# floor, where the front is the smallest Y.
+def main_door(ctx):
+    doors = [piece for piece in ctx.pieces if piece.get("kind") == "door"]
+    if not doors:
+        return None
+    points = [(p["hinge"][0] * 100.0, -p["hinge"][1] * 100.0, p["hinge"][2] * 100.0) for p in doors]
+    floor = min(point[2] for point in points)
+    ground_floor = [point for point in points if point[2] <= floor + 50.0]
+    return min(ground_floor, key=lambda point: point[1])
+
+
+# Returns where the player starts and the yaw that looks at the house: in front of the main door when the
+# building has one, else in front of the front wall.
+def start_place(ctx):
+    bounds = building_bounds(ctx)
+    z = ground_top(ctx) + START_HEIGHT_CM
+    if bounds is None:
+        return (0.0, -START_FRONT_CM, z), 90.0
+    low, high = bounds
+    centre = ((low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0)
+    door = main_door(ctx)
+    if door is None:
+        return (centre[0], low[1] - START_FRONT_CM, z), 90.0
+    away = (door[0] - centre[0], door[1] - centre[1])
+    if abs(away[0]) >= abs(away[1]):
+        out = (math.copysign(1.0, away[0]), 0.0)
+    else:
+        out = (0.0, math.copysign(1.0, away[1]))
+    spot = (door[0] + out[0] * START_DISTANCE_CM, door[1] + out[1] * START_DISTANCE_CM, z)
+    return spot, math.degrees(math.atan2(-out[1], -out[0]))
+
+
+# Makes the player start, a short way in front of the main door and turned to face the house.
+def make_player_start(ctx):
+    spot, yaw = start_place(ctx)
+    return spawn(unreal.PlayerStart, spot[0], spot[1], spot[2], (0.0, 0.0, yaw))
+
+
+ACTORS = (("Sky atmosphere", make_sky_atmosphere, "Lighting"), ("Sky light", make_sky_light, "Lighting"),
+          ("Sun", make_sun, "Lighting"), ("Height fog", make_fog, "Lighting"),
+          ("Exposure and reflections", make_post_process, "Lighting"),
+          ("Reflection capture", make_reflection_capture, "Lighting"), ("Ground", make_ground, "Scene"),
+          ("Player start", make_player_start, "Scene"))

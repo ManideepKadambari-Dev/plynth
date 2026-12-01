@@ -16,6 +16,10 @@ class Props:
     def set_editor_property(self, name, value):
         self._values[name] = value
 
+    # Accepts a material for a slot.
+    def set_material(self, slot, material):
+        self._values["material_%d" % slot] = material
+
     # Returns a property, making an empty holder the first time.
     def get_editor_property(self, name):
         if name not in self._values:
@@ -180,6 +184,10 @@ class Actor(Props):
     # Returns the turn.
     def get_actor_rotation(self):
         return self.rotation
+
+    # Remembers the size.
+    def set_actor_scale3d(self, scale):
+        self.__dict__["scale"] = scale
 
     # Remembers what the actor hangs on.
     def attach_to_actor(self, parent, *rest):
