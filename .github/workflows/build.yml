@@ -272,7 +272,7 @@ jobs:
       # and it never reaches a package. A branch without update code skips this with a note.
       - name: Build the update driver
         id: update-driver
-        if: ${{ !cancelled() && steps.tree-upload.outcome == 'success' }}
+        if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && steps.tree-upload.outcome == 'success' }}
         shell: pwsh
         run: |
           if (-not (Test-Path "$env:GITHUB_WORKSPACE/core/src/update/UpdateInternals.h")) {
@@ -608,7 +608,8 @@ jobs:
   installer:
     name: Installer, signing and update test
     needs: build-release
-    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && inputs.license_texts) && needs.build-release.outputs.tree == 'success' }}
+    # The installer, signing and update test run only for main and version tags, never for other branches or by hand.
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && !(github.event_name == 'workflow_dispatch' && inputs.license_texts) && needs.build-release.outputs.tree == 'success' }}
     runs-on: windows-latest
     # A tag run may wait twice for the code signing approval.
     timeout-minutes: ${{ github.ref_type == 'tag' && 300 || 120 }}
