@@ -391,15 +391,15 @@ std::vector<ProposedRailing> findRailings(const SymbolLayers& layers, const std:
         cv::Mat centroids;
         const int count = cv::connectedComponentsWithStats(layers.thick, labels, stats, centroids, 8, CV_32S);
         const int maxSide = static_cast<int>(std::lround(kMaxPostSide * ppm));
-        std::vector<char> small(static_cast<std::size_t>(std::max(count, 1)), 0);
+        std::vector<char> isPost(static_cast<std::size_t>(std::max(count, 1)), 0);
         for (int i = 1; i < count; ++i) {
-            small[static_cast<std::size_t>(i)] =
+            isPost[static_cast<std::size_t>(i)] =
                 stats.at<int>(i, cv::CC_STAT_WIDTH) <= maxSide && stats.at<int>(i, cv::CC_STAT_HEIGHT) <= maxSide ? 1 : 0;
         }
         for (int y = 0; y < labels.rows; ++y) {
             const int* lab = labels.ptr<int>(y);
             for (int x = 0; x < labels.cols; ++x) {
-                if (lab[x] > 0 && small[static_cast<std::size_t>(lab[x])]) postPixels.push_back({x, y});
+                if (lab[x] > 0 && isPost[static_cast<std::size_t>(lab[x])]) postPixels.push_back({x, y});
             }
         }
     }
