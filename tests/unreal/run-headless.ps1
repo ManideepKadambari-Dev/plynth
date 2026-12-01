@@ -431,23 +431,37 @@ function Measure-NightPicture([string]$path) {
     } finally { $bitmap.Dispose() }
 }
 
-# Measures a daylight picture of the starter level: it must not be black or flat.
+# Measures a daylight picture of the starter level. It must be lit: a mean brightness of at least 60 of 255, where
+# the old unlit level scored 28. It must show ground: the bottom fifth of the picture must be bright enough
+# and far from the dark blue the empty level shows in every corner.
 function Measure-DayPicture([string]$path) {
     if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
     Add-Type -AssemblyName System.Drawing
     $bitmap = New-Object System.Drawing.Bitmap $path
     try {
-        $sum = 0.0
-        $count = 0
+        $sum = 0.0; $count = 0
+        $groundSum = 0.0; $groundCount = 0
+        $groundR = 0.0; $groundG = 0.0; $groundB = 0.0
+        $groundStart = [int]($bitmap.Height * 0.8)
         for ($y = 0; $y -lt $bitmap.Height; $y += 4) {
             for ($x = 0; $x -lt $bitmap.Width; $x += 4) {
                 $pixel = $bitmap.GetPixel($x, $y)
-                $sum += 0.2126 * $pixel.R + 0.7152 * $pixel.G + 0.0722 * $pixel.B
+                $light = 0.2126 * $pixel.R + 0.7152 * $pixel.G + 0.0722 * $pixel.B
+                $sum += $light
                 $count++
+                if ($y -ge $groundStart) {
+                    $groundSum += $light; $groundCount++
+                    $groundR += $pixel.R; $groundG += $pixel.G; $groundB += $pixel.B
+                }
             }
         }
         $mean = $sum / [Math]::Max(1, $count)
-        return @{ Passed = ($mean -ge 20); Note = ('mean brightness {0:N1} (at least 20)' -f $mean) }
+        $n = [Math]::Max(1, $groundCount)
+        $ground = $groundSum / $n
+        $away = [Math]::Sqrt([Math]::Pow($groundR / $n - 4, 2) + [Math]::Pow($groundG / $n - 20, 2) + [Math]::Pow($groundB / $n - 57, 2))
+        $lit = $mean -ge 60
+        $hasGround = $ground -ge 40 -and $away -ge 60
+        return @{ Passed = ($lit -and $hasGround); Note = ('mean brightness {0:N1} (at least 60), lower fifth brightness {1:N1} (at least 40), {2:N0} away from the empty level blue (at least 60)' -f $mean, $ground, $away) }
     } finally { $bitmap.Dispose() }
 }
 
