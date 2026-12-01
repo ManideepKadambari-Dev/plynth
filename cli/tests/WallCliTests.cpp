@@ -431,7 +431,7 @@ TEST_CASE("point join refuses bad targets and leaves plan.json unchanged", "[cli
 TEST_CASE("wall join merges two walls in a line and refuses a corner", "[cli][wall]") {
     Sample sample("wall-join");
     REQUIRE(sample.draw({"--from-x", "1", "--from-y", "1", "--to-x", "5", "--to-y", "1"}).exitCode == kExitOk);
-    REQUIRE(sample.draw({"--from", "p2", "--to-x", "9", "--to-y", "1"}).exitCode == kExitOk);
+    REQUIRE(sample.draw({"--from", "p2", "--to-x", "9", "--to-y", "1", "--no-merge"}).exitCode == kExitOk);
     REQUIRE(sample.draw({"--from", "p3", "--to-x", "9", "--to-y", "5"}).exitCode == kExitOk);
 
     const auto before = readFile(sample.folder / "plan.json");
