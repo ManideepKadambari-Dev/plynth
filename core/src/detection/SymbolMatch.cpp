@@ -9,6 +9,7 @@
 #include <complex>
 #include <numbers>
 #include <string>
+#include <utility>
 
 namespace plynth {
 
@@ -288,6 +289,20 @@ double rotationFor(const StrokeFrame& f, int quarterTurns)
     return normalizedDegrees(theta + 90.0 * quarterTurns);
 }
 
+// Gives a direction as the smallest one that looks the same for a symbol with this turn period, so the answer does
+// not depend on which equivalent pose scored a hair higher. When the shift is an odd number of quarter turns the
+// width and depth trade places.
+void settleRotation(ProposedFurniture& p, double period)
+{
+    if (!(period > 0.0) || period >= 360.0) return;
+    const double full = p.rotation;
+    double r = std::fmod(full, period);
+    if (r < 0.0 || r >= period - 1e-9) r = 0.0;
+    const long quarters = std::lround((full - r) / 90.0);
+    if (quarters % 2 != 0) std::swap(p.width, p.depth);
+    p.rotation = r;
+}
+
 // Says whether a group holds a closed loop of strokes, found as a hole in the filled shape. The size of the
 // outline and how rectangular it is come back too.
 struct LoopInfo {
@@ -371,6 +386,7 @@ std::vector<ProposedFurniture> findFurniture(const SymbolLayers& layers, std::ve
                 p.depth = ((m.quarterTurns % 2 == 0) ? fa.b : fa.a) / ppm;
                 p.height = m.symbol->height();
                 p.rotation = rotationFor(fa, m.quarterTurns);
+                settleRotation(p, m.symbol->rotationPeriod());
                 p.score = std::min(1.0, m.score);
                 out.push_back(std::move(p));
                 group.claimed = true;

@@ -193,6 +193,10 @@ public:
     virtual double maxDepth() const = 0;
     // A typical height in metres, for a marker with no asset.
     virtual double height() const = 0;
+    // The turn in degrees after which the drawing looks the same, for example 180 for a counter with its sink in
+    // the middle. A symbol that looks different at every turn has 360, the default. Detection reports a
+    // direction from 0 up to this number, since the drawing cannot say which equivalent direction is the front.
+    virtual double rotationPeriod() const { return 360.0; }
     // Draws the symbol.
     virtual void draw(SymbolCanvas& canvas) const = 0;
 };

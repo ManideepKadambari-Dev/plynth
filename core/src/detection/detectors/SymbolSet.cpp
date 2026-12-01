@@ -16,6 +16,7 @@ struct Sizes {
     double minDepth;
     double maxDepth;
     double height;
+    double period = 360.0; // degrees after which the drawing looks the same
 };
 
 using DrawFn = void (*)(SymbolCanvas&);
@@ -35,6 +36,7 @@ public:
     double minDepth() const override { return sizes_.minDepth; }
     double maxDepth() const override { return sizes_.maxDepth; }
     double height() const override { return sizes_.height; }
+    double rotationPeriod() const override { return sizes_.period; }
     void draw(SymbolCanvas& canvas) const override { draw_(canvas); }
 
 private:
@@ -152,7 +154,8 @@ void drawBath(SymbolCanvas& c)
     c.ellipse(0.5, 0.85, 0.05, 0.03);
 }
 
-// A shower tray: a square with a diagonal and the drain.
+// A shower tray: a square with a diagonal and the drain. The diagonal makes a quarter turn and a mirror look the
+// same, so it is read to a quarter turn.
 void drawShower(SymbolCanvas& c)
 {
     c.box(0.0, 0.0, 1.0, 1.0);
@@ -160,12 +163,12 @@ void drawShower(SymbolCanvas& c)
     c.ellipse(0.5, 0.5, 0.08, 0.08);
 }
 
-// A kitchen counter with a sink.
+// A kitchen counter with a sink in the middle, which looks the same turned half a turn.
 void drawKitchenCounter(SymbolCanvas& c)
 {
     c.box(0.0, 0.0, 1.0, 1.0);
-    c.box(0.55, 0.16, 0.3, 0.68);
-    c.ellipse(0.7, 0.5, 0.06, 0.1);
+    c.box(0.35, 0.16, 0.3, 0.68);
+    c.ellipse(0.5, 0.5, 0.06, 0.1);
 }
 
 // A run of kitchen cabinets.
@@ -199,17 +202,17 @@ const SymbolRegistrar bedDouble = add("bed_double", "bed", "Double bed", {1.2, 2
 const SymbolRegistrar bedSingle = add("bed_single", "bed", "Single bed", {0.75, 1.3, 1.7, 2.4, 0.5}, drawBedSingle);
 const SymbolRegistrar sofaThree = add("sofa_three", "sofa", "Sofa for three", {1.7, 2.8, 0.7, 1.15, 0.85}, drawSofaThree);
 const SymbolRegistrar sofaTwo = add("sofa_two", "sofa", "Sofa for two", {1.2, 1.8, 0.7, 1.15, 0.85}, drawSofaTwo);
-const SymbolRegistrar tableFour = add("table_four", "table", "Table with four chairs", {1.2, 2.2, 0.9, 1.7, 0.75}, drawTableFour);
-const SymbolRegistrar tableSix = add("table_six", "table", "Table with six chairs", {1.7, 3.4, 0.9, 1.7, 0.75}, drawTableSix);
-const SymbolRegistrar tableSquare = add("table_square", "table", "Square table with chairs", {1.0, 1.9, 1.0, 1.9, 0.75}, drawTableSquare);
-const SymbolRegistrar tableRound = add("table_round", "table", "Round table with chairs", {1.0, 2.2, 1.0, 2.2, 0.75}, drawTableRound);
+const SymbolRegistrar tableFour = add("table_four", "table", "Table with four chairs", {1.2, 2.2, 0.9, 1.7, 0.75, 180.0}, drawTableFour);
+const SymbolRegistrar tableSix = add("table_six", "table", "Table with six chairs", {1.7, 3.4, 0.9, 1.7, 0.75, 180.0}, drawTableSix);
+const SymbolRegistrar tableSquare = add("table_square", "table", "Square table with chairs", {1.0, 1.9, 1.0, 1.9, 0.75, 90.0}, drawTableSquare);
+const SymbolRegistrar tableRound = add("table_round", "table", "Round table with chairs", {1.0, 2.2, 1.0, 2.2, 0.75, 90.0}, drawTableRound);
 const SymbolRegistrar toilet = add("toilet", "toilet", "Toilet", {0.3, 0.55, 0.5, 0.9, 0.8}, drawToilet);
 const SymbolRegistrar basin = add("basin", "basin", "Basin", {0.35, 0.9, 0.3, 0.7, 0.85}, drawBasin);
 const SymbolRegistrar bath = add("bath", "bath", "Bath", {0.65, 1.2, 1.4, 2.1, 0.55}, drawBath);
-const SymbolRegistrar shower = add("shower", "shower", "Shower", {0.7, 1.4, 0.7, 1.4, 2.0}, drawShower);
-const SymbolRegistrar kitchenCounter = add("kitchen_counter_sink", "kitchen_counter", "Counter with sink", {1.0, 3.5, 0.5, 0.8, 0.9}, drawKitchenCounter);
-const SymbolRegistrar kitchenCabinets = add("kitchen_counter_cabinets", "kitchen_counter", "Cabinet run", {1.0, 3.5, 0.5, 0.8, 0.9}, drawKitchenCabinets);
-const SymbolRegistrar stove = add("stove", "stove", "Stove", {0.5, 0.95, 0.5, 0.95, 0.9}, drawStove);
+const SymbolRegistrar shower = add("shower", "shower", "Shower", {0.7, 1.4, 0.7, 1.4, 2.0, 90.0}, drawShower);
+const SymbolRegistrar kitchenCounter = add("kitchen_counter_sink", "kitchen_counter", "Counter with sink", {1.0, 3.5, 0.5, 0.8, 0.9, 180.0}, drawKitchenCounter);
+const SymbolRegistrar kitchenCabinets = add("kitchen_counter_cabinets", "kitchen_counter", "Cabinet run", {1.0, 3.5, 0.5, 0.8, 0.9, 180.0}, drawKitchenCabinets);
+const SymbolRegistrar stove = add("stove", "stove", "Stove", {0.5, 0.95, 0.5, 0.95, 0.9, 90.0}, drawStove);
 const SymbolRegistrar fridge = add("fridge", "fridge", "Fridge", {0.5, 1.0, 0.5, 0.9, 1.8}, drawFridge);
 
 }
