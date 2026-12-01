@@ -23,7 +23,8 @@ constexpr double kMinFootprintSide = 0.25;
 constexpr double kMaxFootprintSide = 3.5;
 constexpr double kFootprintScore = 0.5;     // what a plain footprint is given as a score
 constexpr double kMirrorPenalty = 0.08;     // a mirrored pose must beat the plain one by this much
-// Symbols that look the same mirrored or turned a half turn must keep the plain reading, so the margin is wide.
+constexpr double kSameLook = 0.9;           // two poses this alike are the same drawing
+constexpr double kTieMargin = 0.005;        // scores closer than this are a tie, and the first pose in order keeps it
 constexpr double kMinCoherence = 0.15;      // how much strokes must agree on a direction to align a frame to it
 constexpr int kAlignSteps = 12;             // half degree steps tried each side of the stroke direction
 
@@ -67,40 +68,8 @@ struct DrawnSymbol {
     const Symbol* symbol = nullptr;
     cv::Mat pose[4][2];
     int cells[4][2] = {};
+    unsigned twins[4] = {}; // for each mirrored pose, the plain poses (one bit per quarter turn) that look the same
 };
-
-// Draws every registered symbol once. The drawings do not change, so they are kept for the next run.
-const std::vector<DrawnSymbol>& drawnSymbols()
-{
-    static const std::vector<DrawnSymbol> all = [] {
-        std::vector<DrawnSymbol> out;
-        for (const Symbol* s : allSymbols()) {
-            DrawnSymbol d;
-            d.symbol = s;
-            GridCanvas canvas;
-            s->draw(canvas);
-            const cv::Mat base = canvas.result();
-            for (int mirror = 0; mirror < 2; ++mirror) {
-                cv::Mat m = base;
-                if (mirror) cv::flip(base, m, 1);
-                for (int k = 0; k < 4; ++k) {
-                    cv::Mat turned;
-                    switch (k) {
-                    case 0: turned = m; break;
-                    case 1: cv::rotate(m, turned, cv::ROTATE_90_CLOCKWISE); break;
-                    case 2: cv::rotate(m, turned, cv::ROTATE_180); break;
-                    default: cv::rotate(m, turned, cv::ROTATE_90_COUNTERCLOCKWISE); break;
-                    }
-                    d.pose[k][mirror] = turned;
-                    d.cells[k][mirror] = cv::countNonZero(turned);
-                }
-            }
-            out.push_back(std::move(d));
-        }
-        return out;
-    }();
-    return all;
-}
 
 // The strokes of a group as marks on the comparison grid, stretched so the group's turned rectangle fills it.
 cv::Mat gridOf(const StrokeGroup& group, const StrokeFrame& f)
@@ -149,6 +118,48 @@ double agreement(const cv::Mat& candidate, const cv::Mat& candidateDist, int can
         }
     }
     return (static_cast<double>(near1) / symbolCells) * (static_cast<double>(near2) / candidateCells);
+}
+
+// Draws every registered symbol once. The drawings do not change, so they are kept for the next run. A mirrored
+// pose that looks like a plain pose of the same symbol is noted, because the plain one is the right reading.
+const std::vector<DrawnSymbol>& drawnSymbols()
+{
+    static const std::vector<DrawnSymbol> all = [] {
+        std::vector<DrawnSymbol> out;
+        for (const Symbol* s : allSymbols()) {
+            DrawnSymbol d;
+            d.symbol = s;
+            GridCanvas canvas;
+            s->draw(canvas);
+            const cv::Mat base = canvas.result();
+            for (int mirror = 0; mirror < 2; ++mirror) {
+                cv::Mat m = base;
+                if (mirror) cv::flip(base, m, 1);
+                for (int k = 0; k < 4; ++k) {
+                    cv::Mat turned;
+                    switch (k) {
+                    case 0: turned = m; break;
+                    case 1: cv::rotate(m, turned, cv::ROTATE_90_CLOCKWISE); break;
+                    case 2: cv::rotate(m, turned, cv::ROTATE_180); break;
+                    default: cv::rotate(m, turned, cv::ROTATE_90_COUNTERCLOCKWISE); break;
+                    }
+                    d.pose[k][mirror] = turned;
+                    d.cells[k][mirror] = cv::countNonZero(turned);
+                }
+            }
+            for (int k = 0; k < 4; ++k) {
+                const cv::Mat dist = distanceTo(d.pose[k][1]);
+                for (int other = 0; other < 4; ++other) {
+                    if (agreement(d.pose[k][1], dist, d.cells[k][1], d.pose[other][0], d.cells[other][0]) >= kSameLook) {
+                        d.twins[k] |= 1u << other;
+                    }
+                }
+            }
+            out.push_back(std::move(d));
+        }
+        return out;
+    }();
+    return all;
 }
 
 // The result of matching one group.
@@ -233,15 +244,22 @@ Match bestMatch(const StrokeGroup& group, const StrokeFrame& f, double ppm)
     const double bMetres = f.b / ppm;
     for (const DrawnSymbol& d : drawnSymbols()) {
         const Symbol& s = *d.symbol;
+        unsigned fits = 0;
         for (int k = 0; k < 4; ++k) {
             const double width = (k % 2 == 0) ? aMetres : bMetres;
             const double depth = (k % 2 == 0) ? bMetres : aMetres;
             if (width < s.minWidth() / kSizeSlack || width > s.maxWidth() * kSizeSlack) continue;
             if (depth < s.minDepth() / kSizeSlack || depth > s.maxDepth() * kSizeSlack) continue;
+            fits |= 1u << k;
+        }
+        for (int k = 0; k < 4; ++k) {
+            if (!(fits & (1u << k))) continue;
             for (int mirror = 0; mirror < 2; ++mirror) {
+                // Items are never mirrored, so a mirrored pose that looks like a plain pose that fits is skipped.
+                if (mirror && (d.twins[k] & fits)) continue;
                 const double score = agreement(candidate, candidateDist, cells, d.pose[k][mirror], d.cells[k][mirror]);
                 const double effective = score - (mirror ? kMirrorPenalty : 0.0);
-                if (effective > bestEffective + 1e-9) {
+                if (effective > bestEffective + kTieMargin) {
                     bestEffective = effective;
                     best.symbol = &s;
                     best.score = score;
