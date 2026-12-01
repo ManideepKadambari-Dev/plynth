@@ -1067,7 +1067,7 @@ jobs:
             echo
             echo '### Failed tests'
             echo
-            rows=$(cat results/result-*.txt 2>/dev/null | grep -E '^\| ' | grep -vE '^\| (Test|---)')
+            rows=$(cat results/result-*.txt 2>/dev/null | grep -E '^\| ' | grep -vE '^\| (Test|---)' || true)
             if [[ -n "$rows" ]]; then echo '| Test | Result | CTest status |'; echo '|---|---|---|'; echo "$rows"; else echo 'None.'; fi
             echo
           } >> "$GITHUB_STEP_SUMMARY"
