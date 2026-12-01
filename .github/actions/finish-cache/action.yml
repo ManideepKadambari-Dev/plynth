@@ -1,0 +1,44 @@
+name: Finish the compiler cache
+description: Reports the compiler cache numbers and saves the cache when the build added files to it.
+
+inputs:
+  key:
+    description: Key from the set up action.
+    required: true
+  hit:
+    description: Exact hit flag from the set up action.
+    required: true
+  files:
+    description: File count before the build from the set up action.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Report the compiler cache
+      id: sccache-stats
+      if: ${{ !cancelled() && env.CACHES == 'true' }}
+      shell: pwsh
+      env:
+        CACHE_FILES_BEFORE: ${{ inputs.files }}
+      run: |
+        $stats = sccache --show-stats | Out-String
+        $stats
+        $hits = if ($stats -match '(?m)^Cache hits\s+(\d+)') { [int]$Matches[1] } else { 0 }
+        $misses = if ($stats -match '(?m)^Cache misses\s+(\d+)') { [int]$Matches[1] } else { 0 }
+        $rate = if ($hits + $misses) { '{0:N0} percent' -f (100 * $hits / ($hits + $misses)) } else { 'no compiles' }
+        # Stopping the server first makes sure every object is on disk before the files are counted.
+        sccache --stop-server | Out-Null
+        $before = [int]$env:CACHE_FILES_BEFORE
+        $after = (Get-ChildItem -Recurse -File $env:SCCACHE_DIR | Measure-Object).Count
+        $added = [math]::Max(0, $after - $before)
+        @('### Compiler cache', '', "$hits hits, $misses misses ($rate). $added new files in the cache, $after in all.", '') |
+          Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+        "added=$added" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+    - name: Save the compiler cache
+      if: ${{ !cancelled() && env.CACHES == 'true' && inputs.hit != 'true' && steps.sccache-stats.outputs.added != '0' && steps.sccache-stats.outputs.added != '' }}
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: sccache
+        key: ${{ inputs.key }}
