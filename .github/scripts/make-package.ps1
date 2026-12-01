@@ -62,7 +62,7 @@ if ($Config -eq 'Debug') {
     $info += ''
 }
 foreach ($r in $results) { $info += Get-Content $r.FullName }
-if (-not $results) { $info += 'No test results were recorded for this build.' }
+if (-not $results) { $info += 'Test results are in the run named above, not in this copy.' }
 $info | Out-File -FilePath (Join-Path $Destination 'BUILD-INFO.txt') -Encoding utf8
 
 $bytes = (Get-ChildItem -Recurse -File $Destination | Measure-Object -Sum Length).Sum
