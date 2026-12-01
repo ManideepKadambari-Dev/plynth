@@ -169,8 +169,7 @@ bool FloorTabs::eventFilter(QObject* watched, QEvent* event)
             showMenu(tab->property("floorId").toString(), static_cast<QContextMenuEvent*>(event)->globalPos());
             return true;
         }
-        if (event->type() == QEvent::Enter || event->type() == QEvent::Leave)
-            if (event->type() == QEvent::MouseButtonDblClick) {
+        if (event->type() == QEvent::MouseButtonDblClick) {
             if (editable_)
                 emit renameRequested(tab->property("floorId").toString());
             return true;
