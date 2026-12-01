@@ -77,6 +77,7 @@ if ($env:TEST_LABELS) { $select += @('-L', $env:TEST_LABELS) }
 
 if ($sharded) {
     # Every shard lists the same tests in the same order and works out the same split, then runs its own part.
+    # The -I list starts with 0,0,0 so no range is added and only the listed test numbers run.
     # The slow sweeps weigh as much as many ordinary tests, so each shard gets one or two of them, and the
     # plain Python tests share one fixture, so they stay together in the first shard.
     $listing = @(& ctest --test-dir $TestDir -C $config -N @select)
@@ -107,7 +108,7 @@ if ($sharded) {
     Write-Host "This part runs $($mine.Count) of $($tests.Count) tests, $(@($slow | Where-Object { $mine.Contains($_.Number) }).Count) of them slow sweeps."
     if ($mine.Count -eq 0) { Write-Result @("### $title", '', 'No tests fall in this part.', '') 0 }
     $arguments = @('--test-dir', $TestDir, '-C', $config, '--output-on-failure') + $select +
-        @('-I', ",,,$(($mine | Sort-Object) -join ',')")
+        @('-I', "0,0,0,$(($mine | Sort-Object) -join ',')")
 } else {
     $arguments = @('--preset', $Preset) + $select
 }
