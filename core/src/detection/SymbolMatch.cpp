@@ -22,7 +22,8 @@ constexpr double kMaxFurnitureSide = 4.5;
 constexpr double kMinFootprintSide = 0.25;
 constexpr double kMaxFootprintSide = 3.5;
 constexpr double kFootprintScore = 0.5;     // what a plain footprint is given as a score
-constexpr double kMirrorPenalty = 0.02;     // a mirrored pose must beat the plain one by this much
+constexpr double kMirrorPenalty = 0.08;     // a mirrored pose must beat the plain one by this much
+// Symbols that look the same mirrored or turned a half turn must keep the plain reading, so the margin is wide.
 constexpr double kMinCoherence = 0.15;      // how much strokes must agree on a direction to align a frame to it
 constexpr int kAlignSteps = 12;             // half degree steps tried each side of the stroke direction
 
