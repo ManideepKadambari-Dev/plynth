@@ -399,17 +399,17 @@ TEST_CASE("closed shapes inside rooms that match nothing become plain footprints
         GrayImage outside = whiteCanvas(800, 600);
         roomWalls(outside, 0.5, 0.5, 3.0, 3.0);
         thinLine(outside, 5.0, 3.0, 6.2, 3.0);
-        thinLine(outside, 6.2, 3.0, 6.2, 3.6);
-        thinLine(outside, 6.2, 3.6, 5.0, 3.6);
-        thinLine(outside, 5.0, 3.6, 5.0, 3.0);
+        thinLine(outside, 6.2, 3.0, 6.2, 3.35);
+        thinLine(outside, 6.2, 3.35, 5.0, 3.35);
+        thinLine(outside, 5.0, 3.35, 5.0, 3.0);
         REQUIRE(find(outside).furniture.empty());
     }
     SECTION("rooms given by the caller are used instead of the wall detector") {
         GrayImage plain = whiteCanvas(800, 600);
         thinLine(plain, 5.0, 3.0, 6.2, 3.0);
-        thinLine(plain, 6.2, 3.0, 6.2, 3.6);
-        thinLine(plain, 6.2, 3.6, 5.0, 3.6);
-        thinLine(plain, 5.0, 3.6, 5.0, 3.0);
+        thinLine(plain, 6.2, 3.0, 6.2, 3.35);
+        thinLine(plain, 6.2, 3.35, 5.0, 3.35);
+        thinLine(plain, 5.0, 3.35, 5.0, 3.0);
         REQUIRE(find(plain).furniture.empty());
         SymbolParams p;
         p.roomRings = {{{4.0, 2.0}, {7.0, 2.0}, {7.0, 5.0}, {4.0, 5.0}}};
