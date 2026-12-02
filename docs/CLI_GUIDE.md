@@ -1531,6 +1531,81 @@ Lists the screens of every floor, or of one floor with `--floor <id>`, as `{"sla
 | `slat_screen_outside_wall` | warning | The range or top reaches past the wall, so the screen is cut to fit, or nothing is left and it is left out. |
 | `slat_screen_too_many` | warning | More than 2000 slats would fit. The screen is left out. |
 
+### Stair cores
+
+A stair core is the walls round a stair, running up through a range of floors. You give it an outline and the lowest and highest floor. On every floor of the range the build adds walls along the outline (the same walls as any other: thickness, material, trim, collision), a door in the middle of one edge, and cuts one shaft through every slab between the floors of the range. The stair inside is an ordinary stair. A stair that spans several floors or a landing is whatever `stair add` makes there; the core does not know about them.
+
+The walls are made at build time and are not on any floor, so `wall list` does not show them and a plan without cores is built exactly as before. The lowest floor of the range gets a floor inside the core and the highest gets a ceiling, so the core is closed at the foot and under the roof. The shaft is the outline pushed in by half the wall thickness, the clear area inside the walls. A core on one floor has walls and a door but no shaft. The object names in the build are `<core>_<floor>_w<n>` for walls and `<core>_<floor>_d` for the door.
+
+A stair core entry looks like this:
+
+```json
+{"id":"sk1","from_floor":"f1","to_floor":"f3","outline":[{"x":6.0,"y":3.0},{"x":9.0,"y":3.0},{"x":9.0,"y":6.0},{"x":6.0,"y":6.0}],"thickness":0.2,"material":null,"door_edge":2,"door_width":0.9,"door_height":2.1,"floors":3,"shaft_area":7.84,"problems":[]}
+```
+
+| Field | Meaning |
+|---|---|
+| `from_floor`, `to_floor` | The lowest and the highest floor of the core, both included. |
+| `outline` | A simple polygon along the centre line of the walls. |
+| `thickness`, `material` | The wall thickness and the library material of both faces, or `null` for the project's wall default. |
+| `door_edge` | The outline edge, counted from 0, that has the door. Edge n runs from point n to the next point. |
+| `door_width`, `door_height` | The size of the door. |
+| `floors` | How many floors the core runs through. 0 when a floor it names is missing. |
+| `shaft_area` | The clear area inside the walls, in square metres. |
+| `problems` | The build problems about this core. |
+
+### stair-core add
+
+Adds a core.
+
+| Option | Meaning |
+|---|---|
+| `--rect <x,y,width,depth>` | The outline as a rectangle, in metres. Give this or `--points`. |
+| `--points <x,y ...>` | The outline as at least three points, each as `x,y`. |
+| `--from-floor <id>`, `--to-floor <id>` | The lowest and highest floor. Defaults: the first and the last floor. |
+| `--door <north, east, south or west>` | The side that has the door on every floor. Default `south`. |
+| `--door-edge <n>` | The outline edge that has the door, instead of `--door`. |
+| `--door-width <metres>`, `--door-height <metres>` | 0.5 to 3 and 1.5 to 4. Defaults 0.9 and 2.1. |
+| `--thickness <metres>` | 0.05 to 1. Default 0.2. |
+| `--material <id or none>` | A library material. |
+| `--library <folder>` | The library the material is checked in. Default: the one in the settings. |
+
+```
+plynth stair-core add --rect 6,3,3,3
+plynth stair-core add --points "6,3 9,3 9,6 6,6" --from-floor f1 --to-floor f3 --door west
+```
+
+An unknown floor is `not_found`. A lowest floor above the highest, an outline that crosses itself, a door edge too short for the door and a bad value are `invalid_value`. A missing outline, a door side that is not one of the four and giving both `--rect` and `--points` are `bad_arguments`. The answer is the core entry.
+
+### stair-core set
+
+Changes a core. Give its id and at least one option of `stair-core add`. What you leave out stays. All changes are one step. An unknown core is `not_found`.
+
+```
+plynth stair-core set sk1 --to-floor f2 --door north
+```
+
+### stair-core remove
+
+Removes a core. The stairs inside it stay. An unknown core is `not_found`.
+
+```
+plynth stair-core remove sk1
+```
+
+### stair-core list
+
+Lists the cores as `{"stair_cores":[...]}`.
+
+**Stair core problem codes.** The entry lists them, and `build --check` and the build report list them with the core as the `object`.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `stair_core_floor_missing` | warning | A floor of the core is not in the plan, or the lowest floor is above the highest, for example after a floor was removed. The core is left out. |
+| `stair_core_outline_invalid` | error | The outline crosses itself or has no area. The core is left out. |
+
+If the door does not fit its edge once the floor heights are known, the build reports `opening_does_not_fit` with the door as the `object`.
+
 ### Dormers
 
 A dormer is a small box with its own roof and a window in its front, standing out of a pitched roof. The build cuts it cleanly into the main roof, so the covering and its underside are open where it stands. It is one part, `<floor>_<dormer>_Dormer`, with collision.

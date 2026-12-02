@@ -21,6 +21,7 @@
 #include "panels/OpeningFitGroup.h"
 #include "panels/FurnishGroup.h"
 #include "panels/SlatScreenGroup.h"
+#include "panels/StairCoreGroup.h"
 #include "panels/StairAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "document/Selection.h"
@@ -373,6 +374,10 @@ void PropertiesPanel::buildNothingPage()
 
     foundationGroup_ = new FoundationGroup(document_, controller_, grid, materialHooks(), this);
     for (QWidget* editor : foundationGroup_->editors())
+        editors_.push_back(editor);
+
+    stairCoreGroup_ = new StairCoreGroup(document_, controller_, grid, this);
+    for (QWidget* editor : stairCoreGroup_->editors())
         editors_.push_back(editor);
 
     addMaterialSection(grid, tr("Roof default"));
@@ -2221,6 +2226,7 @@ void PropertiesPanel::refreshNothing()
     variationGroup_->refresh();
     lightingGroup_->refresh();
     foundationGroup_->refresh();
+    stairCoreGroup_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;
     newWallSpin_->setVisible(wallTool);

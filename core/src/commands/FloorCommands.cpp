@@ -79,7 +79,7 @@ Status SetScaleCommand::apply(Project& project)
     moved_ = false;
     previousFloors_.clear();
     if (keep_ == ScaleKeep::ImagePositions && previous_ && pixelsPerMetre_ && *previous_ != *pixelsPerMetre_) {
-        bool hasMarks = !project.plan.roofSections.empty();
+        bool hasMarks = !project.plan.roofSections.empty() || !project.plan.stairCores.empty();
         for (const Floor& f : project.plan.floors) {
             if (!f.points.empty() || !f.openings.empty() || !f.items.empty() || !f.stairs.empty() || !f.lights.empty() ||
                 !f.lightStrips.empty()) {
@@ -90,6 +90,7 @@ Status SetScaleCommand::apply(Project& project)
             const double factor = *previous_ / *pixelsPerMetre_;
             previousFloors_ = project.plan.floors;
             previousRoofSections_ = project.plan.roofSections;
+            previousCores_ = project.plan.stairCores;
             for (Floor& f : project.plan.floors) {
                 const ImageOffset o = f.imageOffset;
                 const auto about = [&](double& x, double& y) {
@@ -112,6 +113,14 @@ Status SetScaleCommand::apply(Project& project)
                 r.x = o.x + (r.x - o.x) * factor;
                 r.y = o.y + (r.y - o.y) * factor;
             }
+            for (StairCore& c : project.plan.stairCores) {
+                const Floor* f = findFloor(project.plan, c.fromFloor);
+                const ImageOffset o = f ? f->imageOffset : ImageOffset{};
+                for (PlanXY& p : c.outline) {
+                    p.x = o.x + (p.x - o.x) * factor;
+                    p.y = o.y + (p.y - o.y) * factor;
+                }
+            }
             moved_ = true;
         }
     }
@@ -126,6 +135,7 @@ void SetScaleCommand::undo(Project& project)
     if (moved_) {
         project.plan.floors = previousFloors_;
         project.plan.roofSections = previousRoofSections_;
+        project.plan.stairCores = previousCores_;
     }
 }
 

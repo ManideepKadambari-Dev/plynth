@@ -745,6 +745,34 @@ With the Select tool, click a screen to select it. Delete removes it. Deleting a
 | Reaches past the wall | The range or top goes past the wall. The screen is cut to fit, or left out when nothing is left. |
 | Too many slats | More than 2000 slats would fit. The screen is left out. Use wider slats or a shorter range. |
 
+## Stair cores
+
+A stair core is the walls round a stair, running up through several floors. You give it a rectangle and the lowest and highest floor. On every floor of that range the build adds walls along the rectangle with a door in one side, and cuts one shaft through every slab between those floors, so a stair can rise through the whole core. The stairs inside are ordinary stairs: draw them with the Stair tool as usual.
+
+The walls are made when the building is built, so they are not on the plan like other walls. The plan view shows the core as a blue outline on every floor it runs through, with the door side dashed. The 3D preview and the build show the walls.
+
+### The Stair cores group
+
+The group is on the Properties panel when nothing is selected.
+
+- **Add core** puts a 3 by 3 metre core in the middle of the shown floor, from that floor up to the top floor. Move and resize it with **Left**, **Top**, **Width** and **Depth**.
+- **Lowest floor** and **Highest floor** set the range. Every slab below the highest floor gets the shaft.
+- **Door side** is the side that has the door on every floor. **Door width** and **Wall thickness** set the sizes.
+- **Shaft** is the clear area cut through the slabs: the outline less half the wall thickness all round.
+- **Remove core** takes the core out. The stairs inside stay.
+
+The lowest floor of the range gets a floor inside the core and the highest gets a ceiling, so the core is closed at the foot and under the roof. The shaft is open between them: a landing is whatever stair or landing you draw there.
+
+A core with another outline, a wall material or a door on another edge comes from `plynth stair-core`. The group shows it and changes everything but the rectangle.
+
+### Stair core problems
+
+| Problem | What it means |
+|---|---|
+| Floors missing | A floor of the core was removed, or the lowest floor is above the highest. The core is left out. |
+| Outline crosses itself | The core is left out. |
+| Door does not fit | The side is too short for the door once the walls are counted. Make the core wider or the door narrower. |
+
 ## Dormers
 
 A dormer is a small box with its own roof and a window in its front, standing out of a pitched roof. The build cuts it into the main roof, so the covering and its underside are open where it stands.

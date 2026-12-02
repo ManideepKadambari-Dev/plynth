@@ -40,6 +40,8 @@ inline constexpr std::string_view kLightStripIdPrefix = "ls";
 inline constexpr std::string_view kBoundaryIdPrefix = "sb";
 inline constexpr std::string_view kGateIdPrefix = "g";
 inline constexpr std::string_view kSiteSurfaceIdPrefix = "ss";
+// Stair cores (StairCores.h).
+inline constexpr std::string_view kStairCoreIdPrefix = "sk";
 
 // The characters a new id has after its prefix: digits and lower case letters without i, l, o and u, so none
 // looks like another.
@@ -645,6 +647,26 @@ struct RoofSection {
     bool operator==(const RoofSection&) const = default;
 };
 
+// A stair core: walls round a stair that run through a range of floors, with a door on each floor and one shaft
+// cut through every slab in the range (StairCores.h). outline is a simple polygon in plan metres, at least three
+// points, the first not repeated, along the centre line of the walls. fromFloor and toFloor are floor ids, the
+// range is inclusive and fromFloor is the lower one. The walls are made at build time and are not part of any
+// floor. material is the catalog id of the wall faces, empty for the project's wall default. The door is cut in
+// the outline edge from point doorEdge to the next point, in its middle, on every floor of the range.
+struct StairCore {
+    Id id;
+    std::vector<PlanXY> outline;
+    Id fromFloor;
+    Id toFloor;
+    double thickness = kDefaultWallThickness;
+    std::optional<std::string> material;
+    int doorEdge = 0;
+    double doorWidth = 0.9;
+    double doorHeight = 2.1;
+
+    bool operator==(const StairCore&) const = default;
+};
+
 // Everything the user marks on the plan. Saved as plan.json. Floors are listed from the lowest up.
 // roof is the default for every roof section without an entry of its own in roofSections.
 // groundFloor (plan format 8) is the floor at ground level; floors below it in plan order lie below the ground,
@@ -657,6 +679,8 @@ struct Plan {
     std::optional<Id> groundFloor;
     Site site;
     Foundation foundation;
+    // Optional: written to the file only when there are some. A plan without cores builds as before.
+    std::vector<StairCore> stairCores;
 
     bool operator==(const Plan&) const = default;
 };
@@ -683,6 +707,10 @@ const Floor* floorBelow(const Plan& plan, std::string_view floorId);
 // Finds a roof section entry by its id. Null when there is none.
 RoofSection* findRoofSection(Plan& plan, std::string_view id);
 const RoofSection* findRoofSection(const Plan& plan, std::string_view id);
+
+// Finds a stair core by its id. Null when there is none.
+StairCore* findStairCore(Plan& plan, std::string_view id);
+const StairCore* findStairCore(const Plan& plan, std::string_view id);
 
 // Find one object on a floor by its id. Null when there is none.
 Point* findPoint(Floor& floor, std::string_view id);

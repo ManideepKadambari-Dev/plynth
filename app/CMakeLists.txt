@@ -138,6 +138,8 @@ add_executable(plynth WIN32
     src/panels/FurnishGroup.cpp
     src/panels/SlatScreenGroup.h
     src/panels/SlatScreenGroup.cpp
+    src/panels/StairCoreGroup.h
+    src/panels/StairCoreGroup.cpp
     src/panels/OpeningFitGroup.h
     src/panels/OpeningFitGroup.cpp
     src/panels/CanopyGroup.h
