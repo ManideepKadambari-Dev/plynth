@@ -334,29 +334,48 @@ struct AssetCatalog::Impl {
     std::unique_ptr<Database> db;
 
     // One asset from the index. Empty when there is no row.
+    static constexpr const char* kRecordColumns =
+        "id, name, license, source_kind, source_ref, imported_at, width, depth, height, triangles, state, problem, "
+        "thumbnail, thumbnail_error";
+
+    // Reads the columns of kRecordColumns from the current row.
+    static AssetRecord recordFromRow(Statement& s)
+    {
+        AssetRecord r;
+        r.id = s.text(0);
+        r.name = s.text(1);
+        r.license = s.text(2);
+        r.sourceKind = s.text(3);
+        r.sourceReference = s.text(4);
+        r.importedAt = parseSessionTime(s.text(5)).value_or(SessionTime{});
+        r.size = {s.real(6), s.real(7), s.real(8)};
+        r.triangles = s.integer(9);
+        const std::string state = s.text(10);
+        r.state = state == "broken" ? AssetState::Broken : state == "needs_refresh" ? AssetState::NeedsRefresh : AssetState::Ready;
+        r.problem = s.text(11);
+        const std::string thumb = s.text(12);
+        r.thumbnail = thumb == "ok" ? ThumbnailState::Ok : thumb == "failed" ? ThumbnailState::Failed : ThumbnailState::Missing;
+        r.thumbnailError = s.text(13);
+        return r;
+    }
+
+    // Fills the folder and the files that are there.
+    void addFiles(AssetRecord& r) const
+    {
+        r.folder = paths.assetItems / pathFromUtf8(r.id);
+        if (r.thumbnail == ThumbnailState::Ok) r.thumbFile = r.folder / pathFromUtf8(kAssetThumbFileName);
+        std::error_code ec;
+        if (const fs::path fbx = r.folder / pathFromUtf8(kAssetFbxFileName); fs::is_regular_file(fbx, ec)) r.fbxFile = fbx;
+    }
+
     std::optional<AssetRecord> record(const std::string& id) const
     {
         AssetRecord r;
         {
-            Statement s(*db,
-                        "SELECT id, name, license, source_kind, source_ref, imported_at, width, depth, height, triangles, "
-                        "state, problem, thumbnail, thumbnail_error FROM assets WHERE id = ?");
+            Statement s(*db, std::string("SELECT ") + kRecordColumns + " FROM assets WHERE id = ?");
             s.bind(1, id);
             if (!s.step()) return std::nullopt;
-            r.id = s.text(0);
-            r.name = s.text(1);
-            r.license = s.text(2);
-            r.sourceKind = s.text(3);
-            r.sourceReference = s.text(4);
-            r.importedAt = parseSessionTime(s.text(5)).value_or(SessionTime{});
-            r.size = {s.real(6), s.real(7), s.real(8)};
-            r.triangles = s.integer(9);
-            const std::string state = s.text(10);
-            r.state = state == "broken" ? AssetState::Broken : state == "needs_refresh" ? AssetState::NeedsRefresh : AssetState::Ready;
-            r.problem = s.text(11);
-            const std::string thumb = s.text(12);
-            r.thumbnail = thumb == "ok" ? ThumbnailState::Ok : thumb == "failed" ? ThumbnailState::Failed : ThumbnailState::Missing;
-            r.thumbnailError = s.text(13);
+            r = recordFromRow(s);
         }
         {
             Statement s(*db,
@@ -370,10 +389,7 @@ struct AssetCatalog::Impl {
             s.bind(1, id);
             while (s.step()) r.tags.push_back(s.text(0));
         }
-        r.folder = paths.assetItems / pathFromUtf8(id);
-        if (r.thumbnail == ThumbnailState::Ok) r.thumbFile = r.folder / pathFromUtf8(kAssetThumbFileName);
-        std::error_code ec;
-        if (const fs::path fbx = r.folder / pathFromUtf8(kAssetFbxFileName); fs::is_regular_file(fbx, ec)) r.fbxFile = fbx;
+        addFiles(r);
         return r;
     }
 
@@ -743,15 +759,34 @@ std::vector<AssetRecord> AssetCatalog::search(const AssetQuery& query) const
         sql += " ORDER BY a.name COLLATE NOCASE, a.id";
         if (query.limit > 0) sql += " LIMIT " + std::to_string(query.limit);
 
-        std::vector<std::string> ids;
+        sql.replace(0, std::string("SELECT a.id").size(), std::string("SELECT ") + Impl::kRecordColumns);
         {
             Statement s(*impl_->db, sql);
             for (std::size_t i = 0; i < binds.size(); ++i) s.bind(static_cast<int>(i) + 1, binds[i]);
-            while (s.step()) ids.push_back(s.text(0));
+            while (s.step()) out.push_back(Impl::recordFromRow(s));
         }
-        for (const std::string& id : ids) {
-            if (auto r = impl_->record(id)) out.push_back(std::move(*r));
+        // Categories and tags come in one statement each for each batch of results.
+        constexpr std::size_t kBatch = 500;
+        for (std::size_t start = 0; start < out.size(); start += kBatch) {
+            const std::size_t end = std::min(out.size(), start + kBatch);
+            std::string marks;
+            for (std::size_t i = start; i < end; ++i) marks += marks.empty() ? "?" : ", ?";
+            std::map<std::string, std::size_t> at;
+            for (std::size_t i = start; i < end; ++i) at[out[i].id] = i;
+            {
+                Statement s(*impl_->db,
+                            "SELECT ac.asset, ac.category FROM asset_categories ac JOIN categories c ON c.id = ac.category "
+                            "WHERE ac.asset IN (" + marks + ") ORDER BY c.sort, c.id");
+                for (std::size_t i = start; i < end; ++i) s.bind(static_cast<int>(i - start) + 1, out[i].id);
+                while (s.step()) out[at[s.text(0)]].categories.push_back(s.text(1));
+            }
+            {
+                Statement s(*impl_->db, "SELECT asset, tag FROM asset_tags WHERE asset IN (" + marks + ") ORDER BY tag");
+                for (std::size_t i = start; i < end; ++i) s.bind(static_cast<int>(i - start) + 1, out[i].id);
+                while (s.step()) out[at[s.text(0)]].tags.push_back(s.text(1));
+            }
         }
+        for (AssetRecord& r : out) impl_->addFiles(r);
     } catch (const DbError&) {
         out.clear();
     }

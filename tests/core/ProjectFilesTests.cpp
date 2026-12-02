@@ -470,3 +470,30 @@ TEST_CASE("a failed save leaves the old files, no copied images and no temporary
     REQUIRE(countTmpFiles(folder) == 0);
     REQUIRE_FALSE(changed.plan.floors[0].image.value().starts_with("plans/"));
 }
+
+TEST_CASE("an older version file is backed up and a current one is not", "[core][files]") {
+    plynth::test::TempDir temp("older");
+    Project project = makeNewProject();
+    const fs::path folder = temp.path() / "p";
+    plynth::test::requireOk(createProject(project, folder, {}));
+    plynth::test::requireOk(saveProject(project, folder, folder, nullptr));
+    REQUIRE_FALSE(fs::exists(folder / "backup"));
+
+    std::string text;
+    {
+        std::ifstream in(folder / "plan.json", std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    const std::string current = "\"version\": " + std::to_string(kPlanFormatVersion);
+    const std::size_t at = text.find(current);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, current.size(), "\"version\": 1");
+    {
+        std::ofstream out(folder / "plan.json", std::ios::binary);
+        out << text;
+    }
+    SaveReport report;
+    plynth::test::requireOk(saveProject(project, folder, folder, &report));
+    REQUIRE(report.backup.files.size() == 1);
+    REQUIRE(fs::exists(folder / "backup" / "plan.v1.json"));
+}

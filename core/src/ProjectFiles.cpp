@@ -57,20 +57,86 @@ Status withFileName(Status s, const std::string& name)
     return s;
 }
 
+// Reads the top level format and version of a JSON file and stops as soon as it has both, so a large plan is
+// not read to its end.
+class HeaderSax : public Json::json_sax_t {
+public:
+    bool haveFormat = false;
+    bool haveVersion = false;
+    bool versionIsInteger = false;
+    std::string format;
+    long long version = 0;
+
+    bool null() override { return value(); }
+    bool boolean(bool) override { return value(); }
+    bool number_integer(number_integer_t v) override { return number(v, true); }
+    bool number_unsigned(number_unsigned_t v) override { return number(static_cast<long long>(v), true); }
+    bool number_float(number_float_t, const string_t&) override { return number(0, false); }
+    bool string(string_t& v) override
+    {
+        if (depth_ == 1 && key_ == "format") {
+            haveFormat = true;
+            format = v;
+        }
+        return value();
+    }
+    bool binary(binary_t&) override { return value(); }
+    bool start_object(std::size_t) override
+    {
+        ++depth_;
+        return true;
+    }
+    bool end_object() override
+    {
+        --depth_;
+        return value();
+    }
+    bool start_array(std::size_t) override
+    {
+        ++depth_;
+        return true;
+    }
+    bool end_array() override
+    {
+        --depth_;
+        return value();
+    }
+    bool key(string_t& v) override
+    {
+        key_ = v;
+        return true;
+    }
+    bool parse_error(std::size_t, const std::string&, const nlohmann::detail::exception&) override { return false; }
+
+private:
+    // Carries on until both fields are known.
+    bool value() const { return !(haveFormat && haveVersion); }
+    bool number(long long v, bool integer)
+    {
+        if (depth_ == 1 && key_ == "version") {
+            haveVersion = true;
+            versionIsInteger = integer;
+            version = v;
+        }
+        return value();
+    }
+
+    int depth_ = 0;
+    std::string key_;
+};
+
 // The version written in a JSON file of the given format, or 0 when the file is missing, is not JSON, is of
-// another format or has no whole number version.
-long long fileFormatVersion(const fs::path& path, std::string_view format, std::string& text)
+// another format or has no whole number version. Only the start of the file is read.
+long long fileFormatVersion(const fs::path& path, std::string_view format)
 {
     std::error_code ec;
     if (!fs::is_regular_file(path, ec)) return 0;
-    if (!readText(path, text).ok()) return 0;
-    const Json json = Json::parse(text, nullptr, false);
-    if (json.is_discarded() || !json.is_object()) return 0;
-    const auto fit = json.find("format");
-    if (fit == json.end() || !fit->is_string() || fit->get<std::string>() != format) return 0;
-    const auto vit = json.find("version");
-    if (vit == json.end() || !vit->is_number_integer()) return 0;
-    return vit->get<long long>();
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return 0;
+    HeaderSax sax;
+    Json::sax_parse(in, &sax);
+    if (!sax.haveFormat || !sax.haveVersion || !sax.versionIsInteger || sax.format != format) return 0;
+    return sax.version;
 }
 
 // Reads a project from a folder that holds project.json and plan.json. missingCode and missingText say
@@ -238,8 +304,8 @@ Status backUpOlderFiles(const fs::path& folder, UpgradeBackup* backup)
     const fs::path backupDir = folder / pathFromUtf8(kBackupFolderName);
     std::error_code ec;
     for (const Kind& kind : kinds) {
-        std::string text;
-        const long long version = fileFormatVersion(folder / pathFromUtf8(kind.fileName), kind.format, text);
+        const fs::path source = folder / pathFromUtf8(kind.fileName);
+        const long long version = fileFormatVersion(source, kind.format);
         if (version < 1 || version >= kind.currentVersion) continue;
         const fs::path name = pathFromUtf8(kind.fileName);
         fs::path backupName = name.stem();
@@ -247,6 +313,8 @@ Status backUpOlderFiles(const fs::path& folder, UpgradeBackup* backup)
         backupName += name.extension();
         const fs::path target = backupDir / backupName;
         if (fs::exists(target, ec)) continue;
+        std::string text;
+        if (!readText(source, text).ok()) continue;
         copies.push_back({target, std::move(text)});
     }
     if (copies.empty()) return {};

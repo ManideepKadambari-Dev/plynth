@@ -379,3 +379,20 @@ TEST_CASE("two catalogs on one library", "[core][catalog]") {
     query.text = "lamp";
     REQUIRE(lib.catalog->search(query).size() == 1);
 }
+
+TEST_CASE("search gives the same records as asset() for each hit", "[core][catalog]") {
+    TestLibrary lib("cat-search-same");
+    lib.add("chair", "Chair", {"chair", "table"}, {"wood", "oak"});
+    lib.add("lamp", "Lamp", {"table"}, {"metal"});
+    lib.add("rug", "Rug", {}, {});
+    AssetCatalog& c = *lib.catalog;
+    const std::vector<AssetRecord> all = c.search(AssetQuery{});
+    REQUIRE(all.size() == 3);
+    for (const AssetRecord& r : all) REQUIRE(r == *c.asset(r.id));
+    AssetQuery tagged;
+    tagged.tags = {"oak"};
+    REQUIRE(c.search(tagged).size() == 1);
+    AssetQuery limited;
+    limited.limit = 2;
+    REQUIRE(c.search(limited).size() == 2);
+}

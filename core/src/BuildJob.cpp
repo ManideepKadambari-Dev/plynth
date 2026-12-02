@@ -1,3 +1,4 @@
+#include "plynth/core/Rooms.h"
 #include "plynth/core/BuildJob.h"
 
 #include "plynth/core/BuildPreview.h"
@@ -1540,6 +1541,7 @@ BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets,
         const double level = levels[index];
         // Everything worked out for this floor below, up to its collision, is watched for broken outlines.
         RingFaultScope ringFaults;
+        RoomShapeScope roomShapes(floor);
         FloorBuild build;
         build.id = floor.id;
         build.elevation = level;
