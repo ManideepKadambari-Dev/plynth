@@ -1,13 +1,16 @@
+#include "plynth/core/Rooms.h"
 #include "plynth/core/BuildJob.h"
 
 #include "plynth/core/BuildPreview.h"
 #include "plynth/core/Facade.h"
+#include "plynth/core/Flats.h"
 #include "plynth/core/Items.h"
 #include "plynth/core/Materials.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/ProjectJson.h"
 #include "plynth/core/Roofs.h"
 #include "plynth/core/StairAssets.h"
+#include "plynth/core/StairCores.h"
 #include "plynth/core/Stairs.h"
 #include "plynth/core/TrimProfiles.h"
 #include "plynth/core/Storeys.h"
@@ -1356,7 +1359,7 @@ BuildProblem readProblem(const Json& json, const std::string& where)
 
 }
 
-// The problems of how a floor stands: for now, a floor below ground without walls.
+// The problems of how a floor stands: a floor below ground without walls, and the flat problems (Flats.h).
 std::vector<BuildProblem> floorProblems(const Plan& plan, const Floor& floor)
 {
     std::vector<BuildProblem> out;
@@ -1369,6 +1372,7 @@ std::vector<BuildProblem> floorProblems(const Plan& plan, const Floor& floor)
                                                 "ground round it.",
                                    floor.id, {}));
     }
+    for (BuildProblem& problem : flatProblems(plan, floor)) out.push_back(std::move(problem));
     return out;
 }
 
@@ -1506,12 +1510,25 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
 }
 
 // Works out the build plan of a project with the library's generators.
-BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets, const BuildMaterialSource& materials,
+BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, const BuildMaterialSource& materials,
                         const GeneratorLibrary* generators, const std::optional<AddonCache>& addons,
                         const BuildChoices* choices)
 {
+    // Stairs that reach over several floors get their extra flights written into a copy, so everything below treats
+    // them as ordinary stairs. A plan with none is used as it is.
+    Project flights;
+    const bool hasFlights = hasStairFlights(given.plan);
+    if (hasFlights) {
+        flights = given;
+        flights.plan = withStairFlights(given.plan);
+    }
+    const Project& original = hasFlights ? flights : given;
     const StairAssetScan stairScan = scanStairAssets(original, assets);
-    const Project& project = stairScan.any ? stairScan.stripped : original;
+    const Project& scanned = stairScan.any ? stairScan.stripped : original;
+    // Stair cores add their walls, doors and rooms to the floors of their range; a plan without cores is not copied.
+    std::optional<Project> cored;
+    if (!scanned.plan.stairCores.empty()) cored = withStairCores(scanned);
+    const Project& project = cored ? *cored : scanned;
     const std::uint32_t seed = project.settings.variation.seed;
     static const std::vector<AssetChoice> noChoices;
     BuildPlan plan;
@@ -1526,6 +1543,10 @@ BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets,
     const GeneratorLibrary* library = assets ? (generators ? generators : &none) : nullptr;
     GeneratorBuildPlan made = makeGeneratorBuildPlan(project.plan, library, addons);
     std::size_t nextProblem = 0;
+    for (const StairCoreProblem& problem : stairCoreProblems(project.plan)) {
+        plan.problems.push_back(checkProblem(problem.code, problem.error ? BuildSeverity::Error : BuildSeverity::Warning,
+                                             problem.message, {}, problem.core));
+    }
 
     bool anyItems = false;
     for (const Floor& floor : project.plan.floors) anyItems = anyItems || !floor.items.empty();
@@ -1540,6 +1561,7 @@ BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets,
         const double level = levels[index];
         // Everything worked out for this floor below, up to its collision, is watched for broken outlines.
         RingFaultScope ringFaults;
+        RoomShapeScope roomShapes(floor);
         FloorBuild build;
         build.id = floor.id;
         build.elevation = level;
@@ -1570,6 +1592,12 @@ BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets,
                 if (problem.error) refused.insert(problem.stair);
                 stairProblemList.push_back(checkProblem(problem.code, problem.error ? BuildSeverity::Error : BuildSeverity::Warning,
                                                         problem.message, floor.id, problem.stair));
+            }
+            if (const Floor* sourceFloor = findFloor(given.plan, floor.id)) {
+                for (const StairProblem& problem : stairLineUpProblems(given.plan, *sourceFloor)) {
+                    stairProblemList.push_back(
+                        checkProblem(problem.code, BuildSeverity::Warning, problem.message, floor.id, problem.stair));
+                }
             }
             for (const Stair& stair : floor.stairs) {
                 if (refused.count(stair.id)) continue;
@@ -1611,8 +1639,9 @@ BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets,
             for (const StairBuild& below : plan.floors.back().stairs) {
                 if (below.toFloor == floor.id) floorHoles.push_back(below.hole);
             }
+            for (WorldPolygon& shaft : stairCoreShaftHoles(project.plan, index - 1)) floorHoles.push_back(std::move(shaft));
         }
-        std::vector<WorldPolygon> ceilingHoles;
+        std::vector<WorldPolygon> ceilingHoles = stairCoreShaftHoles(project.plan, index);
         // Outside steps arrive on no floor, so they cut nothing.
         for (const StairBuild& own : build.stairs) {
             if (!own.toFloor.empty()) ceilingHoles.push_back(own.hole);

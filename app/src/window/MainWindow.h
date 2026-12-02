@@ -433,6 +433,7 @@ private:
     void addFloor(bool above, const QString& besideFloor);
     void renameFloor(const QString& floorId);
     void removeFloor(const QString& floorId);
+    void copyFloor(const QString& floorId, int count = 0);
     void setGroundFloor(const QString& floorId);
     void stepFloor(int direction);
     void updateAlignAction();

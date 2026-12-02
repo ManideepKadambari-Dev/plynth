@@ -5,6 +5,7 @@
 #include <QQuickWidget>
 #include <QString>
 #include <QStringList>
+#include <QSet>
 #include <QUrl>
 #include <QVariantList>
 #include <QVector3D>
@@ -105,7 +106,8 @@ public:
     void setParts(const QList<Part>& parts, const QVector3D& boundsMin, const QVector3D& boundsMax);
     // Hides roof parts when showRoofs is off, and when cutFloorIndex is 0 or more every part of a floor above it
     // plus the roofs of that floor and the floors above. Roofs of lower floors stay. New bounds frame what is left. A single model without parts is never hidden.
-    void setPartFilter(bool showRoofs, int cutFloorIndex, const QVector3D& boundsMin, const QVector3D& boundsMax);
+    void setPartFilter(bool showRoofs, int cutFloorIndex, const QVector3D& boundsMin, const QVector3D& boundsMax,
+                       const QSet<int>& hiddenFloors = {});
     QVariantList partUrls() const;
     QVariantList partVisible() const { return partVisible_; }
     int partCount() const { return static_cast<int>(parts_.size()); }
@@ -195,6 +197,7 @@ private:
     QVariantList partVisible_;
     bool showRoofs_ = true;
     int cutFloorIndex_ = -1;
+    QSet<int> hiddenFloors_;
     QVector3D boundsMin_;
     QVector3D boundsMax_{1.0f, 1.0f, 1.0f};
     Preset preset_ = Preset::ThreeQuarter;

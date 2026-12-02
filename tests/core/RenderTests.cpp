@@ -113,6 +113,7 @@ struct FakeRenderer {
     const RenderPlan* lastPlan = nullptr;
     RenderOptions lastOptions;
     int lastCut = -2;
+    std::vector<int> lastHidden;
     fs::path lastFbx;
     fs::path lastTemporary;
 
@@ -122,6 +123,7 @@ struct FakeRenderer {
             ++calls;
             lastOptions = shot.plan.options;
             lastCut = shot.plan.cutFloorIndex;
+            lastHidden = shot.plan.hiddenFloorIndexes;
             lastFbx = shot.plan.fbx;
             lastTemporary = shot.temporaryPng;
             if (!answer.ok()) return answer;
@@ -222,6 +224,46 @@ TEST_CASE("the cut floor is looked up in the built plan, not the marked one", "[
     options.cutFloor.reset();
     requireOk(renderBuilding(f.folder, marked, options, fake.get()).status);
     REQUIRE(fake.lastCut == -1);
+}
+
+TEST_CASE("floors can be hidden or listed, and an untouched render hides none", "[render]") {
+    RenderFixture f("render-hide-floors");
+    FakeRenderer fake;
+    RenderOptions options;
+    RenderReport report = renderBuilding(f.folder, f.project, options, fake.get());
+    requireOk(report.status);
+    REQUIRE(fake.lastHidden.empty());
+    REQUIRE(report.hiddenFloors.empty());
+    REQUIRE_FALSE(renderReportToJson(report).contains("hidden_floors"));
+
+    options.hideFloors = {"f1"};
+    report = renderBuilding(f.folder, f.project, options, fake.get());
+    requireOk(report.status);
+    REQUIRE(fake.lastHidden == std::vector<int>{0});
+    REQUIRE(report.hiddenFloors == std::vector<Id>{"f1"});
+    REQUIRE(renderReportToJson(report)["hidden_floors"] == Json::array({"f1"}));
+
+    options.hideFloors.clear();
+    options.showFloors = {"f1"};
+    report = renderBuilding(f.folder, f.project, options, fake.get());
+    requireOk(report.status);
+    REQUIRE(fake.lastHidden == std::vector<int>{1});
+
+    options.cutFloor = "f1";
+    requireOk(renderBuilding(f.folder, f.project, options, fake.get()).status);
+    REQUIRE(fake.lastCut == 0);
+    REQUIRE(fake.lastHidden == std::vector<int>{1});
+
+    options.showFloors = {"f9"};
+    REQUIRE(renderBuilding(f.folder, f.project, options, fake.get()).status.code == ErrorCode::NotFound);
+
+    options.showFloors.clear();
+    options.hideFloors = {"f1", "f2"};
+    REQUIRE(renderBuilding(f.folder, f.project, options, fake.get()).status.code == ErrorCode::InvalidValue);
+
+    options.hideFloors = {"f1"};
+    options.showFloors = {"f2"};
+    REQUIRE(renderBuilding(f.folder, f.project, options, fake.get()).status.code == ErrorCode::InvalidValue);
 }
 
 TEST_CASE("sizes and angles out of range are invalid_value", "[render]") {

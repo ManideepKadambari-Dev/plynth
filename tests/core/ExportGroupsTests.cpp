@@ -275,9 +275,10 @@ TEST_CASE("group rules register once and give their groups after the built in on
     std::vector<std::string> ids;
     for (const ExportGroupRule* rule : allExportGroupRules()) ids.emplace_back(rule->id());
     REQUIRE(ids.size() >= 4);
-    CHECK(ids[0] == "structure");
-    CHECK(ids[1] == "surfaces");
-    CHECK(ids[2] == "furniture");
+    CHECK(ids[0] == "flats");
+    CHECK(ids[1] == "structure");
+    CHECK(ids[2] == "surfaces");
+    CHECK(ids[3] == "furniture");
     CHECK(ids.back() == "test_rule");
 
     Project project = flatProject();

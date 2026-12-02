@@ -7,6 +7,7 @@
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Canopies.h>
 #include <plynth/core/Decks.h>
+#include <plynth/core/StairCores.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/LightStrips.h>
@@ -459,6 +460,18 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         }
         entry.tip = sentences.join(QLatin1Char('\n'));
         overlay.decks.append(entry);
+    }
+    const std::optional<std::size_t> shownIndex = plynth::floorIndex(plan, floor.id);
+    for (const plynth::StairCore& core : plan.stairCores) {
+        const auto range = plynth::stairCoreRange(plan, core);
+        if (!range || !shownIndex || *shownIndex < range->first || *shownIndex > range->second || core.outline.size() < 3)
+            continue;
+        OverlayStairCore entry;
+        entry.id = fromCore(core.id);
+        for (const plynth::PlanXY& p : core.outline)
+            entry.outline << QPointF(p.x * ppm, p.y * ppm);
+        entry.doorEdge = core.doorEdge;
+        overlay.stairCores.append(entry);
     }
     for (const plynth::Railing& railing : floor.railings)
         overlay.railings.append(makeOverlayRailing(floor, railing, ppm));

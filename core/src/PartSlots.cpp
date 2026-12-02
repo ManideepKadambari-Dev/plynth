@@ -5,6 +5,7 @@
 #include "plynth/core/MaterialSlots.h"
 #include "plynth/core/Project.h"
 #include "plynth/core/Roofs.h"
+#include "plynth/core/Stairs.h"
 
 #include <algorithm>
 #include <cctype>
@@ -293,9 +294,9 @@ void addSlab(Collector& c, const Floor& floor)
 
 // Stairs and the railings and guards of stairs. A stair built from an asset keeps the asset's own slots, so it gets no
 // Stair_<id>.
-void addStairs(Collector& c, const Floor& floor)
+void addStairs(Collector& c, const Plan& plan, const Floor& floor)
 {
-    for (const Stair& stair : floor.stairs) {
+    for (const Stair& stair : stairsOnFloor(plan, floor)) {
         const std::string object = floor.id + "_" + stair.id + "_Stair";
         if (c.find(object)) {
             c.claim(object);
@@ -518,7 +519,7 @@ std::vector<PartSlot> partSlots(const Plan& builtPlan, const std::vector<BuiltMa
         addThresholds(collector, floor);
         addRooms(collector, floor);
         addSlab(collector, floor);
-        addStairs(collector, floor);
+        addStairs(collector, builtPlan, floor);
         addPlanRailings(collector, floor);
         addRoofs(collector, floor, roofSource.roofsOf(i));
         addTrim(collector, floor);

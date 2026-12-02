@@ -20,7 +20,9 @@
 #include "panels/RailingGroup.h"
 #include "panels/OpeningFitGroup.h"
 #include "panels/FurnishGroup.h"
+#include "panels/FlatsGroup.h"
 #include "panels/SlatScreenGroup.h"
+#include "panels/StairCoreGroup.h"
 #include "panels/StairAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "document/Selection.h"
@@ -371,8 +373,17 @@ void PropertiesPanel::buildNothingPage()
 
     buildFloorSection(grid);
 
+    flatsGroup_ = new FlatsGroup(document_, controller_, this);
+    flatsGroup_->buildFloorSection(grid);
+    for (QWidget* editor : flatsGroup_->editors())
+        editors_.push_back(editor);
+
     foundationGroup_ = new FoundationGroup(document_, controller_, grid, materialHooks(), this);
     for (QWidget* editor : foundationGroup_->editors())
+        editors_.push_back(editor);
+
+    stairCoreGroup_ = new StairCoreGroup(document_, controller_, grid, this);
+    for (QWidget* editor : stairCoreGroup_->editors())
         editors_.push_back(editor);
 
     addMaterialSection(grid, tr("Roof default"));
@@ -594,6 +605,19 @@ void PropertiesPanel::buildStairPage()
     stairRailing_->setToolTip(tr("Build the railings of this stair. Turn it off for low steps that need none."));
     grid->addWidget(stairRailing_, grid->rowCount(), 1);
     editors_.push_back(stairRailing_);
+    stairReach_ = addComboRow(grid, tr("Reaches"),
+                              tr("The floor this stair finally reaches. Above the next floor, a lined up flight of the same stair "
+                                 "stands on every floor in between, with a hole through each slab."),
+                              &stairReachLabel_);
+    stairLandingStart_ = addSpinRow(grid, tr("Start landing"), 0.0, plynth::kMaxStairLanding, 0.1,
+                                    tr("Depth of a flat landing before the first step, at the floor's level. None builds no landing."),
+                                    &stairLandingStartLabel_);
+    stairLandingStart_->setSpecialValueText(tr("none"));
+    stairLandingEnd_ = addSpinRow(grid, tr("End landing"), 0.0, plynth::kMaxStairLanding, 0.1,
+                                  tr("Depth of a flat landing after the last step, at the level reached, inside the hole of the "
+                                     "floor above. None builds no landing."),
+                                  &stairLandingEndLabel_);
+    stairLandingEnd_->setSpecialValueText(tr("none"));
     stairSlope_ = addLabelRow(grid, tr("Slope"));
     stairSlope_->setToolTip(tr("How steep the ramp is: its rise over its length, at most %1 %")
                                 .arg(plynth::kMaxRampSlope * 100.0, 0, 'f', 0));
@@ -645,6 +669,30 @@ void PropertiesPanel::buildStairPage()
                 stair.rise = value;
         });
     });
+    connect(stairReach_, &QComboBox::activated, this, [this](int index) {
+        const std::string floor = stairReach_->itemData(index).toString().toStdString();
+        editStair([floor](plynth::Stair& stair) {
+            if (floor.empty())
+                stair.toFloor.reset();
+            else
+                stair.toFloor = floor;
+        });
+    });
+    const auto landingEdit = [this](QDoubleSpinBox* spin, std::optional<double> plynth::Stair::*field) {
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [this, spin, field](double value) {
+            const double depth = value <= 0.0 ? 0.0 : std::max(value, plynth::kMinStairLanding);
+            editStair([depth, field](plynth::Stair& stair) {
+                if (depth <= 0.0)
+                    (stair.*field).reset();
+                else
+                    stair.*field = depth;
+            });
+            if (value > 0.0 && value < plynth::kMinStairLanding)
+                setSpin(spin, plynth::kMinStairLanding);
+        });
+    };
+    landingEdit(stairLandingStart_, &plynth::Stair::landingStart);
+    landingEdit(stairLandingEnd_, &plynth::Stair::landingEnd);
     connect(stairCheeks_, &QCheckBox::clicked, this, [this](bool on) {
         editStair([on](plynth::Stair& stair) { stair.cheeks = on; });
     });
@@ -726,6 +774,37 @@ void PropertiesPanel::refreshStair()
     stairTurnLabel_->setVisible(usesTurn);
     stairTurn_->setCurrentIndex(stair->turn == plynth::StairTurn::Left ? 0 : 1);
 
+    {
+        const QSignalBlocker reach(stairReach_);
+        stairReach_->clear();
+        stairReach_->addItem(tr("Next floor"), QString());
+        const std::optional<std::size_t> from = plynth::floorIndex(document_.plan(), floor->id);
+        if (from) {
+            for (std::size_t i = *from + 2; i < document_.plan().floors.size(); ++i) {
+                const plynth::Floor& f = document_.plan().floors[i];
+                stairReach_->addItem(floorName(f), fromCore(f.id));
+            }
+        }
+        if (stair->toFloor) {
+            int at = stairReach_->findData(fromCore(*stair->toFloor));
+            if (at < 0) {
+                stairReach_->addItem(tr("%1 (not available)").arg(fromCore(*stair->toFloor)), fromCore(*stair->toFloor));
+                at = stairReach_->count() - 1;
+            }
+            stairReach_->setCurrentIndex(at);
+        } else {
+            stairReach_->setCurrentIndex(0);
+        }
+    }
+    const bool landings = !stair->rise && !stair->asset && stair->type != plynth::kSpiralStairId &&
+                          stair->type != plynth::kRampStairId;
+    for (QWidget* w : {static_cast<QWidget*>(stairReach_), static_cast<QWidget*>(stairReachLabel_)})
+        w->setVisible(!stair->rise);
+    for (QWidget* w : {static_cast<QWidget*>(stairLandingStart_), static_cast<QWidget*>(stairLandingStartLabel_),
+                       static_cast<QWidget*>(stairLandingEnd_), static_cast<QWidget*>(stairLandingEndLabel_)})
+        w->setVisible(landings);
+    setSpin(stairLandingStart_, stair->landingStart.value_or(0.0));
+    setSpin(stairLandingEnd_, stair->landingEnd.value_or(0.0));
     stairAssetGroup_->refresh();
     // An asset stair brings its own steps, cheeks and railings, so the rows about them are hidden.
     const bool assetStair = stair->asset.has_value();
@@ -1358,6 +1437,12 @@ void PropertiesPanel::buildRoomPage()
     roomArea_ = addLabelRow(grid, tr("Area"));
     roomArea_->setToolTip(tr("Floor area inside the walls"));
     roomWalls_ = addLabelRow(grid, tr("Walls"));
+    {
+        const std::size_t before = flatsGroup_->editors().size();
+        flatsGroup_->buildRoomRow(grid);
+        for (std::size_t i = before; i < flatsGroup_->editors().size(); ++i)
+            editors_.push_back(flatsGroup_->editors()[i]);
+    }
 
     roomDressing_ = new QCheckBox(tr("Set dressing"), grid->parentWidget());
     roomDressing_->setFont(t.uiFont(t.sizeNormal()));
@@ -1613,6 +1698,7 @@ void PropertiesPanel::refreshRoom()
         const QSignalBlocker blocker(roomDressing_);
         roomDressing_->setChecked(room->dressing);
     }
+    flatsGroup_->refreshRoom(*floor, *room);
     refreshMaterialRows(kRoomPage);
     furnishGroup_->refresh();
 }
@@ -2221,6 +2307,8 @@ void PropertiesPanel::refreshNothing()
     variationGroup_->refresh();
     lightingGroup_->refresh();
     foundationGroup_->refresh();
+    stairCoreGroup_->refresh();
+    flatsGroup_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;
     newWallSpin_->setVisible(wallTool);
@@ -2382,6 +2470,12 @@ void PropertiesPanel::buildOpeningPage()
     openingSill_ = addKeyedSpinRow(grid, tr("Sill"), 0.0, 100.0, 0.05, tr("Height of the bottom of the opening above the floor"));
     openingWidth_ = addKeyedSpinRow(grid, tr("Width"), 0.01, 100.0, 0.05, tr("Width of the opening along the wall"));
     openingHeight_ = addKeyedSpinRow(grid, tr("Height"), 0.01, 100.0, 0.05, tr("Height of the opening"));
+    {
+        const std::size_t before = flatsGroup_->editors().size();
+        flatsGroup_->buildDoorRow(grid);
+        for (std::size_t i = before; i < flatsGroup_->editors().size(); ++i)
+            editors_.push_back(flatsGroup_->editors()[i]);
+    }
     fillGroup_ = new OpeningFillGroup(controller_, selection_, grid, this);
     editors_.insert(editors_.end(), fillGroup_->editors().begin(), fillGroup_->editors().end());
     fitGroup_ = new OpeningFitGroup(controller_, selection_, grid, this);
@@ -2586,6 +2680,7 @@ void PropertiesPanel::refreshOpening()
     setSpin(openingHeight_, opening->height);
     fillGroup_->refresh(*floor, *opening);
     fitGroup_->refresh(*floor, *opening);
+    flatsGroup_->refreshDoor(*floor, *opening);
     // With a fill of its own the opening needs no catalog asset, so the Asset row shows only to clear a chosen one.
     const bool framed = opening->type != plynth::OpeningType::Plain &&
                         (!plynth::openingFill(*opening).has_value() || opening->frame.has_value());

@@ -3,6 +3,7 @@
 #include "ClipperInclude.h"
 #include "PlanRingClean.h"
 #include "plynth/core/Rooms.h"
+#include "plynth/core/StairCores.h"
 #include "plynth/core/Stairs.h"
 #include "plynth/core/WallGeometry.h"
 
@@ -269,11 +270,12 @@ SlabBuild slabBuild(const Plan& plan, std::size_t floorIndex, const std::vector<
     slab.top = slab.bottom + floor.slabThickness;
 
     Clipper2Lib::PathsD holes;
-    for (const Stair& stair : floor.stairs) {
+    for (const Stair& stair : stairsOnFloor(plan, floor)) {
         if (stair.rise) continue;
         const StairLayout layout = stairLayout(plan, floor, stair);
         if (layout.status.ok() && layout.footprint.size() >= 3) holes.push_back(toPath(layout.footprint));
     }
+    for (const std::vector<Vec2>& shaft : stairCoreShafts(plan, floorIndex)) holes.push_back(toPath(shaft));
 
     std::vector<PlanArea> own = floorFootprint(floor);
     Clipper2Lib::PathsD cover = pathsOf(own);

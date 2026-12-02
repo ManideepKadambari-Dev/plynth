@@ -396,7 +396,8 @@ StairAsset readStairAsset(const Json& j, const std::string& where)
 // Reads one stair.
 Stair readStair(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"id", "type", "x", "y", "rotation", "width", "turn", "material", "rise", "cheeks", "railing", "asset"});
+    expectObject(j, where, {"id", "type", "x", "y", "rotation", "width", "turn", "material", "rise", "cheeks", "railing", "asset",
+                          "to_floor", "landing_start", "landing_end"});
     Stair st;
     st.id = getString(j, "id", where);
     if (j.contains("type")) st.type = getString(j, "type", where);
@@ -414,6 +415,9 @@ Stair readStair(const Json& j, const std::string& where)
     st.cheeks = getBoolOr(j, "cheeks", where, false);
     st.railing = getBoolOr(j, "railing", where, true);
     if (auto ait = j.find("asset"); ait != j.end() && !ait->is_null()) st.asset = readStairAsset(*ait, child(where, "asset"));
+    st.toFloor = getOptionalString(j, "to_floor", where);
+    st.landingStart = getOptionalNumber(j, "landing_start", where);
+    st.landingEnd = getOptionalNumber(j, "landing_end", where);
     return st;
 }
 
@@ -466,6 +470,25 @@ RoofSection readRoofSection(const Json& j, const std::string& where)
     r.settings = readRoofSettings(*sit, child(where, "settings"));
     r.material = getOptionalString(j, "material", where);
     return r;
+}
+
+// Reads one stair core.
+StairCore readStairCore(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"id", "outline", "from_floor", "to_floor", "thickness", "material", "door_edge", "door_width", "door_height"});
+    StairCore c;
+    c.id = getString(j, "id", where);
+    c.outline = readXYList(j, "outline", where, true);
+    c.fromFloor = getString(j, "from_floor", where);
+    c.toFloor = getString(j, "to_floor", where);
+    c.thickness = getNumberOr(j, "thickness", where, c.thickness);
+    c.material = getOptionalString(j, "material", where);
+    const double edge = getNumberOr(j, "door_edge", where, 0.0);
+    if (edge != std::floor(edge) || edge < 0.0 || edge > 100000.0) refuse("The door edge must be a whole number.", child(where, "door_edge"));
+    c.doorEdge = static_cast<int>(edge);
+    c.doorWidth = getNumberOr(j, "door_width", where, c.doorWidth);
+    c.doorHeight = getNumberOr(j, "door_height", where, c.doorHeight);
+    return c;
 }
 
 // Turns roof settings into their JSON form.
@@ -557,6 +580,23 @@ SlatScreen readSlatScreen(const Json& j, const std::string& where)
     if (j.contains("direction")) s.direction = getString(j, "direction", where);
     s.material = getOptionalString(j, "material", where);
     return s;
+}
+
+// Reads one flat.
+Flat readFlat(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"id", "name", "rooms", "front_door"});
+    Flat f;
+    f.id = getString(j, "id", where);
+    f.name = getString(j, "name", where);
+    const Json* rooms = getArray(j, "rooms", where, true);
+    for (std::size_t i = 0; i < rooms->size(); ++i) {
+        const std::string at = child(child(where, "rooms"), std::to_string(i));
+        if (!(*rooms)[i].is_string()) refuse("This value must be text.", at);
+        f.rooms.push_back((*rooms)[i].get<std::string>());
+    }
+    f.frontDoor = getOptionalString(j, "front_door", where);
+    return f;
 }
 
 // Reads one dormer.
@@ -779,6 +819,26 @@ Json canopiesToJson(const std::vector<Canopy>& canopies)
     return out;
 }
 
+// Turns the stair cores into their JSON form.
+Json stairCoresToJson(const std::vector<StairCore>& cores)
+{
+    Json out = Json::array();
+    for (const StairCore& c : cores) {
+        Json jc = Json::object();
+        jc["id"] = c.id;
+        jc["outline"] = xyListToJson(c.outline);
+        jc["from_floor"] = c.fromFloor;
+        jc["to_floor"] = c.toFloor;
+        jc["thickness"] = c.thickness;
+        jc["material"] = optionalText(c.material);
+        jc["door_edge"] = c.doorEdge;
+        jc["door_width"] = c.doorWidth;
+        jc["door_height"] = c.doorHeight;
+        out.push_back(std::move(jc));
+    }
+    return out;
+}
+
 // Writes the slat screens of a floor.
 Json slatScreensToJson(const std::vector<SlatScreen>& screens)
 {
@@ -799,6 +859,23 @@ Json slatScreensToJson(const std::vector<SlatScreen>& screens)
         js["direction"] = s.direction;
         js["material"] = optionalText(s.material);
         out.push_back(std::move(js));
+    }
+    return out;
+}
+
+// Writes the flats of a floor.
+Json flatsToJson(const std::vector<Flat>& flats)
+{
+    Json out = Json::array();
+    for (const Flat& f : flats) {
+        Json jf = Json::object();
+        jf["id"] = f.id;
+        jf["name"] = f.name;
+        Json rooms = Json::array();
+        for (const Id& room : f.rooms) rooms.push_back(room);
+        jf["rooms"] = std::move(rooms);
+        jf["front_door"] = optionalText(f.frontDoor);
+        out.push_back(std::move(jf));
     }
     return out;
 }
@@ -907,7 +984,7 @@ Floor readFloor(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"id", "name", "image", "ceiling_height", "points", "walls", "rooms", "openings", "items",
                          "slab_thickness", "image_offset", "stairs", "lights", "decks", "railings", "canopies", "dormers",
-                         "light_strips", "slat_screens"});
+                         "light_strips", "slat_screens", "flats"});
     Floor f;
     f.id = getString(j, "id", where);
     f.name = j.contains("name") ? getString(j, "name", where) : f.id;
@@ -933,6 +1010,7 @@ Floor readFloor(const Json& j, const std::string& where)
     f.dormers = readList<Dormer>(j, "dormers", where, readDormer);
     f.lightStrips = readList<LightStrip>(j, "light_strips", where, readLightStrip);
     f.slatScreens = readList<SlatScreen>(j, "slat_screens", where, readSlatScreen);
+    f.flats = readList<Flat>(j, "flats", where, readFlat);
     return f;
 }
 
@@ -1135,6 +1213,9 @@ Json planToJson(const Plan& plan)
             } else {
                 js["asset"] = nullptr;
             }
+            if (st.toFloor) js["to_floor"] = *st.toFloor;
+            if (st.landingStart) js["landing_start"] = *st.landingStart;
+            if (st.landingEnd) js["landing_end"] = *st.landingEnd;
             stairs.push_back(std::move(js));
         }
         jf["stairs"] = std::move(stairs);
@@ -1157,6 +1238,7 @@ Json planToJson(const Plan& plan)
         jf["dormers"] = dormersToJson(f.dormers);
         jf["light_strips"] = lightStripsToJson(f.lightStrips);
         if (!f.slatScreens.empty()) jf["slat_screens"] = slatScreensToJson(f.slatScreens);
+        if (!f.flats.empty()) jf["flats"] = flatsToJson(f.flats);
         floors.push_back(std::move(jf));
     }
     out["floors"] = std::move(floors);
@@ -1176,6 +1258,7 @@ Json planToJson(const Plan& plan)
     out["ground_floor"] = optString(plan.groundFloor);
     out["site"] = siteToJson(plan.site);
     out["foundation"] = foundationToJson(plan.foundation);
+    if (!plan.stairCores.empty()) out["stair_cores"] = stairCoresToJson(plan.stairCores);
     return out;
 }
 
@@ -1186,7 +1269,8 @@ PlanRead planFromJson(const Json& json)
     try {
         Json copy = json;
         prepare(copy, kPlanFormatName, kPlanFormatVersion, planMigrations(), result.fileVersion, result.migrated);
-        expectObject(copy, "", {"format", "version", "scale", "floors", "roof", "roof_sections", "ground_floor", "site", "foundation"});
+        expectObject(copy, "", {"format", "version", "scale", "floors", "roof", "roof_sections", "ground_floor", "site", "foundation",
+                              "stair_cores"});
 
         Plan plan;
         auto sit = copy.find("scale");
@@ -1207,6 +1291,7 @@ PlanRead planFromJson(const Json& json)
         plan.groundFloor = getOptionalString(copy, "ground_floor", "");
         if (auto siteIt = copy.find("site"); siteIt != copy.end()) plan.site = readSite(*siteIt, "/site");
         if (auto fit = copy.find("foundation"); fit != copy.end()) plan.foundation = readFoundation(*fit, "/foundation");
+        plan.stairCores = readList<StairCore>(copy, "stair_cores", "", readStairCore);
         if (Status s = checkPlan(plan); !s.ok()) {
             refuse(s.message, s.where);
         }
@@ -1734,6 +1819,12 @@ Status migratePlan7To8(Json& json)
     return {};
 }
 
+// Version 9 to 10: nothing to add. A plan without "stair_cores" and "flats" has none.
+Status migratePlan9To10(Json&)
+{
+    return {};
+}
+
 // Version 8 to 9: openings get their fit, trim and depth, items their materials and hidden parts, and railings
 // their post and panel assets.
 Status migratePlan8To9(Json& json)
@@ -1799,7 +1890,7 @@ Status migrateProject6To7(Json& json)
 std::span<const Migration> planMigrations()
 {
     static const std::vector<Migration> steps = {{1, migratePlan1To2}, {2, migratePlan2To3}, {3, migratePlan3To4}, {4, migratePlan4To5}, {5, migratePlan5To6},
-                                                  {6, migratePlan6To7}, {7, migratePlan7To8}, {8, migratePlan8To9}};
+                                                  {6, migratePlan6To7}, {7, migratePlan7To8}, {8, migratePlan8To9}, {9, migratePlan9To10}};
     return steps;
 }
 

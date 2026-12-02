@@ -217,11 +217,13 @@ void ModelView::continueHold()
     }
 }
 
-// Says which parts show for the roof switch and the cut floor, then frames what is left.
-void ModelView::setPartFilter(bool showRoofs, int cutFloorIndex, const QVector3D& boundsMin, const QVector3D& boundsMax)
+// Says which parts show for the roof switch, the cut floor and the hidden floors, then frames what is left.
+void ModelView::setPartFilter(bool showRoofs, int cutFloorIndex, const QVector3D& boundsMin, const QVector3D& boundsMax,
+                              const QSet<int>& hiddenFloors)
 {
     showRoofs_ = showRoofs;
     cutFloorIndex_ = cutFloorIndex;
+    hiddenFloors_ = hiddenFloors;
     updateVisibility();
     if (boundsMin != boundsMin_ || boundsMax != boundsMax_) {
         boundsMin_ = boundsMin;
@@ -235,7 +237,7 @@ void ModelView::updateVisibility()
 {
     QVariantList flags;
     for (const Part& part : parts_) {
-        bool show = true;
+        bool show = !hiddenFloors_.contains(part.floorIndex);
         if (part.roof && (!showRoofs_ || (cutFloorIndex_ >= 0 && part.floorIndex >= cutFloorIndex_)))
             show = false;
         if (part.slab && cutFloorIndex_ >= 0 && part.floorIndex >= cutFloorIndex_)

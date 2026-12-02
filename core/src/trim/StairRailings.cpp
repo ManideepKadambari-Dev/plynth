@@ -50,6 +50,13 @@ OnLine nearestOn(const std::vector<Vec2>& line, Vec2 p)
     return best;
 }
 
+// The unit direction from one point to another.
+Vec2 unitFrom(Vec2 a, Vec2 b)
+{
+    const double len = distance(a, b);
+    return len > 1e-12 ? Vec2{(b.x - a.x) / len, (b.y - a.y) / len} : Vec2{1.0, 0.0};
+}
+
 // Says whether a plan position is within the gap of a wall's face on a floor.
 bool nearWall(const Floor& floor, Vec2 p)
 {
@@ -136,6 +143,7 @@ StairRailing stairSides(const Floor& floor, const Stair& stair, const StairLayou
     Vec2 column;
     bool hasColumn = false;
     for (const StairStep& s : layout.steps) {
+        if (s.bottom < 0.0) continue; // the start landing is below the floor's level and has no railing
         if (s.part == StairPart::Column) {
             column = centroidOf(s.outline);
             hasColumn = true;
@@ -150,17 +158,35 @@ StairRailing stairSides(const Floor& floor, const Stair& stair, const StairLayou
         std::vector<Vec3> path;
         std::vector<Vec2> planPoints;
         double far = 0.0;
-        auto add = [&](Vec2 at, Vec2 direction, double top) {
-            const Vec2 r = rightOf(direction);
-            const Vec2 p{at.x + r.x * side * reach, at.y + r.y * side * reach};
+        auto addPoint = [&](Vec2 p, double top) {
             planPoints.push_back(p);
             const Vec2 w = planToWorld(p);
             path.push_back({w.x, w.y, elevation + top + settings.railingHeight});
             if (hasColumn) far += distance(p, column);
         };
+        auto add = [&](Vec2 at, Vec2 direction, double top) {
+            const Vec2 r = rightOf(direction);
+            addPoint({at.x + r.x * side * reach, at.y + r.y * side * reach}, top);
+        };
         add(layout.walkLine.front(), nearestOn(layout.walkLine, layout.walkLine.front()).direction,
             stairStepTopAt(*steps.front(), layout.walkLine.front()));
         for (const StairStep* s : steps) {
+            if (s->part == StairPart::Landing) {
+                bool turned = false;
+                for (std::size_t i = 1; i + 1 < layout.walkLine.size(); ++i) {
+                    if (!insidePolygon(layout.walkLine[i], s->outline)) continue;
+                    const Vec2 r0 = rightOf(unitFrom(layout.walkLine[i - 1], layout.walkLine[i]));
+                    const Vec2 r1 = rightOf(unitFrom(layout.walkLine[i], layout.walkLine[i + 1]));
+                    const double k = 1.0 + r0.x * r1.x + r0.y * r1.y;
+                    if (k < 1e-6) continue;
+                    const Vec2 miter{(r0.x + r1.x) / k, (r0.y + r1.y) / k};
+                    const Vec2 c = layout.walkLine[i];
+                    addPoint({c.x + miter.x * side * reach, c.y + miter.y * side * reach},
+                             stairStepTopAt(*s, c));
+                    turned = true;
+                }
+                if (turned) continue;
+            }
             const OnLine on = nearestOn(layout.walkLine, centroidOf(s->outline));
             add(on.position, on.direction, stairStepTopAt(*s, on.position));
         }

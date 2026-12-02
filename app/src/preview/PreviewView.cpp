@@ -418,14 +418,21 @@ void PreviewView::applyFilter()
     QVector3D high = high_;
     if (cut >= 0 && static_cast<size_t>(cut) < cutHigh_.size())
         high = QVector3D(high_.x(), cutHigh_[static_cast<size_t>(cut)].y(), high_.z());
-    scene_->setPartFilter(showRoofs_, cut, low_, high);
+    QSet<int> hidden;
+    for (const QString& id : std::as_const(hiddenFloorIds_)) {
+        const auto it = std::find(floorIds_.begin(), floorIds_.end(), id.toStdString());
+        if (it != floorIds_.end())
+            hidden.insert(static_cast<int>(it - floorIds_.begin()));
+    }
+    scene_->setPartFilter(showRoofs_, cut, low_, high, hidden);
 }
 
-// Remembers the roof and cut choices and applies them.
-void PreviewView::setRoofOptions(bool showRoofs, const QString& cutFloorId)
+// Remembers the roof, cut and hidden floor choices and applies them.
+void PreviewView::setRoofOptions(bool showRoofs, const QString& cutFloorId, const QStringList& hiddenFloorIds)
 {
     showRoofs_ = showRoofs;
     cutFloorId_ = cutFloorId;
+    hiddenFloorIds_ = hiddenFloorIds;
     applyFilter();
 }
 

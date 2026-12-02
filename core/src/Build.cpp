@@ -441,6 +441,11 @@ std::optional<Vec2> problemPosition(const Plan& plan, const BuildProblem& proble
 {
     if (problem.object.empty()) return std::nullopt;
     if (const RoofSection* entry = findRoofSection(plan, problem.object)) return Vec2{entry->x, entry->y};
+    if (const StairCore* core = findStairCore(plan, problem.object)) {
+        std::vector<Vec2> ring;
+        for (const PlanXY& p : core->outline) ring.push_back({p.x, p.y});
+        return middleOfRing(ring);
+    }
     if (problem.code == "floor_overhang" && findFloor(plan, problem.object)) return overhangPosition(plan, problem.object);
     const Floor* floor = findFloorContaining(plan, problem.object);
     if (!floor) return std::nullopt;

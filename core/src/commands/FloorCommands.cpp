@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <set>
 
 #include <string>
 #include <utility>
@@ -79,7 +81,7 @@ Status SetScaleCommand::apply(Project& project)
     moved_ = false;
     previousFloors_.clear();
     if (keep_ == ScaleKeep::ImagePositions && previous_ && pixelsPerMetre_ && *previous_ != *pixelsPerMetre_) {
-        bool hasMarks = !project.plan.roofSections.empty();
+        bool hasMarks = !project.plan.roofSections.empty() || !project.plan.stairCores.empty();
         for (const Floor& f : project.plan.floors) {
             if (!f.points.empty() || !f.openings.empty() || !f.items.empty() || !f.stairs.empty() || !f.lights.empty() ||
                 !f.lightStrips.empty()) {
@@ -90,6 +92,7 @@ Status SetScaleCommand::apply(Project& project)
             const double factor = *previous_ / *pixelsPerMetre_;
             previousFloors_ = project.plan.floors;
             previousRoofSections_ = project.plan.roofSections;
+            previousCores_ = project.plan.stairCores;
             for (Floor& f : project.plan.floors) {
                 const ImageOffset o = f.imageOffset;
                 const auto about = [&](double& x, double& y) {
@@ -112,6 +115,14 @@ Status SetScaleCommand::apply(Project& project)
                 r.x = o.x + (r.x - o.x) * factor;
                 r.y = o.y + (r.y - o.y) * factor;
             }
+            for (StairCore& c : project.plan.stairCores) {
+                const Floor* f = findFloor(project.plan, c.fromFloor);
+                const ImageOffset o = f ? f->imageOffset : ImageOffset{};
+                for (PlanXY& p : c.outline) {
+                    p.x = o.x + (p.x - o.x) * factor;
+                    p.y = o.y + (p.y - o.y) * factor;
+                }
+            }
             moved_ = true;
         }
     }
@@ -126,6 +137,7 @@ void SetScaleCommand::undo(Project& project)
     if (moved_) {
         project.plan.floors = previousFloors_;
         project.plan.roofSections = previousRoofSections_;
+        project.plan.stairCores = previousCores_;
     }
 }
 
@@ -511,6 +523,271 @@ bool SetFloorImageOffsetCommand::mergeWith(const Command& next)
     }
     offset_ = other->offset_;
     return true;
+}
+
+}
+
+namespace plynth {
+
+namespace {
+
+using IdMap = std::map<Id, Id>;
+
+// The copy of an id, or the id itself when it was not copied.
+Id mapped(const IdMap& map, const Id& id)
+{
+    const auto it = map.find(id);
+    return it == map.end() ? id : it->second;
+}
+
+std::optional<Id> mapped(const IdMap& map, const std::optional<Id>& id)
+{
+    if (!id) return id;
+    return mapped(map, *id);
+}
+
+// Says whether a floor holds any object.
+bool hasContent(const Floor& f)
+{
+    return !(f.points.empty() && f.walls.empty() && f.rooms.empty() && f.openings.empty() && f.items.empty() &&
+             f.stairs.empty() && f.lights.empty() && f.decks.empty() && f.railings.empty() && f.canopies.empty() &&
+             f.dormers.empty() && f.lightStrips.empty() && f.slatScreens.empty() && f.flats.empty());
+}
+
+// Fills the empty floor at index with a copy of src, giving every object a fresh id. Each object goes into the plan
+// as soon as it has its id, so the next id never clashes with it.
+void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std::vector<SkippedStair>& skipped)
+{
+    const auto fresh = [&](std::string_view prefix) { return newId(plan, prefix); };
+    const auto floor = [&]() -> Floor& { return plan.floors[index]; };
+    floor().image = src.image;
+    floor().ceilingHeight = src.ceilingHeight;
+    floor().slabThickness = src.slabThickness;
+    floor().imageOffset = src.imageOffset;
+
+    IdMap points, walls, rooms, openings, items, stairs, decks;
+    for (const Point& p : src.points) {
+        Point c = p;
+        c.id = fresh(kPointIdPrefix);
+        points[p.id] = c.id;
+        floor().points.push_back(std::move(c));
+    }
+    for (const Wall& w : src.walls) {
+        Wall c = w;
+        c.id = fresh(kWallIdPrefix);
+        walls[w.id] = c.id;
+        c.from = mapped(points, w.from);
+        c.to = mapped(points, w.to);
+        floor().walls.push_back(c);
+        for (std::size_t i = 0; i < w.cladding.size(); ++i) {
+            floor().walls.back().cladding[i].id = fresh(kCladdingIdPrefix);
+        }
+    }
+    for (const Room& r : src.rooms) {
+        Room c = r;
+        c.id = fresh(kRoomIdPrefix);
+        rooms[r.id] = c.id;
+        for (Id& wall : c.walls) wall = mapped(walls, wall);
+        floor().rooms.push_back(std::move(c));
+    }
+    for (const Opening& o : src.openings) {
+        Opening c = o;
+        c.id = fresh(kOpeningIdPrefix);
+        openings[o.id] = c.id;
+        c.wall = mapped(walls, o.wall);
+        floor().openings.push_back(std::move(c));
+    }
+    for (const Flat& f : src.flats) {
+        Flat c = f;
+        c.id = fresh(kFlatIdPrefix);
+        for (Id& room : c.rooms) room = mapped(rooms, room);
+        c.frontDoor = mapped(openings, f.frontDoor);
+        floor().flats.push_back(std::move(c));
+    }
+    for (const Item& it : src.items) {
+        Item c = it;
+        c.id = fresh(kItemIdPrefix);
+        items[it.id] = c.id;
+        c.room = mapped(rooms, it.room);
+        c.wall = mapped(walls, it.wall);
+        floor().items.push_back(std::move(c));
+    }
+    for (Item& it : floor().items) it.on = mapped(items, it.on);
+    for (const Stair& s : src.stairs) {
+        if (top && !s.rise) {
+            skipped.push_back({floor().id, s.id});
+            continue;
+        }
+        Stair c = s;
+        c.id = fresh(kStairIdPrefix);
+        stairs[s.id] = c.id;
+        if (c.toFloor) {
+            const auto reaches = floorIndex(plan, *c.toFloor);
+            if (!reaches || *reaches <= index) {
+                c.toFloor.reset();
+                skipped.push_back({floor().id, s.id, true});
+            }
+        }
+        floor().stairs.push_back(std::move(c));
+    }
+    for (const LightMarker& l : src.lights) {
+        LightMarker c = l;
+        c.id = fresh(kLightIdPrefix);
+        c.room = mapped(rooms, l.room);
+        floor().lights.push_back(std::move(c));
+    }
+    for (const Deck& d : src.decks) {
+        Deck c = d;
+        c.id = fresh(kDeckIdPrefix);
+        decks[d.id] = c.id;
+        floor().decks.push_back(std::move(c));
+    }
+    for (const Railing& r : src.railings) {
+        Railing c = r;
+        c.id = fresh(kRailingIdPrefix);
+        c.host = mapped(decks, r.host);
+        floor().railings.push_back(std::move(c));
+    }
+    for (const Canopy& k : src.canopies) {
+        Canopy c = k;
+        c.id = fresh(kCanopyIdPrefix);
+        floor().canopies.push_back(std::move(c));
+    }
+    for (const Dormer& d : src.dormers) {
+        Dormer c = d;
+        c.id = fresh(kDormerIdPrefix);
+        floor().dormers.push_back(std::move(c));
+    }
+    for (const LightStrip& l : src.lightStrips) {
+        if (l.stair && stairs.find(*l.stair) == stairs.end()) continue; // its stair was left off
+        LightStrip c = l;
+        c.id = fresh(kLightStripIdPrefix);
+        c.stair = mapped(stairs, l.stair);
+        floor().lightStrips.push_back(std::move(c));
+    }
+    for (const SlatScreen& s : src.slatScreens) {
+        SlatScreen c = s;
+        c.id = fresh(kSlatScreenIdPrefix);
+        c.wall = mapped(walls, s.wall);
+        floor().slatScreens.push_back(std::move(c));
+    }
+}
+
+}
+
+CopyFloorCommand::CopyFloorCommand(Id source, std::size_t newFloors, std::vector<Id> existingTargets, bool replace)
+    : source_(std::move(source)), newFloors_(newFloors), existing_(std::move(existingTargets)), replace_(replace)
+{
+}
+
+const std::vector<Id>& CopyFloorCommand::targetFloorIds() const
+{
+    return targets_;
+}
+
+const std::vector<SkippedStair>& CopyFloorCommand::skippedStairs() const
+{
+    return skipped_;
+}
+
+std::string CopyFloorCommand::name() const
+{
+    return "Copy floor";
+}
+
+// Checks the source and the targets, then adds the new floors and fills every target with a copy. The result is
+// kept, so a redo puts back the same floors with the same ids.
+Status CopyFloorCommand::apply(Project& project)
+{
+    Plan& plan = project.plan;
+    if (done_) {
+        if (plan.floors != floorsBefore_ || plan.roofSections != sectionsBefore_) {
+            return fail(ErrorCode::InvalidValue, "The plan changed since the floor was copied.");
+        }
+        plan.floors = floorsAfter_;
+        plan.roofSections = sectionsAfter_;
+        return {};
+    }
+    const auto sourceIndex = floorIndex(plan, source_);
+    if (!sourceIndex) return fail(ErrorCode::NotFound, "There is no floor " + source_ + ".");
+    if (newFloors_ > kMaxCopiedFloors) {
+        return fail(ErrorCode::InvalidValue, "At most " + std::to_string(kMaxCopiedFloors) + " floors can be added at once.");
+    }
+    if (newFloors_ == 0 && existing_.empty()) {
+        return fail(ErrorCode::InvalidValue, "Say how many new floors to add or which floors to copy onto.");
+    }
+    std::set<Id> seen;
+    for (const Id& id : existing_) {
+        const Floor* target = findFloor(plan, id);
+        if (!target) return fail(ErrorCode::NotFound, "There is no floor " + id + ".");
+        if (id == source_) return fail(ErrorCode::InvalidValue, "A floor cannot be copied onto itself.");
+        if (!seen.insert(id).second) return fail(ErrorCode::InvalidValue, "The floor " + id + " is listed twice.");
+        if (!replace_ && hasContent(*target)) {
+            return fail(ErrorCode::InvalidValue, "The floor " + id + " already has things on it. Copying replaces them.");
+        }
+    }
+
+    floorsBefore_ = plan.floors;
+    sectionsBefore_ = plan.roofSections;
+    const Floor source = plan.floors[*sourceIndex];
+    const std::vector<RoofSection> sourceSections = [&] {
+        std::vector<RoofSection> out;
+        for (const RoofSection& s : plan.roofSections) {
+            if (s.floor == source_) out.push_back(s);
+        }
+        return out;
+    }();
+
+    targets_.clear();
+    skipped_.clear();
+    for (std::size_t i = 0; i < newFloors_; ++i) {
+        Floor shell;
+        shell.id = newId(plan, kFloorIdPrefix);
+        shell.name = nextFloorName(plan);
+        targets_.push_back(shell.id);
+        plan.floors.insert(plan.floors.begin() + static_cast<std::ptrdiff_t>(*sourceIndex + 1 + i), std::move(shell));
+    }
+    for (const Id& id : existing_) {
+        Floor& target = *findFloor(plan, id);
+        const Floor kept{.id = target.id, .name = target.name};
+        target = kept;
+        std::erase_if(plan.roofSections, [&](const RoofSection& s) { return s.floor == id; });
+        targets_.push_back(id);
+    }
+    for (const Id& id : targets_) {
+        const std::size_t index = *floorIndex(plan, id);
+        copyContent(plan, index, source, index + 1 == plan.floors.size(), skipped_);
+        for (const RoofSection& s : sourceSections) {
+            RoofSection c = s;
+            c.id = newId(plan, kRoofSectionIdPrefix);
+            c.floor = id;
+            plan.roofSections.push_back(std::move(c));
+        }
+    }
+    if (const Status s = checkPlan(plan); !s.ok()) {
+        plan.floors = floorsBefore_;
+        plan.roofSections = sectionsBefore_;
+        targets_.clear();
+        skipped_.clear();
+        return s;
+    }
+    floorsAfter_ = plan.floors;
+    sectionsAfter_ = plan.roofSections;
+    done_ = true;
+    return {};
+}
+
+// Puts the floors and roof entries back as they were.
+void CopyFloorCommand::undo(Project& project)
+{
+    project.plan.floors = floorsBefore_;
+    project.plan.roofSections = sectionsBefore_;
+}
+
+unsigned CopyFloorCommand::changes() const
+{
+    return Change::Floors | Change::FloorImage | Change::Points | Change::Walls | Change::Rooms | Change::Openings |
+           Change::Items | Change::Stairs | Change::Roofs | Change::Lights | Change::Outdoor;
 }
 
 }

@@ -81,7 +81,7 @@ TEST_CASE("plan 7 keeps lights, dressing and automatic frames", "[core][json][fi
     const Plan plan = litPlan();
     test::requirePlanValid(plan);
     const Json json = planToJson(plan);
-    CHECK(json["version"] == 9);
+    CHECK(json["version"] == 10);
     CHECK(json["floors"][0]["lights"].size() == 2);
     CHECK(json["floors"][0]["lights"][1]["kind"] == "standing");
     CHECK(json["floors"][0]["lights"][1]["room"].is_null());
@@ -112,10 +112,10 @@ TEST_CASE("a version 6 plan opens at 7 with the finishing defaults", "[core][jso
     CHECK(read.plan.floors[0].lights.empty());
     CHECK(read.plan.floors[0].rooms[0].dressing);
     CHECK(read.plan.floors[0].openings[0].autoFrame);
-    CHECK(planToJson(read.plan)["version"] == 9);
+    CHECK(planToJson(read.plan)["version"] == 10);
 
     Json newer = planToJson(litPlan());
-    newer["version"] = 10;
+    newer["version"] = 11;
     CHECK(planFromJson(newer).status.code == ErrorCode::UnsupportedVersion);
 }
 

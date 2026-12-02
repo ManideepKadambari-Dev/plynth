@@ -1,7 +1,9 @@
 #include "plynth/core/Plan.h"
 
+#include "plynth/core/Flats.h"
 #include "plynth/core/Roofs.h"
 #include "plynth/core/SlatScreens.h"
+#include "plynth/core/StairCores.h"
 #include "plynth/core/Stairs.h"
 
 #include "IdSource.h"
@@ -457,6 +459,17 @@ Status checkStairs(const Floor& floor, const std::string& floorPath, IdSet& seen
         if (st.rise && !inRange(*st.rise, 0.1, 6.0)) {
             return fail(ErrorCode::InvalidValue, "The stair rise must be from 0.1 to 6 metres.", base + "/rise");
         }
+        if (st.toFloor && !isValidName(*st.toFloor)) {
+            return fail(ErrorCode::InvalidValue, "The floor the stair reaches is not a valid name.", base + "/to_floor");
+        }
+        if (st.toFloor && st.rise) {
+            return fail(ErrorCode::InvalidValue, "Outside steps cannot reach over several floors.", base + "/to_floor");
+        }
+        for (const auto& landing : {std::pair{st.landingStart, "/landing_start"}, std::pair{st.landingEnd, "/landing_end"}}) {
+            if (landing.first && !inRange(*landing.first, kMinStairLanding, kMaxStairLanding)) {
+                return fail(ErrorCode::InvalidValue, "A stair landing must be from 0.6 to 3 metres deep.", base + landing.second);
+            }
+        }
         if (auto s = checkStairAssetValues(st, base); !s.ok()) return s;
     }
     return {};
@@ -622,6 +635,27 @@ Status checkSlatScreens(const Floor& floor, const std::string& floorPath, IdSet&
     return {};
 }
 
+// Checks the flats of one floor. A room or front door that is gone is allowed: flatProblems reports it.
+Status checkFlats(const Floor& floor, const std::string& floorPath, IdSet& seen)
+{
+    std::set<Id> used;
+    for (std::size_t i = 0; i < floor.flats.size(); ++i) {
+        const Flat& f = floor.flats[i];
+        const std::string base = floorPath + "/flats/" + std::to_string(i);
+        if (auto st = checkId(f.id, seen, base + "/id"); !st.ok()) return st;
+        if (auto st = checkFlatName(f.name); !st.ok()) return fail(st.code, st.message, base + "/name");
+        for (std::size_t r = 0; r < f.rooms.size(); ++r) {
+            const std::string at = base + "/rooms/" + std::to_string(r);
+            if (!isValidId(f.rooms[r])) return fail(ErrorCode::InvalidValue, "The flat room id \"" + f.rooms[r] + "\" is not valid.", at);
+            if (!used.insert(f.rooms[r]).second) return fail(ErrorCode::InvalidValue, "Room " + f.rooms[r] + " is in more than one flat.", at);
+        }
+        if (f.frontDoor && !isValidId(*f.frontDoor)) {
+            return fail(ErrorCode::InvalidValue, "The front door id \"" + *f.frontDoor + "\" is not valid.", base + "/front_door");
+        }
+    }
+    return {};
+}
+
 // Checks the light strips of one floor.
 Status checkLightStrips(const Floor& floor, const std::string& floorPath, IdSet& seen)
 {
@@ -728,6 +762,18 @@ Status checkRoofs(const Plan& plan, IdSet& seen)
     return {};
 }
 
+// Checks the stair core entries. The floors they name are not required to exist, the build reports that.
+Status checkStairCores(const Plan& plan, IdSet& seen)
+{
+    for (std::size_t i = 0; i < plan.stairCores.size(); ++i) {
+        const StairCore& c = plan.stairCores[i];
+        const std::string base = "/stair_cores/" + std::to_string(i);
+        if (auto s = checkId(c.id, seen, base + "/id"); !s.ok()) return s;
+        if (auto s = checkStairCoreValues(c, base); !s.ok()) return s;
+    }
+    return {};
+}
+
 // Checks one floor and everything on it.
 Status checkFloor(const Floor& floor, std::size_t index, IdSet& seen)
 {
@@ -760,7 +806,8 @@ Status checkFloor(const Floor& floor, std::size_t index, IdSet& seen)
     if (auto s = checkCanopies(floor, base, seen); !s.ok()) return s;
     if (auto s = checkDormers(floor, base, seen); !s.ok()) return s;
     if (auto s = checkLightStrips(floor, base, seen); !s.ok()) return s;
-    return checkSlatScreens(floor, base, seen);
+    if (auto s = checkSlatScreens(floor, base, seen); !s.ok()) return s;
+    return checkFlats(floor, base, seen);
 }
 
 }
@@ -786,7 +833,7 @@ Floor* findFloorContaining(Plan& plan, std::string_view objectId)
     for (auto& f : plan.floors) {
         if (findPoint(f, objectId) || findWall(f, objectId) || findRoom(f, objectId) || findOpening(f, objectId) || findItem(f, objectId) || findStair(f, objectId) || findLight(f, objectId)) return &f;
         if (findCladding(f, objectId) || findDeck(f, objectId) || findRailing(f, objectId) || findCanopy(f, objectId)
-            || findDormer(f, objectId) || findLightStrip(f, objectId) || findSlatScreen(f, objectId)) {
+            || findDormer(f, objectId) || findLightStrip(f, objectId) || findSlatScreen(f, objectId) || findFlat(f, objectId)) {
             return &f;
         }
     }
@@ -851,6 +898,8 @@ LightMarker* findLight(Floor& floor, std::string_view id) { return findById(floo
 const LightMarker* findLight(const Floor& floor, std::string_view id) { return findById(floor.lights, id); }
 RoofSection* findRoofSection(Plan& plan, std::string_view id) { return findById(plan.roofSections, id); }
 const RoofSection* findRoofSection(const Plan& plan, std::string_view id) { return findById(plan.roofSections, id); }
+StairCore* findStairCore(Plan& plan, std::string_view id) { return findById(plan.stairCores, id); }
+const StairCore* findStairCore(const Plan& plan, std::string_view id) { return findById(plan.stairCores, id); }
 
 // Where a floor is in plan order.
 std::optional<std::size_t> floorIndex(const Plan& plan, std::string_view floorId)
@@ -889,6 +938,8 @@ LightStrip* findLightStrip(Floor& floor, std::string_view id) { return findById(
 const LightStrip* findLightStrip(const Floor& floor, std::string_view id) { return findById(floor.lightStrips, id); }
 SlatScreen* findSlatScreen(Floor& floor, std::string_view id) { return findById(floor.slatScreens, id); }
 const SlatScreen* findSlatScreen(const Floor& floor, std::string_view id) { return findById(floor.slatScreens, id); }
+Flat* findFlat(Floor& floor, std::string_view id) { return findById(floor.flats, id); }
+const Flat* findFlat(const Floor& floor, std::string_view id) { return findById(floor.flats, id); }
 
 // Looks through the walls of a floor for a cladding zone.
 CladdingZone* findCladding(Floor& floor, std::string_view id, Wall** wall)
@@ -951,7 +1002,7 @@ const Floor& groundLevelFloor(const Plan& plan)
 bool idInUse(const Plan& plan, std::string_view id)
 {
     return findFloor(plan, id) != nullptr || findFloorContaining(plan, id) != nullptr || findRoofSection(plan, id) != nullptr
-           || findBoundary(plan, id) != nullptr || findGate(plan, id) != nullptr || findSiteSurface(plan, id) != nullptr;
+           || findStairCore(plan, id) != nullptr || findBoundary(plan, id) != nullptr || findGate(plan, id) != nullptr || findSiteSurface(plan, id) != nullptr;
 }
 
 // Makes an id the old way: the prefix and one more than the highest number used with it, counting on while that
@@ -978,8 +1029,10 @@ static Id countedId(const Plan& plan, std::string_view prefix)
         for (const auto& d : f.dormers) consider(d.id);
         for (const auto& l : f.lightStrips) consider(l.id);
         for (const auto& l : f.slatScreens) consider(l.id);
+        for (const auto& l : f.flats) consider(l.id);
     }
     for (const auto& r : plan.roofSections) consider(r.id);
+    for (const auto& c : plan.stairCores) consider(c.id);
     for (const auto& b : plan.site.boundaries) {
         consider(b.id);
         for (const auto& g : b.gates) consider(g.id);
@@ -1024,6 +1077,7 @@ Status checkPlan(const Plan& plan)
         if (auto s = checkFloor(plan.floors[i], i, seen); !s.ok()) return s;
     }
     if (auto s = checkRoofs(plan, seen); !s.ok()) return s;
+    if (auto s = checkStairCores(plan, seen); !s.ok()) return s;
     if (plan.groundFloor && !findFloor(plan, *plan.groundFloor)) {
         return fail(ErrorCode::NotFound, "The ground floor " + *plan.groundFloor + " is not a floor of the plan.", "/ground_floor");
     }

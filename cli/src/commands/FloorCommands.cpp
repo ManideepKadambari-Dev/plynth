@@ -8,6 +8,8 @@
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace plynth::cli {
 
@@ -35,6 +37,14 @@ struct SetOptions {
     std::string image;
     std::string imageOffset;
     bool keepMarks = false;
+};
+
+struct CopyOptions {
+    std::string project;
+    std::string from;
+    std::size_t count = 0;
+    std::vector<std::string> to;
+    bool replace = false;
 };
 
 struct GroundOptions {
@@ -237,6 +247,47 @@ Answer floorRemove(const RunContext& context, const RemoveOptions& options) {
     });
 }
 
+// Copies a floor onto new floors above it, onto chosen existing floors, or both. The answer lists the floors that
+// got the copy and the stairs left off the top floor.
+Answer floorCopy(const RunContext& context, const CopyOptions& options) {
+    const std::string command = "floor copy";
+    if (options.count == 0 && options.to.empty()) {
+        return badArguments(command, "bad_arguments", "Give --count for new floors, --to for existing floors, or both.");
+    }
+    return editProject(command, context, options.project, [&](Document& document) {
+        Answer failed;
+        const Floor* source = resolveFloor(command, document.plan(), options.from, failed);
+        if (source == nullptr) {
+            return failed;
+        }
+        const Id sourceId = source->id; // the floor list changes below, so the pointer is not kept
+        auto copy = std::make_unique<CopyFloorCommand>(sourceId, options.count, options.to, options.replace);
+        const CopyFloorCommand* raw = copy.get();
+        if (!runCommand(command, document, std::move(copy), failed)) {
+            return failed;
+        }
+        Json floors = Json::array();
+        for (const Id& id : raw->targetFloorIds()) {
+            floors.push_back(floorEntry(document.plan(), *findFloor(document.plan(), id)));
+        }
+        Json skipped = Json::array();
+        for (const SkippedStair& stair : raw->skippedStairs()) {
+            Json entry = Json::object();
+            entry["floor"] = stair.floor;
+            entry["stair"] = stair.stair;
+            entry["reason"] = stair.toFloorCleared ? "The stair was copied, but its top floor is not above the floor, so it was cleared."
+                                                   : "The stair climbs to the next floor and the floor is the top one.";
+            entry["to_floor_cleared"] = stair.toFloorCleared;
+            skipped.push_back(std::move(entry));
+        }
+        Json result = Json::object();
+        result["from"] = sourceId;
+        result["floors"] = std::move(floors);
+        result["skipped_stairs"] = std::move(skipped);
+        return success(command, std::move(result));
+    });
+}
+
 // Every floor entry of the plan, lowest first, with the id of the floor at ground level.
 Json floorsJson(const Plan& plan) {
     Json floors = Json::array();
@@ -302,6 +353,21 @@ std::vector<CommandSpec> floorCommands() {
         sub.add_flag("--yes", options->yes, "Confirm the removal.");
         return [options](const RunContext& context) { return floorRemove(context, *options); };
     };
+    CommandSpec copy;
+    copy.words = {"floor", "copy"};
+    copy.description = "Copy a floor onto new floors above it (--count), onto existing floors (--to), or both.";
+    copy.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<CopyOptions>();
+        addProjectOption(sub, options->project);
+        sub.add_option("--from", options->from, "Floor to copy. Default: the first floor.")->type_name("id");
+        sub.add_option("--count", options->count, "How many new floors to add right above the source, each a copy.")
+            ->type_name("N");
+        sub.add_option("--to", options->to, "Existing floors to copy onto, as ids separated by commas.")
+            ->type_name("ids")
+            ->delimiter(',');
+        sub.add_flag("--replace", options->replace, "Allow replacing what is already on the floors given with --to.");
+        return [options](const RunContext& context) { return floorCopy(context, *options); };
+    };
     CommandSpec list;
     list.words = {"floor", "list"};
     list.description = "List the floors of the project.";
@@ -340,7 +406,7 @@ std::vector<CommandSpec> floorCommands() {
         return [options](const RunContext& context) { return floorGround(context, *options); };
     };
 
-    return {add, remove, list, set, ground};
+    return {add, remove, copy, list, set, ground};
 }
 
 }

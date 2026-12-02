@@ -741,6 +741,32 @@ A ceiling height that would leave an opening above the top of a wall is refused 
 
 A wall that has its own height is not affected by the ceiling height. To change the height for new floors, use `project set --new-floor-height`. Other refusals: `not_found` for an unknown floor, `bad_arguments` (exit code 2) for no option at all or an offset that is not two numbers.
 
+### floor copy
+
+Copies everything on a floor onto other floors at the same positions: points, walls with their cladding, rooms, openings, items, stairs, lights, decks, railings, canopies, dormers, light strips, slat screens, its roof section settings, and its ceiling height, slab thickness, plan image and image offset. Every copy gets fresh ids, and the copies refer to each other, not to the source. It is one undo step. Use it to make the floors of an apartment block from one drawn floor.
+
+| Option | Meaning |
+|---|---|
+| `--from <id>` | The floor to copy. Default: the first floor. |
+| `--count <N>` | Add N new floors right above the source, each a copy. They get the next free "Floor N" names. From 1 to 100. |
+| `--to <ids>` | Copy onto these existing floors too, ids separated by commas. Their id and name stay, what is on them is replaced. |
+| `--replace` | Needed when a floor given with `--to` already has things on it. Without it the command refuses and changes nothing. |
+
+Give `--count`, `--to` or both.
+
+```
+plynth floor copy --from f1 --count 4
+plynth floor copy --from f1 --to f3,f4 --replace
+```
+
+```json
+{"ok":true,"command":"floor copy","result":{"from":"f1","floors":[{"id":"f3","name":"Floor 3","image":null,"ceiling_height":3.0,"slab_thickness":0.2,"image_offset":{"x":0.0,"y":0.0},"elevation":3.2,"ground":false,"below_ground":false,"rise":3.2,"stairs":["s2"],"roof_sections":0}],"skipped_stairs":[]}}
+```
+
+A stair that climbs to the next floor is not copied onto the top floor, because it would lead nowhere. It is listed in `skipped_stairs` with its floor, the id of the stair on the source and the reason, and a light strip along it is left off too. Outside steps (stairs with a rise) are always copied. A copied stair that names a top floor (`stair add --to-floor`) keeps it only when that floor is above the floor it was copied to. Otherwise the stair is copied with no top floor and listed in `skipped_stairs` with `"to_floor_cleared": true`. Flats are copied with new ids, pointing at the copied rooms and front door. Stair cores belong to the whole plan, so they are not copied. The ground floor setting and the floors that are not named stay as they are.
+
+Refusals, with nothing changed: `not_found` for an unknown floor, `invalid_value` for a floor that is the source or listed twice, a floor with things on it and no `--replace`, or more than 100 new floors, `bad_arguments` (exit code 2) when neither `--count` nor `--to` is given.
+
 ### floor remove
 
 Removes a floor with everything on it: its walls, rooms, openings, items, stairs and roof settings. Because that cannot be recovered by this command, `--yes` is required.
@@ -792,6 +818,9 @@ Adds a stair to a floor. It climbs to the next floor up in the plan, and its ste
 | `--rise <metres\|none>` | Climb this many metres from the floor, from 0.1 to 6, for outside steps or a ramp up to a door or a deck. It needs no floor above and cuts no hole. Default `none`: the stair climbs to the next floor. |
 | `--cheeks on\|off` | Solid side walls along both sides of a straight flight. Default `off`. |
 | `--railing on\|off` | Build the stair's railings. Default `on`. |
+| `--to-floor <id\|none>` | Run this stair up to this floor: a lined up flight of the same stair stands on every floor in between, with a hole through every slab. It must be a floor above the next one. Default `none`: the stair reaches the next floor only. See "One stair over several floors" below. |
+| `--landing-start <metres\|none>` | Depth of a flat landing before the first step, from 0.6 to 3. See "Landings" below. |
+| `--landing-end <metres\|none>` | Depth of a flat landing after the last step, from 0.6 to 3. |
 | `--asset <id>` | Build the stair from this catalog asset instead of its steps. See "Stairs from the catalog" below. |
 | `--asset-top <metres>` | The height of the asset's top step above its bottom, when the guess is wrong. Needs `--asset`. |
 
@@ -807,6 +836,7 @@ plynth stair add --floor f1 --x 1 --y 1
 |---|---|
 | `to_floor` | The floor the stair reaches. `null` when there is none, and always for outside steps. |
 | `outside`, `cheeks`, `railing` | Whether the stair is outside steps (it has its own rise), has solid side cheeks, and builds its railings. |
+| `reaches_floor`, `flight_floors`, `landing_start`, `landing_end` | Only present when set. `reaches_floor` is the `--to-floor` the stair was given and `flight_floors` the floors in between that carry its extra flights. `landing_start` and `landing_end` are the landing depths in metres. |
 | `own_rise` | The `--rise` the stair was given, or `null` when it climbs to the next floor. |
 | `asset` | `null` for a stair built from steps. For a stair built from a catalog asset: `id`, `size` (`width`, `depth`, `height` in metres, as kept in the plan), `top`, `stretch` (how far the asset must stretch to climb `rise`, 0.1 is 10 percent), `scale_z` (the stretch it gets, at most 10 percent), `materials` (`slot` and `material`) and `hidden_parts`. |
 | `ramp` | `true` for a ramp: one sloped walkway instead of steps. |
@@ -832,10 +862,20 @@ A stair that has a problem with severity `warning` is still added. Refusals, wit
 | `stair_rise_mismatch` | warning | Outside steps end within 0.3 m of a deck or a door, but their top is more than 0.02 m from the deck top or the door sill. The message gives both heights. |
 | `stair_off_ground` | warning | Outside steps stand outside the walls of a floor that is not the ground floor, so they do not reach the ground. |
 | `stair_cheeks_not_straight` | warning | Cheeks were asked for on a type that is not `straight`. The steps are built without them. |
+| `stair_to_floor_unknown` | warning | The stair's `--to-floor` is not a floor of the plan. The extra flights are left out and the stair reaches the next floor only. |
+| `stair_to_floor_not_above` | warning | The stair's `--to-floor` is not above the stair's floor. Handled like `stair_to_floor_unknown`. |
+| `stair_not_lined_up` | warning | A flight on a floor in between has another number of risers or another outline than the flight on the stair's floor, because the floors differ in height. The message names the floor. |
+| `stair_overlaps_stair` | warning | A flight of a stair that reaches over several floors lies over another stair of an in between floor. |
 | `ramp_too_steep` | error | A ramp climbs more than 15 cm for each metre of its length. It is left out of the build. |
 | `ramp_too_long` | warning | A ramp is longer than 30 m. Lower its rise. |
 
 **Outside steps.** A stair with `--rise` climbs that height from its floor's level, up to a deck, a porch or a door sill. It needs no floor above, so it can go on the top floor, cuts no hole in any slab and arrives on no floor. Its steps are worked out the same way: risers of at most 0.19 m, all equal, treads 0.27 m deep. Only `stair_overlaps_wall`, `stair_type_unknown` and the three outside step codes above are checked for it.
+
+**One stair over several floors.** `--to-floor f4` on a stair marked on `f1` makes the same stair run from `f1` up to `f4`. A flight with the same id, type, place, rotation, width, turn, material, cheeks, railing, asset and landings stands on `f2` and on `f3`, each climbing its own floor. Every slab in between, the ceilings and the floors above get the hole, and every flight gets its railings and the guard round its hole like any stair. The extra flights are worked out from the stair, so there is one stair to edit: `stair set s1 --x 2` moves it on every floor. They are not stored and have no ids of their own. `stair list` shows `reaches_floor` and `flight_floors`. A plan without `--to-floor` builds exactly as before. `--to-floor none` goes back to the next floor only.
+
+The commands refuse with `not_found` a floor that does not exist and with `invalid_value` a floor that is not above the stair's floor, and `--to-floor` on outside steps. If a floor is removed later, the stair keeps its value and the build reports `stair_to_floor_unknown`, then serves the next floor only. The flights also get the usual checks on their own floor, each reported on the floor where it stands: `stair_outside_floor`, `stair_overlaps_wall` and `stair_arrival_outside_room`. `stair_not_lined_up` says a floor in between is another height, so the flight there has another number of risers, and `stair_overlaps_stair` says a flight lies over another stair of that floor. Fix the floor heights, or move the other stair.
+
+**Landings.** `--landing-start 1.0` builds a flat landing 1 m deep before the first step, at the floor's level and as thick as the floor's slab, as wide as the stair. It is not part of the hole, so use it where the floor under the foot of the stair is open, for example when the stair stands in a well. `--landing-end 1.0` builds a landing after the last step, at the level reached, solid from the lower floor's level up, and it is part of the footprint: the hole in the floor above takes it, so the floor above need not run up to the stair's edge. The arrival point and the walk line end at the landing's far edge, in the direction the last flight was climbing. Depths are from 0.6 to 3 m. A spiral stair, a ramp, outside steps and a stair built from an asset take no landings (`invalid_value`). Without landing options nothing changes. Both fields work with `--to-floor`: each flight gets its landings.
 
 ```
 plynth stair add --x 6.5 --y 5.5 --rise 0.6 --width 1.2 --cheeks on
@@ -867,7 +907,7 @@ Changes a stair. Give the id and at least one option. Everything not given stays
 | `--x`, `--y`, `--rot`, `--type`, `--width`, `--turn`, `--material`, `--rise` | As for `stair add`. `--rise none` makes the stair climb to the next floor again. |
 | `--material <id or none>` | Set the material of the steps, or clear it with `none`. |
 | `--rise <metres or none>` | Make the stair outside steps with this rise, or with `none` a stair to the next floor again. |
-| `--cheeks on\|off`, `--railing on\|off` | As for `stair add`. |
+| `--cheeks on\|off`, `--railing on\|off`, `--to-floor`, `--landing-start`, `--landing-end` | As for `stair add`. `none` clears a floor reached or a landing. |
 | `--asset <id\|none>` | Build the stair from this catalog asset, or with `none` from its steps again. Putting on the asset it already has keeps its look and takes the library's size. |
 | `--asset-top <metres>` | Set the height of the asset's top step. The stair must be built from an asset. |
 
@@ -1530,6 +1570,148 @@ Lists the screens of every floor, or of one floor with `--floor <id>`, as `{"sla
 | `slat_screen_wall_missing` | warning | The wall of the screen is gone. The screen is left out. |
 | `slat_screen_outside_wall` | warning | The range or top reaches past the wall, so the screen is cut to fit, or nothing is left and it is left out. |
 | `slat_screen_too_many` | warning | More than 2000 slats would fit. The screen is left out. |
+
+### Stair cores
+
+A stair core is the walls round a stair, running up through a range of floors. You give it an outline and the lowest and highest floor. On every floor of the range the build adds walls along the outline (the same walls as any other: thickness, material, trim, collision), a door in the middle of one edge, and cuts one shaft through every slab between the floors of the range. The stair inside is an ordinary stair. A stair that spans several floors or a landing is whatever `stair add` makes there; the core does not know about them.
+
+The walls are made at build time and are not on any floor, so `wall list` does not show them and a plan without cores is built exactly as before. The lowest floor of the range gets a floor inside the core and the highest gets a ceiling, so the core is closed at the foot and under the roof. The shaft is the outline pushed in by half the wall thickness, the clear area inside the walls. A core on one floor has walls and a door but no shaft. The object names in the build are `<core>_<floor>_w<n>` for walls and `<core>_<floor>_d` for the door.
+
+A stair core entry looks like this:
+
+```json
+{"id":"sk1","from_floor":"f1","to_floor":"f3","outline":[{"x":6.0,"y":3.0},{"x":9.0,"y":3.0},{"x":9.0,"y":6.0},{"x":6.0,"y":6.0}],"thickness":0.2,"material":null,"door_edge":2,"door_width":0.9,"door_height":2.1,"floors":3,"shaft_area":7.84,"problems":[]}
+```
+
+| Field | Meaning |
+|---|---|
+| `from_floor`, `to_floor` | The lowest and the highest floor of the core, both included. |
+| `outline` | A simple polygon along the centre line of the walls. |
+| `thickness`, `material` | The wall thickness and the library material of both faces, or `null` for the project's wall default. |
+| `door_edge` | The outline edge, counted from 0, that has the door. Edge n runs from point n to the next point. |
+| `door_width`, `door_height` | The size of the door. |
+| `floors` | How many floors the core runs through. 0 when a floor it names is missing. |
+| `shaft_area` | The clear area inside the walls, in square metres. |
+| `problems` | The build problems about this core. |
+
+### stair-core add
+
+Adds a core.
+
+| Option | Meaning |
+|---|---|
+| `--rect <x,y,width,depth>` | The outline as a rectangle, in metres. Give this or `--points`. |
+| `--points <x,y ...>` | The outline as at least three points, each as `x,y`. |
+| `--from-floor <id>`, `--to-floor <id>` | The lowest and highest floor. Defaults: the first and the last floor. |
+| `--door <north, east, south or west>` | The side that has the door on every floor. Default `south`. |
+| `--door-edge <n>` | The outline edge that has the door, instead of `--door`. |
+| `--door-width <metres>`, `--door-height <metres>` | 0.5 to 3 and 1.5 to 4. Defaults 0.9 and 2.1. |
+| `--thickness <metres>` | 0.05 to 1. Default 0.2. |
+| `--material <id or none>` | A library material. |
+| `--library <folder>` | The library the material is checked in. Default: the one in the settings. |
+
+```
+plynth stair-core add --rect 6,3,3,3
+plynth stair-core add --points "6,3 9,3 9,6 6,6" --from-floor f1 --to-floor f3 --door west
+```
+
+An unknown floor is `not_found`. A lowest floor above the highest, an outline that crosses itself, a door edge too short for the door and a bad value are `invalid_value`. A missing outline, a door side that is not one of the four and giving both `--rect` and `--points` are `bad_arguments`. The answer is the core entry.
+
+### stair-core set
+
+Changes a core. Give its id and at least one option of `stair-core add`. What you leave out stays. All changes are one step. An unknown core is `not_found`.
+
+```
+plynth stair-core set sk1 --to-floor f2 --door north
+```
+
+### stair-core remove
+
+Removes a core. The stairs inside it stay. An unknown core is `not_found`.
+
+```
+plynth stair-core remove sk1
+```
+
+### stair-core list
+
+Lists the cores as `{"stair_cores":[...]}`.
+
+**Stair core problem codes.** The entry lists them, and `build --check` and the build report list them with the core as the `object`.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `stair_core_floor_missing` | warning | A floor of the core is not in the plan, or the lowest floor is above the highest, for example after a floor was removed. The core is left out. |
+| `stair_core_outline_invalid` | error | The outline crosses itself or has no area. The core is left out. |
+
+If the door does not fit its edge once the floor heights are known, the build reports `opening_does_not_fit` with the door as the `object`.
+### Flats
+
+A flat is a named group of rooms on one floor behind one front door, for an apartment building. It is optional: a plan with no flats builds, exports and saves exactly as before, and the plan file gets a `flats` list on a floor only when that floor has flats. A flat changes no wall, room or opening. It groups them, checks them, and gives the grouped export one FBX for each flat.
+
+A flat holds rooms of its own floor, and a room is in one flat at most. Its front door is a door of the same floor, on a wall of one of its rooms. The plan check wants that door to open onto a corridor, a room of type `hall` that is not part of the flat, and the corridor to reach a stair. A corridor reaches a stair when it, or a hall joined to it by an opening, comes within 0.5 m of a stair footprint on that floor, or of a stair that arrives at it from the floor below.
+
+A flat entry looks like this:
+
+```json
+{"id":"fa1","floor":"f1","name":"Flat A","rooms":["r1","r2"],"front_door":"o1","problems":[]}
+```
+
+**Flat problem codes.** The entry lists them, and `build --check` and the build report list them with the flat as the `object`. All are warnings.
+
+| Code | Meaning |
+|---|---|
+| `flat_room_missing` | A listed room is gone. |
+| `flat_no_rooms` | The flat has no rooms. |
+| `flat_no_front_door` | No front door is set. |
+| `flat_front_door_missing` | The front door is gone, or is no longer a door. |
+| `flat_front_door_not_in_flat` | The front door is on a wall that none of the flat's rooms has. |
+| `flat_front_door_no_corridor` | The front door does not open onto a hall outside the flat. |
+| `flat_corridor_no_stair` | The corridor does not reach a stair. |
+
+**Export groups.** With the grouped export, each flat is a group `flat_<id>` named `Flat <name>`. It holds the floor and ceiling of each of its rooms, the items in those rooms, their set dressing and the front door. It comes before the other groups, so those members are not in them. Walls stay in the structure group. Rename, merge or move members with `export groups` as for any group.
+
+Deleting a room or a door takes it out of the flats that name it, and the flat stays. `delete` with a flat id removes the flat and keeps its rooms.
+
+### flat add
+
+Adds a flat.
+
+| Option | Meaning |
+|---|---|
+| `--name <text>` | Required. Up to 64 characters. |
+| `--floor <id>` | The floor. Default: the floor of the first `--rooms` or `--front-door` object. |
+| `--rooms <ids>` | The rooms, separated by commas. |
+| `--front-door <id>` | The front door, a door of the same floor. |
+
+```
+plynth flat add --name "Flat A" --rooms r1,r2 --front-door o1
+plynth flat add --name "Flat B" --floor f1
+```
+
+An unknown floor, room or door is `not_found`, a room that another flat has `already_exists`, a bad name or an opening that is not a door `invalid_value`. The answer is the flat entry.
+
+### flat set
+
+Changes a flat. Give its id and at least one option. What you leave out stays. `--rooms` replaces the rooms, `--add-room` and `--remove-room` change them, and `--no-front-door` takes the front door off. All changes are one step. An unknown flat is `not_found`.
+
+```
+plynth flat set fa1 --name "North flat" --add-room r3
+plynth flat set fa1 --front-door o2
+plynth flat set fa1 --remove-room r3 --no-front-door
+```
+
+### flat remove
+
+Removes a flat. Its rooms and door stay. An unknown flat is `not_found`.
+
+```
+plynth flat remove fa1
+```
+
+### flat list
+
+Lists the flats of every floor, or of one floor with `--floor <id>`, as `{"flats":[...]}`, each with its plan check problems.
 
 ### Dormers
 
@@ -4071,6 +4253,8 @@ plynth render --isolate i4 --yaw 60
 | `--pitch <degrees>` | How far the camera looks down, 2 to 89.9. Default: the view's. |
 | `--floor <id>` | Cuts the building at this floor: it and the floors below are shown, the floors above and this floor's roofs and slab are not. The id is looked up in the last build. |
 | `--no-roofs` | Hides every roof. |
+| `--floors <ids>` | Shows only these floors, a comma separated list such as `f1,f3`. Every other floor is left out of the picture with everything on it. It works with `--floor`, which still cuts above its floor. Not with `--hide-floor`. |
+| `--hide-floor <ids>` | Leaves these floors out, a comma separated list such as `f1`. Not with `--floors`. At least one floor must stay. |
 | `--time <hours>` | Lights this picture with the sun at this solar time, 0 up to below 24, using the project's latitude and north, with the sun switched on. The project is not changed. |
 | `--sun-azimuth <degrees>` | Lights this picture with the sun at this azimuth from north, 0 up to below 360. Goes with `--sun-elevation`. |
 | `--sun-elevation <degrees>` | The sun's height above the horizon for this picture, 2 to 90. Goes with `--sun-azimuth`. |
@@ -4088,6 +4272,8 @@ Without `--time` or the two sun options the picture uses the project's sun and s
 
 Without `--target`, `--frame`, `--inside` or `--isolate` the camera frames the whole building, or what is left of it after the cut, as tightly as the picture allows. Give at most one of `--target`, `--frame` and `--inside`. The camera options go with the build, not with `--plan`.
 
+When a floor is left out with `--floors` or `--hide-floor`, the answer also has `hidden_floors`, the list of floor ids left out, in build order. Without one the field is not there. Neither option goes with `--plan`.
+
 With a camera option the answer also has `camera`, `{"position": [x, y, z], "target": [x, y, z], "field_of_view": 75.0}` in build coordinates (null when the camera frames the whole building), and `show_only`, the list of objects drawn (empty for everything).
 
 ```json
@@ -4104,10 +4290,10 @@ An existing picture is replaced only by a good new one. When a render fails or i
 
 | Code | When |
 |---|---|
-| `not_found` | The project has never been built ("Build the project first."), or the last build has no floor with the `--floor` id, no floor in `--target`, no item or opening with the `--frame` id, no room with the `--inside` id or no item with the `--isolate` id. |
+| `not_found` | The project has never been built ("Build the project first."), or the last build has no floor with the `--floor` id or in `--floors` or `--hide-floor`, no floor in `--target`, no item or opening with the `--frame` id, no room with the `--inside` id or no item with the `--isolate` id. |
 | `in_use` | A build or an export of the project is running. Render when it ends. |
-| `invalid_value` | The size, yaw, pitch, sun time, sun direction or output file is out of range, or the sun is below the horizon at the `--time`, or `--distance` or `--fov` is out of range, or `--distance` is given with nothing to look at, or more than one of `--target`, `--frame` and `--inside` is given, or the `--at` point is not in the room, or the eye height is not below the ceiling, or `--size` is not two whole numbers such as `1280x720`. |
-| `bad_arguments` | `--view` is not `three-quarter` or `top`, or `--yaw`, `--pitch` or a sun option is not a number, `--sun-azimuth` or `--sun-elevation` is given without the other, or `--time` is given with them, or `--target` is not `<floor>:<x>,<y>,<z>`, or `--at` is not `<x>,<y>`, or `--at` or `--eye-height` is given without `--inside`, or a camera option is given with `--plan`. Exit 2. |
+| `invalid_value` | The size, yaw, pitch, sun time, sun direction or output file is out of range, or the sun is below the horizon at the `--time`, or `--distance` or `--fov` is out of range, or `--distance` is given with nothing to look at, or more than one of `--target`, `--frame` and `--inside` is given, or the `--at` point is not in the room, or the eye height is not below the ceiling, or `--size` is not two whole numbers such as `1280x720`, or `--floors` and `--hide-floor` are both given, or every floor would be left out. |
+| `bad_arguments` | `--view` is not `three-quarter` or `top`, or `--yaw`, `--pitch` or a sun option is not a number, `--sun-azimuth` or `--sun-elevation` is given without the other, or `--time` is given with them, or `--target` is not `<floor>:<x>,<y>,<z>`, or `--at` is not `<x>,<y>`, or `--at` or `--eye-height` is given without `--inside`, or a camera option, `--floors` or `--hide-floor` is given with `--plan`. Exit 2. |
 | `cannot_write` | The picture or its folder could not be written. |
 | `graphics_unavailable` | The 3D view cannot start on this machine. |
 | `render_failed` | The 3D view gave no usable picture within the time limit of 60 seconds. |
@@ -5788,9 +5974,10 @@ Every action of the app that changes or checks a project or the library has a co
 | Wall, point, room, opening, stair, light and light strip tools | `wall`, `point`, `room`, `opening`, `stair`, `light`, `light-strip` |
 | Site tools: ground, paths and lawns, fences, boundary walls, gates; Foundation band | `site ground set`, `site ground clear`, `site surface ...`, `site fence ...`, `site wall ...`, `site gate ...`, `site list`, `foundation set`, `foundation clear` |
 | Detect | `detect`, `detect --apply` |
-| Floor tabs | `floor add`, `floor set`, `floor remove` |
+| Floor tabs | `floor add`, `floor set`, `floor copy`, `floor remove` |
 | Roof sections | `roof set`, `roof clear`, `roof list` |
 | Dormers | `dormer add`, `dormer set`, `dormer remove`, `dormer list` |
+| Flats: the Flats group of a floor, the Flat row of a room, Front door of on a door | `flat add`, `flat set`, `flat remove`, `flat list` |
 | Properties: furniture, swap, mount, Update item size | `place`, `item move`, `item rotate`, `item swap`, `item attach`, `item detach`, `item params` |
 | Properties: door and window assets | `opening set --frame` |
 | Properties: materials | `material set` |
@@ -5852,7 +6039,7 @@ Save or discard in the app, then run `session begin` again.
 
 If the app does not have the project open, editing commands just run. A session is still allowed and harmless, so a script can always begin one.
 
-Read only commands such as `project info`, `point list`, `wall list`, `opening list`, `opening shapes`, `floor list`, `stair list`, `stair types`, `roof list`, `roof types`, `room list`, `room find`, `build` and `detect` without `--apply` are never refused. `floor add`, `floor set`, `floor remove`, `stair add`, `stair set`, `stair remove`, `roof set` and `roof clear` change the plan, so they follow the rules above. `build` only writes into the project's `build` folder and never changes the plan.
+Read only commands such as `project info`, `point list`, `wall list`, `opening list`, `opening shapes`, `floor list`, `stair list`, `stair types`, `roof list`, `roof types`, `room list`, `room find`, `build` and `detect` without `--apply` are never refused. `floor add`, `floor set`, `floor copy`, `floor remove`, `stair add`, `stair set`, `stair remove`, `roof set` and `roof clear` change the plan, so they follow the rules above. `build` only writes into the project's `build` folder and never changes the plan.
 
 ### Expiry
 

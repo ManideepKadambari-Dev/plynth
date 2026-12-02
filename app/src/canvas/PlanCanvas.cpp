@@ -474,6 +474,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
 
     paintRoofHatch(painter);
     paintDecks(painter);
+    paintStairCores(painter);
     paintCanopies(painter);
     paintSiteSurfaces(painter);
 
@@ -825,6 +826,44 @@ QString PlanCanvas::deckAt(const QPointF& scene) const
         if (overlay_.decks[i].outline.containsPoint(scene, Qt::OddEvenFill))
             return overlay_.decks[i].id;
     return QString();
+}
+
+// Paints the stair cores that run through the shown floor: a faint fill, a solid outline and the edge that has the
+// door drawn as a gap.
+void PlanCanvas::paintStairCores(QPainter* painter)
+{
+    if (overlay_.stairCores.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    painter->save();
+    painter->resetTransform();
+    for (const OverlayStairCore& core : overlay_.stairCores) {
+        const QPolygonF outline = view.map(core.outline);
+        QPainterPath area;
+        area.addPolygon(outline);
+        area.closeSubpath();
+        QColor fill = t.signalBlue();
+        fill.setAlpha(36);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(fill);
+        painter->drawPath(area);
+        painter->setBrush(Qt::NoBrush);
+        painter->setPen(QPen(t.signalBlue(), 2.0));
+        for (int i = 0; i < outline.size(); ++i) {
+            if (i == core.doorEdge)
+                continue;
+            painter->drawLine(outline[i], outline[(i + 1) % outline.size()]);
+        }
+        if (core.doorEdge >= 0 && core.doorEdge < outline.size()) {
+            painter->setPen(QPen(t.signalBlue(), 1.0, Qt::DashLine));
+            painter->drawLine(outline[core.doorEdge], outline[(core.doorEdge + 1) % outline.size()]);
+        }
+        painter->setPen(t.signalBlue());
+        painter->setFont(t.uiFont(t.sizeSmall()));
+        painter->drawText(outline.boundingRect().center() - QPointF(8.0, 0.0), core.id);
+    }
+    painter->restore();
 }
 
 // Paints every deck of the shown floor as a faint fill with board lines along its longest edge and an outline,

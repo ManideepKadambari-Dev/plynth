@@ -18,6 +18,15 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plan format 10
+
+Plynth 0.3.1 saves the plan as format 10. It adds two optional lists:
+
+- Stair cores: the plan's `stair_cores` list.
+- Flats: each floor's `flats` list.
+
+Both are written only when there is something in them, so a plan that uses neither is the same as before apart from its version number. Nothing is added to an older file when it is upgraded. Format 9 opens like any other older format. A project saved in format 10 does not open in Plynth 0.3.0 or older.
+
 ## Plan format 9 and project format 8
 
 Plynth 0.3.0 saves the plan as format 9 and the project file as format 8. They add:

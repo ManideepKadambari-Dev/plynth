@@ -177,7 +177,7 @@ enum class ScaleKeep { ImagePositions, Metres };
 // Sets or clears the scale of the plan. InvalidValue unless the value is finite and above zero.
 // When the plan already had a scale, the new one differs and keep is ImagePositions, every point position,
 // wall bulge and opening offset on every floor is multiplied by old / new, and so is every item,
-// stair and roof section anchor position. Positions scale about their floor's image offset: p becomes
+// stair and roof section anchor position, and every outline point of a stair core. Positions scale about their floor's image offset: p becomes
 // offset + (p - offset) * old / new.
 // Thickness, heights, widths, sills and corner radius are real sizes and never change. Setting the first scale
 // or clearing it moves nothing.
@@ -203,6 +203,62 @@ private:
     bool moved_ = false;
     std::vector<Floor> previousFloors_; // the floors before a move, for an exact undo
     std::vector<RoofSection> previousRoofSections_;
+    std::vector<StairCore> previousCores_;
+};
+
+// A stair that copyFloor left off a floor, with the floor it would have stood on.
+struct SkippedStair {
+    Id floor;
+    Id stair; // the id of the stair on the source floor
+    bool toFloorCleared = false; // the stair was copied, but its toFloor is not above the floor, so it was cleared
+
+    bool operator==(const SkippedStair&) const = default;
+};
+
+// The most new floors one CopyFloorCommand adds.
+inline constexpr std::size_t kMaxCopiedFloors = 100;
+
+// Copies everything on a floor onto other floors, at the same positions: points, walls (with cladding), rooms,
+// openings, items, stairs, lights, decks, railings, canopies, dormers, light strips, slat screens, the roof
+// section entries of the floor, and its ceiling height, slab thickness, plan image and image offset. Every
+// copied object gets a fresh id and its references point at the copies. The targets are newFloors new floors
+// placed directly above the source, in order (named by nextFloorName), then the existing floors in
+// existingTargets, whose own contents are replaced; those keep their id and name. An existing floor that already
+// has something on it is refused (InvalidValue) unless replace is set. A stair with no rise (one that climbs to
+// the next floor) is not copied onto the top floor, where it would lead nowhere, and a light strip along such a
+// stair is left off with it; skippedStairs lists them. A stair with a toFloor keeps it only when that floor is
+// above the target floor; otherwise the stair is copied with no toFloor and listed in skippedStairs with
+// toFloorCleared set. Flats are copied with fresh ids, their rooms and front door pointing at the copies. Stair
+// cores belong to the plan, not to a floor, and are not copied. NotFound for an unknown floor, InvalidValue for no target
+// at all, a target that is the source or listed twice, or more than kMaxCopiedFloors new floors. The ground
+// floor setting is not changed. Redo gives the same ids.
+class CopyFloorCommand : public Command {
+public:
+    CopyFloorCommand(Id source, std::size_t newFloors, std::vector<Id> existingTargets = {}, bool replace = false);
+
+    // The floors that got the copy, new ones first; empty before the first apply.
+    const std::vector<Id>& targetFloorIds() const;
+    // The stairs left off, empty before the first apply.
+    const std::vector<SkippedStair>& skippedStairs() const;
+
+    std::string name() const override;
+    Status apply(Project& project) override;
+    void undo(Project& project) override;
+    // Floors, FloorImage, Points, Walls, Rooms, Openings, Items, Stairs, Roofs, Lights and Outdoor.
+    unsigned changes() const override;
+
+private:
+    Id source_;
+    std::size_t newFloors_;
+    std::vector<Id> existing_;
+    bool replace_;
+    std::vector<Id> targets_;
+    std::vector<SkippedStair> skipped_;
+    bool done_ = false;                 // apply has worked out the result once
+    std::vector<Floor> floorsBefore_;
+    std::vector<RoofSection> sectionsBefore_;
+    std::vector<Floor> floorsAfter_;
+    std::vector<RoofSection> sectionsAfter_;
 };
 
 }

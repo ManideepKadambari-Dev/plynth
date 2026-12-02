@@ -18,11 +18,14 @@ def run(ctx):
             count(ctx, "rooms", floor=floor["id"])
 
 
-# Makes the floor or the ceiling object of one room: world UVs, mirrored in Y for ceilings.
+# Makes the floor or the ceiling object of one room: world UVs, mirrored in Y for ceilings. Nothing is made when a
+# stair shaft takes the whole surface.
 def make_surface(ctx, room, floor, collection, kind, z, up):
+    polygons = room["polygons"] if up else room["ceiling_polygons"]
+    if not polygons:
+        return None
     bm = bmesh.new()
     name = slot_name(ctx, room["%s_slot" % kind.lower()])
-    polygons = room["polygons"] if up else room["ceiling_polygons"]
     for polygon in polygons:
         faces = meshes.add_flat(bm, polygon["outline"], polygon["holes"], z, up)
         meshes.world_uvs(bm, faces, flip_y=not up)

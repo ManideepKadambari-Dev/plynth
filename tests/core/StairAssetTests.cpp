@@ -689,10 +689,11 @@ TEST_CASE("the saved version 9 file with an asset stair opens and writes back th
 {
     const std::string text = readTextFile(std::filesystem::path(PLYNTH_FORMATS_DIR) / "plan.v9.json");
     REQUIRE_FALSE(text.empty());
-    CHECK(schemaProblem("plan.schema.json", nlohmann::json::parse(text)) == "");
+    CHECK(schemaProblem("plan.v9.schema.json", nlohmann::json::parse(text)) == "");
     const PlanRead read = planFromJson(Json::parse(text));
     requireOk(read.status);
-    CHECK_FALSE(read.migrated);
+    CHECK(read.fileVersion == 9);
+    CHECK(read.migrated);
     const Floor& ground = read.plan.floors[0];
     REQUIRE(ground.stairs.size() == 2);
     CHECK_FALSE(ground.stairs[0].asset);
@@ -705,5 +706,7 @@ TEST_CASE("the saved version 9 file with an asset stair opens and writes back th
     CHECK(asset.materials[0].material == "oak_planks");
     CHECK(asset.hiddenParts == std::vector<std::string>{"stair_rail"});
     requireOk(checkPlan(read.plan));
-    CHECK(planToJson(read.plan) == Json::parse(text));
+    Json expected = Json::parse(text);
+    expected["version"] = 10;
+    CHECK(planToJson(read.plan) == expected);
 }

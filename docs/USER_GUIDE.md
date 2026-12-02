@@ -449,7 +449,10 @@ A project can have any number of floors. Each floor is a tab in a thin bar along
 - **Switch floors:** click a tab, or press Ctrl+Page Up for the floor above and Ctrl+Page Down for the floor below (View > Floor above and Floor below).
 - **Add a floor:** the **+** button at the right end of the bar adds an empty floor above the top one. Right click a tab and choose **Add floor below** to put one under it.
 - **Rename:** double click a tab, or right click it and choose **Rename**.
+- **Copy a floor:** right click a tab and choose **Copy floor above...**, then say how many copies. Each copy goes right above the floor with the same walls, rooms, openings, furniture, stairs and roof settings, in the same places, and one Ctrl+Z takes them all away. A stair that climbs to the next floor is not copied onto the top floor, where it would lead nowhere, and the status bar says so. To copy onto floors that already exist, use `plynth floor copy --to`.
 - **Remove:** right click a tab and choose **Remove floor**. Plynth asks first, because the floor goes with its walls, rooms, openings, furniture, stairs and roof settings. Ctrl+Z brings it all back. The only floor cannot be removed.
+
+- **Hide a floor in 3D:** each tab has a small eye button beside it. Click it to leave that floor, with its roof and slab, out of the 3D view, for example to see a lower floor while an upper one stays hidden, or the other way round. Click it again to show the floor. The eye is crossed out while the floor is hidden. The last shown floor cannot be hidden. This only changes the 3D view and is not saved in the project.
 
 Adding, renaming and removing a floor can all be undone.
 
@@ -513,6 +516,16 @@ The stair's whole outline is cut out of the slab, the ceilings below and the roo
 ### Editing a stair
 
 A selected stair is amber. Drag its move handle to move it and its rotate handle to turn it. Each drag is one undo step. Delete removes the stair. The **Steps** material picks the material of the steps. Without one, the project default for stairs is used, oak planks to start with.
+
+### One stair over several floors
+
+A stair normally reaches only the next floor. To run one stair up through a block of floors, select it and pick the top floor in **Reaches** in the Properties panel. The list shows the floors above the next one. Plynth puts a lined up flight of the same stair on every floor in between, with a hole through each slab, each climbing its own floor. The extra flights are drawn on those floors as locked outlines. Edit the stair on the floor where you marked it, and every flight follows. Choose **Next floor** to go back.
+
+The flights only line up when the floors are the same height. If they are not, the stair shows a warning that names the floor, and the flight there has a different number of steps. The same warnings as for any stair apply to each flight on its own floor, such as a wall in the way or an arrival outside every room.
+
+### Landings
+
+**Start landing** and **End landing** in the Properties panel build a flat landing as wide as the stair. The end landing continues past the last step, at the level of the floor above, inside the hole, so the floor above does not have to run up to the stair. The start landing lies before the first step at the floor's level, for a stair that stands in an open well. The depth is from 0.6 m to 3 m, and **none** builds no landing. Spiral stairs, ramps, outside steps and stairs built from the catalog take none.
 
 ### Stairs from the catalog
 
@@ -744,6 +757,45 @@ With the Select tool, click a screen to select it. Delete removes it. Deleting a
 | Wall gone | The wall of the screen was removed. The screen is left out. |
 | Reaches past the wall | The range or top goes past the wall. The screen is cut to fit, or left out when nothing is left. |
 | Too many slats | More than 2000 slats would fit. The screen is left out. Use wider slats or a shorter range. |
+
+## Stair cores
+
+A stair core is the walls round a stair, running up through several floors. You give it a rectangle and the lowest and highest floor. On every floor of that range the build adds walls along the rectangle with a door in one side, and cuts one shaft through every slab between those floors, so a stair can rise through the whole core. The stairs inside are ordinary stairs: draw them with the Stair tool as usual.
+
+The walls are made when the building is built, so they are not on the plan like other walls. The plan view shows the core as a blue outline on every floor it runs through, with the door side dashed. The 3D preview and the build show the walls.
+
+### The Stair cores group
+
+The group is on the Properties panel when nothing is selected.
+
+- **Add core** puts a 3 by 3 metre core in the middle of the shown floor, from that floor up to the top floor. Move and resize it with **Left**, **Top**, **Width** and **Depth**.
+- **Lowest floor** and **Highest floor** set the range. Every slab below the highest floor gets the shaft.
+- **Door side** is the side that has the door on every floor. **Door width** and **Wall thickness** set the sizes.
+- **Shaft** is the clear area cut through the slabs: the outline less half the wall thickness all round.
+- **Remove core** takes the core out. The stairs inside stay.
+
+The lowest floor of the range gets a floor inside the core and the highest gets a ceiling, so the core is closed at the foot and under the roof. The shaft is open between them: a landing is whatever stair or landing you draw there.
+
+A core with another outline, a wall material or a door on another edge comes from `plynth stair-core`. The group shows it and changes everything but the rectangle.
+
+### Stair core problems
+
+| Problem | What it means |
+|---|---|
+| Floors missing | A floor of the core was removed, or the lowest floor is above the highest. The core is left out. |
+| Outline crosses itself | The core is left out. |
+| Door does not fit | The side is too short for the door once the walls are counted. Make the core wider or the door narrower. |
+## Flats
+
+A flat is a named group of rooms on one floor behind one front door, for an apartment building. Flats are optional. A plan without them is saved, built and exported as before.
+
+1. Select a room. In its Properties, open the **Flat** list and pick **New flat...**, or a flat you made before. A room is in one flat at most.
+2. Select the flat's front door. In the door's Properties, pick the flat in **Front door of**.
+3. With nothing selected, the **Flats** group of the floor shows each flat: rename it, add an empty one with **New flat**, or **Remove flat**. Removing a flat keeps its rooms and door.
+
+The front door should open onto a corridor, a room of type **Hall** that is not part of the flat, and the corridor should reach a stair (it, or a hall joined to it by an opening, comes within half a metre of a stair). When it does not, the flat shows an amber note under its name, and the floor's **Check** line says the same. The notes are warnings and never stop a build.
+
+Deleting a room or a door takes it out of its flat, and the flat stays. With a grouped export, each flat is its own FBX named **Flat** and its name: the floors and ceilings of its rooms, the furniture in them, their set dressing and the front door. Walls stay in the walls group.
 
 ## Dormers
 
@@ -1011,7 +1063,7 @@ The background is the theme's ground color, the same as behind the plan, and the
 **Roofs and floors.** Two items in the View menu change what the 3D view shows. They need the files in the `preview` folder, so build again once if the project was built before roofs and stairs existed.
 
 - **View > Show roofs in 3D** (on by default). Turn it off to see the rooms under the roofs.
-- **View > Cut 3D at the shown floor** (off by default). Turn it on to see the floors up to the shown one, without the shown floor's roof and without the floors above. Show the ground floor and turn it on to look at that floor from above, stair included.
+- **View > Cut 3D at the shown floor** (off by default). Turn it on to see the floors up to the shown one, without the shown floor's roof and without the floors above. Show the ground floor and turn it on to look at that floor from above, stair included. It works together with the eye buttons on the floor tabs: a floor hidden with its eye stays hidden.
 
 The overlay on the plan draws only the shown floor.
 

@@ -114,7 +114,7 @@ TEST_CASE("written files follow the format and validate against the schemas", "[
     REQUIRE(plynth::test::schemaProblemForText("plan.schema.json", planText).empty());
     REQUIRE(plynth::test::schemaProblemForText("project.schema.json", projectText).empty());
 
-    REQUIRE(planText.rfind("{\n  \"format\": \"plynth-plan\",\n  \"version\": 9,\n  \"scale\": {", 0) == 0);
+    REQUIRE(planText.rfind("{\n  \"format\": \"plynth-plan\",\n  \"version\": 10,\n  \"scale\": {", 0) == 0);
     REQUIRE(planText.back() == '\n');
     REQUIRE(projectText.rfind("{\n  \"format\": \"plynth-project\",\n  \"version\": 8,\n  \"name\": \"Untitled\"", 0) == 0);
     REQUIRE(projectText.back() == '\n');
@@ -328,7 +328,7 @@ TEST_CASE("loadProject errors", "[core][files]") {
     }
     SECTION("a newer version is reported as such") {
         writeFile(tmp.path() / "project.json", R"({"format":"plynth-project","version":1,"name":"A"})");
-        writeFile(tmp.path() / "plan.json", R"({"format":"plynth-plan","version":10,"floors":[{"id":"f1"}]})");
+        writeFile(tmp.path() / "plan.json", R"({"format":"plynth-plan","version":11,"floors":[{"id":"f1"}]})");
         REQUIRE(loadProject(tmp.path()).status.code == ErrorCode::UnsupportedVersion);
     }
     SECTION("a short hand written project loads with defaults") {
@@ -356,7 +356,7 @@ TEST_CASE("a version 1 project is written back as the current version", "[core][
     plynth::test::requireOk(saveProject(r.project, tmp.path(), tmp.path()));
     const std::string planText = plynth::test::readTextFile(tmp.path() / "plan.json");
     const std::string projectText = plynth::test::readTextFile(tmp.path() / "project.json");
-    REQUIRE(planText.find("\"version\": 9") != std::string::npos);
+    REQUIRE(planText.find("\"version\": 10") != std::string::npos);
     REQUIRE(planText.find("\"hinge\": \"start\"") != std::string::npos);
     REQUIRE(planText.find("\"swing\": \"right\"") != std::string::npos);
     REQUIRE(projectText.find("\"version\": 8") != std::string::npos);
@@ -469,4 +469,31 @@ TEST_CASE("a failed save leaves the old files, no copied images and no temporary
     REQUIRE(fs::is_empty(folder / "plans"));
     REQUIRE(countTmpFiles(folder) == 0);
     REQUIRE_FALSE(changed.plan.floors[0].image.value().starts_with("plans/"));
+}
+
+TEST_CASE("an older version file is backed up and a current one is not", "[core][files]") {
+    plynth::test::TempDir temp("older");
+    Project project = makeNewProject();
+    const fs::path folder = temp.path() / "p";
+    plynth::test::requireOk(createProject(project, folder, {}));
+    plynth::test::requireOk(saveProject(project, folder, folder, nullptr));
+    REQUIRE_FALSE(fs::exists(folder / "backup"));
+
+    std::string text;
+    {
+        std::ifstream in(folder / "plan.json", std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    const std::string current = "\"version\": " + std::to_string(kPlanFormatVersion);
+    const std::size_t at = text.find(current);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, current.size(), "\"version\": 1");
+    {
+        std::ofstream out(folder / "plan.json", std::ios::binary);
+        out << text;
+    }
+    SaveReport report;
+    plynth::test::requireOk(saveProject(project, folder, folder, &report));
+    REQUIRE(report.backup.files.size() == 1);
+    REQUIRE(fs::exists(folder / "backup" / "plan.v1.json"));
 }

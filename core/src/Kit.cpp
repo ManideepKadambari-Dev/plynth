@@ -1,3 +1,4 @@
+#include "plynth/core/Rooms.h"
 #include "plynth/core/Kit.h"
 
 #include "BandOutline.h"
@@ -1484,6 +1485,7 @@ ModularKit modularKit(const Project& project, const BuildPlan& plan)
         const FloorBuild& build = plan.floors[i];
         const Floor* floor = findFloor(project.plan, build.id);
         if (!floor || build.wallSolids.empty()) continue;
+        RoomShapeScope roomShapes(*floor);
         const FloorCtx ctx = makeContext(project, plan, i, *floor);
         if (ctx.walls.empty()) continue;
         kit.floors.push_back({floor->id, build.elevation, ctx.grid});

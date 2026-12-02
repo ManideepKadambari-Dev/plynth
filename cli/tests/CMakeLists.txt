@@ -33,6 +33,8 @@ add_executable(plynth_cli_tests
     RoofCliTests.cpp
     CanopyCliTests.cpp
     SlatScreenCliTests.cpp
+    StairCoreCliTests.cpp
+    FlatCliTests.cpp
     ItemLookCliTests.cpp
     PlanToolsCliTests.cpp
     DetectSymbolsCliTests.cpp

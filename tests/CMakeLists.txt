@@ -89,7 +89,9 @@ add_executable(plynth_core_tests
     core/StairAssetTests.cpp
     core/StairsTests.cpp
     core/StairCommandTests.cpp
+    core/StairFloorsTests.cpp
     core/DeckTests.cpp
+    core/StairCoreTests.cpp
     core/DeckCommandTests.cpp
     core/DeckMaterialTests.cpp
     core/RailingTests.cpp
@@ -100,6 +102,7 @@ add_executable(plynth_core_tests
     core/OutsideStepsTests.cpp
     core/BasementTests.cpp
     core/FloorCommandTests.cpp
+    core/CopyFloorTests.cpp
     core/StoreysTests.cpp
     core/RoofsTests.cpp
     core/RoofCommandTests.cpp
@@ -162,6 +165,7 @@ add_executable(plynth_core_tests
     core/FinishFormatTests.cpp
     core/PlanFormat8Tests.cpp
     core/PlanFormat9Tests.cpp
+    core/PlanFormat10Tests.cpp
     core/LightingTests.cpp
     core/LightingBuildTests.cpp
     core/ExportBudgetTests.cpp
@@ -173,6 +177,7 @@ add_executable(plynth_core_tests
     core/CanopyTests.cpp
     core/CanopyCommandTests.cpp
     core/SlatScreenTests.cpp
+    core/FlatTests.cpp
     core/LightStripTests.cpp
     core/GameplayExportTests.cpp
     core/LicenseExportTests.cpp

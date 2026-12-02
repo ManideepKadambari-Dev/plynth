@@ -39,6 +39,8 @@ struct RenderCliOptions {
     std::optional<double> eyeHeight;
     std::optional<double> fov;
     std::string isolate;
+    std::string floors;
+    std::string hideFloor;
     CLI::Option* viewOption = nullptr;
     CLI::Option* yawOption = nullptr;
     CLI::Option* pitchOption = nullptr;
@@ -90,6 +92,24 @@ bool readNumbers(std::string_view text, std::vector<double>& values, std::size_t
     return values.size() == count;
 }
 
+// Splits "f1,f3" into ids. Empty text gives an empty list.
+std::vector<std::string> splitIds(const std::string& text) {
+    std::vector<std::string> ids;
+    std::size_t start = 0;
+    while (start <= text.size() && !text.empty()) {
+        const auto comma = text.find(',', start);
+        const std::string id = text.substr(start, comma == std::string::npos ? comma : comma - start);
+        if (!id.empty()) {
+            ids.push_back(id);
+        }
+        if (comma == std::string::npos) {
+            break;
+        }
+        start = comma + 1;
+    }
+    return ids;
+}
+
 // Says whether an option was given on the command line.
 bool given(const CLI::Option* option) {
     return option != nullptr && option->count() > 0;
@@ -112,6 +132,9 @@ Answer renderPlan(const RunContext& context, const RenderCliOptions& o) {
         return badArguments(command, "bad_arguments",
                             "--target, --distance, --frame, --inside, --at, --eye-height, --fov and --isolate are for "
                             "pictures of the build, not with --plan.");
+    }
+    if (!o.floors.empty() || !o.hideFloor.empty()) {
+        return badArguments(command, "bad_arguments", "--floors and --hide-floor are for pictures of the build, not with --plan.");
     }
     PlanRenderOptions options;
     if (!o.size.empty() && !readNumber(o.size, options.picture.longSide)) {
@@ -173,6 +196,8 @@ Answer renderProject(const RunContext& context, const RenderCliOptions& o) {
         options.cutFloor = o.floor;
     }
     options.showRoofs = !o.noRoofs;
+    options.showFloors = splitIds(o.floors);
+    options.hideFloors = splitIds(o.hideFloor);
     options.out = pathFromUtf8(o.out);
     if (o.time && (o.sunAzimuth || o.sunElevation)) {
         return badArguments(command, "bad_arguments",
@@ -277,6 +302,13 @@ std::vector<CommandSpec> renderCommands() {
                        "Cut the building at this floor: show it and the floors below, without its roofs. With --plan: "
                        "the floor to draw (default: the first).");
         sub.add_flag("--no-roofs", options->noRoofs, "Hide every roof.");
+        sub.add_option("--floors", options->floors,
+                       "Show only these floors, a comma separated list such as f1,f3. Every other floor is left out. "
+                       "Works with --floor, which still cuts above its floor.")
+            ->type_name("ids");
+        sub.add_option("--hide-floor", options->hideFloor,
+                       "Leave these floors out, a comma separated list such as f1. Not with --floors.")
+            ->type_name("ids");
         sub.add_option("--time", options->time,
                        "Light this picture with the sun at this solar time, 0 to below 24 (the project's latitude and "
                        "north, the sun switched on). The project is not changed.")

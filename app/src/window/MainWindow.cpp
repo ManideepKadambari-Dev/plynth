@@ -292,8 +292,10 @@ MainWindow::MainWindow(QWidget* parent)
     connect(floorTabs_, &FloorTabs::addBelowRequested, this, [this](const QString& id) { addFloor(false, id); });
     connect(floorTabs_, &FloorTabs::renameRequested, this, &MainWindow::renameFloor);
     connect(floorTabs_, &FloorTabs::removeRequested, this, &MainWindow::removeFloor);
+    connect(floorTabs_, &FloorTabs::copyRequested, this, [this](const QString& id) { copyFloor(id); });
     connect(floorTabs_, &FloorTabs::groundFloorRequested, this, &MainWindow::setGroundFloor);
     connect(floorTabs_, &FloorTabs::planImageRequested, this, &MainWindow::setFloorImageDialog);
+    connect(floorTabs_, &FloorTabs::hiddenFloorsChanged, this, &MainWindow::applyPreviewRoofOptions);
     connect(tools_, &ToolController::alignImageChanged, this, [this]() { updateAlignAction(); });
     connect(panel_, &PropertiesPanel::planImageRequested, this, &MainWindow::setImageDialog);
     exporter_ = new ExportController(this);
@@ -1807,7 +1809,7 @@ void MainWindow::showCentreView(bool scene3d)
 // Hands the two roof choices of the View menu to the 3D page, with the shown floor as the cut floor.
 void MainWindow::applyPreviewRoofOptions()
 {
-    preview_->setRoofOptions(showRoofs3d(), cutAtFloor() ? focus_->floorId() : QString());
+    preview_->setRoofOptions(showRoofs3d(), cutAtFloor() ? focus_->floorId() : QString(), floorTabs_->hiddenFloors());
 }
 
 // Gives the 3D page and the compass the project's sun and sky, and sets the View menu items to match.
@@ -2468,6 +2470,42 @@ bool MainWindow::setGroundFloorForCheck(const QString& floorId)
 bool MainWindow::addStairForCheck(double fromX, double fromY, double toX, double toY, const QString& type)
 {
     return tools_->placeStairForCheck(plynth::Vec2{fromX, fromY}, plynth::Vec2{toX, toY}, type.toStdString());
+}
+
+// Asks how many copies to make (count 0 asks, a larger value skips the question), then adds them right above the
+// floor as one undo step and shows the first. Says in the status bar when a stair was left off the top floor.
+void MainWindow::copyFloor(const QString& floorId, int count)
+{
+    if (doc_.isReadOnly() || plynth::findFloor(doc_.plan(), floorId.toStdString()) == nullptr)
+        return;
+    if (count <= 0) {
+        if (screenshotMode_)
+            return;
+        bool ok = false;
+        count = QInputDialog::getInt(dialogParent(), tr("Copy floor"), tr("How many copies to add above this floor"), 1, 1,
+                                     static_cast<int>(plynth::kMaxCopiedFloors), 1, &ok);
+        if (!ok)
+            return;
+    }
+    auto command = std::make_unique<plynth::CopyFloorCommand>(floorId.toStdString(), static_cast<std::size_t>(count));
+    plynth::CopyFloorCommand* raw = command.get();
+    const plynth::Status status = doc_.execute(std::move(command));
+    if (!status.ok()) {
+        statusBar_->showMessage(fromCore(status.message));
+        return;
+    }
+    if (!raw->targetFloorIds().empty()) {
+        focus_->setFloorId(fromCore(raw->targetFloorIds().front()));
+        floorTabs_->setShown(focus_->floorId());
+    }
+    bool leftOff = false;
+    for (const plynth::SkippedStair& stair : raw->skippedStairs())
+        if (!stair.toFloorCleared)
+            leftOff = true;
+    if (leftOff)
+        statusBar_->showMessage(tr("Floor copied. A stair that climbs to the next floor was left off the top floor."));
+    else if (!raw->skippedStairs().empty())
+        statusBar_->showMessage(tr("Floor copied. A stair's top floor was cleared on a floor it does not reach above."));
 }
 
 // Asks first, then removes the floor with everything on it as one undo step.

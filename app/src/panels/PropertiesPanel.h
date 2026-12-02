@@ -52,7 +52,9 @@ class RailingGroup;
 class SlatScreenGroup;
 class SymbolGroup;
 class FurnishGroup;
+class FlatsGroup;
 class FoundationGroup;
+class StairCoreGroup;
 class LightingGroup;
 class SiteGroup;
 struct MaterialHooks;
@@ -378,6 +380,12 @@ private:
     QLabel* stairStepRiseLabel_ = nullptr;
     QCheckBox* stairCheeks_ = nullptr;
     QCheckBox* stairRailing_ = nullptr;
+    QComboBox* stairReach_ = nullptr;
+    QLabel* stairReachLabel_ = nullptr;
+    QDoubleSpinBox* stairLandingStart_ = nullptr;
+    QLabel* stairLandingStartLabel_ = nullptr;
+    QDoubleSpinBox* stairLandingEnd_ = nullptr;
+    QLabel* stairLandingEndLabel_ = nullptr;
 
     QLabel* deckId_ = nullptr;
     QLabel* deckCorners_ = nullptr;
@@ -409,6 +417,8 @@ private:
     TrimGroup* trimGroup_ = nullptr;
     VariationGroup* variationGroup_ = nullptr;
     FoundationGroup* foundationGroup_ = nullptr;
+    StairCoreGroup* stairCoreGroup_ = nullptr;
+    FlatsGroup* flatsGroup_ = nullptr;
     LightingGroup* lightingGroup_ = nullptr;
     SiteGroup* siteGroup_ = nullptr;
 

@@ -40,6 +40,9 @@ inline constexpr std::string_view kLightStripIdPrefix = "ls";
 inline constexpr std::string_view kBoundaryIdPrefix = "sb";
 inline constexpr std::string_view kGateIdPrefix = "g";
 inline constexpr std::string_view kSiteSurfaceIdPrefix = "ss";
+// Stair cores (StairCores.h).
+inline constexpr std::string_view kStairCoreIdPrefix = "sk";
+inline constexpr std::string_view kFlatIdPrefix = "fa";
 
 // The characters a new id has after its prefix: digits and lower case letters without i, l, o and u, so none
 // looks like another.
@@ -357,6 +360,14 @@ struct Stair {
     // (StairAssets.h); width, cheeks and material are kept for when it is taken off, and unused meanwhile. railing
     // then builds only the guard round the hole. Empty: the type builds the steps, as before.
     std::optional<StairAsset> asset;
+    // Optional, no format change (absent = as before). toFloor: the floor this stair finally reaches. Set, a flight
+    // of the same type, place and width stands on every floor from this one up to the floor below toFloor, each
+    // climbing its own floor, with a hole through every slab in between (withStairFlights in Stairs.h). Empty: the
+    // stair reaches the next floor only. landingStart and landingEnd: the depth in metres of a flat landing before
+    // the first step (at the floor's level) and after the last step (at the level reached); empty builds none.
+    std::optional<Id> toFloor;
+    std::optional<double> landingStart;
+    std::optional<double> landingEnd;
 
     bool operator==(const Stair&) const = default;
 };
@@ -522,6 +533,18 @@ struct LightStrip {
     bool operator==(const LightStrip&) const = default;
 };
 
+// A flat: a named group of rooms on one floor behind one front door. rooms are rooms of the same floor, each in
+// at most one flat. frontDoor is an opening of type door on the same floor, on a wall of one of the flat's rooms,
+// opening onto a corridor room (flatProblems in Flats.h checks it). Optional: a plan without flats is unchanged.
+struct Flat {
+    Id id;
+    std::string name;
+    std::vector<Id> rooms;
+    std::optional<Id> frontDoor;
+
+    bool operator==(const Flat&) const = default;
+};
+
 // One storey. image is a path in UTF-8 with forward slashes, relative to the project folder
 // (for example "plans/floor1.png"). It may be absolute only in memory, before the project is first saved.
 // slabThickness is the slab between this floor's ceiling and the next floor (or the roof): the next floor's
@@ -547,6 +570,7 @@ struct Floor {
     std::vector<Dormer> dormers;
     std::vector<LightStrip> lightStrips;
     std::vector<SlatScreen> slatScreens; // written to the file only when there are some
+    std::vector<Flat> flats;             // written to the file only when there are some
 
     bool operator==(const Floor&) const = default;
 };
@@ -645,6 +669,26 @@ struct RoofSection {
     bool operator==(const RoofSection&) const = default;
 };
 
+// A stair core: walls round a stair that run through a range of floors, with a door on each floor and one shaft
+// cut through every slab in the range (StairCores.h). outline is a simple polygon in plan metres, at least three
+// points, the first not repeated, along the centre line of the walls. fromFloor and toFloor are floor ids, the
+// range is inclusive and fromFloor is the lower one. The walls are made at build time and are not part of any
+// floor. material is the catalog id of the wall faces, empty for the project's wall default. The door is cut in
+// the outline edge from point doorEdge to the next point, in its middle, on every floor of the range.
+struct StairCore {
+    Id id;
+    std::vector<PlanXY> outline;
+    Id fromFloor;
+    Id toFloor;
+    double thickness = kDefaultWallThickness;
+    std::optional<std::string> material;
+    int doorEdge = 0;
+    double doorWidth = 0.9;
+    double doorHeight = 2.1;
+
+    bool operator==(const StairCore&) const = default;
+};
+
 // Everything the user marks on the plan. Saved as plan.json. Floors are listed from the lowest up.
 // roof is the default for every roof section without an entry of its own in roofSections.
 // groundFloor (plan format 8) is the floor at ground level; floors below it in plan order lie below the ground,
@@ -657,6 +701,8 @@ struct Plan {
     std::optional<Id> groundFloor;
     Site site;
     Foundation foundation;
+    // Optional: written to the file only when there are some. A plan without cores builds as before.
+    std::vector<StairCore> stairCores;
 
     bool operator==(const Plan&) const = default;
 };
@@ -683,6 +729,10 @@ const Floor* floorBelow(const Plan& plan, std::string_view floorId);
 // Finds a roof section entry by its id. Null when there is none.
 RoofSection* findRoofSection(Plan& plan, std::string_view id);
 const RoofSection* findRoofSection(const Plan& plan, std::string_view id);
+
+// Finds a stair core by its id. Null when there is none.
+StairCore* findStairCore(Plan& plan, std::string_view id);
+const StairCore* findStairCore(const Plan& plan, std::string_view id);
 
 // Find one object on a floor by its id. Null when there is none.
 Point* findPoint(Floor& floor, std::string_view id);
@@ -777,6 +827,8 @@ LightStrip* findLightStrip(Floor& floor, std::string_view id);
 const LightStrip* findLightStrip(const Floor& floor, std::string_view id);
 SlatScreen* findSlatScreen(Floor& floor, std::string_view id);
 const SlatScreen* findSlatScreen(const Floor& floor, std::string_view id);
+Flat* findFlat(Floor& floor, std::string_view id);
+const Flat* findFlat(const Floor& floor, std::string_view id);
 
 // Finds a cladding zone by its id, with the wall that holds it. Null when there is none.
 CladdingZone* findCladding(Floor& floor, std::string_view id, Wall** wall = nullptr);
