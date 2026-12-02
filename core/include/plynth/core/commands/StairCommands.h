@@ -10,8 +10,9 @@ namespace plynth {
 
 // Adds a stair to a floor with the values of stair (its id is ignored; the new one is newId with
 // kStairIdPrefix, the same on redo). NotFound for an unknown floor. InvalidValue "Add a floor above before
-// placing a stair." when the floor is the top one and the stair has no rise (outside steps, Decks.h, need none),
-// and whatever checkStair (Stairs.h) refuses.
+// placing a stair." when the floor is the top one and the stair has no rise (outside steps, Decks.h, need none), and
+// whatever checkStair (Stairs.h) refuses, NotFound for a toFloor that is no floor and InvalidValue for one that is
+// not above the floor.
 class AddStairCommand : public Command {
 public:
     AddStairCommand(Id floorId, Stair stair);
@@ -56,7 +57,8 @@ private:
 };
 
 // Replaces every value of a stair except its id (type, position, rotation, width, turn, material, rise, cheeks,
-// railing, asset). NotFound for an unknown stair, and whatever checkStair refuses.
+// railing, asset, toFloor, landings). NotFound for an unknown stair, and whatever checkStair refuses, and the same
+// toFloor refusals as AddStairCommand.
 class SetStairCommand : public Command {
 public:
     SetStairCommand(Id stairId, Stair values);

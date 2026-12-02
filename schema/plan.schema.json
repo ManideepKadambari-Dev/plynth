@@ -369,6 +369,9 @@
           "default": null
         },
         "cheeks": { "description": "A solid side wall along both sides of the flight.", "type": "boolean", "default": false },
+        "to_floor": { "description": "Optional. The floor the stair finally reaches. A flight of the same type, place and width then stands on every floor from this one up to the floor below it, with a hole through every slab in between. Absent: the stair reaches the next floor only.", "$ref": "#/definitions/id" },
+        "landing_start": { "description": "Optional. Depth in metres of a flat landing before the first step, at the floor level. Absent: none.", "type": "number", "minimum": 0.6, "maximum": 3 },
+        "landing_end": { "description": "Optional. Depth in metres of a flat landing after the last step, at the level reached, inside the hole of the floor above. Absent: none.", "type": "number", "minimum": 0.6, "maximum": 3 },
         "railing": { "description": "Build the stair's railings.", "type": "boolean", "default": true },
         "asset": {
           "description": "A catalog asset the stair is built from instead of its type's steps; type then says what kind of stair it is. null: the type builds the steps.",

@@ -378,6 +378,12 @@ private:
     QLabel* stairStepRiseLabel_ = nullptr;
     QCheckBox* stairCheeks_ = nullptr;
     QCheckBox* stairRailing_ = nullptr;
+    QComboBox* stairReach_ = nullptr;
+    QLabel* stairReachLabel_ = nullptr;
+    QDoubleSpinBox* stairLandingStart_ = nullptr;
+    QLabel* stairLandingStartLabel_ = nullptr;
+    QDoubleSpinBox* stairLandingEnd_ = nullptr;
+    QLabel* stairLandingEndLabel_ = nullptr;
 
     QLabel* deckId_ = nullptr;
     QLabel* deckCorners_ = nullptr;

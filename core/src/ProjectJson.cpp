@@ -396,7 +396,8 @@ StairAsset readStairAsset(const Json& j, const std::string& where)
 // Reads one stair.
 Stair readStair(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"id", "type", "x", "y", "rotation", "width", "turn", "material", "rise", "cheeks", "railing", "asset"});
+    expectObject(j, where, {"id", "type", "x", "y", "rotation", "width", "turn", "material", "rise", "cheeks", "railing", "asset",
+                          "to_floor", "landing_start", "landing_end"});
     Stair st;
     st.id = getString(j, "id", where);
     if (j.contains("type")) st.type = getString(j, "type", where);
@@ -414,6 +415,9 @@ Stair readStair(const Json& j, const std::string& where)
     st.cheeks = getBoolOr(j, "cheeks", where, false);
     st.railing = getBoolOr(j, "railing", where, true);
     if (auto ait = j.find("asset"); ait != j.end() && !ait->is_null()) st.asset = readStairAsset(*ait, child(where, "asset"));
+    st.toFloor = getOptionalString(j, "to_floor", where);
+    st.landingStart = getOptionalNumber(j, "landing_start", where);
+    st.landingEnd = getOptionalNumber(j, "landing_end", where);
     return st;
 }
 
@@ -1135,6 +1139,9 @@ Json planToJson(const Plan& plan)
             } else {
                 js["asset"] = nullptr;
             }
+            if (st.toFloor) js["to_floor"] = *st.toFloor;
+            if (st.landingStart) js["landing_start"] = *st.landingStart;
+            if (st.landingEnd) js["landing_end"] = *st.landingEnd;
             stairs.push_back(std::move(js));
         }
         jf["stairs"] = std::move(stairs);

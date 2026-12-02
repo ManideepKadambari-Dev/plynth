@@ -457,6 +457,17 @@ Status checkStairs(const Floor& floor, const std::string& floorPath, IdSet& seen
         if (st.rise && !inRange(*st.rise, 0.1, 6.0)) {
             return fail(ErrorCode::InvalidValue, "The stair rise must be from 0.1 to 6 metres.", base + "/rise");
         }
+        if (st.toFloor && !isValidName(*st.toFloor)) {
+            return fail(ErrorCode::InvalidValue, "The floor the stair reaches is not a valid name.", base + "/to_floor");
+        }
+        if (st.toFloor && st.rise) {
+            return fail(ErrorCode::InvalidValue, "Outside steps cannot reach over several floors.", base + "/to_floor");
+        }
+        for (const auto& landing : {std::pair{st.landingStart, "/landing_start"}, std::pair{st.landingEnd, "/landing_end"}}) {
+            if (landing.first && !inRange(*landing.first, kMinStairLanding, kMaxStairLanding)) {
+                return fail(ErrorCode::InvalidValue, "A stair landing must be from 0.6 to 3 metres deep.", base + landing.second);
+            }
+        }
         if (auto s = checkStairAssetValues(st, base); !s.ok()) return s;
     }
     return {};
