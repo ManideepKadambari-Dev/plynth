@@ -227,10 +227,12 @@ QMenu* FloorTabs::makeMenu(const QString& floorId)
                                 : tr("Make this the floor at ground level. Floors under it go below ground"));
     QAction* below = menu->addAction(tr("Add floor below"));
     below->setToolTip(tr("Add an empty floor under this one"));
+    QAction* copy = menu->addAction(tr("Copy floor above..."));
+    copy->setToolTip(tr("Add copies of this floor right above it, with the same walls, rooms, openings, furniture and stairs"));
     menu->addSeparator();
     QAction* remove = menu->addAction(tr("Remove floor..."));
     remove->setToolTip(tr("Remove this floor with everything on it"));
-    for (QAction* action : {image, rename, ground, below, remove})
+    for (QAction* action : {image, rename, ground, below, copy, remove})
         action->setEnabled(editable_);
     ground->setEnabled(editable_ && !isGround);
     remove->setEnabled(editable_ && tabs_.size() > 1);
@@ -241,6 +243,7 @@ QMenu* FloorTabs::makeMenu(const QString& floorId)
     connect(rename, &QAction::triggered, this, [this, floorId]() { emit renameRequested(floorId); }, Qt::QueuedConnection);
     connect(ground, &QAction::triggered, this, [this, floorId]() { emit groundFloorRequested(floorId); }, Qt::QueuedConnection);
     connect(below, &QAction::triggered, this, [this, floorId]() { emit addBelowRequested(floorId); }, Qt::QueuedConnection);
+    connect(copy, &QAction::triggered, this, [this, floorId]() { emit copyRequested(floorId); }, Qt::QueuedConnection);
     connect(remove, &QAction::triggered, this, [this, floorId]() { emit removeRequested(floorId); }, Qt::QueuedConnection);
     return menu;
 }
