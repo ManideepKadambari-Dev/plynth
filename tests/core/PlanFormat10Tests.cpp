@@ -34,9 +34,18 @@ Plan planWithCoreAndFlat()
     core.doorEdge = 2;
     plan.stairCores.push_back(core);
     plan.floors[0].flats.push_back(Flat{"fa1", "Flat A", {}, std::nullopt});
-    plan.floors[0].stairs[0].toFloor = plan.floors[1].id;
-    plan.floors[0].stairs[0].landingStart = 1.0;
-    plan.floors[0].stairs[0].landingEnd = 1.2;
+    Floor top;
+    top.id = "f3";
+    top.name = "Floor 3";
+    plan.floors.push_back(top);
+    Stair stair;
+    stair.id = "s1";
+    stair.x = 1.0;
+    stair.y = 1.0;
+    stair.toFloor = "f3";
+    stair.landingStart = 1.0;
+    stair.landingEnd = 1.2;
+    plan.floors[0].stairs.push_back(stair);
     return plan;
 }
 
@@ -49,7 +58,7 @@ TEST_CASE("a plan with a stair core and a flat is written as version 10 and matc
     CHECK(json["version"] == 10);
     CHECK(json.contains("stair_cores"));
     CHECK(json["floors"][0].contains("flats"));
-    CHECK(json["floors"][0]["stairs"][0]["to_floor"] == plan.floors[1].id);
+    CHECK(json["floors"][0]["stairs"][0]["to_floor"] == "f3");
     CHECK(json["floors"][0]["stairs"][0]["landing_start"] == 1.0);
     CHECK(json["floors"][0]["stairs"][0]["landing_end"] == 1.2);
     CHECK(schemaProblem("plan.schema.json", plain(json)) == "");
