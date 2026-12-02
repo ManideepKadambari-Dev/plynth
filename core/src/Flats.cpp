@@ -71,7 +71,7 @@ std::vector<std::vector<Vec2>> stairFootprints(const Plan& plan, const Floor& fl
         for (const PlanXY& p : core.outline) ring.push_back({p.x, p.y});
         out.push_back(std::move(ring));
     }
-    for (const Stair& stair : floor.stairs) {
+    for (const Stair& stair : stairsOnFloor(plan, floor)) {
         const StairLayout layout = stairLayout(plan, floor, stair);
         if (layout.status.ok() && !layout.footprint.empty()) out.push_back(layout.footprint);
     }

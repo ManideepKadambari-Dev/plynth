@@ -397,6 +397,41 @@ TEST_CASE("a corridor that touches or opens onto a stair core reaches a stair", 
     }
 }
 
+TEST_CASE("a corridor reaches a stair whose extra flight stands on its floor", "[core][flats]")
+{
+    Project p = twoRoomProject();
+    p.plan.floors.clear();
+    Floor low;
+    low.id = "f1";
+    low.name = "Floor 1";
+    Floor mid;
+    mid.id = "f2";
+    mid.name = "Floor 2";
+    Floor flatFloor = twoRoomProject().plan.floors[0];
+    flatFloor.id = "f3";
+    flatFloor.name = "Floor 3";
+    Floor top;
+    top.id = "f4";
+    top.name = "Floor 4";
+    Stair s;
+    s.id = "s1";
+    s.x = 5.0;
+    s.y = 1.0;
+    low.stairs.push_back(s);
+    p.plan.floors = {low, mid, flatFloor, top};
+    Floor& upper = p.plan.floors[2];
+    upper.flats.push_back(Flat{"fa1", "Flat A", {"r1"}, "o1"});
+
+    const auto flatCodes = [&] {
+        std::vector<std::string> out;
+        for (const BuildProblem& b : flatProblems(p.plan, p.plan.floors[2])) out.push_back(b.code);
+        return out;
+    };
+    CHECK(flatCodes() == std::vector<std::string>{"flat_corridor_no_stair"});
+    p.plan.floors[0].stairs[0].toFloor = "f4";
+    CHECK(flatCodes().empty());
+}
+
 TEST_CASE("deleting a room or the front door tidies the flat, and a flat can be named in a delete", "[core][flats]")
 {
     Project p = twoRoomProject();

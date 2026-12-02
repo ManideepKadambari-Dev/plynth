@@ -2,7 +2,7 @@ Plynth turns a 2D floor plan image into a game-ready 3D building for Unreal Engi
 
 This is the fifth early preview. It is free and open source. An installed 0.3.0 can update to it from Help, Check for updates, or with `plynth update`.
 
-PLACEHOLDER: copy a floor and the stairs over several floors are not merged yet. Keep their lines below only if they are in this release.
+PLACEHOLDER: copy a floor is not merged yet. Keep its line below only if it is in this release.
 
 ## New in 0.3.1
 
