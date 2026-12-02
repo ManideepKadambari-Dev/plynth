@@ -205,6 +205,14 @@ struct OverlayDeck {
     bool problem = false;
 };
 
+// One stair core whose range holds the shown floor, in scene units: the outline of the centre line of its walls and
+// the edge that has its door. Drawn only, not selectable.
+struct OverlayStairCore {
+    QString id;
+    QPolygonF outline;
+    int doorEdge = 0;
+};
+
 // One flat site surface (a path, driveway, paving or lawn) on the plan of the ground floor, in scene units. kind is
 // 0 path, 1 driveway, 2 paving and 3 lawn. tip is its kind, thickness and problems for the tooltip.
 struct OverlaySiteSurface {
@@ -266,6 +274,8 @@ struct OverlayData {
     QVector<OverlayLightStrip> lightStrips;
     // The decks of the shown floor, drawn under the rooms and walls with a board hatch and their id.
     QVector<OverlayDeck> decks;
+    // The stair cores that run through the shown floor.
+    QVector<OverlayStairCore> stairCores;
     // The drawn railings of the shown floor only.
     QVector<OverlayRailing> railings;
     // The dormers of the shown floor.
@@ -482,6 +492,7 @@ private:
     void paintCanopyMarks(QPainter* painter);
     void paintLightStrips(QPainter* painter);
     void paintDecks(QPainter* painter);
+    void paintStairCores(QPainter* painter);
     void paintDeckLabels(QPainter* painter);
     void paintRailings(QPainter* painter);
     void paintSlatScreens(QPainter* painter);

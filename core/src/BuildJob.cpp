@@ -9,6 +9,7 @@
 #include "plynth/core/ProjectJson.h"
 #include "plynth/core/Roofs.h"
 #include "plynth/core/StairAssets.h"
+#include "plynth/core/StairCores.h"
 #include "plynth/core/Stairs.h"
 #include "plynth/core/TrimProfiles.h"
 #include "plynth/core/Storeys.h"
@@ -1512,7 +1513,11 @@ BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets,
                         const BuildChoices* choices)
 {
     const StairAssetScan stairScan = scanStairAssets(original, assets);
-    const Project& project = stairScan.any ? stairScan.stripped : original;
+    const Project& scanned = stairScan.any ? stairScan.stripped : original;
+    // Stair cores add their walls, doors and rooms to the floors of their range; a plan without cores is not copied.
+    std::optional<Project> cored;
+    if (!scanned.plan.stairCores.empty()) cored = withStairCores(scanned);
+    const Project& project = cored ? *cored : scanned;
     const std::uint32_t seed = project.settings.variation.seed;
     static const std::vector<AssetChoice> noChoices;
     BuildPlan plan;
@@ -1527,6 +1532,10 @@ BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets,
     const GeneratorLibrary* library = assets ? (generators ? generators : &none) : nullptr;
     GeneratorBuildPlan made = makeGeneratorBuildPlan(project.plan, library, addons);
     std::size_t nextProblem = 0;
+    for (const StairCoreProblem& problem : stairCoreProblems(project.plan)) {
+        plan.problems.push_back(checkProblem(problem.code, problem.error ? BuildSeverity::Error : BuildSeverity::Warning,
+                                             problem.message, {}, problem.core));
+    }
 
     bool anyItems = false;
     for (const Floor& floor : project.plan.floors) anyItems = anyItems || !floor.items.empty();
@@ -1613,8 +1622,9 @@ BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets,
             for (const StairBuild& below : plan.floors.back().stairs) {
                 if (below.toFloor == floor.id) floorHoles.push_back(below.hole);
             }
+            for (WorldPolygon& shaft : stairCoreShaftHoles(project.plan, index - 1)) floorHoles.push_back(std::move(shaft));
         }
-        std::vector<WorldPolygon> ceilingHoles;
+        std::vector<WorldPolygon> ceilingHoles = stairCoreShaftHoles(project.plan, index);
         // Outside steps arrive on no floor, so they cut nothing.
         for (const StairBuild& own : build.stairs) {
             if (!own.toFloor.empty()) ceilingHoles.push_back(own.hole);

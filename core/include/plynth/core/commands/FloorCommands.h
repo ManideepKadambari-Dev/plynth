@@ -177,7 +177,7 @@ enum class ScaleKeep { ImagePositions, Metres };
 // Sets or clears the scale of the plan. InvalidValue unless the value is finite and above zero.
 // When the plan already had a scale, the new one differs and keep is ImagePositions, every point position,
 // wall bulge and opening offset on every floor is multiplied by old / new, and so is every item,
-// stair and roof section anchor position. Positions scale about their floor's image offset: p becomes
+// stair and roof section anchor position, and every outline point of a stair core. Positions scale about their floor's image offset: p becomes
 // offset + (p - offset) * old / new.
 // Thickness, heights, widths, sills and corner radius are real sizes and never change. Setting the first scale
 // or clearing it moves nothing.
@@ -203,6 +203,7 @@ private:
     bool moved_ = false;
     std::vector<Floor> previousFloors_; // the floors before a move, for an exact undo
     std::vector<RoofSection> previousRoofSections_;
+    std::vector<StairCore> previousCores_;
 };
 
 }

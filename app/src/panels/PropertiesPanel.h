@@ -53,6 +53,7 @@ class SlatScreenGroup;
 class SymbolGroup;
 class FurnishGroup;
 class FoundationGroup;
+class StairCoreGroup;
 class LightingGroup;
 class SiteGroup;
 struct MaterialHooks;
@@ -409,6 +410,7 @@ private:
     TrimGroup* trimGroup_ = nullptr;
     VariationGroup* variationGroup_ = nullptr;
     FoundationGroup* foundationGroup_ = nullptr;
+    StairCoreGroup* stairCoreGroup_ = nullptr;
     LightingGroup* lightingGroup_ = nullptr;
     SiteGroup* siteGroup_ = nullptr;
 

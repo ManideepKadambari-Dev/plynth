@@ -32,7 +32,13 @@
       "default": null
     },
     "site": { "$ref": "#/definitions/site" },
-    "foundation": { "$ref": "#/definitions/foundation" }
+    "foundation": { "$ref": "#/definitions/foundation" },
+    "stair_cores": {
+      "description": "Stair cores: walls round a stair through a range of floors, with a door on each floor and one shaft cut through every slab in the range. Written only when there are some; a plan without cores builds as before.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/stairCore" },
+      "default": []
+    }
   },
   "definitions": {
     "id": {
@@ -156,6 +162,23 @@
         "material": { "description": "null: the project's deck default.", "$ref": "#/definitions/optionalName", "default": null },
         "skirt": { "description": "Close the sides down to the floor's level.", "type": "boolean", "default": true },
         "skirt_material": { "description": "null: the project's deck default.", "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "stairCore": {
+      "description": "A stair core. The walls are made at build time on every floor from from_floor to to_floor (inclusive, from_floor the lower), along the outline, with a door in the middle of the outline edge door_edge (from that point to the next) on each floor. The slab above every floor of the range except the highest gets a shaft hole, the outline pushed in by half the thickness. The lowest and the highest floor get a floor and a ceiling inside the core.",
+      "type": "object",
+      "required": ["id", "outline", "from_floor", "to_floor"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "outline": { "description": "A simple polygon along the centre line of the walls.", "$ref": "#/definitions/outline" },
+        "from_floor": { "$ref": "#/definitions/id" },
+        "to_floor": { "$ref": "#/definitions/id" },
+        "thickness": { "type": "number", "minimum": 0.05, "maximum": 1, "default": 0.2 },
+        "material": { "description": "null: the project's wall default.", "$ref": "#/definitions/optionalName", "default": null },
+        "door_edge": { "description": "The outline edge, counted from 0, that has the door.", "type": "integer", "minimum": 0, "default": 0 },
+        "door_width": { "type": "number", "minimum": 0.5, "maximum": 3, "default": 0.9 },
+        "door_height": { "type": "number", "minimum": 1.5, "maximum": 4, "default": 2.1 }
       }
     },
     "railing": {
