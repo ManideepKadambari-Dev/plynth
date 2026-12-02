@@ -49,7 +49,7 @@ Stair uStair(const std::string& id = "s1")
     Stair s;
     s.id = id;
     s.type = "u_shape";
-    s.x = 0.8;
+    s.x = 2.4;
     s.y = 0.3;
     return s;
 }
@@ -99,7 +99,7 @@ TEST_CASE("a stair with a toFloor has a flight on every floor in between", "[sta
         REQUIRE(flights.size() == 1);
         CHECK(flights[0].id == "s1");
         CHECK(flights[0].type == "u_shape");
-        CHECK(flights[0].x == Approx(0.8));
+        CHECK(flights[0].x == Approx(2.4));
         CHECK_FALSE(flights[0].toFloor.has_value());
     }
     CHECK(continuedStairs(plan, plan.floors[3]).empty());
