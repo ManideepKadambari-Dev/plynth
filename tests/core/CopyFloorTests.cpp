@@ -341,8 +341,12 @@ TEST_CASE("A copied stair keeps its top floor only when it is still above, and s
     const auto withTop = [] {
         Project p = buildingProject();
         for (Stair& s : p.plan.floors[0].stairs) {
-            if (s.rise) s.toFloor = "f2";
+            if (!s.rise) s.toFloor = "f2";
         }
+        Floor roof;
+        roof.id = "f3";
+        roof.name = "Floor 3";
+        p.plan.floors.push_back(roof);
         StairCore core;
         core.id = "sk1";
         core.outline = {{6.0, 0.0}, {9.0, 0.0}, {9.0, 3.0}, {6.0, 3.0}};
@@ -358,26 +362,26 @@ TEST_CASE("A copied stair keeps its top floor only when it is still above, and s
         CopyFloorCommand c("f1", 1);
         requireOk(c.apply(p));
         const Floor& copy = *findFloor(p.plan, c.targetFloorIds().front());
-        const auto it = std::find_if(copy.stairs.begin(), copy.stairs.end(), [](const Stair& s) { return s.rise; });
+        const auto it = std::find_if(copy.stairs.begin(), copy.stairs.end(), [](const Stair& s) { return !s.rise; });
         REQUIRE(it != copy.stairs.end());
         CHECK(it->toFloor == std::optional<Id>("f2"));
         for (const SkippedStair& skipped : c.skippedStairs()) CHECK_FALSE(skipped.toFloorCleared);
         CHECK(p.plan.stairCores.size() == 1);
     }
-    SECTION("the top floor itself clears it and says so")
+    SECTION("a floor that is not above it clears it and says so")
     {
         Project p = withTop();
         CopyFloorCommand c("f1", 0, {"f2"}, true);
         requireOk(c.apply(p));
         const Floor& copy = *findFloor(p.plan, "f2");
-        const auto it = std::find_if(copy.stairs.begin(), copy.stairs.end(), [](const Stair& s) { return s.rise; });
+        const auto it = std::find_if(copy.stairs.begin(), copy.stairs.end(), [](const Stair& s) { return !s.rise; });
         REQUIRE(it != copy.stairs.end());
         CHECK_FALSE(it->toFloor);
         const auto cleared = std::find_if(c.skippedStairs().begin(), c.skippedStairs().end(), [](const SkippedStair& s) { return s.toFloorCleared; });
         REQUIRE(cleared != c.skippedStairs().end());
         CHECK(cleared->floor == "f2");
-        CHECK(cleared->stair == "s2");
+        CHECK(cleared->stair == "s1");
         CHECK(p.plan.stairCores.size() == 1);
-        CHECK(p.plan.floors[0].stairs[1].toFloor == std::optional<Id>("f2"));
+        CHECK(p.plan.floors[0].stairs[0].toFloor == std::optional<Id>("f2"));
     }
 }
