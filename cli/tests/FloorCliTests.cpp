@@ -190,8 +190,24 @@ TEST_CASE("floor commands are refused while the app has the project open", "[cli
     CHECK(readFile(sample.folder / "plan.json") == before);
 }
 
+namespace {
+
+// Draws one wall on the first floor so there is something to copy.
+void drawWall(const Sample& sample) {
+    const auto first = sample.run({"point", "add", "--x", "1", "--y", "1"});
+    const auto second = sample.run({"point", "add", "--x", "4", "--y", "1"});
+    REQUIRE(first.exitCode == kExitOk);
+    REQUIRE(second.exitCode == kExitOk);
+    const std::string from = first.answer.at("result").at("id");
+    const std::string to = second.answer.at("result").at("id");
+    REQUIRE(sample.run({"wall", "add", "--from", from, "--to", to}).exitCode == kExitOk);
+}
+
+}
+
 TEST_CASE("floor copy adds copies above the source with fresh ids", "[cli][floor]") {
     Sample sample("floor-copy");
+    drawWall(sample);
     REQUIRE(sample.run({"floor", "add"}).exitCode == kExitOk);
     const auto walls = sample.run({"wall", "list", "--floor", "f1"}).answer.at("result").at("walls").size();
     REQUIRE(walls > 0);
@@ -209,6 +225,7 @@ TEST_CASE("floor copy adds copies above the source with fresh ids", "[cli][floor
 
 TEST_CASE("floor copy onto an existing floor needs --replace when it has things on it", "[cli][floor]") {
     Sample sample("floor-copy-to");
+    drawWall(sample);
     REQUIRE(sample.run({"floor", "add"}).exitCode == kExitOk);
     REQUIRE(sample.run({"floor", "copy", "--to", "f2"}).exitCode == kExitOk);
     const auto before = readFile(sample.folder / "plan.json");
