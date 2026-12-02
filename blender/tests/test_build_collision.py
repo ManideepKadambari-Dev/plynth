@@ -403,6 +403,84 @@ class PreviewTextureTests(ItemHullTests):
         self.build(params)
         self.assertFalse(os.path.exists(folder))
 
+    # Runs a build and returns the paths of the copies that were written, as opposed to kept.
+    def build_counting_writes(self, params):
+        from plynth.building import preview_textures
+        written = []
+        original = preview_textures.write_copy
+
+        def counting(image, source, target_stem, folder, limit):
+            path = original(image, source, target_stem, folder, limit)
+            written.append(os.path.basename(path))
+            return path
+
+        preview_textures.write_copy = counting
+        try:
+            result = self.build(params)
+        finally:
+            preview_textures.write_copy = original
+        self.assertTrue(result["ok"], result["error"])
+        return sorted(written)
+
+    # Returns the bytes of every file in the preview folder.
+    def copy_bytes(self):
+        folder = self.path("build", "preview_textures")
+        found = {}
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name), "rb") as handle:
+                found[name] = handle.read()
+        return found
+
+    # A second build keeps the copies whose source file did not change, byte for byte, and writes only the one
+    # whose source changed.
+    def test_unchanged_copies_are_kept(self):
+        params = self.params(sizes=(2048, 512))
+        first = self.build_counting_writes(params)
+        self.assertEqual(first, ["box_box_wood_base_color.png", "box_box_wood_normal.png"])
+        before = self.copy_bytes()
+        self.assertEqual(self.build_counting_writes(params), [])
+        self.assertEqual(self.copy_bytes(), before)
+        source = params["assets"][0]["materials"][0]["maps"]["base_color"]
+        write_image(source, 2048, (10, 200, 30))
+        self.assertEqual(self.build_counting_writes(params), ["box_box_wood_base_color.png"])
+        after = self.copy_bytes()
+        self.assertNotEqual(after["box_box_wood_base_color.png"], before["box_box_wood_base_color.png"])
+        self.assertEqual(after["box_box_wood_normal.png"], before["box_box_wood_normal.png"])
+
+    # A kept copy with the wrong size, or one that is not a picture, is written again.
+    def test_wrong_copies_are_rewritten(self):
+        params = self.params(sizes=(2048, 512))
+        self.build(params)
+        folder = self.path("build", "preview_textures")
+        with open(os.path.join(folder, "box_box_wood_normal.png"), "wb") as handle:
+            handle.write(b"not a picture")
+        self.assertEqual(self.build_counting_writes(params), ["box_box_wood_normal.png"])
+        self.assertEqual(self.copy_sizes(), {"box_box_wood_base_color.png": (1024, 1024),
+                                            "box_box_wood_normal.png": (1024, 1024)})
+
+    # Returns the size each file of the preview folder is read as.
+    def copy_sizes(self):
+        from plynth.building import preview_textures
+        folder = self.path("build", "preview_textures")
+        return {name: preview_textures.header_size(os.path.join(folder, name)) for name in os.listdir(folder)}
+
+    # The header reader agrees with Blender on PNG and JPEG files and gives None for anything else.
+    def test_header_size(self):
+        from plynth.building import preview_textures
+        png = write_image(self.path("h.png").replace("\\", "/"), 48, (1, 2, 3))
+        image = bpy.data.images.load(png, check_existing=False)
+        image.scale(64, 32)
+        image.filepath_raw = self.path("h.jpg").replace("\\", "/")
+        image.file_format = "JPEG"
+        image.save()
+        bpy.data.images.remove(image)
+        self.assertEqual(preview_textures.header_size(png), (48, 48))
+        self.assertEqual(preview_textures.header_size(self.path("h.jpg")), (64, 32))
+        with open(self.path("h.txt"), "wb") as handle:
+            handle.write(b"text")
+        self.assertIsNone(preview_textures.header_size(self.path("h.txt")))
+        self.assertIsNone(preview_textures.header_size(self.path("missing.png")))
+
     # Library materials too: a catalog material with a 2048 px base color shared by two slots gets one copy.
     def test_catalog_material_copy_is_shared(self):
         folder = self.path("library", "paint_a")
