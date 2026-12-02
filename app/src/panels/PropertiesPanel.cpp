@@ -20,6 +20,7 @@
 #include "panels/RailingGroup.h"
 #include "panels/OpeningFitGroup.h"
 #include "panels/FurnishGroup.h"
+#include "panels/FlatsGroup.h"
 #include "panels/SlatScreenGroup.h"
 #include "panels/StairAssetGroup.h"
 #include "panels/SiteGroup.h"
@@ -370,6 +371,11 @@ void PropertiesPanel::buildNothingPage()
         editors_.push_back(editor);
 
     buildFloorSection(grid);
+
+    flatsGroup_ = new FlatsGroup(document_, controller_, this);
+    flatsGroup_->buildFloorSection(grid);
+    for (QWidget* editor : flatsGroup_->editors())
+        editors_.push_back(editor);
 
     foundationGroup_ = new FoundationGroup(document_, controller_, grid, materialHooks(), this);
     for (QWidget* editor : foundationGroup_->editors())
@@ -1358,6 +1364,12 @@ void PropertiesPanel::buildRoomPage()
     roomArea_ = addLabelRow(grid, tr("Area"));
     roomArea_->setToolTip(tr("Floor area inside the walls"));
     roomWalls_ = addLabelRow(grid, tr("Walls"));
+    {
+        const std::size_t before = flatsGroup_->editors().size();
+        flatsGroup_->buildRoomRow(grid);
+        for (std::size_t i = before; i < flatsGroup_->editors().size(); ++i)
+            editors_.push_back(flatsGroup_->editors()[i]);
+    }
 
     roomDressing_ = new QCheckBox(tr("Set dressing"), grid->parentWidget());
     roomDressing_->setFont(t.uiFont(t.sizeNormal()));
@@ -1613,6 +1625,7 @@ void PropertiesPanel::refreshRoom()
         const QSignalBlocker blocker(roomDressing_);
         roomDressing_->setChecked(room->dressing);
     }
+    flatsGroup_->refreshRoom(*floor, *room);
     refreshMaterialRows(kRoomPage);
     furnishGroup_->refresh();
 }
@@ -2221,6 +2234,7 @@ void PropertiesPanel::refreshNothing()
     variationGroup_->refresh();
     lightingGroup_->refresh();
     foundationGroup_->refresh();
+    flatsGroup_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;
     newWallSpin_->setVisible(wallTool);
@@ -2382,6 +2396,12 @@ void PropertiesPanel::buildOpeningPage()
     openingSill_ = addKeyedSpinRow(grid, tr("Sill"), 0.0, 100.0, 0.05, tr("Height of the bottom of the opening above the floor"));
     openingWidth_ = addKeyedSpinRow(grid, tr("Width"), 0.01, 100.0, 0.05, tr("Width of the opening along the wall"));
     openingHeight_ = addKeyedSpinRow(grid, tr("Height"), 0.01, 100.0, 0.05, tr("Height of the opening"));
+    {
+        const std::size_t before = flatsGroup_->editors().size();
+        flatsGroup_->buildDoorRow(grid);
+        for (std::size_t i = before; i < flatsGroup_->editors().size(); ++i)
+            editors_.push_back(flatsGroup_->editors()[i]);
+    }
     fillGroup_ = new OpeningFillGroup(controller_, selection_, grid, this);
     editors_.insert(editors_.end(), fillGroup_->editors().begin(), fillGroup_->editors().end());
     fitGroup_ = new OpeningFitGroup(controller_, selection_, grid, this);
@@ -2586,6 +2606,7 @@ void PropertiesPanel::refreshOpening()
     setSpin(openingHeight_, opening->height);
     fillGroup_->refresh(*floor, *opening);
     fitGroup_->refresh(*floor, *opening);
+    flatsGroup_->refreshDoor(*floor, *opening);
     // With a fill of its own the opening needs no catalog asset, so the Asset row shows only to clear a chosen one.
     const bool framed = opening->type != plynth::OpeningType::Plain &&
                         (!plynth::openingFill(*opening).has_value() || opening->frame.has_value());

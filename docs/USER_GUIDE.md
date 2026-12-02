@@ -745,6 +745,18 @@ With the Select tool, click a screen to select it. Delete removes it. Deleting a
 | Reaches past the wall | The range or top goes past the wall. The screen is cut to fit, or left out when nothing is left. |
 | Too many slats | More than 2000 slats would fit. The screen is left out. Use wider slats or a shorter range. |
 
+## Flats
+
+A flat is a named group of rooms on one floor behind one front door, for an apartment building. Flats are optional. A plan without them is saved, built and exported as before.
+
+1. Select a room. In its Properties, open the **Flat** list and pick **New flat...**, or a flat you made before. A room is in one flat at most.
+2. Select the flat's front door. In the door's Properties, pick the flat in **Front door of**.
+3. With nothing selected, the **Flats** group of the floor shows each flat: rename it, add an empty one with **New flat**, or **Remove flat**. Removing a flat keeps its rooms and door.
+
+The front door should open onto a corridor, a room of type **Hall** that is not part of the flat, and the corridor should reach a stair (it, or a hall joined to it by an opening, comes within half a metre of a stair). When it does not, the flat shows an amber note under its name, and the floor's **Check** line says the same. The notes are warnings and never stop a build.
+
+Deleting a room or a door takes it out of its flat, and the flat stays. With a grouped export, each flat is its own FBX named **Flat** and its name: the floors and ceilings of its rooms, the furniture in them, their set dressing and the front door. Walls stay in the walls group.
+
 ## Dormers
 
 A dormer is a small box with its own roof and a window in its front, standing out of a pitched roof. The build cuts it into the main roof, so the covering and its underside are open where it stands.

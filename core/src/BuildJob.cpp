@@ -2,6 +2,7 @@
 
 #include "plynth/core/BuildPreview.h"
 #include "plynth/core/Facade.h"
+#include "plynth/core/Flats.h"
 #include "plynth/core/Items.h"
 #include "plynth/core/Materials.h"
 #include "plynth/core/ProjectFiles.h"
@@ -1356,7 +1357,7 @@ BuildProblem readProblem(const Json& json, const std::string& where)
 
 }
 
-// The problems of how a floor stands: for now, a floor below ground without walls.
+// The problems of how a floor stands: a floor below ground without walls, and the flat problems (Flats.h).
 std::vector<BuildProblem> floorProblems(const Plan& plan, const Floor& floor)
 {
     std::vector<BuildProblem> out;
@@ -1369,6 +1370,7 @@ std::vector<BuildProblem> floorProblems(const Plan& plan, const Floor& floor)
                                                 "ground round it.",
                                    floor.id, {}));
     }
+    for (BuildProblem& problem : flatProblems(plan, floor)) out.push_back(std::move(problem));
     return out;
 }
 

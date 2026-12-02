@@ -559,6 +559,23 @@ SlatScreen readSlatScreen(const Json& j, const std::string& where)
     return s;
 }
 
+// Reads one flat.
+Flat readFlat(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"id", "name", "rooms", "front_door"});
+    Flat f;
+    f.id = getString(j, "id", where);
+    f.name = getString(j, "name", where);
+    const Json* rooms = getArray(j, "rooms", where, true);
+    for (std::size_t i = 0; i < rooms->size(); ++i) {
+        const std::string at = child(child(where, "rooms"), std::to_string(i));
+        if (!(*rooms)[i].is_string()) refuse("This value must be text.", at);
+        f.rooms.push_back((*rooms)[i].get<std::string>());
+    }
+    f.frontDoor = getOptionalString(j, "front_door", where);
+    return f;
+}
+
 // Reads one dormer.
 Dormer readDormer(const Json& j, const std::string& where)
 {
@@ -803,6 +820,23 @@ Json slatScreensToJson(const std::vector<SlatScreen>& screens)
     return out;
 }
 
+// Writes the flats of a floor.
+Json flatsToJson(const std::vector<Flat>& flats)
+{
+    Json out = Json::array();
+    for (const Flat& f : flats) {
+        Json jf = Json::object();
+        jf["id"] = f.id;
+        jf["name"] = f.name;
+        Json rooms = Json::array();
+        for (const Id& room : f.rooms) rooms.push_back(room);
+        jf["rooms"] = std::move(rooms);
+        jf["front_door"] = optionalText(f.frontDoor);
+        out.push_back(std::move(jf));
+    }
+    return out;
+}
+
 // Writes the dormers of a floor.
 Json dormersToJson(const std::vector<Dormer>& dormers)
 {
@@ -907,7 +941,7 @@ Floor readFloor(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"id", "name", "image", "ceiling_height", "points", "walls", "rooms", "openings", "items",
                          "slab_thickness", "image_offset", "stairs", "lights", "decks", "railings", "canopies", "dormers",
-                         "light_strips", "slat_screens"});
+                         "light_strips", "slat_screens", "flats"});
     Floor f;
     f.id = getString(j, "id", where);
     f.name = j.contains("name") ? getString(j, "name", where) : f.id;
@@ -933,6 +967,7 @@ Floor readFloor(const Json& j, const std::string& where)
     f.dormers = readList<Dormer>(j, "dormers", where, readDormer);
     f.lightStrips = readList<LightStrip>(j, "light_strips", where, readLightStrip);
     f.slatScreens = readList<SlatScreen>(j, "slat_screens", where, readSlatScreen);
+    f.flats = readList<Flat>(j, "flats", where, readFlat);
     return f;
 }
 
@@ -1157,6 +1192,7 @@ Json planToJson(const Plan& plan)
         jf["dormers"] = dormersToJson(f.dormers);
         jf["light_strips"] = lightStripsToJson(f.lightStrips);
         if (!f.slatScreens.empty()) jf["slat_screens"] = slatScreensToJson(f.slatScreens);
+        if (!f.flats.empty()) jf["flats"] = flatsToJson(f.flats);
         floors.push_back(std::move(jf));
     }
     out["floors"] = std::move(floors);

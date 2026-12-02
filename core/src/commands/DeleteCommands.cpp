@@ -9,6 +9,7 @@
 #include "plynth/core/commands/PointCommands.h"
 #include "plynth/core/commands/RailingCommands.h"
 #include "plynth/core/commands/RoomCommands.h"
+#include "plynth/core/commands/FlatCommands.h"
 #include "plynth/core/commands/SlatScreenCommands.h"
 #include "plynth/core/commands/SiteCommands.h"
 #include "plynth/core/commands/LightCommands.h"
@@ -49,6 +50,7 @@ struct FloorRemovals {
     std::set<Id> dormers;
     std::set<Id> cladding;
     std::set<Id> slatScreens;
+    std::set<Id> flats;
 };
 
 // Works out what goes with the named objects of one floor and adds their removals to the group in order.
@@ -127,6 +129,19 @@ void addFloorRemovals(const Floor& floor, FloorRemovals& named, DeleteSet& remov
         if (named.items.count(i.id) || !i.wall || !named.walls.count(*i.wall)) continue;
         removes.detached.push_back(i.id);
         group.add(std::make_unique<SetItemWallCommand>(i.id, std::nullopt));
+    }
+    for (const Flat& f : floor.flats) {
+        if (named.flats.count(f.id)) {
+            removes.flats.push_back(f.id);
+            group.add(std::make_unique<RemoveFlatCommand>(f.id));
+            continue;
+        }
+        Flat values = f;
+        std::erase_if(values.rooms, [&](const Id& r) { return named.rooms.count(r) != 0; });
+        if (values.frontDoor && named.openings.count(*values.frontDoor)) values.frontDoor.reset();
+        if (values == f) continue;
+        removes.flatsEdited.push_back(f.id);
+        group.add(std::make_unique<SetFlatCommand>(f.id, std::move(values)));
     }
     for (const Opening& o : floor.openings) {
         if (!named.openings.count(o.id)) continue;
@@ -243,6 +258,8 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
             named.cladding.insert(id);
         } else if (findSlatScreen(*found, id)) {
             named.slatScreens.insert(id);
+        } else if (findFlat(*found, id)) {
+            named.flats.insert(id);
         } else {
             return refuse(ErrorCode::NotFound, "The id " + id +
                                                    " is not a point, wall, room, opening, item, stair, light, light strip, "

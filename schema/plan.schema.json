@@ -109,7 +109,20 @@
         "canopies": { "type": "array", "items": { "$ref": "#/definitions/canopy" }, "default": [] },
         "dormers": { "description": "Dormers in the pitched roofs of this floor's roof sections.", "type": "array", "items": { "$ref": "#/definitions/dormer" }, "default": [] },
         "light_strips": { "type": "array", "items": { "$ref": "#/definitions/lightStrip" }, "default": [] },
-        "slat_screens": { "description": "Screens of slats standing in front of walls of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/slatScreen" }, "default": [] }
+        "slat_screens": { "description": "Screens of slats standing in front of walls of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/slatScreen" }, "default": [] },
+        "flats": { "description": "Named groups of rooms with one front door. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/flat" }, "default": [] }
+      }
+    },
+    "flat": {
+      "description": "A flat: rooms of this floor behind one front door. A room is in at most one flat. front_door is a door opening of this floor on a wall of one of the rooms; it should open onto a corridor room (type hall) that reaches a stair.",
+      "type": "object",
+      "required": ["id", "name", "rooms"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "rooms": { "type": "array", "items": { "$ref": "#/definitions/id" }, "uniqueItems": true },
+        "front_door": { "oneOf": [{ "$ref": "#/definitions/id" }, { "type": "null" }] }
       }
     },
     "xy": {

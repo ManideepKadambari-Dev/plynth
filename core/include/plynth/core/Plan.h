@@ -40,6 +40,7 @@ inline constexpr std::string_view kLightStripIdPrefix = "ls";
 inline constexpr std::string_view kBoundaryIdPrefix = "sb";
 inline constexpr std::string_view kGateIdPrefix = "g";
 inline constexpr std::string_view kSiteSurfaceIdPrefix = "ss";
+inline constexpr std::string_view kFlatIdPrefix = "fa";
 
 // The characters a new id has after its prefix: digits and lower case letters without i, l, o and u, so none
 // looks like another.
@@ -522,6 +523,18 @@ struct LightStrip {
     bool operator==(const LightStrip&) const = default;
 };
 
+// A flat: a named group of rooms on one floor behind one front door. rooms are rooms of the same floor, each in
+// at most one flat. frontDoor is an opening of type door on the same floor, on a wall of one of the flat's rooms,
+// opening onto a corridor room (flatProblems in Flats.h checks it). Optional: a plan without flats is unchanged.
+struct Flat {
+    Id id;
+    std::string name;
+    std::vector<Id> rooms;
+    std::optional<Id> frontDoor;
+
+    bool operator==(const Flat&) const = default;
+};
+
 // One storey. image is a path in UTF-8 with forward slashes, relative to the project folder
 // (for example "plans/floor1.png"). It may be absolute only in memory, before the project is first saved.
 // slabThickness is the slab between this floor's ceiling and the next floor (or the roof): the next floor's
@@ -547,6 +560,7 @@ struct Floor {
     std::vector<Dormer> dormers;
     std::vector<LightStrip> lightStrips;
     std::vector<SlatScreen> slatScreens; // written to the file only when there are some
+    std::vector<Flat> flats;             // written to the file only when there are some
 
     bool operator==(const Floor&) const = default;
 };
@@ -777,6 +791,8 @@ LightStrip* findLightStrip(Floor& floor, std::string_view id);
 const LightStrip* findLightStrip(const Floor& floor, std::string_view id);
 SlatScreen* findSlatScreen(Floor& floor, std::string_view id);
 const SlatScreen* findSlatScreen(const Floor& floor, std::string_view id);
+Flat* findFlat(Floor& floor, std::string_view id);
+const Flat* findFlat(const Floor& floor, std::string_view id);
 
 // Finds a cladding zone by its id, with the wall that holds it. Null when there is none.
 CladdingZone* findCladding(Floor& floor, std::string_view id, Wall** wall = nullptr);

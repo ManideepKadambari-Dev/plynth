@@ -27,6 +27,8 @@ struct DeleteSet {
     std::vector<Id> site;      // gates, then fences and boundary walls, then site surfaces named in the list
     std::vector<Id> cladding;  // cladding zones named in the list whose wall stays (RemoveCladdingCommand)
     std::vector<Id> slatScreens; // slat screens named in the list or standing before a removed wall (RemoveSlatScreenCommand)
+    std::vector<Id> flats;     // flats named in the list, removed (RemoveFlatCommand)
+    std::vector<Id> flatsEdited; // flats that lose a removed room or front door and stay (SetFlatCommand)
 };
 
 // A delete command ready to run, or the reason it cannot be built.
@@ -48,12 +50,14 @@ struct DeleteBuild {
 // A slat screen goes with its wall. Named light strips are removed first, then named stairs (with the step strips that name them). Named lights,
 // decks, canopies, railings and dormers follow the stairs; removing walls or a deck never removes a stair, a deck,
 // a canopy, a railing or a dormer. The build reports a dormer left with no roof under it.
+// Named flats are removed (their rooms stay). A flat that lists a removed room or has a removed door as its front
+// door stays and loses that room or door (SetFlatCommand), just before the openings go.
 // Site ids (Site.h) may be named alone or with the ids of one floor; they go last: each gate is taken out of its
 // boundary (SetBoundaryCommand, one per boundary) unless that boundary is named too, then the boundaries with
 // their gates (RemoveBoundaryCommand), then the surfaces (RemoveSiteSurfaceCommand), each in the site's list order.
 // InvalidValue for an empty list or ids on different floors, NotFound for an unknown id or one that is not an
 // item, opening, point, wall, room, stair, light, light strip, canopy, deck, railing, dormer, cladding zone, slat screen
-// or site element.
+// or site element (a flat id is accepted too).
 DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids);
 
 }

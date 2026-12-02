@@ -52,6 +52,7 @@ class RailingGroup;
 class SlatScreenGroup;
 class SymbolGroup;
 class FurnishGroup;
+class FlatsGroup;
 class FoundationGroup;
 class LightingGroup;
 class SiteGroup;
@@ -409,6 +410,7 @@ private:
     TrimGroup* trimGroup_ = nullptr;
     VariationGroup* variationGroup_ = nullptr;
     FoundationGroup* foundationGroup_ = nullptr;
+    FlatsGroup* flatsGroup_ = nullptr;
     LightingGroup* lightingGroup_ = nullptr;
     SiteGroup* siteGroup_ = nullptr;
 
