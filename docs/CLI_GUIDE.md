@@ -792,6 +792,9 @@ Adds a stair to a floor. It climbs to the next floor up in the plan, and its ste
 | `--rise <metres\|none>` | Climb this many metres from the floor, from 0.1 to 6, for outside steps or a ramp up to a door or a deck. It needs no floor above and cuts no hole. Default `none`: the stair climbs to the next floor. |
 | `--cheeks on\|off` | Solid side walls along both sides of a straight flight. Default `off`. |
 | `--railing on\|off` | Build the stair's railings. Default `on`. |
+| `--to-floor <id\|none>` | Run this stair up to this floor: a lined up flight of the same stair stands on every floor in between, with a hole through every slab. It must be a floor above the next one. Default `none`: the stair reaches the next floor only. See "One stair over several floors" below. |
+| `--landing-start <metres\|none>` | Depth of a flat landing before the first step, from 0.6 to 3. See "Landings" below. |
+| `--landing-end <metres\|none>` | Depth of a flat landing after the last step, from 0.6 to 3. |
 | `--asset <id>` | Build the stair from this catalog asset instead of its steps. See "Stairs from the catalog" below. |
 | `--asset-top <metres>` | The height of the asset's top step above its bottom, when the guess is wrong. Needs `--asset`. |
 
@@ -807,6 +810,7 @@ plynth stair add --floor f1 --x 1 --y 1
 |---|---|
 | `to_floor` | The floor the stair reaches. `null` when there is none, and always for outside steps. |
 | `outside`, `cheeks`, `railing` | Whether the stair is outside steps (it has its own rise), has solid side cheeks, and builds its railings. |
+| `reaches_floor`, `flight_floors`, `landing_start`, `landing_end` | Only present when set. `reaches_floor` is the `--to-floor` the stair was given and `flight_floors` the floors in between that carry its extra flights. `landing_start` and `landing_end` are the landing depths in metres. |
 | `own_rise` | The `--rise` the stair was given, or `null` when it climbs to the next floor. |
 | `asset` | `null` for a stair built from steps. For a stair built from a catalog asset: `id`, `size` (`width`, `depth`, `height` in metres, as kept in the plan), `top`, `stretch` (how far the asset must stretch to climb `rise`, 0.1 is 10 percent), `scale_z` (the stretch it gets, at most 10 percent), `materials` (`slot` and `material`) and `hidden_parts`. |
 | `ramp` | `true` for a ramp: one sloped walkway instead of steps. |
@@ -832,10 +836,20 @@ A stair that has a problem with severity `warning` is still added. Refusals, wit
 | `stair_rise_mismatch` | warning | Outside steps end within 0.3 m of a deck or a door, but their top is more than 0.02 m from the deck top or the door sill. The message gives both heights. |
 | `stair_off_ground` | warning | Outside steps stand outside the walls of a floor that is not the ground floor, so they do not reach the ground. |
 | `stair_cheeks_not_straight` | warning | Cheeks were asked for on a type that is not `straight`. The steps are built without them. |
+| `stair_to_floor_unknown` | warning | The stair's `--to-floor` is not a floor of the plan. The extra flights are left out and the stair reaches the next floor only. |
+| `stair_to_floor_not_above` | warning | The stair's `--to-floor` is not above the stair's floor. Handled like `stair_to_floor_unknown`. |
+| `stair_not_lined_up` | warning | A flight on a floor in between has another number of risers or another outline than the flight on the stair's floor, because the floors differ in height. The message names the floor. |
+| `stair_overlaps_stair` | warning | A flight of a stair that reaches over several floors lies over another stair of an in between floor. |
 | `ramp_too_steep` | error | A ramp climbs more than 15 cm for each metre of its length. It is left out of the build. |
 | `ramp_too_long` | warning | A ramp is longer than 30 m. Lower its rise. |
 
 **Outside steps.** A stair with `--rise` climbs that height from its floor's level, up to a deck, a porch or a door sill. It needs no floor above, so it can go on the top floor, cuts no hole in any slab and arrives on no floor. Its steps are worked out the same way: risers of at most 0.19 m, all equal, treads 0.27 m deep. Only `stair_overlaps_wall`, `stair_type_unknown` and the three outside step codes above are checked for it.
+
+**One stair over several floors.** `--to-floor f4` on a stair marked on `f1` makes the same stair run from `f1` up to `f4`. A flight with the same id, type, place, rotation, width, turn, material, cheeks, railing, asset and landings stands on `f2` and on `f3`, each climbing its own floor. Every slab in between, the ceilings and the floors above get the hole, and every flight gets its railings and the guard round its hole like any stair. The extra flights are worked out from the stair, so there is one stair to edit: `stair set s1 --x 2` moves it on every floor. They are not stored and have no ids of their own. `stair list` shows `reaches_floor` and `flight_floors`. A plan without `--to-floor` builds exactly as before. `--to-floor none` goes back to the next floor only.
+
+The commands refuse with `not_found` a floor that does not exist and with `invalid_value` a floor that is not above the stair's floor, and `--to-floor` on outside steps. If a floor is removed later, the stair keeps its value and the build reports `stair_to_floor_unknown`, then serves the next floor only. The flights also get the usual checks on their own floor, each reported on the floor where it stands: `stair_outside_floor`, `stair_overlaps_wall` and `stair_arrival_outside_room`. `stair_not_lined_up` says a floor in between is another height, so the flight there has another number of risers, and `stair_overlaps_stair` says a flight lies over another stair of that floor. Fix the floor heights, or move the other stair.
+
+**Landings.** `--landing-start 1.0` builds a flat landing 1 m deep before the first step, at the floor's level and as thick as the floor's slab, as wide as the stair. It is not part of the hole, so use it where the floor under the foot of the stair is open, for example when the stair stands in a well. `--landing-end 1.0` builds a landing after the last step, at the level reached, solid from the lower floor's level up, and it is part of the footprint: the hole in the floor above takes it, so the floor above need not run up to the stair's edge. The arrival point and the walk line end at the landing's far edge, in the direction the last flight was climbing. Depths are from 0.6 to 3 m. A spiral stair, a ramp, outside steps and a stair built from an asset take no landings (`invalid_value`). Without landing options nothing changes. Both fields work with `--to-floor`: each flight gets its landings.
 
 ```
 plynth stair add --x 6.5 --y 5.5 --rise 0.6 --width 1.2 --cheeks on
@@ -867,7 +881,7 @@ Changes a stair. Give the id and at least one option. Everything not given stays
 | `--x`, `--y`, `--rot`, `--type`, `--width`, `--turn`, `--material`, `--rise` | As for `stair add`. `--rise none` makes the stair climb to the next floor again. |
 | `--material <id or none>` | Set the material of the steps, or clear it with `none`. |
 | `--rise <metres or none>` | Make the stair outside steps with this rise, or with `none` a stair to the next floor again. |
-| `--cheeks on\|off`, `--railing on\|off` | As for `stair add`. |
+| `--cheeks on\|off`, `--railing on\|off`, `--to-floor`, `--landing-start`, `--landing-end` | As for `stair add`. `none` clears a floor reached or a landing. |
 | `--asset <id\|none>` | Build the stair from this catalog asset, or with `none` from its steps again. Putting on the asset it already has keeps its look and takes the library's size. |
 | `--asset-top <metres>` | Set the height of the asset's top step. The stair must be built from an asset. |
 

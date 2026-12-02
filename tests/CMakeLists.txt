@@ -89,6 +89,7 @@ add_executable(plynth_core_tests
     core/StairAssetTests.cpp
     core/StairsTests.cpp
     core/StairCommandTests.cpp
+    core/StairFloorsTests.cpp
     core/DeckTests.cpp
     core/StairCoreTests.cpp
     core/DeckCommandTests.cpp

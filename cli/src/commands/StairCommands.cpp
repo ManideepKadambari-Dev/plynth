@@ -36,6 +36,9 @@ struct EditOptions {
     std::string rise;     // metres, or none
     std::string cheeks;   // on or off
     std::string railing;  // on or off
+    std::string toFloor;       // a floor id, or none
+    std::string landingStart;  // metres, or none
+    std::string landingEnd;    // metres, or none
     std::string asset;    // a catalog asset id, or none
     std::optional<double> assetTop;
 };
@@ -141,6 +144,24 @@ Json stairEntry(const Project& project, const Floor& floor, const Stair& stair) 
     entry["outside"] = stair.rise.has_value();
     entry["cheeks"] = stair.cheeks;
     entry["railing"] = stair.railing;
+    if (stair.toFloor) {
+        entry["reaches_floor"] = *stair.toFloor;
+        Json flights = Json::array();
+        for (const Floor& other : plan.floors) {
+            for (const Stair& flight : continuedStairs(plan, other)) {
+                if (flight.id == stair.id) {
+                    flights.push_back(other.id);
+                }
+            }
+        }
+        entry["flight_floors"] = std::move(flights);
+    }
+    if (stair.landingStart) {
+        entry["landing_start"] = *stair.landingStart;
+    }
+    if (stair.landingEnd) {
+        entry["landing_end"] = *stair.landingEnd;
+    }
     if (stair.rise) {
         entry["own_rise"] = *stair.rise;
     } else {
@@ -297,6 +318,23 @@ bool checkRise(const std::string& command, const EditOptions& options, Answer& f
     return false;
 }
 
+// Reads a landing depth: none, or a number of metres. False for anything else.
+bool parseLanding(const std::string& text, std::optional<double>& depth) {
+    return parseRise(text, depth);
+}
+
+// Checks the landing values before anything is opened. Fills failed when one is not none or a number.
+bool checkLandings(const std::string& command, const EditOptions& options, Answer& failed) {
+    std::optional<double> depth;
+    for (const std::string* text : {&options.landingStart, &options.landingEnd}) {
+        if (!text->empty() && !parseLanding(*text, depth)) {
+            failed = badArguments(command, "bad_arguments", "A landing depth must be a number of metres, or none.");
+            return false;
+        }
+    }
+    return true;
+}
+
 // Puts the options that were given into a stair.
 void applyOptions(const EditOptions& options, Stair& stair) {
     if (options.x) {
@@ -331,13 +369,25 @@ void applyOptions(const EditOptions& options, Stair& stair) {
     if (!options.railing.empty()) {
         stair.railing = options.railing == "on";
     }
+    if (options.toFloor == "none") {
+        stair.toFloor.reset();
+    } else if (!options.toFloor.empty()) {
+        stair.toFloor = options.toFloor;
+    }
+    if (!options.landingStart.empty()) {
+        parseLanding(options.landingStart, stair.landingStart);
+    }
+    if (!options.landingEnd.empty()) {
+        parseLanding(options.landingEnd, stair.landingEnd);
+    }
 }
 
 // Adds a stair or ramp to a floor. It goes up to the next floor, or by its own rise.
 Answer stairAdd(const RunContext& context, const EditOptions& options) {
     const std::string command = "stair add";
     Answer refused;
-    if (!checkRise(command, options, refused) || !checkMaterial(command, context, options, refused)) {
+    if (!checkRise(command, options, refused) || !checkLandings(command, options, refused) ||
+        !checkMaterial(command, context, options, refused)) {
         return refused;
     }
     if (options.assetTop && (options.asset.empty() || options.asset == "none")) {
@@ -371,13 +421,15 @@ Answer stairSet(const RunContext& context, const EditOptions& options) {
     const std::string command = "stair set";
     if (!options.x && !options.y && !options.rotation && options.type.empty() && !options.width &&
         options.turn.empty() && options.material.empty() && options.rise.empty() && options.cheeks.empty() &&
-        options.railing.empty() && options.asset.empty() && !options.assetTop) {
+        options.railing.empty() && options.toFloor.empty() && options.landingStart.empty() &&
+        options.landingEnd.empty() && options.asset.empty() && !options.assetTop) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --x, --y, --rot, --type, --width, --turn, --material, --rise, "
-                            "--cheeks, --railing, --asset and --asset-top.");
+                            "--cheeks, --railing, --to-floor, --landing-start, --landing-end, --asset and --asset-top.");
     }
     Answer refused;
-    if (!checkRise(command, options, refused) || !checkMaterial(command, context, options, refused)) {
+    if (!checkRise(command, options, refused) || !checkLandings(command, options, refused) ||
+        !checkMaterial(command, context, options, refused)) {
         return refused;
     }
     std::optional<StairAsset> chosen;
@@ -386,7 +438,8 @@ Answer stairSet(const RunContext& context, const EditOptions& options) {
     }
     const bool otherValues = options.x || options.y || options.rotation || !options.type.empty() || options.width ||
                              !options.turn.empty() || !options.material.empty() || !options.rise.empty() ||
-                             !options.cheeks.empty() || !options.railing.empty();
+                             !options.cheeks.empty() || !options.railing.empty() || !options.toFloor.empty() ||
+                             !options.landingStart.empty() || !options.landingEnd.empty();
     return editProject(command, context, options.project, [&](Document& document) {
         Answer failed;
         const Stair* current = nullptr;
@@ -725,6 +778,17 @@ void addEditOptions(CLI::App& sub, EditOptions& options) {
     sub.add_option("--railing", options.railing, "Build the stair's railings.")
         ->type_name("on|off")
         ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--to-floor", options.toFloor,
+                   "Run this stair up to this floor, with a lined up flight on every floor in between, or none to "
+                   "reach the next floor only.")
+        ->type_name("id|none");
+    sub.add_option("--landing-start", options.landingStart,
+                   "Depth of a flat landing before the first step, from 0.6 to 3 metres, or none.")
+        ->type_name("metres|none");
+    sub.add_option("--landing-end", options.landingEnd,
+                   "Depth of a flat landing after the last step, at the level reached, from 0.6 to 3 metres, or "
+                   "none.")
+        ->type_name("metres|none");
     sub.add_option("--asset", options.asset,
                    "Build the stair from this catalog asset instead of its steps, or none to build the steps again. "
                    "The stair type says what kind of stair the asset is.")
@@ -755,7 +819,7 @@ std::vector<CommandSpec> stairCommands() {
     };
     CommandSpec set;
     set.words = {"stair", "set"};
-    set.description = "Change the position, type, width, turn, material, rise, cheeks, railing or asset of a stair.";
+    set.description = "Change the position, type, width, turn, material, rise, cheeks, railing, floors reached, landings or asset of a stair.";
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<EditOptions>();
         sub.add_option("id", options->id, "Stair id.")->type_name("id")->required();

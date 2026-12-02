@@ -269,3 +269,45 @@ TEST_CASE("help lists the deck commands", "[cli][deck]") {
         CHECK(std::ranges::find(names, name) != names.end());
     }
 }
+
+TEST_CASE("stair add and set take the floor reached and the landings", "[cli][stair][floors]") {
+    Sample sample("stair-reach");
+    REQUIRE(sample.run({"floor", "add"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"floor", "add"}).exitCode == kExitOk);
+    const auto plain = sample.run({"stair", "add", "--floor", "f1", "--x", "1", "--y", "1"});
+    REQUIRE(plain.exitCode == kExitOk);
+    CHECK_FALSE(plain.answer.at("result").contains("reaches_floor"));
+    CHECK_FALSE(plain.answer.at("result").contains("landing_end"));
+
+    const auto added = sample.run({"stair", "add", "--floor", "f1", "--x", "3", "--y", "1", "--to-floor", "f3",
+                                   "--landing-start", "0.8", "--landing-end", "1.2"});
+    REQUIRE(added.exitCode == kExitOk);
+    const auto& entry = added.answer.at("result");
+    CHECK(entry.at("reaches_floor") == "f3");
+    CHECK(entry.at("flight_floors").size() == 1);
+    CHECK(entry.at("flight_floors").at(0) == "f2");
+    CHECK_THAT(entry.at("landing_start").get<double>(), WithinAbs(0.8, 1e-9));
+    CHECK_THAT(entry.at("landing_end").get<double>(), WithinAbs(1.2, 1e-9));
+
+    const auto cleared = sample.run({"stair", "set", "s2", "--to-floor", "none", "--landing-end", "none"});
+    REQUIRE(cleared.exitCode == kExitOk);
+    CHECK_FALSE(cleared.answer.at("result").contains("reaches_floor"));
+    CHECK_FALSE(cleared.answer.at("result").contains("landing_end"));
+    CHECK(cleared.answer.at("result").contains("landing_start"));
+}
+
+TEST_CASE("stair add refuses a floor that is missing or not above and bad landings", "[cli][stair][floors]") {
+    Sample sample("stair-reach-bad");
+    REQUIRE(sample.run({"floor", "add"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"floor", "add"}).exitCode == kExitOk);
+    const auto before = readFile(sample.folder / "plan.json");
+    CHECK(errorCode(sample.run({"stair", "add", "--x", "1", "--y", "1", "--to-floor", "f9"})) == "not_found");
+    CHECK(errorCode(sample.run({"stair", "add", "--floor", "f2", "--x", "1", "--y", "1", "--to-floor", "f1"})) ==
+          "invalid_value");
+    CHECK(errorCode(sample.run({"stair", "add", "--x", "1", "--y", "1", "--landing-end", "0.2"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"stair", "add", "--x", "1", "--y", "1", "--type", "spiral", "--landing-end", "1"})) ==
+          "invalid_value");
+    CHECK(sample.run({"stair", "add", "--x", "1", "--y", "1", "--landing-end", "wide"}).exitCode ==
+          kExitBadArguments);
+    CHECK(readFile(sample.folder / "plan.json") == before);
+}

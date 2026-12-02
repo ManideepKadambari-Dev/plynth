@@ -1510,10 +1510,19 @@ BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, 
 }
 
 // Works out the build plan of a project with the library's generators.
-BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets, const BuildMaterialSource& materials,
+BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, const BuildMaterialSource& materials,
                         const GeneratorLibrary* generators, const std::optional<AddonCache>& addons,
                         const BuildChoices* choices)
 {
+    // Stairs that reach over several floors get their extra flights written into a copy, so everything below treats
+    // them as ordinary stairs. A plan with none is used as it is.
+    Project flights;
+    const bool hasFlights = hasStairFlights(given.plan);
+    if (hasFlights) {
+        flights = given;
+        flights.plan = withStairFlights(given.plan);
+    }
+    const Project& original = hasFlights ? flights : given;
     const StairAssetScan stairScan = scanStairAssets(original, assets);
     const Project& scanned = stairScan.any ? stairScan.stripped : original;
     // Stair cores add their walls, doors and rooms to the floors of their range; a plan without cores is not copied.
@@ -1583,6 +1592,12 @@ BuildPlan makeBuildPlan(const Project& original, const BuildAssetSource& assets,
                 if (problem.error) refused.insert(problem.stair);
                 stairProblemList.push_back(checkProblem(problem.code, problem.error ? BuildSeverity::Error : BuildSeverity::Warning,
                                                         problem.message, floor.id, problem.stair));
+            }
+            if (const Floor* sourceFloor = findFloor(given.plan, floor.id)) {
+                for (const StairProblem& problem : stairLineUpProblems(given.plan, *sourceFloor)) {
+                    stairProblemList.push_back(
+                        checkProblem(problem.code, BuildSeverity::Warning, problem.message, floor.id, problem.stair));
+                }
             }
             for (const Stair& stair : floor.stairs) {
                 if (refused.count(stair.id)) continue;

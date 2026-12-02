@@ -127,6 +127,74 @@ std::string stairLabel(const Stair& stair)
     return stair.id.empty() ? std::string("This stair") : "Stair " + stair.id;
 }
 
+// The unit direction from one point to another; (0, 1) when they are the same point.
+Vec2 directionBetween(Vec2 from, Vec2 to)
+{
+    const double length = distance(from, to);
+    if (length < 1e-9) return {0.0, 1.0};
+    return {(to.x - from.x) / length, (to.y - from.y) / length};
+}
+
+// A rectangle of the given width that starts at a point and runs a depth along a direction, in the stair's frame.
+StairStep landingBox(Vec2 at, Vec2 direction, double depth, double width, double bottom, double top)
+{
+    const Vec2 side{-direction.y * width / 2.0, direction.x * width / 2.0};
+    const Vec2 end{at.x + direction.x * depth, at.y + direction.y * depth};
+    StairStep step;
+    step.part = StairPart::Landing;
+    step.outline = {{at.x + side.x, at.y + side.y}, {at.x - side.x, at.y - side.y}, {end.x - side.x, end.y - side.y},
+                    {end.x + side.x, end.y + side.y}};
+    if (signedArea(step.outline) < 0.0) std::reverse(step.outline.begin(), step.outline.end());
+    step.bottom = bottom;
+    step.top = top;
+    return step;
+}
+
+// Says whether a stair can have landings: not a spiral, not a ramp, not an asset and not outside steps.
+bool takesLandings(const Stair& stair)
+{
+    return stair.type != kSpiralStairId && stair.type != kRampStairId && !stair.asset && !stair.rise;
+}
+
+// Adds the end landing to the shape, moving the end of the walk line to its far edge. Returns the start landing,
+// which the caller keeps out of the footprint.
+std::optional<StairStep> addLandings(StairShape& shape, const Stair& stair, double rise, double slabThickness)
+{
+    std::optional<StairStep> start;
+    if (!takesLandings(stair) || shape.walkLine.size() < 2) return start;
+    if (stair.landingEnd && *stair.landingEnd > 0.0) {
+        const Vec2 last = shape.walkLine.back();
+        const Vec2 along = directionBetween(shape.walkLine[shape.walkLine.size() - 2], last);
+        shape.steps.push_back(landingBox(last, along, *stair.landingEnd, stair.width, 0.0, rise));
+        shape.walkLine.push_back({last.x + along.x * *stair.landingEnd, last.y + along.y * *stair.landingEnd});
+    }
+    if (stair.landingStart && *stair.landingStart > 0.0) {
+        const Vec2 along = directionBetween(shape.walkLine[0], shape.walkLine[1]);
+        const double depth = *stair.landingStart;
+        start = landingBox({-along.x * depth, -along.y * depth}, along, depth, stair.width, -slabThickness, 0.0);
+    }
+    return start;
+}
+
+// The floors an extra flight of this stair stands on: every floor above the stair's floor and below its toFloor.
+std::vector<std::size_t> flightFloors(const Plan& plan, std::size_t from, const Stair& stair)
+{
+    std::vector<std::size_t> out;
+    if (!stair.toFloor || stair.rise) return out;
+    const std::optional<std::size_t> to = floorIndex(plan, *stair.toFloor);
+    if (!to) return out;
+    for (std::size_t i = from + 1; i < *to; ++i) out.push_back(i);
+    return out;
+}
+
+// The extra flight of a stair: the same stair with no toFloor.
+Stair flightOf(const Stair& stair)
+{
+    Stair flight = stair;
+    flight.toFloor.reset();
+    return flight;
+}
+
 }
 
 // The lower case name of a stair part.
@@ -216,6 +284,22 @@ Status checkStair(const Stair& stair)
     if (stair.rise && !(std::isfinite(*stair.rise) && *stair.rise >= 0.1 - 1e-9 && *stair.rise <= 6.0 + 1e-9)) {
         return fail(ErrorCode::InvalidValue, "The stair rise must be from 0.1 to 6 metres.");
     }
+    if (stair.toFloor) {
+        if (stair.rise) return fail(ErrorCode::InvalidValue, "Outside steps cannot reach over several floors.");
+        if (!wellFormedName(*stair.toFloor)) {
+            return fail(ErrorCode::InvalidValue, "The floor the stair reaches, \"" + *stair.toFloor + "\", is not a valid name.");
+        }
+    }
+    for (const std::optional<double>& landing : {stair.landingStart, stair.landingEnd}) {
+        if (!landing) continue;
+        if (!(std::isfinite(*landing) && *landing >= kMinStairLanding - 1e-9 && *landing <= kMaxStairLanding + 1e-9)) {
+            return fail(ErrorCode::InvalidValue, "A stair landing must be from 0.6 to 3 metres deep.");
+        }
+        if (!takesLandings(stair)) {
+            return fail(ErrorCode::InvalidValue,
+                        "A spiral stair, a ramp, outside steps and a stair built from an asset cannot have landings.");
+        }
+    }
     return checkStairAssetValues(stair, {});
 }
 
@@ -260,7 +344,9 @@ StairLayout previewStairLayout(const Plan& plan, const Floor& floor, const Stair
         layout.status = fail(ErrorCode::InvalidValue, "A ramp cannot use a stair asset.");
         return layout;
     }
-    const StairShape shape = stair.asset ? StairShape{} : type->shape(input);
+    StairShape shape = stair.asset ? StairShape{} : type->shape(input);
+    std::optional<StairStep> startLanding;
+    if (!stair.asset && !stair.rise) startLanding = addLandings(shape, stair, input.rise, floor.slabThickness);
 
     layout.rise = input.rise;
     layout.riserCount = input.riserCount;
@@ -286,7 +372,7 @@ StairLayout previewStairLayout(const Plan& plan, const Floor& floor, const Stair
         return layout;
     }
 
-    for (const StairStep& source : shape.steps) {
+    const auto stepToPlan = [&](const StairStep& source) {
         StairStep step = source;
         for (Vec2& p : step.outline) p = toPlan(p);
         // The change of frame is a mirror image, so the corners are turned round to stay positive.
@@ -294,14 +380,16 @@ StairLayout previewStairLayout(const Plan& plan, const Floor& floor, const Stair
             std::reverse(step.outline.begin(), step.outline.end());
             std::reverse(step.slopedTop.begin(), step.slopedTop.end());
         }
-        layout.steps.push_back(std::move(step));
-    }
+        return step;
+    };
+    for (const StairStep& source : shape.steps) layout.steps.push_back(stepToPlan(source));
     for (const Vec2& p : shape.walkLine) layout.walkLine.push_back(toPlan(p));
     if (!layout.walkLine.empty()) layout.arrival = layout.walkLine.back();
     for (std::size_t i = 1; i < layout.walkLine.size(); ++i) {
         layout.length += distance(layout.walkLine[i - 1], layout.walkLine[i]);
     }
     layout.footprint = unionOutline(layout.steps);
+    if (startLanding) layout.steps.push_back(stepToPlan(*startLanding));
     return layout;
 }
 
@@ -362,10 +450,64 @@ std::vector<StairLayout> stairsArrivingAt(const Plan& plan, std::string_view flo
     std::vector<StairLayout> out;
     const Floor* below = floorBelow(plan, floorId);
     if (!below) return out;
-    for (const Stair& stair : below->stairs) {
+    for (const Stair& stair : stairsOnFloor(plan, *below)) {
         if (stair.rise) continue;
         StairLayout layout = stairLayout(plan, *below, stair);
         if (layout.status.ok()) out.push_back(std::move(layout));
+    }
+    return out;
+}
+
+// The extra flights that stand on a floor.
+std::vector<Stair> continuedStairs(const Plan& plan, const Floor& floor)
+{
+    std::vector<Stair> out;
+    const std::optional<std::size_t> here = floorIndex(plan, floor.id);
+    if (!here) return out;
+    for (std::size_t i = 0; i < *here; ++i) {
+        for (const Stair& stair : plan.floors[i].stairs) {
+            const std::vector<std::size_t> floors = flightFloors(plan, i, stair);
+            if (std::find(floors.begin(), floors.end(), *here) != floors.end()) out.push_back(flightOf(stair));
+        }
+    }
+    return out;
+}
+
+// The own stairs of a floor and its extra flights.
+std::vector<Stair> stairsOnFloor(const Plan& plan, const Floor& floor)
+{
+    std::vector<Stair> out = floor.stairs;
+    for (Stair& flight : continuedStairs(plan, floor)) out.push_back(std::move(flight));
+    return out;
+}
+
+// Says whether any stair has extra flights.
+bool hasStairFlights(const Plan& plan)
+{
+    for (std::size_t i = 0; i < plan.floors.size(); ++i) {
+        for (const Stair& stair : plan.floors[i].stairs) {
+            if (!flightFloors(plan, i, stair).empty()) return true;
+        }
+    }
+    return false;
+}
+
+// A copy of the plan with the extra flights written in and no toFloor left.
+Plan withStairFlights(const Plan& plan)
+{
+    bool anyName = false;
+    for (const Floor& floor : plan.floors) {
+        for (const Stair& stair : floor.stairs) anyName = anyName || stair.toFloor.has_value();
+    }
+    if (!anyName) return plan;
+    Plan out = plan;
+    for (std::size_t i = 0; i < plan.floors.size(); ++i) {
+        for (const Stair& stair : plan.floors[i].stairs) {
+            for (std::size_t at : flightFloors(plan, i, stair)) out.floors[at].stairs.push_back(flightOf(stair));
+        }
+    }
+    for (Floor& floor : out.floors) {
+        for (Stair& stair : floor.stairs) stair.toFloor.reset();
     }
     return out;
 }
@@ -579,8 +721,10 @@ bool belowGround(const Plan& plan, const Floor& floor)
 
 }
 
-// The problems of the stairs on a floor, in stair order.
-std::vector<StairProblem> stairProblems(const Plan& plan, const Floor& floor)
+namespace {
+
+// The problems of the stairs a floor holds, in stair order.
+std::vector<StairProblem> ownStairProblems(const Plan& plan, const Floor& floor)
 {
     std::vector<StairProblem> out;
     const Floor* above = floorAbove(plan, floor.id);
@@ -617,6 +761,90 @@ std::vector<StairProblem> stairProblems(const Plan& plan, const Floor& floor)
                            stairLabel(stair) + " arrives outside every room of " + above->name + ".", {}});
         }
     }
+    return out;
+}
+
+// Says whether two outlines are the same ring of points, within a millimetre.
+bool sameOutline(const std::vector<Vec2>& a, const std::vector<Vec2>& b)
+{
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (distance(a[i], b[i]) > 1e-3) return false;
+    }
+    return true;
+}
+
+}
+
+// The problems of the toFloor stairs of a floor.
+std::vector<StairProblem> stairLineUpProblems(const Plan& plan, const Floor& floor)
+{
+    std::vector<StairProblem> out;
+    const std::optional<std::size_t> from = floorIndex(plan, floor.id);
+    if (!from) return out;
+    for (const Stair& stair : floor.stairs) {
+        if (!stair.toFloor || stair.rise) continue;
+        const std::optional<std::size_t> to = floorIndex(plan, *stair.toFloor);
+        if (!to) {
+            out.push_back({stair.id, "stair_to_floor_unknown", false,
+                           stairLabel(stair) + " is meant to reach floor " + *stair.toFloor +
+                               ", which is not a floor of the plan, so it serves only the next floor.",
+                           {}});
+            continue;
+        }
+        if (*to <= *from) {
+            out.push_back({stair.id, "stair_to_floor_not_above", false,
+                           stairLabel(stair) + " is meant to reach " + plan.floors[*to].name + ", which is not above " +
+                               floor.name + ", so it serves only the next floor.",
+                           {}});
+            continue;
+        }
+        const StairLayout base = stairLayout(plan, floor, flightOf(stair));
+        if (!base.status.ok()) continue;
+        std::vector<Vec2> hole = base.footprint;
+        for (std::size_t k = *from + 1; k <= *to; ++k) {
+            const Floor& here = plan.floors[k];
+            std::vector<Vec2> footprint = hole;
+            if (k < *to) {
+                const StairLayout flight = stairLayout(plan, here, flightOf(stair));
+                if (!flight.status.ok()) break;
+                if (flight.riserCount != base.riserCount || !sameOutline(flight.footprint, base.footprint)) {
+                    std::string why = flight.riserCount != base.riserCount
+                                          ? "its flight there has " + std::to_string(flight.riserCount) + " risers against " +
+                                                std::to_string(base.riserCount) + " on " + floor.name +
+                                                ", because the floors are not the same height."
+                                          : "its flight there does not cover the same area as on " + floor.name + ".";
+                    out.push_back({stair.id, "stair_not_lined_up", false,
+                                   stairLabel(stair) + " is not lined up on " + here.name + ": " + why, {}});
+                }
+                footprint = flight.footprint;
+            }
+            const Clipper2Lib::PathsD ours{ringPath(footprint, true)};
+            for (const Stair& other : here.stairs) {
+                if (other.rise) continue;
+                const StairLayout theirs = stairLayout(plan, here, other);
+                if (!theirs.status.ok() || overlapSize(theirs.footprint, ours) <= kOverlapTolerance) continue;
+                out.push_back({stair.id, "stair_overlaps_stair", false,
+                               stairLabel(stair) + " overlaps stair " + other.id + " on " + here.name + ".", {}});
+            }
+            hole = footprint;
+        }
+    }
+    return out;
+}
+
+// The problems of the stairs on a floor, in stair order. A floor's extra flights count as its stairs.
+std::vector<StairProblem> stairProblems(const Plan& plan, const Floor& floor)
+{
+    std::vector<StairProblem> out;
+    if (hasStairFlights(plan)) {
+        const Plan flat = withStairFlights(plan);
+        const Floor* flatFloor = findFloor(flat, floor.id);
+        out = flatFloor ? ownStairProblems(flat, *flatFloor) : ownStairProblems(plan, floor);
+    } else {
+        out = ownStairProblems(plan, floor);
+    }
+    for (StairProblem& problem : stairLineUpProblems(plan, floor)) out.push_back(std::move(problem));
     return out;
 }
 

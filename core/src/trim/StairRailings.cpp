@@ -136,6 +136,7 @@ StairRailing stairSides(const Floor& floor, const Stair& stair, const StairLayou
     Vec2 column;
     bool hasColumn = false;
     for (const StairStep& s : layout.steps) {
+        if (s.bottom < 0.0) continue; // the start landing is below the floor's level and has no railing
         if (s.part == StairPart::Column) {
             column = centroidOf(s.outline);
             hasColumn = true;

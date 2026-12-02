@@ -39,6 +39,19 @@ Status noStair(const Id& stairId)
     return fail(ErrorCode::NotFound, "There is no stair " + stairId + ".");
 }
 
+// Checks that the floor a stair reaches is a floor of the plan above the stair's own floor.
+Status checkReach(const Plan& plan, const Id& floorId, const Stair& stair)
+{
+    if (!stair.toFloor) return {};
+    const std::optional<std::size_t> to = floorIndex(plan, *stair.toFloor);
+    if (!to) return fail(ErrorCode::NotFound, "There is no floor " + *stair.toFloor + ".");
+    const std::optional<std::size_t> from = floorIndex(plan, floorId);
+    if (!from || *to <= *from) {
+        return fail(ErrorCode::InvalidValue, "A stair can only reach a floor above the floor it starts on.");
+    }
+    return {};
+}
+
 // Puts the rotation in range when it is a finite number; other values are left for checkStair to refuse.
 void normalize(Stair& stair)
 {
@@ -74,6 +87,7 @@ Status AddStairCommand::apply(Project& project)
     Stair stair = stair_;
     normalize(stair);
     if (const Status s = checkStair(stair); !s.ok()) return s;
+    if (const Status s = checkReach(project.plan, floorId_, stair); !s.ok()) return s;
     if (stair.id.empty()) {
         stair.id = newId(project.plan, kStairIdPrefix);
     } else if (idInUse(project.plan, stair.id)) {
@@ -174,6 +188,7 @@ Status SetStairCommand::apply(Project& project)
     Stair values = values_;
     normalize(values);
     if (const Status s = checkStair(values); !s.ok()) return s;
+    if (const Status s = checkReach(project.plan, found.floor->id, values); !s.ok()) return s;
     floorId_ = found.floor->id;
     previous_ = *found.stair;
     *found.stair = std::move(values);

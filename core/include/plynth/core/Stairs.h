@@ -55,6 +55,8 @@ inline constexpr double kSpiralTreadThickness = 0.05;
 inline constexpr double kMinStairWidth = 0.6;
 inline constexpr double kMaxStairWidth = 6.0; // plan format 8, for wide outside steps; 3.0 before
 inline constexpr double kMaxRampLength = 30.0; // metres; a longer ramp gets ramp_too_long
+inline constexpr double kMinStairLanding = 0.6; // metres, depth of a start or end landing
+inline constexpr double kMaxStairLanding = 3.0;
 
 // What a step is, for its material, its collision and how the plan draws it.
 enum class StairPart {
@@ -203,9 +205,49 @@ struct StairProblem {
 // Every problem of every stair on a floor, in stair order.
 std::vector<StairProblem> stairProblems(const Plan& plan, const Floor& floor);
 
+// One stair over several floors (Stair::toFloor) and landings (Stair::landingStart, landingEnd), both optional.
+//
+// A stair with toFloor stands on its own floor as always. On every floor above it and below toFloor there is also
+// a flight with the same id, type, place, rotation, width, turn, material, cheeks, railing, asset and landings,
+// climbing that floor's own rise. These flights are worked out, never stored. withStairFlights writes them into a
+// copy of the plan as ordinary stairs with no toFloor, so the holes, guards, railings and every check treat them
+// like any stair; the build uses that copy. A toFloor that is not a floor above the stair's floor is ignored and
+// reported (stair_to_floor_unknown, stair_to_floor_not_above).
+//
+// Landings are flat solids of the stair's width, kinds of StairPart::Landing. The end landing continues the climb
+// past the last step by landingEnd metres at the level reached, solid up to it, and is part of the footprint, so
+// the hole through the upper floor takes it and the walk line and the arrival point end at its far edge. The start
+// landing lies before the first step by landingStart metres, at the floor's level and as thick as the floor's slab,
+// and is not part of the footprint. Spiral stairs, ramps and asset stairs take neither.
+//
+// stairLineUpProblems checks the flights of the stairs of one floor that have a toFloor: stair_to_floor_unknown
+// and stair_to_floor_not_above (warnings, the extra flights are left out), stair_not_lined_up (warning: a flight
+// on another floor has another step count or footprint than the first one, because the floors differ in height;
+// the message names the floor) and stair_overlaps_stair (warning: a flight lies over another stair of its floor).
+// Problems of the flights themselves (walls, outside the floor, arrival) come from stairProblems.
+
+// The extra flights that stand on this floor, from stairs of lower floors, in floor then stair order. toFloor is
+// cleared on each.
+std::vector<Stair> continuedStairs(const Plan& plan, const Floor& floor);
+
+// The floor's own stairs followed by its extra flights.
+std::vector<Stair> stairsOnFloor(const Plan& plan, const Floor& floor);
+
+// Says whether any stair names a toFloor that gives it extra flights.
+bool hasStairFlights(const Plan& plan);
+
+// A copy of the plan with every extra flight added to its floor and no stair holding a toFloor. The same plan when
+// there are no extra flights.
+Plan withStairFlights(const Plan& plan);
+
+// The problems of the toFloor stairs of a floor, as above.
+std::vector<StairProblem> stairLineUpProblems(const Plan& plan, const Floor& floor);
+
 // Checks the values a stair command would set: type registered, width in range, position finite, rotation
 // from 0 up to 360, material well formed when set, asset well formed when set (the format 9 rules), and no asset on a
-// ramp ("A ramp cannot use a stair asset."). InvalidValue with a plain sentence.
+// ramp ("A ramp cannot use a stair asset."), landings from kMinStairLanding to kMaxStairLanding and only on
+// stairs that are neither spiral nor ramp and have no asset, and a well formed toFloor that outside steps do not take. InvalidValue with a plain
+// sentence.
 Status checkStair(const Stair& stair);
 
 }

@@ -360,6 +360,14 @@ struct Stair {
     // (StairAssets.h); width, cheeks and material are kept for when it is taken off, and unused meanwhile. railing
     // then builds only the guard round the hole. Empty: the type builds the steps, as before.
     std::optional<StairAsset> asset;
+    // Optional, no format change (absent = as before). toFloor: the floor this stair finally reaches. Set, a flight
+    // of the same type, place and width stands on every floor from this one up to the floor below toFloor, each
+    // climbing its own floor, with a hole through every slab in between (withStairFlights in Stairs.h). Empty: the
+    // stair reaches the next floor only. landingStart and landingEnd: the depth in metres of a flat landing before
+    // the first step (at the floor's level) and after the last step (at the level reached); empty builds none.
+    std::optional<Id> toFloor;
+    std::optional<double> landingStart;
+    std::optional<double> landingEnd;
 
     bool operator==(const Stair&) const = default;
 };

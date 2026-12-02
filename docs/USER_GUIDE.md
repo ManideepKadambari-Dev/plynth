@@ -516,6 +516,16 @@ The stair's whole outline is cut out of the slab, the ceilings below and the roo
 
 A selected stair is amber. Drag its move handle to move it and its rotate handle to turn it. Each drag is one undo step. Delete removes the stair. The **Steps** material picks the material of the steps. Without one, the project default for stairs is used, oak planks to start with.
 
+### One stair over several floors
+
+A stair normally reaches only the next floor. To run one stair up through a block of floors, select it and pick the top floor in **Reaches** in the Properties panel. The list shows the floors above the next one. Plynth puts a lined up flight of the same stair on every floor in between, with a hole through each slab, each climbing its own floor. The extra flights are drawn on those floors as locked outlines. Edit the stair on the floor where you marked it, and every flight follows. Choose **Next floor** to go back.
+
+The flights only line up when the floors are the same height. If they are not, the stair shows a warning that names the floor, and the flight there has a different number of steps. The same warnings as for any stair apply to each flight on its own floor, such as a wall in the way or an arrival outside every room.
+
+### Landings
+
+**Start landing** and **End landing** in the Properties panel build a flat landing as wide as the stair. The end landing continues past the last step, at the level of the floor above, inside the hole, so the floor above does not have to run up to the stair. The start landing lies before the first step at the floor's level, for a stair that stands in an open well. The depth is from 0.6 m to 3 m, and **none** builds no landing. Spiral stairs, ramps, outside steps and stairs built from the catalog take none.
+
 ### Stairs from the catalog
 
 A stair can be built from one asset of the library instead of Plynth's own steps, for a stair with a shape of its own, such as a timber stair with open treads and a rail. Select the stair and choose **Asset** in **Built by** in the Properties panel. A list opens with the assets of the category stair first. Turn on **Show all assets** to list every asset. Pick one and the stair is built from it. Choose **Plynth steps** to go back. A ramp cannot use an asset.
