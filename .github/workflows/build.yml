@@ -598,6 +598,11 @@ jobs:
           }
           & $script -Stage "$env:GITHUB_WORKSPACE/out/package/plynth"
 
+      - name: Time the command line start
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: '& "$env:GITHUB_WORKSPACE/.github/scripts/time-cli.ps1" -Package "$env:GITHUB_WORKSPACE/out/package/plynth"'
+
       # Failures here do not fail the run yet. The outcome goes into the summary.
       - name: Run the graphics tests
         id: graphics
