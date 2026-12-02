@@ -9,9 +9,13 @@
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QMenu>
+#include <QIcon>
 #include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
 #include <QPushButton>
 
+#include <algorithm>
 #include <cmath>
 
 namespace plynth::app {
@@ -22,6 +26,32 @@ namespace {
 QString levelText(double level)
 {
     return QObject::tr("%1 m").arg(std::abs(level) < 0.0005 ? 0.0 : level, 0, 'f', 2);
+}
+
+
+// Draws a small eye in the colour given, with a slash through it when crossed.
+QIcon eyeIcon(const QColor& color, bool crossed, int side)
+{
+    QPixmap pixmap(side * 2, side * 2);
+    pixmap.setDevicePixelRatio(2.0);
+    pixmap.fill(Qt::transparent);
+    QPainter p(&pixmap);
+    p.setRenderHint(QPainter::Antialiasing);
+    const qreal w = side;  // logical pixels
+    const qreal mid = w / 2;
+    QPen pen(color, std::max<qreal>(1.2, w / 12));
+    pen.setCapStyle(Qt::RoundCap);
+    p.setPen(pen);
+    QPainterPath lid;
+    lid.moveTo(w * 0.1, mid);
+    lid.quadTo(mid, w * 0.12, w * 0.9, mid);
+    lid.quadTo(mid, w * 0.88, w * 0.1, mid);
+    p.drawPath(lid);
+    p.setBrush(color);
+    p.drawEllipse(QPointF(mid, mid), w * 0.12, w * 0.12);
+    if (crossed)
+        p.drawLine(QPointF(w * 0.2, w * 0.82), QPointF(w * 0.8, w * 0.18));
+    return QIcon(pixmap);
 }
 
 }
@@ -51,7 +81,17 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
         row_->removeWidget(tab);
         tab->deleteLater();
     }
+    for (QPushButton* eye : eyes_) {
+        row_->removeWidget(eye);
+        eye->deleteLater();
+    }
     tabs_.clear();
+    eyes_.clear();
+    QSet<QString> known;
+    for (const FloorTabInfo& info : floors)
+        known.insert(info.id);
+    const qsizetype before = hidden_.size();
+    hidden_.intersect(known);
     groundFloor_.clear();
     int at = 0;
     for (const FloorTabInfo& info : floors) {
@@ -76,7 +116,75 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
         });
         row_->insertWidget(at++, tab);
         tabs_.append(tab);
+
+        auto* eye = new QPushButton(this);
+        eye->setCheckable(true);
+        eye->setFlat(true);
+        eye->setFocusPolicy(Qt::NoFocus);
+        eye->setProperty("floorId", id);
+        const int iconSide = t.sizeLarge() + t.unit();
+        eye->setFixedSize(iconSide + t.unit() * 2, iconSide + t.unit() * 2);
+        eye->setIconSize(QSize(iconSide, iconSide));
+        eye->setStyleSheet(QStringLiteral("QPushButton { background: transparent; border: none; border-radius: %1px; }"
+                                          "QPushButton:hover { background: %2; }")
+                               .arg(t.unit()).arg(t.line().name()));
+        connect(eye, &QPushButton::clicked, this, [this, id]() {
+            setFloorHidden(id, !hidden_.contains(id));
+        });
+        row_->insertWidget(at++, eye);
+        eyes_.append(eye);
+        row_->insertSpacing(at++, t.unit() * 2);
     }
+    updateEyes();
+    if (hidden_.size() != before)
+        emit hiddenFloorsChanged();
+}
+
+// Sets the look and tooltip of each eye button from the hidden floors.
+void FloorTabs::updateEyes()
+{
+    const Theme& t = Theme::instance();
+    const int side = t.sizeLarge() + t.unit();
+    for (QPushButton* eye : std::as_const(eyes_)) {
+        const QString id = eye->property("floorId").toString();
+        const bool hidden = hidden_.contains(id);
+        eye->setChecked(!hidden);
+        eye->setIcon(eyeIcon(hidden ? t.muted() : t.text(), hidden, side));
+        const bool lastShown = !hidden && hidden_.size() + 1 >= eyes_.size();
+        eye->setEnabled(!lastShown);
+        eye->setToolTip(hidden ? tr("Floor %1 is hidden in the 3D view. Click to show it").arg(id)
+                        : lastShown ? tr("The only floor shown in the 3D view cannot be hidden")
+                                    : tr("Floor %1 is shown in the 3D view. Click to hide it").arg(id));
+    }
+}
+
+// The ids of the hidden floors, in tab order.
+QStringList FloorTabs::hiddenFloors() const
+{
+    QStringList list;
+    for (QPushButton* eye : eyes_) {
+        const QString id = eye->property("floorId").toString();
+        if (hidden_.contains(id))
+            list.append(id);
+    }
+    return list;
+}
+
+// Hides or shows one floor in the 3D view. The last shown floor stays.
+void FloorTabs::setFloorHidden(const QString& floorId, bool hidden)
+{
+    const bool known = std::any_of(eyes_.begin(), eyes_.end(),
+                                   [&](QPushButton* eye) { return eye->property("floorId").toString() == floorId; });
+    if (!known || hidden_.contains(floorId) == hidden)
+        return;
+    if (hidden && hidden_.size() + 1 >= eyes_.size())
+        return;
+    if (hidden)
+        hidden_.insert(floorId);
+    else
+        hidden_.remove(floorId);
+    updateEyes();
+    emit hiddenFloorsChanged();
 }
 
 // Checks the tab of the floor in view.

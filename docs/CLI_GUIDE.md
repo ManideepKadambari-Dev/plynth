@@ -4071,6 +4071,8 @@ plynth render --isolate i4 --yaw 60
 | `--pitch <degrees>` | How far the camera looks down, 2 to 89.9. Default: the view's. |
 | `--floor <id>` | Cuts the building at this floor: it and the floors below are shown, the floors above and this floor's roofs and slab are not. The id is looked up in the last build. |
 | `--no-roofs` | Hides every roof. |
+| `--floors <ids>` | Shows only these floors, a comma separated list such as `f1,f3`. Every other floor is left out of the picture with everything on it. It works with `--floor`, which still cuts above its floor. Not with `--hide-floor`. |
+| `--hide-floor <ids>` | Leaves these floors out, a comma separated list such as `f1`. Not with `--floors`. At least one floor must stay. |
 | `--time <hours>` | Lights this picture with the sun at this solar time, 0 up to below 24, using the project's latitude and north, with the sun switched on. The project is not changed. |
 | `--sun-azimuth <degrees>` | Lights this picture with the sun at this azimuth from north, 0 up to below 360. Goes with `--sun-elevation`. |
 | `--sun-elevation <degrees>` | The sun's height above the horizon for this picture, 2 to 90. Goes with `--sun-azimuth`. |
@@ -4088,6 +4090,8 @@ Without `--time` or the two sun options the picture uses the project's sun and s
 
 Without `--target`, `--frame`, `--inside` or `--isolate` the camera frames the whole building, or what is left of it after the cut, as tightly as the picture allows. Give at most one of `--target`, `--frame` and `--inside`. The camera options go with the build, not with `--plan`.
 
+When a floor is left out with `--floors` or `--hide-floor`, the answer also has `hidden_floors`, the list of floor ids left out, in build order. Without one the field is not there. Neither option goes with `--plan`.
+
 With a camera option the answer also has `camera`, `{"position": [x, y, z], "target": [x, y, z], "field_of_view": 75.0}` in build coordinates (null when the camera frames the whole building), and `show_only`, the list of objects drawn (empty for everything).
 
 ```json
@@ -4104,10 +4108,10 @@ An existing picture is replaced only by a good new one. When a render fails or i
 
 | Code | When |
 |---|---|
-| `not_found` | The project has never been built ("Build the project first."), or the last build has no floor with the `--floor` id, no floor in `--target`, no item or opening with the `--frame` id, no room with the `--inside` id or no item with the `--isolate` id. |
+| `not_found` | The project has never been built ("Build the project first."), or the last build has no floor with the `--floor` id or in `--floors` or `--hide-floor`, no floor in `--target`, no item or opening with the `--frame` id, no room with the `--inside` id or no item with the `--isolate` id. |
 | `in_use` | A build or an export of the project is running. Render when it ends. |
-| `invalid_value` | The size, yaw, pitch, sun time, sun direction or output file is out of range, or the sun is below the horizon at the `--time`, or `--distance` or `--fov` is out of range, or `--distance` is given with nothing to look at, or more than one of `--target`, `--frame` and `--inside` is given, or the `--at` point is not in the room, or the eye height is not below the ceiling, or `--size` is not two whole numbers such as `1280x720`. |
-| `bad_arguments` | `--view` is not `three-quarter` or `top`, or `--yaw`, `--pitch` or a sun option is not a number, `--sun-azimuth` or `--sun-elevation` is given without the other, or `--time` is given with them, or `--target` is not `<floor>:<x>,<y>,<z>`, or `--at` is not `<x>,<y>`, or `--at` or `--eye-height` is given without `--inside`, or a camera option is given with `--plan`. Exit 2. |
+| `invalid_value` | The size, yaw, pitch, sun time, sun direction or output file is out of range, or the sun is below the horizon at the `--time`, or `--distance` or `--fov` is out of range, or `--distance` is given with nothing to look at, or more than one of `--target`, `--frame` and `--inside` is given, or the `--at` point is not in the room, or the eye height is not below the ceiling, or `--size` is not two whole numbers such as `1280x720`, or `--floors` and `--hide-floor` are both given, or every floor would be left out. |
+| `bad_arguments` | `--view` is not `three-quarter` or `top`, or `--yaw`, `--pitch` or a sun option is not a number, `--sun-azimuth` or `--sun-elevation` is given without the other, or `--time` is given with them, or `--target` is not `<floor>:<x>,<y>,<z>`, or `--at` is not `<x>,<y>`, or `--at` or `--eye-height` is given without `--inside`, or a camera option, `--floors` or `--hide-floor` is given with `--plan`. Exit 2. |
 | `cannot_write` | The picture or its folder could not be written. |
 | `graphics_unavailable` | The 3D view cannot start on this machine. |
 | `render_failed` | The 3D view gave no usable picture within the time limit of 60 seconds. |

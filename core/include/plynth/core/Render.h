@@ -93,6 +93,11 @@ struct RenderOptions {
                                  // below level, -60 to 60, empty 0
     std::optional<Id> cutFloor;  // show this floor and the ones below it, without its roofs
     bool showRoofs = true;
+    // Floors left out of the picture, with everything on them. showFloors lists the floors that stay (every
+    // other floor is left out); hideFloors lists the ones that go. Give at most one of them; both empty: no
+    // floor is left out. Works together with cutFloor: a floor above the cut is hidden anyway.
+    std::vector<Id> hideFloors;
+    std::vector<Id> showFloors;
     // Empty: renders/<view>.png in the project folder. Relative: inside the project folder. Absolute: as it is.
     std::filesystem::path out;
     // Cameras, see above.
@@ -124,9 +129,9 @@ struct RenderCamera {
 
 // Everything a renderer needs, checked and made absolute.
 struct RenderPlan {
-    // NotFound without a build, for an unknown cut floor, or for a target floor, frame, room or isolated item the
+    // NotFound without a build, for an unknown cut, hidden or shown floor, or for a target floor, frame, room or isolated item the
     // built plan does not have; InUse while a build or an export runs; InvalidValue for a size, angle, distance,
-    // field of view, lighting or path out of range, for more than one of target, frame and inside, or for an
+    // field of view, lighting or path out of range, for both hideFloors and showFloors, for every floor left out, for more than one of target, frame and inside, or for an
     // inside point not in the room; NotAProject when the folder holds no project.
     Status status;
     Plan built;                  // read from build/built-plan.json
@@ -135,6 +140,7 @@ struct RenderPlan {
     std::filesystem::path out;   // the PNG to write, absolute
     RenderOptions options;       // with yaw and pitch filled in
     int cutFloorIndex = -1;      // the cut floor's place in built.floors, -1 for none
+    std::vector<int> hiddenFloorIndexes; // places in built.floors of the floors left out, ascending
     bool current = false;        // the build matches the plan as it is now
     std::optional<RenderCamera> camera; // empty: the orbit of the whole building, as before
     // Object names of the build (BuildJob.h, Name rules) the renderer shows, every other object hidden. Empty:
@@ -166,6 +172,7 @@ struct RenderReport {
     RenderOptions options;      // as used, yaw and pitch filled in
     bool current = false;
     Id cutFloor;                // empty for none
+    std::vector<Id> hiddenFloors; // ids of the floors left out, in build order
     std::optional<RenderCamera> camera;
     std::vector<std::string> showOnly;
     ResolvedLighting lighting;
@@ -180,7 +187,7 @@ RenderReport renderBuilding(const std::filesystem::path& folder, const Project& 
 // The result of "plynth render": file, width, height, view, yaw, pitch, floor (null for none), roofs, current, and
 // from 0.3.0 camera ({"position": [x, y, z], "target": [x, y, z], "field_of_view"} or null), show_only (a list,
 // empty for everything) and sun ({"azimuth", "elevation"} or null when the sun is off). Paths are absolute, UTF-8,
-// forward slashes. Problems are not in it; the CLI gives them as warnings.
+// forward slashes. From 0.3.1 hidden_floors (a list of floor ids) is there only when a floor was left out. Problems are not in it; the CLI gives them as warnings.
 Json renderReportToJson(const RenderReport& report);
 
 // Reads the width and height of a PNG file from its header. False when the file is not a PNG.

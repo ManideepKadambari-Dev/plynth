@@ -320,6 +320,19 @@ TEST_CASE("render --frame and --isolate look their ids up in the build", "[cli][
     CHECK(fake.calls == 0);
 }
 
+TEST_CASE("render --floors and --hide-floor read id lists and check them against the build", "[cli][render]") {
+    BuiltSample built("render-floor-lists");
+    FakeHost fake;
+    const Outcome unknown = built.run({"render", "--hide-floor", "f9"}, fake.get());
+    CHECK(unknown.exitCode == kExitFailed);
+    CHECK(errorCode(unknown) == "not_found");
+    const Outcome both = built.run({"render", "--floors", "f1", "--hide-floor", "f2"}, fake.get());
+    CHECK(both.exitCode == kExitFailed);
+    CHECK(fake.calls == 0);
+    const Outcome plan = built.run({"render", "--plan", "--floors", "f1"}, fake.get());
+    CHECK(plan.exitCode != kExitOk);
+}
+
 TEST_CASE("render refuses bad camera options and draws nothing", "[cli][render][camera]") {
     BuiltSample built("render-camera-refusals");
     FakeHost fake;
@@ -362,7 +375,7 @@ TEST_CASE("help lists render with its options", "[cli][render]") {
         for (const auto& option : command.at("options")) {
             names.push_back(option.at("name").get<std::string>());
         }
-        for (const char* wanted : {"--project", "--out", "--size", "--view", "--yaw", "--pitch", "--floor", "--no-roofs", "--time", "--sun-azimuth", "--sun-elevation", "--target", "--distance", "--frame", "--inside", "--at", "--eye-height", "--fov", "--isolate"}) {
+        for (const char* wanted : {"--project", "--out", "--size", "--view", "--yaw", "--pitch", "--floor", "--no-roofs", "--time", "--sun-azimuth", "--sun-elevation", "--target", "--distance", "--frame", "--inside", "--at", "--eye-height", "--fov", "--isolate", "--floors", "--hide-floor"}) {
             INFO(wanted);
             CHECK(std::find(names.begin(), names.end(), std::string(wanted)) != names.end());
         }

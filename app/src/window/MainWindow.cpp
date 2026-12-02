@@ -294,6 +294,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(floorTabs_, &FloorTabs::removeRequested, this, &MainWindow::removeFloor);
     connect(floorTabs_, &FloorTabs::groundFloorRequested, this, &MainWindow::setGroundFloor);
     connect(floorTabs_, &FloorTabs::planImageRequested, this, &MainWindow::setFloorImageDialog);
+    connect(floorTabs_, &FloorTabs::hiddenFloorsChanged, this, &MainWindow::applyPreviewRoofOptions);
     connect(tools_, &ToolController::alignImageChanged, this, [this]() { updateAlignAction(); });
     connect(panel_, &PropertiesPanel::planImageRequested, this, &MainWindow::setImageDialog);
     exporter_ = new ExportController(this);
@@ -1807,7 +1808,7 @@ void MainWindow::showCentreView(bool scene3d)
 // Hands the two roof choices of the View menu to the 3D page, with the shown floor as the cut floor.
 void MainWindow::applyPreviewRoofOptions()
 {
-    preview_->setRoofOptions(showRoofs3d(), cutAtFloor() ? focus_->floorId() : QString());
+    preview_->setRoofOptions(showRoofs3d(), cutAtFloor() ? focus_->floorId() : QString(), floorTabs_->hiddenFloors());
 }
 
 // Gives the 3D page and the compass the project's sun and sky, and sets the View menu items to match.

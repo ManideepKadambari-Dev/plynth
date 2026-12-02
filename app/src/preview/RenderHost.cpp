@@ -116,7 +116,10 @@ plynth::Status renderShot(const plynth::RenderShot& shot, std::stop_token stop)
 
     view->setAngle(plan.options.yaw.value_or(45.0), plan.options.pitch.value_or(25.0));
     view->setParts(parts, low, high);
-    view->setPartFilter(plan.options.showRoofs, plan.cutFloorIndex, low, frameHigh);
+    QSet<int> hidden;
+    for (int index : plan.hiddenFloorIndexes)
+        hidden.insert(index);
+    view->setPartFilter(plan.options.showRoofs, plan.cutFloorIndex, low, frameHigh, hidden);
     if (plan.camera) {
         const plynth::RenderCamera& camera = *plan.camera;
         view->setCamera(ModelView::fromBuildWorld(camera.position.x, camera.position.y, camera.position.z),

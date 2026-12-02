@@ -32,7 +32,7 @@ public:
     void fit();
     // Hides the roofs when showRoofs is false. A non empty cutFloorId shows that floor and the ones below it
     // only, with no roofs. Kept across builds and project loads, and ignored for a build without parts.
-    void setRoofOptions(bool showRoofs, const QString& cutFloorId);
+    void setRoofOptions(bool showRoofs, const QString& cutFloorId, const QStringList& hiddenFloorIds = {});
     bool showRoofs() const { return showRoofs_; }
     QString cutFloorId() const { return cutFloorId_; }
     // The parts of the build in fbx's folder as scene parts, floors named by their place in floorIds. Empty
@@ -93,6 +93,7 @@ private:
     std::optional<plynth::RenderOptions> selectionOptions_;
     std::filesystem::path fbx_;
     bool showRoofs_ = true;
+    QStringList hiddenFloorIds_;
     QString cutFloorId_;
     std::vector<std::string> floorIds_;
     QVector3D low_;

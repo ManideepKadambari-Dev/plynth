@@ -279,6 +279,8 @@ Item {
     }
 
     property var madeObjects: []
+    property var textureCache: ({})
+    property var materialCache: ({})
     property var partList: []
     property bool applied: false
 
@@ -294,7 +296,11 @@ Item {
         return text.replace(/\\/g, "/").toLowerCase()
     }
 
+    // One texture for each image: materials that use the same image share it.
     function makeTexture(url) {
+        var id = "" + url
+        if (root.textureCache[id])
+            return root.textureCache[id]
         var t = textureComponent.createObject(root, {
             source: url,
             generateMipmaps: true,
@@ -303,7 +309,18 @@ Item {
             magFilter: Texture.Linear
         })
         root.madeObjects.push(t)
+        root.textureCache[id] = t
         return t
+    }
+
+    // One material for each entry of materials.json, shared by every part that uses it.
+    function sharedMaterial(e) {
+        var m = root.materialCache[e.key]
+        if (!m) {
+            m = makeMaterial(e)
+            root.materialCache[e.key] = m
+        }
+        return m
     }
 
     // Makes the material of one entry of materials.json: factors are 1 because the maps carry the values, and
@@ -382,6 +399,8 @@ Item {
         for (var i = 0; i < root.madeObjects.length; i++)
             root.madeObjects[i].destroy()
         root.madeObjects = []
+        root.textureCache = ({})
+        root.materialCache = ({})
     }
 
     // Swaps the loaded materials for the built ones. A material with no entry keeps the FBX look.
@@ -397,7 +416,7 @@ Item {
                         if (list[i].key === key) { entry = list[i]; break }
                     }
                 }
-                swapped.push(entry ? makeMaterial(entry) : old)
+                swapped.push(entry ? sharedMaterial(entry) : old)
             }
             node.materials = swapped
         }
