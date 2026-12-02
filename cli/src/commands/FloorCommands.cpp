@@ -262,12 +262,20 @@ Answer floorCopy(const RunContext& context, const CopyOptions& options) {
         }
         auto copy = std::make_unique<CopyFloorCommand>(source->id, options.count, options.to, options.replace);
         const CopyFloorCommand* raw = copy.get();
-        if (!runCommand(command, document, std::move(copy), failed)) {
-            return failed;
+        try {
+            if (!runCommand(command, document, std::move(copy), failed)) {
+                return failed;
+            }
+        } catch (const std::exception& error) {
+            return failure(command, fail(ErrorCode::InvalidValue, std::string("stage apply: ") + error.what()));
         }
         Json floors = Json::array();
-        for (const Id& id : raw->targetFloorIds()) {
-            floors.push_back(floorEntry(document.plan(), *findFloor(document.plan(), id)));
+        try {
+            for (const Id& id : raw->targetFloorIds()) {
+                floors.push_back(floorEntry(document.plan(), *findFloor(document.plan(), id)));
+            }
+        } catch (const std::exception& error) {
+            return failure(command, fail(ErrorCode::InvalidValue, std::string("stage entry: ") + error.what()));
         }
         Json skipped = Json::array();
         for (const SkippedStair& stair : raw->skippedStairs()) {
