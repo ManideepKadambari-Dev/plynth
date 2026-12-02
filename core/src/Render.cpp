@@ -410,6 +410,32 @@ RenderPlan prepareRender(const fs::path& folder, const Project& marked, const Re
         plan.cutFloorIndex = static_cast<int>(it - floors.begin());
     }
 
+    if (!options.hideFloors.empty() && !options.showFloors.empty()) {
+        plan.status = fail(ErrorCode::InvalidValue, "Give the floors to hide or the floors to show, not both.");
+        return plan;
+    }
+    if (!options.hideFloors.empty() || !options.showFloors.empty()) {
+        const auto& floors = plan.built.floors;
+        const bool listIsShown = !options.showFloors.empty();
+        const std::vector<Id>& named = listIsShown ? options.showFloors : options.hideFloors;
+        std::vector<bool> listed(floors.size(), false);
+        for (const Id& id : named) {
+            const auto it = std::find_if(floors.begin(), floors.end(), [&](const Floor& f) { return f.id == id; });
+            if (it == floors.end()) {
+                plan.status = fail(ErrorCode::NotFound, "The last build has no floor " + id + ".");
+                return plan;
+            }
+            listed[static_cast<size_t>(it - floors.begin())] = true;
+        }
+        for (size_t i = 0; i < floors.size(); ++i) {
+            if (listed[i] != listIsShown) plan.hiddenFloorIndexes.push_back(static_cast<int>(i));
+        }
+        if (plan.hiddenFloorIndexes.size() == floors.size()) {
+            plan.status = fail(ErrorCode::InvalidValue, "Every floor would be hidden. Leave at least one floor in the picture.");
+            return plan;
+        }
+    }
+
     if (Status camera = planCamera(plan, options); !camera.ok()) {
         plan.status = camera;
         return plan;
@@ -457,6 +483,7 @@ RenderReport renderBuilding(const fs::path& folder, const Project& marked, const
     report.camera = plan.camera;
     report.showOnly = plan.showOnly;
     if (plan.cutFloorIndex >= 0) report.cutFloor = plan.built.floors[static_cast<size_t>(plan.cutFloorIndex)].id;
+    for (int index : plan.hiddenFloorIndexes) report.hiddenFloors.push_back(plan.built.floors[static_cast<size_t>(index)].id);
     if (!renderer) {
         report.status = fail(ErrorCode::GraphicsUnavailable, "This program cannot draw the 3D view. Run plynth render from the installed Plynth.");
         return report;
@@ -546,6 +573,7 @@ Json renderReportToJson(const RenderReport& report)
         json["camera"] = nullptr;
     }
     json["show_only"] = Json(report.showOnly);
+    if (!report.hiddenFloors.empty()) json["hidden_floors"] = Json(report.hiddenFloors);
     if (report.lighting.sun) {
         json["sun"] = {{"azimuth", report.lighting.position.azimuth}, {"elevation", report.lighting.position.elevation}};
     } else {

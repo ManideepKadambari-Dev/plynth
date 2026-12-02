@@ -5,6 +5,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 class QHBoxLayout;
@@ -45,6 +46,10 @@ public:
     QMenu* popupMenuForCheck(const QString& floorId);
     // For checks only: the menu popupMenuForCheck opened, while it is open.
     QMenu* checkMenu() const { return checkMenu_; }
+    // The floors the user hid in the 3D view with the eye buttons.
+    QStringList hiddenFloors() const;
+    // For checks only: hides or shows a floor as its eye button does.
+    void setFloorHidden(const QString& floorId, bool hidden);
     // False while the project is read only: the plus button and the menu entries that change the plan are off.
     void setEditable(bool editable);
 
@@ -55,6 +60,7 @@ signals:
     void groundFloorRequested(const QString& floorId);
     void renameRequested(const QString& floorId);
     void removeRequested(const QString& floorId);
+    void hiddenFloorsChanged();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -66,7 +72,11 @@ private:
 
     FloorFocus& focus_;
     QHBoxLayout* row_ = nullptr;
+    void updateEyes();
+
     QList<QPushButton*> tabs_;
+    QList<QPushButton*> eyes_;
+    QSet<QString> hidden_;
     QPushButton* add_ = nullptr;
     QString shown_;
     QSet<QString> imageFloors_;
