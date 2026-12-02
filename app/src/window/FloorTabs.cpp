@@ -32,11 +32,12 @@ QString levelText(double level)
 // Draws a small eye in the colour given, with a slash through it when crossed.
 QIcon eyeIcon(const QColor& color, bool crossed, int side)
 {
-    QPixmap pixmap(side, side);
+    QPixmap pixmap(side * 2, side * 2);
+    pixmap.setDevicePixelRatio(2.0);
     pixmap.fill(Qt::transparent);
     QPainter p(&pixmap);
     p.setRenderHint(QPainter::Antialiasing);
-    const qreal w = side;
+    const qreal w = side;  // logical pixels
     const qreal mid = w / 2;
     QPen pen(color, std::max<qreal>(1.2, w / 12));
     pen.setCapStyle(Qt::RoundCap);
@@ -121,8 +122,9 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
         eye->setFlat(true);
         eye->setFocusPolicy(Qt::NoFocus);
         eye->setProperty("floorId", id);
-        eye->setFixedSize(t.unit() * 5, t.unit() * 5);
-        eye->setIconSize(QSize(t.unit() * 3, t.unit() * 3));
+        const int iconSide = t.sizeLarge() + t.unit();
+        eye->setFixedSize(iconSide + t.unit() * 2, iconSide + t.unit() * 2);
+        eye->setIconSize(QSize(iconSide, iconSide));
         eye->setStyleSheet(QStringLiteral("QPushButton { background: transparent; border: none; border-radius: %1px; }"
                                           "QPushButton:hover { background: %2; }")
                                .arg(t.unit()).arg(t.line().name()));
@@ -142,12 +144,12 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
 void FloorTabs::updateEyes()
 {
     const Theme& t = Theme::instance();
-    const int side = t.unit() * 3;
+    const int side = t.sizeLarge() + t.unit();
     for (QPushButton* eye : std::as_const(eyes_)) {
         const QString id = eye->property("floorId").toString();
         const bool hidden = hidden_.contains(id);
         eye->setChecked(!hidden);
-        eye->setIcon(eyeIcon(hidden ? t.muted() : t.text(), hidden, side * 2));
+        eye->setIcon(eyeIcon(hidden ? t.muted() : t.text(), hidden, side));
         const bool lastShown = !hidden && hidden_.size() + 1 >= eyes_.size();
         eye->setEnabled(!lastShown);
         eye->setToolTip(hidden ? tr("Floor %1 is hidden in the 3D view. Click to show it").arg(id)

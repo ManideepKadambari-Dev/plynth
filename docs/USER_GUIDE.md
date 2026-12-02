@@ -451,6 +451,8 @@ A project can have any number of floors. Each floor is a tab in a thin bar along
 - **Rename:** double click a tab, or right click it and choose **Rename**.
 - **Remove:** right click a tab and choose **Remove floor**. Plynth asks first, because the floor goes with its walls, rooms, openings, furniture, stairs and roof settings. Ctrl+Z brings it all back. The only floor cannot be removed.
 
+- **Hide a floor in 3D:** each tab has a small eye button beside it. Click it to leave that floor, with its roof and slab, out of the 3D view, for example to see a lower floor while an upper one stays hidden, or the other way round. Click it again to show the floor. The eye is crossed out while the floor is hidden. The last shown floor cannot be hidden. This only changes the 3D view and is not saved in the project.
+
 Adding, renaming and removing a floor can all be undone.
 
 ### Heights and slabs
@@ -1011,7 +1013,7 @@ The background is the theme's ground color, the same as behind the plan, and the
 **Roofs and floors.** Two items in the View menu change what the 3D view shows. They need the files in the `preview` folder, so build again once if the project was built before roofs and stairs existed.
 
 - **View > Show roofs in 3D** (on by default). Turn it off to see the rooms under the roofs.
-- **View > Cut 3D at the shown floor** (off by default). Turn it on to see the floors up to the shown one, without the shown floor's roof and without the floors above. Show the ground floor and turn it on to look at that floor from above, stair included.
+- **View > Cut 3D at the shown floor** (off by default). Turn it on to see the floors up to the shown one, without the shown floor's roof and without the floors above. Show the ground floor and turn it on to look at that floor from above, stair included. It works together with the eye buttons on the floor tabs: a floor hidden with its eye stays hidden.
 
 The overlay on the plan draws only the shown floor.
 
