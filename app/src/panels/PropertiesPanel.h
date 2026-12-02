@@ -52,6 +52,7 @@ class RailingGroup;
 class SlatScreenGroup;
 class SymbolGroup;
 class FurnishGroup;
+class FlatsGroup;
 class FoundationGroup;
 class StairCoreGroup;
 class LightingGroup;
@@ -411,6 +412,7 @@ private:
     VariationGroup* variationGroup_ = nullptr;
     FoundationGroup* foundationGroup_ = nullptr;
     StairCoreGroup* stairCoreGroup_ = nullptr;
+    FlatsGroup* flatsGroup_ = nullptr;
     LightingGroup* lightingGroup_ = nullptr;
     SiteGroup* siteGroup_ = nullptr;
 

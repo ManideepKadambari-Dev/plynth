@@ -1605,6 +1605,73 @@ Lists the cores as `{"stair_cores":[...]}`.
 | `stair_core_outline_invalid` | error | The outline crosses itself or has no area. The core is left out. |
 
 If the door does not fit its edge once the floor heights are known, the build reports `opening_does_not_fit` with the door as the `object`.
+### Flats
+
+A flat is a named group of rooms on one floor behind one front door, for an apartment building. It is optional: a plan with no flats builds, exports and saves exactly as before, and the plan file gets a `flats` list on a floor only when that floor has flats. A flat changes no wall, room or opening. It groups them, checks them, and gives the grouped export one FBX for each flat.
+
+A flat holds rooms of its own floor, and a room is in one flat at most. Its front door is a door of the same floor, on a wall of one of its rooms. The plan check wants that door to open onto a corridor, a room of type `hall` that is not part of the flat, and the corridor to reach a stair. A corridor reaches a stair when it, or a hall joined to it by an opening, comes within 0.5 m of a stair footprint on that floor, or of a stair that arrives at it from the floor below.
+
+A flat entry looks like this:
+
+```json
+{"id":"fa1","floor":"f1","name":"Flat A","rooms":["r1","r2"],"front_door":"o1","problems":[]}
+```
+
+**Flat problem codes.** The entry lists them, and `build --check` and the build report list them with the flat as the `object`. All are warnings.
+
+| Code | Meaning |
+|---|---|
+| `flat_room_missing` | A listed room is gone. |
+| `flat_no_rooms` | The flat has no rooms. |
+| `flat_no_front_door` | No front door is set. |
+| `flat_front_door_missing` | The front door is gone, or is no longer a door. |
+| `flat_front_door_not_in_flat` | The front door is on a wall that none of the flat's rooms has. |
+| `flat_front_door_no_corridor` | The front door does not open onto a hall outside the flat. |
+| `flat_corridor_no_stair` | The corridor does not reach a stair. |
+
+**Export groups.** With the grouped export, each flat is a group `flat_<id>` named `Flat <name>`. It holds the floor and ceiling of each of its rooms, the items in those rooms, their set dressing and the front door. It comes before the other groups, so those members are not in them. Walls stay in the structure group. Rename, merge or move members with `export groups` as for any group.
+
+Deleting a room or a door takes it out of the flats that name it, and the flat stays. `delete` with a flat id removes the flat and keeps its rooms.
+
+### flat add
+
+Adds a flat.
+
+| Option | Meaning |
+|---|---|
+| `--name <text>` | Required. Up to 64 characters. |
+| `--floor <id>` | The floor. Default: the floor of the first `--rooms` or `--front-door` object. |
+| `--rooms <ids>` | The rooms, separated by commas. |
+| `--front-door <id>` | The front door, a door of the same floor. |
+
+```
+plynth flat add --name "Flat A" --rooms r1,r2 --front-door o1
+plynth flat add --name "Flat B" --floor f1
+```
+
+An unknown floor, room or door is `not_found`, a room that another flat has `already_exists`, a bad name or an opening that is not a door `invalid_value`. The answer is the flat entry.
+
+### flat set
+
+Changes a flat. Give its id and at least one option. What you leave out stays. `--rooms` replaces the rooms, `--add-room` and `--remove-room` change them, and `--no-front-door` takes the front door off. All changes are one step. An unknown flat is `not_found`.
+
+```
+plynth flat set fa1 --name "North flat" --add-room r3
+plynth flat set fa1 --front-door o2
+plynth flat set fa1 --remove-room r3 --no-front-door
+```
+
+### flat remove
+
+Removes a flat. Its rooms and door stay. An unknown flat is `not_found`.
+
+```
+plynth flat remove fa1
+```
+
+### flat list
+
+Lists the flats of every floor, or of one floor with `--floor <id>`, as `{"flats":[...]}`, each with its plan check problems.
 
 ### Dormers
 
@@ -5870,6 +5937,7 @@ Every action of the app that changes or checks a project or the library has a co
 | Floor tabs | `floor add`, `floor set`, `floor remove` |
 | Roof sections | `roof set`, `roof clear`, `roof list` |
 | Dormers | `dormer add`, `dormer set`, `dormer remove`, `dormer list` |
+| Flats: the Flats group of a floor, the Flat row of a room, Front door of on a door | `flat add`, `flat set`, `flat remove`, `flat list` |
 | Properties: furniture, swap, mount, Update item size | `place`, `item move`, `item rotate`, `item swap`, `item attach`, `item detach`, `item params` |
 | Properties: door and window assets | `opening set --frame` |
 | Properties: materials | `material set` |

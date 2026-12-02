@@ -69,6 +69,7 @@ add_library(plynth_core STATIC
     src/Canopies.cpp
     src/SlatScreens.cpp
     src/StairCores.cpp
+    src/Flats.cpp
     src/BuildPreview.cpp
     src/parts/PartMakers.cpp
     src/parts/RoofCuts.cpp
@@ -166,6 +167,7 @@ add_library(plynth_core STATIC
     src/commands/CanopyCommands.cpp
     src/commands/SlatScreenCommands.cpp
     src/commands/StairCoreCommands.cpp
+    src/commands/FlatCommands.cpp
     src/commands/LightStripCommands.cpp
     src/LightStrips.cpp
     src/commands/FinishCommands.cpp

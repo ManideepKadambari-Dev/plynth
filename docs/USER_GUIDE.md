@@ -774,6 +774,17 @@ A core with another outline, a wall material or a door on another edge comes fro
 | Floors missing | A floor of the core was removed, or the lowest floor is above the highest. The core is left out. |
 | Outline crosses itself | The core is left out. |
 | Door does not fit | The side is too short for the door once the walls are counted. Make the core wider or the door narrower. |
+## Flats
+
+A flat is a named group of rooms on one floor behind one front door, for an apartment building. Flats are optional. A plan without them is saved, built and exported as before.
+
+1. Select a room. In its Properties, open the **Flat** list and pick **New flat...**, or a flat you made before. A room is in one flat at most.
+2. Select the flat's front door. In the door's Properties, pick the flat in **Front door of**.
+3. With nothing selected, the **Flats** group of the floor shows each flat: rename it, add an empty one with **New flat**, or **Remove flat**. Removing a flat keeps its rooms and door.
+
+The front door should open onto a corridor, a room of type **Hall** that is not part of the flat, and the corridor should reach a stair (it, or a hall joined to it by an opening, comes within half a metre of a stair). When it does not, the flat shows an amber note under its name, and the floor's **Check** line says the same. The notes are warnings and never stop a build.
+
+Deleting a room or a door takes it out of its flat, and the flat stays. With a grouped export, each flat is its own FBX named **Flat** and its name: the floors and ceilings of its rooms, the furniture in them, their set dressing and the front door. Walls stay in the walls group.
 
 ## Dormers
 
