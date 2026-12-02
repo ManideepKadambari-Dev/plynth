@@ -121,14 +121,15 @@ int runFromProcess(int, char*[], const CliHost& host) {
     if (GetEnvironmentVariableW(L"PLYNTH_CANCEL_EVENT", eventName, 256) > 0) {
         cancelEvent = OpenEventW(SYNCHRONIZE, FALSE, eventName);
     }
+    // The watcher waits on the cancel event and on a finish event, so it ends the moment the command is done
+    // instead of after a poll interval.
+    HANDLE finishEvent = cancelEvent != nullptr ? CreateEventW(nullptr, TRUE, FALSE, nullptr) : nullptr;
     std::jthread watcher;
-    if (cancelEvent != nullptr) {
-        watcher = std::jthread([cancelEvent, &cancel](std::stop_token done) {
-            while (!done.stop_requested()) {
-                if (WaitForSingleObject(cancelEvent, 200) == WAIT_OBJECT_0) {
-                    cancel.request_stop();
-                    return;
-                }
+    if (cancelEvent != nullptr && finishEvent != nullptr) {
+        watcher = std::jthread([cancelEvent, finishEvent, &cancel](std::stop_token) {
+            const HANDLE handles[2] = {cancelEvent, finishEvent};
+            if (WaitForMultipleObjects(2, handles, FALSE, INFINITE) == WAIT_OBJECT_0) {
+                cancel.request_stop();
             }
         });
     }
@@ -143,8 +144,11 @@ int runFromProcess(int, char*[], const CliHost& host) {
     const int code =
         run(args, buffer, std::filesystem::current_path(), isUsable(errorHandle) ? &progress : nullptr, withStop);
     if (watcher.joinable()) {
-        watcher.request_stop();
+        SetEvent(finishEvent);
         watcher.join();
+    }
+    if (finishEvent != nullptr) {
+        CloseHandle(finishEvent);
     }
     if (cancelEvent != nullptr) {
         CloseHandle(cancelEvent);
