@@ -2,6 +2,7 @@
 
 #include "plynth/core/Geometry.h"
 #include "plynth/core/Rooms.h"
+#include "plynth/core/StairCores.h"
 #include "plynth/core/Stairs.h"
 
 #include <algorithm>
@@ -56,10 +57,20 @@ bool roomHasWall(const Room& room, const Id& wall)
     return std::find(room.walls.begin(), room.walls.end(), wall) != room.walls.end();
 }
 
-// The outer ring of every stair footprint that starts on the floor or arrives at it.
+// The outer ring of every stair footprint that starts on the floor or arrives at it, and the outline of every
+// stair core that runs through the floor.
 std::vector<std::vector<Vec2>> stairFootprints(const Plan& plan, const Floor& floor)
 {
     std::vector<std::vector<Vec2>> out;
+    const auto floorAt = std::find_if(plan.floors.begin(), plan.floors.end(), [&](const Floor& f) { return f.id == floor.id; });
+    const std::size_t floorIndex = static_cast<std::size_t>(floorAt - plan.floors.begin());
+    for (const StairCore& core : plan.stairCores) {
+        const auto range = stairCoreRange(plan, core);
+        if (!range || floorIndex < range->first || floorIndex > range->second || core.outline.size() < 3) continue;
+        std::vector<Vec2> ring;
+        for (const PlanXY& p : core.outline) ring.push_back({p.x, p.y});
+        out.push_back(std::move(ring));
+    }
     for (const Stair& stair : floor.stairs) {
         const StairLayout layout = stairLayout(plan, floor, stair);
         if (layout.status.ok() && !layout.footprint.empty()) out.push_back(layout.footprint);
@@ -70,7 +81,7 @@ std::vector<std::vector<Vec2>> stairFootprints(const Plan& plan, const Floor& fl
     return out;
 }
 
-// Says whether any corridor room joined to this one by an opening comes near a stair footprint.
+// Says whether any corridor room joined to this one by an opening comes near a stair footprint or a stair core.
 bool corridorReachesStair(const Plan& plan, const Floor& floor, const Room& start)
 {
     const std::vector<std::vector<Vec2>> stairs = stairFootprints(plan, floor);

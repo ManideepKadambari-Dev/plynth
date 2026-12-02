@@ -7,6 +7,7 @@
 #include <plynth/core/Flats.h>
 #include <plynth/core/Project.h>
 #include <plynth/core/ProjectJson.h>
+#include <plynth/core/StairCores.h>
 #include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/FlatCommands.h>
 
@@ -352,6 +353,46 @@ TEST_CASE("a corridor reaches a stair through another hall joined by an opening"
     SECTION("nothing joins the halls")
     {
         std::erase_if(p.plan.floors[0].openings, [](const Opening& o) { return o.id == "o3"; });
+        CHECK(codes(p) == std::vector<std::string>{"flat_corridor_no_stair"});
+    }
+}
+
+TEST_CASE("a corridor that touches or opens onto a stair core reaches a stair", "[core][flats]")
+{
+    Project p = twoRoomProject();
+    p.plan.floors[0].stairs.clear();
+    addFlatA(p);
+    CHECK(codes(p) == std::vector<std::string>{"flat_corridor_no_stair"});
+
+    StairCore core;
+    core.id = "sk1";
+    core.outline = rectangleOutline(8.3, 0.5, 3.0, 3.0);
+    core.fromFloor = "f1";
+    core.toFloor = "f2";
+    core.doorEdge = *doorEdgeForSide(core.outline, "west");
+
+    SECTION("a core next to the corridor")
+    {
+        p.plan.stairCores.push_back(core);
+        CHECK(codes(p).empty());
+    }
+    SECTION("a core that does not run through the floor")
+    {
+        core.fromFloor = "f2";
+        p.plan.stairCores.push_back(core);
+        CHECK(codes(p) == std::vector<std::string>{"flat_corridor_no_stair"});
+    }
+    SECTION("a core far from the corridor")
+    {
+        core.outline = rectangleOutline(30.0, 30.0, 3.0, 3.0);
+        core.doorEdge = *doorEdgeForSide(core.outline, "west");
+        p.plan.stairCores.push_back(core);
+        CHECK(codes(p) == std::vector<std::string>{"flat_corridor_no_stair"});
+    }
+    SECTION("a core whose floor is missing")
+    {
+        core.toFloor = "f9";
+        p.plan.stairCores.push_back(core);
         CHECK(codes(p) == std::vector<std::string>{"flat_corridor_no_stair"});
     }
 }

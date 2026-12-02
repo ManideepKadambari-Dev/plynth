@@ -1,4 +1,4 @@
-Plynth 0.3.0 preview
+Plynth 0.3.1 preview
 
 Plynth turns a 2D floor plan image into a game-ready 3D building. You load a
 plan, mark walls, rooms, openings and furniture, and press Build. Blender

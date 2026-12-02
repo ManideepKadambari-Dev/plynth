@@ -9,7 +9,7 @@
 
 namespace plynth {
 
-// Flats (optional, no format change: the plan file gets a flats list on a floor only when it has flats): a named group of rooms on one floor with one front door. They only group and
+// Flats (optional, plan format 10: the plan file gets a flats list on a floor only when it has flats): a named group of rooms on one floor with one front door. They only group and
 // check; they change no wall, room or build output. A plan without flats builds and exports as before.
 
 inline constexpr std::size_t kMaxFlatName = 64;
@@ -45,7 +45,7 @@ const Flat* flatOfRoom(const Floor& floor, std::string_view roomId);
 //   flat_front_door_no_corridor  the front door does not open onto a corridor room (type "hall") outside the flat
 //   flat_corridor_no_stair       the corridor does not reach a stair: no corridor room joined to it by an opening
 //                                comes within kCorridorStairReach of a stair footprint on this floor or arriving
-//                                at it
+//                                at it, or of the outline of a stair core that runs through this floor
 // Empty for a floor without flats.
 std::vector<BuildProblem> flatProblems(const Plan& plan, const Floor& floor);
 

@@ -29,12 +29,14 @@ using Json = nlohmann::ordered_json;
 // adds "trim" and "variation" (FinishSettings.h) and "trim" and "railing" to "materials", version 7 adds "deck",
 // "foundation", "ground", "paving", "fence" and "boundary_wall" to "materials", and version 8 of project.json adds
 // "lighting" (Lighting.h) and "budget" (ExportBudget.h), optional: missing reads as the defaults.
-// The plan is written as version 9 and the project as version 8 once the steps below are in; every older version
+// Version 10 adds the plan's optional "stair_cores" list and each floor's optional "flats" list, written only when there
+// are some; the step from 9 adds nothing.
+// The plan is written as version 10 and the project as version 8 once the steps below are in; every older version
 // stays readable for ever (docs/COMPATIBILITY.md), with a saved file of each kept under tests/data/formats/.
 // The schema for the current version is schema/plan.schema.json and schema/project.schema.json; older
 // versions stay as schema/plan.vN.schema.json and schema/project.vN.schema.json.
 inline constexpr std::string_view kPlanFormatName = "plynth-plan";
-inline constexpr int kPlanFormatVersion = 9;
+inline constexpr int kPlanFormatVersion = 10;
 inline constexpr std::string_view kProjectFormatName = "plynth-project";
 inline constexpr int kProjectFormatVersion = 8;
 
@@ -106,6 +108,7 @@ Status migrateJson(Json& json, int currentVersion, std::span<const Migration> st
 // 8 to 9: every opening gets "fit": "stretch", "trim": {"frame": null, "casing": null, "sill": null, "casing_profile":
 // null} and "depth": null, every item "materials": [] and "hidden_parts": [], every railing "post_asset": null and
 // "panel_asset": null, each unless already there.
+// 9 to 10: nothing is added, because "stair_cores" and "flats" are optional and read as empty when missing.
 // When the format changes: raise kPlanFormatVersion, add a step here, keep the old schema as
 // plan.vN.schema.json and update plan.schema.json.
 std::span<const Migration> planMigrations();
