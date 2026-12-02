@@ -6,6 +6,8 @@
 #include <QWidget>
 #include <QWindow>
 
+#include <algorithm>
+
 #include <dwmapi.h>
 #include <windows.h>
 #include <windowsx.h>
@@ -144,10 +146,25 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         info->ptMaxTrackSize.x = full.right - full.left;
         info->ptMaxTrackSize.y = full.bottom - full.top;
         const qreal ratio = window.devicePixelRatioF();
-        info->ptMinTrackSize.x = qRound(window.minimumWidth() * ratio);
-        info->ptMinTrackSize.y = qRound(window.minimumHeight() * ratio);
+        info->ptMinTrackSize.x = std::min(qRound(window.minimumWidth() * ratio), static_cast<int>(work.right - work.left));
+        info->ptMinTrackSize.y = std::min(qRound(window.minimumHeight() * ratio), static_cast<int>(work.bottom - work.top));
         *result = 0;
         return true;
+    }
+    case WM_WINDOWPOSCHANGING: {
+        auto* pos = reinterpret_cast<WINDOWPOS*>(msg->lParam);
+        RECT work{};
+        RECT full{};
+        const bool moves = !(pos->flags & SWP_NOMOVE);
+        const bool sizes = !(pos->flags & SWP_NOSIZE);
+        if ((moves || sizes) && IsZoomed(msg->hwnd) && monitorAreas(msg->hwnd, work, full)) {
+            pos->x = work.left;
+            pos->y = work.top;
+            pos->cx = work.right - work.left;
+            pos->cy = work.bottom - work.top;
+            pos->flags &= ~(SWP_NOMOVE | SWP_NOSIZE);
+        }
+        return false;
     }
     case WM_NCHITTEST:
         *result = hitTest(window, titleBar, msg->hwnd, msg->lParam);
