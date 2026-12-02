@@ -146,8 +146,8 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         info->ptMaxTrackSize.x = full.right - full.left;
         info->ptMaxTrackSize.y = full.bottom - full.top;
         const qreal ratio = window.devicePixelRatioF();
-        info->ptMinTrackSize.x = std::min(qRound(window.minimumWidth() * ratio), static_cast<int>(work.right - work.left));
-        info->ptMinTrackSize.y = std::min(qRound(window.minimumHeight() * ratio), static_cast<int>(work.bottom - work.top));
+        info->ptMinTrackSize.x = (std::min)(qRound(window.minimumWidth() * ratio), static_cast<int>(work.right - work.left));
+        info->ptMinTrackSize.y = (std::min)(qRound(window.minimumHeight() * ratio), static_cast<int>(work.bottom - work.top));
         *result = 0;
         return true;
     }
