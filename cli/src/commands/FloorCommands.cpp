@@ -260,22 +260,15 @@ Answer floorCopy(const RunContext& context, const CopyOptions& options) {
         if (source == nullptr) {
             return failed;
         }
-        auto copy = std::make_unique<CopyFloorCommand>(source->id, options.count, options.to, options.replace);
+        const Id sourceId = source->id; // the floor list changes below, so the pointer is not kept
+        auto copy = std::make_unique<CopyFloorCommand>(sourceId, options.count, options.to, options.replace);
         const CopyFloorCommand* raw = copy.get();
-        try {
-            if (!runCommand(command, document, std::move(copy), failed)) {
-                return failed;
-            }
-        } catch (const std::exception& error) {
-            return failure(command, fail(ErrorCode::InvalidValue, std::string("stage apply: ") + error.what()));
+        if (!runCommand(command, document, std::move(copy), failed)) {
+            return failed;
         }
         Json floors = Json::array();
-        try {
-            for (const Id& id : raw->targetFloorIds()) {
-                floors.push_back(floorEntry(document.plan(), *findFloor(document.plan(), id)));
-            }
-        } catch (const std::exception& error) {
-            return failure(command, fail(ErrorCode::InvalidValue, std::string("stage entry: ") + error.what()));
+        for (const Id& id : raw->targetFloorIds()) {
+            floors.push_back(floorEntry(document.plan(), *findFloor(document.plan(), id)));
         }
         Json skipped = Json::array();
         for (const SkippedStair& stair : raw->skippedStairs()) {
@@ -286,7 +279,7 @@ Answer floorCopy(const RunContext& context, const CopyOptions& options) {
             skipped.push_back(std::move(entry));
         }
         Json result = Json::object();
-        result["from"] = source->id;
+        result["from"] = sourceId;
         result["floors"] = std::move(floors);
         result["skipped_stairs"] = std::move(skipped);
         return success(command, std::move(result));
