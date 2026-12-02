@@ -54,7 +54,9 @@ def write_neutral_maps(folder, surface, look):
     return maps
 
 
-# Loads an image file with the given colour space. Raises MapError when it is missing or will not decode.
+# Loads an image file with the given colour space. Raises MapError when it is missing or will not decode. The
+# colour space is set before the size is read, because changing it afterwards throws the decoded pixels away
+# and the next read of the size decodes the file again.
 def load_image(path, colorspace):
     if not os.path.isfile(path):
         raise MapError("%s does not exist." % os.path.basename(path))
@@ -62,10 +64,10 @@ def load_image(path, colorspace):
         image = bpy.data.images.load(path, check_existing=False)
     except Exception as error:
         raise MapError("%s could not be read: %s" % (os.path.basename(path), error))
+    image.colorspace_settings.name = colorspace
     if image.size[0] == 0 or image.size[1] == 0:
         bpy.data.images.remove(image)
         raise MapError("%s has no pixels." % os.path.basename(path))
-    image.colorspace_settings.name = colorspace
     return image
 
 
