@@ -205,3 +205,28 @@ TEST_CASE("railings off gives none", "[railings]")
     REQUIRE_FALSE(all.empty());
     CHECK(all[0].profileMissing);
 }
+
+TEST_CASE("a turning stair's rails stay inside its footprint", "[railings]")
+{
+    for (const char* type : {"l_shape", "u_shape"}) {
+        for (StairTurn turn : {StairTurn::Left, StairTurn::Right}) {
+            INFO(type << " " << stairTurnName(turn));
+            const Plan plan = stairPlan(type, turn);
+            const StairLayout layout = stairLayout(plan, plan.floors[0], plan.floors[0].stairs[0]);
+            REQUIRE(layout.status.ok());
+            const auto railings = ofKind(stairRailings(plan, TrimSettings{}, floorElevations(plan)), "railing");
+            REQUIRE(railings.size() == 1);
+            int rails = 0;
+            for (const Sweep& s : railings[0].sweeps) {
+                if (isPost(s)) continue;
+                ++rails;
+                for (const std::vector<Vec3>& section : s.sections) {
+                    const Vec3 c = middle(section);
+                    const Vec2 p = worldToPlan({c.x, c.y});
+                    CHECK(insidePolygon(p, layout.footprint));
+                }
+            }
+            CHECK(rails == 2);
+        }
+    }
+}
