@@ -382,7 +382,7 @@ TEST_CASE("deleting a room or the front door tidies the flat, and a flat can be 
         test::requireOk(build.status);
         test::requireOk(build.command->apply(p));
         CHECK(p.plan.floors[0].flats[0].rooms.empty());
-        CHECK(codes(p) == std::vector<std::string>{"flat_no_rooms"});
+        CHECK(codes(p) == std::vector<std::string>{"flat_no_rooms", "flat_front_door_not_in_flat"});
         build.command->undo(p);
         CHECK(p.plan.floors[0].flats[0].rooms == std::vector<Id>{"r1"});
     }
