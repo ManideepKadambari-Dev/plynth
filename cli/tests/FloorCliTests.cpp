@@ -185,6 +185,48 @@ TEST_CASE("floor commands are refused while the app has the project open", "[cli
     CHECK(errorCode(sample.run({"floor", "add"})) == "locked");
     CHECK(errorCode(sample.run({"floor", "set", "--name", "x"})) == "locked");
     CHECK(errorCode(sample.run({"floor", "remove", "f1", "--yes"})) == "locked");
+    CHECK(errorCode(sample.run({"floor", "copy", "--count", "1"})) == "locked");
     CHECK(sample.run({"floor", "list"}).exitCode == kExitOk);
     CHECK(readFile(sample.folder / "plan.json") == before);
+}
+
+TEST_CASE("floor copy adds copies above the source with fresh ids", "[cli][floor]") {
+    Sample sample("floor-copy");
+    REQUIRE(sample.run({"floor", "add"}).exitCode == kExitOk);
+    const auto walls = sample.run({"wall", "list", "--floor", "f1"}).answer.at("result").at("walls").size();
+    REQUIRE(walls > 0);
+    const auto copied = sample.run({"floor", "copy", "--from", "f1", "--count", "2"});
+    INFO(copied.text);
+    REQUIRE(copied.exitCode == kExitOk);
+    const auto& result = copied.answer.at("result");
+    CHECK(result.at("from") == "f1");
+    CHECK(result.at("floors").size() == 2);
+    CHECK(floorOf(sample, "f2").at("id") == "f2");
+    CHECK(sample.run({"floor", "list"}).answer.at("result").at("floors").size() == 4);
+    const std::string copyId = result.at("floors").at(0).at("id");
+    CHECK(sample.run({"wall", "list", "--floor", copyId}).answer.at("result").at("walls").size() == walls);
+}
+
+TEST_CASE("floor copy onto an existing floor needs --replace when it has things on it", "[cli][floor]") {
+    Sample sample("floor-copy-to");
+    REQUIRE(sample.run({"floor", "add"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"floor", "copy", "--to", "f2"}).exitCode == kExitOk);
+    const auto before = readFile(sample.folder / "plan.json");
+    CHECK(errorCode(sample.run({"floor", "copy", "--to", "f2"})) == "invalid_value");
+    CHECK(readFile(sample.folder / "plan.json") == before);
+    CHECK(sample.run({"floor", "copy", "--to", "f2", "--replace"}).exitCode == kExitOk);
+    CHECK(sample.run({"floor", "copy"}).exitCode == kExitBadArguments);
+    CHECK(errorCode(sample.run({"floor", "copy", "--from", "f9", "--count", "1"})) == "not_found");
+}
+
+TEST_CASE("floor copy reports stairs left off the top floor", "[cli][floor]") {
+    Sample sample("floor-copy-stair");
+    REQUIRE(sample.run({"floor", "add"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"stair", "add", "--floor", "f1", "--x", "1", "--y", "1"}).exitCode == kExitOk);
+    const auto copied = sample.run({"floor", "copy", "--from", "f1", "--to", "f2"});
+    REQUIRE(copied.exitCode == kExitOk);
+    const auto& skipped = copied.answer.at("result").at("skipped_stairs");
+    REQUIRE(skipped.size() == 1);
+    CHECK(skipped.at(0).at("floor") == "f2");
+    CHECK(skipped.at(0).at("stair") == "s1");
 }

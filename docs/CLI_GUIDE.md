@@ -741,6 +741,32 @@ A ceiling height that would leave an opening above the top of a wall is refused 
 
 A wall that has its own height is not affected by the ceiling height. To change the height for new floors, use `project set --new-floor-height`. Other refusals: `not_found` for an unknown floor, `bad_arguments` (exit code 2) for no option at all or an offset that is not two numbers.
 
+### floor copy
+
+Copies everything on a floor onto other floors at the same positions: points, walls with their cladding, rooms, openings, items, stairs, lights, decks, railings, canopies, dormers, light strips, slat screens, its roof section settings, and its ceiling height, slab thickness, plan image and image offset. Every copy gets fresh ids, and the copies refer to each other, not to the source. It is one undo step. Use it to make the floors of an apartment block from one drawn floor.
+
+| Option | Meaning |
+|---|---|
+| `--from <id>` | The floor to copy. Default: the first floor. |
+| `--count <N>` | Add N new floors right above the source, each a copy. They get the next free "Floor N" names. From 1 to 100. |
+| `--to <ids>` | Copy onto these existing floors too, ids separated by commas. Their id and name stay, what is on them is replaced. |
+| `--replace` | Needed when a floor given with `--to` already has things on it. Without it the command refuses and changes nothing. |
+
+Give `--count`, `--to` or both.
+
+```
+plynth floor copy --from f1 --count 4
+plynth floor copy --from f1 --to f3,f4 --replace
+```
+
+```json
+{"ok":true,"command":"floor copy","result":{"from":"f1","floors":[{"id":"f3","name":"Floor 3","image":null,"ceiling_height":3.0,"slab_thickness":0.2,"image_offset":{"x":0.0,"y":0.0},"elevation":3.2,"ground":false,"below_ground":false,"rise":3.2,"stairs":["s2"],"roof_sections":0}],"skipped_stairs":[]}}
+```
+
+A stair that climbs to the next floor is not copied onto the top floor, because it would lead nowhere. It is listed in `skipped_stairs` with its floor, the id of the stair on the source and the reason, and a light strip along it is left off too. Outside steps (stairs with a rise) are always copied. The ground floor setting and the floors that are not named stay as they are.
+
+Refusals, with nothing changed: `not_found` for an unknown floor, `invalid_value` for a floor that is the source or listed twice, a floor with things on it and no `--replace`, or more than 100 new floors, `bad_arguments` (exit code 2) when neither `--count` nor `--to` is given.
+
 ### floor remove
 
 Removes a floor with everything on it: its walls, rooms, openings, items, stairs and roof settings. Because that cannot be recovered by this command, `--yes` is required.
@@ -5788,7 +5814,7 @@ Every action of the app that changes or checks a project or the library has a co
 | Wall, point, room, opening, stair, light and light strip tools | `wall`, `point`, `room`, `opening`, `stair`, `light`, `light-strip` |
 | Site tools: ground, paths and lawns, fences, boundary walls, gates; Foundation band | `site ground set`, `site ground clear`, `site surface ...`, `site fence ...`, `site wall ...`, `site gate ...`, `site list`, `foundation set`, `foundation clear` |
 | Detect | `detect`, `detect --apply` |
-| Floor tabs | `floor add`, `floor set`, `floor remove` |
+| Floor tabs | `floor add`, `floor set`, `floor copy`, `floor remove` |
 | Roof sections | `roof set`, `roof clear`, `roof list` |
 | Dormers | `dormer add`, `dormer set`, `dormer remove`, `dormer list` |
 | Properties: furniture, swap, mount, Update item size | `place`, `item move`, `item rotate`, `item swap`, `item attach`, `item detach`, `item params` |
@@ -5852,7 +5878,7 @@ Save or discard in the app, then run `session begin` again.
 
 If the app does not have the project open, editing commands just run. A session is still allowed and harmless, so a script can always begin one.
 
-Read only commands such as `project info`, `point list`, `wall list`, `opening list`, `opening shapes`, `floor list`, `stair list`, `stair types`, `roof list`, `roof types`, `room list`, `room find`, `build` and `detect` without `--apply` are never refused. `floor add`, `floor set`, `floor remove`, `stair add`, `stair set`, `stair remove`, `roof set` and `roof clear` change the plan, so they follow the rules above. `build` only writes into the project's `build` folder and never changes the plan.
+Read only commands such as `project info`, `point list`, `wall list`, `opening list`, `opening shapes`, `floor list`, `stair list`, `stair types`, `roof list`, `roof types`, `room list`, `room find`, `build` and `detect` without `--apply` are never refused. `floor add`, `floor set`, `floor copy`, `floor remove`, `stair add`, `stair set`, `stair remove`, `roof set` and `roof clear` change the plan, so they follow the rules above. `build` only writes into the project's `build` folder and never changes the plan.
 
 ### Expiry
 

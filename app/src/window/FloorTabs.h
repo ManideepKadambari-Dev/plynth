@@ -55,6 +55,7 @@ signals:
     void groundFloorRequested(const QString& floorId);
     void renameRequested(const QString& floorId);
     void removeRequested(const QString& floorId);
+    void copyRequested(const QString& floorId);
 
 protected:
     void paintEvent(QPaintEvent* event) override;

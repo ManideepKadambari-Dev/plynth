@@ -449,6 +449,7 @@ A project can have any number of floors. Each floor is a tab in a thin bar along
 - **Switch floors:** click a tab, or press Ctrl+Page Up for the floor above and Ctrl+Page Down for the floor below (View > Floor above and Floor below).
 - **Add a floor:** the **+** button at the right end of the bar adds an empty floor above the top one. Right click a tab and choose **Add floor below** to put one under it.
 - **Rename:** double click a tab, or right click it and choose **Rename**.
+- **Copy a floor:** right click a tab and choose **Copy floor above...**, then say how many copies. Each copy goes right above the floor with the same walls, rooms, openings, furniture, stairs and roof settings, in the same places, and one Ctrl+Z takes them all away. A stair that climbs to the next floor is not copied onto the top floor, where it would lead nowhere, and the status bar says so. To copy onto floors that already exist, use `plynth floor copy --to`.
 - **Remove:** right click a tab and choose **Remove floor**. Plynth asks first, because the floor goes with its walls, rooms, openings, furniture, stairs and roof settings. Ctrl+Z brings it all back. The only floor cannot be removed.
 
 Adding, renaming and removing a floor can all be undone.

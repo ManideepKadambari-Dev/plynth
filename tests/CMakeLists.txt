@@ -100,6 +100,7 @@ add_executable(plynth_core_tests
     core/OutsideStepsTests.cpp
     core/BasementTests.cpp
     core/FloorCommandTests.cpp
+    core/CopyFloorTests.cpp
     core/StoreysTests.cpp
     core/RoofsTests.cpp
     core/RoofCommandTests.cpp

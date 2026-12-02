@@ -158,7 +158,7 @@ TEST_CASE("help lists the floor and stair commands", "[cli][stair]") {
     for (const auto& command : outcome.answer.at("result").at("commands")) {
         names.push_back(command.at("command").get<std::string>());
     }
-    for (const char* name : {"floor add", "floor remove", "floor list", "floor set", "stair add", "stair set",
+    for (const char* name : {"floor add", "floor remove", "floor copy", "floor list", "floor set", "stair add", "stair set",
                              "stair remove", "stair list", "stair types"}) {
         CHECK(std::ranges::find(names, name) != names.end());
     }
