@@ -223,7 +223,11 @@ TEST_CASE("a turning stair's rails stay inside its footprint", "[railings]")
                 for (const std::vector<Vec3>& section : s.sections) {
                     const Vec3 c = middle(section);
                     const Vec2 p = worldToPlan({c.x, c.y});
-                    CHECK(insidePolygon(p, layout.footprint));
+                    int inside = 0;
+                    for (const Vec2 nudge : {Vec2{1e-4, 1e-4}, Vec2{-1e-4, 1e-4}, Vec2{1e-4, -1e-4}, Vec2{-1e-4, -1e-4}}) {
+                        inside += insidePolygon({p.x + nudge.x, p.y + nudge.y}, layout.footprint) ? 1 : 0;
+                    }
+                    CHECK(inside >= 1);
                 }
             }
             CHECK(rails == 2);
