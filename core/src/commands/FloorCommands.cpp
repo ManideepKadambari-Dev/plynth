@@ -551,7 +551,7 @@ bool hasContent(const Floor& f)
 {
     return !(f.points.empty() && f.walls.empty() && f.rooms.empty() && f.openings.empty() && f.items.empty() &&
              f.stairs.empty() && f.lights.empty() && f.decks.empty() && f.railings.empty() && f.canopies.empty() &&
-             f.dormers.empty() && f.lightStrips.empty() && f.slatScreens.empty());
+             f.dormers.empty() && f.lightStrips.empty() && f.slatScreens.empty() && f.flats.empty());
 }
 
 // Fills the empty floor at index with a copy of src, giving every object a fresh id. Each object goes into the plan
@@ -565,7 +565,7 @@ void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std:
     floor().slabThickness = src.slabThickness;
     floor().imageOffset = src.imageOffset;
 
-    IdMap points, walls, rooms, items, stairs, decks;
+    IdMap points, walls, rooms, openings, items, stairs, decks;
     for (const Point& p : src.points) {
         Point c = p;
         c.id = fresh(kPointIdPrefix);
@@ -593,8 +593,16 @@ void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std:
     for (const Opening& o : src.openings) {
         Opening c = o;
         c.id = fresh(kOpeningIdPrefix);
+        openings[o.id] = c.id;
         c.wall = mapped(walls, o.wall);
         floor().openings.push_back(std::move(c));
+    }
+    for (const Flat& f : src.flats) {
+        Flat c = f;
+        c.id = fresh(kFlatIdPrefix);
+        for (Id& room : c.rooms) room = mapped(rooms, room);
+        c.frontDoor = mapped(openings, f.frontDoor);
+        floor().flats.push_back(std::move(c));
     }
     for (const Item& it : src.items) {
         Item c = it;
@@ -613,6 +621,13 @@ void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std:
         Stair c = s;
         c.id = fresh(kStairIdPrefix);
         stairs[s.id] = c.id;
+        if (c.toFloor) {
+            const auto reaches = floorIndex(plan, *c.toFloor);
+            if (!reaches || *reaches <= index) {
+                c.toFloor.reset();
+                skipped.push_back({floor().id, s.id, true});
+            }
+        }
         floor().stairs.push_back(std::move(c));
     }
     for (const LightMarker& l : src.lights) {

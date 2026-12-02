@@ -2498,8 +2498,14 @@ void MainWindow::copyFloor(const QString& floorId, int count)
         focus_->setFloorId(fromCore(raw->targetFloorIds().front()));
         floorTabs_->setShown(focus_->floorId());
     }
-    if (!raw->skippedStairs().empty())
+    bool leftOff = false;
+    for (const plynth::SkippedStair& stair : raw->skippedStairs())
+        if (!stair.toFloorCleared)
+            leftOff = true;
+    if (leftOff)
         statusBar_->showMessage(tr("Floor copied. A stair that climbs to the next floor was left off the top floor."));
+    else if (!raw->skippedStairs().empty())
+        statusBar_->showMessage(tr("Floor copied. A stair's top floor was cleared on a floor it does not reach above."));
 }
 
 // Asks first, then removes the floor with everything on it as one undo step.

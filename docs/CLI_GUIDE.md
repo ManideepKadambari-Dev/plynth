@@ -763,7 +763,7 @@ plynth floor copy --from f1 --to f3,f4 --replace
 {"ok":true,"command":"floor copy","result":{"from":"f1","floors":[{"id":"f3","name":"Floor 3","image":null,"ceiling_height":3.0,"slab_thickness":0.2,"image_offset":{"x":0.0,"y":0.0},"elevation":3.2,"ground":false,"below_ground":false,"rise":3.2,"stairs":["s2"],"roof_sections":0}],"skipped_stairs":[]}}
 ```
 
-A stair that climbs to the next floor is not copied onto the top floor, because it would lead nowhere. It is listed in `skipped_stairs` with its floor, the id of the stair on the source and the reason, and a light strip along it is left off too. Outside steps (stairs with a rise) are always copied. The ground floor setting and the floors that are not named stay as they are.
+A stair that climbs to the next floor is not copied onto the top floor, because it would lead nowhere. It is listed in `skipped_stairs` with its floor, the id of the stair on the source and the reason, and a light strip along it is left off too. Outside steps (stairs with a rise) are always copied. A copied stair that names a top floor (`stair add --to-floor`) keeps it only when that floor is above the floor it was copied to. Otherwise the stair is copied with no top floor and listed in `skipped_stairs` with `"to_floor_cleared": true`. Flats are copied with new ids, pointing at the copied rooms and front door. Stair cores belong to the whole plan, so they are not copied. The ground floor setting and the floors that are not named stay as they are.
 
 Refusals, with nothing changed: `not_found` for an unknown floor, `invalid_value` for a floor that is the source or listed twice, a floor with things on it and no `--replace`, or more than 100 new floors, `bad_arguments` (exit code 2) when neither `--count` nor `--to` is given.
 

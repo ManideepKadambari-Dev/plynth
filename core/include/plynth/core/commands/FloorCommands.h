@@ -210,6 +210,7 @@ private:
 struct SkippedStair {
     Id floor;
     Id stair; // the id of the stair on the source floor
+    bool toFloorCleared = false; // the stair was copied, but its toFloor is not above the floor, so it was cleared
 
     bool operator==(const SkippedStair&) const = default;
 };
@@ -225,7 +226,10 @@ inline constexpr std::size_t kMaxCopiedFloors = 100;
 // existingTargets, whose own contents are replaced; those keep their id and name. An existing floor that already
 // has something on it is refused (InvalidValue) unless replace is set. A stair with no rise (one that climbs to
 // the next floor) is not copied onto the top floor, where it would lead nowhere, and a light strip along such a
-// stair is left off with it; skippedStairs lists them. NotFound for an unknown floor, InvalidValue for no target
+// stair is left off with it; skippedStairs lists them. A stair with a toFloor keeps it only when that floor is
+// above the target floor; otherwise the stair is copied with no toFloor and listed in skippedStairs with
+// toFloorCleared set. Flats are copied with fresh ids, their rooms and front door pointing at the copies. Stair
+// cores belong to the plan, not to a floor, and are not copied. NotFound for an unknown floor, InvalidValue for no target
 // at all, a target that is the source or listed twice, or more than kMaxCopiedFloors new floors. The ground
 // floor setting is not changed. Redo gives the same ids.
 class CopyFloorCommand : public Command {

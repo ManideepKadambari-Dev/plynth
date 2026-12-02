@@ -5,6 +5,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -294,4 +296,88 @@ TEST_CASE("Copying a plan with no stairs and no extras works the same way", "[fl
     REQUIRE(p.plan.floors.size() == 3);
     REQUIRE(p.plan.floors[2].walls.size() == 1);
     REQUIRE(c.skippedStairs().empty());
+}
+
+TEST_CASE("Copying a floor copies its flats with fresh ids and the copied rooms and door", "[floor][copy][flats]")
+{
+    Project p = buildingProject();
+    Floor& source = p.plan.floors[0];
+    REQUIRE_FALSE(source.rooms.empty());
+    REQUIRE_FALSE(source.openings.empty());
+    source.flats.push_back(Flat{"fa1", "Flat A", {source.rooms[0].id}, source.openings[0].id});
+    const Id oldRoom = source.rooms[0].id;
+    const Id oldDoor = source.openings[0].id;
+
+    CopyFloorCommand c("f1", 1);
+    requireOk(c.apply(p));
+    requirePlanValid(p.plan);
+    const Floor& copy = *findFloor(p.plan, c.targetFloorIds().front());
+    REQUIRE(copy.flats.size() == 1);
+    const Flat& flat = copy.flats[0];
+    CHECK(flat.id != "fa1");
+    CHECK(flat.id.rfind("fa", 0) == 0);
+    CHECK(flat.name == "Flat A");
+    REQUIRE(flat.rooms.size() == 1);
+    CHECK(flat.rooms[0] != oldRoom);
+    CHECK(std::any_of(copy.rooms.begin(), copy.rooms.end(), [&](const Room& r) { return r.id == flat.rooms[0]; }));
+    REQUIRE(flat.frontDoor);
+    CHECK(*flat.frontDoor != oldDoor);
+    CHECK(std::any_of(copy.openings.begin(), copy.openings.end(), [&](const Opening& o) { return o.id == *flat.frontDoor; }));
+    REQUIRE(p.plan.floors[0].flats.size() == 1);
+    CHECK(p.plan.floors[0].flats[0].id == "fa1");
+    CHECK(p.plan.floors[0].flats[0].rooms == std::vector<Id>{oldRoom});
+
+    Project q = buildingProject();
+    q.plan.floors[0].flats.push_back(Flat{"fa1", "Flat A", {oldRoom}, oldDoor});
+    const Project before = q;
+    CopyFloorCommand again("f1", 1);
+    requireOk(again.apply(q));
+    again.undo(q);
+    CHECK(q == before);
+}
+
+TEST_CASE("A copied stair keeps its top floor only when it is still above, and stair cores are not copied", "[floor][copy][stairs]")
+{
+    const auto withTop = [] {
+        Project p = buildingProject();
+        for (Stair& s : p.plan.floors[0].stairs) {
+            if (s.rise) s.toFloor = "f2";
+        }
+        StairCore core;
+        core.id = "sk1";
+        core.outline = {{6.0, 0.0}, {9.0, 0.0}, {9.0, 3.0}, {6.0, 3.0}};
+        core.fromFloor = "f1";
+        core.toFloor = "f2";
+        p.plan.stairCores.push_back(core);
+        return p;
+    };
+
+    SECTION("a new floor under the top floor keeps it")
+    {
+        Project p = withTop();
+        CopyFloorCommand c("f1", 1);
+        requireOk(c.apply(p));
+        const Floor& copy = *findFloor(p.plan, c.targetFloorIds().front());
+        const auto it = std::find_if(copy.stairs.begin(), copy.stairs.end(), [](const Stair& s) { return s.rise; });
+        REQUIRE(it != copy.stairs.end());
+        CHECK(it->toFloor == std::optional<Id>("f2"));
+        for (const SkippedStair& skipped : c.skippedStairs()) CHECK_FALSE(skipped.toFloorCleared);
+        CHECK(p.plan.stairCores.size() == 1);
+    }
+    SECTION("the top floor itself clears it and says so")
+    {
+        Project p = withTop();
+        CopyFloorCommand c("f1", 0, {"f2"}, true);
+        requireOk(c.apply(p));
+        const Floor& copy = *findFloor(p.plan, "f2");
+        const auto it = std::find_if(copy.stairs.begin(), copy.stairs.end(), [](const Stair& s) { return s.rise; });
+        REQUIRE(it != copy.stairs.end());
+        CHECK_FALSE(it->toFloor);
+        const auto cleared = std::find_if(c.skippedStairs().begin(), c.skippedStairs().end(), [](const SkippedStair& s) { return s.toFloorCleared; });
+        REQUIRE(cleared != c.skippedStairs().end());
+        CHECK(cleared->floor == "f2");
+        CHECK(cleared->stair == "s2");
+        CHECK(p.plan.stairCores.size() == 1);
+        CHECK(p.plan.floors[0].stairs[1].toFloor == std::optional<Id>("f2"));
+    }
 }

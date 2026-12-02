@@ -246,4 +246,5 @@ TEST_CASE("floor copy reports stairs left off the top floor", "[cli][floor]") {
     REQUIRE(skipped.size() == 1);
     CHECK(skipped.at(0).at("floor") == "f2");
     CHECK(skipped.at(0).at("stair") == "s1");
+    CHECK(skipped.at(0).at("to_floor_cleared") == false);
 }

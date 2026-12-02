@@ -275,7 +275,9 @@ Answer floorCopy(const RunContext& context, const CopyOptions& options) {
             Json entry = Json::object();
             entry["floor"] = stair.floor;
             entry["stair"] = stair.stair;
-            entry["reason"] = "The stair climbs to the next floor and the floor is the top one.";
+            entry["reason"] = stair.toFloorCleared ? "The stair was copied, but its top floor is not above the floor, so it was cleared."
+                                                   : "The stair climbs to the next floor and the floor is the top one.";
+            entry["to_floor_cleared"] = stair.toFloorCleared;
             skipped.push_back(std::move(entry));
         }
         Json result = Json::object();
