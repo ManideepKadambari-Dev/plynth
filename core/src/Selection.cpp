@@ -176,6 +176,7 @@ PartSelection selectParts(const Project& project, const PartFilter& filter)
     for (const Floor& floor : plan.floors) {
         if (filter.floor && floor.id != *filter.floor) continue;
         if (room && roomFloor->id != floor.id) continue;
+        RoomShapeScope roomShapes(floor);
         const auto add = [&](const Id& id) {
             if (filter.ids.empty() || listed(filter.ids, id)) out.parts.push_back({id, floor.id});
         };

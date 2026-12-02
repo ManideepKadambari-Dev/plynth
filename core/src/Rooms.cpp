@@ -426,8 +426,42 @@ std::optional<ClosedArea> findClosedAreaAt(const Floor& floor, Vec2 position)
     return std::nullopt;
 }
 
-// Works out the rings of the room by finding the closed area of exactly its walls, then takes the wall bands off.
+namespace {
+
+thread_local RoomShapeScope* activeShapeScope = nullptr;
+
+RoomShape computeRoomShape(const Floor& floor, const Room& room);
+
+}
+
+RoomShapeScope::RoomShapeScope(const Floor& floor) : floor_(&floor), previous_(activeShapeScope)
+{
+    activeShapeScope = this;
+}
+
+RoomShapeScope::~RoomShapeScope()
+{
+    activeShapeScope = previous_;
+}
+
+// Gives the remembered shape when a scope for this floor is open, else works it out.
 RoomShape roomShape(const Floor& floor, const Room& room)
+{
+    for (RoomShapeScope* scope = activeShapeScope; scope; scope = scope->previous_) {
+        if (scope->floor_ != &floor) continue;
+        auto found = scope->shapes_.find(room.id);
+        if (found != scope->shapes_.end() && found->second.walls == room.walls) return found->second.shape;
+        RoomShape shape = computeRoomShape(floor, room);
+        scope->shapes_[room.id] = {room.walls, shape};
+        return shape;
+    }
+    return computeRoomShape(floor, room);
+}
+
+namespace {
+
+// Works out the rings of the room by finding the closed area of exactly its walls, then takes the wall bands off.
+RoomShape computeRoomShape(const Floor& floor, const Room& room)
 {
     RoomShape shape;
     if (room.walls.empty()) return shape;
@@ -486,6 +520,8 @@ RoomShape roomShape(const Floor& floor, const Room& room)
     }
     if (!interiorPoint(shape.floorArea, shape.labelPoint)) shape.labelPoint = match->inside;
     return shape;
+}
+
 }
 
 // The first closed room whose area holds the position.

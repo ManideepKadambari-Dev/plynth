@@ -3,6 +3,7 @@
 #include "Geometry.h"
 #include "Plan.h"
 
+#include <map>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -53,6 +54,27 @@ struct RoomShape {
 
 // Works out the shape of a room from its walls. Not closed, with area 0, when the rings do not close.
 RoomShape roomShape(const Floor& floor, const Room& room);
+
+// While one of these lives, roomShape, roomAt and the room lookups remember each room shape of the given floor
+// so it is worked out once. Use it only while that floor is not changed. The answers are the same as without
+// it. It affects the calling thread only, and scopes can be nested.
+class RoomShapeScope {
+public:
+    explicit RoomShapeScope(const Floor& floor);
+    ~RoomShapeScope();
+    RoomShapeScope(const RoomShapeScope&) = delete;
+    RoomShapeScope& operator=(const RoomShapeScope&) = delete;
+
+private:
+    friend RoomShape roomShape(const Floor& floor, const Room& room);
+    struct Entry {
+        std::vector<Id> walls;
+        RoomShape shape;
+    };
+    const Floor* floor_;
+    RoomShapeScope* previous_;
+    std::map<Id, Entry> shapes_;
+};
 
 // The room whose centre line rings hold a position, islands excluded. Empty when there is none.
 Id roomAt(const Floor& floor, Vec2 position);

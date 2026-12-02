@@ -345,3 +345,36 @@ TEST_CASE("findClosedAreas: collinear walls that overlap without a shared point"
     addWall(f, "w15", "pb", "p12", 0.2);
     REQUIRE(findClosedAreas(f).empty());
 }
+
+TEST_CASE("a room shape scope gives the same answers as no scope", "[core][rooms]") {
+    const Project project = splitHouseProject();
+    Floor floor = project.plan.floors[0];
+    Room left;
+    left.id = "ra";
+    left.walls = {"w1", "w7", "w5", "w6"};
+    Room right;
+    right.id = "rb";
+    right.walls = {"w2", "w3", "w4", "w7"};
+    floor.rooms = {left, right};
+
+    const std::vector<Vec2> probes = {{1, 2}, {5, 2}, {3, 2}, {-1, -1}, {2.9, 0.1}};
+    std::vector<Id> expected;
+    for (const Vec2& p : probes) expected.push_back(roomAt(floor, p));
+    const RoomShape plain = roomShape(floor, floor.rooms[0]);
+
+    RoomShapeScope scope(floor);
+    for (int pass = 0; pass < 2; ++pass) {
+        for (std::size_t i = 0; i < probes.size(); ++i) REQUIRE(roomAt(floor, probes[i]) == expected[i]);
+        const RoomShape cached = roomShape(floor, floor.rooms[0]);
+        REQUIRE(cached.closed == plain.closed);
+        REQUIRE(cached.rings == plain.rings);
+        REQUIRE(cached.floorArea == plain.floorArea);
+        REQUIRE(cached.area == plain.area);
+    }
+    REQUIRE(expected[0] == "ra");
+    REQUIRE(expected[1] == "rb");
+
+    Floor other = floor;
+    other.rooms[0].walls = {"w1"};
+    REQUIRE_FALSE(roomShape(other, other.rooms[0]).closed);
+}
