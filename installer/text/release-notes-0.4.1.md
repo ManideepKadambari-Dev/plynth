@@ -6,7 +6,6 @@ This is the seventh early preview. It is free and open source. An installed 0.4.
 
 - Deep project folders: Plynth now works out the longest path a build or an export will write before Blender starts. If it would pass the Windows limit of 260 characters, the build stops with a message that names the folder, instead of failing part way. Long image names inside the build folder are shortened only when they would not fit, so projects that worked before give the same files.
 - Sample materials: the drawn white paint and brushed steel samples now come with normal, roughness, metallic, occlusion and height maps, and every sample material lists its height map.
-- Unreal link check: the night check aims a camera at one light strip and reads its glow, instead of counting bright pixels in a wide view.
 - Faster full builds from source: Visual Studio and local builds use precompiled headers. This changes nothing in what Plynth makes.
 
 ## Upgrading
@@ -49,6 +48,7 @@ Plynth's own source code is the tag `v0.4.1` of this repository.
 ## Known issues
 
 - Unreal Engine 5.8: the clear coat and subsurface shading settings are not applied. Materials that ask for them fall back to the default lit look and the link report shows a warning.
+- Light strips under slabs and overhangs glow, but they are small and easy to miss in a distant camera view.
 - The new door fills (garage door, roller shutter, bifold door, shop front) arrive in Unreal closed and static. They have no opening motion.
 
 ## Notes
