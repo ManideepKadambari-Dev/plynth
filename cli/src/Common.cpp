@@ -359,6 +359,15 @@ Json openingEntry(const Floor& floor, const Opening& opening) {
         }
         entry["surround"] = std::move(surround);
     }
+    if (opening.corner) {
+        entry["corner"] = true;
+    }
+    if (opening.cornerPost) {
+        entry["corner_post"] = *opening.cornerPost;
+    }
+    if (opening.cornerPostAsset) {
+        entry["corner_post_asset"] = opening.cornerPostAsset->id;
+    }
     return entry;
 }
 

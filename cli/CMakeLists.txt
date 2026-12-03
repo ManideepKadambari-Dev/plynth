@@ -72,6 +72,7 @@ add_library(plynth_cli STATIC
     src/commands/VariationCommands.cpp
     src/commands/GuideCommands.cpp
     src/commands/TowerCommands.cpp
+    src/commands/BayWindowCommands.cpp
 )
 add_library(plynth::cli ALIAS plynth_cli)
 

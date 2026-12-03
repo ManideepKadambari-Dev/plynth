@@ -14,6 +14,7 @@
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/catalog/MaterialCatalog.h>
 #include <plynth/core/commands/FacadeCommands.h>
+#include <plynth/core/commands/OpeningCommands.h>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -436,6 +437,61 @@ OpeningFillGroup::OpeningFillGroup(ToolController& controller, Selection& select
                            "the openings to change it."));
     grid->addWidget(corner_, grid->rowCount(), 1);
 
+    cornerWindow_ = new QCheckBox(tr("Corner window"), grid->parentWidget());
+    cornerWindow_->setFont(t.uiFont(t.sizeNormal()));
+    cornerWindow_->setStyle(t.controlStyle());
+    cornerWindow_->setToolTip(tr("Joins this window with the window on the other wall at the corner, so the two meet "
+                                 "across it. Move this window to the corner end of its wall and give the other one "
+                                 "the same sill and height."));
+    grid->addWidget(cornerWindow_, grid->rowCount(), 1);
+    editors_.push_back(cornerWindow_);
+
+    const QString postTip = tr("The width of the post at the corner of a corner window. Glass to glass leaves no post.");
+    cornerPostLabel_ = makeName(grid, tr("Corner post"), postTip);
+    cornerPost_ = new QDoubleSpinBox(grid->parentWidget());
+    cornerPost_->setDecimals(3);
+    cornerPost_->setRange(0.0, plynth::kMaxCornerPost);
+    cornerPost_->setSingleStep(0.01);
+    cornerPost_->setSuffix(tr(" m"));
+    cornerPost_->setSpecialValueText(tr("Glass to glass"));
+    cornerPost_->setFont(t.monoFont(t.sizeNormal()));
+    cornerPost_->setKeyboardTracking(false);
+    cornerPost_->setStyle(t.controlStyle());
+    cornerPost_->setToolTip(postTip);
+    const int postRow = grid->rowCount();
+    grid->addWidget(cornerPostLabel_, postRow, 0, Qt::AlignVCenter);
+    grid->addWidget(cornerPost_, postRow, 1);
+    editors_.push_back(cornerPost_);
+
+    connect(cornerWindow_, &QCheckBox::clicked, this, [this](bool on) {
+        if (refreshing_)
+            return;
+        const plynth::Opening* opening = selectedOpening();
+        if (opening == nullptr)
+            return;
+        const plynth::Id id = opening->id;
+        const std::optional<double> post = opening->cornerPost;
+        const plynth::Floor* floor = controller_.floor();
+        if (!controller_.run(std::make_unique<plynth::SetOpeningCornerCommand>(id, on, post)).ok() && floor != nullptr)
+            if (const plynth::Opening* again = selectedOpening())
+                refresh(*floor, *again);
+    });
+    connect(cornerPost_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        if (refreshing_)
+            return;
+        const plynth::Opening* opening = selectedOpening();
+        if (opening == nullptr || !opening->corner)
+            return;
+        std::optional<double> post;
+        if (value > 0.0)
+            post = std::max(value, plynth::kMinCornerPost);
+        const plynth::Id id = opening->id;
+        const plynth::Floor* floor = controller_.floor();
+        if (!controller_.run(std::make_unique<plynth::SetOpeningCornerCommand>(id, true, post)).ok() && floor != nullptr)
+            if (const plynth::Opening* again = selectedOpening())
+                refresh(*floor, *again);
+    });
+
     connect(fill_, &QComboBox::activated, this, [this](int index) {
         if (refreshing_ || selection_.kind() != SelectionKind::Opening)
             return;
@@ -445,6 +501,15 @@ OpeningFillGroup::OpeningFillGroup(ToolController& controller, Selection& select
             fill = id.toStdString();
         controller_.run(std::make_unique<plynth::SetOpeningFillCommand>(selection_.id().toStdString(), fill));
     });
+}
+
+// The opening the selection names on the shown floor, or null.
+const plynth::Opening* OpeningFillGroup::selectedOpening() const
+{
+    if (selection_.kind() != SelectionKind::Opening)
+        return nullptr;
+    const plynth::Floor* floor = controller_.floor();
+    return floor != nullptr ? plynth::findOpening(*floor, selection_.id().toStdString()) : nullptr;
 }
 
 // Lists the fills that fit the opening's type, marks its own, and shows its corner glass.
@@ -480,6 +545,15 @@ void OpeningFillGroup::refresh(const plynth::Floor& floor, const plynth::Opening
     corner_->setVisible(canCorner);
     corner_->setChecked(corner.has_value());
     corner_->setText(corner ? tr("Corner glass with %1").arg(fromCore(corner->opening)) : tr("Corner glass"));
+
+    const bool plainWindow = opening.type == plynth::OpeningType::Window && opening.shape == "rectangle";
+    cornerWindow_->setVisible(plainWindow);
+    cornerWindow_->setChecked(opening.corner);
+    cornerPostLabel_->setVisible(plainWindow && opening.corner);
+    cornerPost_->setVisible(plainWindow && opening.corner);
+    const double post = opening.cornerPost.value_or(0.0);
+    if (std::abs(cornerPost_->value() - post) > 1e-9)
+        cornerPost_->setValue(post);
     refreshing_ = false;
 }
 

@@ -416,6 +416,211 @@ std::vector<Sweep> sillTrim(const Floor& floor, const FloorBuild& build, const T
     return sweeps;
 }
 
+// Says whether a window of the build gets a shared corner sill: a corner window with corner glass, above the
+// floor, with a flat bottom and its sill trim on.
+bool cornerSillWindow(const Floor& floor, const OpeningBuild& ob, const TrimStyle& style)
+{
+    if (ob.type != OpeningType::Window || ob.outline.size() < 3 || ob.sill <= 1e-9) return false;
+    if (!ob.cornerStart && !ob.cornerEnd) return false;
+    const Opening* opening = findOpening(floor, ob.id);
+    if (!opening || !opening->corner || !opening->trim.sill.value_or(style.enabled)) return false;
+    double bottom = ob.outline[0].y;
+    for (const Vec2& p : ob.outline) bottom = std::min(bottom, p.y);
+    int onBottom = 0;
+    for (const Vec2& p : ob.outline) onBottom += p.y <= bottom + 1e-9 ? 1 : 0;
+    return onBottom >= 2;
+}
+
+// The two dimensional cross product.
+double cross2(Vec2 a, Vec2 b)
+{
+    return a.x * b.y - a.y * b.x;
+}
+
+// Sills along the corner window chains of a floor: one sweep per face, mitred at every corner.
+std::vector<Sweep> cornerSills(const Floor& floor, const FloorBuild& build, const TrimStyle& style,
+                               const std::vector<Vec2>& profile)
+{
+    std::vector<Sweep> sweeps;
+    std::vector<const OpeningBuild*> nodes;
+    for (const OpeningBuild& ob : build.openings) {
+        if (cornerSillWindow(floor, ob, style)) nodes.push_back(&ob);
+    }
+    const auto node = [&](const Id& id) -> const OpeningBuild* {
+        for (const OpeningBuild* n : nodes) {
+            if (n->id == id) return n;
+        }
+        return nullptr;
+    };
+    const auto linked = [&](const std::optional<OpeningCorner>& c) { return c && node(c->opening) != nullptr; };
+
+    std::vector<Id> done;
+    const auto isDone = [&](const Id& id) { return std::find(done.begin(), done.end(), id) != done.end(); };
+    for (const OpeningBuild* seed : nodes) {
+        if (isDone(seed->id)) continue;
+        // Walks back to a free end of the chain, or round to the start when it is a ring.
+        const OpeningBuild* first = seed;
+        const OpeningBuild* came = nullptr;
+        bool ring = false;
+        while (true) {
+            const OpeningBuild* back = nullptr;
+            for (const auto* c : {&first->cornerStart, &first->cornerEnd}) {
+                if (!linked(*c)) continue;
+                const OpeningBuild* n = node((*c)->opening);
+                if (n != came) back = n;
+            }
+            if (!back) break;
+            if (back == seed) {
+                ring = true;
+                break;
+            }
+            came = first;
+            first = back;
+        }
+        if (ring) first = seed;
+        std::vector<const OpeningBuild*> chain{first};
+        came = nullptr;
+        while (true) {
+            const OpeningBuild* at = chain.back();
+            const OpeningBuild* next = nullptr;
+            for (const auto* c : {&at->cornerStart, &at->cornerEnd}) {
+                if (!linked(*c)) continue;
+                const OpeningBuild* n = node((*c)->opening);
+                if (n != came && n != at) next = n;
+            }
+            if (!next || next == chain.front() || chain.size() > nodes.size()) break;
+            came = at;
+            chain.push_back(next);
+        }
+        for (const OpeningBuild* ob : chain) done.push_back(ob->id);
+        if (chain.size() < 2) continue;
+
+        // Each wall of the chain: its curve, its tangent and the thickness.
+        struct Leg {
+            const OpeningBuild* ob;
+            const Opening* opening;
+            WallCurve curve;
+            Vec2 tangent;
+            double thickness;
+            double low;
+            double high;
+        };
+        std::vector<Leg> legs;
+        bool ok = true;
+        for (const OpeningBuild* ob : chain) {
+            const Opening* opening = findOpening(floor, ob->id);
+            const Wall* wall = opening ? findWall(floor, opening->wall) : nullptr;
+            if (!wall) {
+                ok = false;
+                break;
+            }
+            Leg leg{ob, opening, wallCurve(floor, *wall), {}, wall->thickness, 1e9, -1e9};
+            leg.tangent = tangentAlong(leg.curve, 0.0);
+            double bottom = ob->outline[0].y;
+            for (const Vec2& p : ob->outline) bottom = std::min(bottom, p.y);
+            for (const Vec2& p : ob->outline) {
+                if (p.y > bottom + 1e-9) continue;
+                leg.low = std::min(leg.low, p.x);
+                leg.high = std::max(leg.high, p.x);
+            }
+            legs.push_back(leg);
+        }
+        if (!ok) continue;
+        const bool closed = ring && legs.size() >= 3;
+
+        // The corner between legs i and j: the point, and the direction from it into each wall.
+        const auto meeting = [&](std::size_t i, std::size_t j, Vec2& point, Vec2& intoI, Vec2& intoJ, bool& iAtStart) {
+            const Leg& a = legs[i];
+            const Leg& b = legs[j];
+            iAtStart = a.ob->cornerStart && a.ob->cornerStart->opening == b.ob->id;
+            const bool jAtStart = b.ob->cornerStart && b.ob->cornerStart->opening == a.ob->id;
+            point = pointAlong(a.curve, iAtStart ? 0.0 : a.curve.length);
+            intoI = iAtStart ? a.tangent : Vec2{-a.tangent.x, -a.tangent.y};
+            intoJ = jAtStart ? b.tangent : Vec2{-b.tangent.x, -b.tangent.y};
+        };
+
+        for (double firstSide : {1.0, -1.0}) {
+            std::vector<double> sides{firstSide};
+            for (std::size_t i = 0; i + 1 < legs.size(); ++i) {
+                Vec2 point, intoI, intoJ;
+                bool iAtStart = false;
+                meeting(i, i + 1, point, intoI, intoJ, iAtStart);
+                const Vec2 ri = rightOf(legs[i].tangent);
+                const Vec2 rj = rightOf(legs[i + 1].tangent);
+                const bool concave = (ri.x * intoJ.x + ri.y * intoJ.y) * sides[i] > 0.0;
+                const double towardI = rj.x * intoI.x + rj.y * intoI.y;
+                sides.push_back((towardI > 0.0) == concave ? 1.0 : -1.0);
+            }
+            const auto faceOf = [&](std::size_t i, Vec2 p) {
+                const Vec2 r = rightOf(legs[i].tangent);
+                const double half = sides[i] * legs[i].thickness / 2.0;
+                return Vec2{p.x + r.x * half, p.y + r.y * half};
+            };
+            const auto mitre = [&](std::size_t i, std::size_t j) {
+                Vec2 point, intoI, intoJ;
+                bool iAtStart = false;
+                meeting(i, j, point, intoI, intoJ, iAtStart);
+                const Vec2 pa = faceOf(i, point);
+                const Vec2 pb = faceOf(j, point);
+                const double d = cross2(intoI, intoJ);
+                if (std::fabs(d) < 1e-9) return pa;
+                const double s = cross2({pb.x - pa.x, pb.y - pa.y}, intoJ) / d;
+                return Vec2{pa.x + intoI.x * s, pa.y + intoI.y * s};
+            };
+            const auto freeEnd = [&](std::size_t i, bool atStart) {
+                const Leg& leg = legs[i];
+                const double u = atStart ? leg.opening->offset + leg.low - kSillOverhang : leg.opening->offset + leg.high + kSillOverhang;
+                return faceOf(i, pointAlong(leg.curve, u));
+            };
+
+            std::vector<Vec2> plan;
+            std::size_t faceLeg = 0;
+            if (closed) {
+                if (sides.size() != legs.size()) continue;
+                // The ring only closes when the last leg's side matches the first across their corner.
+                Vec2 point, intoI, intoJ;
+                bool iAtStart = false;
+                meeting(legs.size() - 1, 0, point, intoI, intoJ, iAtStart);
+                const Vec2 rl = rightOf(legs.back().tangent);
+                const Vec2 r0 = rightOf(legs[0].tangent);
+                const bool concave = (rl.x * intoJ.x + rl.y * intoJ.y) * sides.back() > 0.0;
+                const double toward = r0.x * intoI.x + r0.y * intoI.y;
+                if (((toward > 0.0) == concave ? 1.0 : -1.0) != sides[0]) continue;
+                for (std::size_t i = 0; i < legs.size(); ++i) plan.push_back(mitre(i, (i + 1) % legs.size()));
+                faceLeg = 1;
+            } else {
+                Vec2 point, intoI, intoJ;
+                bool firstAtStart = false;
+                meeting(0, 1, point, intoI, intoJ, firstAtStart);
+                plan.push_back(freeEnd(0, !firstAtStart));
+                for (std::size_t i = 0; i + 1 < legs.size(); ++i) plan.push_back(mitre(i, i + 1));
+                const std::size_t last = legs.size() - 1;
+                bool lastAtStart = false;
+                meeting(last, last - 1, point, intoI, intoJ, lastAtStart);
+                plan.push_back(freeEnd(last, !lastAtStart));
+            }
+            if (plan.size() < 2) continue;
+            // The profile stands out from the face when the face's outward side is to the right of the path.
+            const Vec2 run{plan[1].x - plan[0].x, plan[1].y - plan[0].y};
+            const Vec2 outward = rightOf(legs[faceLeg].tangent);
+            const Vec2 rr = rightOf(run);
+            if ((rr.x * outward.x + rr.y * outward.y) * sides[faceLeg] < 0.0) std::reverse(plan.begin(), plan.end());
+
+            double bottom = legs[0].ob->outline[0].y;
+            for (const Vec2& p : legs[0].ob->outline) bottom = std::min(bottom, p.y);
+            const double z = build.elevation + legs[0].ob->sill + bottom - style.height;
+            std::vector<Vec3> path;
+            for (const Vec2& p : plan) {
+                const Vec2 world = planToWorld(p);
+                path.push_back({world.x, world.y, z});
+            }
+            Sweep s = sweepPath(path, closed, profile, {0.0, 0.0, 1.0});
+            if (!s.sections.empty()) sweeps.push_back(std::move(s));
+        }
+    }
+    return sweeps;
+}
+
 }
 
 // Sweeps a profile along a path with one up direction.
@@ -454,7 +659,10 @@ std::vector<TrimBuild> trimBuild(const Floor& floor, const FloorBuild& build, co
         case TrimKind::Skirting: made.sweeps = faceTrim(floor, build, settings, kind, profile, skipAtFloor); break;
         case TrimKind::Cornice: made.sweeps = faceTrim(floor, build, settings, kind, profile, skipAtCeiling); break;
         case TrimKind::Casing: made.sweeps = casingTrim(floor, build, style, made.profileMissing); break;
-        case TrimKind::Sill: made.sweeps = sillTrim(floor, build, style, profile); break;
+        case TrimKind::Sill:
+            made.sweeps = sillTrim(floor, build, style, profile);
+            for (Sweep& sweep : cornerSills(floor, build, style, profile)) made.sweeps.push_back(std::move(sweep));
+            break;
         case TrimKind::Railing: break;
         }
         if (!made.sweeps.empty()) out.push_back(std::move(made));

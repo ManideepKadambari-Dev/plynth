@@ -5,6 +5,7 @@
 #include "tools/LightStripTool.h"
 
 #include <plynth/core/Awnings.h>
+#include <plynth/core/BayWindows.h>
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Canopies.h>
 #include <plynth/core/Columns.h>
@@ -623,6 +624,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         overlay.awnings.append(makeOverlayAwning(floor, awning, ppm));
     for (const plynth::FacadeBand& band : floor.bands)
         overlay.bands.append(makeOverlayBand(floor, band, ppm));
+    for (const plynth::BayWindow& bay : floor.bayWindows)
+        overlay.bayWindows.append(makeOverlayBayWindow(plan, floor, bay, ppm));
 
     if (!floor.dormers.empty()) {
         const std::vector<double> levels = plynth::floorElevations(plan);
@@ -737,6 +740,54 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         overlay.items.append(entry);
     }
     return overlay;
+}
+
+// Turns a bay window into its outline in image pixels.
+OverlayBayWindow makeOverlayBayWindow(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::BayWindow& bay,
+                                      double ppm)
+{
+    OverlayBayWindow out;
+    out.id = fromCore(bay.id);
+    const plynth::Wall* wall = plynth::findWall(floor, bay.wall);
+    const plynth::WallCurve curve = wall ? plynth::wallCurve(floor, *wall) : plynth::WallCurve{};
+    if (!wall || !curve.valid || curve.curved || !(curve.length > 0.0)) {
+        out.problem = true;
+        out.tip = QObject::tr("Bay window %1. Its wall %2 is gone or curved, so it is left out of the build.")
+                      .arg(out.id, fromCore(bay.wall));
+        return out;
+    }
+    const std::optional<std::size_t> index = plynth::floorIndex(plan, floor.id);
+    plynth::BayStoreys storeys;
+    if (index.has_value())
+        storeys = plynth::bayWindowStoreys(plan, *index, bay);
+    const plynth::WallSide face = storeys.storeys.empty() ? bay.side.value_or(plynth::WallSide::Right) : storeys.storeys[0].side;
+    const double sign = face == plynth::WallSide::Right ? 1.0 : -1.0;
+    const double at = std::clamp(bay.offset, 0.0, curve.length);
+    const plynth::Vec2 centre = plynth::pointAlong(curve, at);
+    const plynth::Vec2 along = plynth::tangentAlong(curve, at);
+    const plynth::Vec2 away = plynth::rightOf(along);
+    const double back = wall->thickness / 2.0;
+    std::vector<plynth::Vec2> ring;
+    for (const plynth::Vec2& p : plynth::bayWindowOutline(bay)) {
+        const double distance = back + p.y;
+        ring.push_back({centre.x + along.x * p.x + away.x * sign * distance, centre.y + along.y * p.x + away.y * sign * distance});
+    }
+    out.area = toPolygon(ring, ppm);
+    QStringList sentences{QObject::tr("Bay window %1, %2 m wide, %3 m out")
+                              .arg(out.id)
+                              .arg(bay.width, 0, 'f', 2)
+                              .arg(bay.projection, 0, 'f', 2)};
+    const plynth::Status valid = plynth::checkBayWindow(bay, plan, floor);
+    if (!valid.ok()) {
+        out.problem = true;
+        sentences << fromCore(valid.message);
+    }
+    if (storeys.cut) {
+        out.problem = true;
+        sentences << QObject::tr("It stops below the floor it was set to reach.");
+    }
+    out.tip = sentences.join(QLatin1Char('\n'));
+    return out;
 }
 
 }

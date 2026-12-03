@@ -91,6 +91,7 @@ std::vector<CommandSpec> agentGuideCommands();
 std::vector<CommandSpec> partAssetCommands();
 std::vector<CommandSpec> lightWellCommands();
 std::vector<CommandSpec> towerCommands();
+std::vector<CommandSpec> bayWindowCommands();
 
 // All commands in the order help lists them.
 const std::vector<CommandSpec>& allCommands();

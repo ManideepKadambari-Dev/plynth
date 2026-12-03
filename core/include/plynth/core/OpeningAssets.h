@@ -47,7 +47,8 @@ struct OpeningAssetBuild {
 double openingAssetStretch(const Opening& opening, const ItemSize& size);
 
 // The asset an opening gets: its frame when set, whatever the choices hold. Otherwise, when autoPick is on and
-// the opening is a rectangular door or window with no registered fill (Facade.h, openingFill), the asset of its
+// the opening is a rectangular door or window with no registered fill (Facade.h, openingFill) that is no corner
+// window (Plan.h Opening::corner), the asset of its
 // category (kDoorCategory or kWindowCategory) with the least stretch, at most kMaxOpeningAssetStretch (with 1e-9
 // to spare); with seed 0 the least stretch wins and ties go to the smaller id, with another seed seededChoice
 // picks among all that fit, keyed by the opening id. Empty when none applies.

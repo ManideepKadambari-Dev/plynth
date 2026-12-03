@@ -28,6 +28,8 @@
 #include "tools/SiteTool.h"
 #include "tools/StairTool.h"
 #include "tools/WallTool.h"
+#include "tools/BayWindowTool.h"
+#include "tools/CornerWindowTool.h"
 
 #include <plynth/core/Generators.h>
 #include <plynth/core/Items.h>
@@ -138,6 +140,8 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
     tools_[static_cast<size_t>(ToolId::Tower)] = std::make_unique<TowerTool>(*this);
     tools_[static_cast<size_t>(ToolId::Dormer)] = std::make_unique<DormerTool>(*this);
     tools_[static_cast<size_t>(ToolId::Site)] = std::make_unique<SiteTool>(*this);
+    tools_[static_cast<size_t>(ToolId::BayWindow)] = std::make_unique<BayWindowTool>(*this);
+    tools_[static_cast<size_t>(ToolId::CornerWindow)] = std::make_unique<CornerWindowTool>(*this);
     detection_ = new DetectionSession(*this, this);
     tools_[static_cast<size_t>(ToolId::Detect)] = std::make_unique<DetectTool>(*this);
     connect(detection_, &DetectionSession::changed, this, [this]() {
@@ -466,6 +470,22 @@ bool ToolController::placeAwning(const plynth::Id& wall, plynth::WallSide side)
     if (!isAvailable(ToolId::Awning))
         return false;
     return static_cast<AwningTool*>(tool(ToolId::Awning))->place(wall, side);
+}
+
+// Adds a bay window on a wall face as the Bay window tool does when it is clicked, for checks.
+bool ToolController::placeBayWindow(const plynth::Id& wall, plynth::WallSide side, double offset)
+{
+    if (!isAvailable(ToolId::BayWindow))
+        return false;
+    return static_cast<BayWindowTool*>(tool(ToolId::BayWindow))->place(wall, side, offset);
+}
+
+// Adds a corner window at a point as the Corner window tool does when it is clicked, for checks.
+bool ToolController::placeCornerWindow(const plynth::Id& point)
+{
+    if (!isAvailable(ToolId::CornerWindow))
+        return false;
+    return static_cast<CornerWindowTool*>(tool(ToolId::CornerWindow))->place(point);
 }
 
 // Adds a slat screen on a wall face as the Slat screen tool does when it is clicked, for checks.

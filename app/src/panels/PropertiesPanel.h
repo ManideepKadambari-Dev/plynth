@@ -55,6 +55,7 @@ class PergolaGroup;
 class ColumnGroup;
 class CurtainWallGroup;
 class AwningGroup;
+class BayWindowGroup;
 class FacadeTrimGroup;
 class SymbolGroup;
 class FurnishGroup;
@@ -149,6 +150,7 @@ private:
     void buildColumnPage();
     void buildAwningPage();
     plynth::Id selectedPartId(SelectionKind kind) const;
+    void buildBayWindowPage();
     void buildBandPage();
     void buildDormerPage();
     void refreshDormer();
@@ -466,6 +468,7 @@ private:
     PergolaGroup* pergolaGroup_ = nullptr;
     ColumnGroup* columnGroup_ = nullptr;
     AwningGroup* awningGroup_ = nullptr;
+    BayWindowGroup* bayWindowGroup_ = nullptr;
     FacadeTrimGroup* frameGroup_ = nullptr;
     FacadeTrimGroup* wallBandsGroup_ = nullptr;
     CurtainWallGroup* curtainWallGroup_ = nullptr;

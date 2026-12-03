@@ -77,4 +77,9 @@ OverlayPergola makeOverlayPergola(const plynth::Plan& plan, const plynth::Floor&
 // inside it as its posts.
 void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double ppm);
 
+// A bay window as what the canvas draws, in image pixels: its outline standing out from the wall face on the side it
+// stands on, closed along the wall, and a tooltip with its size and what is wrong.
+OverlayBayWindow makeOverlayBayWindow(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::BayWindow& bay,
+                                      double ppm);
+
 }

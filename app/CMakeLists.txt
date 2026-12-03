@@ -166,6 +166,8 @@ add_executable(plynth WIN32
     src/panels/OpeningAssetPicker.cpp
     src/panels/IntegrationsPanel.h
     src/panels/IntegrationsPanel.cpp
+    src/panels/BayWindowGroup.h
+    src/panels/BayWindowGroup.cpp
     src/panels/PropertiesPanel.h
     src/panels/PropertiesPanel.cpp
     src/panels/ItemLookGroup.h
@@ -219,6 +221,10 @@ add_executable(plynth WIN32
     src/tools/SelectTool.h
     src/tools/SelectTool.cpp
     src/tools/SelectRoomMenu.cpp
+    src/tools/BayWindowTool.h
+    src/tools/BayWindowTool.cpp
+    src/tools/CornerWindowTool.h
+    src/tools/CornerWindowTool.cpp
     src/tools/Tool.h
     src/tools/ToolController.h
     src/tools/ToolController.cpp

@@ -22,6 +22,7 @@
 #include "panels/FurnishGroup.h"
 #include "panels/FlatsGroup.h"
 #include "panels/AwningGroup.h"
+#include "panels/BayWindowGroup.h"
 #include "panels/PergolaGroup.h"
 #include "panels/SlatScreenGroup.h"
 #include "panels/ColumnGroup.h"
@@ -163,6 +164,7 @@ constexpr int kColumnPage = 19;
 constexpr int kAwningPage = 20;
 constexpr int kBandPage = 21;
 constexpr int kPergolaPage = 22;
+constexpr int kBayWindowPage = 23;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -206,6 +208,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildAwningPage();
     buildBandPage();
     buildPergolaPage();
+    buildBayWindowPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -2247,6 +2250,10 @@ void PropertiesPanel::refresh()
         bandGroup_->refresh();
         bandAssets_->refresh();
         break;
+    case SelectionKind::BayWindow:
+        page = kBayWindowPage;
+        bayWindowGroup_->refresh();
+        break;
     case SelectionKind::Dormer:
         page = kDormerPage;
         refreshDormer();
@@ -3181,6 +3188,16 @@ void PropertiesPanel::buildAwningPage()
 plynth::Id PropertiesPanel::selectedPartId(SelectionKind kind) const
 {
     return selection_.kind() == kind ? selection_.id().toStdString() : plynth::Id();
+}
+
+// The page for a selected bay window: the Bay window group with its shape, size, height, roof and materials.
+void PropertiesPanel::buildBayWindowPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    bayWindowGroup_ = new BayWindowGroup(document_, controller_, selection_, grid, this);
+    for (QWidget* editor : bayWindowGroup_->editors())
+        editors_.push_back(editor);
 }
 
 // The page for a selected band or cornice: the Facade trim group with the list of bands and the fields of the picked one.
