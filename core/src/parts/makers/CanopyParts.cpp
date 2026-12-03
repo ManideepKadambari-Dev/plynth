@@ -43,7 +43,8 @@ struct RoofReach {
     double high = 0.0;
 };
 
-// The slot of each kind of canopy face.
+// The slot of each kind of canopy face. The triangle under a pitched covering is fascia too, so the side of a
+// canopy reads as one closed board and not as a gap showing the wall colour.
 struct CanopySlots {
     std::string covering;
     std::string soffit;
@@ -57,9 +58,9 @@ struct CanopySlots {
         switch (part) {
         case RoofPart::Covering: return covering;
         case RoofPart::Underside: return soffit;
-        case RoofPart::Edge: return fascia;
+        case RoofPart::Edge:
+        case RoofPart::Gable: return fascia;
         case RoofPart::Glazing: return glass;
-        case RoofPart::Gable:
         case RoofPart::Parapet: return wall;
         }
         return wall;
@@ -193,6 +194,43 @@ RoofInput inputOf(const WorldPolygon& section, const RoofType& type, const RoofS
     return input;
 }
 
+// The part of a face at or above height z, cut along that level. Empty when nothing of it is left.
+std::vector<Vec3> aboveLevel(const std::vector<Vec3>& ring, double z)
+{
+    std::vector<Vec3> out;
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+        const Vec3& a = ring[i];
+        const Vec3& b = ring[(i + 1) % ring.size()];
+        const bool keepA = a.z >= z - 1e-9;
+        const bool keepB = b.z >= z - 1e-9;
+        if (keepA) out.push_back(a);
+        if (keepA != keepB) {
+            const double t = (z - a.z) / (b.z - a.z);
+            out.push_back({a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, z});
+        }
+    }
+    double size = 0.0;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const Vec3& a = out[i];
+        const Vec3& b = out[(i + 1) % out.size()];
+        size += std::hypot(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+    }
+    if (out.size() < 3 || size < 1e-6) return {};
+    return out;
+}
+
+// Takes from a roof's faces what lies inside the canopy's own solid, so the shell has no inner faces: the roof
+// layer sits on a slab that reaches its whole outline and the gables fill under it, so the underside of the layer
+// is inside, and so is any of its edge below the top of the slab.
+void withoutInnerFaces(std::vector<RoofFace>& faces, double base)
+{
+    std::erase_if(faces, [](const RoofFace& f) { return f.part == RoofPart::Underside; });
+    for (RoofFace& face : faces) {
+        if (face.part == RoofPart::Edge) face.outline = aboveLevel(face.outline, base);
+    }
+    std::erase_if(faces, [](const RoofFace& f) { return f.outline.size() < 3; });
+}
+
 // Says whether a vertical face stands wholly along what blocks the canopy, where the building's wall closes it.
 bool standsAgainst(const RoofFace& face, const std::vector<WorldPolygon>& blocked)
 {
@@ -251,6 +289,7 @@ CanopyShape shapeOf(const Canopy& canopy, const RoofType& chosen, const WorldPol
         shape.slab = sections;
         for (const WorldPolygon& section : sections) {
             std::vector<RoofFace> faces = type->build(inputOf(section, *type, canopy.roof, shape.base, blocked));
+            if (!type->usesOverhang() || canopy.roof.overhang <= 1e-9) withoutInnerFaces(faces, shape.base);
             std::erase_if(faces, [&](const RoofFace& f) { return f.part == RoofPart::Gable && standsAgainst(f, blocked); });
             add(std::move(faces));
         }

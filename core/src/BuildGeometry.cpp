@@ -19,6 +19,7 @@
 #include <map>
 #include <numbers>
 #include <string>
+#include "plynth/core/Columns.h"
 
 namespace plynth {
 
@@ -448,7 +449,9 @@ std::vector<double> floorElevations(const Plan& plan)
 std::vector<WallSolid> wallSolids(const Floor& floor)
 {
     std::vector<const Wall*> ordered;
-    for (const Wall& w : floor.walls) ordered.push_back(&w);
+    for (const Wall& w : floor.walls) {
+        if (isSolidWall(w)) ordered.push_back(&w);
+    }
     std::sort(ordered.begin(), ordered.end(), [](const Wall* a, const Wall* b) { return a->id < b->id; });
 
     std::vector<WallInfo> infos;

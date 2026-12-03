@@ -27,6 +27,11 @@ struct DeleteSet {
     std::vector<Id> site;      // gates, then fences and boundary walls, then site surfaces named in the list
     std::vector<Id> cladding;  // cladding zones named in the list whose wall stays (RemoveCladdingCommand)
     std::vector<Id> slatScreens; // slat screens named in the list or standing before a removed wall (RemoveSlatScreenCommand)
+    std::vector<Id> columns;   // columns named in the list (RemoveColumnCommand)
+    std::vector<Id> pergolas;  // pergolas named in the list (RemovePergolaCommand)
+    std::vector<Id> awnings;   // awnings named in the list or on a removed wall (RemoveAwningCommand)
+    std::vector<Id> bands;     // bands and cornices named in the list (RemoveBandCommand); a band that lists a removed wall stays
+    std::vector<Id> lightWells; // light wells named in the list (RemoveLightWellCommand)
     std::vector<Id> flats;     // flats named in the list, removed (RemoveFlatCommand)
     std::vector<Id> flatsEdited; // flats that lose a removed room or front door and stay (SetFlatCommand)
 };

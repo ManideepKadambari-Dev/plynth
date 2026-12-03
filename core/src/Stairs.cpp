@@ -1,5 +1,6 @@
 #include "plynth/core/Stairs.h"
 
+#include "plynth/core/BelowGround.h"
 #include "plynth/core/Decks.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/Rooms.h"
@@ -195,6 +196,15 @@ Stair flightOf(const Stair& stair)
     return flight;
 }
 
+// The stair that stands on the floor below a stair marked down: the same stair, going up.
+Stair downFlightOf(const Stair& stair)
+{
+    Stair flight = stair;
+    flight.toFloor.reset();
+    flight.down = false;
+    return flight;
+}
+
 }
 
 // The lower case name of a stair part.
@@ -284,6 +294,13 @@ Status checkStair(const Stair& stair)
     if (stair.rise && !(std::isfinite(*stair.rise) && *stair.rise >= 0.1 - 1e-9 && *stair.rise <= 6.0 + 1e-9)) {
         return fail(ErrorCode::InvalidValue, "The stair rise must be from 0.1 to 6 metres.");
     }
+    if (stair.down) {
+        if (stair.rise) return fail(ErrorCode::InvalidValue, "A stair that goes down cannot also be outside steps (rise).");
+        if (stair.toFloor) {
+            return fail(ErrorCode::InvalidValue,
+                        "A stair that goes down always reaches the floor below, so it cannot also name a floor it reaches (to_floor).");
+        }
+    }
     if (stair.toFloor) {
         if (stair.rise) return fail(ErrorCode::InvalidValue, "Outside steps cannot reach over several floors.");
         if (!wellFormedName(*stair.toFloor)) {
@@ -310,8 +327,19 @@ StairLayout previewStairLayout(const Plan& plan, const Floor& floor, const Stair
     layout.stair = stair.id;
     layout.fromFloor = floor.id;
 
-    // Outside steps climb their own rise and arrive on no floor.
-    if (!stair.rise) {
+    // A stair marked down stands on the floor below and climbs to this floor. Outside steps climb their own rise
+    // and arrive on no floor.
+    const Floor* base = &floor;
+    if (stair.down) {
+        const Floor* below = floorBelow(plan, floor.id);
+        if (!below) {
+            layout.status = fail(ErrorCode::InvalidValue, stairLabel(stair) + " has no floor below it.");
+            return layout;
+        }
+        base = below;
+        layout.fromFloor = below->id;
+        layout.toFloor = floor.id;
+    } else if (!stair.rise) {
         const Floor* above = floorAbove(plan, floor.id);
         if (!above) {
             layout.status = fail(ErrorCode::InvalidValue, stairLabel(stair) + " has no floor above it.");
@@ -335,7 +363,7 @@ StairLayout previewStairLayout(const Plan& plan, const Floor& floor, const Stair
     }
 
     StairInput input;
-    input.rise = stair.rise ? *stair.rise : floorRise(floor);
+    input.rise = stair.rise ? *stair.rise : floorRise(*base);
     input.width = stair.width;
     input.turn = stair.turn;
     input.riserCount = std::max(2, static_cast<int>(std::ceil(input.rise / kMaxRiser - 1e-9)));
@@ -346,7 +374,7 @@ StairLayout previewStairLayout(const Plan& plan, const Floor& floor, const Stair
     }
     StairShape shape = stair.asset ? StairShape{} : type->shape(input);
     std::optional<StairStep> startLanding;
-    if (!stair.asset && !stair.rise) startLanding = addLandings(shape, stair, input.rise, floor.slabThickness);
+    if (!stair.asset && !stair.rise) startLanding = addLandings(shape, stair, input.rise, base->slabThickness);
 
     layout.rise = input.rise;
     layout.riserCount = input.riserCount;
@@ -470,13 +498,21 @@ std::vector<Stair> continuedStairs(const Plan& plan, const Floor& floor)
             if (std::find(floors.begin(), floors.end(), *here) != floors.end()) out.push_back(flightOf(stair));
         }
     }
+    if (*here + 1 < plan.floors.size()) {
+        for (const Stair& stair : plan.floors[*here + 1].stairs) {
+            if (stair.down) out.push_back(downFlightOf(stair));
+        }
+    }
     return out;
 }
 
 // The own stairs of a floor and its extra flights.
 std::vector<Stair> stairsOnFloor(const Plan& plan, const Floor& floor)
 {
-    std::vector<Stair> out = floor.stairs;
+    std::vector<Stair> out;
+    for (const Stair& stair : floor.stairs) {
+        if (!stair.down) out.push_back(stair);
+    }
     for (Stair& flight : continuedStairs(plan, floor)) out.push_back(std::move(flight));
     return out;
 }
@@ -486,7 +522,7 @@ bool hasStairFlights(const Plan& plan)
 {
     for (std::size_t i = 0; i < plan.floors.size(); ++i) {
         for (const Stair& stair : plan.floors[i].stairs) {
-            if (!flightFloors(plan, i, stair).empty()) return true;
+            if (stair.down || !flightFloors(plan, i, stair).empty()) return true;
         }
     }
     return false;
@@ -497,16 +533,18 @@ Plan withStairFlights(const Plan& plan)
 {
     bool anyName = false;
     for (const Floor& floor : plan.floors) {
-        for (const Stair& stair : floor.stairs) anyName = anyName || stair.toFloor.has_value();
+        for (const Stair& stair : floor.stairs) anyName = anyName || stair.toFloor.has_value() || stair.down;
     }
     if (!anyName) return plan;
     Plan out = plan;
     for (std::size_t i = 0; i < plan.floors.size(); ++i) {
         for (const Stair& stair : plan.floors[i].stairs) {
             for (std::size_t at : flightFloors(plan, i, stair)) out.floors[at].stairs.push_back(flightOf(stair));
+            if (stair.down && i > 0) out.floors[i - 1].stairs.push_back(downFlightOf(stair));
         }
     }
     for (Floor& floor : out.floors) {
+        std::erase_if(floor.stairs, [](const Stair& stair) { return stair.down; });
         for (Stair& stair : floor.stairs) stair.toFloor.reset();
     }
     return out;
@@ -833,6 +871,18 @@ std::vector<StairProblem> stairLineUpProblems(const Plan& plan, const Floor& flo
     return out;
 }
 
+// The problems of the stairs marked down on a floor: one with no floor below it is not built.
+std::vector<StairProblem> stairDownProblems(const Plan& plan, const Floor& floor)
+{
+    std::vector<StairProblem> out;
+    for (const Stair& stair : floor.stairs) {
+        if (stair.down && !stairDownTarget(plan, floor, stair)) {
+            out.push_back({stair.id, "stair_down_no_floor", true, stairLabel(stair) + " goes down but has no floor below it.", {}});
+        }
+    }
+    return out;
+}
+
 // The problems of the stairs on a floor, in stair order. A floor's extra flights count as its stairs.
 std::vector<StairProblem> stairProblems(const Plan& plan, const Floor& floor)
 {
@@ -845,6 +895,7 @@ std::vector<StairProblem> stairProblems(const Plan& plan, const Floor& floor)
         out = ownStairProblems(plan, floor);
     }
     for (StairProblem& problem : stairLineUpProblems(plan, floor)) out.push_back(std::move(problem));
+    for (StairProblem& problem : stairDownProblems(plan, floor)) out.push_back(std::move(problem));
     return out;
 }
 

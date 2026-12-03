@@ -10,6 +10,7 @@
 #include "plynth/core/commands/RailingCommands.h"
 #include "plynth/core/commands/RoomCommands.h"
 #include "plynth/core/commands/FlatCommands.h"
+#include "plynth/core/commands/RemoveObjectCommands.h"
 #include "plynth/core/commands/SlatScreenCommands.h"
 #include "plynth/core/commands/SiteCommands.h"
 #include "plynth/core/commands/LightCommands.h"
@@ -50,6 +51,11 @@ struct FloorRemovals {
     std::set<Id> dormers;
     std::set<Id> cladding;
     std::set<Id> slatScreens;
+    std::set<Id> columns;
+    std::set<Id> pergolas;
+    std::set<Id> awnings;
+    std::set<Id> bands;
+    std::set<Id> lightWells;
     std::set<Id> flats;
 };
 
@@ -99,6 +105,31 @@ void addFloorRemovals(const Floor& floor, FloorRemovals& named, DeleteSet& remov
         if (!named.slatScreens.count(s.id) && !named.walls.count(s.wall)) continue;
         removes.slatScreens.push_back(s.id);
         group.add(std::make_unique<RemoveSlatScreenCommand>(s.id));
+    }
+    for (const Awning& a : floor.awnings) {
+        if (!named.awnings.count(a.id) && !named.walls.count(a.wall)) continue;
+        removes.awnings.push_back(a.id);
+        group.add(std::make_unique<RemoveAwningCommand>(a.id));
+    }
+    for (const FacadeBand& b : floor.bands) {
+        if (!named.bands.count(b.id)) continue;
+        removes.bands.push_back(b.id);
+        group.add(std::make_unique<RemoveBandCommand>(b.id));
+    }
+    for (const Column& c : floor.columns) {
+        if (!named.columns.count(c.id)) continue;
+        removes.columns.push_back(c.id);
+        group.add(std::make_unique<RemoveColumnCommand>(c.id));
+    }
+    for (const Pergola& p : floor.pergolas) {
+        if (!named.pergolas.count(p.id)) continue;
+        removes.pergolas.push_back(p.id);
+        group.add(std::make_unique<RemovePergolaCommand>(p.id));
+    }
+    for (const LightWell& w : floor.lightWells) {
+        if (!named.lightWells.count(w.id)) continue;
+        removes.lightWells.push_back(w.id);
+        group.add(std::make_unique<RemoveLightWellCommand>(w.id));
     }
     for (const Canopy& c : floor.canopies) {
         if (!named.canopies.count(c.id)) continue;
@@ -260,10 +291,20 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
             named.slatScreens.insert(id);
         } else if (findFlat(*found, id)) {
             named.flats.insert(id);
+        } else if (findColumn(*found, id)) {
+            named.columns.insert(id);
+        } else if (findPergola(*found, id)) {
+            named.pergolas.insert(id);
+        } else if (findAwning(*found, id)) {
+            named.awnings.insert(id);
+        } else if (findBand(*found, id)) {
+            named.bands.insert(id);
+        } else if (findLightWell(*found, id)) {
+            named.lightWells.insert(id);
         } else {
             return refuse(ErrorCode::NotFound, "The id " + id +
                                                    " is not a point, wall, room, opening, item, stair, light, light strip, "
-                                                   "canopy, deck, railing, dormer, cladding zone, slat screen or site element.");
+                                                   "canopy, deck, railing, dormer, cladding zone, slat screen, column, pergola, awning, band, light well or site element.");
         }
     }
 

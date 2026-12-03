@@ -75,7 +75,7 @@ TEST_CASE("a texture set job validates, with and without tile size, maps and val
     REQUIRE(plain["params"]["source"]["material"].is_null());
     REQUIRE(plain["params"]["source"]["normal"] == "auto");
     REQUIRE(plain["params"]["tile_size"].is_null());
-    REQUIRE(plain["params"]["bake_size"] == 1024);
+    REQUIRE(plain["params"]["bake_size"] == 0);
     REQUIRE(plain["params"]["source"]["maps"].empty());
 
     job.tileSize = TileSize{1.2, 0.6};
@@ -93,6 +93,22 @@ TEST_CASE("a texture set job validates, with and without tile size, maps and val
     REQUIRE(full["params"]["source"]["normal"] == "directx");
     REQUIRE(full["params"]["source"]["material"].is_null());
     REQUIRE(full["params"]["thumbnail"]["render"] == false);
+}
+
+TEST_CASE("the bake size is auto or a power of two up to 8192", "[core][materialjobs][schema]") {
+    REQUIRE(kDefaultBakeSize == kAutoBakeSize);
+    for (const int size : {0, 256, 512, 1024, 2048, 4096, 8192}) REQUIRE(isValidBakeSize(size));
+    for (const int size : {-256, 1, 100, 300, 1000, 16384}) REQUIRE_FALSE(isValidBakeSize(size));
+    MaterialCleanupJob job;
+    job.workerSource = "blend";
+    job.path = "D:/in/wood.blend";
+    job.outputFolder = "D:/work/item";
+    for (const int size : {0, 4096, 8192}) {
+        job.bakeSize = size;
+        const Json json = makeMaterialCleanupJob(job, "wood-1a2b3c4d", fs::path("D:/work/result.json"));
+        REQUIRE(json["params"]["bake_size"] == size);
+        REQUIRE(jobProblem(json).empty());
+    }
 }
 
 TEST_CASE("a blend job carries the material name or null", "[core][materialjobs][schema]") {

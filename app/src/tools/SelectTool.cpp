@@ -115,6 +115,22 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         host_.selection().set(SelectionKind::SlatScreen, screen);
         return;
     }
+    if (const QString pergola = host_.canvas().pergolaAt(mouse.scene); !pergola.isEmpty()) {
+        host_.selection().set(SelectionKind::Pergola, pergola);
+        return;
+    }
+    if (const QString column = host_.canvas().columnAt(mouse.scene); !column.isEmpty()) {
+        host_.selection().set(SelectionKind::Column, column);
+        return;
+    }
+    if (const QString awning = host_.canvas().awningAt(mouse.scene); !awning.isEmpty()) {
+        host_.selection().set(SelectionKind::Awning, awning);
+        return;
+    }
+    if (const QString band = host_.canvas().bandAt(mouse.scene); !band.isEmpty()) {
+        host_.selection().set(SelectionKind::Band, band);
+        return;
+    }
     if (site_.pressLine(mouse))
         return;
     const plynth::Vec2 at{mouse.scene.x() / *ppm, mouse.scene.y() / *ppm};

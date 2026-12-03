@@ -74,7 +74,7 @@ TEST_CASE("assets import refuses bad turns and bake sizes", "[cli][orient]") {
     CHECK(errorCode(run({"--rotate-y", "360"})) == "invalid_value");
     CHECK(errorCode(run({"--bake-size", "100"})) == "invalid_value");
     CHECK(errorCode(run({"--bake-size", "300"})) == "invalid_value");
-    CHECK(errorCode(run({"--bake-size", "8192"})) == "invalid_value");
+    CHECK(errorCode(run({"--bake-size", "16384"})) == "invalid_value");
     CHECK(runChecked({"assets", "search"}).answer.at("result").at("count") == 0);
 }
 

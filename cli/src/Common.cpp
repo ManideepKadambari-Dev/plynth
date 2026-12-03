@@ -270,6 +270,10 @@ Json wallEntry(const Floor& floor, const Wall& wall) {
         entry["radius"] = nullptr;
     }
     entry["height_used"] = wallHeight(floor, wall);
+    if (wall.kind != WallKind::Solid) {
+        entry["kind"] = std::string(wallKindName(wall.kind));
+        entry["beam"] = wall.beam ? Json(*wall.beam) : Json(nullptr);
+    }
     entry["rooms"] = std::move(rooms);
     entry["openings"] = std::move(onWall);
     return entry;
@@ -328,6 +332,17 @@ Json openingEntry(const Floor& floor, const Opening& opening) {
     entry["trim"] = std::move(trim);
     entry["plynth_frame"] = plynthFrameOn(opening);
     entry["depth"] = opening.depth ? Json(*opening.depth) : Json(nullptr);
+    if (opening.surround) {
+        const OpeningSurround& s = *opening.surround;
+        Json surround = Json::object();
+        surround["depth"] = s.depth;
+        surround["width"] = s.width;
+        surround["side"] = s.side ? Json(std::string(wallSideName(*s.side))) : Json(nullptr);
+        surround["profile"] = s.profile ? Json(*s.profile) : Json(nullptr);
+        surround["bottom"] = s.bottom;
+        surround["material"] = s.material ? Json(*s.material) : Json(nullptr);
+        entry["surround"] = std::move(surround);
+    }
     return entry;
 }
 
@@ -388,12 +403,21 @@ Answer removeCascade(const std::string& command, const std::string& kind, const 
                 actual = "light strip";
             } else if (findSlatScreen(*floor, id) != nullptr) {
                 actual = "slat screen";
+            } else if (findAwning(*floor, id) != nullptr) {
+                actual = "awning";
             } else if (findFlat(*floor, id) != nullptr) {
                 actual = "flat";
+            } else if (findColumn(*floor, id) != nullptr) {
+                actual = "column";
+            } else if (findLightWell(*floor, id) != nullptr) {
+                actual = "light well";
             }
             if (actual != kind) {
                 const auto article = [](const std::string& word) { return word == "item" || word == "opening" ? "an " : "a "; };
-                const std::string word = actual == "light strip" ? "light-strip" : actual == "slat screen" ? "slat-screen" : actual;
+                const std::string word = actual == "light strip" ? "light-strip"
+                                         : actual == "slat screen" ? "slat-screen"
+                                         : actual == "light well"  ? "lightwell"
+                                                                   : actual;
                 return failure(command, fail(ErrorCode::InvalidValue, id + " is " + article(actual) + actual + ", not " +
                                                                           article(kind) + kind + ". Use " + word +
                                                                           " remove."));

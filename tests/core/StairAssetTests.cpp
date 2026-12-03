@@ -707,6 +707,6 @@ TEST_CASE("the saved version 9 file with an asset stair opens and writes back th
     CHECK(asset.hiddenParts == std::vector<std::string>{"stair_rail"});
     requireOk(checkPlan(read.plan));
     Json expected = Json::parse(text);
-    expected["version"] = 10;
+    expected["version"] = 11;
     CHECK(planToJson(read.plan) == expected);
 }

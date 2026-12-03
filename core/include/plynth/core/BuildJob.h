@@ -231,7 +231,10 @@ struct BuildSettings {
 //   and every other itemProblemName (warnings: no_room, outside_room, overlaps_item, overlaps_wall,
 //   overlaps_opening, off_wall, too_tall, size_changed),
 //   missing_material (warning, the surface gets its neutral look), material_broken (warning, the same),
-//   below_ground_no_walls (warning, a floor below the ground floor has no walls; object empty).
+//   below_ground_no_walls (warning, a floor below the ground floor has no walls; object empty),
+//   opening_below_ground (warning, an opening whose wall has the earth against its outside face; object the
+//   opening), stair_down_no_floor (error, a stair marked down has no floor below it), light_well_not_below_ground
+//   (warning) and light_well_outline_invalid (error), both from the light well part maker (BelowGround.h).
 //   fill_unknown and corner_glass_mismatch (warnings, Facade.h; right after the floor's opening problems),
 //   cladding_outside_wall (warning, from the cladding part maker, Facade.h; object the zone).
 //   One material problem per material id and object that names it: object is the wall, room or opening

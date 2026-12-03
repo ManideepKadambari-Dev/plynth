@@ -328,6 +328,7 @@ QWidget* MaterialImportScreen::buildForm()
     bake_ = new QComboBox(body);
     bake_->setFont(t.monoFont(t.sizeNormal()));
     bake_->setStyle(t.controlStyle());
+    bake_->addItem(tr("Match the source"), plynth::kAutoBakeSize);
     for (int size = plynth::kMinBakeSize; size <= plynth::kMaxBakeSize; size *= 2)
         bake_->addItem(QStringLiteral("%1 x %1 px").arg(size), size);
     bake_->setCurrentIndex(std::max(0, bake_->findData(plynth::kDefaultBakeSize)));

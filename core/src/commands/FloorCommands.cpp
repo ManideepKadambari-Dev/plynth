@@ -81,7 +81,7 @@ Status SetScaleCommand::apply(Project& project)
     moved_ = false;
     previousFloors_.clear();
     if (keep_ == ScaleKeep::ImagePositions && previous_ && pixelsPerMetre_ && *previous_ != *pixelsPerMetre_) {
-        bool hasMarks = !project.plan.roofSections.empty() || !project.plan.stairCores.empty();
+        bool hasMarks = !project.plan.roofSections.empty() || !project.plan.stairCores.empty() || !project.plan.frames.empty();
         for (const Floor& f : project.plan.floors) {
             if (!f.points.empty() || !f.openings.empty() || !f.items.empty() || !f.stairs.empty() || !f.lights.empty() ||
                 !f.lightStrips.empty()) {
@@ -93,6 +93,7 @@ Status SetScaleCommand::apply(Project& project)
             previousFloors_ = project.plan.floors;
             previousRoofSections_ = project.plan.roofSections;
             previousCores_ = project.plan.stairCores;
+            previousFrames_ = project.plan.frames;
             for (Floor& f : project.plan.floors) {
                 const ImageOffset o = f.imageOffset;
                 const auto about = [&](double& x, double& y) {
@@ -123,6 +124,10 @@ Status SetScaleCommand::apply(Project& project)
                     p.y = o.y + (p.y - o.y) * factor;
                 }
             }
+            for (FacadeFrame& f : project.plan.frames) {
+                f.start *= factor;
+                f.end *= factor;
+            }
             moved_ = true;
         }
     }
@@ -138,6 +143,7 @@ void SetScaleCommand::undo(Project& project)
         project.plan.floors = previousFloors_;
         project.plan.roofSections = previousRoofSections_;
         project.plan.stairCores = previousCores_;
+        project.plan.frames = previousFrames_;
     }
 }
 
@@ -614,7 +620,7 @@ void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std:
     }
     for (Item& it : floor().items) it.on = mapped(items, it.on);
     for (const Stair& s : src.stairs) {
-        if (top && !s.rise) {
+        if ((top && !s.rise && !s.down) || (s.down && index == 0)) {
             skipped.push_back({floor().id, s.id});
             continue;
         }
@@ -670,6 +676,33 @@ void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std:
         c.id = fresh(kSlatScreenIdPrefix);
         c.wall = mapped(walls, s.wall);
         floor().slatScreens.push_back(std::move(c));
+    }
+    for (const Column& k : src.columns) {
+        Column c = k;
+        c.id = fresh(kColumnIdPrefix);
+        floor().columns.push_back(std::move(c));
+    }
+    for (const Pergola& p : src.pergolas) {
+        Pergola c = p;
+        c.id = fresh(kPergolaIdPrefix);
+        floor().pergolas.push_back(std::move(c));
+    }
+    for (const Awning& a : src.awnings) {
+        Awning c = a;
+        c.id = fresh(kAwningIdPrefix);
+        c.wall = mapped(walls, a.wall);
+        floor().awnings.push_back(std::move(c));
+    }
+    for (const FacadeBand& b : src.bands) {
+        FacadeBand c = b;
+        c.id = fresh(kBandIdPrefix);
+        for (Id& wall : c.walls) wall = mapped(walls, wall);
+        floor().bands.push_back(std::move(c));
+    }
+    for (const LightWell& w : src.lightWells) {
+        LightWell c = w;
+        c.id = fresh(kLightWellIdPrefix);
+        floor().lightWells.push_back(std::move(c));
     }
 }
 

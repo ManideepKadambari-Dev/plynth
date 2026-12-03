@@ -831,7 +831,7 @@ void MainWindow::buildMenus()
     const std::array<ToolId, kToolCount>& toolIds = kStripTools;
     const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
                                                    Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_K, Qt::Key_C, Qt::Key_B,
-                                                   Qt::Key_H, Qt::Key_J, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D};
+                                                   Qt::Key_H, Qt::Key_J, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D, Qt::Key_U, Qt::Key_A};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolStrip::toolName(id)),
@@ -2207,6 +2207,21 @@ void MainWindow::validateSelection()
         case SelectionKind::SlatScreen:
             found = plynth::findSlatScreen(*floor, id) != nullptr;
             break;
+        case SelectionKind::Column:
+            found = plynth::findColumn(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Pergola:
+            found = plynth::findPergola(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Awning:
+            found = plynth::findAwning(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Band:
+            found = plynth::findBand(*floor, id) != nullptr;
+            break;
+        case SelectionKind::LightWell:
+            found = plynth::findLightWell(*floor, id) != nullptr;
+            break;
         case SelectionKind::Site: {
             const plynth::Plan& plan = doc_.plan();
             const bool shown = plynth::groundLevelFloor(plan).id == floor->id;
@@ -2306,6 +2321,10 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Railing;
     else if (key == QStringLiteral("slat-screen"))
         id = ToolId::SlatScreen;
+    else if (key == QStringLiteral("column"))
+        id = ToolId::Column;
+    else if (key == QStringLiteral("awning"))
+        id = ToolId::Awning;
     else if (key == QStringLiteral("dormer"))
         id = ToolId::Dormer;
     else if (key == QStringLiteral("site"))
@@ -2360,6 +2379,10 @@ void MainWindow::selectById(const QString& id)
             kind = SelectionKind::Dormer;
         if (plynth::findSlatScreen(floor, key) != nullptr)
             kind = SelectionKind::SlatScreen;
+        if (plynth::findAwning(floor, key) != nullptr)
+            kind = SelectionKind::Awning;
+        if (plynth::findPergola(floor, key) != nullptr)
+            kind = SelectionKind::Pergola;
         const plynth::Plan& plan = doc_.plan();
         if (plynth::groundLevelFloor(plan).id == floor.id &&
             (key == kGroundSelection || plynth::findBoundary(plan, key) != nullptr ||

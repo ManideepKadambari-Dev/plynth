@@ -120,7 +120,7 @@ def prepare(ctx, material):
             parts.append((obj, faces))
     if not parts:
         raise WorkerError("bake_failed", "No face uses the material %s." % material.name)
-    size = int(ctx.params.get("bake_size", eevee_render.DEFAULT_SIZE))
+    size = eevee_render.bake_size(ctx, material)
     context = bpy.context
     view = context.view_layer
     tool = context.scene.tool_settings
@@ -314,7 +314,7 @@ def use_bake_frame(tree, done):
 # writes the map. Returns its entry, or None when an opacity map is all opaque. Raises ImageMissing for a missing
 # image and a base color that comes out magenta.
 def bake(ctx, plan, textures):
-    size = int(ctx.params.get("bake_size", eevee_render.DEFAULT_SIZE))
+    size = eevee_render.bake_size(ctx, bpy.data.materials[plan.node["material"]])
     channel = plan.channel
     layout = ctx.state["surface_layouts"][plan.node["material"]]
     eevee_render.check_images(plan.node, channel)

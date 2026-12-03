@@ -70,6 +70,11 @@ add_library(plynth_core STATIC
     src/SlatScreens.cpp
     src/StairCores.cpp
     src/Flats.cpp
+    src/Columns.cpp
+    src/Pergolas.cpp
+    src/Awnings.cpp
+    src/FacadeTrim.cpp
+    src/BelowGround.cpp
     src/BuildPreview.cpp
     src/parts/PartMakers.cpp
     src/parts/RoofCuts.cpp
@@ -168,6 +173,12 @@ add_library(plynth_core STATIC
     src/commands/SlatScreenCommands.cpp
     src/commands/StairCoreCommands.cpp
     src/commands/FlatCommands.cpp
+    src/commands/ColumnCommands.cpp
+    src/commands/PergolaCommands.cpp
+    src/commands/AwningCommands.cpp
+    src/commands/BandCommands.cpp
+    src/commands/FrameCommands.cpp
+    src/commands/LightWellCommands.cpp
     src/commands/LightStripCommands.cpp
     src/LightStrips.cpp
     src/commands/FinishCommands.cpp
@@ -343,6 +354,16 @@ if(PLYNTH_PART_MAKER_SOURCES)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_part_makers>)
 endif()
 
+# Column shapes (Columns.h) register themselves the same way: one file each in src/columns/shapes/.
+file(GLOB PLYNTH_COLUMN_SHAPE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/columns/shapes/*.cpp)
+if(PLYNTH_COLUMN_SHAPE_SOURCES)
+    add_library(plynth_column_shapes OBJECT ${PLYNTH_COLUMN_SHAPE_SOURCES})
+    target_include_directories(plynth_column_shapes PRIVATE include src)
+    target_compile_features(plynth_column_shapes PUBLIC cxx_std_20)
+    target_link_libraries(plynth_column_shapes PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_column_shapes>)
+endif()
+
 # Railing styles (Railings.h) register themselves the same way: one file each in src/railings/styles/.
 file(GLOB PLYNTH_RAILING_STYLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/railings/styles/*.cpp)
 if(PLYNTH_RAILING_STYLE_SOURCES)
@@ -351,6 +372,16 @@ if(PLYNTH_RAILING_STYLE_SOURCES)
     target_compile_features(plynth_railing_styles PUBLIC cxx_std_20)
     target_link_libraries(plynth_railing_styles PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_railing_styles>)
+endif()
+
+# Awning styles (Awnings.h) register themselves the same way: one file each in src/awnings/styles/.
+file(GLOB PLYNTH_AWNING_STYLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/awnings/styles/*.cpp)
+if(PLYNTH_AWNING_STYLE_SOURCES)
+    add_library(plynth_awning_styles OBJECT ${PLYNTH_AWNING_STYLE_SOURCES})
+    target_include_directories(plynth_awning_styles PRIVATE include src)
+    target_compile_features(plynth_awning_styles PUBLIC cxx_std_20)
+    target_link_libraries(plynth_awning_styles PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_awning_styles>)
 endif()
 
 # Opening fills (Facade.h) register themselves the same way: one file each in src/fills/.

@@ -142,6 +142,16 @@ add_executable(plynth WIN32
     src/panels/SlatScreenGroup.cpp
     src/panels/StairCoreGroup.h
     src/panels/StairCoreGroup.cpp
+    src/panels/ColumnGroup.h
+    src/panels/ColumnGroup.cpp
+    src/panels/PergolaGroup.h
+    src/panels/PergolaGroup.cpp
+    src/panels/AwningGroup.h
+    src/panels/AwningGroup.cpp
+    src/panels/FacadeTrimGroup.h
+    src/panels/FacadeTrimGroup.cpp
+    src/panels/BelowGroundGroup.h
+    src/panels/BelowGroundGroup.cpp
     src/panels/OpeningFitGroup.h
     src/panels/OpeningFitGroup.cpp
     src/panels/CanopyGroup.h
@@ -170,6 +180,10 @@ add_executable(plynth WIN32
     src/tools/FurnitureTool.cpp
     src/tools/SlatScreenTool.h
     src/tools/SlatScreenTool.cpp
+    src/tools/ColumnTool.h
+    src/tools/ColumnTool.cpp
+    src/tools/AwningTool.h
+    src/tools/AwningTool.cpp
     src/tools/CanopyTool.h
     src/tools/CanopyTool.cpp
     src/tools/DeckTool.h
