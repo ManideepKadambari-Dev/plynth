@@ -30,6 +30,7 @@
 #include "panels/BelowGroundGroup.h"
 #include "panels/StairAssetGroup.h"
 #include "panels/SiteGroup.h"
+#include "panels/CurtainWallGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
 #include "theme/PaneFit.h"
@@ -1410,19 +1411,22 @@ void PropertiesPanel::buildWallPage()
     wallOpenings_ = addLabelRow(grid, tr("Openings"));
     wallKind_ = addComboRow(grid, tr("Kind"),
                             tr("A solid wall is built. An open wall bounds rooms and carries the slab and roof but is not built, "
-                               "for a porch or a car park held up by columns."));
+                               "for a porch or a car park held up by columns. A curtain wall is a glass grid with mullions."));
     wallKind_->addItem(tr("Solid"), QStringLiteral("solid"));
     wallKind_->addItem(tr("Open"), QStringLiteral("open"));
+    wallKind_->addItem(tr("Curtain"), QStringLiteral("curtain"));
     connect(wallKind_, &QComboBox::activated, this, [this](int index) {
         if (refreshing_ || selection_.kind() != SelectionKind::Wall)
             return;
-        const bool open = wallKind_->itemData(index).toString() == QLatin1String("open");
+        const QString name = wallKind_->itemData(index).toString();
+        const bool open = name == QLatin1String("open");
+        plynth::WallKind kind = open ? plynth::WallKind::Open : plynth::WallKind::Solid;
+        if (name == QLatin1String("curtain"))
+            kind = plynth::WallKind::Curtain;
         std::optional<double> beam;
         if (open && wallBeam_->value() >= plynth::kMinBeamDepth)
             beam = wallBeam_->value();
-        if (!controller_.run(std::make_unique<plynth::SetWallKindCommand>(
-                                 selection_.id().toStdString(), open ? plynth::WallKind::Open : plynth::WallKind::Solid, beam))
-                 .ok())
+        if (!controller_.run(std::make_unique<plynth::SetWallKindCommand>(selection_.id().toStdString(), kind, beam)).ok())
             refresh();
     });
     wallBeam_ = addKeyedSpinRow(grid, tr("Beam"), 0.0, plynth::kMaxBeamDepth, 0.05,
@@ -1455,6 +1459,9 @@ void PropertiesPanel::buildWallPage()
 
     wallBandsGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::WallBands, this);
     editors_.insert(editors_.end(), wallBandsGroup_->editors().begin(), wallBandsGroup_->editors().end());
+
+    curtainWallGroup_ = new CurtainWallGroup(document_, controller_, selection_, grid, this);
+    editors_.insert(editors_.end(), curtainWallGroup_->editors().begin(), curtainWallGroup_->editors().end());
 }
 
 // The page for a selected cladding zone.
@@ -2167,6 +2174,7 @@ void PropertiesPanel::refresh()
         page = kWallPage;
         refreshWall();
         wallBandsGroup_->refresh();
+        curtainWallGroup_->refresh();
         break;
     case SelectionKind::Room:
         page = kRoomPage;
@@ -2461,7 +2469,9 @@ void PropertiesPanel::refreshWall()
     wallOpenings_->setText(QString::number(openings));
     {
         const QSignalBlocker blocker(wallKind_);
-        wallKind_->setCurrentIndex(wall->kind == plynth::WallKind::Open ? 1 : 0);
+        const std::string_view kindName = plynth::wallKindName(wall->kind);
+        wallKind_->setCurrentIndex(
+            std::max(0, wallKind_->findData(QString::fromLatin1(kindName.data(), static_cast<qsizetype>(kindName.size())))));
     }
     setSpin(wallBeam_, wall->beam.value_or(0.0));
     wallBeam_->setEnabled(!document_.isReadOnly() && wall->kind == plynth::WallKind::Open);
