@@ -6,6 +6,7 @@
 #include <plynth/core/catalog/MaterialRescan.h>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <optional>
 
@@ -46,6 +47,8 @@ struct SetOptions {
     std::optional<std::string> author;
     std::optional<std::string> tile;
     std::optional<std::string> materialClass;
+    std::optional<std::string> uvOffset;
+    std::optional<double> uvRotation;
 };
 
 struct RescanOptions {
@@ -65,6 +68,16 @@ struct GroupSetOptions {
     std::string id;
     std::optional<std::string> name;
 };
+
+// Adds a material's texture placement to its answer entry, only when it has one.
+void addPlacement(Json& entry, const MaterialInfo& info) {
+    if (info.uvOffset) {
+        entry["uv_offset"] = Json::array({(*info.uvOffset)[0], (*info.uvOffset)[1]});
+    }
+    if (info.uvRotation) {
+        entry["uv_rotation"] = *info.uvRotation;
+    }
+}
 
 // The unknown-id answer shared by the lookups below.
 Answer notFound(const std::string& command, const std::string& what, const std::string& id) {
@@ -192,6 +205,7 @@ Answer materialsInfo(const RunContext& context, const IdOptions& options) {
         warnings.push_back(std::move(item));
     }
     Json entry = materialEntry(*record);
+    addPlacement(entry, read.info);
     entry["maps"] = std::move(maps);
     entry["texture_size"] = std::move(size);
     entry["warnings"] = std::move(warnings);
@@ -210,7 +224,7 @@ Answer materialsSet(const RunContext& context, const SetOptions& options) {
     }
     const bool groupChange = options.noGroups || !options.groups.empty();
     if (!options.name && !groupChange && options.tags.empty() && !options.license && !options.author && !options.tile &&
-        !options.materialClass) {
+        !options.materialClass && !options.uvOffset && !options.uvRotation) {
         return badArguments(command, "bad_arguments", "Give at least one option to change. Run 'plynth help'.");
     }
     MaterialEdit edit;
@@ -239,6 +253,14 @@ Answer materialsSet(const RunContext& context, const SetOptions& options) {
         }
         edit.tileSize = tile;
     }
+    if (options.uvOffset) {
+        std::array<double, 2> offset{0.0, 0.0};
+        if (const Status parsed = parseUvOffset(*options.uvOffset, offset); !parsed.ok()) {
+            return failure(command, parsed);
+        }
+        edit.uvOffset = offset;
+    }
+    edit.uvRotation = options.uvRotation;
     OpenedMaterialCatalog opened;
     Answer failed;
     if (!openMaterialCatalog(command, context, options.library, opened, failed)) {
@@ -251,7 +273,11 @@ Answer materialsSet(const RunContext& context, const SetOptions& options) {
     if (!status.ok()) {
         return failure(command, status);
     }
-    return success(command, materialEntry(*opened.catalog->material(options.id)));
+    Json entry = materialEntry(*opened.catalog->material(options.id));
+    if (const MaterialInfoRead read = opened.catalog->info(options.id); read.status.ok()) {
+        addPlacement(entry, read.info);
+    }
+    return success(command, std::move(entry));
 }
 
 // Deletes a material's folder and index row. Needs --yes.
@@ -486,7 +512,7 @@ std::vector<CommandSpec> materialCatalogCommands() {
 
     CommandSpec set;
     set.words = {"materials", "set"};
-    set.description = "Change a material's name, groups, tags, license, class or tile size.";
+    set.description = "Change a material's name, groups, tags, license, class, tile size or texture placement.";
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<SetOptions>();
         addLibraryOption(sub, options->library);
@@ -503,6 +529,14 @@ std::vector<CommandSpec> materialCatalogCommands() {
             ->type_name("WxH");
         sub.add_option("--class", options->materialClass, "What it is made of, such as wood or metal.")
             ->type_name("name");
+        sub.add_option("--uv-offset", options->uvOffset,
+                       "Move the texture on every surface of this material by these metres along U and V, such as "
+                       "0.25,-0.5 (write --uv-offset=-0.25,0.5 when it starts with a minus). 0,0 takes it off.")
+            ->type_name("u,v");
+        sub.add_option("--uv-rotation", options->uvRotation,
+                       "Turn the texture on every surface of this material counter clockwise, -360 to 360 degrees. 0 "
+                       "takes it off.")
+            ->type_name("degrees");
         return [options](const RunContext& context) { return materialsSet(context, *options); };
     };
 
