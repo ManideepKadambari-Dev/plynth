@@ -234,14 +234,16 @@ TEST_CASE("too many materials name the ones on the fewest surfaces and a trim sh
 {
     Fixture f;
     f.report.budget.materials = 20;
-    const ScoreFinding* full = findingOf(f.score("full"), "material_count");
+    const QualityScore fullScore = f.score("full");
+    const ScoreFinding* full = findingOf(fullScore, "material_count");
     REQUIRE(full != nullptr);
     CHECK(full->severity == "warning");
     CHECK(full->message == "The building uses 20 materials; the target allows 16.");
     CHECK(has(full->fix, "starting with the ones on the fewest surfaces: Oak, Brick."));
     CHECK(has(full->fix, "Later, a trim sheet"));
 
-    const ScoreFinding* mobile = findingOf(f.score("mobile"), "material_count");
+    const QualityScore mobileScore = f.score("mobile");
+    const ScoreFinding* mobile = findingOf(mobileScore, "material_count");
     REQUIRE(mobile != nullptr);
     CHECK(mobile->severity == "error");
     CHECK(findingOf(f.score("pc_high"), "material_count") == nullptr);
@@ -252,14 +254,16 @@ TEST_CASE("draw calls are the mesh slots against the target's guide", "[core][aa
     Fixture f;
     f.report.budget.slotCount = 900;
     f.report.budget.maxMeshSlots = 61;
-    const ScoreFinding* full = findingOf(f.score("full"), "draw_calls");
+    const QualityScore fullScore = f.score("full");
+    const ScoreFinding* full = findingOf(fullScore, "draw_calls");
     REQUIRE(full != nullptr);
     CHECK(full->severity == "warning");
     CHECK(has(full->message, "900 material slots"));
     CHECK(has(full->message, "the guide for this target is 800."));
     CHECK(has(full->message, "SM_Flat_f1 has the most, 61."));
-    REQUIRE(findingOf(f.score("mobile"), "draw_calls") != nullptr);
-    CHECK(findingOf(f.score("mobile"), "draw_calls")->severity == "error");
+    const QualityScore mobileScore = f.score("mobile");
+    REQUIRE(findingOf(mobileScore, "draw_calls") != nullptr);
+    CHECK(findingOf(mobileScore, "draw_calls")->severity == "error");
     CHECK(findingOf(f.score("pc_high"), "draw_calls") == nullptr);
 
     // A report without the budget measure counts the slots of its files.
@@ -348,14 +352,16 @@ TEST_CASE("meshes without a lightmap UV map are found", "[core][aaacheck]")
 {
     Fixture f;
     f.report.lightmapMeshes = 1;
-    const ScoreFinding* some = findingOf(f.score("full"), "missing_lightmap_uvs");
+    const QualityScore someScore = f.score("full");
+    const ScoreFinding* some = findingOf(someScore, "missing_lightmap_uvs");
     REQUIRE(some != nullptr);
     CHECK(some->severity == "warning");
     CHECK(some->message == "1 of 2 meshes have no lightmap UV map, so an engine cannot bake light on them.");
 
     f.report.fileOutputs[0].meshes.clear();
     f.report.lightmapMeshes = 0;
-    const ScoreFinding* none = findingOf(f.score("full"), "missing_lightmap_uvs");
+    const QualityScore noneScore = f.score("full");
+    const ScoreFinding* none = findingOf(noneScore, "missing_lightmap_uvs");
     REQUIRE(none != nullptr);
     CHECK(has(none->message, "made no lightmap UV maps"));
 

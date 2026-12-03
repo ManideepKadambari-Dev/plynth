@@ -129,8 +129,8 @@ TEST_CASE("bay set changes some values and keeps the rest", "[cli][bay]") {
 TEST_CASE("bay list, shapes and remove", "[cli][bay]") {
     Sample sample("bay-list-remove");
     sample.drawRoomSquare();
-    REQUIRE(addBay(sample).exitCode == kExitOk);
-    REQUIRE(addBay(sample, {"--width", "1", "--offset", "1.2"}).exitCode == kExitOk);
+    REQUIRE(addBay(sample, {"--shape", "box", "--width", "1.4", "--offset", "1.3"}).exitCode == kExitOk);
+    REQUIRE(addBay(sample, {"--shape", "box", "--width", "1", "--offset", "3.0"}).exitCode == kExitOk);
     const auto listed = sample.run({"bay", "list"});
     REQUIRE(listed.exitCode == kExitOk);
     REQUIRE(listed.answer.at("result").at("bays").size() == 2);

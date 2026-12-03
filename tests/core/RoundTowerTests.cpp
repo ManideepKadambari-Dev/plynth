@@ -265,7 +265,7 @@ TEST_CASE("the build job gives the circle of openings on curved walls only", "[c
     const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
     INFO(problem);
     CHECK(problem.empty());
-    const Json& openings = job["floors"][0]["openings"];
+    const Json& openings = job["params"]["floors"][0]["openings"];
     REQUIRE(openings.size() == 2);
     for (const Json& o : openings) {
         if (o["id"] == "owin") {

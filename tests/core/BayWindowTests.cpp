@@ -209,7 +209,7 @@ TEST_CASE("adding a bay window refuses what does not fit", "[core][bay][commands
     b.width = 4.0;
     CHECK(code(b) == ErrorCode::InvalidValue);
     b = bayOnW1();
-    b.height = 2.5;
+    b.height = 2.6; // sill 0.5 and this reach past the 3 metre wall
     CHECK(code(b) == ErrorCode::InvalidValue);
     b = bayOnW1();
     b.angle = 20.0; // the canted sides would cross before the front
@@ -277,8 +277,12 @@ TEST_CASE("every bay shape and roof builds a part in front of the wall", "[core]
             CHECK(y1 <= 0.1 + b.projection + kBayWallThickness / 2.0 + kBayRoofOverhang + 1e-6);
             CHECK(y1 >= 0.1 + b.projection);
             const auto [x0, x1] = range(*part, &Vec3::x);
-            CHECK(x0 >= 2.0 - b.width / 2.0 - kBayWallThickness - kBayRoofOverhang - 1e-6);
-            CHECK(x1 <= 2.0 + b.width / 2.0 + kBayWallThickness + kBayRoofOverhang + 1e-6);
+            // The eaves of a canted bay are mitred at the wall, so they reach out by the overhang over the sine of the angle.
+            const double grow = kBayWallThickness / 2.0 + kBayRoofOverhang;
+            const double reach = std::string(shape) == "canted" ? grow / std::sin(b.angle * 3.14159265358979323846 / 180.0)
+                                                                : kBayWallThickness + kBayRoofOverhang;
+            CHECK(x0 >= 2.0 - b.width / 2.0 - reach - 1e-6);
+            CHECK(x1 <= 2.0 + b.width / 2.0 + reach + 1e-6);
             const auto [z0, z1] = range(*part, &Vec3::z);
             CHECK(z0 == Approx(-kBaySlabThickness));
             CHECK(z1 >= b.sill + b.height + kBayHeaderHeight - 1e-6);
