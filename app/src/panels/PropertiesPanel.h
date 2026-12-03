@@ -61,6 +61,7 @@ class FoundationGroup;
 class StairCoreGroup;
 class BelowGroundGroup;
 class LightingGroup;
+class LookGroup;
 class SiteGroup;
 struct MaterialHooks;
 class TrimGroup;
@@ -433,6 +434,7 @@ private:
     BelowGroundGroup* belowGroundGroup_ = nullptr;
     FlatsGroup* flatsGroup_ = nullptr;
     LightingGroup* lightingGroup_ = nullptr;
+    LookGroup* lookGroup_ = nullptr;
     SiteGroup* siteGroup_ = nullptr;
 
     QLabel* lightId_ = nullptr;
