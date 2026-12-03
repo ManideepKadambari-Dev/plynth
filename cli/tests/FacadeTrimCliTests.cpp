@@ -168,3 +168,67 @@ TEST_CASE("opening set gives an opening a surround and takes it away", "[cli][su
     REQUIRE(on.exitCode == kExitOk);
     CHECK_THAT(on.answer.at("result").at("surround").at("depth").get<double>(), WithinAbs(0.25, 1e-9));
 }
+
+TEST_CASE("frame add makes a frame on the wall's floor and saves it", "[cli][frame]") {
+    Sample sample("frame-add");
+    sample.drawRoomSquare();
+    const auto added = sample.run({"frame", "add", "--wall", "w1", "--start", "0.5", "--end", "3", "--depth", "0.8", "--bottom", "off"});
+    REQUIRE(added.exitCode == kExitOk);
+    CHECK(added.answer.at("command") == "frame add");
+    const auto& frame = added.answer.at("result");
+    CHECK(frame.at("id") == "fr1");
+    CHECK(frame.at("wall") == "w1");
+    CHECK(frame.at("from_floor") == "f1");
+    CHECK(frame.at("to_floor") == "f1");
+    CHECK(frame.at("side").is_null());
+    CHECK(frame.at("top") == true);
+    CHECK(frame.at("bottom") == false);
+    CHECK_THAT(frame.at("depth").get<double>(), WithinAbs(0.8, 1e-9));
+    CHECK_THAT(frame.at("thickness").get<double>(), WithinAbs(0.3, 1e-9));
+    CHECK(frame.at("problems").empty());
+    const auto plan = nlohmann::json::parse(readFile(sample.folder / "plan.json"));
+    REQUIRE(plan.at("frames").size() == 1);
+    CHECK(plan.at("frames").at(0).at("wall") == "w1");
+}
+
+TEST_CASE("frame add refuses unknown walls and floors and bad values", "[cli][frame]") {
+    Sample sample("frame-add-refused");
+    sample.drawRoomSquare();
+    CHECK(sample.run({"frame", "add"}).exitCode == kExitBadArguments);
+    CHECK(errorCode(sample.run({"frame", "add", "--wall", "w99"})) == "not_found");
+    CHECK(errorCode(sample.run({"frame", "add", "--wall", "w1", "--to-floor", "f9"})) == "not_found");
+    CHECK(errorCode(sample.run({"frame", "add", "--wall", "w1", "--depth", "9"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"frame", "add", "--wall", "w1", "--start", "2", "--end", "1"})) == "invalid_value");
+    CHECK(sample.run({"frame", "add", "--wall", "w1", "--side", "up"}).exitCode == kExitBadArguments);
+    CHECK(sample.run({"frame", "list"}).answer.at("result").at("frames").empty());
+}
+
+TEST_CASE("frame set, list and remove work as one step each", "[cli][frame]") {
+    Sample sample("frame-set-list-remove");
+    sample.drawRoomSquare();
+    REQUIRE(sample.run({"frame", "add", "--wall", "w1", "--start", "1", "--end", "3"}).exitCode == kExitOk);
+    const auto set = sample.run({"frame", "set", "fr1", "--depth", "1", "--top", "off", "--side", "left"});
+    REQUIRE(set.exitCode == kExitOk);
+    CHECK_THAT(set.answer.at("result").at("depth").get<double>(), WithinAbs(1.0, 1e-9));
+    CHECK(set.answer.at("result").at("top") == false);
+    CHECK(set.answer.at("result").at("side") == "left");
+    CHECK_THAT(set.answer.at("result").at("end").get<double>(), WithinAbs(3.0, 1e-9));
+    CHECK(sample.run({"frame", "set", "fr1"}).exitCode == kExitBadArguments);
+    CHECK(errorCode(sample.run({"frame", "set", "fr9", "--depth", "1"})) == "not_found");
+    CHECK(errorCode(sample.run({"frame", "set", "fr1", "--thickness", "9"})) == "invalid_value");
+
+    REQUIRE(sample.run({"frame", "add", "--wall", "w1", "--start", "7", "--end", "9"}).exitCode == kExitOk);
+    const auto listed = sample.run({"frame", "list"});
+    REQUIRE(listed.exitCode == kExitOk);
+    const auto& frames = listed.answer.at("result").at("frames");
+    REQUIRE(frames.size() == 2);
+    CHECK(frames.at(0).at("problems").empty());
+    REQUIRE(frames.at(1).at("problems").size() == 1);
+    CHECK(frames.at(1).at("problems").at(0).at("code") == "frame_outside_wall");
+
+    const auto removed = sample.run({"frame", "remove", "fr1"});
+    REQUIRE(removed.exitCode == kExitOk);
+    CHECK(removed.answer.at("result").at("removed") == "fr1");
+    CHECK(errorCode(sample.run({"frame", "remove", "fr1"})) == "not_found");
+    CHECK(sample.run({"frame", "list"}).answer.at("result").at("frames").size() == 1);
+}

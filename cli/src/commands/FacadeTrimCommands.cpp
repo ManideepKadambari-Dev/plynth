@@ -5,6 +5,7 @@
 #include <plynth/core/FacadeTrim.h>
 #include <plynth/core/TrimProfiles.h>
 #include <plynth/core/commands/BandCommands.h>
+#include <plynth/core/commands/FrameCommands.h>
 
 #include <memory>
 #include <optional>
@@ -258,6 +259,235 @@ Answer bandList(const RunContext& context, const ListOptions& options) {
     return success(command, std::move(result));
 }
 
+struct FrameOptions {
+    std::string project;
+    std::string library;
+    std::string id;
+    std::string wall;
+    std::optional<double> start;
+    std::optional<double> end;
+    std::string side;
+    std::string fromFloor;
+    std::string toFloor;
+    std::optional<double> depth;
+    std::optional<double> thickness;
+    std::string top;
+    std::string bottom;
+    std::string material; // an id, or none
+};
+
+// The frame entry: its values and the build problems about it.
+Json frameEntry(const FacadeFrame& frame, const std::vector<BuildProblem>& problems) {
+    Json entry = Json::object();
+    entry["id"] = frame.id;
+    entry["wall"] = frame.wall;
+    entry["start"] = frame.start;
+    entry["end"] = frame.end;
+    entry["side"] = frame.side ? Json(std::string(wallSideName(*frame.side))) : Json(nullptr);
+    entry["from_floor"] = frame.fromFloor;
+    entry["to_floor"] = frame.toFloor;
+    entry["depth"] = frame.depth;
+    entry["thickness"] = frame.thickness;
+    entry["top"] = frame.top;
+    entry["bottom"] = frame.bottom;
+    entry["material"] = frame.material ? Json(*frame.material) : Json(nullptr);
+    Json list = Json::array();
+    for (const BuildProblem& problem : problems) {
+        if (problem.object != frame.id) {
+            continue;
+        }
+        Json item = Json::object();
+        item["code"] = problem.code;
+        item["severity"] = problem.severity == BuildSeverity::Error ? "error" : "warning";
+        item["message"] = problem.message;
+        list.push_back(std::move(item));
+    }
+    entry["problems"] = std::move(list);
+    return entry;
+}
+
+// The frame entry for an id, read from the changed project.
+Json frameEntryFor(const Project& project, const Id& id) {
+    const FacadeFrame* frame = findFrame(project.plan, id);
+    return frame == nullptr ? Json::object() : frameEntry(*frame, planProblems(project));
+}
+
+// Says whether any value option was given, for frame set.
+bool anyFrameValue(const FrameOptions& o) {
+    return !o.wall.empty() || o.start || o.end || !o.side.empty() || !o.fromFloor.empty() || !o.toFloor.empty() ||
+           o.depth || o.thickness || !o.top.empty() || !o.bottom.empty() || !o.material.empty();
+}
+
+// Puts the options that were given into a frame.
+bool applyFrameOptions(const std::string& command, const FrameOptions& o, FacadeFrame& frame, Answer& failed) {
+    if (!o.wall.empty()) {
+        frame.wall = o.wall;
+    }
+    if (o.start) {
+        frame.start = *o.start;
+    }
+    if (o.end) {
+        frame.end = *o.end;
+    }
+    if (!o.side.empty()) {
+        if (o.side == "auto") {
+            frame.side.reset();
+        } else {
+            const std::optional<WallSide> side = wallSideFromName(o.side);
+            if (!side) {
+                failed = badArguments(command, "bad_arguments", "--side is left, right or auto.");
+                return false;
+            }
+            frame.side = *side;
+        }
+    }
+    if (!o.fromFloor.empty()) {
+        frame.fromFloor = o.fromFloor;
+    }
+    if (!o.toFloor.empty()) {
+        frame.toFloor = o.toFloor;
+    }
+    if (o.depth) {
+        frame.depth = *o.depth;
+    }
+    if (o.thickness) {
+        frame.thickness = *o.thickness;
+    }
+    if (!o.top.empty()) {
+        frame.top = o.top == "on";
+    }
+    if (!o.bottom.empty()) {
+        frame.bottom = o.bottom == "on";
+    }
+    if (o.material == "none") {
+        frame.material.reset();
+    } else if (!o.material.empty()) {
+        if (!checkIdArgument(command, o.material, failed)) {
+            return false;
+        }
+        frame.material = o.material;
+    }
+    return true;
+}
+
+// Adds a frame on a span of a wall. The floors default to the wall's own floor.
+Answer frameAdd(const RunContext& context, const FrameOptions& options) {
+    const std::string command = "frame add";
+    FacadeFrame frame;
+    Answer failed;
+    if (!applyFrameOptions(command, options, frame, failed)) {
+        return failed;
+    }
+    return editProject(command, context, options.project, [&](Document& document) {
+        const Floor* floor = findFloorContaining(document.plan(), frame.wall);
+        if (frame.fromFloor.empty()) {
+            if (floor == nullptr) {
+                return failure(command, fail(ErrorCode::NotFound, "There is no wall " + frame.wall + "."));
+            }
+            frame.fromFloor = floor->id;
+        }
+        if (frame.toFloor.empty()) {
+            frame.toFloor = frame.fromFloor;
+        }
+        auto added = std::make_unique<AddFrameCommand>(frame);
+        const AddFrameCommand* raw = added.get();
+        Answer refused;
+        if (!runCommand(command, document, std::move(added), refused)) {
+            return refused;
+        }
+        return success(command, frameEntryFor(document.project(), raw->newFrameId()));
+    });
+}
+
+// Changes the values of a frame as one step. What is left out stays.
+Answer frameSet(const RunContext& context, const FrameOptions& options) {
+    const std::string command = "frame set";
+    if (!anyFrameValue(options)) {
+        return badArguments(command, "bad_arguments",
+                            "Give at least one of --wall, --start, --end, --side, --from-floor, --to-floor, --depth, "
+                            "--thickness, --top, --bottom and --material.");
+    }
+    return editProject(command, context, options.project, [&](Document& document) {
+        const FacadeFrame* current = findFrame(document.plan(), options.id);
+        if (current == nullptr) {
+            return failure(command, fail(ErrorCode::NotFound, "There is no frame " + options.id + "."));
+        }
+        FacadeFrame values = *current;
+        Answer refused;
+        if (!applyFrameOptions(command, options, values, refused) ||
+            !runCommand(command, document, std::make_unique<SetFrameCommand>(options.id, values), refused)) {
+            return refused;
+        }
+        return success(command, frameEntryFor(document.project(), options.id));
+    });
+}
+
+// Removes a frame.
+Answer frameRemove(const RunContext& context, const RemoveOptions& options) {
+    return edit(
+        "frame remove", context, options.project,
+        [&](const Plan&) { return std::make_unique<RemoveFrameCommand>(options.id); },
+        [&](const Plan&, const RemoveFrameCommand&) {
+            Json result = Json::object();
+            result["removed"] = options.id;
+            return result;
+        });
+}
+
+// Lists the frames of the plan.
+Answer frameList(const RunContext& context, const RemoveOptions& options) {
+    const std::string command = "frame list";
+    Document document;
+    Answer failed;
+    if (!openProject(command, resolveProjectFolder(context, options.project), document, failed, true)) {
+        return failed;
+    }
+    const Plan& plan = document.plan();
+    const std::vector<BuildProblem> problems =
+        plan.frames.empty() ? std::vector<BuildProblem>{} : planProblems(document.project());
+    Json frames = Json::array();
+    for (const FacadeFrame& frame : plan.frames) {
+        frames.push_back(frameEntry(frame, problems));
+    }
+    Json result = Json::object();
+    result["frames"] = std::move(frames);
+    return success(command, std::move(result));
+}
+
+// Adds the value options that frame add and frame set share.
+void addFrameValueOptions(CLI::App& sub, FrameOptions& o, bool adding) {
+    auto* wall = sub.add_option("--wall", o.wall, "Id of the wall that gives the face and the span. It is on the lowest floor of the frame.")
+                     ->type_name("id");
+    if (adding) {
+        wall->required();
+    }
+    sub.add_option("--start", o.start, adding ? "Where the frame starts along the wall, metres. Default: 0." : "Where the frame starts along the wall, metres.")
+        ->type_name("metres");
+    sub.add_option("--end", o.end, adding ? "Where the frame ends along the wall, metres. Default: 1." : "Where the frame ends along the wall, metres.")
+        ->type_name("metres");
+    sub.add_option("--side", o.side,
+                   "The wall face, left or right as seen from the wall's first point toward its second, or auto for the "
+                   "face that looks into no room. Default: auto.")
+        ->type_name("left|right|auto");
+    sub.add_option("--from-floor", o.fromFloor, "The lowest floor of the frame. Default: the floor of the wall.")->type_name("id");
+    sub.add_option("--to-floor", o.toFloor, "The highest floor of the frame. Default: the lowest floor.")->type_name("id");
+    sub.add_option("--depth", o.depth,
+                   adding ? "How far the frame stands out from the wall face, 0.01 to 3 metres. Default: 0.6."
+                          : "How far the frame stands out from the wall face, 0.01 to 3 metres.")
+        ->type_name("metres");
+    sub.add_option("--thickness", o.thickness,
+                   adding ? "The width of each side seen from the front, 0.02 to 2 metres. Default: 0.3."
+                          : "The width of each side seen from the front, 0.02 to 2 metres.")
+        ->type_name("metres");
+    sub.add_option("--top", o.top, "Whether the frame has a top side. Default: on.")
+        ->type_name("on|off")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--bottom", o.bottom, "Whether the frame has a bottom side. Default: on.")
+        ->type_name("on|off")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--material", o.material, "Material id, or none for the project's wall default.")->type_name("id");
+}
+
 // Adds the value options that band add and band set share.
 void addValueOptions(CLI::App& sub, EditOptions& options, bool adding) {
     sub.add_option("--kind", options.kind,
@@ -338,6 +568,51 @@ std::vector<CommandSpec> facadeTrimCommands() {
         addProjectOption(sub, options->project);
         sub.add_option("--floor", options->floor, "Only the bands of this floor.")->type_name("id");
         return [options](const RunContext& context) { return bandList(context, *options); };
+    };
+
+    return {add, set, remove, list};
+}
+
+std::vector<CommandSpec> frameCommands() {
+    CommandSpec add;
+    add.words = {"frame", "add"};
+    add.description = "Add a projecting frame: a deep open box standing out from a span of a wall over one or more floors, "
+                      "as round a balcony or a window group. It joins the slabs it passes.";
+    add.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<FrameOptions>();
+        addProjectOption(sub, options->project);
+        addFrameValueOptions(sub, *options, true);
+        return [options](const RunContext& context) { return frameAdd(context, *options); };
+    };
+
+    CommandSpec set;
+    set.words = {"frame", "set"};
+    set.description = "Change the wall, span, floors, depth, sides or material of a frame.";
+    set.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<FrameOptions>();
+        addProjectOption(sub, options->project);
+        sub.add_option("id", options->id, "Id of the frame.")->type_name("id")->required();
+        addFrameValueOptions(sub, *options, false);
+        return [options](const RunContext& context) { return frameSet(context, *options); };
+    };
+
+    CommandSpec remove;
+    remove.words = {"frame", "remove"};
+    remove.description = "Remove a frame.";
+    remove.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<RemoveOptions>();
+        addProjectOption(sub, options->project);
+        sub.add_option("id", options->id, "Id of the frame.")->type_name("id")->required();
+        return [options](const RunContext& context) { return frameRemove(context, *options); };
+    };
+
+    CommandSpec list;
+    list.words = {"frame", "list"};
+    list.description = "List the frames with their values and the problems the build would report.";
+    list.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<RemoveOptions>();
+        addProjectOption(sub, options->project);
+        return [options](const RunContext& context) { return frameList(context, *options); };
     };
 
     return {add, set, remove, list};

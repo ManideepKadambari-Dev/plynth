@@ -9,7 +9,9 @@
 #include <plynth/core/TrimProfiles.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/commands/BandCommands.h>
+#include <plynth/core/Storeys.h>
 #include <plynth/core/commands/DeleteCommands.h>
+#include <plynth/core/commands/FrameCommands.h>
 #include <plynth/core/commands/OpeningCommands.h>
 
 #include <catch2/catch_approx.hpp>
@@ -86,6 +88,27 @@ const BuildPart* partFor(const BuildPlan& plan, const Id& id, const std::string&
 {
     for (const BuildPart& part : plan.floorParts.at(0)) {
         if (part.id == id && part.kind == kind) return &part;
+    }
+    return nullptr;
+}
+
+// A frame on the wall w1 of the square, from x 1 to 3, over the one floor.
+FacadeFrame frameOnW1()
+{
+    FacadeFrame f;
+    f.wall = "w1";
+    f.start = 1.0;
+    f.end = 3.0;
+    f.fromFloor = "f1";
+    f.toFloor = "f1";
+    return f;
+}
+
+// The part the site got for an id. Null when there is none.
+const BuildPart* sitePartFor(const BuildPlan& plan, const Id& id)
+{
+    for (const BuildPart& part : plan.siteParts) {
+        if (part.id == id && part.kind == "frame") return &part;
     }
     return nullptr;
 }
@@ -545,4 +568,220 @@ TEST_CASE("bands and surrounds round trip through the plan file and fit the sche
     CHECK(read.plan == p.plan);
     CHECK(read.plan.floors[0].openings[0].surround == s);
     CHECK(read.plan.floors[0].bands[0].kind == BandKind::Cornice);
+}
+
+TEST_CASE("a surround deeper than a few centimetres gets collision hulls", "[core][surround][parts]")
+{
+    Id id;
+    Project p = projectWithWindow(id);
+    OpeningSurround s;
+    s.depth = 0.3;
+    SetOpeningSurroundCommand deep(id, s);
+    test::requireOk(deep.apply(p));
+    BuildPlan plan = makeBuildPlan(p, {});
+    const BuildPart* part = partFor(plan, id, "surround");
+    REQUIRE(part);
+    CHECK(part->hulls.size() >= 4);
+    for (const auto& hull : part->hulls) CHECK(hull.size() >= 4);
+
+    s.depth = 0.04;
+    SetOpeningSurroundCommand shallow(id, s);
+    test::requireOk(shallow.apply(p));
+    plan = makeBuildPlan(p, {});
+    part = partFor(plan, id, "surround");
+    REQUIRE(part);
+    CHECK(part->hulls.empty());
+}
+
+TEST_CASE("frame values and floors are checked", "[core][frame]")
+{
+    Project p = squareWithRoom();
+    CHECK(checkFrame(p.plan, frameOnW1()).ok());
+    const auto refused = [&](auto change, ErrorCode code) {
+        FacadeFrame f = frameOnW1();
+        change(f);
+        return checkFrame(p.plan, f).code == code;
+    };
+    CHECK(refused([](FacadeFrame& f) { f.depth = 0.0; }, ErrorCode::InvalidValue));
+    CHECK(refused([](FacadeFrame& f) { f.depth = 5.0; }, ErrorCode::InvalidValue));
+    CHECK(refused([](FacadeFrame& f) { f.thickness = 0.0; }, ErrorCode::InvalidValue));
+    CHECK(refused([](FacadeFrame& f) { f.start = -1.0; }, ErrorCode::InvalidValue));
+    CHECK(refused([](FacadeFrame& f) { f.end = f.start; }, ErrorCode::InvalidValue));
+    CHECK(refused([](FacadeFrame& f) { f.material = "bad name!"; }, ErrorCode::InvalidValue));
+    CHECK(refused([](FacadeFrame& f) { f.fromFloor = "f9"; }, ErrorCode::NotFound));
+    CHECK(refused([](FacadeFrame& f) { f.wall = "w99"; }, ErrorCode::NotFound));
+}
+
+TEST_CASE("a frame is one open box on the wall with collision", "[core][frame][parts]")
+{
+    Project p = squareWithRoom();
+    AddFrameCommand add(frameOnW1());
+    test::requireOk(add.apply(p));
+    test::requirePlanValid(p.plan);
+    const Id id = add.newFrameId();
+    const BuildPlan plan = makeBuildPlan(p, {});
+    const BuildPart* part = sitePartFor(plan, id);
+    REQUIRE(part);
+    CHECK(part->object == id + "_Frame");
+    CHECK_FALSE(part->bevel);
+    REQUIRE(part->prisms.size() == 4);
+    CHECK(part->collision.size() == 4);
+    const double top = floorRise(p.plan.floors[0]);
+    double x0 = 1e300, x1 = -1e300, y1 = -1e300, z0 = 1e300, z1 = -1e300;
+    for (const PartPrism& prism : part->prisms) {
+        for (const Vec2& v : prism.outline) {
+            x0 = std::min(x0, v.x);
+            x1 = std::max(x1, v.x);
+            y1 = std::max(y1, v.y);
+        }
+        z0 = std::min(z0, prism.bottom);
+        z1 = std::max(z1, prism.top);
+    }
+    CHECK(x0 == Approx(1.0));
+    CHECK(x1 == Approx(3.0));
+    CHECK(y1 == Approx(0.7));
+    CHECK(z0 == Approx(0.0));
+    CHECK(z1 == Approx(top));
+    CHECK(problemFor(plan, "frame_outside_wall", id) == nullptr);
+}
+
+TEST_CASE("a frame without top and bottom is two sides, and a shallow one has no collision", "[core][frame][parts]")
+{
+    Project p = squareWithRoom();
+    FacadeFrame f = frameOnW1();
+    f.top = false;
+    f.bottom = false;
+    f.depth = 0.04;
+    AddFrameCommand add(f);
+    test::requireOk(add.apply(p));
+    const BuildPlan plan = makeBuildPlan(p, {});
+    const BuildPart* part = sitePartFor(plan, add.newFrameId());
+    REQUIRE(part);
+    CHECK(part->prisms.size() == 2);
+    CHECK(part->collision.empty());
+}
+
+TEST_CASE("a frame is cut to its wall or left out, and reported", "[core][frame][parts]")
+{
+    Project p = squareWithRoom();
+    FacadeFrame f = frameOnW1();
+    f.end = 9.0;
+    AddFrameCommand add(f);
+    test::requireOk(add.apply(p));
+    FacadeFrame off = frameOnW1();
+    off.id = "frgone";
+    off.start = 6.0;
+    off.end = 8.0;
+    FacadeFrame lost = frameOnW1();
+    lost.id = "frlost";
+    lost.wall = "w99";
+    FacadeFrame floorless = frameOnW1();
+    floorless.id = "frfloor";
+    floorless.toFloor = "f9";
+    p.plan.frames.push_back(off);
+    p.plan.frames.push_back(lost);
+    p.plan.frames.push_back(floorless);
+    const BuildPlan plan = makeBuildPlan(p, {});
+    const BuildPart* cut = sitePartFor(plan, add.newFrameId());
+    REQUIRE(cut);
+    double x1 = -1e300;
+    for (const PartPrism& prism : cut->prisms) {
+        for (const Vec2& v : prism.outline) x1 = std::max(x1, v.x);
+    }
+    CHECK(x1 == Approx(4.0));
+    CHECK(problemFor(plan, "frame_outside_wall", add.newFrameId()) != nullptr);
+    CHECK(sitePartFor(plan, "frgone") == nullptr);
+    CHECK(problemFor(plan, "frame_outside_wall", "frgone") != nullptr);
+    CHECK(sitePartFor(plan, "frlost") == nullptr);
+    CHECK(problemFor(plan, "frame_wall_missing", "frlost") != nullptr);
+    CHECK(sitePartFor(plan, "frfloor") == nullptr);
+    CHECK(problemFor(plan, "frame_floor_missing", "frfloor") != nullptr);
+}
+
+TEST_CASE("frame commands add, change, merge, remove and undo", "[commands][frame]")
+{
+    Project p = squareWithRoom();
+    const Project before = p;
+    FacadeFrame f = frameOnW1();
+    f.id = "ignored";
+    AddFrameCommand add(f);
+    CHECK(add.name() == "Add frame");
+    CHECK(add.changes() == (Change::Outdoor | Change::Walls));
+    test::requireOk(add.apply(p));
+    REQUIRE(p.plan.frames.size() == 1);
+    const Id id = add.newFrameId();
+    CHECK(id.rfind("fr", 0) == 0);
+    const Project after = p;
+    add.undo(p);
+    CHECK(p == before);
+    test::requireOk(add.apply(p));
+    CHECK(p == after);
+
+    FacadeFrame values = frameOnW1();
+    values.depth = 1.0;
+    values.top = false;
+    SetFrameCommand set(id, values, 5);
+    test::requireOk(set.apply(p));
+    CHECK(findFrame(p.plan, id)->depth == 1.0);
+    CHECK(findFrame(p.plan, id)->id == id);
+    SetFrameCommand next(id, frameOnW1(), 5);
+    CHECK(set.mergeWith(next));
+    SetFrameCommand other(id, frameOnW1(), 6);
+    CHECK_FALSE(set.mergeWith(other));
+    set.undo(p);
+    CHECK(p == after);
+
+    FacadeFrame bad = frameOnW1();
+    bad.depth = 9.0;
+    SetFrameCommand refused(id, bad);
+    CHECK(refused.apply(p).code == ErrorCode::InvalidValue);
+    SetFrameCommand missing("fr_none", frameOnW1());
+    CHECK(missing.apply(p).code == ErrorCode::NotFound);
+
+    RemoveFrameCommand remove(id);
+    test::requireOk(remove.apply(p));
+    CHECK(p.plan.frames.empty());
+    remove.undo(p);
+    CHECK(p == after);
+    RemoveFrameCommand none("fr_none");
+    CHECK(none.apply(p).code == ErrorCode::NotFound);
+
+    FacadeFrame wallless = frameOnW1();
+    wallless.wall = "w99";
+    AddFrameCommand noWall(wallless);
+    CHECK(noWall.apply(p).code == ErrorCode::NotFound);
+    FacadeFrame floorless = frameOnW1();
+    floorless.fromFloor = "f9";
+    AddFrameCommand noFloor(floorless);
+    CHECK(noFloor.apply(p).code == ErrorCode::NotFound);
+}
+
+TEST_CASE("frames round trip through the plan file and fit the schema", "[core][frame][schema]")
+{
+    Project p = squareWithRoom();
+    CHECK_FALSE(planToJson(p.plan).contains("frames"));
+    FacadeFrame f = frameOnW1();
+    f.side = WallSide::Left;
+    f.depth = 0.8;
+    f.thickness = 0.25;
+    f.top = false;
+    f.material = "concrete";
+    AddFrameCommand add(f);
+    test::requireOk(add.apply(p));
+    const Json json = planToJson(p.plan);
+    REQUIRE(json.contains("frames"));
+    CHECK(test::schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())).empty());
+    const PlanRead read = planFromJson(json);
+    test::requireOk(read.status);
+    CHECK(read.plan == p.plan);
+    REQUIRE(read.plan.frames.size() == 1);
+    CHECK_FALSE(read.plan.frames[0].top);
+    CHECK(read.plan.frames[0].bottom);
+
+    Json bad = json;
+    bad["frames"][0]["depth"] = 9.0;
+    CHECK_FALSE(planFromJson(bad).status.ok());
+    bad = json;
+    bad["frames"][0]["colour"] = "red";
+    CHECK_FALSE(planFromJson(bad).status.ok());
 }

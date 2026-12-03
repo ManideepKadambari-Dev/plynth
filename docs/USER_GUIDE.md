@@ -780,6 +780,10 @@ Many villas and apartment blocks set a window or balcony door in a deep box that
 
 Put a frame on the openings of some floors and not others to get the alternating look. A band stops a little short of a frame.
 
+### Frames over several floors
+
+A frame is a deep open box on a span of a wall that runs up through one or more floors, as round the balconies of a modern apartment block. In the Facade trim group of a selected wall, press **Add frame on this wall**, then set **Start** and **End** along the wall, **From floor** and **To floor**, **Depth**, **Thickness**, **Top side**, **Bottom side** and **Side**. The frame joins the slabs it passes. Add frames on some floors only to stagger them. A frame deeper than 5 cm also blocks movement in a game engine, and so does a window frame that deep.
+
 ### Facade trim problems
 
 | Problem | What it means |

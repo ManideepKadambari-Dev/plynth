@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BuildGeometry.h"
+#include "BuildParts.h"
 #include "BuildProblem.h"
 #include "Plan.h"
 #include "Status.h"
@@ -46,6 +47,12 @@ inline constexpr double kMinSurroundDepth = 0.01;
 inline constexpr double kMaxSurroundDepth = 2.0;
 inline constexpr double kMinSurroundWidth = 0.02;
 inline constexpr double kMaxSurroundWidth = 2.0;
+inline constexpr double kMinFrameDepth = 0.01;
+inline constexpr double kMaxFrameDepth = 3.0;
+inline constexpr double kMinFrameThickness = 0.02;
+inline constexpr double kMaxFrameThickness = 2.0;
+// A frame or surround standing out further than this from the wall face gets collision of its own, in metres.
+inline constexpr double kMinFrameCollisionDepth = 0.05;
 
 // How far a band or frame is sunk into the wall face so no gap shows, in metres.
 inline constexpr double kTrimEmbed = 0.01;
@@ -60,6 +67,39 @@ Status checkBand(const FacadeBand& band, const Floor& floor);
 // The same for the surround of an opening: depth 0.01 to 2, width 0.02 to 2, the profile and material names.
 Status checkSurroundValues(const OpeningSurround& surround, const std::string& path);
 
+// Projecting frames (plan-level, Plan.h FacadeFrame): the part maker "frames" (order 15, kind "frame", group
+// "structure"), core/src/parts/makers/FrameParts.cpp, called for the site. Each frame gives one part <frame>_Frame, plynth_id
+// the frame: a box on the face of its wall, as wide as its span and as tall as the floors it covers, with the middle
+// left open: two sides, and a top and a bottom when they are on. It starts at the level of fromFloor and ends at
+// the top of the slab of toFloor. Every face is in the slot Frame in the Wall_Outside look. Collision: one box
+// for each piece when depth is above kMinFrameCollisionDepth. An opening surround that stands out further than
+// that gets a convex hull for each stretch of its sweep. Problems (object the frame, warnings):
+// frame_floor_missing (a floor is not in the plan or the range is the wrong way round: left out),
+// frame_wall_missing (the wall is not on fromFloor: left out),
+// frame_outside_wall (the span reaches past the wall and is cut to fit, or nothing is left and it is left out).
+
+// Says what is wrong with the values of a frame as a plain sentence, with path in the status when it is not empty.
+// Checks the span (start at least 0, end past start), depth 0.01 to 3, thickness 0.02 to 2 and the material name.
+Status checkFrameValues(const FacadeFrame& frame, const std::string& path);
+
+// The same, and that both floors are in the plan in the right order and the wall is a wall of fromFloor
+// (NotFound or InvalidValue).
+Status checkFrame(const Plan& plan, const FacadeFrame& frame);
+
+// What frameBuild found. code is empty when the frame is built.
+struct FrameBuild {
+    std::vector<PartPrism> prisms;           // slots are left empty
+    std::vector<CollisionPiece> collision;   // empty when the frame is shallow
+    std::string code;                        // the problem code, or empty
+    std::string message;
+    bool cut = false;                        // the span was cut to the wall
+};
+
+// Works out the boxes of a frame. floors are the plan's floor builds in plan order, for the rooms, and levels the
+// floor elevations.
+FrameBuild frameBuild(const Plan& plan, const std::vector<FloorBuild>& floors, const std::vector<double>& levels,
+                      const FacadeFrame& frame);
+
 // What bandBuild found.
 struct BandBuild {
     std::vector<Sweep> sweeps;       // in world coordinates
@@ -73,6 +113,7 @@ BandBuild bandBuild(const Floor& floor, const FloorBuild& build, const FacadeBan
 // What surroundBuild found.
 struct SurroundBuild {
     std::vector<Sweep> sweeps;       // in world coordinates
+    std::vector<std::vector<Vec3>> hulls; // collision, empty when the frame is shallow
     WallSide side = WallSide::Right; // the face the frame stands on
     bool profileMissing = false;
 };

@@ -1645,6 +1645,75 @@ plynth band remove bd1
 
 Lists the bands of every floor, or of one floor with `--floor <id>`, as `{"bands":[...]}`.
 
+### Frames
+
+A frame is a deep open box that stands out from a span of a wall over one or more floors, as round a balcony or a group of windows on a modern villa or apartment block. It reaches from the level of the lowest floor to the top of the slab of the highest floor, so it joins the slabs it passes. It has two sides, and a top and a bottom when they are on. Put frames on some floors and not on others to get the staggered look. Frames belong to the plan, not to a floor; a plan without frames is built as before.
+
+A frame is the object `<id>_Frame`. When it stands out more than 0.05 m it also has collision, one box for each piece, and so does an opening surround that deep (one convex piece for each stretch of the frame).
+
+A frame entry looks like this:
+
+```json
+{"id":"fr1","wall":"w1","start":1.0,"end":3.0,"side":null,"from_floor":"f1","to_floor":"f2","depth":0.6,"thickness":0.3,"top":true,"bottom":true,"material":null,"problems":[]}
+```
+
+| Field | Meaning |
+|---|---|
+| `wall`, `start`, `end` | A wall of the lowest floor and the stretch of it, in metres along its centre line. The frame stands on that face at the same place on every floor. |
+| `side` | `left` or `right` seen from the wall's first point toward its second, or `null` for the face that looks into no room. |
+| `from_floor`, `to_floor` | The lowest and highest floor of the frame. |
+| `depth`, `thickness` | How far it stands out from the wall and the width of each side seen from the front. |
+| `top`, `bottom` | Whether those sides are there. |
+| `material` | A library material, or `null` for the project's wall default. |
+| `problems` | The build problems about this frame. |
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `frame_floor_missing` | warning | A floor of the frame is not in the plan, or the floors are the wrong way round. The frame is left out. |
+| `frame_wall_missing` | warning | The wall is not on the lowest floor. The frame is left out. |
+| `frame_outside_wall` | warning | The span reaches past the wall, so the frame is cut to fit, or nothing is left and it is left out. |
+
+### frame add
+
+Adds a frame.
+
+| Option | Meaning |
+|---|---|
+| `--wall <id>` | Required. The wall that gives the face and the span. |
+| `--start <metres>`, `--end <metres>` | The stretch of wall. Defaults 0 and 1. |
+| `--side <left or right or auto>` | The wall face. Default `auto`. |
+| `--from-floor <id>`, `--to-floor <id>` | The lowest and highest floor. Defaults: the floor of the wall, and the lowest floor. |
+| `--depth <metres>`, `--thickness <metres>` | 0.01 to 3 and 0.02 to 2. Defaults 0.6 and 0.3. |
+| `--top <on or off>`, `--bottom <on or off>` | Whether the top and bottom sides are there. Default `on`. |
+| `--material <id or none>` | A library material. |
+
+```
+plynth frame add --wall w1 --start 1 --end 3
+plynth frame add --wall w1 --start 1 --end 4 --to-floor f3 --depth 0.8 --bottom off
+```
+
+An unknown wall or floor is `not_found`, a bad value or floors the wrong way round `invalid_value`. The answer is the frame entry.
+
+### frame set
+
+Changes a frame. Give its id and at least one option of `frame add`. What you leave out stays. All changes are one step. An unknown frame is `not_found`.
+
+```
+plynth frame set fr1 --depth 1 --top off
+```
+
+### frame remove
+
+Removes a frame. An unknown frame is `not_found`.
+
+```
+plynth frame remove fr1
+```
+
+### frame list
+
+Lists the frames of the plan as `{"frames":[...]}`.
+
 ### Stair cores
 
 A stair core is the walls round a stair, running up through a range of floors. You give it an outline and the lowest and highest floor. On every floor of the range the build adds walls along the outline (the same walls as any other: thickness, material, trim, collision), a door in the middle of one edge, and cuts one shaft through every slab between the floors of the range. The stair inside is an ordinary stair. A stair that spans several floors or a landing is whatever `stair add` makes there; the core does not know about them.

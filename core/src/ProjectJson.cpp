@@ -518,6 +518,30 @@ StairCore readStairCore(const Json& j, const std::string& where)
     return c;
 }
 
+// Reads one projecting frame.
+FacadeFrame readFrame(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"id", "wall", "start", "end", "side", "from_floor", "to_floor", "depth", "thickness", "top", "bottom", "material"});
+    FacadeFrame f;
+    f.id = getString(j, "id", where);
+    f.wall = getString(j, "wall", where);
+    f.start = getNumberOr(j, "start", where, f.start);
+    f.end = getNumberOr(j, "end", where, f.end);
+    if (const auto name = getOptionalString(j, "side", where)) {
+        const auto side = wallSideFromName(*name);
+        if (!side) refuse("The side must be \"left\" or \"right\".", child(where, "side"));
+        f.side = *side;
+    }
+    f.fromFloor = getString(j, "from_floor", where);
+    f.toFloor = getString(j, "to_floor", where);
+    f.depth = getNumberOr(j, "depth", where, f.depth);
+    f.thickness = getNumberOr(j, "thickness", where, f.thickness);
+    f.top = getBoolOr(j, "top", where, true);
+    f.bottom = getBoolOr(j, "bottom", where, true);
+    f.material = getOptionalString(j, "material", where);
+    return f;
+}
+
 // Turns roof settings into their JSON form.
 Json roofSettingsToJson(const RoofSettings& r)
 {
@@ -948,6 +972,29 @@ Json canopiesToJson(const std::vector<Canopy>& canopies)
         jc["underside_material"] = optionalText(c.undersideMaterial);
         jc["fascia_material"] = optionalText(c.fasciaMaterial);
         out.push_back(std::move(jc));
+    }
+    return out;
+}
+
+// Turns the frames into their JSON form.
+Json framesToJson(const std::vector<FacadeFrame>& frames)
+{
+    Json out = Json::array();
+    for (const FacadeFrame& f : frames) {
+        Json jf = Json::object();
+        jf["id"] = f.id;
+        jf["wall"] = f.wall;
+        jf["start"] = f.start;
+        jf["end"] = f.end;
+        jf["side"] = f.side ? Json(std::string(wallSideName(*f.side))) : Json(nullptr);
+        jf["from_floor"] = f.fromFloor;
+        jf["to_floor"] = f.toFloor;
+        jf["depth"] = f.depth;
+        jf["thickness"] = f.thickness;
+        jf["top"] = f.top;
+        jf["bottom"] = f.bottom;
+        jf["material"] = optionalText(f.material);
+        out.push_back(std::move(jf));
     }
     return out;
 }
@@ -1528,6 +1575,7 @@ Json planToJson(const Plan& plan)
     out["site"] = siteToJson(plan.site);
     out["foundation"] = foundationToJson(plan.foundation);
     if (!plan.stairCores.empty()) out["stair_cores"] = stairCoresToJson(plan.stairCores);
+    if (!plan.frames.empty()) out["frames"] = framesToJson(plan.frames);
     return out;
 }
 
@@ -1539,7 +1587,7 @@ PlanRead planFromJson(const Json& json)
         Json copy = json;
         prepare(copy, kPlanFormatName, kPlanFormatVersion, planMigrations(), result.fileVersion, result.migrated);
         expectObject(copy, "", {"format", "version", "scale", "floors", "roof", "roof_sections", "ground_floor", "site", "foundation",
-                              "stair_cores"});
+                              "stair_cores", "frames"});
 
         Plan plan;
         auto sit = copy.find("scale");
@@ -1561,6 +1609,7 @@ PlanRead planFromJson(const Json& json)
         if (auto siteIt = copy.find("site"); siteIt != copy.end()) plan.site = readSite(*siteIt, "/site");
         if (auto fit = copy.find("foundation"); fit != copy.end()) plan.foundation = readFoundation(*fit, "/foundation");
         plan.stairCores = readList<StairCore>(copy, "stair_cores", "", readStairCore);
+        plan.frames = readList<FacadeFrame>(copy, "frames", "", readFrame);
         if (Status s = checkPlan(plan); !s.ok()) {
             refuse(s.message, s.where);
         }

@@ -48,6 +48,7 @@ std::vector<CommandSpec> roofCommands();
 std::vector<CommandSpec> canopyCommands();
 std::vector<CommandSpec> slatScreenCommands();
 std::vector<CommandSpec> facadeTrimCommands();
+std::vector<CommandSpec> frameCommands();
 std::vector<CommandSpec> stairCoreCommands();
 std::vector<CommandSpec> flatCommands();
 std::vector<CommandSpec> dormerCommands();

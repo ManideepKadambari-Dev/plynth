@@ -826,6 +826,21 @@ Status checkStairCores(const Plan& plan, IdSet& seen)
     return {};
 }
 
+// Checks the frame entries. The floors and wall they name are not required to exist, the build reports that.
+Status checkFrames(const Plan& plan, IdSet& seen)
+{
+    for (std::size_t i = 0; i < plan.frames.size(); ++i) {
+        const FacadeFrame& f = plan.frames[i];
+        const std::string base = "/frames/" + std::to_string(i);
+        if (auto s = checkId(f.id, seen, base + "/id"); !s.ok()) return s;
+        for (const Id* id : {&f.wall, &f.fromFloor, &f.toFloor}) {
+            if (!isValidId(*id)) return fail(ErrorCode::InvalidValue, "The frame names an id that is not valid.", base);
+        }
+        if (auto s = checkFrameValues(f, base); !s.ok()) return s;
+    }
+    return {};
+}
+
 // Checks one floor and everything on it.
 Status checkFloor(const Floor& floor, std::size_t index, IdSet& seen)
 {
@@ -957,6 +972,8 @@ RoofSection* findRoofSection(Plan& plan, std::string_view id) { return findById(
 const RoofSection* findRoofSection(const Plan& plan, std::string_view id) { return findById(plan.roofSections, id); }
 StairCore* findStairCore(Plan& plan, std::string_view id) { return findById(plan.stairCores, id); }
 const StairCore* findStairCore(const Plan& plan, std::string_view id) { return findById(plan.stairCores, id); }
+FacadeFrame* findFrame(Plan& plan, std::string_view id) { return findById(plan.frames, id); }
+const FacadeFrame* findFrame(const Plan& plan, std::string_view id) { return findById(plan.frames, id); }
 
 // Where a floor is in plan order.
 std::optional<std::size_t> floorIndex(const Plan& plan, std::string_view floorId)
@@ -1069,7 +1086,7 @@ const Floor& groundLevelFloor(const Plan& plan)
 bool idInUse(const Plan& plan, std::string_view id)
 {
     return findFloor(plan, id) != nullptr || findFloorContaining(plan, id) != nullptr || findRoofSection(plan, id) != nullptr
-           || findStairCore(plan, id) != nullptr || findBoundary(plan, id) != nullptr || findGate(plan, id) != nullptr || findSiteSurface(plan, id) != nullptr;
+           || findStairCore(plan, id) != nullptr || findFrame(plan, id) != nullptr || findBoundary(plan, id) != nullptr || findGate(plan, id) != nullptr || findSiteSurface(plan, id) != nullptr;
 }
 
 // Makes an id the old way: the prefix and one more than the highest number used with it, counting on while that
@@ -1105,6 +1122,7 @@ static Id countedId(const Plan& plan, std::string_view prefix)
     }
     for (const auto& r : plan.roofSections) consider(r.id);
     for (const auto& c : plan.stairCores) consider(c.id);
+    for (const auto& c : plan.frames) consider(c.id);
     for (const auto& b : plan.site.boundaries) {
         consider(b.id);
         for (const auto& g : b.gates) consider(g.id);
@@ -1150,6 +1168,7 @@ Status checkPlan(const Plan& plan)
     }
     if (auto s = checkRoofs(plan, seen); !s.ok()) return s;
     if (auto s = checkStairCores(plan, seen); !s.ok()) return s;
+    if (auto s = checkFrames(plan, seen); !s.ok()) return s;
     if (plan.groundFloor && !findFloor(plan, *plan.groundFloor)) {
         return fail(ErrorCode::NotFound, "The ground floor " + *plan.groundFloor + " is not a floor of the plan.", "/ground_floor");
     }

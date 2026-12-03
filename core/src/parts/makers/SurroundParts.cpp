@@ -60,6 +60,7 @@ public:
             part.uv = PartUv::World;
             const std::string slot = partSlot("Surround", "Wall_Outside", opening.surround->material).slot;
             for (const Sweep& sweep : made->sweeps) part.sweeps.push_back({sweep, slot});
+            part.hulls = made->hulls;
             out.parts.push_back(std::move(part));
         }
         return out;

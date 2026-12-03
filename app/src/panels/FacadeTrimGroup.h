@@ -58,6 +58,12 @@ private:
     void removeBand();
     void refreshFrame();
     void refreshBands();
+    void buildPlanFrames(QGridLayout* grid);
+    const plynth::FacadeFrame* pickedPlanFrame() const;
+    void editPlanFrame(const std::function<void(plynth::FacadeFrame&)>& change, bool merge);
+    void addPlanFrame();
+    void removePlanFrame();
+    void refreshPlanFrames();
 
     plynth::Document& document_;
     ToolController& controller_;
@@ -89,6 +95,21 @@ private:
     QDoubleSpinBox* profileDepth_ = nullptr;
     QCheckBox* wholeFloor_ = nullptr;
     QLabel* walls_ = nullptr;
+
+    plynth::Id pickedFrame_;
+    std::vector<QWidget*> planFrameRows_;
+    QListWidget* planFrameList_ = nullptr;
+    QPushButton* addPlanFrame_ = nullptr;
+    QPushButton* removePlanFrame_ = nullptr;
+    QDoubleSpinBox* pfStart_ = nullptr;
+    QDoubleSpinBox* pfEnd_ = nullptr;
+    QComboBox* pfFrom_ = nullptr;
+    QComboBox* pfTo_ = nullptr;
+    QDoubleSpinBox* pfDepth_ = nullptr;
+    QDoubleSpinBox* pfThickness_ = nullptr;
+    QComboBox* pfSide_ = nullptr;
+    QCheckBox* pfTop_ = nullptr;
+    QCheckBox* pfBottom_ = nullptr;
 };
 
 }

@@ -38,6 +38,12 @@
       "type": "array",
       "items": { "$ref": "#/definitions/stairCore" },
       "default": []
+    },
+    "frames": {
+      "description": "Projecting frames: a deep box standing out from a span of a wall over a range of floors. Written only when there are some; a plan without frames builds as before.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/frame" },
+      "default": []
     }
   },
   "definitions": {
@@ -285,6 +291,26 @@
         "material": { "description": "null: the project's deck default.", "$ref": "#/definitions/optionalName", "default": null },
         "skirt": { "description": "Close the sides down to the floor's level.", "type": "boolean", "default": true },
         "skirt_material": { "description": "null: the project's deck default.", "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "frame": {
+      "description": "A projecting frame. wall is a wall of from_floor that gives the face and the span (start and end are metres along its centre line). The frame reaches from the level of from_floor to the top of the slab of to_floor (inclusive range, from_floor the lower). depth is how far it stands out from the face and thickness the width of each side seen from the front; top and bottom say whether those sides are there.",
+      "type": "object",
+      "required": ["id", "wall", "from_floor", "to_floor"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "wall": { "$ref": "#/definitions/id" },
+        "start": { "type": "number", "minimum": 0, "default": 0 },
+        "end": { "type": "number", "minimum": 0, "default": 1 },
+        "side": { "description": "left or right as seen from the wall's first point toward its second; null: the face that looks into no room.", "oneOf": [ { "enum": ["left", "right"] }, { "type": "null" } ], "default": null },
+        "from_floor": { "$ref": "#/definitions/id" },
+        "to_floor": { "$ref": "#/definitions/id" },
+        "depth": { "type": "number", "minimum": 0.01, "maximum": 3, "default": 0.6 },
+        "thickness": { "type": "number", "minimum": 0.02, "maximum": 2, "default": 0.3 },
+        "top": { "type": "boolean", "default": true },
+        "bottom": { "type": "boolean", "default": true },
+        "material": { "description": "null: the project's wall default.", "$ref": "#/definitions/optionalName", "default": null }
       }
     },
     "stairCore": {

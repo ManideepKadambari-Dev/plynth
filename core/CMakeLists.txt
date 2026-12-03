@@ -177,6 +177,7 @@ add_library(plynth_core STATIC
     src/commands/PergolaCommands.cpp
     src/commands/AwningCommands.cpp
     src/commands/BandCommands.cpp
+    src/commands/FrameCommands.cpp
     src/commands/LightWellCommands.cpp
     src/commands/LightStripCommands.cpp
     src/LightStrips.cpp

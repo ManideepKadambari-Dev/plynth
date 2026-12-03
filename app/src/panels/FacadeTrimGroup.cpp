@@ -7,7 +7,9 @@
 #include <plynth/core/Document.h>
 #include <plynth/core/FacadeTrim.h>
 #include <plynth/core/TrimProfiles.h>
+#include <plynth/core/WallGeometry.h>
 #include <plynth/core/commands/BandCommands.h>
+#include <plynth/core/commands/FrameCommands.h>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -200,6 +202,191 @@ FacadeTrimGroup::FacadeTrimGroup(plynth::Document& document, ToolController& con
     buildBandList(grid);
     if (part_ == Part::BandPage)
         buildBandFields(grid);
+    if (part_ == Part::WallBands)
+        buildPlanFrames(grid);
+}
+
+// The frames of the plan: a list, the buttons to add and remove one and the fields of the picked frame.
+void FacadeTrimGroup::buildPlanFrames(QGridLayout* grid)
+{
+    const Theme& t = Theme::instance();
+    addTitle(grid, tr("Frames"));
+    planFrameList_ = new QListWidget(grid->parentWidget());
+    planFrameList_->setFont(t.uiFont(t.sizeNormal()));
+    planFrameList_->setMaximumHeight(t.unit() * 30);
+    planFrameList_->setToolTip(tr("The projecting frames of this plan. Pick one to edit it."));
+    grid->addWidget(planFrameList_, grid->rowCount(), 0, 1, 2);
+    addPlanFrame_ = addButton(grid, tr("Add frame on this wall"),
+                              tr("Add a projecting frame on the outside face of the selected wall."));
+    removePlanFrame_ = addButton(grid, tr("Remove frame"), tr("Remove the picked frame."));
+    pfStart_ = addSpin(grid, tr("Start"), 0.0, 1000.0, tr("Where the frame starts along the wall."));
+    pfEnd_ = addSpin(grid, tr("End"), 0.0, 1000.0, tr("Where the frame ends along the wall."));
+    pfFrom_ = addCombo(grid, tr("From floor"), tr("The lowest floor the frame covers."));
+    pfTo_ = addCombo(grid, tr("To floor"), tr("The highest floor the frame covers."));
+    pfDepth_ = addSpin(grid, tr("Depth"), 0.01, 3.0, tr("How far the frame stands out from the wall face."));
+    pfThickness_ = addSpin(grid, tr("Thickness"), 0.02, 2.0, tr("Width of each side of the frame seen from the front."));
+    pfSide_ = addCombo(grid, tr("Side"),
+                       tr("The face of the wall the frame stands on. Auto picks the face that looks into no room."));
+    pfSide_->addItem(tr("Auto"), QString());
+    pfSide_->addItem(tr("Left"), QStringLiteral("left"));
+    pfSide_->addItem(tr("Right"), QStringLiteral("right"));
+    pfTop_ = addCheck(grid, tr("Top side"), tr("Close the frame along its top."));
+    pfBottom_ = addCheck(grid, tr("Bottom side"), tr("Close the frame along its bottom."));
+
+    for (QWidget* control : std::initializer_list<QWidget*>{pfStart_, pfEnd_, pfFrom_, pfTo_, pfDepth_, pfThickness_, pfSide_})
+        addRowWidgets(grid, control, planFrameRows_);
+    planFrameRows_.push_back(pfTop_);
+    planFrameRows_.push_back(pfBottom_);
+    for (QWidget* control : std::initializer_list<QWidget*>{planFrameList_, addPlanFrame_, removePlanFrame_, pfStart_, pfEnd_,
+                                                           pfFrom_, pfTo_, pfDepth_, pfThickness_, pfSide_, pfTop_, pfBottom_})
+        editors_.push_back(control);
+    for (QDoubleSpinBox* spin : {pfStart_, pfEnd_, pfDepth_, pfThickness_}) {
+        spin->installEventFilter(this);
+        if (auto* text = spin->findChild<QLineEdit*>())
+            text->installEventFilter(this);
+    }
+
+    connect(planFrameList_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+        if (refreshing_ || item == nullptr)
+            return;
+        pickedFrame_ = item->data(Qt::UserRole).toString().toStdString();
+        refresh();
+    });
+    connect(addPlanFrame_, &QPushButton::clicked, this, [this]() { addPlanFrame(); });
+    connect(removePlanFrame_, &QPushButton::clicked, this, [this]() { removePlanFrame(); });
+    connect(pfStart_, &QDoubleSpinBox::valueChanged, this,
+            [this](double v) { editPlanFrame([v](plynth::FacadeFrame& f) { f.start = v; }, true); });
+    connect(pfEnd_, &QDoubleSpinBox::valueChanged, this,
+            [this](double v) { editPlanFrame([v](plynth::FacadeFrame& f) { f.end = v; }, true); });
+    connect(pfFrom_, &QComboBox::activated, this, [this](int index) {
+        const std::string id = pfFrom_->itemData(index).toString().toStdString();
+        editPlanFrame([id](plynth::FacadeFrame& f) { f.fromFloor = id; }, false);
+    });
+    connect(pfTo_, &QComboBox::activated, this, [this](int index) {
+        const std::string id = pfTo_->itemData(index).toString().toStdString();
+        editPlanFrame([id](plynth::FacadeFrame& f) { f.toFloor = id; }, false);
+    });
+    connect(pfDepth_, &QDoubleSpinBox::valueChanged, this,
+            [this](double v) { editPlanFrame([v](plynth::FacadeFrame& f) { f.depth = v; }, true); });
+    connect(pfThickness_, &QDoubleSpinBox::valueChanged, this,
+            [this](double v) { editPlanFrame([v](plynth::FacadeFrame& f) { f.thickness = v; }, true); });
+    connect(pfSide_, &QComboBox::activated, this, [this](int index) {
+        const std::optional<plynth::WallSide> side = plynth::wallSideFromName(pfSide_->itemData(index).toString().toStdString());
+        editPlanFrame([side](plynth::FacadeFrame& f) { f.side = side; }, false);
+    });
+    connect(pfTop_, &QCheckBox::clicked, this, [this](bool on) { editPlanFrame([on](plynth::FacadeFrame& f) { f.top = on; }, false); });
+    connect(pfBottom_, &QCheckBox::clicked, this,
+            [this](bool on) { editPlanFrame([on](plynth::FacadeFrame& f) { f.bottom = on; }, false); });
+}
+
+// The frame picked in the list, or null when it is gone.
+const plynth::FacadeFrame* FacadeTrimGroup::pickedPlanFrame() const
+{
+    return pickedFrame_.empty() ? nullptr : plynth::findFrame(document_.plan(), pickedFrame_);
+}
+
+// Runs SetFrameCommand with the picked frame after a change, merged and reverted like the other edits.
+void FacadeTrimGroup::editPlanFrame(const std::function<void(plynth::FacadeFrame&)>& change, bool merge)
+{
+    if (refreshing_)
+        return;
+    const plynth::FacadeFrame* frame = pickedPlanFrame();
+    if (frame == nullptr)
+        return;
+    plynth::FacadeFrame values = *frame;
+    change(values);
+    if (values == *frame)
+        return;
+    if (merge && key_ == 0)
+        key_ = controller_.nextMergeKey();
+    const plynth::Id id = frame->id;
+    if (!controller_.run(std::make_unique<plynth::SetFrameCommand>(id, values, merge ? key_ : 0)).ok())
+        refresh();
+}
+
+// Adds a frame on the selected wall, over its whole length and its own floor, and picks it.
+void FacadeTrimGroup::addPlanFrame()
+{
+    const plynth::Floor* floor = controller_.floor();
+    if (floor == nullptr || selection_.kind() != SelectionKind::Wall)
+        return;
+    const plynth::Wall* wall = plynth::findWall(*floor, selection_.id().toStdString());
+    if (wall == nullptr)
+        return;
+    plynth::FacadeFrame frame;
+    frame.wall = wall->id;
+    frame.start = 0.0;
+    const double length = plynth::wallLength(*floor, *wall);
+    frame.end = length > 0.0 ? length : 1.0;
+    frame.fromFloor = floor->id;
+    frame.toFloor = floor->id;
+    auto command = std::make_unique<plynth::AddFrameCommand>(frame);
+    const plynth::AddFrameCommand* added = command.get();
+    if (!controller_.run(std::move(command)).ok())
+        return;
+    pickedFrame_ = added->newFrameId();
+    refresh();
+}
+
+// Removes the picked frame.
+void FacadeTrimGroup::removePlanFrame()
+{
+    const plynth::FacadeFrame* frame = pickedPlanFrame();
+    if (frame == nullptr)
+        return;
+    const plynth::Id id = frame->id;
+    if (!controller_.run(std::make_unique<plynth::RemoveFrameCommand>(id)).ok())
+        return;
+    pickedFrame_.clear();
+    refresh();
+}
+
+// Fills the frame list and the fields of the picked frame.
+void FacadeTrimGroup::refreshPlanFrames()
+{
+    const plynth::Plan& plan = document_.plan();
+    refreshing_ = true;
+    if (pickedPlanFrame() == nullptr)
+        pickedFrame_.clear();
+    const plynth::FacadeFrame* picked = pickedPlanFrame();
+    {
+        const QSignalBlocker blocker(planFrameList_);
+        planFrameList_->clear();
+        for (const plynth::FacadeFrame& frame : plan.frames) {
+            auto* item = new QListWidgetItem(
+                tr("%1, wall %2, floors %3 to %4").arg(fromCore(frame.id), fromCore(frame.wall), fromCore(frame.fromFloor), fromCore(frame.toFloor)),
+                planFrameList_);
+            item->setData(Qt::UserRole, fromCore(frame.id));
+            if (picked != nullptr && frame.id == picked->id)
+                planFrameList_->setCurrentItem(item);
+        }
+    }
+    addPlanFrame_->setVisible(selection_.kind() == SelectionKind::Wall);
+    removePlanFrame_->setVisible(picked != nullptr);
+    for (QWidget* row : planFrameRows_)
+        row->setVisible(picked != nullptr);
+    if (picked != nullptr) {
+        for (QComboBox* combo : {pfFrom_, pfTo_}) {
+            const QSignalBlocker blocker(combo);
+            combo->clear();
+            for (const plynth::Floor& floor : plan.floors)
+                combo->addItem(fromCore(floor.name.empty() ? floor.id : floor.name), fromCore(floor.id));
+        }
+        setCombo(pfFrom_, fromCore(picked->fromFloor));
+        setCombo(pfTo_, fromCore(picked->toFloor));
+        setSpin(pfStart_, picked->start);
+        setSpin(pfEnd_, picked->end);
+        setSpin(pfDepth_, picked->depth);
+        setSpin(pfThickness_, picked->thickness);
+        setCombo(pfSide_, picked->side ? fromCore(std::string(plynth::wallSideName(*picked->side))) : QString());
+        {
+            const QSignalBlocker topBlocker(pfTop_);
+            pfTop_->setChecked(picked->top);
+            const QSignalBlocker bottomBlocker(pfBottom_);
+            pfBottom_->setChecked(picked->bottom);
+        }
+    }
+    refreshing_ = false;
 }
 
 // The frame round an opening: a check box and the rows of its depth, width, side, profile and bottom edge.
@@ -553,6 +740,8 @@ void FacadeTrimGroup::refresh()
         refreshFrame();
     else
         refreshBands();
+    if (part_ == Part::WallBands)
+        refreshPlanFrames();
 }
 
 }
