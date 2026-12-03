@@ -732,7 +732,7 @@ Columns are not railings. They are generators. The sample generators include rou
 
 ## Pergolas
 
-A pergola is an open frame over a terrace, deck or patio: posts, beams along its outline and rafters across it, with nothing on top. Add one with the command line (`plynth pergola add --points 0,0 4,0 4,3 0,3`, see the command line guide) or let your AI assistant add it. The plan view draws it as a dashed outline with a dot at each post and a thin line for each rafter.
+A pergola is an open frame over a terrace, deck or patio: posts, beams along its outline and rafters across it, with nothing on top. Add one with the command line (`plynth pergola add --points 0,0 4,0 4,3 0,3`, see the command line guide). The plan view draws it as a dashed outline with a dot at each post and a thin line for each rafter.
 
 With the Select tool, click an edge or a post of a pergola to select it. The Properties panel shows the Pergola group. Delete removes it.
 

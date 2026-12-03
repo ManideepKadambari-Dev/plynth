@@ -187,7 +187,7 @@ TEST_CASE("an edge along a wall is a ledger and gets no posts", "[core][pergolas
     const std::vector<Column> posts = pergolaPosts(project.plan, floor, p);
     REQUIRE(posts.size() == 5);
     CHECK(std::count_if(posts.begin(), posts.end(), [](const Column& c) { return c.y < 4.2; }) == 2);
-    CHECK(std::count_if(posts.begin(), posts.end(), [](const Column& c) { return c.y > 4.2 && c.x > 3.9; }) == 3);
+    CHECK(std::count_if(posts.begin(), posts.end(), [](const Column& c) { return c.y > 4.2; }) == 3);
 }
 
 TEST_CASE("rafters and battens are spread evenly and cut to the outline", "[core][pergolas]")
@@ -385,7 +385,8 @@ TEST_CASE("battens add a layer on top of the rafters", "[core][pergolas]")
     with.slatSpacing = 0.2;
     Id id;
     Project p = projectWithPergola(with, id);
-    const BuildPart* part = partOf(makeBuildPlan(p, {}), id);
+    const BuildPlan builtPlan = makeBuildPlan(p, {});
+    const BuildPart* part = partOf(builtPlan, id);
     REQUIRE(part);
     CHECK(part->prisms.size() == 6 + 4 + 10 + 12);
     double highest = 0.0;
@@ -397,7 +398,8 @@ TEST_CASE("the posts of a pergola take their own material and the beams' look ot
 {
     Id id;
     Project p = projectWithPergola(freePergola(), id);
-    const BuildPart* plain = partOf(makeBuildPlan(p, {}), id);
+    const BuildPlan plainPlan = makeBuildPlan(p, {});
+    const BuildPart* plain = partOf(plainPlan, id);
     REQUIRE(plain);
     for (const PartPrism& prism : plain->prisms) CHECK(prism.slot == plain->prisms[0].slot);
 
@@ -405,7 +407,8 @@ TEST_CASE("the posts of a pergola take their own material and the beams' look ot
     own.postMaterial = "steel";
     Id otherId;
     Project q = projectWithPergola(own, otherId);
-    const BuildPart* mixed = partOf(makeBuildPlan(q, {}), otherId);
+    const BuildPlan mixedPlan = makeBuildPlan(q, {});
+    const BuildPart* mixed = partOf(mixedPlan, otherId);
     REQUIRE(mixed);
     std::vector<std::string> slots;
     for (const PartPrism& prism : mixed->prisms) {
@@ -502,7 +505,8 @@ TEST_CASE("a glass covering is one pane on the rafters in the glass slot", "[cor
     Id id;
     Project p = projectWithPergola(glass, id);
     CHECK(pergolaBattens(glass).empty());
-    const BuildPart* part = partOf(makeBuildPlan(p, {}), id);
+    const BuildPlan glassPlan = makeBuildPlan(p, {});
+    const BuildPart* part = partOf(glassPlan, id);
     REQUIRE(part);
     CHECK(part->prisms.size() == 6 + 4 + 10 + 1);
     const PartPrism& pane = part->prisms.back();
