@@ -180,6 +180,7 @@ add_executable(plynth_core_tests
     core/SlatScreenTests.cpp
     core/FlatTests.cpp
     core/Plan040ContractTests.cpp
+    core/Plan041ContractTests.cpp
     core/ColumnTests.cpp
     core/PergolaTests.cpp
     core/AwningTests.cpp

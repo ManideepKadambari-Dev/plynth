@@ -32,6 +32,7 @@ struct DeleteSet {
     std::vector<Id> awnings;   // awnings named in the list or on a removed wall (RemoveAwningCommand)
     std::vector<Id> bands;     // bands and cornices named in the list (RemoveBandCommand); a band that lists a removed wall stays
     std::vector<Id> lightWells; // light wells named in the list (RemoveLightWellCommand)
+    std::vector<Id> bayWindows; // bay windows named in the list or on a removed wall (RemoveBayWindowCommand)
     std::vector<Id> flats;     // flats named in the list, removed (RemoveFlatCommand)
     std::vector<Id> flatsEdited; // flats that lose a removed room or front door and stay (SetFlatCommand)
 };

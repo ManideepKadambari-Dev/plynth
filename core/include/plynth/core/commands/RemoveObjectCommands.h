@@ -91,4 +91,10 @@ public:
     explicit RemoveLightWellCommand(Id id) : RemoveListedObjectCommand(std::move(id), &Floor::lightWells, "Remove light well") {}
 };
 
+// Removes a bay window. NotFound for an unknown id.
+class RemoveBayWindowCommand : public RemoveListedObjectCommand<BayWindow> {
+public:
+    explicit RemoveBayWindowCommand(Id id) : RemoveListedObjectCommand(std::move(id), &Floor::bayWindows, "Remove bay window") {}
+};
+
 }

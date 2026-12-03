@@ -13,6 +13,7 @@
 #include "Plan.h"
 #include "Project.h"
 #include "RailingAssets.h"
+#include "Ruins.h"
 #include "Status.h"
 #include "catalog/MaterialInfo.h"
 
@@ -472,6 +473,11 @@ struct BuildPlan {
     // are in assets. Problems for them (missing_asset, asset_broken, asset_unmeasured, object the railing) come
     // from the railing maker, so they follow the floor's parts problems.
     std::vector<std::vector<RailingAssetPlacement>> railingAssets;
+    // Plan 0.4.1. The catalog assets the part makers placed for each entry of floors (PartAssets.h), same order, and
+    // the cutters of the ruin's wall breaks for each entry of floors (Ruins.h), same order. Both are empty for a plan
+    // that uses neither.
+    std::vector<std::vector<PartAssetPlacement>> partAssets;
+    std::vector<std::vector<WallBreak>> wallBreaks;
 
     bool operator==(const BuildPlan&) const = default;
 };

@@ -47,6 +47,14 @@ inline constexpr double kMaxCoreDoorHeight = 4.0;
 // The wall left at each end of the door's edge, beyond half the thickness of the walls that meet there.
 inline constexpr double kCoreDoorMargin = 0.1;
 
+// Lifts (issue 112, plan 0.4.1). A core of kind Lift is a lift shaft: the same walls and shaft through the range of
+// floors, plus a pit of pitDepth below the lowest floor's level, an overrun of overrun above the highest floor's
+// ceiling through its roof, a "lift_door" fill in the door of each floor and, when car is set, a car at the lowest
+// floor. The part maker "lift_shafts" (order 26, kind "lift_shaft", group "structure") makes the pit, the overrun
+// walls and lid, and the car. The lift_door and car roles take a library asset (PartAssets.h).
+inline constexpr double kMaxPitDepth = 3.0;  // metres
+inline constexpr double kMaxOverrun = 6.0;
+
 // Checks the values of a core as plain sentences, with where starting at path (empty: no where). The outline
 // has at least three finite points and more than 0.01 square metres, the ranges above, doorEdge is an edge of
 // the outline, both floors are named, the material is a well formed name. These are the rules of plan.json.
