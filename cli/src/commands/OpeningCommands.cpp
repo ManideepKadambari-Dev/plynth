@@ -8,6 +8,7 @@
 #include <plynth/core/Openings.h>
 #include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/FacadeCommands.h>
+#include <plynth/core/commands/BandCommands.h>
 #include <plynth/core/commands/FinishCommands.h>
 #include <plynth/core/commands/OpeningCommands.h>
 #include <plynth/core/commands/OpeningFitCommands.h>
@@ -39,6 +40,7 @@ struct AddOptions {
     std::optional<double> sill;
     std::string hinge;
     std::string swing;
+    std::string fill;
 };
 
 struct MoveOptions {
@@ -74,6 +76,13 @@ struct SetOptions {
     std::string sill;
     std::string casingProfile;
     std::string depth;
+    std::string surround;
+    std::optional<double> surroundDepth;
+    std::optional<double> surroundWidth;
+    std::string surroundSide;
+    std::string surroundProfile;
+    std::string surroundBottom;
+    std::string surroundMaterial;
 };
 
 struct ShowOptions {
@@ -136,6 +145,16 @@ Answer openingAdd(const RunContext& context, const AddOptions& options) {
         }
         if (!options.swing.empty()) {
             opening.swing = wallSideFromName(options.swing).value_or(opening.swing);
+        }
+        if (!options.fill.empty()) {
+            std::optional<std::string> fill;
+            if (options.fill != "none") {
+                fill = options.fill;
+            }
+            if (const Status checked = checkOpeningFill(fill, type); !checked.ok()) {
+                return failure(command, checked);
+            }
+            opening.fill = std::move(fill);
         }
         if (byWall) {
             opening.wall = options.wall;
@@ -229,6 +248,64 @@ bool fittingGiven(const SetOptions& options) {
            !options.sill.empty() || !options.casingProfile.empty() || !options.depth.empty();
 }
 
+// True when any of the surround options is given.
+bool surroundGiven(const SetOptions& options) {
+    return !options.surround.empty() || options.surroundDepth || options.surroundWidth || !options.surroundSide.empty() ||
+           !options.surroundProfile.empty() || !options.surroundBottom.empty() || !options.surroundMaterial.empty();
+}
+
+// The surround an opening has once the given options are applied: empty for --surround off. What is left out stays,
+// and an opening with no surround starts from the defaults. Fills failed on a value that cannot be read.
+bool readSurround(const std::string& command, const SetOptions& options, const Opening& opening,
+                  std::optional<OpeningSurround>& surround, Answer& failed) {
+    if (options.surround == "off") {
+        if (options.surroundDepth || options.surroundWidth || !options.surroundSide.empty() ||
+            !options.surroundProfile.empty() || !options.surroundBottom.empty() || !options.surroundMaterial.empty()) {
+            failed = badArguments(command, "bad_arguments", "--surround off takes no other surround option.");
+            return false;
+        }
+        surround.reset();
+        return true;
+    }
+    OpeningSurround values = opening.surround.value_or(OpeningSurround{});
+    if (options.surroundDepth) {
+        values.depth = *options.surroundDepth;
+    }
+    if (options.surroundWidth) {
+        values.width = *options.surroundWidth;
+    }
+    if (!options.surroundSide.empty()) {
+        if (options.surroundSide == "auto") {
+            values.side.reset();
+        } else {
+            values.side = wallSideFromName(options.surroundSide);
+        }
+    }
+    if (options.surroundProfile == "none") {
+        values.profile.reset();
+    } else if (!options.surroundProfile.empty()) {
+        if (findTrimProfile(options.surroundProfile) == nullptr) {
+            failed = failure(command, fail(ErrorCode::NotFound, "There is no profile " + options.surroundProfile +
+                                                                    ". Run 'trim profiles' to list them."));
+            return false;
+        }
+        values.profile = options.surroundProfile;
+    }
+    if (!options.surroundBottom.empty()) {
+        values.bottom = options.surroundBottom == "on";
+    }
+    if (options.surroundMaterial == "none") {
+        values.material.reset();
+    } else if (!options.surroundMaterial.empty()) {
+        if (!checkIdArgument(command, options.surroundMaterial, failed)) {
+            return false;
+        }
+        values.material = options.surroundMaterial;
+    }
+    surround = values;
+    return true;
+}
+
 // Turns on, off or auto into a trim switch: empty for auto.
 std::optional<bool> switchValue(const std::string& text) {
     if (text == "on") {
@@ -318,10 +395,10 @@ bool readFitting(const std::string& command, const RunContext& context, const Se
 Answer openingSet(const RunContext& context, const SetOptions& options) {
     const std::string command = "opening set";
     const bool styled = !options.type.empty() || !options.shape.empty() || !options.hinge.empty() || !options.swing.empty();
-    if (!styled && options.frame.empty() && options.fill.empty() && !fittingGiven(options)) {
+    if (!styled && options.frame.empty() && options.fill.empty() && !fittingGiven(options) && !surroundGiven(options)) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --type, --shape, --hinge, --swing, --frame, --fill, --fit, "
-                            "--plynth-frame, --casing, --sill, --casing-profile and --depth.");
+                            "--plynth-frame, --casing, --sill, --casing-profile, --depth and the --surround options.");
     }
     const bool namedAsset = !options.frame.empty() && options.frame != "auto" && options.frame != "generated";
     if (namedAsset) {
@@ -377,6 +454,13 @@ Answer openingSet(const RunContext& context, const SetOptions& options) {
             }
             // Added last, so the fit and trim are checked against the new type when --type changes too.
             group->add(std::make_unique<SetOpeningFittingCommand>(options.id, fitting));
+        }
+        if (surroundGiven(options)) {
+            std::optional<OpeningSurround> surround;
+            if (!readSurround(command, options, *current, surround, failed)) {
+                return failed;
+            }
+            group->add(std::make_unique<SetOpeningSurroundCommand>(options.id, surround));
         }
         if (!runCommand(command, document, std::move(group), failed)) {
             return failed;
@@ -516,6 +600,11 @@ std::vector<CommandSpec> openingCommands() {
         sub.add_option("--swing", options->swing, "The side of the wall a door opens toward. Default: right.")
             ->type_name("left|right")
             ->check(CLI::IsMember({"left", "right"}));
+        sub.add_option("--fill", options->fill,
+                       "What Plynth builds when no catalog door or window is fitted: sliding_door, garage_door, "
+                       "roller_shutter, bifold_door or double_door for a door, fixed_window, glass_wall or shop_front for "
+                       "a window, or none for the type's own. Run 'opening fills' to list them.")
+            ->type_name("id|none");
         return [options](const RunContext& context) { return openingAdd(context, *options); };
     };
 
@@ -573,9 +662,9 @@ std::vector<CommandSpec> openingCommands() {
                        "generated for the fill Plynth builds.")
             ->type_name("asset|auto|generated");
         sub.add_option("--fill", options->fill,
-                       "What Plynth builds when no catalog door or window is fitted: sliding_door for a door, "
-                       "fixed_window or glass_wall for a window, or none for the type's own. Run 'opening fills' to "
-                       "list them. Two glass walls that meet at a corner become corner glass with no post.")
+                       "What Plynth builds when no catalog door or window is fitted: sliding_door, garage_door, "
+                       "roller_shutter, bifold_door or double_door for a door, fixed_window, glass_wall or shop_front for "
+                       "a window, or none for the type's own. Run 'opening fills' to list them. Two glass walls that meet at a corner become corner glass with no post.")
             ->type_name("id|none");
         sub.add_option("--fit", options->fit,
                        "How the catalog door or window fills the opening: stretch, keep_proportions, repeat "
@@ -599,6 +688,32 @@ std::vector<CommandSpec> openingCommands() {
                        "Where the door or window sits across the wall: metres from the centre line toward the right "
                        "side, outside, inside or centre for flush with a face, or none for the default.")
             ->type_name("metres|outside|inside|centre|none");
+        sub.add_option("--surround", options->surround,
+                       "A projecting frame round the opening, standing out from one wall face. off takes it away. "
+                       "Any of the --surround options turns it on with the defaults for what is left out.")
+            ->type_name("on|off")
+            ->check(CLI::IsMember({"on", "off"}));
+        sub.add_option("--surround-depth", options->surroundDepth,
+                       "How far the frame stands out from the wall face, 0.01 to 2 metres. Default: 0.25.")
+            ->type_name("metres");
+        sub.add_option("--surround-width", options->surroundWidth,
+                       "The width of each side of the frame seen from the front, 0.02 to 2 metres. Default: 0.15.")
+            ->type_name("metres");
+        sub.add_option("--surround-side", options->surroundSide,
+                       "The wall face of the frame, left or right as seen from the wall's first point toward its "
+                       "second, or auto for the face that looks into no room.")
+            ->type_name("left|right|auto")
+            ->check(CLI::IsMember({"left", "right", "auto"}));
+        sub.add_option("--surround-profile", options->surroundProfile,
+                       "A trim profile swept round the opening instead of a plain box, or none for the box.")
+            ->type_name("id|none");
+        sub.add_option("--surround-bottom", options->surroundBottom,
+                       "off leaves the bottom side of the frame out, for a door or a window with a sill below it.")
+            ->type_name("on|off")
+            ->check(CLI::IsMember({"on", "off"}));
+        sub.add_option("--surround-material", options->surroundMaterial,
+                       "Material id of the frame, or none for the project's wall default.")
+            ->type_name("id|none");
         addLibraryOption(sub, options->library);
         return [options](const RunContext& context) { return openingSet(context, *options); };
     };

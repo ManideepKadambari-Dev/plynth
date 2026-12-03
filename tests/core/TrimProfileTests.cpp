@@ -103,14 +103,14 @@ std::string profileText(const std::string& id, const std::string& outline = "[[0
 
 }
 
-TEST_CASE("The six built-in profiles are registered in order", "[trimprofiles]")
+TEST_CASE("The eight built-in profiles are registered in order", "[trimprofiles]")
 {
     std::vector<std::string> builtIn;
     for (const TrimProfile* p : allTrimProfiles()) {
         if (p->builtIn() && p->sortKey() < 900) builtIn.emplace_back(p->id());
     }
-    CHECK(builtIn == std::vector<std::string>{"square", "bevel", "rounded", "classic", "cove", "round"});
-    for (const char* id : {"square", "bevel", "rounded", "classic", "cove", "round"}) {
+    CHECK(builtIn == std::vector<std::string>{"square", "bevel", "rounded", "classic", "cove", "round", "string_course", "cornice"});
+    for (const char* id : {"square", "bevel", "rounded", "classic", "cove", "round", "string_course", "cornice"}) {
         REQUIRE(findTrimProfile(id) != nullptr);
         CHECK_FALSE(findTrimProfile(id)->name().empty());
     }

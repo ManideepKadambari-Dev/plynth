@@ -34,7 +34,7 @@ public:
         nlohmann::ordered_json options; // the per import options: model and maps
         int rotateX = 0;                // quarter turns made before the import, in degrees
         int rotateY = 0;
-        int bakeSize = 1024;            // pixels across a baked material map
+        int bakeSize = 0;               // pixels across a baked material map, 0 follows the source
         bool surfaceBake = true;        // bake over the model's own surface
     };
 
@@ -72,7 +72,7 @@ private:
         std::vector<TextureChoice> textures;
         int rotateX = 0;
         int rotateY = 0;
-        int bakeSize = 1024;
+        int bakeSize = 0;
         bool surfaceBake = true;
     };
 

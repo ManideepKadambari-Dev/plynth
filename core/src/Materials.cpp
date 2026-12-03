@@ -12,6 +12,7 @@
 #include <cmath>
 #include <set>
 #include <variant>
+#include "plynth/core/Columns.h"
 
 namespace plynth {
 
@@ -342,6 +343,7 @@ std::vector<std::string> materialsUsed(const Project& project)
 
     for (const Floor& floor : project.plan.floors) {
         for (const Wall& wall : floor.walls) {
+            if (!isSolidWall(wall)) continue;
             int roomCount = 0;
             for (const Room& room : floor.rooms) {
                 if (std::find(room.walls.begin(), room.walls.end(), wall.id) == room.walls.end()) continue;

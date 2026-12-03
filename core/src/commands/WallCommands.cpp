@@ -1,6 +1,7 @@
 #include "plynth/core/commands/WallCommands.h"
 
 #include "plynth/core/commands/PointCommands.h"
+#include "plynth/core/Columns.h"
 #include "plynth/core/Items.h"
 #include "plynth/core/WallGeometry.h"
 #include "plynth/core/Openings.h"
@@ -176,6 +177,9 @@ Status RemoveWallCommand::apply(Project& project)
     }
     for (const SlatScreen& s : floor->slatScreens) {
         if (s.wall == wallId_) return fail(ErrorCode::InUse, "The wall " + wallId_ + " has the slat screen " + s.id + " before it.");
+    }
+    for (const Awning& a : floor->awnings) {
+        if (a.wall == wallId_) return fail(ErrorCode::InUse, "The wall " + wallId_ + " has the awning " + a.id + " on it.");
     }
     const auto it = std::find_if(floor->walls.begin(), floor->walls.end(), [&](const Wall& w) { return w.id == wallId_; });
     floorId_ = floor->id;
@@ -968,6 +972,55 @@ bool SetWallBulgeCommand::mergeWith(const Command& next)
 
 namespace plynth {
 
+SetWallKindCommand::SetWallKindCommand(Id wallId, WallKind kind, std::optional<double> beam)
+    : wallId_(std::move(wallId)), kind_(kind), beam_(beam)
+{
+}
+
+std::string SetWallKindCommand::name() const
+{
+    return "Set wall kind";
+}
+
+// Sets the kind and beam of the wall unless the pair is refused.
+Status SetWallKindCommand::apply(Project& project)
+{
+    Floor* floor = detail::floorOfWall(project.plan, wallId_);
+    if (!floor) return fail(ErrorCode::NotFound, "There is no wall " + wallId_ + ".");
+    Wall* wall = findWall(*floor, wallId_);
+    Wall changed = *wall;
+    changed.kind = kind_;
+    changed.beam = beam_;
+    if (const Status s = checkOpenWall(changed, *floor); !s.ok()) return s;
+    floorId_ = floor->id;
+    previousKind_ = wall->kind;
+    previousBeam_ = wall->beam;
+    wall->kind = kind_;
+    wall->beam = beam_;
+    return {};
+}
+
+// Puts the old kind and beam back.
+void SetWallKindCommand::undo(Project& project)
+{
+    Floor* floor = findFloor(project.plan, floorId_);
+    if (!floor) return;
+    if (Wall* wall = findWall(*floor, wallId_)) {
+        wall->kind = previousKind_;
+        wall->beam = previousBeam_;
+    }
+}
+
+unsigned SetWallKindCommand::changes() const
+{
+    return Change::Walls;
+}
+
+Id SetWallKindCommand::floorId() const
+{
+    return floorId_;
+}
+
 SetWallHeightCommand::SetWallHeightCommand(Id wallId, std::optional<double> height, int mergeKey)
     : wallId_(std::move(wallId)), height_(height), mergeKey_(mergeKey)
 {
@@ -1228,6 +1281,24 @@ Status JoinWallsCommand::apply(Project& project)
     }
     for (Item& item : floor->items) {
         if (item.wall == otherWallId_) item.wall = wallId_;
+    }
+    for (Awning& a : floor->awnings) {
+        if (a.wall == wallId_) {
+            if (!plan.keepFirst) a.start = a.start.value_or(0.0) + keepShift;
+            a.end = a.end ? *a.end + keepShift : keepShift + plan.keepLength;
+        } else if (a.wall == otherWallId_) {
+            const double start = a.start.value_or(0.0);
+            const double end = a.end.value_or(dropLength);
+            a.wall = wallId_;
+            if (reversed) {
+                a.start = mapDrop(end);
+                a.end = mapDrop(start);
+                a.side = flipped(a.side);
+            } else {
+                a.start = mapDrop(start);
+                a.end = mapDrop(end);
+            }
+        }
     }
     for (SlatScreen& s : floor->slatScreens) {
         if (s.wall == wallId_) {

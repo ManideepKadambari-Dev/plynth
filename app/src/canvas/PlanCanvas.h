@@ -194,6 +194,42 @@ struct OverlaySlatScreen {
     QString tip;
 };
 
+// One pergola of the shown floor, in scene units: its outline, the places of its posts, the centre lines of its rafters,
+// and a tooltip with its size and what is wrong with it.
+struct OverlayPergola {
+    QString id;
+    QPolygonF outline;
+    QVector<QPointF> posts;
+    QVector<QLineF> rafters;
+    bool problem = false;
+    QString tip;
+};
+
+// One column of the shown floor, in scene units: the outline of its foot, its centre and its tooltip.
+struct OverlayColumn {
+    QString id;
+    QPolygonF outline;
+    QPointF centre;
+    bool problem = false;
+    QString tip;
+};
+
+// One awning of the shown floor, in scene units: area is its footprint, the strip between the wall face and its front
+// edge along the stretch it covers. tip is its size and what is wrong with it.
+struct OverlayAwning {
+    QString id;
+    QPolygonF area;
+    bool problem = false;
+    QString tip;
+};
+
+// One band or cornice of the shown floor, in scene units: a line along each outside wall face it covers.
+struct OverlayBand {
+    QString id;
+    bool cornice = false;
+    QVector<QPolygonF> lines;
+};
+
 // One deck of the shown floor, in scene units: its outline, where its id label goes, the direction its boards
 // run (a unit vector along its longest edge) and its top and problem sentences for the tooltip.
 struct OverlayDeck {
@@ -282,9 +318,17 @@ struct OverlayData {
     QVector<OverlayDormer> dormers;
     // The slat screens of the shown floor.
     QVector<OverlaySlatScreen> slatScreens;
+    // The pergolas of the shown floor.
+    QVector<OverlayPergola> pergolas;
+    // The columns of the shown floor.
+    QVector<OverlayColumn> columns;
+    // The awnings of the shown floor.
+    QVector<OverlayAwning> awnings;
     // The site round the building, only while the ground floor is shown.
     QVector<OverlaySiteSurface> siteSurfaces;
     QVector<OverlaySiteBoundary> siteBoundaries;
+    // The bands and cornices of the shown floor.
+    QVector<OverlayBand> bands;
 };
 
 // One proposed wall, in scene units.
@@ -386,6 +430,14 @@ public:
     QString dormerAt(const QPointF& scene) const;
     // The id of the slat screen of the shown floor whose footprint is under a scene point, or an empty string.
     QString slatScreenAt(const QPointF& scene) const;
+    // The id of the pergola of the shown floor whose outline edge or post lies under a scene point, or an empty string.
+    QString pergolaAt(const QPointF& scene) const;
+    // The id of the column whose foot holds a scene point, within a few pixels. Empty for none.
+    QString columnAt(const QPointF& scene) const;
+    // The id of the awning of the shown floor whose footprint is under a scene point, or an empty string.
+    QString awningAt(const QPointF& scene) const;
+    // The id of the band of the shown floor whose line is near a scene point, or an empty string.
+    QString bandAt(const QPointF& scene) const;
     // The dormer of the shown floor with this id as drawn, or null.
     const OverlayDormer* dormer(const QString& id) const;
     // The id of the gate, fence or boundary wall whose drawn line passes under a scene point, gates first, or an
@@ -496,6 +548,10 @@ private:
     void paintDeckLabels(QPainter* painter);
     void paintRailings(QPainter* painter);
     void paintSlatScreens(QPainter* painter);
+    void paintPergolas(QPainter* painter);
+    void paintColumns(QPainter* painter);
+    void paintAwnings(QPainter* painter);
+    void paintBands(QPainter* painter);
     void paintDormers(QPainter* painter);
     void paintSiteSurfaces(QPainter* painter);
     void paintSiteLines(QPainter* painter);

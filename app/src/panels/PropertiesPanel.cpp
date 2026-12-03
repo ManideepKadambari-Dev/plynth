@@ -21,8 +21,13 @@
 #include "panels/OpeningFitGroup.h"
 #include "panels/FurnishGroup.h"
 #include "panels/FlatsGroup.h"
+#include "panels/AwningGroup.h"
+#include "panels/PergolaGroup.h"
 #include "panels/SlatScreenGroup.h"
+#include "panels/ColumnGroup.h"
+#include "panels/FacadeTrimGroup.h"
 #include "panels/StairCoreGroup.h"
+#include "panels/BelowGroundGroup.h"
 #include "panels/StairAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "document/Selection.h"
@@ -70,6 +75,7 @@
 #include <plynth/core/commands/StackCommands.h>
 #include <plynth/core/commands/StairCommands.h>
 #include <plynth/core/commands/SettingsCommands.h>
+#include <plynth/core/Columns.h>
 #include <plynth/core/commands/WallCommands.h>
 #include <plynth/core/detection/Detector.h>
 
@@ -151,6 +157,10 @@ constexpr int kDormerPage = 15;
 constexpr int kSitePage = 16;
 constexpr int kCladdingPage = 17;
 constexpr int kSlatScreenPage = 18;
+constexpr int kColumnPage = 19;
+constexpr int kAwningPage = 20;
+constexpr int kBandPage = 21;
+constexpr int kPergolaPage = 22;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -190,6 +200,10 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildSitePage();
     buildCladdingPage();
     buildSlatScreenPage();
+    buildColumnPage();
+    buildAwningPage();
+    buildBandPage();
+    buildPergolaPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -384,6 +398,10 @@ void PropertiesPanel::buildNothingPage()
 
     stairCoreGroup_ = new StairCoreGroup(document_, controller_, grid, this);
     for (QWidget* editor : stairCoreGroup_->editors())
+        editors_.push_back(editor);
+
+    belowGroundGroup_ = new BelowGroundGroup(document_, controller_, grid, this);
+    for (QWidget* editor : belowGroundGroup_->editors())
         editors_.push_back(editor);
 
     addMaterialSection(grid, tr("Roof default"));
@@ -605,6 +623,13 @@ void PropertiesPanel::buildStairPage()
     stairRailing_->setToolTip(tr("Build the railings of this stair. Turn it off for low steps that need none."));
     grid->addWidget(stairRailing_, grid->rowCount(), 1);
     editors_.push_back(stairRailing_);
+    stairDown_ = new QCheckBox(tr("Goes down"), grid->parentWidget());
+    stairDown_->setFont(t.uiFont(t.sizeNormal()));
+    stairDown_->setStyle(t.controlStyle());
+    stairDown_->setToolTip(tr("The stair stands on the floor below this one and climbs to this floor, for a stair down to a "
+                              "basement. It cannot be outside steps or reach several floors."));
+    grid->addWidget(stairDown_, grid->rowCount(), 1);
+    editors_.push_back(stairDown_);
     stairReach_ = addComboRow(grid, tr("Reaches"),
                               tr("The floor this stair finally reaches. Above the next floor, a lined up flight of the same stair "
                                  "stands on every floor in between, with a hole through each slab."),
@@ -699,6 +724,9 @@ void PropertiesPanel::buildStairPage()
     connect(stairRailing_, &QCheckBox::clicked, this, [this](bool on) {
         editStair([on](plynth::Stair& stair) { stair.railing = on; });
     });
+    connect(stairDown_, &QCheckBox::clicked, this, [this](bool on) {
+        editStair([on](plynth::Stair& stair) { stair.down = on; });
+    });
 }
 
 // Runs SetStairCommand with the selected stair after a change. The boxes go back to the real values on a refusal.
@@ -743,7 +771,11 @@ void PropertiesPanel::refreshStair()
         if (document_.plan().floors[i].id == floor->id)
             upper = &document_.plan().floors[i + 1];
     const auto floorName = [](const plynth::Floor& f) { return f.name.empty() ? fromCore(f.id) : fromCore(f.name); };
-    if (stair->rise)
+    const plynth::Floor* lower = plynth::floorBelow(document_.plan(), floor->id);
+    if (stair->down)
+        stairFloors_->setText(lower != nullptr ? tr("%1 down to %2").arg(floorName(*floor), floorName(*lower))
+                                               : tr("%1, no floor below").arg(floorName(*floor)));
+    else if (stair->rise)
         stairFloors_->setText(tr("%1, outside steps").arg(floorName(*floor)));
     else
         stairFloors_->setText(upper != nullptr ? tr("%1 to %2").arg(floorName(*floor), floorName(*upper))
@@ -752,10 +784,13 @@ void PropertiesPanel::refreshStair()
         const QSignalBlocker outside(stairOutside_);
         const QSignalBlocker cheeks(stairCheeks_);
         const QSignalBlocker railing(stairRailing_);
+        const QSignalBlocker down(stairDown_);
         stairOutside_->setChecked(stair->rise.has_value());
         stairCheeks_->setChecked(stair->cheeks);
         stairRailing_->setChecked(stair->railing);
+        stairDown_->setChecked(stair->down);
     }
+    stairDown_->setVisible(!stair->rise.has_value());
     stairStepRise_->setVisible(stair->rise.has_value());
     stairStepRiseLabel_->setVisible(stair->rise.has_value());
     if (stair->rise)
@@ -799,7 +834,7 @@ void PropertiesPanel::refreshStair()
     const bool landings = !stair->rise && !stair->asset && stair->type != plynth::kSpiralStairId &&
                           stair->type != plynth::kRampStairId;
     for (QWidget* w : {static_cast<QWidget*>(stairReach_), static_cast<QWidget*>(stairReachLabel_)})
-        w->setVisible(!stair->rise);
+        w->setVisible(!stair->rise && !stair->down);
     for (QWidget* w : {static_cast<QWidget*>(stairLandingStart_), static_cast<QWidget*>(stairLandingStartLabel_),
                        static_cast<QWidget*>(stairLandingEnd_), static_cast<QWidget*>(stairLandingEndLabel_)})
         w->setVisible(landings);
@@ -1373,6 +1408,36 @@ void PropertiesPanel::buildWallPage()
             refresh();
     });
     wallOpenings_ = addLabelRow(grid, tr("Openings"));
+    wallKind_ = addComboRow(grid, tr("Kind"),
+                            tr("A solid wall is built. An open wall bounds rooms and carries the slab and roof but is not built, "
+                               "for a porch or a car park held up by columns."));
+    wallKind_->addItem(tr("Solid"), QStringLiteral("solid"));
+    wallKind_->addItem(tr("Open"), QStringLiteral("open"));
+    connect(wallKind_, &QComboBox::activated, this, [this](int index) {
+        if (refreshing_ || selection_.kind() != SelectionKind::Wall)
+            return;
+        const bool open = wallKind_->itemData(index).toString() == QLatin1String("open");
+        std::optional<double> beam;
+        if (open && wallBeam_->value() >= plynth::kMinBeamDepth)
+            beam = wallBeam_->value();
+        if (!controller_.run(std::make_unique<plynth::SetWallKindCommand>(
+                                 selection_.id().toStdString(), open ? plynth::WallKind::Open : plynth::WallKind::Solid, beam))
+                 .ok())
+            refresh();
+    });
+    wallBeam_ = addKeyedSpinRow(grid, tr("Beam"), 0.0, plynth::kMaxBeamDepth, 0.05,
+                                tr("Depth of a beam along the top of an open wall. None for no beam."));
+    wallBeam_->setSpecialValueText(tr("None"));
+    connect(wallBeam_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        if (refreshing_ || selection_.kind() != SelectionKind::Wall || wallKind_->currentData().toString() != QLatin1String("open"))
+            return;
+        std::optional<double> beam;
+        if (value >= plynth::kMinBeamDepth)
+            beam = value;
+        if (!controller_.run(std::make_unique<plynth::SetWallKindCommand>(selection_.id().toStdString(), plynth::WallKind::Open, beam))
+                 .ok())
+            refresh();
+    });
 
     addMaterialSection(grid, tr("Materials"));
     plynth::MaterialTarget inside;
@@ -1387,6 +1452,9 @@ void PropertiesPanel::buildWallPage()
 
     claddingList_ = new CladdingList(document_, selection_, controller_, grid, this);
     editors_.insert(editors_.end(), claddingList_->editors().begin(), claddingList_->editors().end());
+
+    wallBandsGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::WallBands, this);
+    editors_.insert(editors_.end(), wallBandsGroup_->editors().begin(), wallBandsGroup_->editors().end());
 }
 
 // The page for a selected cladding zone.
@@ -2098,6 +2166,7 @@ void PropertiesPanel::refresh()
     case SelectionKind::Wall:
         page = kWallPage;
         refreshWall();
+        wallBandsGroup_->refresh();
         break;
     case SelectionKind::Room:
         page = kRoomPage;
@@ -2106,6 +2175,7 @@ void PropertiesPanel::refresh()
     case SelectionKind::Opening:
         page = kOpeningPage;
         refreshOpening();
+        frameGroup_->refresh();
         break;
     case SelectionKind::Item:
         page = kItemPage;
@@ -2139,6 +2209,22 @@ void PropertiesPanel::refresh()
     case SelectionKind::SlatScreen:
         page = kSlatScreenPage;
         slatScreenGroup_->refresh();
+        break;
+    case SelectionKind::Pergola:
+        page = kPergolaPage;
+        pergolaGroup_->refresh();
+        break;
+    case SelectionKind::Column:
+        page = kColumnPage;
+        columnGroup_->refresh();
+        break;
+    case SelectionKind::Awning:
+        page = kAwningPage;
+        awningGroup_->refresh();
+        break;
+    case SelectionKind::Band:
+        page = kBandPage;
+        bandGroup_->refresh();
         break;
     case SelectionKind::Dormer:
         page = kDormerPage;
@@ -2176,6 +2262,7 @@ void PropertiesPanel::refresh()
     for (QWidget* editor : editors_)
         editor->setEnabled(!readOnly);
     wallHeight_->setEnabled(!readOnly && wallOwnHeight_->isChecked());
+    wallBeam_->setEnabled(!readOnly && wallKind_->currentData().toString() == QLatin1String("open"));
     refreshing_ = false;
 }
 
@@ -2308,6 +2395,7 @@ void PropertiesPanel::refreshNothing()
     lightingGroup_->refresh();
     foundationGroup_->refresh();
     stairCoreGroup_->refresh();
+    belowGroundGroup_->refresh();
     flatsGroup_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;
@@ -2371,6 +2459,12 @@ void PropertiesPanel::refreshWall()
         if (opening.wall == wall->id)
             ++openings;
     wallOpenings_->setText(QString::number(openings));
+    {
+        const QSignalBlocker blocker(wallKind_);
+        wallKind_->setCurrentIndex(wall->kind == plynth::WallKind::Open ? 1 : 0);
+    }
+    setSpin(wallBeam_, wall->beam.value_or(0.0));
+    wallBeam_->setEnabled(!document_.isReadOnly() && wall->kind == plynth::WallKind::Open);
     refreshMaterialRows(kWallPage);
     claddingList_->refresh(*wall);
     straightenButton_->setEnabled(!document_.isReadOnly() && std::abs(wall->bulge) >= plynth::kMinBulge);
@@ -2480,6 +2574,8 @@ void PropertiesPanel::buildOpeningPage()
     editors_.insert(editors_.end(), fillGroup_->editors().begin(), fillGroup_->editors().end());
     fitGroup_ = new OpeningFitGroup(controller_, selection_, grid, this);
     editors_.insert(editors_.end(), fitGroup_->editors().begin(), fitGroup_->editors().end());
+    frameGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::Frame, this);
+    editors_.insert(editors_.end(), frameGroup_->editors().begin(), frameGroup_->editors().end());
     {
         const QString tip = tr("The door or window built into this opening: Automatic picks a fitting catalog asset, "
                                "Built by Plynth makes its own, or choose an asset of the door or window category");
@@ -3016,6 +3112,46 @@ void PropertiesPanel::buildSlatScreenPage()
     makePage(&grid);
     slatScreenGroup_ = new SlatScreenGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : slatScreenGroup_->editors())
+        editors_.push_back(editor);
+}
+
+// The page for a selected pergola: the Pergola group with its height, direction, posts, beams, rafters and materials.
+void PropertiesPanel::buildPergolaPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    pergolaGroup_ = new PergolaGroup(document_, controller_, selection_, grid, this);
+    for (QWidget* editor : pergolaGroup_->editors())
+        editors_.push_back(editor);
+}
+
+// The page for a selected column: the Column group with its place, shape, size, height and material.
+void PropertiesPanel::buildColumnPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    columnGroup_ = new ColumnGroup(document_, controller_, selection_, grid, this);
+    for (QWidget* editor : columnGroup_->editors())
+        editors_.push_back(editor);
+}
+
+// The page for a selected awning: the Awning group with its wall, range, style and size.
+void PropertiesPanel::buildAwningPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    awningGroup_ = new AwningGroup(document_, controller_, selection_, grid, this);
+    for (QWidget* editor : awningGroup_->editors())
+        editors_.push_back(editor);
+}
+
+// The page for a selected band or cornice: the Facade trim group with the list of bands and the fields of the picked one.
+void PropertiesPanel::buildBandPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    bandGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::BandPage, this);
+    for (QWidget* editor : bandGroup_->editors())
         editors_.push_back(editor);
 }
 

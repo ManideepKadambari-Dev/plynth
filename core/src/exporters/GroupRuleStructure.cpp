@@ -2,6 +2,7 @@
 #include "plynth/core/ExportGroups.h"
 
 #include <algorithm>
+#include "plynth/core/Columns.h"
 
 namespace plynth {
 
@@ -24,10 +25,10 @@ public:
         const TrimSettings& trim = project.settings.trim;
         const bool anyTrim = trim.skirting.enabled || trim.cornice.enabled || trim.casing.enabled || trim.sill.enabled;
         for (const Floor& floor : project.plan.floors) {
-            if (!floor.walls.empty()) group.members.push_back({std::string(kKindWalls), floor.id});
+            if (anySolidWall(floor)) group.members.push_back({std::string(kKindWalls), floor.id});
         }
         for (const Floor& floor : project.plan.floors) {
-            if (anyTrim && !floor.walls.empty() && !floor.rooms.empty()) group.members.push_back({std::string(kKindTrim), floor.id});
+            if (anyTrim && anySolidWall(floor) && !floor.rooms.empty()) group.members.push_back({std::string(kKindTrim), floor.id});
         }
         for (const Floor& floor : project.plan.floors) {
             for (const Opening& opening : floor.openings) {

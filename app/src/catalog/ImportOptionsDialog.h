@@ -13,7 +13,7 @@ namespace plynth::app {
 struct ImportOptions {
     int rotateX = 0;
     int rotateY = 0;
-    int bakeSize = 1024;
+    int bakeSize = 0; // 0 follows the largest source image
     bool surfaceBake = true;
 };
 

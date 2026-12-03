@@ -4,8 +4,10 @@
 #include "canvas/SitePaint.h"
 #include "tools/LightStripTool.h"
 
+#include <plynth/core/Awnings.h>
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Canopies.h>
+#include <plynth/core/Columns.h>
 #include <plynth/core/Decks.h>
 #include <plynth/core/StairCores.h>
 #include <plynth/core/Geometry.h>
@@ -14,6 +16,7 @@
 #include <plynth/core/Roofs.h>
 #include <plynth/core/Storeys.h>
 #include <plynth/core/RoomTypes.h>
+#include <plynth/core/Pergolas.h>
 #include <plynth/core/SlatScreens.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/WallGeometry.h>
@@ -234,6 +237,114 @@ void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double
     }
 }
 
+// Turns a column into the outline of its foot in image pixels.
+static OverlayColumn makeOverlayColumn(const plynth::Column& column, double ppm)
+{
+    OverlayColumn out;
+    out.id = fromCore(column.id);
+    out.centre = QPointF(column.x * ppm, column.y * ppm);
+    const plynth::ColumnShape* shape = plynth::findColumnShape(column.shape);
+    if (shape == nullptr) {
+        out.problem = true;
+        out.tip = QObject::tr("Column %1. Its shape %2 is not known, so it is left out of the build.")
+                      .arg(out.id, fromCore(column.shape));
+        return out;
+    }
+    const double turn = column.rotation * std::numbers::pi / 180.0;
+    const double c = std::cos(turn);
+    const double s = std::sin(turn);
+    std::vector<plynth::Vec2> ring;
+    for (const plynth::Vec2& p : shape->section(column.width, column.topWidth.value_or(shape->defaultTopWidth(column.width)), 0.0))
+        ring.push_back({column.x + p.x * c - p.y * s, column.y + p.x * s + p.y * c});
+    out.outline = toPolygon(ring, ppm);
+    out.tip = QObject::tr("Column %1: %2, %3 m wide. Click it to select it.")
+                  .arg(out.id, fromCore(std::string(shape->name())))
+                  .arg(column.width, 0, 'f', 2);
+    return out;
+}
+
+// Turns an awning into its footprint in image pixels.
+OverlayAwning makeOverlayAwning(const plynth::Floor& floor, const plynth::Awning& awning, double ppm)
+{
+    OverlayAwning out;
+    out.id = fromCore(awning.id);
+    const plynth::Wall* wall = plynth::findWall(floor, awning.wall);
+    const plynth::WallCurve curve = wall ? plynth::wallCurve(floor, *wall) : plynth::WallCurve{};
+    if (!wall || !curve.valid || !(curve.length > 0.0)) {
+        out.problem = true;
+        out.tip = QObject::tr("Awning %1. Its wall %2 is gone, so it is left out of the build.").arg(out.id, fromCore(awning.wall));
+        return out;
+    }
+    const plynth::Status valid = plynth::checkAwning(awning);
+    const plynth::AwningRange range = plynth::awningRange(awning, curve.length);
+    const double side = awning.side == plynth::WallSide::Right ? 1.0 : -1.0;
+    const double back = wall->thickness / 2.0;
+    const double front = back + awning.projection;
+    const auto place = [&](double u, double w) {
+        const double at = std::clamp(u, 0.0, curve.length);
+        const plynth::Vec2 base = plynth::pointAlong(curve, at);
+        const plynth::Vec2 away = plynth::rightOf(plynth::tangentAlong(curve, at));
+        return plynth::Vec2{base.x + away.x * side * w, base.y + away.y * side * w};
+    };
+    if (!range.empty()) {
+        const int count = curve.curved ? plynth::arcSegmentCount(curve.radius, std::fabs(curve.sweep) * (range.to - range.from) / curve.length) : 1;
+        std::vector<plynth::Vec2> ring;
+        for (int k = 0; k <= count; ++k)
+            ring.push_back(place(range.from + (range.to - range.from) * k / count, back));
+        for (int k = count; k >= 0; --k)
+            ring.push_back(place(range.from + (range.to - range.from) * k / count, front));
+        out.area = toPolygon(ring, ppm);
+    }
+    QStringList sentences{QObject::tr("Awning %1, %2 m out, %3 m high")
+                              .arg(out.id)
+                              .arg(awning.projection, 0, 'f', 2)
+                              .arg(awning.height, 0, 'f', 2)};
+    if (!valid.ok()) {
+        out.problem = true;
+        sentences << fromCore(valid.message);
+    }
+    if (range.cut) {
+        out.problem = true;
+        sentences << (range.empty() ? QObject::tr("There is no room on the wall, so it is left out of the build.")
+                                    : QObject::tr("It reaches past the wall and is cut to fit."));
+    }
+    out.tip = sentences.join(QLatin1Char('\n'));
+    return out;
+}
+
+// Turns a band or cornice into lines along the outside faces of its walls in image pixels.
+OverlayBand makeOverlayBand(const plynth::Floor& floor, const plynth::FacadeBand& band, double ppm)
+{
+    OverlayBand out;
+    out.id = fromCore(band.id);
+    out.cornice = band.kind == plynth::BandKind::Cornice;
+    for (const plynth::Wall& wall : floor.walls) {
+        if (!band.walls.empty() && std::find(band.walls.begin(), band.walls.end(), wall.id) == band.walls.end())
+            continue;
+        const plynth::WallCurve curve = plynth::wallCurve(floor, wall);
+        if (!curve.valid || !(curve.length > 0.0))
+            continue;
+        const double away = wall.thickness / 2.0 + 0.04;
+        const plynth::Vec2 mid = plynth::pointAlong(curve, curve.length / 2.0);
+        const plynth::Vec2 midRight = plynth::rightOf(plynth::tangentAlong(curve, curve.length / 2.0));
+        for (const double side : {1.0, -1.0}) {
+            const plynth::Vec2 probe{mid.x + midRight.x * side * (away + 0.06), mid.y + midRight.y * side * (away + 0.06)};
+            if (!plynth::roomAt(floor, probe).empty())
+                continue;
+            const int steps = curve.curved ? std::max(2, static_cast<int>(std::ceil(std::fabs(curve.sweep) / 0.1))) : 1;
+            QPolygonF line;
+            for (int k = 0; k <= steps; ++k) {
+                const double at = curve.length * k / steps;
+                const plynth::Vec2 base = plynth::pointAlong(curve, at);
+                const plynth::Vec2 normal = plynth::rightOf(plynth::tangentAlong(curve, at));
+                line << QPointF((base.x + normal.x * side * away) * ppm, (base.y + normal.y * side * away) * ppm);
+            }
+            out.lines.append(line);
+        }
+    }
+    return out;
+}
+
 // Turns a slat screen into the footprints of its slats in image pixels.
 OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth::SlatScreen& screen, double ppm)
 {
@@ -292,6 +403,33 @@ OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth
         sentences << (layout.tooMany ? QObject::tr("It would need too many slats, so it is left out of the build.")
                       : layout.slats.empty() ? QObject::tr("There is no room for a slat, so it is left out of the build.")
                                              : QObject::tr("It reaches past the wall and is cut to fit."));
+    }
+    out.tip = sentences.join(QLatin1Char('\n'));
+    return out;
+}
+
+// Turns a pergola into its outline, posts and rafter lines in image pixels.
+OverlayPergola makeOverlayPergola(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Pergola& pergola,
+                                  double ppm)
+{
+    OverlayPergola out;
+    out.id = fromCore(pergola.id);
+    for (const plynth::PlanXY& p : pergola.outline)
+        out.outline << QPointF(p.x * ppm, p.y * ppm);
+    const plynth::Status valid = plynth::checkPergola(pergola, floor);
+    if (valid.ok()) {
+        for (const plynth::Column& post : plynth::pergolaPosts(plan, floor, pergola))
+            out.posts << QPointF(post.x * ppm, post.y * ppm);
+        for (const plynth::PergolaLine& line : plynth::pergolaRafters(pergola))
+            out.rafters << QLineF(line.from.x * ppm, line.from.y * ppm, line.to.x * ppm, line.to.y * ppm);
+    }
+    QStringList sentences{QObject::tr("Pergola %1, %2 posts, rafters %3 m apart")
+                              .arg(out.id)
+                              .arg(out.posts.size())
+                              .arg(pergola.rafterSpacing, 0, 'f', 2)};
+    if (!valid.ok()) {
+        out.problem = true;
+        sentences << fromCore(valid.message);
     }
     out.tip = sentences.join(QLatin1Char('\n'));
     return out;
@@ -477,6 +615,14 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         overlay.railings.append(makeOverlayRailing(floor, railing, ppm));
     for (const plynth::SlatScreen& screen : floor.slatScreens)
         overlay.slatScreens.append(makeOverlaySlatScreen(floor, screen, ppm));
+    for (const plynth::Pergola& pergola : floor.pergolas)
+        overlay.pergolas.append(makeOverlayPergola(plan, floor, pergola, ppm));
+    for (const plynth::Column& column : floor.columns)
+        overlay.columns.append(makeOverlayColumn(column, ppm));
+    for (const plynth::Awning& awning : floor.awnings)
+        overlay.awnings.append(makeOverlayAwning(floor, awning, ppm));
+    for (const plynth::FacadeBand& band : floor.bands)
+        overlay.bands.append(makeOverlayBand(floor, band, ppm));
 
     if (!floor.dormers.empty()) {
         const std::vector<double> levels = plynth::floorElevations(plan);

@@ -43,6 +43,13 @@ inline constexpr std::string_view kSiteSurfaceIdPrefix = "ss";
 // Stair cores (StairCores.h).
 inline constexpr std::string_view kStairCoreIdPrefix = "sk";
 inline constexpr std::string_view kFlatIdPrefix = "fa";
+// Plan 0.4.0 objects (optional keys of format 10).
+inline constexpr std::string_view kColumnIdPrefix = "cl";
+inline constexpr std::string_view kPergolaIdPrefix = "pg";
+inline constexpr std::string_view kAwningIdPrefix = "aw";
+inline constexpr std::string_view kBandIdPrefix = "bd";
+inline constexpr std::string_view kLightWellIdPrefix = "lw";
+inline constexpr std::string_view kFrameIdPrefix = "fr";
 
 // The characters a new id has after its prefix: digits and lower case letters without i, l, o and u, so none
 // looks like another.
@@ -114,6 +121,11 @@ struct CladdingZone {
     bool operator==(const CladdingZone&) const = default;
 };
 
+// What a wall is built as. Names in files: "solid", "open".
+// Solid: as before. Open: bounds rooms and carries the slab and roof, but no wall is built (no solid, faces, trim,
+// collision or openings); a beam may run along its top.
+enum class WallKind { Solid, Open };
+
 // A wall between two points of the same floor.
 // bulge bends the wall into a circular arc: the signed distance in metres from the middle of the straight
 // line to the middle of the arc. Positive bends it to the right side (see WallSide). 0 is straight.
@@ -130,6 +142,9 @@ struct Wall {
     std::optional<std::string> materialInside;
     std::optional<std::string> materialOutside;
     std::vector<CladdingZone> cladding; // plan format 8
+    // Optional, no format change (absent = as before).
+    WallKind kind = WallKind::Solid;    // "kind", written only when not solid
+    std::optional<double> beam;         // "beam", open walls only: depth of a beam under the ceiling along the wall
 
     bool operator==(const Wall&) const = default;
 };
@@ -183,6 +198,19 @@ struct OpeningTrim {
 // also keep it within half the wall's thickness (checkOpeningFitting, OpeningAssets.h).
 inline constexpr double kMaxOpeningDepth = 1.0;
 
+// A frame standing out from a wall face round an opening: a plain box when profile is empty, a moulding swept
+// round the outline when profile names a trim profile (TrimProfiles.h). Optional, no format change.
+struct OpeningSurround {
+    double depth = 0.25;               // out from the face
+    double width = 0.15;               // band width seen from the front
+    std::optional<WallSide> side;      // empty: the face that looks into no room
+    std::optional<std::string> profile;
+    bool bottom = true;                // false leaves the bottom off (a door, or a sill below)
+    std::optional<std::string> material;
+
+    bool operator==(const OpeningSurround&) const = default;
+};
+
 // A door, window or plain cutout in a wall.
 // offset is measured along the wall's true centre line (along the arc for a curved wall) from its "from"
 // point to the centre of the opening, and width along the same line. sill is the height of the bottom of
@@ -217,6 +245,7 @@ struct Opening {
     OpeningFit fit = OpeningFit::Stretch;
     OpeningTrim trim;
     std::optional<double> depth;
+    std::optional<OpeningSurround> surround; // "surround", written only when set (optional, no format change)
 
     bool operator==(const Opening&) const = default;
 };
@@ -368,6 +397,9 @@ struct Stair {
     std::optional<Id> toFloor;
     std::optional<double> landingStart;
     std::optional<double> landingEnd;
+    // Optional, no format change. True: marked on this floor, the stair descends to the floor below (or to toFloor,
+    // which is then below this floor). Written only when true.
+    bool down = false;
 
     bool operator==(const Stair&) const = default;
 };
@@ -545,6 +577,94 @@ struct Flat {
     bool operator==(const Flat&) const = default;
 };
 
+// A column standing on a floor (Columns.h). shape names an entry of the column shape registry.
+struct Column {
+    Id id;
+    double x = 0.0;
+    double y = 0.0;
+    std::string shape = "round";
+    double width = 0.3;                // diameter or side at the foot
+    std::optional<double> topWidth;    // tapering shapes only; empty is width
+    std::optional<double> height;      // empty: the floor's ceiling height
+    double base = 0.0;                 // height of a plinth block at the foot, 0 none
+    double capital = 0.0;              // height of a capital block at the top, 0 none
+    double rotation = 0.0;
+    std::optional<std::string> material;
+
+    bool operator==(const Column&) const = default;
+};
+
+// A pergola: posts, beams along the outline and rafters across it, open above (Pergolas.h). Edges within
+// kPergolaWallReach of an outer wall face get a ledger on the wall instead of posts.
+struct Pergola {
+    Id id;
+    std::vector<PlanXY> outline;
+    double height = 2.6;               // underside of the beams above the floor's level
+    std::optional<double> direction;   // rafters run along it, degrees like a roof's; empty automatic
+    std::string postShape = "square";  // a column shape
+    double postWidth = 0.15;
+    double postSpacing = 3.0;          // most distance between posts along a free edge
+    double beamDepth = 0.2;
+    double beamWidth = 0.1;
+    double rafterDepth = 0.15;
+    double rafterWidth = 0.05;
+    double rafterSpacing = 0.4;
+    double slatSpacing = 0.0;          // battens across the rafters, 0 none
+    std::optional<std::string> covering; // "slats" (battens) or "glass" (a pane on the rafters); empty none
+    std::optional<std::string> material;
+    std::optional<std::string> postMaterial;
+
+    bool operator==(const Pergola&) const = default;
+};
+
+// An awning on a wall face (Awnings.h). style names an entry of the awning style registry.
+struct Awning {
+    Id id;
+    Id wall;
+    WallSide side = WallSide::Right;
+    std::optional<double> start;       // along the wall like a slat screen's; empty whole wall
+    std::optional<double> end;
+    double height = 2.4;               // where it meets the wall, above the floor's level
+    double projection = 1.2;
+    double pitch = 20.0;               // degrees below level
+    double valance = 0.2;              // the hanging front strip, 0 none
+    std::string style = "sloped";
+    std::optional<std::string> material;
+    std::optional<std::string> frameMaterial;
+
+    bool operator==(const Awning&) const = default;
+};
+
+// A band or a cornice along the outside faces of a floor's walls (FacadeTrim.h). Names in files for kind:
+// "band" (a string course at a height), "cornice" (at the top of the walls).
+enum class BandKind { Band, Cornice };
+
+struct FacadeBand {
+    Id id;
+    BandKind kind = BandKind::Band;
+    std::string profile = "square";    // a trim profile id
+    std::optional<double> height;      // bottom above the floor's level; empty for a cornice: the wall top
+    double profileHeight = 0.2;
+    double profileDepth = 0.1;
+    std::vector<Id> walls;             // empty: every outside face of the floor's solid walls
+    std::optional<std::string> material;
+
+    bool operator==(const FacadeBand&) const = default;
+};
+
+// A light well beside a floor below ground (BelowGround.h): an outline on that floor's plan, dug from ground level
+// down to the floor's level (or depth below ground when set), with retaining walls and an optional grating on top.
+struct LightWell {
+    Id id;
+    std::vector<PlanXY> outline;
+    std::optional<double> depth;
+    double wallThickness = 0.2;
+    bool grating = false;
+    std::optional<std::string> material;
+
+    bool operator==(const LightWell&) const = default;
+};
+
 // One storey. image is a path in UTF-8 with forward slashes, relative to the project folder
 // (for example "plans/floor1.png"). It may be absolute only in memory, before the project is first saved.
 // slabThickness is the slab between this floor's ceiling and the next floor (or the roof): the next floor's
@@ -571,6 +691,12 @@ struct Floor {
     std::vector<LightStrip> lightStrips;
     std::vector<SlatScreen> slatScreens; // written to the file only when there are some
     std::vector<Flat> flats;             // written to the file only when there are some
+    // Plan 0.4.0, each written to the file only when not empty.
+    std::vector<Column> columns;         // "columns"
+    std::vector<Pergola> pergolas;       // "pergolas"
+    std::vector<Awning> awnings;         // "awnings"
+    std::vector<FacadeBand> bands;       // "bands"
+    std::vector<LightWell> lightWells;   // "light_wells"
 
     bool operator==(const Floor&) const = default;
 };
@@ -689,6 +815,29 @@ struct StairCore {
     bool operator==(const StairCore&) const = default;
 };
 
+// A projecting frame on a span of a wall over a range of floors (FacadeTrim.h, issue 128): one deep box, open in
+// the middle, standing out from one face of the wall. wall is a wall of fromFloor that gives the face and the span:
+// start and end are metres along its centre line. The frame reaches from the level of fromFloor to the top of
+// the slab of toFloor (the level of the floor above it), so it joins the slabs it passes. depth is how far it
+// stands out from the face, thickness the width of each side seen from the front. top and bottom say whether the
+// top and bottom sides are there. Optional, written to the file only when there are some.
+struct FacadeFrame {
+    Id id;
+    Id wall;
+    double start = 0.0;
+    double end = 1.0;
+    std::optional<WallSide> side;      // empty: the face that looks into no room
+    Id fromFloor;
+    Id toFloor;
+    double depth = 0.6;
+    double thickness = 0.3;
+    bool top = true;
+    bool bottom = true;
+    std::optional<std::string> material;
+
+    bool operator==(const FacadeFrame&) const = default;
+};
+
 // Everything the user marks on the plan. Saved as plan.json. Floors are listed from the lowest up.
 // roof is the default for every roof section without an entry of its own in roofSections.
 // groundFloor (plan format 8) is the floor at ground level; floors below it in plan order lie below the ground,
@@ -703,6 +852,8 @@ struct Plan {
     Foundation foundation;
     // Optional: written to the file only when there are some. A plan without cores builds as before.
     std::vector<StairCore> stairCores;
+    // Optional like stairCores: projecting frames over a range of floors.
+    std::vector<FacadeFrame> frames;
 
     bool operator==(const Plan&) const = default;
 };
@@ -733,6 +884,10 @@ const RoofSection* findRoofSection(const Plan& plan, std::string_view id);
 // Finds a stair core by its id. Null when there is none.
 StairCore* findStairCore(Plan& plan, std::string_view id);
 const StairCore* findStairCore(const Plan& plan, std::string_view id);
+
+// Finds a projecting frame by its id. Null when there is none.
+FacadeFrame* findFrame(Plan& plan, std::string_view id);
+const FacadeFrame* findFrame(const Plan& plan, std::string_view id);
 
 // Find one object on a floor by its id. Null when there is none.
 Point* findPoint(Floor& floor, std::string_view id);
@@ -829,6 +984,16 @@ SlatScreen* findSlatScreen(Floor& floor, std::string_view id);
 const SlatScreen* findSlatScreen(const Floor& floor, std::string_view id);
 Flat* findFlat(Floor& floor, std::string_view id);
 const Flat* findFlat(const Floor& floor, std::string_view id);
+Column* findColumn(Floor& floor, std::string_view id);
+const Column* findColumn(const Floor& floor, std::string_view id);
+Pergola* findPergola(Floor& floor, std::string_view id);
+const Pergola* findPergola(const Floor& floor, std::string_view id);
+Awning* findAwning(Floor& floor, std::string_view id);
+const Awning* findAwning(const Floor& floor, std::string_view id);
+FacadeBand* findBand(Floor& floor, std::string_view id);
+const FacadeBand* findBand(const Floor& floor, std::string_view id);
+LightWell* findLightWell(Floor& floor, std::string_view id);
+const LightWell* findLightWell(const Floor& floor, std::string_view id);
 
 // Finds a cladding zone by its id, with the wall that holds it. Null when there is none.
 CladdingZone* findCladding(Floor& floor, std::string_view id, Wall** wall = nullptr);
@@ -880,6 +1045,12 @@ std::string_view stairTurnName(StairTurn turn);
 
 // The stair turn for a name used in files. Empty when the name is unknown.
 std::optional<StairTurn> stairTurnFromName(std::string_view name);
+
+// The names used in files for a wall kind and a band kind, and the kind for a name. Empty for an unknown name.
+std::string_view wallKindName(WallKind kind);
+std::optional<WallKind> wallKindFromName(std::string_view name);
+std::string_view bandKindName(BandKind kind);
+std::optional<BandKind> bandKindFromName(std::string_view name);
 
 // The name used in files for an opening fit, and the fit for a name. Empty for an unknown name.
 std::string_view openingFitName(OpeningFit fit);

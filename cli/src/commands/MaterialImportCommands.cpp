@@ -629,7 +629,8 @@ std::vector<CommandSpec> materialImportCommands() {
             ->type_name("channel=number");
         sub.add_option("--normal", options->normal, "How the normal map is built. Default: auto.")
             ->type_name("auto|opengl|directx");
-        sub.add_option("--bake-size", options->bakeSize, "Size in pixels of maps made from a .blend file.")
+        sub.add_option("--bake-size", options->bakeSize, "Pixels across maps made from a .blend file: 0 follows the largest source image (at least 2048 for a "
+                       "procedural material), or a power of two from 256 to 8192. Default: 0.")
             ->type_name("pixels");
         sub.add_flag("--keep", options->keep, "Keep a zip after it was imported.");
         sub.add_flag("--skip-existing", options->skipExisting,

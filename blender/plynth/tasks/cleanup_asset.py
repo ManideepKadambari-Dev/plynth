@@ -4,7 +4,7 @@ from ..jobs import WorkerError, progress
 from ..registry import TASKS
 
 SOURCE_FORMATS = ("blend", "fbx", "obj", "gltf", "zip")
-BAKE_SIZES = (256, 512, 1024, 2048, 4096)
+BAKE_SIZES = (0, 256, 512, 1024, 2048, 4096, 8192)
 
 
 # Checks the params of the job and fills in nothing: a missing or wrong field is a bad_job.
@@ -27,8 +27,9 @@ def check_params(params):
         raise WorkerError("bad_job", "surface_bake must be true or false.")
     if not isinstance(params.get("triangle_warning"), int):
         raise WorkerError("bad_job", "The job has no triangle warning limit.")
-    if params.get("bake_size", 1024) not in BAKE_SIZES:
-        raise WorkerError("bad_job", "The bake size must be 256, 512, 1024, 2048 or 4096.")
+    if params.get("bake_size", 0) not in BAKE_SIZES:
+        raise WorkerError("bad_job", "The bake size must be 0 (match the source), 256, 512, 1024, 2048, 4096 or "
+                          "8192.")
     if not isinstance(params.get("thumbnail"), dict):
         raise WorkerError("bad_job", "The job has no thumbnail settings.")
 

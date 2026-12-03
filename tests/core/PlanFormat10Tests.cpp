@@ -51,11 +51,11 @@ Plan planWithCoreAndFlat()
 
 }
 
-TEST_CASE("a plan with a stair core and a flat is written as version 10 and matches the schema", "[core][json][format10]")
+TEST_CASE("a plan with a stair core and a flat is written as the current version and matches the schema", "[core][json][format10]")
 {
     const Plan plan = planWithCoreAndFlat();
     const Json json = planToJson(plan);
-    CHECK(json["version"] == 10);
+    CHECK(json["version"] == 11);
     CHECK(json.contains("stair_cores"));
     CHECK(json["floors"][0].contains("flats"));
     CHECK(json["floors"][0]["stairs"][0]["to_floor"] == "f3");
@@ -67,20 +67,20 @@ TEST_CASE("a plan with a stair core and a flat is written as version 10 and matc
     const PlanRead read = planFromJson(Json::parse(json.dump(2)));
     test::requireOk(read.status);
     CHECK(read.plan == plan);
-    CHECK(read.fileVersion == 10);
+    CHECK(read.fileVersion == 11);
     CHECK_FALSE(read.migrated);
 }
 
 TEST_CASE("a plan without cores and flats writes neither key", "[core][json][format10]")
 {
     const Json json = planToJson(test::fullPlan());
-    CHECK(json["version"] == 10);
+    CHECK(json["version"] == 11);
     CHECK_FALSE(json.contains("stair_cores"));
     for (const Json& floor : json["floors"]) CHECK_FALSE(floor.contains("flats"));
     CHECK(schemaProblem("plan.schema.json", plain(json)) == "");
 }
 
-TEST_CASE("a version 9 plan opens at 10 with no cores and no flats and is written as version 10", "[core][json][format10][migrate]")
+TEST_CASE("a version 9 plan opens with no cores and no flats and is written as the current version", "[core][json][format10][migrate]")
 {
     Json json = planToJson(test::fullPlan());
     json["version"] = 9;
@@ -95,21 +95,21 @@ TEST_CASE("a version 9 plan opens at 10 with no cores and no flats and is writte
     for (const Floor& floor : read.plan.floors) CHECK(floor.flats.empty());
 
     const Json again = planToJson(read.plan);
-    CHECK(again["version"] == 10);
+    CHECK(again["version"] == 11);
     CHECK(schemaProblem("plan.schema.json", plain(again)) == "");
 
     Json newer = planToJson(test::fullPlan());
-    newer["version"] = 11;
+    newer["version"] = 12;
     CHECK(planFromJson(newer).status.code == ErrorCode::UnsupportedVersion);
 }
 
 TEST_CASE("the step from 9 to 10 adds nothing", "[core][json][format10][migrate]")
 {
     const auto steps = planMigrations();
-    REQUIRE(steps.size() == 9);
-    CHECK(steps.back().fromVersion == 9);
+    REQUIRE(steps.size() == 10);
+    CHECK(steps[8].fromVersion == 9);
     Json json = Json::parse(R"({"format":"plynth-plan","version":9,"floors":[{"id":"f1"}]})");
     const Json before = json;
-    test::requireOk(steps.back().step(json));
+    test::requireOk(steps[8].step(json));
     CHECK(json == before);
 }

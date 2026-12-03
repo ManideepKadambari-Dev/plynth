@@ -26,7 +26,9 @@ WEIGHT = "bevel_weight_edge"
 CUT_LAYER = "plynth_kit_cut"
 FILL_SLOTS = {"door": ("door", "frame", "handle"), "window": ("frame", "glass"),
               "sliding_door": ("door", "frame", "glass", "handle"), "fixed_window": ("frame", "glass"),
-              "glass_wall": ("frame", "glass")}
+              "glass_wall": ("frame", "glass"), "garage_door": ("door", "frame", "glass", "handle"),
+              "roller_shutter": ("door", "frame", "handle"), "bifold_door": ("door", "frame", "glass", "handle"),
+              "double_door": ("door", "frame", "glass", "handle"), "shop_front": ("frame", "glass")}
 NEUTRAL_LOOKS = (("Exterior", "Wall_Outside"), ("Top", "Wall_Top"), ("Reveal", "Reveal"), ("Door", "Door"),
                  ("Frame", "Frame"), ("Glass", "Glass"), ("Handle", "Handle"))
 

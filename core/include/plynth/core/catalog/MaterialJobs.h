@@ -36,7 +36,7 @@ using Json = nlohmann::ordered_json;
 //               "maps": {"base_color": "D:/in/oak/oak_col.jpg"}, "values": {"metallic": 0.0},
 //               "normal": "auto"},
 //    "output_folder": "D:/Library/materials/.staging/material-3f9a07c1/item",
-//    "tile_size": {"width": 2.0, "height": 2.0} or null, "bake_size": 1024,
+//    "tile_size": {"width": 2.0, "height": 2.0} or null, "bake_size": 0 (auto) or 1024,
 //    "thumbnail": {"render": true, "size": 512, "background": [0.0549, 0.0667, 0.0863]}}
 //   kind "texture_set": path is a folder, a zip (unpacked by the worker) or one image file; images are matched
 //     to channels by their names (the worker's name table), material.json next to them is read, and maps and
@@ -65,9 +65,18 @@ using Json = nlohmann::ordered_json;
 // map_size_mismatch, visible_seams (the opposite edges of a baked or given map differ, so it may not tile),
 // low_resolution (fewer than kLowResolutionPixelsPerMetre base color pixels per metre).
 
-inline constexpr int kDefaultBakeSize = 1024;
+// A bake size of kAutoBakeSize (0) lets the worker follow the largest image the material reads, so a 4K material
+// stays 4K; a material with no image gets at least 2048. Any other size is used as given.
+inline constexpr int kAutoBakeSize = 0;
+inline constexpr int kDefaultBakeSize = kAutoBakeSize;
 inline constexpr int kMinBakeSize = 256;
-inline constexpr int kMaxBakeSize = 4096;
+inline constexpr int kMaxBakeSize = 8192;
+
+// Says whether a bake size is kAutoBakeSize or a power of two from kMinBakeSize to kMaxBakeSize.
+inline constexpr bool isValidBakeSize(int size)
+{
+    return size == kAutoBakeSize || (size >= kMinBakeSize && size <= kMaxBakeSize && (size & (size - 1)) == 0);
+}
 inline constexpr int kLowResolutionPixelsPerMetre = 256;
 
 // The material thumbnail: a sphere 1 m across on the left and a flat tile 1 m square

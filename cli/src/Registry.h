@@ -47,6 +47,11 @@ std::vector<CommandSpec> railingCommands();
 std::vector<CommandSpec> roofCommands();
 std::vector<CommandSpec> canopyCommands();
 std::vector<CommandSpec> slatScreenCommands();
+std::vector<CommandSpec> columnCommands();
+std::vector<CommandSpec> awningCommands();
+std::vector<CommandSpec> facadeTrimCommands();
+std::vector<CommandSpec> frameCommands();
+std::vector<CommandSpec> pergolaCommands();
 std::vector<CommandSpec> stairCoreCommands();
 std::vector<CommandSpec> flatCommands();
 std::vector<CommandSpec> dormerCommands();
@@ -83,6 +88,7 @@ std::vector<CommandSpec> variationCommands();
 std::vector<CommandSpec> guideCommands();
 std::vector<CommandSpec> updateCommands();
 std::vector<CommandSpec> agentGuideCommands();
+std::vector<CommandSpec> lightWellCommands();
 
 // All commands in the order help lists them.
 const std::vector<CommandSpec>& allCommands();

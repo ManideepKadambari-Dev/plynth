@@ -341,7 +341,7 @@ TEST_CASE("a gable canopy sits on its slab with gables, covering hulls and the s
     const double rise = std::tan(30.0 * 3.14159265358979323846 / 180.0);
     CHECK(areaInSlot(*part, "Roof") == Approx(6.0));
     CHECK(areaInSlot(*part, "Soffit") >= 6.0 - 1e-6);
-    CHECK(facesInSlot(*part, "Exterior_Wall") >= 2);
+    CHECK(facesInSlot(*part, "Exterior_Wall") == 0);
     CHECK(lowest(*part) == Approx(2.7));
     CHECK(highest(*part) == Approx(2.95 + rise));
     REQUIRE(part->hulls.size() == 2);
@@ -357,6 +357,34 @@ TEST_CASE("a gable canopy sits on its slab with gables, covering hulls and the s
     CHECK(highest(*thinPart) == Approx(2.7 + kRoofThickness + rise));
 }
 
+TEST_CASE("a shed canopy is a closed shell with its sides in the fascia slot", "[core][canopies]") {
+    Project project = houseProject();
+    for (const char* type : {"shed", "gable", "flat"}) {
+        Canopy c = canopyOver("cn1", 6.0, 0.0, 9.0, 3.0);
+        c.roof.type = type;
+        c.roof.pitch = 10.0;
+        project.plan.floors[0].canopies = {c};
+        const BuildPlan plan = makeBuildPlan(project, {});
+        const BuildPart* part = partNamed(plan, 0, "f1_cn1_Canopy");
+        REQUIRE(part);
+        double sx = 0.0, sy = 0.0, sz = 0.0;
+        for (const PartFace& face : part->faces) {
+            for (std::size_t i = 0; i < face.outline.size(); ++i) {
+                const Vec3& a = face.outline[i];
+                const Vec3& b = face.outline[(i + 1) % face.outline.size()];
+                sx += 0.5 * (a.y * b.z - a.z * b.y);
+                sy += 0.5 * (a.z * b.x - a.x * b.z);
+                sz += 0.5 * (a.x * b.y - a.y * b.x);
+            }
+        }
+        INFO(type);
+        CHECK(std::abs(sx) < 1e-6);
+        CHECK(std::abs(sy) < 1e-6);
+        CHECK(std::abs(sz) < 1e-6);
+        CHECK(facesInSlot(*part, "Exterior_Wall") == 0);
+    }
+}
+
 TEST_CASE("a gable canopy against the house has no gable fill on the wall", "[core][canopies]") {
     Project project = houseProject();
     Canopy c = canopyOver("cn1", 1.0, 4.0, 3.0, 7.0);
@@ -367,7 +395,7 @@ TEST_CASE("a gable canopy against the house has no gable fill on the wall", "[co
     const BuildPlan plan = makeBuildPlan(project, {});
     const BuildPart* part = partNamed(plan, 0, "f1_cn1_Canopy");
     REQUIRE(part);
-    CHECK(facesInSlot(*part, "Exterior_Wall") == 1);
+    CHECK(facesInSlot(*part, "Exterior_Wall") == 0);
     for (const PartFace& face : part->faces) CHECK_FALSE(standsAt(face, -4.1));
 }
 

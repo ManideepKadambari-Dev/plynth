@@ -78,6 +78,9 @@ public:
     // For checks: adds a slat screen on the left or right face of a wall of the shown floor and selects it. False
     // when it was refused.
     bool placeSlatScreen(const plynth::Id& wall, plynth::WallSide side);
+    // For checks: adds an awning on the left or right face of a wall of the shown floor and selects it. False when
+    // it was refused.
+    bool placeAwning(const plynth::Id& wall, plynth::WallSide side);
     // For checks: switches to the Deck tool and shows an outline being drawn, in metres, with the cursor at its
     // last corner. False when the tool is not available.
     bool showDeckDraft(const std::vector<plynth::Vec2>& corners);

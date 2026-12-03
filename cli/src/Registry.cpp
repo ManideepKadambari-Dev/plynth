@@ -8,10 +8,10 @@ const std::vector<CommandSpec>& allCommands() {
     static const std::vector<CommandSpec> commands = [] {
         std::vector<CommandSpec> all;
         for (auto* group : {&versionCommands, &helpCommands, &projectCommands, &scaleCommands, &pointCommands,
-                             &wallCommands, &claddingCommands, &openingCommands, &floorCommands, &stairCommands, &deckCommands, &railingCommands, &roofCommands, &canopyCommands, &slatScreenCommands, &stairCoreCommands, &flatCommands, &dormerCommands,
+                             &wallCommands, &claddingCommands, &openingCommands, &floorCommands, &stairCommands, &deckCommands, &railingCommands, &roofCommands, &canopyCommands, &slatScreenCommands, &columnCommands, &awningCommands, &facadeTrimCommands, &frameCommands, &pergolaCommands, &stairCoreCommands, &flatCommands, &dormerCommands,
                              &roomCommands, &furnishCommands, &styleCommands, &selectCommands, &lightCommands, &lightStripCommands, &lightingCommands, &siteCommands, &foundationCommands, &trimCommands, &variationCommands, &detectCommands, &sessionCommands, &settingsCommands,
                              &libraryCommands, &assetCommands, &doctorCommands, &blenderCommands, &importCommands, &itemCommands, &buildCommands, &exportCommands, &linkCommands, &materialCommands,
-                             &materialCatalogCommands, &materialImportCommands, &generatorCommands, &renderCommands, &packCommands, &guideCommands, &agentGuideCommands, &updateCommands}) {
+                             &materialCatalogCommands, &materialImportCommands, &generatorCommands, &renderCommands, &packCommands, &guideCommands, &agentGuideCommands, &updateCommands, &lightWellCommands}) {
             for (auto& spec : group()) {
                 all.push_back(std::move(spec));
             }

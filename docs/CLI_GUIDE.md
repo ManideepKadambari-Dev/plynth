@@ -513,6 +513,7 @@ Every answer that shows a wall has the same shape (the "wall entry"):
 - `thickness` is in metres.
 - `height` is the wall's own height, or `null` when it uses the ceiling height of its floor.
 - `height_used` is the height that applies: the own height, or else the floor's ceiling height.
+- `kind` and `beam` are only there for an open wall: `"open"` and the beam depth or null.
 - `bulge` is how far the middle of the wall is bent away from the straight line, in metres. 0 is straight. See `wall set`.
 - `length` is the length along the wall, along the curve when it is bent, in metres.
 - `radius` is the radius of the arc, or `null` for a straight wall.
@@ -605,9 +606,12 @@ Changes a wall. Give at least one option. Options you leave out keep their value
 | `--thickness <metres>` | New thickness. Above zero. |
 | `--height <metres\|none>` | The wall's own height, or `none` to use the floor's ceiling height again. Above zero. |
 | `--bulge <metres>` | Bend the wall. Positive bends it to the right, negative to the left. 0 makes it straight. |
+| `--kind <solid or open>` | What the wall is built as. An open wall bounds rooms and carries the slab and roof but is not built. See Columns and open walls. |
+| `--beam <metres\|none>` | Depth of a beam along the top of an open wall, 0.05 to 2, or `none`. Only for an open wall, and not deeper than the wall is high. |
 
 ```
 plynth wall set w3 --bulge 0.5
+plynth wall set w1 --kind open --beam 0.3
 ```
 
 ```json
@@ -819,6 +823,7 @@ Adds a stair to a floor. It climbs to the next floor up in the plan, and its ste
 | `--cheeks on\|off` | Solid side walls along both sides of a straight flight. Default `off`. |
 | `--railing on\|off` | Build the stair's railings. Default `on`. |
 | `--to-floor <id\|none>` | Run this stair up to this floor: a lined up flight of the same stair stands on every floor in between, with a hole through every slab. It must be a floor above the next one. Default `none`: the stair reaches the next floor only. See "One stair over several floors" below. |
+| `--down` | Mark the stair down: it stands on the floor below this one and climbs to this floor, as a stair of the floor below with the same place. Needs a floor below, and cannot be combined with `--rise` or `--to-floor` (`invalid_value`). A stair marked down on the lowest floor is not built and gets the `stair_down_no_floor` error. `stair set` takes `--up` to mark it up again. `stair list` shows `"down":true` only for such a stair. |
 | `--landing-start <metres\|none>` | Depth of a flat landing before the first step, from 0.6 to 3. See "Landings" below. |
 | `--landing-end <metres\|none>` | Depth of a flat landing after the last step, from 0.6 to 3. |
 | `--asset <id>` | Build the stair from this catalog asset instead of its steps. See "Stairs from the catalog" below. |
@@ -864,6 +869,8 @@ A stair that has a problem with severity `warning` is still added. Refusals, wit
 | `stair_cheeks_not_straight` | warning | Cheeks were asked for on a type that is not `straight`. The steps are built without them. |
 | `stair_to_floor_unknown` | warning | The stair's `--to-floor` is not a floor of the plan. The extra flights are left out and the stair reaches the next floor only. |
 | `stair_to_floor_not_above` | warning | The stair's `--to-floor` is not above the stair's floor. Handled like `stair_to_floor_unknown`. |
+| `stair_down_no_floor` | error | A stair marked `--down` is on the lowest floor, so there is no floor below it. It is not built. |
+| `opening_below_ground` | warning | An opening on a floor below ground has the earth against its outside face. The `object` is the opening. Move it to an inner wall or dig a light well (`lightwell add`) in front of it. |
 | `stair_not_lined_up` | warning | A flight on a floor in between has another number of risers or another outline than the flight on the stair's floor, because the floors differ in height. The message names the floor. |
 | `stair_overlaps_stair` | warning | A flight of a stair that reaches over several floors lies over another stair of an in between floor. |
 | `ramp_too_steep` | error | A ramp climbs more than 15 cm for each metre of its length. It is left out of the build. |
@@ -1571,6 +1578,377 @@ Lists the screens of every floor, or of one floor with `--floor <id>`, as `{"sla
 | `slat_screen_outside_wall` | warning | The range or top reaches past the wall, so the screen is cut to fit, or nothing is left and it is left out. |
 | `slat_screen_too_many` | warning | More than 2000 slats would fit. The screen is left out. |
 
+### Columns and open walls
+
+A column stands on a floor at a point, from the floor's level up to its height. The default height is the floor's ceiling height, so a column carries the slab or roof above it. A column is made of a shaft, an optional square plinth at the foot (`--base`) and an optional square capital at the top (`--capital`). The shaft has one of the registered shapes: `round`, `square`, `tapered` (a round column that narrows toward the top) and `octagon`. `column list` shows the shapes. The build makes each column one object named `<floor>_<column>_Column` with plain mesh, in the outside wall look unless the column has a material, with collision over the whole column.
+
+A wall can be open instead of solid. An open wall still bounds rooms and carries the slab and roof, but the build makes no wall there: no faces, no trim, no collision, no openings. A beam can run along its top. Use it for a veranda, a car park or a porch held up by columns. The slab and the roof reach the outer face of an open wall as they do for any wall. A door or window on a wall that is open is left out of the build, with the warning `opening_on_open_wall`. A beam is the object `<floor>_<wall>_Beam`.
+
+A free standing roof on columns is a canopy: draw the canopy over the columns. Columns within 0.3 m of the canopy's outline count as its posts, so the build does not report `canopy_unsupported`.
+
+A column entry looks like this:
+
+| Field | Meaning |
+|---|---|
+| `id`, `floor` | The column and its floor. |
+| `x`, `y` | The place on the plan, in metres. |
+| `shape` | `round`, `square`, `tapered` or `octagon`. |
+| `width` | Diameter or side at the foot, 0.05 to 2. |
+| `top_width` | Width at the top, or null for the shape's own (the same as `width`, three quarters of it for `tapered`). |
+| `height`, `height_used` | The own height, or null; and the height that applies. |
+| `base`, `capital` | Heights of the plinth and capital blocks, 0 to 2. |
+| `rotation` | Degrees. |
+| `material` | A library material, or null. |
+| `problems` | The build problems about this column. |
+
+### column add
+
+Adds a column.
+
+| Option | Meaning |
+|---|---|
+| `--x <metres>`, `--y <metres>` | Required. The place on the plan. |
+| `--floor <id>` | The floor. Default: the first floor. |
+| `--shape <id>` | Default `round`. |
+| `--width <metres>` | Default 0.3. |
+| `--top-width <metres>` | Width at the top. |
+| `--height <metres>` | Default: the floor's ceiling height. |
+| `--base <metres>`, `--capital <metres>` | Plinth and capital heights. Default 0. |
+| `--rotation <degrees>` | Default 0. |
+| `--material <id>` | A library material. |
+| `--library <folder>` | The library the material is checked in. Default: the one in the settings. |
+
+```
+plynth column add --x 1 --y 1
+plynth column add --x 4 --y 1 --shape tapered --width 0.4 --base 0.2 --capital 0.2
+```
+
+An unknown floor is `not_found`, an unknown shape or a value out of range `invalid_value`. The answer is the column entry.
+
+### column set
+
+Changes a column. Give its id and at least one option of `column add` except `--floor`. What you leave out stays. `--top-width none`, `--height none` and `--material none` clear the value. All changes are one step. An unknown column is `not_found`.
+
+```
+plynth column set cl1 --x 2 --y 1.5 --shape square
+```
+
+### column remove
+
+Removes a column. An unknown column is `not_found`.
+
+```
+plynth column remove cl1
+```
+
+### column list
+
+Lists the columns of every floor, or of one floor with `--floor <id>`, and the column shapes, as `{"columns":[...],"shapes":[{"id":"round","name":"Round"},...]}`.
+
+**Column and open wall problem codes.** The entry lists them, and `build --check` and the build report list them.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `column_inside_wall` | warning | The column's centre lies inside a solid wall. It is built anyway. The `object` is the column. |
+| `column_unknown_shape` | warning | The shape is not registered. The column is left out. |
+| `open_wall_beam_too_deep` | warning | The beam is deeper than the wall is high, so it is cut to the wall's height. The `object` is the wall. |
+| `opening_on_open_wall` | warning | The opening is on an open wall, so it is left out. The `object` is the opening. |
+
+### Pergolas
+
+A pergola is an open frame over an outline: posts, beams along the outline and rafters across it. Nothing covers it, so the sky shows between the rafters. Use it over a terrace, a deck or a patio.
+
+The beams run along every edge of the outline, with their underside `--height` above the floor's level. Posts stand under the beams, one at each corner and more along an edge so that no two are further apart than `--post-spacing`. The post shape is a column shape (`column list`). An edge that lies within 0.3 m of a solid wall gets no posts: its beam is a ledger fixed to the wall, and the corner where a free edge meets it still gets a post. Rafters run along `--direction` (degrees on the plan) at `--rafter-spacing` or less between centres, on top of the beams and cut to the outline. With automatic direction they run across the longest edge, so they span the short way. `--slat-spacing` above 0 lays battens, as wide and deep as a rafter, across the rafters on top of them, that far apart (the gap).
+
+The build makes each pergola one object named `<floor>_<pergola>_Pergola` with plain mesh, in the deck look (or the pergola's material), with collision over the posts and the beams. Posts take `--post-material`, or the beams' look when it is not set. A plan without pergolas is built exactly as before.
+
+A pergola entry looks like this:
+
+| Field | Meaning |
+|---|---|
+| `id`, `floor` | The pergola and its floor. |
+| `outline` | The points on the plan, `[[x, y], ...]` in metres. |
+| `height` | Underside of the beams above the floor, 1 to 8. |
+| `direction`, `direction_used` | The own direction in degrees, or null; and the direction that applies. |
+| `post_shape`, `post_width`, `post_spacing` | The posts. |
+| `beam_depth`, `beam_width` | The beams along the outline. |
+| `rafter_depth`, `rafter_width`, `rafter_spacing` | The rafters. |
+| `slat_spacing` | Gap between battens, 0.02 or more, 0 for none. |
+| `covering` | `slats`, `glass`, or null for none. |
+| `material`, `post_material` | Library materials, or null. |
+| `posts`, `ledger_edges`, `rafters`, `battens` | How many of each the build makes. |
+| `problems` | The build problems about this pergola. |
+
+### pergola add
+
+Adds a pergola.
+
+| Option | Meaning |
+|---|---|
+| `--points <x,y ...>` | The outline on the plan, three or more points in metres. Required. |
+| `--floor <id>` | The floor. Default: the first floor. |
+| `--height <m>` | Underside of the beams above the floor, 1 to 8. Default 2.6. |
+| `--direction <degrees or auto>` | The way the rafters run. Default `auto`. |
+| `--post-shape <id>` | A column shape. Default `square`. |
+| `--post-width <m>`, `--post-spacing <m>` | Post width (default 0.15) and most distance between posts (default 3). |
+| `--beam-depth <m>`, `--beam-width <m>` | Beam size. Defaults 0.2 and 0.1. |
+| `--rafter-depth <m>`, `--rafter-width <m>`, `--rafter-spacing <m>` | Rafter size and most distance between centres. Defaults 0.15, 0.05 and 0.4. |
+| `--slat-spacing <m>` | Gap between battens laid across the rafters, 0.02 or more. Default 0, none. |
+| `--covering <none, slats or glass>` | What lies on top of the rafters. `slats` lays battens (gap `--slat-spacing`, 0.05 when it is 0); `glass` puts one pane on the rafters, in the glass look, with no collision. Default `none`. |
+| `--material <id>`, `--post-material <id>` | Library materials. |
+
+```
+plynth pergola add --points 0,0 4,0 4,3 0,3
+plynth pergola add --points 0,0 6,0 6,4 0,4 --post-shape round --post-width 0.2 --slat-spacing 0.2
+```
+
+An unknown floor is `not_found`. An outline that crosses itself, has no area or needs too many posts or rafters, an unknown post shape, or a value out of range is `invalid_value`. The answer is the pergola entry.
+
+### pergola set
+
+Changes a pergola. Give its id and at least one option of `pergola add` except `--floor`. What you leave out stays. `--direction auto` and `--material none` clear the value. All changes are one step. An unknown pergola is `not_found`.
+
+```
+plynth pergola set pg1 --height 2.8 --rafter-spacing 0.3
+```
+
+### pergola remove
+
+Removes a pergola. An unknown pergola is `not_found`.
+
+### pergola list
+
+Lists the pergolas of every floor, or of one floor with `--floor <id>`, as `{"pergolas":[...]}`.
+
+**Pergola problem codes.** The entry lists them, and `build --check` and the build report list them.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `pergola_outline_invalid` | error | The outline has fewer than three points, no area, or crosses itself. The pergola is left out. |
+| `pergola_too_many_parts` | error | It would need more than 200 posts or 400 rafters or battens. The pergola is left out. Use wider spacing. |
+| `pergola_post_shape_unknown` | warning | The post shape is not registered. The pergola has no posts. |
+
+### Awnings
+
+An awning is a cover that stands out from one face of a wall, for example over a shop front or a door. It is built from the pieces of its style: cloth, a hanging valance and a frame, as closed solids joined into one object, `<floor>_<id>_Awning`. The styles are `sloped` (the cloth falls from the wall to the front by `--pitch`), `box` (a closed box of cloth) and `dome` (a quarter dome; the pitch is not used). `awning styles` lists them. An awning has no collision. The awning commands follow the edit rules of every command that changes the plan; `awning list` and `awning styles` only read.
+
+An awning entry looks like this:
+
+```json
+{"id":"aw1","floor":"f1","wall":"w1","side":"left","start":null,"end":null,"height":2.4,"projection":1.2,"pitch":20.0,"valance":0.2,"style":"sloped","material":null,"frame_material":null,"problems":[]}
+```
+
+| Field | Meaning |
+|---|---|
+| `wall`, `side` | The wall and the face of it the awning stands on, `left` or `right` seen from the wall's first point toward its second. |
+| `start`, `end` | The stretch of wall covered, in metres along the wall. `null` is the wall's start or end. |
+| `height` | Where the awning meets the wall, above the floor's level. |
+| `projection` | How far it stands out from the wall face. |
+| `pitch` | How steeply it falls toward the front, in degrees. |
+| `valance` | The depth of the strip that hangs from the front edge. 0 for none. |
+| `style` | An awning style id. |
+| `material`, `frame_material` | Library materials for the cloth and the frame, or `null` for the neutral look and the project's frame default. |
+| `problems` | The build problems about this awning. |
+
+### awning add
+
+Adds an awning on a wall face.
+
+| Option | Meaning |
+|---|---|
+| `--wall <id>` | Required. The wall of the awning. |
+| `--side <left or right>` | The wall face. Default `right`. |
+| `--start <metres>`, `--end <metres>` | The stretch of wall covered. Default: the whole wall. |
+| `--height <metres>` | Where it meets the wall, 0.5 to 20. Default 2.4. |
+| `--projection <metres>` | How far it stands out, 0.2 to 4. Default 1.2. |
+| `--pitch <degrees>` | 0 to 60. Default 20. |
+| `--valance <metres>` | 0 to 1. Default 0.2. |
+| `--style <id>` | A style from `awning styles`. Default `sloped`. |
+| `--material <id or none>`, `--frame-material <id or none>` | Library materials. |
+| `--library <folder>` | The library the materials are checked in. Default: the one in the settings. |
+
+```
+plynth awning add --wall w1 --side left
+plynth awning add --wall w1 --side left --start 1 --end 3 --height 2.8 --projection 1.6 --style dome
+```
+
+An unknown wall is `not_found`, a bad value or an unknown style `invalid_value`, a side that is not `left` or `right` `bad_arguments`. The answer is the awning entry.
+
+### awning set
+
+Changes an awning. Give its id and at least one option of `awning add`. What you leave out stays. `--full-length` clears `--start` and `--end`, and `--material none` or `--frame-material none` clears a material. All changes are one step. An unknown awning is `not_found`.
+
+```
+plynth awning set aw1 --projection 2 --style box
+```
+
+### awning remove
+
+Removes an awning. An unknown awning is `not_found`.
+
+```
+plynth awning remove aw1
+```
+
+### awning list
+
+Lists the awnings of every floor, or of one floor with `--floor <id>`, as `{"awnings":[...]}`.
+
+### awning styles
+
+Lists the awning styles as `{"styles":[{"id":"box","name":"Box"},...]}`.
+
+**Awning problem codes.** The entry lists them, and `build --check` and the build report list them with the awning as the `object`.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `awning_wall_missing` | warning | The wall of the awning is gone. The awning is left out. |
+| `awning_outside_wall` | warning | The range reaches past the wall, so the awning is cut to fit, or nothing is left and it is left out. |
+| `awning_style_unknown` | warning | The style is not known, so the sloped style is built. |
+
+### Bands and cornices
+
+A band is a moulding that runs along the outside faces of the walls of one floor: a string course between floors, a plinth, or a cornice under the roof. It follows the outside face of the solid walls (the faces that look into no room), so corners are mitred, curved walls and rounded corners are followed and it needs no wall list. It is broken where an opening reaches into its height (and a little wider when that opening has a surround), and where the walls are lower than the band. The band is one object, `<floor>_<id>_Band` (`_Cornice` for a cornice), with no collision of its own because the wall's covers it. A plan without bands is built as before.
+
+A band is a `band`, which sits with its bottom `--height` metres above the floor (half the ceiling height when you give none), or a `cornice`, which ends at the top of the walls. The shape comes from a trim profile (`trim profiles` lists them): `square` is a plain rectangle, `bevel` a chamfer, `rounded`, `classic`, `cove`, and `string_course` and `cornice` are classic mouldings. A profile from the library works too.
+
+A band entry looks like this:
+
+```json
+{"id":"bd1","floor":"f1","kind":"band","profile":"square","height":null,"profile_height":0.2,"profile_depth":0.1,"walls":[],"material":null,"problems":[]}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | `band` or `cornice`. |
+| `profile` | The trim profile id. |
+| `height` | The bottom of the band above the floor's level, or `null`: half the ceiling height for a band, the wall top for a cornice. |
+| `profile_height`, `profile_depth` | How tall the moulding is and how far it stands out from the wall. |
+| `walls` | The walls it runs along. Empty is every outside face of the floor. |
+| `material` | A library material, or `null` for the project's wall default. |
+| `problems` | The build problems about this band. |
+
+**Band problem codes.** The entry lists them, and `build --check` and the build report list them with the band as the `object`.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `band_wall_missing` | warning | A wall the band lists is gone. The band skips it, or is left out when none of its walls is left. Deleting a wall keeps the bands that list it. |
+| `band_no_face` | warning | Nothing of the band stands on this floor: no solid wall is tall enough for it, or openings cut every face away. It is left out. |
+| `band_profile_missing` | warning | The profile is not registered, so the square profile is used. |
+
+### band add
+
+Adds a band or cornice to a floor.
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | The floor. Default: the first floor. |
+| `--kind <band or cornice>` | Default `band`. |
+| `--profile <id>` | The trim profile. Default `square`. An unknown profile is `not_found`. |
+| `--height <metres>` | The bottom of the band above the floor, 0 to 100. Default: half the ceiling height. A cornice ends at the top of the walls unless you give it. |
+| `--profile-height <metres>`, `--profile-depth <metres>` | 0.02 to 2 and 0.01 to 1.5. Defaults 0.2 and 0.1. |
+| `--walls <id,id>` | The walls it runs along, separated by commas. Default: every outside face of the floor. |
+| `--material <id or none>` | A library material. |
+| `--library <folder>` | The library the material is checked in. Default: the one in the settings. |
+
+```
+plynth band add
+plynth band add --kind cornice --profile cornice --profile-height 0.3 --profile-depth 0.25
+plynth band add --profile string_course --height 2.9 --walls w1,w2
+```
+
+An unknown floor or wall is `not_found`, a bad value `invalid_value`, a kind that is not `band` or `cornice` `bad_arguments`. The answer is the band entry.
+
+### band set
+
+Changes a band. Give its id and at least one option of `band add`. What you leave out stays. `--wall-top` clears `--height`, `--all-walls` clears `--walls` and `--material none` clears the material. All changes are one step. An unknown band is `not_found`.
+
+```
+plynth band set bd1 --profile-height 0.3 --profile bevel
+plynth band set bd1 --all-walls --wall-top
+```
+
+### band remove
+
+Removes a band or cornice. An unknown band is `not_found`.
+
+```
+plynth band remove bd1
+```
+
+### band list
+
+Lists the bands of every floor, or of one floor with `--floor <id>`, as `{"bands":[...]}`.
+
+### Frames
+
+A frame is a deep open box that stands out from a span of a wall over one or more floors, as round a balcony or a group of windows on a modern villa or apartment block. It reaches from the level of the lowest floor to the top of the slab of the highest floor, so it joins the slabs it passes. It has two sides, and a top and a bottom when they are on. Put frames on some floors and not on others to get the staggered look. Frames belong to the plan, not to a floor; a plan without frames is built as before.
+
+A frame is the object `<id>_Frame`. When it stands out more than 0.05 m it also has collision, one box for each piece, and so does an opening surround that deep (one convex piece for each stretch of the frame).
+
+A frame entry looks like this:
+
+```json
+{"id":"fr1","wall":"w1","start":1.0,"end":3.0,"side":null,"from_floor":"f1","to_floor":"f2","depth":0.6,"thickness":0.3,"top":true,"bottom":true,"material":null,"problems":[]}
+```
+
+| Field | Meaning |
+|---|---|
+| `wall`, `start`, `end` | A wall of the lowest floor and the stretch of it, in metres along its centre line. The frame stands on that face at the same place on every floor. |
+| `side` | `left` or `right` seen from the wall's first point toward its second, or `null` for the face that looks into no room. |
+| `from_floor`, `to_floor` | The lowest and highest floor of the frame. |
+| `depth`, `thickness` | How far it stands out from the wall and the width of each side seen from the front. |
+| `top`, `bottom` | Whether those sides are there. |
+| `material` | A library material, or `null` for the project's wall default. |
+| `problems` | The build problems about this frame. |
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `frame_floor_missing` | warning | A floor of the frame is not in the plan, or the floors are the wrong way round. The frame is left out. |
+| `frame_wall_missing` | warning | The wall is not on the lowest floor. The frame is left out. |
+| `frame_outside_wall` | warning | The span reaches past the wall, so the frame is cut to fit, or nothing is left and it is left out. |
+
+### frame add
+
+Adds a frame.
+
+| Option | Meaning |
+|---|---|
+| `--wall <id>` | Required. The wall that gives the face and the span. |
+| `--start <metres>`, `--end <metres>` | The stretch of wall. Defaults 0 and 1. |
+| `--side <left or right or auto>` | The wall face. Default `auto`. |
+| `--from-floor <id>`, `--to-floor <id>` | The lowest and highest floor. Defaults: the floor of the wall, and the lowest floor. |
+| `--depth <metres>`, `--thickness <metres>` | 0.01 to 3 and 0.02 to 2. Defaults 0.6 and 0.3. |
+| `--top <on or off>`, `--bottom <on or off>` | Whether the top and bottom sides are there. Default `on`. |
+| `--material <id or none>` | A library material. |
+
+```
+plynth frame add --wall w1 --start 1 --end 3
+plynth frame add --wall w1 --start 1 --end 4 --to-floor f3 --depth 0.8 --bottom off
+```
+
+An unknown wall or floor is `not_found`, a bad value or floors the wrong way round `invalid_value`. The answer is the frame entry.
+
+### frame set
+
+Changes a frame. Give its id and at least one option of `frame add`. What you leave out stays. All changes are one step. An unknown frame is `not_found`.
+
+```
+plynth frame set fr1 --depth 1 --top off
+```
+
+### frame remove
+
+Removes a frame. An unknown frame is `not_found`.
+
+```
+plynth frame remove fr1
+```
+
+### frame list
+
+Lists the frames of the plan as `{"frames":[...]}`.
+
 ### Stair cores
 
 A stair core is the walls round a stair, running up through a range of floors. You give it an outline and the lowest and highest floor. On every floor of the range the build adds walls along the outline (the same walls as any other: thickness, material, trim, collision), a door in the middle of one edge, and cuts one shaft through every slab between the floors of the range. The stair inside is an ordinary stair. A stair that spans several floors or a landing is whatever `stair add` makes there; the core does not know about them.
@@ -1645,6 +2023,77 @@ Lists the cores as `{"stair_cores":[...]}`.
 | `stair_core_outline_invalid` | error | The outline crosses itself or has no area. The core is left out. |
 
 If the door does not fit its edge once the floor heights are known, the build reports `opening_does_not_fit` with the door as the `object`.
+
+### Light wells
+
+A light well is an area beside a floor below ground, dug from ground level down to that floor (or to `--depth` metres below ground), with retaining walls round it and a slab under it. It gives a basement daylight and lets a window there look onto air. It is optional: a plan with no light wells builds and saves exactly as before. The ground is cut round the walls of every light well, and with `--grating on` bars cover the top so it can be walked on. A light well on a floor that is not below ground is left out (see `floor ground`).
+
+A basement wall has the earth against its outside face. An opening in such a wall gets the `opening_below_ground` warning, unless a light well, a stair or a ramp of that floor is in front of it, or the face looks into a courtyard of the floor.
+
+A light well entry looks like this:
+
+```json
+{"id":"lw1","floor":"b1","outline":[[1,-2.25],[3,-2.25],[3,-0.25],[1,-0.25]],"depth":null,"wall_thickness":0.2,"grating":false,"material":null,"bottom":-2.8,"built":true,"problems":[]}
+```
+
+| Field | Meaning |
+|---|---|
+| `outline` | The inside edge of the retaining walls, at least three plan points. |
+| `depth` | Metres below ground of the pit floor, or `null` for the level of the floor. |
+| `bottom` | The height of the pit floor, worked out. |
+| `wall_thickness`, `grating`, `material` | The retaining walls, the bars on top and the library material, or `null` for the project's foundation default. |
+| `built` | False when the build leaves the well out. |
+| `problems` | The build problems about this well. |
+
+**Light well problem codes.** The entry lists them, and `build --check` and the build report list them with the well as the `object`.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `light_well_not_below_ground` | warning | The floor is not below ground level. The well is left out. |
+| `light_well_outline_invalid` | error | The outline crosses itself or has no area. The well is left out. |
+
+### lightwell add
+
+Adds a light well to a floor.
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | The floor below ground it belongs to. Default: the first floor. |
+| `--rect <x,y,width,depth>` | The outline as a rectangle, in metres. Give this or `--points`. |
+| `--points <x,y ...>` | The outline as at least three points, each as `x,y`. |
+| `--depth <metres or none>` | 0.2 to 30 metres below ground, or `none` for the level of the floor. |
+| `--wall-thickness <metres>` | 0.05 to 1. Default 0.2. |
+| `--grating <on or off>` | Bars across the top. Default `off`. |
+| `--material <id or none>` | A library material. |
+| `--library <folder>` | The library the material is checked in. Default: the one in the settings. |
+
+```
+plynth lightwell add --floor b1 --rect 1,-2.25,2,2
+plynth lightwell add --floor b1 --points "6,1 8,1 8,3 6,3" --depth 2 --grating on
+```
+
+An unknown floor is `not_found`. An outline that crosses itself or a bad value is `invalid_value`. A missing outline, a bad `--depth` and giving both `--rect` and `--points` are `bad_arguments`. The answer is the light well entry.
+
+### lightwell set
+
+Changes a light well. Give its id and at least one option of `lightwell add` except `--floor`. What you leave out stays. All changes are one step. An unknown light well is `not_found`.
+
+```
+plynth lightwell set lw1 --depth none --grating on
+```
+
+### lightwell remove
+
+Removes a light well. An unknown light well is `not_found`.
+
+```
+plynth lightwell remove lw1
+```
+
+### lightwell list
+
+Lists the light wells of every floor, or of one floor with `--floor <id>`, as `{"light_wells":[...]}`.
+
 ### Flats
 
 A flat is a named group of rooms on one floor behind one front door, for an apartment building. It is optional: a plan with no flats builds, exports and saves exactly as before, and the plan file gets a `flats` list on a floor only when that floor has flats. A flat changes no wall, room or opening. It groups them, checks them, and gives the grouped export one FBX for each flat.
@@ -1862,6 +2311,7 @@ Say where it goes in one of two ways. Giving both ways, or neither, is `bad_argu
 | `--sill <metres>` | How far above the floor the bottom of the opening is. Default: 0 for doors and plain openings, the window sill default for windows. |
 | `--hinge start\|end` | The jamb a door hangs on. `start` is the jamb nearer the wall's `from` point. Default: `start`. |
 | `--swing left\|right` | The side of the wall a door opens toward. Default: `right`. |
+| `--fill <id\|none>` | The kind of door or window Plynth builds when no catalog asset is fitted, checked the same way as `opening set --fill`. Default: the type's own. `opening fills` lists them. |
 
 With no size options, a door takes the default door size, a window the default window size, and a plain opening the door size with no sill. Change the defaults with `project set`.
 
@@ -1968,7 +2418,7 @@ plynth opening resize o2 --width 1 --height 1.5
 
 ### opening set
 
-Changes the type, shape, hinge, swing, door or window asset, fill, fit, trim or depth of an opening. What you leave out stays. Give at least one option. All changes are one step.
+Changes the type, shape, hinge, swing, door or window asset, fill, fit, trim, depth or surround of an opening. What you leave out stays. Give at least one option. All changes are one step.
 
 | Option | Meaning |
 |---|---|
@@ -1978,18 +2428,29 @@ Changes the type, shape, hinge, swing, door or window asset, fill, fit, trim or 
 | `--hinge start\|end` | The jamb a door hangs on. |
 | `--swing left\|right` | The side a door opens toward. |
 | `--frame <asset\|auto\|generated>` | What fills the opening. An asset id from the library sets that door or window. `auto` lets the build pick a catalog door or window that fits (the default for every opening). `generated` keeps the door or window Plynth builds itself. An asset is checked as the app's frame picker checks it: `not_found` when the library does not have it, and `invalid_value` for a plain opening, an asset outside the `door` category for a door or the `window` category for a window, a broken asset ("<name> cannot be fitted: <problem>") and one that is not measured yet ("<name> is not measured yet, so it cannot be fitted. Retry its render first."). |
-| `--fill <id\|none>` | The kind of door or window Plynth builds when no catalog asset is fitted: `sliding_door` for a door, `fixed_window` or `glass_wall` for a window, or `none` for the type's own (a hinged door or a framed window). `opening fills` lists them. |
+| `--fill <id\|none>` | The kind of door or window Plynth builds when no catalog asset is fitted: `sliding_door`, `garage_door`, `roller_shutter`, `bifold_door` or `double_door` for a door, `fixed_window`, `glass_wall` or `shop_front` for a window, or `none` for the type's own (a hinged door or a framed window). `opening fills` lists them. |
 | `--fit stretch\|keep_proportions\|repeat\|leaf_only` | How a catalog door or window fills the opening. `stretch` (the default) stretches the asset to the opening, `keep_proportions` scales it evenly to the smaller side and centres it, `repeat` sets as many copies side by side as the asset fits across the opening, each stretched to share it (windows only) and `leaf_only` stretches the asset to the opening inside Plynth's frame. |
 | `--plynth-frame on\|off\|auto` | Plynth's own frame round the catalog asset. `auto` is on for `leaf_only` and off for the other fits. |
 | `--casing on\|off\|auto` | The casing round this opening. `auto` follows the project's trim settings. |
 | `--sill on\|off\|auto` | The window sill of this opening. `auto` follows the project's trim settings. |
 | `--casing-profile <id\|none>` | The trim profile of this opening's casing, from `trim profiles` or the library. `none` goes back to the project's profile. An unknown profile is `not_found`. |
 | `--depth <metres\|outside\|inside\|centre\|none>` | Where the door or window sits across the wall, in metres from the wall's centre line toward its right side. `outside` and `inside` put it flush with that face (outside is the side that looks into no room), `centre` puts it on the centre line and `none` clears the depth. The flush depths use the depth of the asset set with `--frame`, or 0.1 m for the fill Plynth builds. More than half the wall's thickness is `invalid_value`. |
+| `--surround on\|off` | A projecting frame round the opening, standing out from one wall face (a deep concrete box round a balcony door, or a moulding round a window). `off` takes it away. Any `--surround-*` option turns it on, with the defaults for what you leave out. |
+| `--surround-depth <metres>` | How far the frame stands out from the wall face, 0.01 to 2. Default 0.25. |
+| `--surround-width <metres>` | The width of each side of the frame seen from the front, 0.02 to 2. Default 0.15. |
+| `--surround-side left\|right\|auto` | The wall face, seen from the wall's first point toward its second. `auto` (the default) is the face that looks into no room. |
+| `--surround-profile <id\|none>` | A trim profile swept round the opening instead of a plain box. `none` is the box. An unknown profile is `not_found`. |
+| `--surround-bottom on\|off` | `off` leaves the bottom side out, for a door or a window with a sill below it. |
+| `--surround-material <id\|none>` | The material of the frame. `none` is the project's wall default. |
 | `--library <folder>` | The library a `--frame` asset is checked in. Default: the one in the settings. |
 
 ```
 plynth opening set o1 --hinge end --swing left
+plynth opening set o1 --surround-depth 0.6 --surround-width 0.3 --surround-bottom off
+plynth opening set o1 --surround off
 ```
+
+An opening entry has a `surround` object (`depth`, `width`, `side`, `profile`, `bottom`, `material`) only when it has a surround. The frame is built as the object `<floor>_<opening>_Surround`; a plan without surrounds is built as before. A frame stands only on an opening that fits its wall. The build reports `surround_profile_missing` (warning, the `object` is the opening) when the profile is not registered and the plain box profile is used.
 
 ```json
 {"ok":true,"command":"opening set","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}}
@@ -3659,6 +4120,10 @@ The stages are `preparing`, `blender` (one line per step, `index` counting from 
 | Code | Severity | Meaning |
 |---|---|---|
 | `opening_does_not_fit` | error | The opening reaches past its wall or the wall's height. It is not cut. The message says how far. |
+| `opening_on_open_wall` | warning | The opening is on an open wall (`wall set --kind open`), so it is left out. The `object` is the opening. |
+| `column_inside_wall`, `column_unknown_shape`, `open_wall_beam_too_deep` | warning | The column and open wall problems listed under `column list`. |
+| `pergola_outline_invalid`, `pergola_too_many_parts` | error | The pergola problems listed under `pergola list`. The pergola is left out. |
+| `pergola_post_shape_unknown` | warning | The pergola has no posts. See `pergola list`. |
 | `room_not_closed` | error | The room's walls do not close a shape, so it gets no floor and no ceiling. |
 | `outline_failed` | error | An outline of the floor could not be worked out, so its slab or roof would be wrong. The `object` is empty. Report the plan. |
 | `missing_asset` | error | The item's asset is not in the library. The item is left out. |
@@ -4951,7 +5416,7 @@ Options:
 - `--scale <number>`: multiply the size of the model. Use it when the file has other units, for example `--scale 0.01` for a model drawn in centimetres.
 - `--rotate <0|90|180|270>`: turn the model about the vertical axis. Use it when the front of the model does not face the way Plynth expects (see the user guide).
 - `--rotate-x <0|90|180|270>`, `--rotate-y <0|90|180|270>`: turn the model about the X axis and then the Y axis, before `--rotate`. Use them for a model that lies on its back or its side, such as one made with Y up. Default: 0. `assets orient` does the same for an asset already in the library.
-- `--bake-size <pixels>`: the width of a material map that Blender makes by baking, a power of two from 256 to 4096. Default: 1024.
+- `--bake-size <pixels>`: the width of a material map that Blender makes by baking, 0 or a power of two from 256 to 8192. Default: 0, which makes each baked map as large as the largest image the material reads (4K stays 4K, 8K stays 8K), and at least 2048 for a material with no image. Only a new import changes an item already in the library.
 - `--no-surface-bake`: a material whose nodes use object or generated coordinates is normally baked over the model's own surface, so the maps look like the material did on the model. With this flag it is baked over the material's own UV square instead, which can look different and gives the warning `material_approximated`.
 - `--keep-original`: keep a zip after the import. Without it, an imported zip goes to the Windows Recycle Bin. Files and folders you point at are never touched, only zips.
 - `--importer <id>`: use this importer instead of the best match. `assets importers` lists the ids. An unknown id is `not_found`.
@@ -4972,7 +5437,7 @@ Problems with the model are warnings in the top level `warnings` list. The impor
 
 Cleanup warning codes: `high_polycount` (more triangles than the limit in the settings), `scale_suspicious` (largest side above 30 m or below 0.02 m), `missing_texture` (a texture file could not be found), `removed_objects` (cameras, lights or empties were removed), `unsupported_object`, `fbx_failed` (`asset.fbx`, which the app uses for the live 3D preview of the asset, could not be written; the asset itself is fine).
 
-Refusals: an ending no importer reads is `invalid_value` and names the endings. Text that is neither a file nor a BlenderKit address is `invalid_value` too. A rotation that is not 0, 90, 180 or 270 is `invalid_value`, and so is a `--bake-size` that is not a power of two from 256 to 4096. A file that Blender cannot turn into a model is `blender_failed` with the reason. No Blender is `blender_not_found`. No library is `no_library`. Nothing is left in the library after a failed import.
+Refusals: an ending no importer reads is `invalid_value` and names the endings. Text that is neither a file nor a BlenderKit address is `invalid_value` too. A rotation that is not 0, 90, 180 or 270 is `invalid_value`, and so is a `--bake-size` that is not 0 or a power of two from 256 to 8192. A file that Blender cannot turn into a model is `blender_failed` with the reason. No Blender is `blender_not_found`. No library is `no_library`. Nothing is left in the library after a failed import.
 
 ```json
 {"ok":false,"command":"assets import","error":{"code":"invalid_value","message":"The rotation must be 0, 90, 180 or 270 degrees."}}
@@ -5422,7 +5887,7 @@ Options:
 - `--map <channel=file>`: use this image for a channel. Repeat. The channels are `base_color`, `normal`, `roughness`, `metallic`, `opacity` and `occlusion`. It beats the file names and `material.json`.
 - `--value <channel=number>`: use a number from 0 to 1 for roughness, metallic, opacity or occlusion. Repeat. It beats `material.json`.
 - `--normal <auto|opengl|directx>`: the convention of the normal map. `auto` reads `gl` or `dx` from the file name and takes OpenGL when neither is there. DirectX maps get their green channel flipped. Maps are always stored as OpenGL.
-- `--bake-size <pixels>`: the size of images drawn from a `.blend` material that is not plain image textures. Default 1024. A power of two from 256 to 4096.
+- `--bake-size <pixels>`: the size of images drawn from a `.blend` material that is not plain image textures. Default 0, which follows the largest image the material reads (at least 2048 when it reads none). Otherwise a power of two from 256 to 8192.
 - `--keep`: keep a zip after the import. Without it the imported zip goes to the Windows Recycle Bin. Files and folders you point at are never touched.
 - `--skip-existing`: when the material's id is taken, skip it instead of making a new id.
 - `--importer <id>`, `--option <key=value>` and `--dry-run`: as for `assets import`. With `--dry-run` and one path the answer is the preview. With several paths it is `{"previews":[...]}` and each preview names its `source`.

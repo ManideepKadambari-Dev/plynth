@@ -410,12 +410,13 @@ void FabImportDialog::addImportOptions(int index)
     row->setSpacing(t.unit() * 2);
     auto* name = new QLabel(tr("Bake size"), wrap);
     name->setFont(t.uiFont(t.sizeNormal()));
-    const QString bakeTip = tr("Pixels across a texture made by baking a material. Larger is sharper and slower.");
+    const QString bakeTip = tr("Pixels across a texture made by baking a material. Match the source keeps the size of the largest image the material uses. Larger is sharper and slower.");
     name->setToolTip(bakeTip);
     row->addWidget(name, 1);
     auto* size = new QComboBox(wrap);
     size->setStyle(t.controlStyle());
     size->setFont(t.uiFont(t.sizeSmall()));
+    size->addItem(tr("Match the source"), plynth::kAutoBakeSize);
     for (int pixels = plynth::kMinBakeSize; pixels <= plynth::kMaxBakeSize; pixels *= 2)
         size->addItem(tr("%1 pixels").arg(pixels), pixels);
     size->setCurrentIndex(std::max(0, size->findData(page.bakeSize)));

@@ -240,6 +240,27 @@ TEST_CASE("opening set --fill sets, checks and clears the fill of an opening", "
     CHECK(plan.at("floors").at(0).at("openings").at(0).at("fill") == "fixed_window");
 }
 
+TEST_CASE("opening add --fill sets and checks the fill as it adds", "[cli][opening][fill]") {
+    Sample sample("opening-add-fill");
+    sample.drawRoomSquare();
+
+    const auto double_ = sample.run({"opening", "add", "--wall", "w2", "--offset", "2", "--type", "door", "--fill", "double_door"});
+    REQUIRE(double_.exitCode == kExitOk);
+    CHECK(double_.answer.at("result").at("fill") == "double_door");
+    const auto before = readFile(sample.folder / "plan.json");
+
+    const auto wrongType = sample.run({"opening", "add", "--wall", "w3", "--offset", "2", "--type", "door", "--fill", "glass_wall"});
+    CHECK(wrongType.exitCode == kExitFailed);
+    CHECK(errorCode(wrongType) == "invalid_value");
+    const auto unknown = sample.run({"opening", "add", "--wall", "w3", "--offset", "2", "--fill", "spinning"});
+    CHECK(errorCode(unknown) == "not_found");
+    CHECK(readFile(sample.folder / "plan.json") == before);
+
+    const auto none = sample.run({"opening", "add", "--wall", "w3", "--offset", "2", "--type", "window", "--fill", "none"});
+    REQUIRE(none.exitCode == kExitOk);
+    CHECK(none.answer.at("result").at("fill").is_null());
+}
+
 TEST_CASE("opening fills lists the registered fills and the types they fit", "[cli][opening][fill]") {
     TempFolder temp("opening-fills");
     const auto outcome = runChecked({"opening", "fills"}, temp.path());

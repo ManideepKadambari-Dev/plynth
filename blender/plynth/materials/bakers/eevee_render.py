@@ -10,7 +10,9 @@ from ...jobs import WorkerError
 from ...registry import BAKERS
 
 ORDER = 20
-DEFAULT_SIZE = 1024
+PROCEDURAL_SIZE = 2048
+MIN_SIZE = 256
+MAX_SIZE = 8192
 TILE_NAME = "plynth_bake_tile"
 CAMERA_NAME = "plynth_bake_camera"
 # Nodes that name the UV map they read, and how many UV maps a mesh can have.
@@ -40,6 +42,42 @@ def uv_names(material):
             if node.bl_idname == "ShaderNodeGroup":
                 pending.append(node.node_tree)
     return names
+
+
+# Returns the largest side in pixels of the images the nodes of a material read, looking inside node groups, or 0
+# when it reads none.
+def largest_image(material):
+    largest = 0
+    seen = set()
+    pending = [material.node_tree]
+    while pending:
+        tree = pending.pop()
+        if tree is None or tree.as_pointer() in seen:
+            continue
+        seen.add(tree.as_pointer())
+        for node in tree.nodes:
+            if node.bl_idname == "ShaderNodeTexImage" and node.image is not None:
+                largest = max(largest, int(max(node.image.size[0], node.image.size[1])))
+            elif node.bl_idname == "ShaderNodeGroup":
+                pending.append(node.node_tree)
+    return largest
+
+
+# Returns the pixels across a map baked from the material. A bake_size in the job is used as given. Without one
+# (missing or 0) the size follows the largest image the material reads, rounded up to a power of two, so a 4K
+# material stays 4K; a material that reads no image gets at least PROCEDURAL_SIZE. The size is never lowered
+# below the source and stops at MAX_SIZE.
+def bake_size(ctx, material):
+    given = int(ctx.params.get("bake_size") or 0)
+    if given:
+        return given
+    largest = largest_image(material)
+    if largest <= 0:
+        return PROCEDURAL_SIZE
+    size = MIN_SIZE
+    while size < largest and size < MAX_SIZE:
+        size *= 2
+    return size
 
 
 # Adds an orthographic camera straight above the unit square at the origin that sees exactly that square, makes it
@@ -154,7 +192,7 @@ def check_images(reference, channel):
 # when an opacity map is all opaque. Raises ImageMissing for a missing image and a base color that comes out
 # magenta.
 def bake(ctx, plan, textures):
-    size = int(ctx.params.get("bake_size", DEFAULT_SIZE))
+    size = bake_size(ctx, bpy.data.materials[plan.node["material"]])
     channel = plan.channel
     check_images(plan.node, channel)
     material = emission_copy(plan.node, channel == "normal")

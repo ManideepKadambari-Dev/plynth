@@ -88,7 +88,7 @@
               "rotate_x": { "description": "Degrees, turned first, about the world X axis, for a model that lies on its back.", "enum": [0, 90, 180, 270] },
               "rotate_y": { "description": "Degrees, turned second, about the world Y axis.", "enum": [0, 90, 180, 270] },
               "triangle_warning": { "type": "integer", "minimum": 1 },
-              "bake_size": { "description": "Pixels across a material map rendered with Eevee over the material's UV square (catalog/AssetJobs.h, step material_maps).", "enum": [256, 512, 1024, 2048, 4096] },
+              "bake_size": { "description": "Pixels across a material map rendered with Eevee over the material's UV square (catalog/AssetJobs.h, step material_maps). 0 follows the largest image of each material, at least 2048 for a procedural one.", "enum": [0, 256, 512, 1024, 2048, 4096, 8192] },
               "surface_bake": { "description": "Bake materials that use object or generated coordinates over the model's own surface (UV map PlynthBake) instead of its UV square.", "type": "boolean" },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
             }
@@ -490,7 +490,7 @@
               },
               "output_folder": { "description": "An empty folder. The worker writes textures/<channel>.<ext> and thumb.png into it.", "type": "string", "minLength": 1 },
               "tile_size": { "description": "null: material.json's, otherwise 1 m square.", "oneOf": [{ "$ref": "#/definitions/tileSize" }, { "type": "null" }] },
-              "bake_size": { "description": "Pixels across a channel rendered with Eevee.", "enum": [256, 512, 1024, 2048, 4096] },
+              "bake_size": { "description": "Pixels across a channel rendered with Eevee. 0 follows the largest image the material reads, at least 2048 for a procedural one.", "enum": [0, 256, 512, 1024, 2048, 4096, 8192] },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
             }
           }
@@ -771,7 +771,7 @@
     },
     "surfaceName": {
       "description": "The neutral surface whose look a slot gets when it has no material.",
-      "enum": ["Wall_Inside", "Wall_Outside", "Wall_Top", "Reveal", "Threshold", "Floor", "Ceiling", "Door", "Frame", "Glass", "Handle", "Stair", "Roof", "Flat_Roof", "Soffit", "Fascia", "Generated", "Trim", "Railing", "Deck", "Foundation", "Ground", "Paving", "Fence", "Boundary_Wall", "Light_Strip"]
+      "enum": ["Wall_Inside", "Wall_Outside", "Wall_Top", "Reveal", "Threshold", "Floor", "Ceiling", "Door", "Frame", "Glass", "Handle", "Stair", "Roof", "Flat_Roof", "Soffit", "Fascia", "Generated", "Trim", "Railing", "Deck", "Foundation", "Ground", "Paving", "Fence", "Boundary_Wall", "Light_Strip", "Awning"]
     },
     "collisionShape": {
       "description": "Convex pieces and hulls for one built object (core/include/plynth/core/Collision.h). Each becomes a closed convex mesh UCX_<object name>_<NN>, numbered from 00 over the pieces and then the hulls.",
@@ -1491,7 +1491,7 @@
         "plynth_frame": { "description": "Build Plynth's frame round the fitted asset, round inner_outline.", "const": true },
         "asset_repeats": { "description": "The other copies of a repeat fit, left to right, each placed like asset.", "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/finishOpeningAsset" } },
         "fill": {
-          "description": "The registered fill to build instead of the type's own when no asset is fitted or the asset does not load, for example sliding_door, fixed_window or glass_wall (Facade.h). Left out: the type's own fill.",
+          "description": "The registered fill to build instead of the type's own when no asset is fitted or the asset does not load, for example sliding_door, garage_door, roller_shutter, bifold_door, double_door, fixed_window, glass_wall or shop_front (Facade.h). Left out: the type's own fill.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$"
         },

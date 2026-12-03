@@ -36,6 +36,15 @@ class MaterialCatalog;
 //   "fixed_window" (window): one pane in a slim frame, no sashes.
 //   "glass_wall" (window): floor to ceiling glass in a slim frame, the opening sized by the user (usually sill 0
 //       and the wall's height). Corner glass: see openingCorner.
+// Large doors and shop fronts (plan 0.4.0), all closed and static, one file each in core/src/fills/:
+//   "garage_door" (door): a sectional door, horizontal panels about half a metre high in a frame, the top panel
+//       glazed when the door is at least 1.8 m wide.
+//   "roller_shutter" (door): a roll-up door, a box at the head, guide rails, slats down to a bottom bar.
+//   "bifold_door" (door): an even number of narrow glazed panels, none wider than 0.9 m, hinged together.
+//   "double_door" (door): two leaves that meet in the middle, a panel below and glass above.
+//   "shop_front" (window): a glazed front across the opening, a low riser, mullions at most 1.5 m apart and a
+//       transom when taller than 2.4 m.
+// Their Blender side is blender/plynth/fills/ under the same ids.
 // An opening with no fill, or with one that is not registered or does not fit its type, gets the type's own fill
 // ("door" or "window"); the build reports the second case as fill_unknown (warning). A rectangular door or
 // window with a registered fill gets no automatic catalog asset (OpeningAssets.h); a frame set by the user still

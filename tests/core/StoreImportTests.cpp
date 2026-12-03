@@ -264,7 +264,7 @@ TEST_CASE("an address import keeps the cleanup parameters", "[store_import]") {
     const auto jobs = f.jobs();
     REQUIRE(jobs.size() == 2);
     const auto& params = jobs[1]["params"];
-    REQUIRE(params["bake_size"] == CleanupJob{}.bakeSize);
+    REQUIRE(params["bake_size"] == kDefaultBakeSize);
     REQUIRE(params["scale"] == 0.01);
     REQUIRE(params["rotate_z"] == 90);
     REQUIRE(params.contains("triangle_warning"));

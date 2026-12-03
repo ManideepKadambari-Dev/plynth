@@ -2,6 +2,7 @@
 #include "plynth/core/Facade.h"
 
 #include <memory>
+#include "plynth/core/Columns.h"
 
 namespace plynth {
 
@@ -33,6 +34,7 @@ public:
         const Floor& floor = *input.floor;
         const double elevation = (*input.levels)[input.floorIndex];
         for (const Wall& wall : floor.walls) {
+            if (!isSolidWall(wall)) continue;
             for (const CladdingZone& zone : wall.cladding) {
                 CladdingFaces made = claddingFaces(floor, wall, zone, elevation);
                 if (made.cut) {

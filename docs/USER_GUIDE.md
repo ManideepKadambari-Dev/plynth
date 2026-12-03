@@ -90,6 +90,7 @@ A strip of buttons sits at the left edge of the plan. The active tool is the one
 | Deck | B | Draw a deck, porch or terrace outside the walls |
 | Railing | H | Draw a railing along a line, or round a deck |
 | Slat screen | J | Stand a screen of timber slats in front of a wall |
+| Column | U | Place columns and posts |
 | Dormer | M | Place a dormer on a pitched roof |
 | Site | Y | Draw the ground, paths, fences, boundary walls and gates round the building |
 | Furniture | P | Place furniture from the library |
@@ -729,6 +730,29 @@ Pick None to go back to the style's own parts. Each pick is one undo step. If an
 
 Columns are not railings. They are generators. The sample generators include round, square and tapered columns. Place one like furniture, then change its height and size in the Properties panel.
 
+## Pergolas
+
+A pergola is an open frame over a terrace, deck or patio: posts, beams along its outline and rafters across it, with nothing on top. Add one with the command line (`plynth pergola add --points 0,0 4,0 4,3 0,3`, see the command line guide). The plan view draws it as a dashed outline with a dot at each post and a thin line for each rafter.
+
+With the Select tool, click an edge or a post of a pergola to select it. The Properties panel shows the Pergola group. Delete removes it.
+
+### The Pergola group
+
+- **Height** is the underside of the beams above the floor.
+- **Automatic direction** runs the rafters across the longest edge, so they span the short way. Turn it off to set the **Direction** in degrees.
+- **Posts**: the **Shape** is one of the column shapes. **Width** is the width of a post. **Spacing** is the most distance between posts along an edge. An edge that lies within 0.3 m of a wall has no posts: its beam is fixed to the wall.
+- **Beams** and **Rafters** have a depth and a width. Rafter **Spacing** is the most distance between rafter centres. **Batten gap** above 0 lays battens across the rafters, that far apart.
+- **Covering** is none, slats or a pane of glass on top of the rafters.
+- The frame uses the project's deck material, a timber look, unless the plan names another. Posts match the frame unless they have their own material.
+
+### Pergola problems
+
+| Problem | What it means |
+|---|---|
+| Outline invalid | The outline has fewer than three points, no area, or crosses itself. The pergola is left out. |
+| Too many parts | More than 200 posts or 400 rafters or battens would be needed. The pergola is left out. Use wider spacing. |
+| Unknown post shape | The post shape is not a registered column shape. The pergola has no posts. |
+
 ## Slat screens
 
 A slat screen is a row of slats standing in front of a wall or a window, as on modern villas: a tall screen of vertical wooden battens beside a glass balcony, or fins along a facade. The screen stands clear of the wall, so it never cuts a window or door. The build makes each slat as a plain box, joins them into one object, and sets the texture so the grain runs along each slat.
@@ -757,6 +781,78 @@ With the Select tool, click a screen to select it. Delete removes it. Deleting a
 | Wall gone | The wall of the screen was removed. The screen is left out. |
 | Reaches past the wall | The range or top goes past the wall. The screen is cut to fit, or left out when nothing is left. |
 | Too many slats | More than 2000 slats would fit. The screen is left out. Use wider slats or a shorter range. |
+
+## Columns and open sides
+
+A column stands on a floor and holds up the slab or roof above it. Round, square, tapered and octagonal columns are included, each with an optional plinth at the foot and capital at the top. A wall can also be open: it bounds the room and carries the slab and roof, but nothing is built there, so a veranda, a porch or a car park can have columns and open sides. A beam can run along the top of an open side.
+
+### Placing a column
+
+1. Pick the **Column** tool (key **U**). It needs a scale.
+2. Click on the plan. A round column is added where you click, snapped to the grid. Hold Ctrl to place it freely.
+3. Drag a column to move it. Change its shape and size in the Properties panel.
+
+With the Select tool, click a column to select it. Delete removes it.
+
+### The Column group
+
+- **X** and **Y** are the place of the column on the plan.
+- **Shape** is round, square, tapered or octagon. **Width** is the diameter or side at the foot. **Own top width** gives the top a different width.
+- **Up to ceiling height** runs the column to the ceiling of the floor. Switch it off to set a **Height**.
+- **Base** and **Capital** are the heights of a square plinth block and a square capital block. 0 leaves them out.
+- **Turn** rotates the column.
+- The material is the project's outside wall material unless the plan names another.
+
+### Open sides
+
+Select a wall and set **Kind** to **Open**. The wall stays on the plan and keeps the room closed, but the build makes no wall, trim, collision or openings there. A door or window on it is left out and the build says so. **Beam** adds a beam of that depth under the top of the open wall. Set **Kind** back to **Solid** to build the wall again.
+
+### Roofs on columns
+
+A canopy drawn over columns is a free standing roof. The columns within 0.3 m of the canopy's outline count as its posts.
+
+### Column problems
+
+| Problem | What it means |
+|---|---|
+| Inside a wall | The centre of the column is inside a solid wall. It is built anyway. |
+| Unknown shape | The shape is not registered. The column is left out. |
+| Beam too deep | The beam is deeper than the wall is high, so it is cut to the wall's height. |
+| Opening on an open wall | A door or window sits on an open wall, so it is left out. |
+
+## Bands, cornices and frames
+
+### Bands and cornices
+
+A band is a moulding along the outside of a building at one height: a string course between floors, a plinth, or a cornice under the roof, as on classic houses and towers. It follows the outside faces of the walls of one floor, is mitred at corners, follows curved walls, and stops at windows and doors that reach into its height.
+
+1. Select a wall and open the **Facade trim** group in the Properties panel.
+2. Press **Add band along this wall**, **Add cornice along this wall** or **Add band round the whole floor**.
+3. Pick the band in the list to change it: **Kind**, **Profile** (a plain rectangle, a chamfer or one of the classic mouldings), **Height** above the floor (a cornice sits at the top of the walls when **Wall top** is on), **Profile height** and **Profile depth**.
+
+The plan view draws a thin line along each band. **Remove** takes the band away. Deleting a wall keeps a band that listed it; the build then warns that the wall is gone and skips it.
+
+### Frames round windows and doors
+
+Many villas and apartment blocks set a window or balcony door in a deep box that stands out from the facade. Select an opening and turn on **Frame round the opening** in the Facade trim group:
+
+- **Depth** is how far the frame stands out from the wall, **Width** the width of each side seen from the front.
+- **Side** is the wall face. **Auto** is the face that looks into no room.
+- **Profile** is a plain box or a moulding. **Bottom side** off leaves the bottom out, for a door.
+
+Put a frame on the openings of some floors and not others to get the alternating look. A band stops a little short of a frame.
+
+### Frames over several floors
+
+A frame is a deep open box on a span of a wall that runs up through one or more floors, as round the balconies of a modern apartment block. In the Facade trim group of a selected wall, press **Add frame on this wall**, then set **Start** and **End** along the wall, **From floor** and **To floor**, **Depth**, **Thickness**, **Top side**, **Bottom side** and **Side**. The frame joins the slabs it passes. Add frames on some floors only to stagger them. A frame deeper than 5 cm also blocks movement in a game engine, and so does a window frame that deep.
+
+### Facade trim problems
+
+| Problem | What it means |
+|---|---|
+| Wall gone | A wall of the band was removed. The band skips it, or is left out when none is left. |
+| No outside face | No solid wall is tall enough for the band, or openings cut every face away. The band is left out. |
+| Profile not registered | The profile is missing, so the plain rectangle is used. |
 
 ## Stair cores
 

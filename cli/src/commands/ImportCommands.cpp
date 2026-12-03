@@ -118,9 +118,8 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
         return failure(command,
                        fail(ErrorCode::InvalidValue, "--rotate-x and --rotate-y must be 0, 90, 180 or 270 degrees."));
     }
-    if (options.bakeSize < kMinBakeSize || options.bakeSize > kMaxBakeSize ||
-        (options.bakeSize & (options.bakeSize - 1)) != 0) {
-        return failure(command, fail(ErrorCode::InvalidValue, "--bake-size must be a power of two from " +
+    if (!isValidBakeSize(options.bakeSize)) {
+        return failure(command, fail(ErrorCode::InvalidValue, "--bake-size must be 0 (match the source) or a power of two from " +
                                                                   std::to_string(kMinBakeSize) + " to " +
                                                                   std::to_string(kMaxBakeSize) + "."));
     }
@@ -555,7 +554,8 @@ std::vector<CommandSpec> importCommands() {
         sub.add_option("--rotate-y", options->rotateY, "Turn the model about the Y axis second. Default: 0.")
             ->type_name("0|90|180|270");
         sub.add_option("--bake-size", options->bakeSize,
-                       "Pixels across a material map made by baking, a power of two from 256 to 4096. Default: 1024.")
+                       "Pixels across a material map made by baking: 0 follows the largest source image (at least 2048 for a "
+                       "procedural material), or a power of two from 256 to 8192. Default: 0.")
             ->type_name("pixels");
         sub.add_flag("--no-surface-bake", options->noSurfaceBake,
                      "Bake over the material's own UV square instead of the model's surface.");

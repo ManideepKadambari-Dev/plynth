@@ -102,7 +102,7 @@ TEST_CASE("an import request with bad turns or bake size is refused", "[core][im
         CHECK(importAsset(*f.lib.catalog, f.context, request).status.code == ErrorCode::InvalidValue);
     }
     SECTION("bake size") {
-        for (const int size : {0, 100, 128, 300, 1000, 8192, -1024}) {
+        for (const int size : {100, 128, 300, 1000, 16384, -1024}) {
             request.bakeSize = size;
             CHECK(importAsset(*f.lib.catalog, f.context, request).status.code == ErrorCode::InvalidValue);
         }

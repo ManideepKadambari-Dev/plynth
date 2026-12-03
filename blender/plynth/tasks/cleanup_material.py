@@ -14,7 +14,7 @@ STEPS = (
     ("checks", "Checking the maps"),
     ("render_thumbnail", "Rendering the thumbnail"),
 )
-BAKE_SIZES = (256, 512, 1024, 2048, 4096)
+BAKE_SIZES = (0, 256, 512, 1024, 2048, 4096, 8192)
 
 
 # Says whether value is a number from low to high.
@@ -40,8 +40,9 @@ def check_params(params):
     if tile is not None and not (isinstance(tile, dict) and is_number(tile.get("width"), 0.01, 100)
                                  and is_number(tile.get("height"), 0.01, 100)):
         raise WorkerError("bad_job", "The tile size must be between 0.01 and 100 m.")
-    if params.get("bake_size", 1024) not in BAKE_SIZES:
-        raise WorkerError("bad_job", "The bake size must be 256, 512, 1024, 2048 or 4096.")
+    if params.get("bake_size", 0) not in BAKE_SIZES:
+        raise WorkerError("bad_job", "The bake size must be 0 (match the source), 256, 512, 1024, 2048, 4096 or "
+                          "8192.")
     if not isinstance(params.get("thumbnail"), dict):
         raise WorkerError("bad_job", "The job has no thumbnail settings.")
 
