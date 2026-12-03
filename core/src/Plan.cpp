@@ -474,6 +474,12 @@ Status checkStairs(const Floor& floor, const std::string& floorPath, IdSet& seen
         if (st.toFloor && st.rise) {
             return fail(ErrorCode::InvalidValue, "Outside steps cannot reach over several floors.", base + "/to_floor");
         }
+        if (st.down && st.rise) {
+            return fail(ErrorCode::InvalidValue, "A stair that goes down cannot also be outside steps (rise).", base + "/down");
+        }
+        if (st.down && st.toFloor) {
+            return fail(ErrorCode::InvalidValue, "A stair that goes down cannot also name a floor it reaches (to_floor).", base + "/down");
+        }
         for (const auto& landing : {std::pair{st.landingStart, "/landing_start"}, std::pair{st.landingEnd, "/landing_end"}}) {
             if (landing.first && !inRange(*landing.first, kMinStairLanding, kMaxStairLanding)) {
                 return fail(ErrorCode::InvalidValue, "A stair landing must be from 0.6 to 3 metres deep.", base + landing.second);

@@ -1,6 +1,7 @@
 #include "plynth/core/Rooms.h"
 #include "plynth/core/BuildJob.h"
 
+#include "plynth/core/BelowGround.h"
 #include "plynth/core/BuildPreview.h"
 #include "plynth/core/Facade.h"
 #include "plynth/core/Flats.h"
@@ -1373,6 +1374,9 @@ std::vector<BuildProblem> floorProblems(const Plan& plan, const Floor& floor)
                                                 "ground round it.",
                                    floor.id, {}));
     }
+    for (const BelowGroundProblem& problem : belowGroundOpeningProblems(plan, floor)) {
+        out.push_back(checkProblem(problem.code, BuildSeverity::Warning, problem.message, floor.id, problem.object));
+    }
     for (BuildProblem& problem : flatProblems(plan, floor)) out.push_back(std::move(problem));
     return out;
 }
@@ -1598,6 +1602,10 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                 for (const StairProblem& problem : stairLineUpProblems(given.plan, *sourceFloor)) {
                     stairProblemList.push_back(
                         checkProblem(problem.code, BuildSeverity::Warning, problem.message, floor.id, problem.stair));
+                }
+                for (const StairProblem& problem : stairDownProblems(given.plan, *sourceFloor)) {
+                    stairProblemList.push_back(
+                        checkProblem(problem.code, BuildSeverity::Error, problem.message, floor.id, problem.stair));
                 }
             }
             for (const Stair& stair : floor.stairs) {

@@ -243,6 +243,15 @@ Plan withStairFlights(const Plan& plan);
 // The problems of the toFloor stairs of a floor, as above.
 std::vector<StairProblem> stairLineUpProblems(const Plan& plan, const Floor& floor);
 
+// A stair that goes down (Stair::down, BelowGround.h) is marked on the upper floor and stands on the floor below.
+// stairsOnFloor gives the floor below the flight, never the floor it is marked on; continuedStairs lists it among
+// the extra flights of the floor below; hasStairFlights is true for it; withStairFlights writes it into the floor
+// below as an ordinary stair with down cleared. stairLayout of the stair on its own floor gives the layout of that
+// flight (fromFloor the floor below, toFloor its own floor). A stair marked down on the lowest floor is left out of
+// the copy and gets stair_down_no_floor (error, from stairDownProblems).
+// The problems of the stairs marked down on a floor: stair_down_no_floor.
+std::vector<StairProblem> stairDownProblems(const Plan& plan, const Floor& floor);
+
 // Checks the values a stair command would set: type registered, width in range, position finite, rotation
 // from 0 up to 360, material well formed when set, asset well formed when set (the format 9 rules), and no asset on a
 // ramp ("A ramp cannot use a stair asset."), landings from kMinStairLanding to kMaxStairLanding and only on

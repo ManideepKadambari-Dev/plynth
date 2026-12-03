@@ -823,6 +823,7 @@ Adds a stair to a floor. It climbs to the next floor up in the plan, and its ste
 | `--cheeks on\|off` | Solid side walls along both sides of a straight flight. Default `off`. |
 | `--railing on\|off` | Build the stair's railings. Default `on`. |
 | `--to-floor <id\|none>` | Run this stair up to this floor: a lined up flight of the same stair stands on every floor in between, with a hole through every slab. It must be a floor above the next one. Default `none`: the stair reaches the next floor only. See "One stair over several floors" below. |
+| `--down` | Mark the stair down: it stands on the floor below this one and climbs to this floor, as a stair of the floor below with the same place. Needs a floor below, and cannot be combined with `--rise` or `--to-floor` (`invalid_value`). A stair marked down on the lowest floor is not built and gets the `stair_down_no_floor` error. `stair set` takes `--up` to mark it up again. `stair list` shows `"down":true` only for such a stair. |
 | `--landing-start <metres\|none>` | Depth of a flat landing before the first step, from 0.6 to 3. See "Landings" below. |
 | `--landing-end <metres\|none>` | Depth of a flat landing after the last step, from 0.6 to 3. |
 | `--asset <id>` | Build the stair from this catalog asset instead of its steps. See "Stairs from the catalog" below. |
@@ -868,6 +869,8 @@ A stair that has a problem with severity `warning` is still added. Refusals, wit
 | `stair_cheeks_not_straight` | warning | Cheeks were asked for on a type that is not `straight`. The steps are built without them. |
 | `stair_to_floor_unknown` | warning | The stair's `--to-floor` is not a floor of the plan. The extra flights are left out and the stair reaches the next floor only. |
 | `stair_to_floor_not_above` | warning | The stair's `--to-floor` is not above the stair's floor. Handled like `stair_to_floor_unknown`. |
+| `stair_down_no_floor` | error | A stair marked `--down` is on the lowest floor, so there is no floor below it. It is not built. |
+| `opening_below_ground` | warning | An opening on a floor below ground has the earth against its outside face. The `object` is the opening. Move it to an inner wall or dig a light well (`lightwell add`) in front of it. |
 | `stair_not_lined_up` | warning | A flight on a floor in between has another number of risers or another outline than the flight on the stair's floor, because the floors differ in height. The message names the floor. |
 | `stair_overlaps_stair` | warning | A flight of a stair that reaches over several floors lies over another stair of an in between floor. |
 | `ramp_too_steep` | error | A ramp climbs more than 15 cm for each metre of its length. It is left out of the build. |
@@ -1803,6 +1806,77 @@ Lists the cores as `{"stair_cores":[...]}`.
 | `stair_core_outline_invalid` | error | The outline crosses itself or has no area. The core is left out. |
 
 If the door does not fit its edge once the floor heights are known, the build reports `opening_does_not_fit` with the door as the `object`.
+
+### Light wells
+
+A light well is an area beside a floor below ground, dug from ground level down to that floor (or to `--depth` metres below ground), with retaining walls round it and a slab under it. It gives a basement daylight and lets a window there look onto air. It is optional: a plan with no light wells builds and saves exactly as before. The ground is cut round the walls of every light well, and with `--grating on` bars cover the top so it can be walked on. A light well on a floor that is not below ground is left out (see `floor ground`).
+
+A basement wall has the earth against its outside face. An opening in such a wall gets the `opening_below_ground` warning, unless a light well, a stair or a ramp of that floor is in front of it, or the face looks into a courtyard of the floor.
+
+A light well entry looks like this:
+
+```json
+{"id":"lw1","floor":"b1","outline":[[1,-2.25],[3,-2.25],[3,-0.25],[1,-0.25]],"depth":null,"wall_thickness":0.2,"grating":false,"material":null,"bottom":-2.8,"built":true,"problems":[]}
+```
+
+| Field | Meaning |
+|---|---|
+| `outline` | The inside edge of the retaining walls, at least three plan points. |
+| `depth` | Metres below ground of the pit floor, or `null` for the level of the floor. |
+| `bottom` | The height of the pit floor, worked out. |
+| `wall_thickness`, `grating`, `material` | The retaining walls, the bars on top and the library material, or `null` for the project's foundation default. |
+| `built` | False when the build leaves the well out. |
+| `problems` | The build problems about this well. |
+
+**Light well problem codes.** The entry lists them, and `build --check` and the build report list them with the well as the `object`.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `light_well_not_below_ground` | warning | The floor is not below ground level. The well is left out. |
+| `light_well_outline_invalid` | error | The outline crosses itself or has no area. The well is left out. |
+
+### lightwell add
+
+Adds a light well to a floor.
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | The floor below ground it belongs to. Default: the first floor. |
+| `--rect <x,y,width,depth>` | The outline as a rectangle, in metres. Give this or `--points`. |
+| `--points <x,y ...>` | The outline as at least three points, each as `x,y`. |
+| `--depth <metres or none>` | 0.2 to 30 metres below ground, or `none` for the level of the floor. |
+| `--wall-thickness <metres>` | 0.05 to 1. Default 0.2. |
+| `--grating <on or off>` | Bars across the top. Default `off`. |
+| `--material <id or none>` | A library material. |
+| `--library <folder>` | The library the material is checked in. Default: the one in the settings. |
+
+```
+plynth lightwell add --floor b1 --rect 1,-2.25,2,2
+plynth lightwell add --floor b1 --points "6,1 8,1 8,3 6,3" --depth 2 --grating on
+```
+
+An unknown floor is `not_found`. An outline that crosses itself or a bad value is `invalid_value`. A missing outline, a bad `--depth` and giving both `--rect` and `--points` are `bad_arguments`. The answer is the light well entry.
+
+### lightwell set
+
+Changes a light well. Give its id and at least one option of `lightwell add` except `--floor`. What you leave out stays. All changes are one step. An unknown light well is `not_found`.
+
+```
+plynth lightwell set lw1 --depth none --grating on
+```
+
+### lightwell remove
+
+Removes a light well. An unknown light well is `not_found`.
+
+```
+plynth lightwell remove lw1
+```
+
+### lightwell list
+
+Lists the light wells of every floor, or of one floor with `--floor <id>`, as `{"light_wells":[...]}`.
+
 ### Flats
 
 A flat is a named group of rooms on one floor behind one front door, for an apartment building. It is optional: a plan with no flats builds, exports and saves exactly as before, and the plan file gets a `flats` list on a floor only when that floor has flats. A flat changes no wall, room or opening. It groups them, checks them, and gives the grouped export one FBX for each flat.

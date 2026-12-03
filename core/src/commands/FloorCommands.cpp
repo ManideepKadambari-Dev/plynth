@@ -614,7 +614,7 @@ void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std:
     }
     for (Item& it : floor().items) it.on = mapped(items, it.on);
     for (const Stair& s : src.stairs) {
-        if (top && !s.rise) {
+        if ((top && !s.rise && !s.down) || (s.down && index == 0)) {
             skipped.push_back({floor().id, s.id});
             continue;
         }

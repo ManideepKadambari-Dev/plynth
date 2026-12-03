@@ -1,3 +1,4 @@
+#include "plynth/core/BelowGround.h"
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/Collision.h"
 #include "plynth/core/Decks.h"
@@ -375,6 +376,11 @@ private:
             for (const Stair& stair : floor.stairs) {
                 const StairLayout layout = stairLayout(plan, floor, stair);
                 if (layout.status.ok() && layout.footprint.size() >= 3) out.push_back(leftPath(layout.footprint));
+            }
+            // A light well is cut out of the ground as far as its retaining walls reach.
+            for (const LightWell* well : builtLightWells(plan, floor)) {
+                const Clipper2Lib::PathsD pit{leftPath(parts::pointsOf(well->outline))};
+                for (const Clipper2Lib::PathD& ring : offsetByTurning(pit, well->wallThickness)) out.push_back(ring);
             }
         }
         return out;
