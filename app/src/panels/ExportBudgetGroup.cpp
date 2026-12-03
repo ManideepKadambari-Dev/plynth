@@ -4,6 +4,8 @@
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
 
+#include <plynth/core/QualityTargets.h>
+
 #include <QComboBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -15,6 +17,7 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <optional>
 #include <vector>
 
 namespace plynth::app {
@@ -30,17 +33,25 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Fills a combo box with the texture sizes a budget may use, 128 up to 8192.
-void fillSizes(QComboBox* box)
+// Fills a combo box with "Full size" (data 0, no cap) and the texture sizes a budget may use, 128 up to 8192.
+void fillSizes(QComboBox* box, const QString& fullText)
 {
+    box->addItem(fullText, 0);
     for (int size = plynth::kMinBudgetTextureSize; size <= plynth::kMaxBudgetTextureSize; size *= 2)
         box->addItem(QStringLiteral("%1 px").arg(size), size);
 }
 
-// Picks the entry of a size combo box that holds the given size, or none when it is not a choice.
-void selectSize(QComboBox* box, int size)
+// Picks the entry of a size combo box that holds the given cap, "Full size" for none.
+void selectSize(QComboBox* box, const std::optional<int>& size)
 {
-    box->setCurrentIndex(box->findData(size));
+    box->setCurrentIndex(box->findData(size.value_or(0)));
+}
+
+// The cap a size combo box shows: empty for "Full size".
+std::optional<int> sizeOf(const QComboBox* box)
+{
+    const int size = box->currentData().toInt();
+    return size > 0 ? std::optional<int>(size) : std::nullopt;
 }
 
 // Adds a small muted label to a layout.
@@ -70,7 +81,8 @@ ExportBudgetGroup::ExportBudgetGroup(QWidget* parent) : QWidget(parent)
     column->addWidget(heading);
 
     auto* hint = new QLabel(tr("Every export is measured against these limits. They only warn, except the "
-                               "texture sizes: no exported texture is larger than its size."),
+                               "texture sizes: no exported texture is larger than a size that is set. Full size "
+                               "keeps every texture as it is."),
                             this);
     hint->setWordWrap(true);
     hint->setFont(t.uiFont(t.sizeSmall()));
@@ -101,44 +113,62 @@ ExportBudgetGroup::ExportBudgetGroup(QWidget* parent) : QWidget(parent)
         box->setToolTip(tip);
     };
 
+    const QString targetTip = tr("What the exports are made for. Full quality keeps every texture and mesh as it is. "
+                                 "Another target writes its texture sizes and counts into the numbers below and sets "
+                                 "Nanite, distance versions, collision and packing for the engine");
+    addLabel(0, tr("Quality target"), targetTip);
+    target_ = new QComboBox(host);
+    for (const plynth::QualityTarget* target : plynth::allQualityTargets())
+        target_->addItem(fromCore(target->name), fromCore(target->id));
+    target_->setToolTip(targetTip);
+    grid->addWidget(target_, 0, 1);
+    targetHint_ = new QLabel(host);
+    targetHint_->setWordWrap(true);
+    targetHint_->setFont(t.uiFont(t.sizeSmall()));
+    targetHint_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    targetHint_->setToolTip(tr("What the chosen target does"));
+    grid->addWidget(targetHint_, 1, 0, 1, 2);
+
     const QString materialsTip = tr("The most different materials the building's parts may use. Furniture is not counted");
-    addLabel(0, tr("Materials"), materialsTip);
+    addLabel(2, tr("Materials"), materialsTip);
     materials_ = new QSpinBox(host);
     prepareSpin(materials_, 1, 1000, 1, materialsTip);
-    grid->addWidget(materials_, 0, 1);
+    grid->addWidget(materials_, 2, 1);
 
-    const QString textureTip = tr("The largest side of any texture the export writes. Bigger pictures are made smaller");
-    addLabel(1, tr("Texture size"), textureTip);
+    const QString textureTip = tr("The largest side of any texture the export writes. Bigger pictures are made smaller. "
+                                  "Full size keeps 4K and 8K textures as they are");
+    addLabel(3, tr("Texture size"), textureTip);
     textureSize_ = new QComboBox(host);
-    fillSizes(textureSize_);
+    fillSizes(textureSize_, tr("Full size"));
     textureSize_->setToolTip(textureTip);
-    grid->addWidget(textureSize_, 1, 1);
+    grid->addWidget(textureSize_, 3, 1);
 
-    const QString smallTip = tr("The largest texture side for small items such as a cup or a lamp (half a metre or less)");
-    addLabel(2, tr("Small item texture"), smallTip);
+    const QString smallTip = tr("The largest texture side for small items such as a cup or a lamp (half a metre or less). "
+                                "Full size gives them the texture size above");
+    addLabel(4, tr("Small item texture"), smallTip);
     smallTextureSize_ = new QComboBox(host);
-    fillSizes(smallTextureSize_);
+    fillSizes(smallTextureSize_, tr("Full size"));
     smallTextureSize_->setToolTip(smallTip);
-    grid->addWidget(smallTextureSize_, 2, 1);
+    grid->addWidget(smallTextureSize_, 4, 1);
 
     const QString buildingTip = tr("The most triangles the whole export may draw. A repeated item counts once for each place it stands");
-    addLabel(3, tr("Building triangles"), buildingTip);
+    addLabel(5, tr("Building triangles"), buildingTip);
     buildingTriangles_ = new QSpinBox(host);
     prepareSpin(buildingTriangles_, 1000, 1000000000, 100000, buildingTip);
-    grid->addWidget(buildingTriangles_, 3, 1);
+    grid->addWidget(buildingTriangles_, 5, 1);
 
     const QString itemTip = tr("The most triangles one placed item may have");
-    addLabel(4, tr("Item triangles"), itemTip);
+    addLabel(6, tr("Item triangles"), itemTip);
     itemTriangles_ = new QSpinBox(host);
     prepareSpin(itemTriangles_, 100, 1000000000, 10000, itemTip);
-    grid->addWidget(itemTriangles_, 4, 1);
+    grid->addWidget(itemTriangles_, 6, 1);
 
     auto* row = new QWidget(this);
     auto* rowLayout = new QHBoxLayout(row);
     rowLayout->setContentsMargins(0, t.unit(), 0, 0);
     reset_ = new QPushButton(tr("Use defaults"), row);
-    reset_->setToolTip(tr("Put the five numbers back to 16 materials, 2048 and 1024 pixel textures, 3 million "
-                          "building triangles and 150 000 per item"));
+    reset_->setToolTip(tr("Put the five numbers back to 16 materials, full size textures, 3 million building "
+                          "triangles and 150 000 per item"));
     rowLayout->addWidget(reset_);
     rowLayout->addStretch(1);
     column->addWidget(row);
@@ -159,24 +189,47 @@ ExportBudgetGroup::ExportBudgetGroup(QWidget* parent) : QWidget(parent)
     connect(textureSize_, &QComboBox::activated, this, &ExportBudgetGroup::readControls);
     connect(smallTextureSize_, &QComboBox::activated, this, &ExportBudgetGroup::readControls);
     connect(reset_, &QPushButton::clicked, this, &ExportBudgetGroup::resetToDefaults);
+    connect(target_, &QComboBox::activated, this, &ExportBudgetGroup::pickTarget);
 }
 
-// Shows the project's budget without announcing it as an edit.
-void ExportBudgetGroup::setBudget(const plynth::ExportBudget& budget, bool editable)
+// Shows the project's target and budget without announcing them as an edit.
+void ExportBudgetGroup::setBudget(const plynth::ExportBudget& budget, const std::string& qualityTarget, bool editable)
 {
     shown_ = budget;
+    shownTarget_ = qualityTarget;
     problem_->hide();
     fillControls(budget);
-    for (QWidget* control : std::initializer_list<QWidget*>{materials_, textureSize_, smallTextureSize_,
+    for (QWidget* control : std::initializer_list<QWidget*>{target_, materials_, textureSize_, smallTextureSize_,
                                                            buildingTriangles_, itemTriangles_})
         control->setEnabled(editable);
     reset_->setEnabled(editable && !(budget == plynth::ExportBudget{}));
+}
+
+// Announces a target picked from the list, unless it is the one the project has.
+void ExportBudgetGroup::pickTarget()
+{
+    if (filling_)
+        return;
+    const QString id = target_->currentData().toString();
+    if (id.isEmpty() || id.toStdString() == shownTarget_)
+        return;
+    emit qualityTargetPicked(id);
 }
 
 // Puts a budget into the controls.
 void ExportBudgetGroup::fillControls(const plynth::ExportBudget& budget)
 {
     filling_ = true;
+    int targetIndex = target_->findData(fromCore(shownTarget_));
+    if (targetIndex < 0) {
+        // A target this Plynth does not know, from a file of a newer one: shown by its id.
+        target_->addItem(fromCore(shownTarget_), fromCore(shownTarget_));
+        targetIndex = target_->count() - 1;
+    }
+    target_->setCurrentIndex(targetIndex);
+    const plynth::QualityTarget* known = plynth::findQualityTarget(shownTarget_);
+    targetHint_->setText(known != nullptr ? fromCore(known->description)
+                                          : tr("This Plynth does not know this target, so it exports at full quality."));
     materials_->setValue(budget.materials);
     selectSize(textureSize_, budget.textureSize);
     selectSize(smallTextureSize_, budget.smallItemTextureSize);
@@ -192,8 +245,8 @@ void ExportBudgetGroup::readControls()
         return;
     plynth::ExportBudget budget;
     budget.materials = materials_->value();
-    budget.textureSize = textureSize_->currentData().toInt();
-    budget.smallItemTextureSize = smallTextureSize_->currentData().toInt();
+    budget.textureSize = sizeOf(textureSize_);
+    budget.smallItemTextureSize = sizeOf(smallTextureSize_);
     budget.buildingTriangles = buildingTriangles_->value();
     budget.itemTriangles = itemTriangles_->value();
     const plynth::Status status = plynth::checkExportBudget(budget);
@@ -361,16 +414,29 @@ void ExportBudgetList::rebuild()
         addHeading(tr("Textures"), tr("The picture files the export wrote into the Textures folder"));
         addRow(tr("Files"), tr("%1, %2").arg(r.textures.size()).arg(locale.formattedDataSize(r.textureBytes)),
                tr("Picture files written and their size on disk"), false);
+        const size_t reducedCount = plynth::reducedTextures(r).size();
+        addRow(tr("Reduced"), reducedCount == 0 ? tr("none, every texture at full size") : tr("%1 made smaller").arg(reducedCount),
+               tr("Textures the texture sizes of the budget made smaller than their source"), false);
+        if (std::any_of(r.textures.begin(), r.textures.end(), [](const plynth::ExportTextureOutput& tex) { return !tex.packed.empty(); }))
+            addRow(tr("Packing saved"), locale.formattedDataSize(r.ormSavedBytes),
+                   tr("Texture memory saved in the engine by packing occlusion, roughness and metallic into one "
+                      "picture, at 4 bytes a pixel plus a third for the smaller copies"),
+                   false);
         const int total = static_cast<int>(r.textures.size());
         const int shown = showAllTextures_ ? total : std::min(total, kTexturesShown);
         for (int i = 0; i < shown; ++i) {
             const plynth::ExportTextureOutput& tex = r.textures[static_cast<size_t>(i)];
             QString size = QStringLiteral("%1 x %2").arg(tex.width).arg(tex.height);
             QString tip = tr("Written at %1 by %2 pixels").arg(tex.width).arg(tex.height);
+            const bool reduced = tex.sourceWidth > 0 && (tex.width < tex.sourceWidth || tex.height < tex.sourceHeight);
             const bool resized = tex.sourceWidth > 0 && (tex.sourceWidth != tex.width || tex.sourceHeight != tex.height);
-            if (resized) {
+            if (reduced) {
+                size += tr(", reduced from %1 x %2").arg(tex.sourceWidth).arg(tex.sourceHeight);
+                tip = tr("Made smaller by the texture size of the budget. The picture it came from was %1 by %2 pixels")
+                          .arg(tex.sourceWidth).arg(tex.sourceHeight);
+            } else if (resized) {
                 size += tr(", resized from %1 x %2").arg(tex.sourceWidth).arg(tex.sourceHeight);
-                tip = tr("Made smaller to fit the budget. The picture it came from was %1 by %2 pixels")
+                tip = tr("Brought to a power of two. The picture it came from was %1 by %2 pixels")
                           .arg(tex.sourceWidth).arg(tex.sourceHeight);
             }
             if (tex.packed.size() == 3) {

@@ -10,6 +10,7 @@
 #include "theme/Theme.h"
 
 #include <plynth/core/EditSession.h>
+#include <plynth/core/QualityTargets.h>
 
 #include <QCheckBox>
 #include <QDateTime>
@@ -264,6 +265,7 @@ ExportPanel::ExportPanel(QWidget* parent) : QWidget(parent)
     budgetGroup_ = new ExportBudgetGroup(body_);
     budgetGroup_->hide();
     connect(budgetGroup_, &ExportBudgetGroup::budgetEdited, this, &ExportPanel::budgetEdited);
+    connect(budgetGroup_, &ExportBudgetGroup::qualityTargetPicked, this, &ExportPanel::qualityTargetPicked);
     budgetList_ = new ExportBudgetList(body_);
     budgetList_->hide();
 
@@ -519,6 +521,35 @@ void ExportPanel::addLicensesSwitch(const ExportPanelState& state)
     }
 }
 
+// Ticks or clears the pack box for the next export.
+void ExportPanel::setPackOrm(bool on)
+{
+    packOrm_ = on;
+    if (packOrmBox_ && packOrmBox_->isEnabled())
+        packOrmBox_->setChecked(on);
+}
+
+// Adds the box that packs each material's occlusion, roughness and metallic maps into one image for the next
+// export. When the project's quality target packs them it shows ticked and cannot be cleared.
+void ExportPanel::addPackOrmSwitch(const ExportPanelState& state)
+{
+    const Theme& t = Theme::instance();
+    auto* box = new QCheckBox(tr("Pack occlusion, roughness and metallic into one image"), body_);
+    packOrmBox_ = box;
+    box->setFont(t.uiFont(t.sizeNormal()));
+    const plynth::QualityTarget* target =
+        state.project != nullptr ? plynth::findQualityTarget(state.project->settings.qualityTarget) : nullptr;
+    const bool byTarget = target != nullptr && target->packOrm;
+    box->setChecked(byTarget || packOrm_);
+    box->setEnabled(!byTarget);
+    box->setToolTip(byTarget ? tr("The quality target %1 packs them in every export").arg(fromCore(target->name))
+                             : tr("For the next export: each material's occlusion, roughness and metallic maps become "
+                                  "one ORM picture, red, green and blue, without loss. Engines read one picture instead "
+                                  "of three"));
+    connect(box, &QCheckBox::clicked, this, [this](bool on) { packOrm_ = on; });
+    column_->addWidget(box);
+}
+
 // Adds what the last export wrote as a license report, with its warnings in amber.
 void ExportPanel::addLicensesReport(const plynth::ExportReport& report)
 {
@@ -582,8 +613,8 @@ void ExportPanel::addSlotsReport(const plynth::ExportReport& report, const Expor
 void ExportPanel::addBudgetGroup(const ExportPanelState& state)
 {
     const plynth::Project noProject;
-    budgetGroup_->setBudget((state.project != nullptr ? *state.project : noProject).settings.budget,
-                            state.project != nullptr && !state.readOnly);
+    const plynth::ProjectSettings& settings = (state.project != nullptr ? *state.project : noProject).settings;
+    budgetGroup_->setBudget(settings.budget, settings.qualityTarget, state.project != nullptr && !state.readOnly);
     column_->addWidget(budgetGroup_);
     budgetGroup_->show();
 }
@@ -918,6 +949,7 @@ void ExportPanel::addPlainExport(const plynth::ExportReport* report, const Expor
 
     addGroups(state);
     addLicensesSwitch(state);
+    addPackOrmSwitch(state);
     addBudgetGroup(state);
     updateLock();
 
