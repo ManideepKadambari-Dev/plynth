@@ -1,9 +1,11 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
 
+#include <plynth/core/ExportBudgetReport.h>
 #include <plynth/core/NewProject.h>
 #include <plynth/core/PlanImage.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/QualityTargets.h>
 #include <plynth/core/RecentProjects.h>
 #include <plynth/core/Settings.h>
 #include <plynth/core/commands/FloorCommands.h>
@@ -199,6 +201,7 @@ Answer projectRecent(const RunContext& context, const std::string& removePath) {
 struct SetOptions {
     std::string project;
     std::string exportMode;
+    std::string qualityTarget;
     std::optional<double> grid;
     std::optional<double> doorWidth;
     std::optional<double> doorHeight;
@@ -214,7 +217,7 @@ Answer projectSet(const RunContext& context, const SetOptions& options) {
     const std::string command = "project set";
     const bool anyDefault = options.doorWidth || options.doorHeight || options.windowWidth || options.windowHeight ||
                             options.windowSill || options.newFloorHeight || options.wallItemCentre;
-    if (!options.grid && !anyDefault && options.exportMode.empty()) {
+    if (!options.grid && !anyDefault && options.exportMode.empty() && options.qualityTarget.empty()) {
         return badArguments(command, "bad_arguments", "Give at least one option to change. Run 'plynth help' to list them.");
     }
     return editProject(command, context, options.project, [&](Document& document) {
@@ -225,6 +228,9 @@ Answer projectSet(const RunContext& context, const SetOptions& options) {
         if (!options.exportMode.empty()) {
             group->add(std::make_unique<SetExportModeCommand>(
                 exportModeFromName(options.exportMode).value_or(ExportMode::Single)));
+        }
+        if (!options.qualityTarget.empty()) {
+            group->add(std::make_unique<SetQualityTargetCommand>(options.qualityTarget));
         }
         if (anyDefault) {
             DefaultSizes sizes = document.project().settings.defaults;
@@ -241,7 +247,14 @@ Answer projectSet(const RunContext& context, const SetOptions& options) {
         if (!runCommand(command, document, std::move(group), failed)) {
             return failed;
         }
-        return success(command, projectInfoJson(document.folder(), document.project()));
+        Json result = projectInfoJson(document.folder(), document.project());
+        if (!options.qualityTarget.empty()) {
+            ExportBudgetReport limits;
+            limits.budget = document.project().settings.budget;
+            result["quality_target"] = document.project().settings.qualityTarget;
+            result["budget"] = exportBudgetToJson(limits).at("limits");
+        }
+        return success(command, std::move(result));
     });
 }
 
@@ -276,7 +289,7 @@ std::vector<CommandSpec> projectCommands() {
 
     CommandSpec set;
     set.words = {"project", "set"};
-    set.description = "Change the grid size, the export mode or the default sizes of new openings, floors and wall items.";
+    set.description = "Change the grid size, the export mode, the quality target or the default sizes of new openings, floors and wall items.";
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<SetOptions>();
         addProjectOption(sub, options->project);
@@ -298,6 +311,11 @@ std::vector<CommandSpec> projectCommands() {
         sub.add_option("--wall-item-centre", options->wallItemCentre,
                        "How high the centre of a newly mounted wall item goes, in metres.")
             ->type_name("metres");
+        sub.add_option("--quality-target", options->qualityTarget,
+                       "The quality target of the exports: full (the default, nothing made smaller), pc_high, "
+                       "console, mobile or another from 'quality targets'. Its texture caps and counts are written "
+                       "into the game budget.")
+            ->type_name("target");
         return [options](const RunContext& context) { return projectSet(context, *options); };
     };
 

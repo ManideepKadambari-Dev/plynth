@@ -8,6 +8,16 @@ from . import ue
 MAKER_VERSION = "plynth-unreal-1"
 
 
+# The engine switches of the full quality target, which a job without "quality" keeps.
+FULL_QUALITY = {"target": "full", "nanite": True, "lod_count": 3, "collision": "simple", "extras": []}
+
+
+# Returns the quality switches of a job: its "quality" object, or the full target's when it has none.
+def quality_of(job):
+    found = job.get("quality")
+    return dict(found) if isinstance(found, dict) else dict(FULL_QUALITY)
+
+
 class Context:
     # Holds the job, the result being filled and what the steps learn along the way.
     def __init__(self, job, result):
@@ -25,6 +35,7 @@ class Context:
         self.blueprints_folder = self.content_path + "/Blueprints"
         self.levels_folder = self.content_path + "/Levels"
         self.pack = job["pack_materials"]
+        self.quality = quality_of(job)  # the quality target's engine switches, the full target's when missing
         self.expected = set()      # package paths of every asset this job keeps
         self.mesh_assets = {}      # mesh asset name to its package path, for the job's meshes and kit pieces
         self.parents = {}          # blend to the parent material

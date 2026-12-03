@@ -24,6 +24,15 @@ class JobFileTests(unittest.TestCase):
     def test_a_version_2_job_is_valid(self):
         self.assertIsNone(self.problem())
 
+    def test_a_job_may_carry_the_quality_switches_of_its_target(self):
+        quality = {"target": "mobile", "nanite": False, "lod_count": 3, "collision": "simple", "extras": []}
+        self.assertIsNone(self.problem(quality=quality))
+        self.assertIn("lod_count", self.problem(quality=dict(quality, lod_count=9)))
+        self.assertIn("collision", self.problem(quality=dict(quality, collision="exact")))
+        self.assertIn("nanite", self.problem(quality=dict(quality, nanite="no")))
+        self.assertIn("unknown field", self.problem(quality=dict(quality, colour=1)))
+        self.assertIn("target", self.problem(quality=dict(quality, target="Mobile")))
+
     def test_the_job_version_is_2(self):
         self.assertEqual(jobfile.JOB_VERSION, 2)
         self.assertIn("version", self.problem(version=1))

@@ -6,6 +6,8 @@
 #include <QString>
 #include <QWidget>
 
+#include <string>
+
 class QComboBox;
 class QGridLayout;
 class QLabel;
@@ -14,26 +16,32 @@ class QSpinBox;
 
 namespace plynth::app {
 
-// The "Game budget" group of the Export window: the five numbers of the project's budget. A change that core
-// accepts is announced with budgetEdited; the window runs it as a command and shows the project's budget again.
+// The "Game budget" group of the Export window: the project's quality target and the five numbers of its budget.
+// A change that core accepts is announced with budgetEdited, a target picked with qualityTargetPicked; the window
+// runs it as a command and shows the project's budget again.
 class ExportBudgetGroup : public QWidget {
     Q_OBJECT
 public:
     explicit ExportBudgetGroup(QWidget* parent = nullptr);
 
-    // Shows the project's budget. editable is false when the project is read only.
-    void setBudget(const plynth::ExportBudget& budget, bool editable);
+    // Shows the project's quality target and budget. editable is false when the project is read only.
+    void setBudget(const plynth::ExportBudget& budget, const std::string& qualityTarget, bool editable);
 
 signals:
     void budgetEdited(const plynth::ExportBudget& budget);
+    void qualityTargetPicked(const QString& id);
 
 private:
     void readControls();
     void fillControls(const plynth::ExportBudget& budget);
     void resetToDefaults();
+    void pickTarget();
 
     plynth::ExportBudget shown_;
+    std::string shownTarget_ = "full";
     bool filling_ = false;
+    QComboBox* target_ = nullptr;
+    QLabel* targetHint_ = nullptr;
     QSpinBox* materials_ = nullptr;
     QComboBox* textureSize_ = nullptr;
     QComboBox* smallTextureSize_ = nullptr;

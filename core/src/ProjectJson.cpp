@@ -1985,8 +1985,8 @@ Json budgetToJson(const ExportBudget& b)
 {
     Json out = Json::object();
     out["materials"] = b.materials;
-    out["texture_size"] = b.textureSize;
-    out["small_item_texture_size"] = b.smallItemTextureSize;
+    out["texture_size"] = b.textureSize ? Json(*b.textureSize) : Json(nullptr);
+    out["small_item_texture_size"] = b.smallItemTextureSize ? Json(*b.smallItemTextureSize) : Json(nullptr);
     out["building_triangles"] = b.buildingTriangles;
     out["item_triangles"] = b.itemTriangles;
     return out;
@@ -2001,23 +2001,29 @@ long long budgetWholeNumber(const Json& j, const char* key, const std::string& w
     return it->get<long long>();
 }
 
+// Reads one texture cap of the budget: null or missing is full size.
+std::optional<int> budgetTextureCap(const Json& j, const char* key, const std::string& where, const char* what)
+{
+    auto it = j.find(key);
+    if (it == j.end() || it->is_null()) return std::nullopt;
+    const long long size = budgetWholeNumber(j, key, where, 0);
+    // Values far outside the range are refused here so the narrowing below never wraps.
+    if (size < 0 || size > 1000000) {
+        refuse(std::string("The ") + what + " must be a power of two from 128 to 8192, or null for full size.", child(where, key));
+    }
+    return static_cast<int>(size);
+}
+
 // Reads the game budget, missing fields keeping their defaults.
 ExportBudget readBudget(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"materials", "texture_size", "small_item_texture_size", "building_triangles", "item_triangles"});
     ExportBudget b;
     const long long materials = budgetWholeNumber(j, "materials", where, b.materials);
-    const long long size = budgetWholeNumber(j, "texture_size", where, b.textureSize);
-    const long long small = budgetWholeNumber(j, "small_item_texture_size", where, b.smallItemTextureSize);
-    // Values far outside the range are refused here so the narrowing below never wraps.
     if (materials < 0 || materials > 1000000) refuse("The material budget must be a whole number from 1 to 1000.", child(where, "materials"));
-    if (size < 0 || size > 1000000) refuse("The texture size must be a power of two from 128 to 8192.", child(where, "texture_size"));
-    if (small < 0 || small > 1000000) {
-        refuse("The small item texture size must be a power of two from 128 to 8192.", child(where, "small_item_texture_size"));
-    }
     b.materials = static_cast<int>(materials);
-    b.textureSize = static_cast<int>(size);
-    b.smallItemTextureSize = static_cast<int>(small);
+    b.textureSize = budgetTextureCap(j, "texture_size", where, "texture size");
+    b.smallItemTextureSize = budgetTextureCap(j, "small_item_texture_size", where, "small item texture size");
     b.buildingTriangles = budgetWholeNumber(j, "building_triangles", where, b.buildingTriangles);
     b.itemTriangles = budgetWholeNumber(j, "item_triangles", where, b.itemTriangles);
     if (Status s = checkExportBudget(b); !s.ok()) refuse(s.message, where);

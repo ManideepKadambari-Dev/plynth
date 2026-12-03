@@ -2,9 +2,11 @@
 python -I blender/tests/plain/run_plain_tests.py test_texture_budget.py
 """
 import os
+import struct
 import sys
 import tempfile
 import unittest
+import zlib
 
 try:
     import numpy as np
@@ -18,6 +20,39 @@ if BLENDER not in sys.path:
 from plynth.exporting import texture_budget as tb  # noqa: E402
 
 BUDGET = {"max_size": 2048, "small_item_max_size": 1024, "small_item_size": 0.5}
+FULL = {"max_size": None, "small_item_max_size": None, "small_item_size": 0.5}
+
+
+# Reads an RGB PNG of 8 or 16 bits without filters, as write_png writes it, into an array of (height, width, 3),
+# checking every chunk's check sum.
+def read_png(path):
+    with open(path, "rb") as handle:
+        data = handle.read()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    at = 8
+    header = None
+    compressed = b""
+    while at < len(data):
+        length = struct.unpack(">I", data[at:at + 4])[0]
+        kind = data[at + 4:at + 8]
+        body = data[at + 8:at + 8 + length]
+        crc = struct.unpack(">I", data[at + 8 + length:at + 12 + length])[0]
+        assert crc == zlib.crc32(kind + body) & 0xFFFFFFFF
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            compressed += body
+        at += 12 + length
+    width, height, bits, colour, _, _, _ = header
+    assert colour == 2
+    raw = np.frombuffer(zlib.decompress(compressed), dtype=np.uint8)
+    step = width * 3 * bits // 8 + 1
+    rows = raw.reshape(height, step)
+    assert not rows[:, 0].any()
+    body = rows[:, 1:].copy()
+    if bits == 16:
+        return body.view(">u2").reshape(height, width, 3).astype(np.uint16), bits
+    return body.reshape(height, width, 3), bits
 
 
 class SizeTests(unittest.TestCase):
@@ -43,6 +78,21 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(tb.nearest_power_of_two(767), 512)
         self.assertEqual(tb.floor_power_of_two(3000), 2048)
         self.assertEqual(tb.target_size(4096, 4096, 3000), (2048, 2048))
+
+    # Without caps (the full target) nothing has a cap, small items included, so 4K and 8K stay as they are.
+    def test_full_size(self):
+        self.assertIsNone(tb.cap_for(False, FULL))
+        self.assertIsNone(tb.cap_for(True, FULL))
+        self.assertIsNone(tb.cap_for(True, {"max_size": None, "small_item_max_size": 0}))
+        self.assertEqual(tb.cap_for(True, {"max_size": None, "small_item_max_size": 512}), 512)
+        self.assertEqual(tb.cap_for(True, {"max_size": 1024, "small_item_max_size": None}), 1024)
+        self.assertEqual(tb.orm_size([(8192, 8192), (4096, 4096)], tb.cap_for(False, FULL)), (8192, 8192))
+
+    # The mobile caps make a 4K map 1024 and a cup's 512.
+    def test_mobile_caps(self):
+        mobile = {"max_size": 1024, "small_item_max_size": 512, "small_item_size": 0.5}
+        self.assertEqual(tb.target_size(4096, 4096, tb.cap_for(False, mobile)), (1024, 1024))
+        self.assertEqual(tb.target_size(8192, 8192, tb.cap_for(True, mobile)), (512, 512))
 
     # A cup's map is capped at 1024, a building map at 2048, and no cap means the size stays.
     def test_small_cap(self):
@@ -128,11 +178,93 @@ class PackTests(unittest.TestCase):
         self.assertEqual(tb.orm_size([(512, 256), (1024, 512)], 2048), (1024, 512))
         self.assertEqual(tb.orm_size([(512, 256)], None), (512, 256))
 
-    # A written entry names its sizes and packed channels.
+    # Maps of different shapes give the widest width and the tallest height, so no map is made smaller.
+    def test_orm_size_keeps_every_map(self):
+        self.assertEqual(tb.orm_size([(4096, 1024), (2048, 2048)], None), (4096, 2048))
+        self.assertEqual(tb.orm_source_size([(4096, 1024), (2048, 2048)]), (4096, 2048))
+        self.assertEqual(tb.orm_size([(8192, 8192), (1024, 1024)], None), (8192, 8192))
+
+    # A written entry names its sizes and packed channels, and a packed one the pixels of its maps.
     def test_file_entry(self):
         entry = tb.file_entry("T_Oak_ORM.png", 2048, 2048, 4096, 4096, 1200, tb.ORM_CHANNELS)
         self.assertEqual(entry["packed"], ["occlusion", "roughness", "metallic"])
         self.assertEqual((entry["source_width"], entry["width"]), (4096, 2048))
+        self.assertNotIn("source_pixels", entry)
+        packed = tb.file_entry("T_Oak_ORM.png", 4096, 4096, 4096, 4096, 1200, tb.ORM_CHANNELS, 3 * 4096 * 4096)
+        self.assertEqual(packed["source_pixels"], 3 * 4096 * 4096)
+        plain = tb.file_entry("T_Oak_Normal.png", 4096, 4096, 4096, 4096, 1200, (), 99)
+        self.assertNotIn("source_pixels", plain)
+
+
+class LosslessPackTests(unittest.TestCase):
+    # Makes a plane of every 8 bit value (or a spread of 16 bit ones) as Blender gives them: floats 0 to 1.
+    def plane(self, bits, width, height, seed):
+        top = 65535 if bits == 16 else 255
+        values = (np.arange(width * height, dtype=np.int64) * 7919 + seed * 104729) % (top + 1)
+        return values.reshape(height, width), (values.astype(np.float32) / np.float32(top)).reshape(height, width)
+
+    # Packs, writes and reads back a PNG.
+    def round_trip(self, planes, constants, width, height, bits):
+        samples = tb.orm_samples(planes, constants, width, height, bits)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "T_Oak_ORM.png")
+            tb.write_png(path, samples)
+            return read_png(path)
+
+    # Three 8 bit maps of one size come back bit for bit in red, green and blue of an 8 bit PNG.
+    def test_8_bit_channels_bit_for_bit(self):
+        width, height = 64, 48
+        exact = {}
+        planes = {}
+        for seed, channel in enumerate(tb.ORM_CHANNELS):
+            exact[channel], planes[channel] = self.plane(8, width, height, seed)
+        pixels, bits = self.round_trip(planes, {}, width, height, tb.orm_bits([8, 8, 8]))
+        self.assertEqual(bits, 8)
+        for index, channel in enumerate(tb.ORM_CHANNELS):
+            self.assertTrue(np.array_equal(pixels[:, :, index].astype(np.int64), exact[channel]), channel)
+
+    # 16 bit maps give a 16 bit PNG whose channels read back bit for bit; an 8 bit map beside them keeps its
+    # value times 257, which is the same value in 16 bits.
+    def test_16_bit_channels_bit_for_bit(self):
+        width, height = 40, 30
+        occlusion_exact, occlusion = self.plane(16, width, height, 1)
+        roughness_exact, roughness = self.plane(16, width, height, 2)
+        metallic_exact, metallic = self.plane(8, width, height, 3)
+        planes = {"occlusion": occlusion, "roughness": roughness, "metallic": metallic}
+        pixels, bits = self.round_trip(planes, {}, width, height, tb.orm_bits([16, 16, 8]))
+        self.assertEqual(bits, 16)
+        self.assertTrue(np.array_equal(pixels[:, :, 0].astype(np.int64), occlusion_exact))
+        self.assertTrue(np.array_equal(pixels[:, :, 1].astype(np.int64), roughness_exact))
+        self.assertTrue(np.array_equal(pixels[:, :, 2].astype(np.int64), metallic_exact * 257))
+
+    # A missing map is its constant everywhere: occlusion 1, roughness and metallic the material's values.
+    def test_missing_channels_take_their_constants(self):
+        _, roughness = self.plane(8, 8, 4, 5)
+        pixels, _ = self.round_trip({"occlusion": None, "roughness": roughness, "metallic": None},
+                                    {"roughness": 0.5, "metallic": 1.0}, 8, 4, 8)
+        self.assertTrue((pixels[:, :, 0] == 255).all())
+        self.assertTrue((pixels[:, :, 2] == 255).all())
+        pixels16, _ = self.round_trip({"occlusion": None, "roughness": roughness, "metallic": None},
+                                      {"metallic": 0.0}, 8, 4, 16)
+        self.assertTrue((pixels16[:, :, 0] == 65535).all())
+        self.assertTrue((pixels16[:, :, 2] == 0).all())
+
+    # The bit depth is 16 as soon as one map has more than 8 bits, else 8.
+    def test_bits(self):
+        self.assertEqual(tb.orm_bits([8, 8]), 8)
+        self.assertEqual(tb.orm_bits([8, 16]), 16)
+        self.assertEqual(tb.orm_bits([]), 8)
+
+    # The first row of the array is the top row of the file, and rows past one block are all written.
+    def test_rows_in_order_over_many_blocks(self):
+        width, height = 700, 2100
+        samples = np.zeros((height, width, 3), dtype=np.uint8)
+        samples[:, :, 0] = (np.arange(height) % 251)[:, None]
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "rows.png")
+            tb.write_png(path, samples)
+            pixels, _ = read_png(path)
+        self.assertTrue(np.array_equal(pixels, samples))
 
 
 if __name__ == "__main__":

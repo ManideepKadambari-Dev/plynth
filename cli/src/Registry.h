@@ -93,6 +93,7 @@ std::vector<CommandSpec> lightWellCommands();
 std::vector<CommandSpec> towerCommands();
 std::vector<CommandSpec> bayWindowCommands();
 std::vector<CommandSpec> ruinCommands();
+std::vector<CommandSpec> qualityCommands();
 
 // All commands in the order help lists them.
 const std::vector<CommandSpec>& allCommands();

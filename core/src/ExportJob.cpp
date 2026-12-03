@@ -438,8 +438,16 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
                                                                   : Json(nullptr)},
                              {"floors", std::move(floors)},
                              {"translucent_slots", std::move(translucent)}};
-    params["texture_budget"] = Json{{"max_size", settings.budget.textureSize},
-                                    {"small_item_max_size", settings.budget.smallItemTextureSize},
+    // The quality target's switches, written only when they differ from the full target's, so a job without a
+    // target stays as it was.
+    const ExportShaping plainShaping;
+    if (shaping.nanite != plainShaping.nanite) params["shaping"]["nanite"] = shaping.nanite;
+    if (shaping.lodCount != plainShaping.lodCount) params["shaping"]["lod_count"] = shaping.lodCount;
+    if (shaping.collision != plainShaping.collision) params["shaping"]["collision"] = shaping.collision;
+    if (!shaping.extras.empty()) params["shaping"]["extras"] = shaping.extras;
+    const auto cap = [](const std::optional<int>& size) { return size ? Json(*size) : Json(nullptr); };
+    params["texture_budget"] = Json{{"max_size", cap(settings.budget.textureSize)},
+                                    {"small_item_max_size", cap(settings.budget.smallItemTextureSize)},
                                     {"small_item_size", kSmallItemSize}};
     params["force"] = settings.force;
     params["write"] = settings.write;
@@ -525,6 +533,7 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                     if (!channel.is_string()) throw Problem{where + "/packed", "Must be a list of text."};
                     picture.packed.push_back(channel.get<std::string>());
                 }
+                if (pictures[i].contains("source_pixels")) picture.packedSourcePixels = count(pictures[i], "source_pixels", where);
                 out.textureFiles.push_back(std::move(picture));
             }
         }

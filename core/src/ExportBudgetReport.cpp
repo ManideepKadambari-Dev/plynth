@@ -56,6 +56,39 @@ void countMesh(ExportBudgetReport& report, const ExportMeshOutput& mesh)
 
 }
 
+// Engine memory of a texture before compression: 4 bytes a pixel plus a third for the smaller copies.
+long long textureMemoryBytes(long long pixels)
+{
+    if (pixels <= 0) return 0;
+    return pixels * 4 + (pixels * 4) / 3;
+}
+
+// The textures written smaller than their source.
+std::vector<ExportTextureReduction> reducedTextures(const ExportBudgetReport& report)
+{
+    std::vector<ExportTextureReduction> out;
+    for (const ExportTextureOutput& t : report.textures) {
+        if (t.sourceWidth <= 0 || t.sourceHeight <= 0) continue;
+        if (t.width >= t.sourceWidth && t.height >= t.sourceHeight) continue;
+        out.push_back({t.file, t.sourceWidth, t.sourceHeight, t.width, t.height});
+    }
+    std::sort(out.begin(), out.end(), [](const ExportTextureReduction& a, const ExportTextureReduction& b) { return a.file < b.file; });
+    return out;
+}
+
+// A reduction in words, with the share of each side when both sides shrank by the same power of two.
+std::string reductionWords(const ExportTextureReduction& r)
+{
+    std::string out = r.file + " from " + std::to_string(r.fromWidth) + " by " + std::to_string(r.fromHeight) + " to " +
+                      std::to_string(r.toWidth) + " by " + std::to_string(r.toHeight);
+    if (r.toWidth > 0 && r.toHeight > 0 && r.fromWidth % r.toWidth == 0 && r.fromHeight % r.toHeight == 0 &&
+        r.fromWidth / r.toWidth == r.fromHeight / r.toHeight) {
+        const int factor = r.fromWidth / r.toWidth;
+        if (factor > 1) out += " (each side divided by " + std::to_string(factor) + ")";
+    }
+    return out;
+}
+
 // Measures one export against the budget.
 ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportWorkerOutput& output,
                                        const ExportMaterialSet* materials)
@@ -89,7 +122,12 @@ ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportW
     report.textures = output.textureFiles;
     std::sort(report.textures.begin(), report.textures.end(),
               [](const ExportTextureOutput& a, const ExportTextureOutput& b) { return a.file < b.file; });
-    for (const ExportTextureOutput& t : report.textures) report.textureBytes += t.bytes;
+    for (const ExportTextureOutput& t : report.textures) {
+        report.textureBytes += t.bytes;
+        if (t.packed.empty() || t.packedSourcePixels <= 0) continue;
+        const long long packedPixels = static_cast<long long>(t.width) * t.height;
+        report.ormSavedBytes += std::max(0LL, textureMemoryBytes(t.packedSourcePixels) - textureMemoryBytes(packedPixels));
+    }
 
     report.drawnTriangles = output.triangles;
     report.uniqueTriangles = output.triangles;
@@ -127,11 +165,14 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
         if (!report.materialNames.empty()) message += " They are " + joined(report.materialNames) + ".";
         check.findings.push_back({"", "", message});
     }
-    for (const ExportTextureOutput& t : report.textures) {
-        if (t.width > budget.textureSize || t.height > budget.textureSize) {
-            check.findings.push_back({t.file, "",
-                                      "The texture " + t.file + " is " + std::to_string(t.width) + " by " + std::to_string(t.height) +
-                                          " pixels and the budget is " + std::to_string(budget.textureSize) + "."});
+    if (budget.textureSize) {
+        const int cap = *budget.textureSize;
+        for (const ExportTextureOutput& t : report.textures) {
+            if (t.width > cap || t.height > cap) {
+                check.findings.push_back({t.file, "",
+                                          "The texture " + t.file + " is " + std::to_string(t.width) + " by " + std::to_string(t.height) +
+                                              " pixels and the budget is " + std::to_string(cap) + "."});
+            }
         }
     }
     if (report.drawnTriangles > budget.buildingTriangles) {
@@ -162,6 +203,12 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
         check.message = std::to_string(check.findings.size()) + (check.findings.size() == 1 ? " thing is" : " things are") +
                         " over the game budget.";
     }
+    const std::size_t reduced = reducedTextures(report).size();
+    if (reduced == 1) {
+        check.message += " The texture caps made 1 texture smaller.";
+    } else if (reduced > 1) {
+        check.message += " The texture caps made " + std::to_string(reduced) + " textures smaller.";
+    }
     return check;
 }
 
@@ -171,13 +218,15 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
     const ExportBudget& b = report.budget;
     Json textures = Json::array();
     for (const ExportTextureOutput& t : report.textures) {
-        textures.push_back(Json{{"file", t.file},
-                                {"width", t.width},
-                                {"height", t.height},
-                                {"source_width", t.sourceWidth},
-                                {"source_height", t.sourceHeight},
-                                {"bytes", t.bytes},
-                                {"packed", t.packed}});
+        Json entry = Json{{"file", t.file},
+                          {"width", t.width},
+                          {"height", t.height},
+                          {"source_width", t.sourceWidth},
+                          {"source_height", t.sourceHeight},
+                          {"bytes", t.bytes},
+                          {"packed", t.packed}};
+        if (!t.packed.empty() && t.packedSourcePixels > 0) entry["source_pixels"] = t.packedSourcePixels;
+        textures.push_back(std::move(entry));
     }
     Json items = Json::array();
     for (const ExportItemOutput& i : report.items) {
@@ -190,10 +239,11 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
     }
     Json json = Json::object();
     json["limits"] = Json{{"materials", b.materials},
-                          {"texture_size", b.textureSize},
-                          {"small_item_texture_size", b.smallItemTextureSize},
+                          {"texture_size", b.textureSize ? Json(*b.textureSize) : Json(nullptr)},
+                          {"small_item_texture_size", b.smallItemTextureSize ? Json(*b.smallItemTextureSize) : Json(nullptr)},
                           {"building_triangles", b.buildingTriangles},
                           {"item_triangles", b.itemTriangles}};
+    if (!report.target.empty() && report.target != "full") json["target"] = report.target;
     json["materials"] = report.materials;
     json["material_names"] = report.materialNames;
     json["furniture_materials"] = report.furnitureMaterials;
@@ -208,6 +258,14 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
     json["instance_meshes"] = report.instanceMeshes;
     json["placements"] = report.placements;
     json["hidden_faces_removed"] = report.hiddenFacesRemoved;
+    Json reduced = Json::array();
+    for (const ExportTextureReduction& r : reducedTextures(report)) {
+        reduced.push_back(Json{{"file", r.file}, {"from", Json::array({r.fromWidth, r.fromHeight})}, {"to", Json::array({r.toWidth, r.toHeight})}});
+    }
+    if (!reduced.empty()) json["reduced"] = std::move(reduced);
+    const bool packedAny = std::any_of(report.textures.begin(), report.textures.end(),
+                                       [](const ExportTextureOutput& t) { return !t.packed.empty(); });
+    if (packedAny) json["orm_saved_bytes"] = report.ormSavedBytes;
     return json;
 }
 
@@ -247,11 +305,17 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
             return v;
         };
 
+        const auto cap = [&](const Json& object, const char* key, const std::string& where) -> std::optional<int> {
+            if (member(object, key, where).is_null()) return std::nullopt;
+            return static_cast<int>(whole(object, key, where));
+        };
+
         ExportBudgetReport report;
         const Json& limits = member(json, "limits", "/budget");
         report.budget.materials = static_cast<int>(whole(limits, "materials", "/budget/limits"));
-        report.budget.textureSize = static_cast<int>(whole(limits, "texture_size", "/budget/limits"));
-        report.budget.smallItemTextureSize = static_cast<int>(whole(limits, "small_item_texture_size", "/budget/limits"));
+        report.budget.textureSize = cap(limits, "texture_size", "/budget/limits");
+        report.budget.smallItemTextureSize = cap(limits, "small_item_texture_size", "/budget/limits");
+        if (json.contains("target")) report.target = text(json, "target", "/budget");
         report.budget.buildingTriangles = whole(limits, "building_triangles", "/budget/limits");
         report.budget.itemTriangles = whole(limits, "item_triangles", "/budget/limits");
         report.materials = static_cast<int>(whole(json, "materials", "/budget"));
@@ -279,6 +343,7 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
                 if (!channel.is_string()) throw std::string(where + "/packed");
                 t.packed.push_back(channel.get<std::string>());
             }
+            if (textures[i].contains("source_pixels")) t.packedSourcePixels = whole(textures[i], "source_pixels", where);
             report.textures.push_back(std::move(t));
         }
         report.textureBytes = whole(json, "texture_bytes", "/budget");
@@ -299,6 +364,7 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
         report.instanceMeshes = static_cast<int>(whole(json, "instance_meshes", "/budget"));
         report.placements = static_cast<int>(whole(json, "placements", "/budget"));
         report.hiddenFacesRemoved = whole(json, "hidden_faces_removed", "/budget");
+        if (json.contains("orm_saved_bytes")) report.ormSavedBytes = whole(json, "orm_saved_bytes", "/budget");
         return report;
     } catch (const std::string& where) {
         return bad(where);

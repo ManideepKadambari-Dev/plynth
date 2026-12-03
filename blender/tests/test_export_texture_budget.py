@@ -8,6 +8,7 @@ import numpy as np
 import budget_helpers as scenes
 from export_helpers import ExportTest
 from plynth import shading
+from plynth.exporting import texture_budget
 
 
 class TextureBudgetTests(ExportTest):
@@ -92,6 +93,84 @@ class TextureBudgetTests(ExportTest):
         self.assertTrue(result["ok"], result["error"])
         output = result["output"]
         self.assertEqual((output["texture_files"][0]["width"], output["texture_files"][0]["source_width"]), (4096, 4096))
+
+    # Without caps (the full quality target, the default) a 4096 and an 8192 map are copied byte for byte at
+    # their full size, small items included.
+    def test_full_size_without_caps(self):
+        scenes.empty_scene()
+        big = self.make_maps("big", {"base_color": (4096, 4096)})
+        huge = self.make_maps("huge", {"base_color": (8192, 512)}, {"base_color": 0.7})
+        scenes.add_box("Wall", (0, 0, 0), (2, 0.2, 3), "walls", material=self.make_material("Big", big))
+        scenes.add_box("cup_i1", (3, 0, 0), (3.1, 0.1, 0.12), "item", asset="cup", material=self.make_material("Huge", huge))
+        params = self.scene_params([{"name": "Big"}, {"name": "Huge", "asset": "cup"}])
+        params["texture_budget"]["max_size"] = None
+        params["texture_budget"]["small_item_max_size"] = None
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        files = {e["file"]: e for e in result["output"]["texture_files"]}
+        self.assertEqual((files["Big_BaseColor.png"]["width"], files["Big_BaseColor.png"]["height"]), (4096, 4096))
+        cups = self.files_of(result["output"], "Cup_")
+        self.assertEqual([(e["width"], e["height"], e["source_width"]) for e in cups.values()], [(8192, 512, 8192)])
+        folder = self.path("export", ".staging", "Textures")
+        self.assertEqual(open(os.path.join(folder, "Big_BaseColor.png"), "rb").read(), open(big["base_color"], "rb").read())
+        self.assertEqual(open(os.path.join(folder, list(cups)[0]), "rb").read(), open(huge["base_color"], "rb").read())
+
+    # Writes one channel map as an RGB PNG of the bit depth from whole numbers, the first row at the top.
+    def write_values(self, name, channel, values, bits):
+        path = self.path("maps", name, channel + ".png")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        dtype = np.uint16 if bits == 16 else np.uint8
+        texture_budget.write_png(path, np.repeat(values.astype(dtype)[:, :, None], 3, axis=2))
+        return path
+
+    # Reads an ORM file back as whole numbers of its bit depth, the first row at the top, as data at full
+    # precision.
+    def read_orm(self, path, bits):
+        image = bpy.data.images.load(path, check_existing=False)
+        try:
+            image.colorspace_settings.name = "Non-Color"
+            image.alpha_mode = "CHANNEL_PACKED"
+            if hasattr(image, "use_half_precision"):
+                image.use_half_precision = False
+            width, height = int(image.size[0]), int(image.size[1])
+            pixels = np.zeros(width * height * 4, dtype=np.float32)
+            image.pixels.foreach_get(pixels)
+        finally:
+            bpy.data.images.remove(image)
+        top = 65535 if bits == 16 else 255
+        pixels = pixels.reshape(height, width, 4)
+        return np.rint(pixels[::-1, :, :3].astype(np.float64) * top).astype(np.int64)
+
+    # The ORM pack loses nothing: three maps of one size, 8 bit or 16 bit, read back bit for bit from the packed
+    # file in red, green and blue, which keeps their bit depth, with no cap.
+    def test_pack_orm_bit_for_bit(self):
+        width, height = 96, 64
+        for bits in (8, 16):
+            scenes.empty_scene()
+            top = 65535 if bits == 16 else 255
+            name = "lossless%d" % bits
+            exact = {}
+            maps = {"base_color": self.make_maps(name + "c", {"base_color": (64, 64)})["base_color"]}
+            for seed, channel in enumerate(texture_budget.ORM_CHANNELS):
+                values = (np.arange(width * height, dtype=np.int64) * 7919 + seed * 104729) % (top + 1)
+                exact[channel] = values.reshape(height, width)
+                maps[channel] = self.write_values(name, channel, exact[channel], bits)
+            scenes.add_box("Wall", (0, 0, 0), (2, 0.2, 3), "walls", material=self.make_material("Steel", maps))
+            params = self.scene_params([{"name": "Steel"}], shaping={"pack_orm": True})
+            params["texture_budget"]["max_size"] = None
+            params["texture_budget"]["small_item_max_size"] = None
+            result = self.export(params=params)
+            self.assertTrue(result["ok"], result["error"])
+            files = {e["file"]: e for e in result["output"]["texture_files"]}
+            packed = files["Steel_ORM.png"]
+            self.assertEqual((packed["width"], packed["height"]), (width, height))
+            self.assertEqual(packed["source_pixels"], 3 * width * height)
+            path = self.path("export", ".staging", "Textures", "Steel_ORM.png")
+            with open(path, "rb") as handle:
+                self.assertEqual(handle.read(25)[24], bits)
+            pixels = self.read_orm(path, bits)
+            for index, channel in enumerate(texture_budget.ORM_CHANNELS):
+                self.assertTrue(np.array_equal(pixels[:, :, index], exact[channel]), (bits, channel))
 
     # A cup's map is capped at 1024 while the same size on a chair keeps 2048.
     def test_small_item_cap(self):

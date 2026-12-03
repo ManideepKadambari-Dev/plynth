@@ -23,6 +23,9 @@ LEVEL_TAG = re.compile(r"^Plynth:[A-Za-z0-9_-]+$")
 TOP_KEYS = ("format", "version", "job_id", "plynth_version", "building", "project_folder", "content_path",
             "source_folder", "pack_materials", "grouped", "meshes", "instances", "kit", "materials_file", "data_files",
             "level", "checks", "result_file")
+QUALITY_KEYS = ("target", "nanite", "lod_count", "collision", "extras")
+TARGET = re.compile(r"^[a-z][a-z0-9_]*$")
+MAX_LOD_COUNT = 7
 
 
 # Reads the job file and checks it has the form of schema/unreal-job.schema.json. Raises bad_job when not.
@@ -120,7 +123,8 @@ def plain_file(name, where):
 
 # Checks the whole job.
 def validate(job):
-    keys(job, "the job", TOP_KEYS)
+    optional = ("quality",) if isinstance(job, dict) and "quality" in job else ()
+    keys(job, "the job", TOP_KEYS + optional)
     if job["format"] != JOB_FORMAT:
         fail("format", "is not %s" % JOB_FORMAT)
     if isinstance(job["version"], bool) or job["version"] != JOB_VERSION:
@@ -145,10 +149,28 @@ def validate(job):
         text(name, "data_files[%d]" % index, DATA_FILE)
         plain_file(name, "data_files[%d]" % index)
     validate_level(job["level"])
+    if optional:
+        validate_quality(job["quality"])
     validate_checks(job["checks"])
     text(job["result_file"], "result_file", min_length=1)
     if not os.path.isdir(job["source_folder"]):
         fail("source_folder", "is not a folder on this computer")
+
+
+# Checks the quality object of a project with a quality target other than full: its id and engine switches.
+def validate_quality(quality):
+    keys(quality, "quality", QUALITY_KEYS)
+    text(quality["target"], "quality.target", TARGET, 1, 64)
+    boolean(quality["nanite"], "quality.nanite")
+    count = quality["lod_count"]
+    if isinstance(count, bool) or not isinstance(count, int) or not 0 <= count <= MAX_LOD_COUNT:
+        fail("quality.lod_count", "is not a whole number from 0 to %d" % MAX_LOD_COUNT)
+    if quality["collision"] not in ("simple", "detailed"):
+        fail("quality.collision", "is not simple or detailed")
+    if not isinstance(quality["extras"], list):
+        fail("quality.extras", "is not a list")
+    for index, extra in enumerate(quality["extras"]):
+        text(extra, "quality.extras[%d]" % index, TARGET, 1, 64)
 
 
 # Checks the level object: the actors switch and the tag, and the optional starter level switch.

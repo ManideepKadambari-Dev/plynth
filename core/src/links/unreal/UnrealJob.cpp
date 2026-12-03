@@ -3,6 +3,7 @@
 #include "plynth/core/Exporter.h"
 #include "plynth/core/Kit.h"
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/QualityTargets.h"
 #include "plynth/core/Version.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -249,6 +250,15 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     }
     job["data_files"] = std::move(dataFiles);
     job["level"] = Json{{"place_actors", true}, {"tag", "Plynth:" + building}, {"starter_level", delivery.options.starterLevel}};
+    // The quality target's engine switches, only when the project's target is not the full one.
+    if (const QualityTarget* target = findQualityTarget(delivery.project.settings.qualityTarget);
+        target && target->id != kFullQualityTarget) {
+        job["quality"] = Json{{"target", target->id},
+                              {"nanite", target->nanite},
+                              {"lod_count", target->lodCount},
+                              {"collision", target->collision},
+                              {"extras", target->extras}};
+    }
 
     if (checks.enabled) {
         Json bounds = nullptr;

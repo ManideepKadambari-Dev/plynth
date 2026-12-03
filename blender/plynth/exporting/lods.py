@@ -2,7 +2,7 @@ import bpy
 import numpy as np
 
 from . import Step, will_write
-from .lod_rules import LOD_KIND, lod_class, lod_name, lod_ratios, worth_keeping
+from .lod_rules import LOD_KIND, lod_class, lod_name, lod_ratios, wants_versions, worth_keeping
 from ..registry import EXPORT_STEPS
 
 ORDER = 56
@@ -55,13 +55,13 @@ def simplified_mesh(obj, ratio):
     return mesh
 
 
-# Makes the distance versions of one mesh object, nearest first, and links each into the collections of the
-# object. Returns the new objects and their triangle counts (the object's own count first).
-def make_versions(obj):
+# Makes the distance versions of one mesh object, nearest first, at most limit of them, and links each into the
+# collections of the object. Returns the new objects and their triangle counts (the object's own count first).
+def make_versions(obj, limit=None):
     base = triangle_count(obj.data)
     made = []
     counts = [base]
-    for ratio in lod_ratios(base):
+    for ratio in lod_ratios(base, limit):
         mesh = simplified_mesh(obj, ratio)
         count = triangle_count(mesh)
         if not worth_keeping(counts[-1], count):
@@ -82,8 +82,9 @@ def make_versions(obj):
 
 
 # Writes simpler versions of each exported mesh that the engine will not draw with its own detail system:
-# furniture and see-through meshes. Walls, floors and roofs, and any mesh that holds see-through faces beside
-# solid ones, get none. Runs only for a profile that asks for them and only when the files will be written. The
+# see-through meshes, and with shaping.nanite false (a quality target without Nanite) every mesh. Any mesh that
+# holds see-through faces beside solid ones gets none. A mesh gets at most shaping.lod_count versions (3 when the
+# job does not say). Runs only for a profile that asks for them and only when the files will be written. The
 # versions are written one by one by write_lods.py as <mesh>_LOD1, _LOD2 and so on, and are left out of the
 # counts of the building.
 def run(ctx):
@@ -91,6 +92,9 @@ def run(ctx):
     ctx.state["lod_report"] = {"meshes": 0, "objects": 0, "files": [], "entries": [], "mixed": []}
     if not getattr(ctx.state["profile"], "lods", False) or not will_write(ctx):
         return
+    shaping = ctx.params.get("shaping") or {}
+    nanite = bool(shaping.get("nanite", True))
+    limit = int(shaping.get("lod_count", 3))
     report = ctx.state["lod_report"]
     for obj in sorted(ctx.state["meshes"], key=lambda o: o.name):
         if obj.type != "MESH" or obj.get("plynth_kind") == "kit":
@@ -99,15 +103,15 @@ def run(ctx):
         kind = lod_class(list(obj.get("plynth_part_kinds") or []), faces, clear)
         if kind == "mixed":
             report["mixed"].append(obj.name)
-        if kind != "translucent":
+        if not wants_versions(kind, nanite) or limit <= 0:
             continue
-        made, counts = make_versions(obj)
+        made, counts = make_versions(obj, limit)
         if not made:
             continue
         ctx.state["lod_objects"] += made
         report["meshes"] += 1
         report["objects"] += len(made)
-        report["entries"].append({"mesh": obj.name, "kind": kind, "triangles": counts})
+        report["entries"].append({"mesh": obj.name, "kind": kind or "solid", "triangles": counts})
 
 
 EXPORT_STEPS.register("lods", Step(ORDER, "Making the distance versions", run))

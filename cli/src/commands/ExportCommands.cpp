@@ -48,6 +48,7 @@ struct ExportArgs {
     bool force = false;
     bool json = false;
     bool reset = false;
+    bool packOrm = false;
     std::string materials;
     std::string textureSize;
     std::string smallTextureSize;
@@ -274,6 +275,21 @@ bool parseBudgetInt(const std::string& command, const char* option, const std::s
     return true;
 }
 
+// Reads a texture cap option: "none" for full size, else a whole number as parseBudgetInt reads it.
+bool parseBudgetCap(const std::string& command, const char* option, const std::string& text,
+                    std::optional<int>& target, Answer& failed) {
+    if (text == "none") {
+        target.reset();
+        return true;
+    }
+    int value = 0;
+    if (!parseBudgetInt(command, option, text, value, failed)) {
+        return false;
+    }
+    target = value;
+    return true;
+}
+
 // True when a budget option was given.
 bool hasBudgetOptions(const ExportArgs& args) {
     return args.reset || !args.materials.empty() || !args.textureSize.empty() || !args.smallTextureSize.empty() ||
@@ -363,9 +379,9 @@ Answer budgetSet(const ExportArgs& args, const RunContext& context) {
         long long value = 0;
         if ((!args.materials.empty() && !parseBudgetInt(command, "--materials", args.materials, budget.materials, failed)) ||
             (!args.textureSize.empty() &&
-             !parseBudgetInt(command, "--texture-size", args.textureSize, budget.textureSize, failed)) ||
+             !parseBudgetCap(command, "--texture-size", args.textureSize, budget.textureSize, failed)) ||
             (!args.smallTextureSize.empty() &&
-             !parseBudgetInt(command, "--small-texture-size", args.smallTextureSize, budget.smallItemTextureSize,
+             !parseBudgetCap(command, "--small-texture-size", args.smallTextureSize, budget.smallItemTextureSize,
                              failed))) {
             return failed;
         }
@@ -443,6 +459,7 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     }
     request.settings.force = options.force;
     request.settings.write = !options.check;
+    request.settings.shaping.packOrm = options.packOrm;
 
     std::ostream* progress = options.quiet ? nullptr : context.progress;
     std::optional<ExportStage> lastStage;
@@ -793,6 +810,9 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
     if (hasBudgetOptions(args) && (what.empty() || what[0] != "budget")) {
         return badArguments("export", "bad_arguments", "The budget options belong to 'export budget set'.");
     }
+    if (args.packOrm && !what.empty()) {
+        return badArguments("export", "bad_arguments", "--pack-orm belongs to 'export' itself.");
+    }
     if (what.empty()) {
         return exportProject(context, args);
     }
@@ -885,16 +905,19 @@ std::vector<CommandSpec> exportCommands() {
         sub.add_flag("--quiet", options->quiet, "Write no progress lines to standard error.");
         sub.add_flag("--check", options->check, "Run the checks without writing any export files.");
         sub.add_flag("--force", options->force, "Export even when a check failed.");
+        sub.add_flag("--pack-orm", options->packOrm, "Pack each material's occlusion, roughness and metallic maps "
+                     "into one ORM image, without loss, for this export. The project's quality target may pack them too.");
         sub.add_flag("--json", options->json, "Accepted for scripts. Every answer is JSON.");
         sub.add_flag("--reset", options->reset, "For 'export budget set': put every number back to its default first.");
         sub.add_option("--materials", options->materials, "For 'export budget set': most building materials, 1 to 1000.")
             ->type_name("count");
         sub.add_option("--texture-size", options->textureSize, "For 'export budget set': largest texture side in pixels, "
-                       "a power of two from 128 to 8192.")
-            ->type_name("pixels");
+                       "a power of two from 128 to 8192, or none to keep every texture at full size (the default).")
+            ->type_name("pixels|none");
         sub.add_option("--small-texture-size", options->smallTextureSize, "For 'export budget set': largest side for "
-                       "textures only small items use, a power of two, at most --texture-size.")
-            ->type_name("pixels");
+                       "textures only small items use, a power of two, at most --texture-size, or none for no cap of "
+                       "its own (the default).")
+            ->type_name("pixels|none");
         sub.add_option("--triangles,--building-triangles", options->triangles, "For 'export budget set': most triangles "
                        "drawn in one export, 1000 to 1000000000.")
             ->type_name("count");

@@ -101,6 +101,22 @@ class LightmapAndLodTests(ExportTest):
         self.assertEqual(plain["triangles"], output["triangles"] + (output["openings"] or {}).get("triangles", 0))
         self.assertEqual(output["lightmap_uvs"]["overlapping"], [])
 
+    # A quality target without Nanite gives solid meshes distance versions too, at most its count of them.
+    def test_unreal_lods_without_nanite(self):
+        params = self.params(clean=True, profile="unreal")
+        params["groups"] = [dict(g) for g in grouped_groups()]
+        params["shaping"] = dict(params["shaping"], nanite=False, lod_count=1)
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        self.assert_result_valid(result)
+        lods = result["output"]["lods"]
+        self.assertGreater(lods["meshes"], 0)
+        self.assertEqual(lods["objects"], lods["meshes"])
+        self.assertEqual(lods["meshes"], len(lods["entries"]))
+        for entry in lods["entries"]:
+            self.assertEqual(len(entry["triangles"]), 2, entry["mesh"])
+        self.assertTrue(any(entry["kind"] != "translucent" for entry in lods["entries"]))
+
     # Nothing is written to check: no lightmap UVs and no distance versions are made.
     def test_check_only(self):
         output = self.export(clean=True, profile="unreal", write=False)["output"]
@@ -155,3 +171,16 @@ class TranslucentLodTests(helpers.TempFolderTest):
         self.assertEqual(lods["meshes"], 1)
         self.assertEqual(lods["objects"], len(entry["triangles"]) - 1)
         self.assertNotEqual(lods["files"], [])
+
+    # The quality target's count limits the versions, and a count of 0 makes none.
+    def test_lod_count(self):
+        for count, versions in ((1, 1), (0, 0)):
+            params = job_params(write=True, force=True, profile="unreal")
+            params["blend_file"] = self.make_blend()
+            params["output_folder"] = self.path("export%d" % count, ".staging")
+            params["expected_bounds"] = None
+            params["shaping"] = sh.shaping(translucent_apart=True, translucent_slots=["Glass_o1"], lod_count=count)
+            params["texture_budget"] = dict(sh.TEXTURE_BUDGET)
+            result = self.run_task("export", params, job_id="export-%d" % (count + 2))
+            self.assertTrue(result["ok"], result["error"])
+            self.assertEqual(result["output"]["lods"]["objects"], versions, count)
