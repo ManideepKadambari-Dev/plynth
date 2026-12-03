@@ -194,6 +194,13 @@ struct OverlaySlatScreen {
     QString tip;
 };
 
+// One band or cornice of the shown floor, in scene units: a line along each outside wall face it covers.
+struct OverlayBand {
+    QString id;
+    bool cornice = false;
+    QVector<QPolygonF> lines;
+};
+
 // One deck of the shown floor, in scene units: its outline, where its id label goes, the direction its boards
 // run (a unit vector along its longest edge) and its top and problem sentences for the tooltip.
 struct OverlayDeck {
@@ -285,6 +292,8 @@ struct OverlayData {
     // The site round the building, only while the ground floor is shown.
     QVector<OverlaySiteSurface> siteSurfaces;
     QVector<OverlaySiteBoundary> siteBoundaries;
+    // The bands and cornices of the shown floor.
+    QVector<OverlayBand> bands;
 };
 
 // One proposed wall, in scene units.
@@ -386,6 +395,8 @@ public:
     QString dormerAt(const QPointF& scene) const;
     // The id of the slat screen of the shown floor whose footprint is under a scene point, or an empty string.
     QString slatScreenAt(const QPointF& scene) const;
+    // The id of the band of the shown floor whose line is near a scene point, or an empty string.
+    QString bandAt(const QPointF& scene) const;
     // The dormer of the shown floor with this id as drawn, or null.
     const OverlayDormer* dormer(const QString& id) const;
     // The id of the gate, fence or boundary wall whose drawn line passes under a scene point, gates first, or an
@@ -496,6 +507,7 @@ private:
     void paintDeckLabels(QPainter* painter);
     void paintRailings(QPainter* painter);
     void paintSlatScreens(QPainter* painter);
+    void paintBands(QPainter* painter);
     void paintDormers(QPainter* painter);
     void paintSiteSurfaces(QPainter* painter);
     void paintSiteLines(QPainter* painter);

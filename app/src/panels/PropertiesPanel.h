@@ -50,6 +50,7 @@ class ItemLookGroup;
 class StairAssetGroup;
 class RailingGroup;
 class SlatScreenGroup;
+class FacadeTrimGroup;
 class SymbolGroup;
 class FurnishGroup;
 class FlatsGroup;
@@ -137,6 +138,7 @@ private:
     void editLightStrip(const std::function<void(plynth::LightStrip&)>& change, bool merge);
     void buildRailingPage();
     void buildSlatScreenPage();
+    void buildBandPage();
     void buildDormerPage();
     void refreshDormer();
     void editDormer(const std::function<void(plynth::Dormer&)>& change, bool merge);
@@ -446,6 +448,9 @@ private:
     StairAssetGroup* stairAssetGroup_ = nullptr;
     RailingGroup* railingGroup_ = nullptr;
     SlatScreenGroup* slatScreenGroup_ = nullptr;
+    FacadeTrimGroup* frameGroup_ = nullptr;
+    FacadeTrimGroup* wallBandsGroup_ = nullptr;
+    FacadeTrimGroup* bandGroup_ = nullptr;
     FurnishGroup* furnishGroup_ = nullptr;
     QLabel* dormerId_ = nullptr;
     QLabel* dormerRoof_ = nullptr;

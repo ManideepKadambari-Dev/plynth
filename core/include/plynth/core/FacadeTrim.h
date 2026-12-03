@@ -1,19 +1,84 @@
 #pragma once
 
+#include "BuildGeometry.h"
+#include "BuildProblem.h"
 #include "Plan.h"
 #include "Status.h"
+#include "Trim.h"
 
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace plynth {
 
-// Bands, cornices and opening surrounds (plan 0.4.0, optional keys of format 10). The stream that fills this file
-// adds the part makers and the problem checks here.
+// Bands, cornices and opening surrounds (issues 128 and 129, optional keys of plan format 10).
+//
+// Bands: the part maker "bands" (order 14, kind "band", group "structure"), core/src/parts/makers/BandParts.cpp.
+// A FacadeBand is a moulding swept along the outside faces of the solid walls of its floor: the faces that look
+// into no room, of the walls it lists (every wall when it lists none). The profile is a trim profile
+// (TrimProfiles.h) of profileHeight by profileDepth; "square" is the plain rectangle, "bevel" the chamfer, and
+// "string_course" and "cornice" are the classic mouldings of this file's profiles. A Band sits with its bottom at
+// height above the floor's level (half the ceiling height when it has none); a Cornice with its top at the top of
+// the wall (its bottom at height when that is set). The path is the outside face of the wall solids, so corners
+// are mitred, curved walls follow their segments and rounded corners follow their arcs. It is broken where an
+// opening crosses the band's height (wider by the width of the opening's surround when it has one) and where the
+// wall is lower than the top of the band. One part for each band, object <floor>_<band>_Band or _Cornice, plynth_id
+// the band, slot Band or Cornice in the Wall_Outside look (the band's material, else the project's wall default),
+// no bevel, no collision (the wall's covers it). Problems (object the band, all warnings):
+// band_wall_missing (a listed wall is gone: the band skips it, or is left out when none is left),
+// band_no_face (nothing of the band stands on this floor: no solid wall is tall enough, or every face is cut away),
+// band_profile_missing (the profile is not registered, so the square one is used).
+//
+// Surrounds: the part maker "surrounds" (order 16, kind "surround", group "structure"),
+// core/src/parts/makers/SurroundParts.cpp. An opening with a surround gets one part <floor>_<opening>_Surround,
+// plynth_id the opening: a frame of width (across the wall face, away from the opening) and depth (out from the face)
+// swept round the opening's outline on one face. With no profile the section is a plain box. With bottom false the
+// bottom edge is left off. Frames of neighbouring openings, also on other floors, may touch. Problem
+// surround_profile_missing (warning, object the opening).
+
+inline constexpr double kMinBandProfileHeight = 0.02;
+inline constexpr double kMaxBandProfileHeight = 2.0;
+inline constexpr double kMinBandProfileDepth = 0.01;
+inline constexpr double kMaxBandProfileDepth = 1.5;
+inline constexpr double kMaxBandHeight = 100.0;
+inline constexpr double kMinSurroundDepth = 0.01;
+inline constexpr double kMaxSurroundDepth = 2.0;
+inline constexpr double kMinSurroundWidth = 0.02;
+inline constexpr double kMaxSurroundWidth = 2.0;
+
+// How far a band or frame is sunk into the wall face so no gap shows, in metres.
+inline constexpr double kTrimEmbed = 0.01;
 
 // Says what is wrong with the values of a band as a plain sentence, with path in the status when it is not empty.
+// Checks the profile and material names, profileHeight 0.02 to 2, profileDepth 0.01 to 1.5 and height 0 to 100.
 Status checkBandValues(const FacadeBand& band, const std::string& path);
 
-// The same for the surround of an opening.
+// The same, and that every wall the band lists is a wall of the floor (NotFound).
+Status checkBand(const FacadeBand& band, const Floor& floor);
+
+// The same for the surround of an opening: depth 0.01 to 2, width 0.02 to 2, the profile and material names.
 Status checkSurroundValues(const OpeningSurround& surround, const std::string& path);
+
+// What bandBuild found.
+struct BandBuild {
+    std::vector<Sweep> sweeps;       // in world coordinates
+    std::vector<Id> missingWalls;    // listed walls that are not on the floor
+    bool profileMissing = false;     // the square profile was used instead of the band's
+};
+
+// Works out the sweeps of a band on a floor from the floor's build (its wall solids).
+BandBuild bandBuild(const Floor& floor, const FloorBuild& build, const FacadeBand& band);
+
+// What surroundBuild found.
+struct SurroundBuild {
+    std::vector<Sweep> sweeps;       // in world coordinates
+    WallSide side = WallSide::Right; // the face the frame stands on
+    bool profileMissing = false;
+};
+
+// Works out the frame of an opening with a surround. Empty when the opening has none or its outline is not there.
+std::optional<SurroundBuild> surroundBuild(const Floor& floor, const FloorBuild& build, const OpeningBuild& built,
+                                           const Opening& opening);
 
 }

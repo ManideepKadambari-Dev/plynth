@@ -22,6 +22,7 @@
 #include "panels/FurnishGroup.h"
 #include "panels/FlatsGroup.h"
 #include "panels/SlatScreenGroup.h"
+#include "panels/FacadeTrimGroup.h"
 #include "panels/StairCoreGroup.h"
 #include "panels/StairAssetGroup.h"
 #include "panels/SiteGroup.h"
@@ -151,6 +152,7 @@ constexpr int kDormerPage = 15;
 constexpr int kSitePage = 16;
 constexpr int kCladdingPage = 17;
 constexpr int kSlatScreenPage = 18;
+constexpr int kBandPage = 19;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -190,6 +192,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildSitePage();
     buildCladdingPage();
     buildSlatScreenPage();
+    buildBandPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -1387,6 +1390,9 @@ void PropertiesPanel::buildWallPage()
 
     claddingList_ = new CladdingList(document_, selection_, controller_, grid, this);
     editors_.insert(editors_.end(), claddingList_->editors().begin(), claddingList_->editors().end());
+
+    wallBandsGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::WallBands, this);
+    editors_.insert(editors_.end(), wallBandsGroup_->editors().begin(), wallBandsGroup_->editors().end());
 }
 
 // The page for a selected cladding zone.
@@ -2098,6 +2104,7 @@ void PropertiesPanel::refresh()
     case SelectionKind::Wall:
         page = kWallPage;
         refreshWall();
+        wallBandsGroup_->refresh();
         break;
     case SelectionKind::Room:
         page = kRoomPage;
@@ -2106,6 +2113,7 @@ void PropertiesPanel::refresh()
     case SelectionKind::Opening:
         page = kOpeningPage;
         refreshOpening();
+        frameGroup_->refresh();
         break;
     case SelectionKind::Item:
         page = kItemPage;
@@ -2139,6 +2147,10 @@ void PropertiesPanel::refresh()
     case SelectionKind::SlatScreen:
         page = kSlatScreenPage;
         slatScreenGroup_->refresh();
+        break;
+    case SelectionKind::Band:
+        page = kBandPage;
+        bandGroup_->refresh();
         break;
     case SelectionKind::Dormer:
         page = kDormerPage;
@@ -2480,6 +2492,8 @@ void PropertiesPanel::buildOpeningPage()
     editors_.insert(editors_.end(), fillGroup_->editors().begin(), fillGroup_->editors().end());
     fitGroup_ = new OpeningFitGroup(controller_, selection_, grid, this);
     editors_.insert(editors_.end(), fitGroup_->editors().begin(), fitGroup_->editors().end());
+    frameGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::Frame, this);
+    editors_.insert(editors_.end(), frameGroup_->editors().begin(), frameGroup_->editors().end());
     {
         const QString tip = tr("The door or window built into this opening: Automatic picks a fitting catalog asset, "
                                "Built by Plynth makes its own, or choose an asset of the door or window category");
@@ -3016,6 +3030,16 @@ void PropertiesPanel::buildSlatScreenPage()
     makePage(&grid);
     slatScreenGroup_ = new SlatScreenGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : slatScreenGroup_->editors())
+        editors_.push_back(editor);
+}
+
+// The page for a selected band or cornice: the Facade trim group with the list of bands and the fields of the picked one.
+void PropertiesPanel::buildBandPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    bandGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::BandPage, this);
+    for (QWidget* editor : bandGroup_->editors())
         editors_.push_back(editor);
 }
 

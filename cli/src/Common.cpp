@@ -328,6 +328,17 @@ Json openingEntry(const Floor& floor, const Opening& opening) {
     entry["trim"] = std::move(trim);
     entry["plynth_frame"] = plynthFrameOn(opening);
     entry["depth"] = opening.depth ? Json(*opening.depth) : Json(nullptr);
+    if (opening.surround) {
+        const OpeningSurround& s = *opening.surround;
+        Json surround = Json::object();
+        surround["depth"] = s.depth;
+        surround["width"] = s.width;
+        surround["side"] = s.side ? Json(std::string(wallSideName(*s.side))) : Json(nullptr);
+        surround["profile"] = s.profile ? Json(*s.profile) : Json(nullptr);
+        surround["bottom"] = s.bottom;
+        surround["material"] = s.material ? Json(*s.material) : Json(nullptr);
+        entry["surround"] = std::move(surround);
+    }
     return entry;
 }
 

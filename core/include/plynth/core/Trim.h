@@ -65,4 +65,9 @@ std::vector<TrimBuild> trimBuild(const Floor& floor, const FloorBuild& build, co
 // closer than 1e-6 are dropped. Empty when fewer than two distinct points remain.
 Sweep sweepPath(const std::vector<Vec3>& path, bool closed, const std::vector<Vec2>& profile, Vec3 up);
 
+// The same with an up direction for every path point (the face normal for a trim that follows a wall face), so
+// the profile's y runs along that direction and its x along the path's direction crossed with it.
+Sweep sweepPathWithUps(const std::vector<Vec3>& path, const std::vector<Vec3>& ups, bool closed,
+                       const std::vector<Vec2>& profile);
+
 }

@@ -27,6 +27,8 @@ inline constexpr std::string_view kRoundedProfileId = "rounded";
 inline constexpr std::string_view kClassicProfileId = "classic";
 inline constexpr std::string_view kCoveProfileId = "cove";
 inline constexpr std::string_view kRoundProfileId = "round";
+inline constexpr std::string_view kStringCourseProfileId = "string_course";
+inline constexpr std::string_view kCorniceProfileId = "cornice";
 
 // The sort key every custom profile gets, after the built-in ones.
 inline constexpr int kCustomProfileSortKey = 1000;
@@ -38,6 +40,8 @@ inline constexpr int kCustomProfileSortKey = 1000;
 // - classic (40): a skirting board: a flat face up to 0.65 of the height, a quarter round, then a thinner top.
 // - cove (50): a cornice: a concave quarter ellipse from the wall at the bottom to the ceiling at the front.
 // - round (60): the ellipse touching the four sides of the box, for railings.
+// - string_course (70): a facade band: a flat face with a stepped back upper part and a chamfered top.
+// - cornice (80): a facade cornice: a lip at the wall, a concave cove up to the overhanging crown, a drip at the top.
 class TrimProfile {
 public:
     virtual ~TrimProfile() = default;

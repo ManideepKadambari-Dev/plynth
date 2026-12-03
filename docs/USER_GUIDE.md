@@ -758,6 +758,36 @@ With the Select tool, click a screen to select it. Delete removes it. Deleting a
 | Reaches past the wall | The range or top goes past the wall. The screen is cut to fit, or left out when nothing is left. |
 | Too many slats | More than 2000 slats would fit. The screen is left out. Use wider slats or a shorter range. |
 
+## Bands, cornices and frames
+
+### Bands and cornices
+
+A band is a moulding along the outside of a building at one height: a string course between floors, a plinth, or a cornice under the roof, as on classic houses and towers. It follows the outside faces of the walls of one floor, is mitred at corners, follows curved walls, and stops at windows and doors that reach into its height.
+
+1. Select a wall and open the **Facade trim** group in the Properties panel.
+2. Press **Add band along this wall**, **Add cornice along this wall** or **Add band round the whole floor**.
+3. Pick the band in the list to change it: **Kind**, **Profile** (a plain rectangle, a chamfer or one of the classic mouldings), **Height** above the floor (a cornice sits at the top of the walls when **Wall top** is on), **Profile height** and **Profile depth**.
+
+The plan view draws a thin line along each band. **Remove** takes the band away. Deleting a wall keeps a band that listed it; the build then warns that the wall is gone and skips it.
+
+### Frames round windows and doors
+
+Many villas and apartment blocks set a window or balcony door in a deep box that stands out from the facade. Select an opening and turn on **Frame round the opening** in the Facade trim group:
+
+- **Depth** is how far the frame stands out from the wall, **Width** the width of each side seen from the front.
+- **Side** is the wall face. **Auto** is the face that looks into no room.
+- **Profile** is a plain box or a moulding. **Bottom side** off leaves the bottom out, for a door.
+
+Put a frame on the openings of some floors and not others to get the alternating look. A band stops a little short of a frame.
+
+### Facade trim problems
+
+| Problem | What it means |
+|---|---|
+| Wall gone | A wall of the band was removed. The band skips it, or is left out when none is left. |
+| No outside face | No solid wall is tall enough for the band, or openings cut every face away. The band is left out. |
+| Profile not registered | The profile is missing, so the plain rectangle is used. |
+
 ## Stair cores
 
 A stair core is the walls round a stair, running up through several floors. You give it a rectangle and the lowest and highest floor. On every floor of that range the build adds walls along the rectangle with a door in one side, and cuts one shaft through every slab between those floors, so a stair can rise through the whole core. The stairs inside are ordinary stairs: draw them with the Stair tool as usual.
