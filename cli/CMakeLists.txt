@@ -69,6 +69,7 @@ add_library(plynth_cli STATIC
     src/commands/TrimCommands.cpp
     src/commands/VariationCommands.cpp
     src/commands/GuideCommands.cpp
+    src/commands/LookCommands.cpp
 )
 add_library(plynth::cli ALIAS plynth_cli)
 

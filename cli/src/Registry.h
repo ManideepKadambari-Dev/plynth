@@ -89,6 +89,7 @@ std::vector<CommandSpec> guideCommands();
 std::vector<CommandSpec> updateCommands();
 std::vector<CommandSpec> agentGuideCommands();
 std::vector<CommandSpec> lightWellCommands();
+std::vector<CommandSpec> lookCommands();
 
 // All commands in the order help lists them.
 const std::vector<CommandSpec>& allCommands();
