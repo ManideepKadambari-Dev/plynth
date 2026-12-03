@@ -205,7 +205,7 @@ TEST_CASE("plan 0.4.1 objects and part assets round trip through the plan file a
     const Project p = projectWithEverything();
     test::requireOk(checkPlan(p.plan));
     const Json json = planToJson(p.plan);
-    CHECK(json["version"] == 11);
+    CHECK(json["version"] == 12);
     CHECK(json["floors"][0]["walls"][3]["kind"] == "curtain");
     CHECK(json["floors"][0]["walls"][3].contains("curtain"));
     CHECK(json["floors"][0]["openings"][0]["corner"] == true);
@@ -231,7 +231,7 @@ TEST_CASE("a plan that uses none of the plan 0.4.1 keys writes none of them", "[
         INFO(key);
         CHECK_FALSE(hasKey(json, key));
     }
-    CHECK(json["version"] == 11);
+    CHECK(json["version"] == 12);
     const PlanRead read = planFromJson(json);
     test::requireOk(read.status);
     CHECK(planToJson(read.plan).dump() == json.dump());
@@ -253,7 +253,11 @@ TEST_CASE("every sample plan reads and writes without a plan 0.4.1 key", "[core]
             INFO(key);
             CHECK(hasKey(written, key) == hasKey(original, key));
         }
-        if (read.fileVersion == 11) CHECK(written == original);
+        if (read.fileVersion == 11) {
+            Json expected = original;
+            expected["version"] = 12;
+            CHECK(written == expected);
+        }
         ++seen;
     }
     CHECK(seen >= 3);
@@ -355,7 +359,7 @@ TEST_CASE("project settings write quality_target and look only when used", "[cor
     const Json plain = settingsToJson(fresh.settings);
     CHECK_FALSE(plain.contains("quality_target"));
     CHECK_FALSE(plain.contains("look"));
-    CHECK(plain["version"] == 8);
+    CHECK(plain["version"] == 9);
     const SettingsRead plainRead = settingsFromJson(plain);
     test::requireOk(plainRead.status);
     CHECK(plainRead.settings.qualityTarget == "full");
@@ -372,7 +376,7 @@ TEST_CASE("project settings write quality_target and look only when used", "[cor
     s.look.weightedNormals = true;
     s.look.tilingBreakup = true;
     const Json json = settingsToJson(s);
-    CHECK(json["version"] == 8);
+    CHECK(json["version"] == 9);
     CHECK(json["quality_target"] == "mobile");
     CHECK(json["look"]["weathering"]["dirt_height"] == 0.9);
     CHECK(test::schemaProblem("project.schema.json", nlohmann::json::parse(json.dump())).empty());

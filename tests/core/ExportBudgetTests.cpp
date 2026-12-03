@@ -119,7 +119,7 @@ TEST_CASE("the budget round trips through project.json and matches the schema", 
     settings.name = "Games";
     settings.budget = everyFieldBudget();
     const Json json = settingsToJson(settings);
-    CHECK(json["version"] == 8);
+    CHECK(json["version"] == 9);
     CHECK(json["budget"]["materials"] == 24);
     CHECK(json["budget"]["texture_size"] == 4096);
     CHECK(json["budget"]["small_item_texture_size"] == 512);
@@ -264,7 +264,7 @@ TEST_CASE("a version 7 project opens at 8 with the default budget", "[core][json
     CHECK(read.migrated);
     CHECK(read.settings.budget == ExportBudget{});
     const Json upgraded = settingsToJson(read.settings);
-    CHECK(upgraded["version"] == 8);
+    CHECK(upgraded["version"] == 9);
     CHECK(schemaProblem("project.schema.json", plain(upgraded)) == "");
 }
 
@@ -272,10 +272,37 @@ TEST_CASE("the version 8 fixture carries its budget", "[core][json][budget]")
 {
     const std::string text = test::readTextFile(std::filesystem::path(PLYNTH_FORMATS_DIR) / "project.v8.json");
     REQUIRE_FALSE(text.empty());
-    CHECK(test::schemaProblemForText("project.schema.json", text).empty());
+    CHECK(test::schemaProblemForText("project.v8.schema.json", text).empty());
     const SettingsRead read = settingsFromJson(Json::parse(text));
     test::requireOk(read.status);
     CHECK(read.settings.budget == everyFieldBudget());
+}
+
+TEST_CASE("a version 8 project with the old automatic caps opens at full size and keeps chosen caps", "[core][json][budget][migrate]")
+{
+    ProjectSettings settings;
+    settings.name = "Old";
+    Json json = settingsToJson(settings);
+    json["version"] = 8;
+    json["budget"]["texture_size"] = 2048;
+    json["budget"]["small_item_texture_size"] = 1024;
+    CHECK(schemaProblem("project.v8.schema.json", plain(json)) == "");
+    const SettingsRead read = settingsFromJson(json);
+    test::requireOk(read.status);
+    CHECK(read.fileVersion == 8);
+    CHECK(read.migrated);
+    CHECK_FALSE(read.settings.budget.textureSize);
+    CHECK_FALSE(read.settings.budget.smallItemTextureSize);
+    const Json upgraded = settingsToJson(read.settings);
+    CHECK(upgraded["version"] == 9);
+    CHECK(upgraded["budget"]["texture_size"].is_null());
+    CHECK(schemaProblem("project.schema.json", plain(upgraded)) == "");
+
+    json["budget"]["texture_size"] = 4096;
+    const SettingsRead chosen = settingsFromJson(json);
+    test::requireOk(chosen.status);
+    CHECK(chosen.settings.budget.textureSize == 4096);
+    CHECK(chosen.settings.budget.smallItemTextureSize == 1024);
 }
 
 TEST_CASE("SetExportBudgetCommand replaces the budget and undoes", "[core][budget][command]")

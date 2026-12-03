@@ -34,17 +34,18 @@ using Json = nlohmann::ordered_json;
 // Version 11 adds the 0.4.0 objects and keys (columns, open and curtain wall kinds, below ground floors, light wells, down stairs,
 // awnings, pergolas, bands, opening surrounds and the large door fills), all optional and written only when used; the step from 10
 // adds nothing.
-// Plan 0.4.1 adds optional keys to version 11 of the plan (part assets, curtain walls, lifts, corner windows, bay windows, "ruin"
-// and "surface_uvs") and to version 8 of the project ("quality_target" and "look"), all written only when used, so a file that uses none
-// has the same bytes as before and an older Plynth refuses a file that uses one. The release bumps the plan to 12 and the project to 9.
-// The plan is written as version 11 and the project as version 8 once the steps below are in; every older version
+// Version 12 of the plan adds optional keys (part assets, curtain walls, lifts, corner windows, bay windows, "ruin" and
+// "surface_uvs"), all written only when used; the step from 11 adds nothing. Version 9 of the project adds the optional
+// "quality_target" and "look", and the step from 8 turns a budget with the old automatic caps, texture_size 2048 and
+// small_item_texture_size 1024, into full size (both null); any other caps are kept as the user's choice.
+// The plan is written as version 12 and the project as version 9 once the steps below are in; every older version
 // stays readable for ever (docs/COMPATIBILITY.md), with a saved file of each kept under tests/data/formats/.
 // The schema for the current version is schema/plan.schema.json and schema/project.schema.json; older
 // versions stay as schema/plan.vN.schema.json and schema/project.vN.schema.json.
 inline constexpr std::string_view kPlanFormatName = "plynth-plan";
-inline constexpr int kPlanFormatVersion = 11;
+inline constexpr int kPlanFormatVersion = 12;
 inline constexpr std::string_view kProjectFormatName = "plynth-project";
-inline constexpr int kProjectFormatVersion = 8;
+inline constexpr int kProjectFormatVersion = 9;
 
 // Turns a plan into its plan.json form. Every field is written, absent values as null. A floor's "slat_screens" list is written
 // only when it has screens, so files of plans without them stay as they were.

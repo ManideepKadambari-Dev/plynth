@@ -2475,6 +2475,12 @@ Status migratePlan10To11(Json&)
     return {};
 }
 
+// Version 11 to 12: nothing to add. Every key added in 0.4.2 is optional.
+Status migratePlan11To12(Json&)
+{
+    return {};
+}
+
 // Version 8 to 9: openings get their fit, trim and depth, items their materials and hidden parts, and railings
 // their post and panel assets.
 Status migratePlan8To9(Json& json)
@@ -2504,6 +2510,24 @@ Status migratePlan8To9(Json& json)
                 addMissing(railing, "panel_asset", nullptr);
             }
         }
+    }
+    return {};
+}
+
+// Version 8 to 9: a budget with the old automatic texture caps, 2048 and 1024, gets full size for both. Caps the user
+// changed are kept.
+Status migrateProject8To9(Json& json)
+{
+    if (!json.is_object()) return {};
+    auto budget = json.find("budget");
+    if (budget == json.end() || !budget->is_object()) return {};
+    const auto isNumber = [&](const char* key, int value) {
+        auto it = budget->find(key);
+        return it != budget->end() && it->is_number_integer() && it->get<long long>() == value;
+    };
+    if (isNumber("texture_size", kDefaultTextureSize) && isNumber("small_item_texture_size", kDefaultSmallItemTextureSize)) {
+        (*budget)["texture_size"] = nullptr;
+        (*budget)["small_item_texture_size"] = nullptr;
     }
     return {};
 }
@@ -2540,7 +2564,7 @@ Status migrateProject6To7(Json& json)
 std::span<const Migration> planMigrations()
 {
     static const std::vector<Migration> steps = {{1, migratePlan1To2}, {2, migratePlan2To3}, {3, migratePlan3To4}, {4, migratePlan4To5}, {5, migratePlan5To6},
-                                                  {6, migratePlan6To7}, {7, migratePlan7To8}, {8, migratePlan8To9}, {9, migratePlan9To10}, {10, migratePlan10To11}};
+                                                  {6, migratePlan6To7}, {7, migratePlan7To8}, {8, migratePlan8To9}, {9, migratePlan9To10}, {10, migratePlan10To11}, {11, migratePlan11To12}};
     return steps;
 }
 
@@ -2548,7 +2572,7 @@ std::span<const Migration> planMigrations()
 std::span<const Migration> projectMigrations()
 {
     static const std::vector<Migration> steps = {{1, migrateProject1To2}, {2, migrateProject2To3}, {3, migrateProject3To4}, {4, migrateProject4To5},
-                                                  {5, migrateProject5To6}, {6, migrateProject6To7}, {7, migrateProject7To8}};
+                                                  {5, migrateProject5To6}, {6, migrateProject6To7}, {7, migrateProject7To8}, {8, migrateProject8To9}};
     return steps;
 }
 

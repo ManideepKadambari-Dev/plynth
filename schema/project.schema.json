@@ -1,14 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:plynth:schema:project:8",
-  "title": "Plynth project settings, version 8",
-  "description": "The project.json file in a project folder. Lengths are in metres. Older files are upgraded when read: version 1 (project.v1.schema.json) gets defaults with the built-in sizes, version 2 (project.v2.schema.json) gets wall_item_centre 1.2, version 3 (project.v3.schema.json) gets materials with the built-in defaults, version 4 (project.v4.schema.json) gets the roof, flat_roof and stair materials, version 5 (project.v5.schema.json) gets the trim and railing materials and trim and variation with their defaults, version 6 (project.v6.schema.json) gets the deck, foundation, ground, paving, fence and boundary_wall materials, version 7 (project.v7.schema.json) gets lighting and budget with their defaults. Every Plynth release opens every older version. quality_target and look are optional keys added in 0.4.1 and written only when used.",
+  "$id": "urn:plynth:schema:project:9",
+  "title": "Plynth project settings, version 9",
+  "description": "The project.json file in a project folder. Lengths are in metres. Older files are upgraded when read: version 1 (project.v1.schema.json) gets defaults with the built-in sizes, version 2 (project.v2.schema.json) gets wall_item_centre 1.2, version 3 (project.v3.schema.json) gets materials with the built-in defaults, version 4 (project.v4.schema.json) gets the roof, flat_roof and stair materials, version 5 (project.v5.schema.json) gets the trim and railing materials and trim and variation with their defaults, version 6 (project.v6.schema.json) gets the deck, foundation, ground, paving, fence and boundary_wall materials, version 7 (project.v7.schema.json) gets lighting and budget with their defaults, version 8 (project.v8.schema.json) gets a budget with texture_size 2048 and small_item_texture_size 1024, the old automatic caps, changed to null for full size, other caps kept. Every Plynth release opens every older version. quality_target and look are optional keys added in 0.4.2 and written only when used.",
   "type": "object",
   "required": ["format", "version", "name"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "plynth-project" },
-    "version": { "const": 8 },
+    "version": { "const": 9 },
     "name": { "type": "string", "minLength": 1 },
     "export_mode": {
       "description": "single gives one FBX for the whole building, grouped gives one FBX per group.",
@@ -134,7 +134,7 @@
       }
     },
     "budget": {
-      "description": "The game budget of every export. It only warns, except that no texture is written larger than a texture size that is set. Optional: missing means the defaults. Texture sizes are pixels, powers of two, or null for full size (the default since 0.4.1): textures keep their own size. Small items are assets whose largest side is at most 0.5 m; with small_item_texture_size null they get texture_size. When both are set small_item_texture_size is not above texture_size. item_triangles is not above building_triangles.",
+      "description": "The game budget of every export. It only warns, except that no texture is written larger than a texture size that is set. Optional: missing means the defaults. Texture sizes are pixels, powers of two, or null for full size (the default since 0.4.2): textures keep their own size. Small items are assets whose largest side is at most 0.5 m; with small_item_texture_size null they get texture_size. When both are set small_item_texture_size is not above texture_size. item_triangles is not above building_triangles.",
       "type": "object",
       "required": ["materials", "texture_size", "small_item_texture_size", "building_triangles", "item_triangles"],
       "additionalProperties": false,

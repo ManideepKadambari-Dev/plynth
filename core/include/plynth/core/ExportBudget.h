@@ -14,11 +14,11 @@ namespace plynth {
 // Saved in project.json "budget" (format 8, optional there: missing reads as the defaults; always written). Every
 // export, both profiles, is measured against it (ExportBudgetReport.h) and it never blocks an export. The two
 // texture caps are also applied when they are set: the export writes no texture with a side larger than its cap
-// (ExportJob.h, textures step). An empty cap is full size, the default since 0.4.1 (issue 115): textures keep the
+// (ExportJob.h, textures step). An empty cap is full size, the default since 0.4.2 (issue 115): textures keep the
 // size they have unless the user or a quality target (QualityTargets.h) sets a cap. Nothing here is engine specific.
 
 inline constexpr int kDefaultMaterialBudget = 16;
-// The caps every budget had before 0.4.1. The release migration turns a saved pair of exactly these into full size.
+// The caps every budget had before 0.4.2. The project format 9 migration turns a saved pair of exactly these into full size.
 inline constexpr int kDefaultTextureSize = 2048;
 inline constexpr int kDefaultSmallItemTextureSize = 1024;
 inline constexpr long long kDefaultBuildingTriangles = 3000000;
