@@ -63,7 +63,7 @@ private:
         QWidget* look = nullptr;
         QLabel* lookNote = nullptr;
         QPushButton* resetLook = nullptr;
-        std::vector<SlotRow> slots;
+        std::vector<SlotRow> slotRows;
         std::vector<PartRow> parts;
     };
 

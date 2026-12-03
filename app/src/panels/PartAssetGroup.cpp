@@ -330,7 +330,7 @@ void PartAssetGroup::rebuild(const std::string& key)
                     slotLayout->addWidget(reset, 0, Qt::AlignTop);
                     lookLayout->addWidget(slotLabel);
                     lookLayout->addWidget(slotLine);
-                    rows.slots.push_back({slotName, material, reset});
+                    rows.slotRows.push_back({slotName, material, reset});
                     connect(material, &QAbstractButton::clicked, this,
                             [this, role, slotName, material]() { pickSlot(role, slotName, material); });
                     connect(reset, &QPushButton::clicked, this, [this, role, slotName]() {
@@ -416,7 +416,7 @@ void PartAssetGroup::refreshRole(RoleRows& rows)
     if (!has || !found.info)
         return;
     const plynth::PartAsset& asset = **now;
-    for (const SlotRow& row : rows.slots) {
+    for (const SlotRow& row : rows.slotRows) {
         const std::optional<std::string> own = slotMaterial(asset, row.slotName);
         if (own.has_value() && materials_.show)
             materials_.show(row.material, own, plynth::Surface::WallOutside);
