@@ -107,13 +107,17 @@ std::string ownFillName(OpeningType type)
     return "no fill";
 }
 
-// Says whether an opening may be one half of corner glass: a corner glass fill, the rectangle shape, no frame,
-// and fitting its wall.
+// Says whether an opening may be one half of corner glass: a corner glass fill or a window with corner set, the
+// rectangle shape, no frame, and fitting its wall.
 bool cornerReady(const Floor& floor, const Opening& opening)
 {
-    const std::optional<std::string> fill = openingFill(opening);
-    const OpeningFill* entry = fill ? findOpeningFill(*fill) : nullptr;
-    if (!entry || !entry->cornerGlass()) return false;
+    if (opening.corner) {
+        if (opening.type != OpeningType::Window) return false;
+    } else {
+        const std::optional<std::string> fill = openingFill(opening);
+        const OpeningFill* entry = fill ? findOpeningFill(*fill) : nullptr;
+        if (!entry || !entry->cornerGlass()) return false;
+    }
     if (opening.shape != kRectangleShapeId) return false;
     if (opening.frame && !opening.frame->empty()) return false;
     return checkOpeningFit(floor, opening).ok();
@@ -637,12 +641,41 @@ std::optional<std::string> startingCladdingMaterial(const Project& project, cons
     return std::nullopt;
 }
 
+// The two walls a corner window can turn at a point, sorted by id.
+std::optional<std::pair<Id, Id>> cornerWindowWalls(const Floor& floor, const Id& point)
+{
+    for (const Wall& w : floor.walls) {
+        if (w.from != point && w.to != point) continue;
+        const std::optional<CornerWalls> corner = cornerWalls(floor, w, w.from == point);
+        if (!corner) return std::nullopt;
+        if (w.id < corner->other->id) return std::make_pair(w.id, corner->other->id);
+        return std::make_pair(corner->other->id, w.id);
+    }
+    return std::nullopt;
+}
+
 // Finds corner glass at one jamb of an opening.
 std::optional<OpeningCorner> openingCorner(const Floor& floor, const Opening& opening, HingeEnd end)
 {
     const std::optional<CornerPair> pair = cornerPair(floor, opening, end);
     if (!pair || !pair->matching) return std::nullopt;
-    return OpeningCorner{pair->partner->id, pair->point, pair->u, pair->reach};
+    OpeningCorner out{pair->partner->id, pair->point, pair->u, pair->reach, std::nullopt};
+    if (const Opening* owner = cornerPostOwner(floor, opening, end)) out.post = owner->cornerPost;
+    return out;
+}
+
+// Finds the opening of a corner pair whose post the pair uses.
+const Opening* cornerPostOwner(const Floor& floor, const Opening& opening, HingeEnd end)
+{
+    const std::optional<CornerPair> pair = cornerPair(floor, opening, end);
+    if (!pair || !pair->matching) return nullptr;
+    const Opening& other = *pair->partner;
+    if (!opening.corner && !other.corner) return nullptr;
+    const Opening& low = opening.id < other.id ? opening : other;
+    const Opening& high = opening.id < other.id ? other : opening;
+    if (low.cornerPost) return &low;
+    if (high.cornerPost) return &high;
+    return nullptr;
 }
 
 // Lists the fills that are not built as asked and the corner glass that does not match.
@@ -659,12 +692,25 @@ std::vector<BuildProblem> facadeProblems(const Floor& floor)
                                               ownFillName(o.type) + ".";
             out.push_back(facadeProblem("fill_unknown", std::move(message), floor.id, o.id));
         }
+        bool paired = false;
         for (const HingeEnd end : {HingeEnd::Start, HingeEnd::End}) {
             const std::optional<CornerPair> pair = cornerPair(floor, o, end);
+            paired = paired || pair.has_value();
             if (!pair || pair->matching || !(o.id < pair->partner->id)) continue;
             out.push_back(facadeProblem("corner_glass_mismatch",
                                         "Openings " + o.id + " and " + pair->partner->id + " meet at corner " + pair->point +
                                             ", but their sills or heights differ, so the corner post stays.",
+                                        floor.id, o.id));
+        }
+        if (!o.corner || o.type != OpeningType::Window) continue;
+        if (o.frame && !o.frame->empty()) {
+            out.push_back(facadeProblem("corner_window_asset",
+                                        "Opening " + o.id + " is a corner window with the catalog window " + *o.frame +
+                                            ", so it is built as a plain window with it and the corner is not joined.",
+                                        floor.id, o.id));
+        } else if (!paired && o.shape == kRectangleShapeId && checkOpeningFit(floor, o).ok()) {
+            out.push_back(facadeProblem("corner_window_alone",
+                                        "Opening " + o.id + " is a corner window, but no window meets it at a corner of its wall, so it is built as a plain window.",
                                         floor.id, o.id));
         }
     }

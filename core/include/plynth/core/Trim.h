@@ -23,7 +23,8 @@ namespace plynth {
 //             the wall's curve.
 //   sill      on both faces of every window whose outline has a straight bottom of at least kMinSillWidth,
 //             reaching kSillOverhang past each jamb. Not under a window at floor level (sill 0) or one with
-//             corner glass (Facade.h).
+//             corner glass (Facade.h), except a corner window (Opening::corner): the windows a corner window
+//             chain joins share one sill on each face, mitred where the two faces meet at each corner.
 //   railing   not here: see StairRailings.h.
 // Per opening (plan format 9): an opening's trim.casing and trim.sill, when set, turn its casing or sill on or
 // off whatever the project's style says, and trim.casingProfile gives its casing another registered profile at
