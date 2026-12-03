@@ -1419,7 +1419,8 @@ FloorCtx makeContext(const Project& project, const BuildPlan& plan, std::size_t 
                 if (a.opening == info.build.id) info.asset = a.build;
             }
         }
-        info.footprint = footprintOf(info.build);
+        // An opening in a curtain wall's grid cuts no kit piece.
+        if (!info.build.uncut) info.footprint = footprintOf(info.build);
         ctx.openings.push_back(std::move(info));
     }
     for (const WallSolid& solid : ctx.build->wallSolids) ctx.edges.push_back(sourceEdges(solid, ctx.materials));

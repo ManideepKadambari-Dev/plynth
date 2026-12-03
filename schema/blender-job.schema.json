@@ -1594,6 +1594,7 @@
           }
         },
         "ruined": { "description": "No fill and no catalog asset is built in this opening. Left out when false.", "const": true },
+        "uncut": { "description": "The opening stands in a curtain wall's grid: nothing is cut from a wall solid, while its fill or asset and its threshold are built as usual. Left out when false.", "const": true },
         "corner": {
           "description": "Corner glass at the Start and End jambs (Facade.h). Only for an opening of a corner glass pair.",
           "type": "object",

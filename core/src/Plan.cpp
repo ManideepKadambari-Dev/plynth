@@ -234,6 +234,9 @@ Status checkWalls(const Floor& floor, const std::string& floorPath, IdSet& seen)
         }
         if (auto s = checkOpenWallValues(w, base); !s.ok()) return s;
         if (w.curtain) {
+            if (w.kind != WallKind::Curtain) {
+                return fail(ErrorCode::InvalidValue, "A curtain grid can only be set on a curtain wall.", base + "/curtain");
+            }
             if (auto s = checkCurtainGrid(*w.curtain, base + "/curtain"); !s.ok()) return s;
             if (auto s = checkAssetField(w.curtain->mullionAsset, base + "/curtain/mullion_asset"); !s.ok()) return s;
             if (auto s = checkAssetField(w.curtain->panelAsset, base + "/curtain/panel_asset"); !s.ok()) return s;

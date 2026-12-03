@@ -208,6 +208,7 @@ Json openingJson(const OpeningBuild& o, const OpeningMaterialIds& ids)
         json["curve"] = std::move(curve);
     }
     if (o.ruined) json["ruined"] = true;
+    if (o.uncut) json["uncut"] = true;
     if (o.cornerStart || o.cornerEnd) {
         const auto cornerJson = [](const std::optional<OpeningCorner>& c) {
             if (!c) return Json(nullptr);
@@ -1726,13 +1727,15 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
 
         for (const Opening& opening : floor.openings) {
             const Wall* host = findWall(floor, opening.wall);
-            if (host && !isSolidWall(*host)) continue;
+            const bool curtain = host && host->kind == WallKind::Curtain;
+            if (host && !isSolidWall(*host) && !curtain) continue;
             OpeningBuildResult made = openingBuild(floor, opening, level);
             if (!made.status.ok()) {
                 plan.problems.push_back(
                     checkProblem("opening_does_not_fit", BuildSeverity::Error, made.status.message, floor.id, opening.id));
                 continue;
             }
+            made.opening.uncut = curtain;
             build.openings.push_back(std::move(made.opening));
         }
         for (BuildProblem& problem : facadeProblems(floor)) plan.problems.push_back(std::move(problem));
