@@ -618,12 +618,12 @@ Json lastJob(const ExportFixture& f)
     return Json::parse(plynth::test::readTextFile(f.projectFolder / "build" / "export_work" / "job.json"));
 }
 
-// The members every part maker that names the structure group adds to it, one per kind.
-std::vector<Json> structureMakerMembers()
+// The members every part maker that names the structure group adds to it for a project, one per kind.
+std::vector<Json> structureMakerMembers(const Project& project)
 {
     std::vector<Json> out;
     for (const PartMaker* maker : allPartMakers()) {
-        if (maker->exportGroup() != "structure") continue;
+        if (maker->exportGroup() != "structure" || !maker->listedFor(project)) continue;
         for (const std::string& kind : maker->kinds()) out.push_back(Json{{"kind", kind}, {"id", nullptr}});
     }
     return out;
@@ -668,7 +668,7 @@ TEST_CASE("a grouped project exports one file per group", "[core][export][run]")
     REQUIRE(groups[0]["name"] == "Walls");
     REQUIRE(groups[0]["rest"] == true);
     // The walls and trim of f1, the door o1 and one member per kind of the part makers that name this group.
-    const std::vector<Json> makerMembers = structureMakerMembers();
+    const std::vector<Json> makerMembers = structureMakerMembers(f.request.project);
     REQUIRE(groups[0]["members"].size() == 3 + makerMembers.size());
     REQUIRE(groups[0]["members"][0] == Json{{"kind", "walls"}, {"id", "f1"}});
     REQUIRE(groups[0]["members"][1] == Json{{"kind", "trim"}, {"id", "f1"}});

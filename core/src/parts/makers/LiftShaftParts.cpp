@@ -93,6 +93,13 @@ public:
     int order() const override { return 26; }
     std::vector<std::string> kinds() const override { return {"lift_shaft"}; }
     std::string_view exportGroup() const override { return "structure"; }
+    bool listedFor(const Project& project) const override
+    {
+        for (const StairCore& core : project.plan.stairCores) {
+            if (core.kind == CoreKind::Lift) return true;
+        }
+        return false;
+    }
 
     // One part for each lift built on this floor.
     PartOutput floorParts(const PartInput& input) const override

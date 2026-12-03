@@ -295,6 +295,13 @@ public:
     int order() const override { return 18; }
     std::vector<std::string> kinds() const override { return {"bay_window"}; }
     std::string_view exportGroup() const override { return "structure"; }
+    bool listedFor(const Project& project) const override
+    {
+        for (const Floor& floor : project.plan.floors) {
+            if (!floor.bayWindows.empty()) return true;
+        }
+        return false;
+    }
 
     // One part for each bay window of the floor whose opening was cut on its own floor.
     PartOutput floorParts(const PartInput& input) const override

@@ -109,6 +109,15 @@ public:
     int order() const override { return 12; }
     std::vector<std::string> kinds() const override { return {"curtain_wall"}; }
     std::string_view exportGroup() const override { return "structure"; }
+    bool listedFor(const Project& project) const override
+    {
+        for (const Floor& floor : project.plan.floors) {
+            for (const Wall& wall : floor.walls) {
+                if (wall.kind == WallKind::Curtain) return true;
+            }
+        }
+        return false;
+    }
 
     // One part for each curtain wall whose curve is valid.
     PartOutput floorParts(const PartInput& input) const override

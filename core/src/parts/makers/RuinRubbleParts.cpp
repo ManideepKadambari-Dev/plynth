@@ -178,6 +178,7 @@ public:
     int order() const override { return 90; }
     std::vector<std::string> kinds() const override { return {"rubble"}; }
     std::string_view exportGroup() const override { return "structure"; }
+    bool listedFor(const Project& project) const override { return project.plan.ruin && project.plan.ruin->rubble; }
 
     // One part holding every heap of the floor, or the asset copies that replace them.
     PartOutput floorParts(const PartInput& input) const override

@@ -173,6 +173,9 @@ public:
     virtual std::vector<std::string> kinds() const = 0;
     // "structure" or "surfaces".
     virtual std::string_view exportGroup() const = 0;
+    // Whether the export groups list its kinds for this project. A maker of a newer feature lists them only when the
+    // plan uses that feature, so a plan without it keeps the export job it had before.
+    virtual bool listedFor(const Project& project) const { (void)project; return true; }
     // The parts of one floor.
     virtual PartOutput floorParts(const PartInput& input) const = 0;
     // The parts on the site (floor is null). Empty by default.

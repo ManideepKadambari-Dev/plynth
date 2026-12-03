@@ -18,6 +18,15 @@ public:
     int order() const override { return 17; }
     std::vector<std::string> kinds() const override { return {"corner_post"}; }
     std::string_view exportGroup() const override { return "structure"; }
+    bool listedFor(const Project& project) const override
+    {
+        for (const Floor& floor : project.plan.floors) {
+            for (const Opening& opening : floor.openings) {
+                if (opening.cornerPostAsset) return true;
+            }
+        }
+        return false;
+    }
 
     // One asset placement for each pair whose post owner has a corner post asset, made once per pair.
     PartOutput floorParts(const PartInput& input) const override

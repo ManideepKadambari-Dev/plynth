@@ -23,12 +23,12 @@ using plynth::test::TempDir;
 
 namespace {
 
-// The kind members the part makers of a group add to it, in maker order.
-std::vector<ExportMember> makerMembers(std::string_view group)
+// The kind members the part makers of a group add to it for a project, in maker order.
+std::vector<ExportMember> makerMembers(std::string_view group, const Project& project)
 {
     std::vector<ExportMember> out;
     for (const PartMaker* maker : allPartMakers()) {
-        if (maker->exportGroup() != group) continue;
+        if (maker->exportGroup() != group || !maker->listedFor(project)) continue;
         for (const std::string& kind : maker->kinds()) {
             const ExportMember member{kind, Id()};
             if (std::find(out.begin(), out.end(), member) == out.end()) out.push_back(member);
@@ -38,9 +38,9 @@ std::vector<ExportMember> makerMembers(std::string_view group)
 }
 
 // A list of members with the part makers' kinds of a group after it.
-std::vector<ExportMember> withMakers(std::vector<ExportMember> members, std::string_view group)
+std::vector<ExportMember> withMakers(std::vector<ExportMember> members, std::string_view group, const Project& project)
 {
-    for (const ExportMember& member : makerMembers(group)) members.push_back(member);
+    for (const ExportMember& member : makerMembers(group, project)) members.push_back(member);
     return members;
 }
 
@@ -173,7 +173,7 @@ TEST_CASE("the automatic groups of a project", "[core][exportgroups]") {
     const ExportGroup& structure = groups[0];
     CHECK(structure.name == "Walls");
     CHECK(structure.members ==
-          withMakers({{"walls", "f1"}, {"trim", "f1"}, {"door", "o1"}, {"window", "o2"}}, "structure"));
+          withMakers({{"walls", "f1"}, {"trim", "f1"}, {"door", "o1"}, {"window", "o2"}}, "structure", project));
 
     const ExportGroup& surfaces = groups[1];
     CHECK(surfaces.name == "Floors");
@@ -232,12 +232,29 @@ TEST_CASE("a floor without a door at sill zero has no thresholds member", "[core
     CHECK(holds(*group(automaticExportGroups(project), "surfaces"), "thresholds", "f1"));
 }
 
+TEST_CASE("the kinds of newer features are listed only when the plan uses them", "[core][exportgroups]") {
+    Project project = flatProject();
+    const std::vector<std::string> newer{"curtain_wall", "lift_shaft", "bay_window", "corner_post", "rubble"};
+    for (const ExportMember& m : automaticExportGroups(project)[0].members) {
+        CHECK(std::find(newer.begin(), newer.end(), m.kind) == newer.end());
+    }
+
+    project.plan.floors[0].walls[0].kind = WallKind::Curtain;
+    StairCore lift;
+    lift.kind = CoreKind::Lift;
+    project.plan.stairCores.push_back(lift);
+    const ExportGroup structure = automaticExportGroups(project)[0];
+    CHECK(holds(structure, "curtain_wall", Id()));
+    CHECK(holds(structure, "lift_shaft", Id()));
+    CHECK_FALSE(holds(structure, "bay_window", Id()));
+}
+
 TEST_CASE("a plan without walls has no walls member but keeps the rest group", "[core][exportgroups]") {
     Project project = makeNewProject();
     project.settings.name = "Empty";
     const std::vector<ExportGroup> groups = automaticExportGroups(project);
     REQUIRE(group(groups, "structure"));
-    CHECK(group(groups, "structure")->members == makerMembers("structure"));
+    CHECK(group(groups, "structure")->members == makerMembers("structure", project));
     CHECK(group(groups, "structure")->rest);
     CHECK(group(groups, "furniture") == nullptr);
 }
