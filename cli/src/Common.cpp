@@ -274,6 +274,19 @@ Json wallEntry(const Floor& floor, const Wall& wall) {
         entry["kind"] = std::string(wallKindName(wall.kind));
         entry["beam"] = wall.beam ? Json(*wall.beam) : Json(nullptr);
     }
+    if (wall.kind == WallKind::Curtain) {
+        const CurtainGrid grid = wall.curtain ? *wall.curtain : CurtainGrid{};
+        Json curtain = Json::object();
+        curtain["mullion_spacing"] = grid.mullionSpacing;
+        curtain["transom_spacing"] = grid.transomSpacing;
+        curtain["mullion_width"] = grid.mullionWidth;
+        curtain["mullion_depth"] = grid.mullionDepth;
+        curtain["frame_material"] = grid.frameMaterial ? Json(*grid.frameMaterial) : Json(nullptr);
+        curtain["glass_material"] = grid.glassMaterial ? Json(*grid.glassMaterial) : Json(nullptr);
+        curtain["mullion_asset"] = grid.mullionAsset ? Json(grid.mullionAsset->id) : Json(nullptr);
+        curtain["panel_asset"] = grid.panelAsset ? Json(grid.panelAsset->id) : Json(nullptr);
+        entry["curtain"] = std::move(curtain);
+    }
     entry["rooms"] = std::move(rooms);
     entry["openings"] = std::move(onWall);
     return entry;

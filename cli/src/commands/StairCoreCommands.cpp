@@ -2,7 +2,9 @@
 #include "../Common.h"
 
 #include <plynth/core/BuildJob.h>
+#include <plynth/core/PartAssets.h>
 #include <plynth/core/StairCores.h>
+#include <plynth/core/catalog/AssetInfo.h>
 #include <plynth/core/commands/StairCoreCommands.h>
 
 #include <cmath>
@@ -31,6 +33,23 @@ struct EditOptions {
     std::optional<double> doorHeight;
     std::optional<double> thickness;
     std::string material; // an id, or none
+    std::string kind;     // stair or lift
+    std::optional<double> pit;
+    std::optional<double> overrun;
+    std::string car;           // yes or no
+    std::string liftDoorAsset; // an asset id, or none
+    std::string carAsset;      // an asset id, or none
+
+    // Whether any lift option was given.
+    bool liftGiven() const {
+        return pit || overrun || !car.empty() || !liftDoorAsset.empty() || !carAsset.empty();
+    }
+};
+
+// The lift assets an edit reads from the library before the project is opened for writing.
+struct LiftAssets {
+    std::optional<PartAsset> liftDoor;
+    std::optional<PartAsset> car;
 };
 
 struct RemoveOptions {
@@ -127,6 +146,14 @@ Json coreEntry(const Plan& plan, const StairCore& core, const std::vector<BuildP
     entry["door_edge"] = core.doorEdge;
     entry["door_width"] = core.doorWidth;
     entry["door_height"] = core.doorHeight;
+    if (core.kind == CoreKind::Lift) {
+        entry["kind"] = std::string(coreKindName(core.kind));
+        entry["pit_depth"] = core.pitDepth;
+        entry["overrun"] = core.overrun;
+        entry["car"] = core.car;
+        entry["lift_door_asset"] = core.liftDoorAsset ? Json(core.liftDoorAsset->id) : Json(nullptr);
+        entry["car_asset"] = core.carAsset ? Json(core.carAsset->id) : Json(nullptr);
+    }
     const std::optional<std::pair<std::size_t, std::size_t>> range = stairCoreRange(plan, core);
     entry["floors"] = range ? static_cast<int>(range->second - range->first + 1) : 0;
     const std::vector<Vec2> shaft = stairCoreShaft(core);
@@ -171,6 +198,99 @@ bool checkMaterial(const std::string& command, const RunContext& context, const 
     if (!usable.status.ok()) {
         failed = failure(command, usable.status);
         return false;
+    }
+    return true;
+}
+
+// Reads a lift asset option: none clears it, an id must be in the library, not broken and measured.
+bool readLiftAsset(const std::string& command, const RunContext& context, const std::string& library, const std::string& assetId,
+                   std::optional<PartAsset>& chosen, Answer& failed) {
+    chosen.reset();
+    if (assetId.empty() || assetId == "none") {
+        return true;
+    }
+    if (!checkIdArgument(command, assetId, failed)) {
+        return false;
+    }
+    OpenedCatalog opened;
+    if (!openCatalog(command, context, library, opened, failed)) {
+        return false;
+    }
+    const std::optional<AssetRecord> record = opened.catalog->asset(assetId);
+    if (!record) {
+        failed = failure(command, fail(ErrorCode::NotFound, "There is no asset " + assetId + " in the library."));
+        return false;
+    }
+    if (record->state == AssetState::Broken) {
+        failed = failure(command, fail(ErrorCode::InvalidValue, "The asset " + assetId + " is broken: " + record->problem));
+        return false;
+    }
+    const AssetInfoRead read = readAssetInfo(record->folder / "info.json", record->id);
+    if (!read.status.ok()) {
+        failed = failure(command, read.status);
+        return false;
+    }
+    chosen = partAssetFor(read.info);
+    if (!chosen) {
+        failed = failure(command, fail(ErrorCode::InvalidValue,
+                                       "The asset " + assetId + " has no measured size yet. Rescan the library first."));
+        return false;
+    }
+    return true;
+}
+
+// Reads both lift asset options.
+bool readLiftAssets(const std::string& command, const RunContext& context, const EditOptions& options, LiftAssets& assets,
+                    Answer& failed) {
+    return readLiftAsset(command, context, options.library, options.liftDoorAsset, assets.liftDoor, failed) &&
+           readLiftAsset(command, context, options.library, options.carAsset, assets.car, failed);
+}
+
+// Puts a lift asset option into a field: given empty leaves the field, none clears it, the same id keeps its look.
+void applyLiftAsset(const std::string& option, const std::optional<PartAsset>& chosen, std::optional<PartAsset>& field) {
+    if (option.empty()) {
+        return;
+    }
+    if (chosen && field && field->id == chosen->id) {
+        return;
+    }
+    field = chosen;
+}
+
+// Puts the lift options that were given into a core. False, with failed filled, for values that cannot be read or
+// lift options on a core that is not a lift.
+bool applyLiftOptions(const std::string& command, const EditOptions& options, const LiftAssets& assets, StairCore& core,
+                      Answer& failed) {
+    if (!options.kind.empty()) {
+        const std::optional<CoreKind> kind = coreKindFromName(options.kind);
+        if (!kind) {
+            failed = badArguments(command, "bad_arguments", "--kind is stair or lift.");
+            return false;
+        }
+        core.kind = *kind;
+    }
+    if (options.liftGiven() && core.kind != CoreKind::Lift) {
+        failed = badArguments(command, "bad_arguments", "The lift options need a lift: add --kind lift.");
+        return false;
+    }
+    if (options.pit) {
+        core.pitDepth = *options.pit;
+    }
+    if (options.overrun) {
+        core.overrun = *options.overrun;
+    }
+    if (!options.car.empty()) {
+        if (options.car != "yes" && options.car != "no") {
+            failed = badArguments(command, "bad_arguments", "--car is yes or no.");
+            return false;
+        }
+        core.car = options.car == "yes";
+    }
+    applyLiftAsset(options.liftDoorAsset, assets.liftDoor, core.liftDoorAsset);
+    applyLiftAsset(options.carAsset, assets.car, core.carAsset);
+    if (core.kind != CoreKind::Lift) {
+        core.liftDoorAsset.reset();
+        core.carAsset.reset();
     }
     return true;
 }
@@ -230,6 +350,10 @@ Answer coreAdd(const RunContext& context, const EditOptions& options) {
     if (!outline) {
         return badArguments(command, "bad_arguments", "Give the outline with --rect x,y,width,depth or --points.");
     }
+    LiftAssets assets;
+    if (!readLiftAssets(command, context, options, assets, failed)) {
+        return failed;
+    }
     return editProject(command, context, options.project, [&](Document& document) {
         const Plan& plan = document.plan();
         StairCore core;
@@ -240,7 +364,7 @@ Answer coreAdd(const RunContext& context, const EditOptions& options) {
             given.door = "south";
         }
         Answer refused;
-        if (!applyOptions(command, given, outline, core, refused)) {
+        if (!applyOptions(command, given, outline, core, refused) || !applyLiftOptions(command, given, assets, core, refused)) {
             return refused;
         }
         auto added = std::make_unique<AddStairCoreCommand>(core);
@@ -257,14 +381,18 @@ Answer coreSet(const RunContext& context, const EditOptions& options) {
     const std::string command = "stair-core set";
     if (options.fromFloor.empty() && options.toFloor.empty() && options.points.empty() && options.rect.empty() &&
         options.door.empty() && !options.doorEdge && !options.doorWidth && !options.doorHeight && !options.thickness &&
-        options.material.empty()) {
+        options.material.empty() && options.kind.empty() && !options.liftGiven()) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --from-floor, --to-floor, --rect, --points, --door, --door-edge, "
-                            "--door-width, --door-height, --thickness and --material.");
+                            "--door-width, --door-height, --thickness, --material, --kind and the lift options.");
     }
     Answer failed;
     std::optional<std::vector<PlanXY>> outline;
     if (!readOutline(command, options, outline, failed) || !checkMaterial(command, context, options, failed)) {
+        return failed;
+    }
+    LiftAssets assets;
+    if (!readLiftAssets(command, context, options, assets, failed)) {
         return failed;
     }
     return editProject(command, context, options.project, [&](Document& document) {
@@ -275,6 +403,7 @@ Answer coreSet(const RunContext& context, const EditOptions& options) {
         StairCore values = *current;
         Answer refused;
         if (!applyOptions(command, options, outline, values, refused) ||
+            !applyLiftOptions(command, options, assets, values, refused) ||
             !runCommand(command, document, std::make_unique<SetStairCoreCommand>(options.id, values), refused)) {
             return refused;
         }
@@ -339,6 +468,22 @@ void addValueOptions(CLI::App& sub, EditOptions& options, bool adding) {
     sub.add_option("--thickness", options.thickness, "Wall thickness, 0.05 to 1 metre. Default: 0.2.")->type_name("metres");
     sub.add_option("--material", options.material, "Material id for the wall faces, or none for the project's wall default.")
         ->type_name("id");
+    sub.add_option("--kind", options.kind,
+                   adding ? "stair for walls round a stair, or lift for a lift shaft with a pit, an overrun, a car and a "
+                            "lift door on each floor. Default: stair."
+                          : "stair for walls round a stair, or lift for a lift shaft.")
+        ->type_name("stair|lift");
+    sub.add_option("--pit", options.pit, "Lifts: depth of the pit below the lowest floor, 0 to 3 metres. Default: 1.2.")
+        ->type_name("metres");
+    sub.add_option("--overrun", options.overrun,
+                   "Lifts: height of the shaft above the highest floor's ceiling, through its roof, 0 to 6 metres. Default: 1.")
+        ->type_name("metres");
+    sub.add_option("--car", options.car, "Lifts: a lift car at the lowest floor. Default: yes.")->type_name("yes|no");
+    sub.add_option("--lift-door-asset", options.liftDoorAsset,
+                   "Lifts: a library asset that replaces Plynth's lift door on every floor, or none for Plynth's door.")
+        ->type_name("id|none");
+    sub.add_option("--car-asset", options.carAsset, "Lifts: a library asset that replaces Plynth's lift car, or none for Plynth's car.")
+        ->type_name("id|none");
 }
 
 }
@@ -347,7 +492,8 @@ std::vector<CommandSpec> stairCoreCommands() {
     CommandSpec add;
     add.words = {"stair-core", "add"};
     add.description = "Add a stair core: walls round a stair through a range of floors, with a door on each floor and "
-                      "one shaft cut through every slab in the range. The stairs inside are ordinary stairs.";
+                      "one shaft cut through every slab in the range. The stairs inside are ordinary stairs. With --kind "
+                      "lift it is a lift shaft with a pit, an overrun through the roof, a car and a lift door on each floor.";
     add.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<EditOptions>();
         addProjectOption(sub, options->project);
@@ -358,7 +504,8 @@ std::vector<CommandSpec> stairCoreCommands() {
 
     CommandSpec set;
     set.words = {"stair-core", "set"};
-    set.description = "Change the floors, outline, door, thickness or material of a stair core.";
+    set.description = "Change the floors, outline, door, thickness, material or kind of a stair core, and the pit, overrun, "
+                      "car and assets of a lift.";
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<EditOptions>();
         addProjectOption(sub, options->project);
