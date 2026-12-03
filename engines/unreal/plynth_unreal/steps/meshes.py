@@ -47,12 +47,19 @@ def bring_in(ctx, relative, names, translucent):
     else:
         for path in paths:
             user_slots.remember(ctx, path)
-        importing.import_fbx(filename, ctx.meshes_folder, names[0] if len(names) == 1 else None, names)
+        extra = {"vertex_colours": True} if weathered(ctx) else {}
+        importing.import_fbx(filename, ctx.meshes_folder, names[0] if len(names) == 1 else None, names, **extra)
         for asset, path in zip(before, paths):
             ctx.claim(ue.load(path), path, "created" if asset is None else "updated", source_hash)
     for name, path in zip(names, paths):
         finish(ctx, ue.load(path), path, name in translucent)
         ctx.mesh_assets[name] = path
+
+
+# Returns True when the materials file has the building's weathering, so the meshes keep their vertex colours.
+def weathered(ctx):
+    doc = getattr(ctx, "doc", None)
+    return isinstance(doc, dict) and doc.get("weathering") is not None
 
 
 # Sets Nanite and the collision complexity of one mesh, and marks it updated when that changed it.

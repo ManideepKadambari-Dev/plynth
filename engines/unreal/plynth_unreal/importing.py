@@ -6,8 +6,9 @@ from .errors import LinkError
 
 # Returns the FBX import options Plynth uses: static meshes only, no materials or textures from the file,
 # collision from the UCX_ meshes, the lightmap UV map from the file, normals from the file, scene converted to
-# Unreal's axes and centimetres.
-def fbx_options(combine, collision):
+# Unreal's axes and centimetres. With vertex_colours the file's vertex colours replace the mesh's, for the
+# weathering the parents blend; otherwise the engine's own choice is left as it is.
+def fbx_options(combine, collision, vertex_colours=False):
     options = unreal.FbxImportUI()
     ue.try_set(options, "automated_import_should_detect_type", False)
     ue.try_set(options, "import_mesh", True)
@@ -37,6 +38,10 @@ def fbx_options(combine, collision):
     normals = ue.enum_value("FBXNormalImportMethod", "FBXNIM_IMPORT_NORMALS")
     if normals is not None:
         ue.try_set(data, "normal_import_method", normals)
+    if vertex_colours:
+        replace = ue.enum_value("VertexColorImportOption", "REPLACE")
+        if replace is not None:
+            ue.try_set(data, "vertex_color_import_option", replace)
     options.set_editor_property("static_mesh_import_data", data)
     return options
 
@@ -94,7 +99,7 @@ def drop_side_products(made, expected, existed_before):
 # the same asset paths when they exist. Lets the engine pick its importer first (Interchange when the project
 # uses it for FBX), and imports again with the classic FBX importer when expected meshes or their collision
 # are missing. Returns which importer worked.
-def import_fbx(filename, folder, name, expected_names):
+def import_fbx(filename, folder, name, expected_names, vertex_colours=False):
     ue.make_folder(folder)
     expected = set(folder + "/" + item for item in expected_names)
     existed_before = set(ue.list_folder(folder, False))
@@ -106,7 +111,7 @@ def import_fbx(filename, folder, name, expected_names):
     problems = []
     for label, factory_class in attempts:
         try:
-            made = run_task(filename, folder, name, fbx_options(combine, need_collision),
+            made = run_task(filename, folder, name, fbx_options(combine, need_collision, vertex_colours),
                             factory_class() if factory_class is not None else None)
         except Exception as error:
             problems.append("%s importer: %s" % (label, error))

@@ -171,5 +171,42 @@ class InstancePlanTests(unittest.TestCase):
         self.assertEqual(texture_settings.sampler("orm"), "MaterialSamplerType.SAMPLERTYPE_MASKS")
 
 
+
+class LookTests(unittest.TestCase):
+    # A file with weathering and breakup reads; a broken breakup or weathering entry is refused.
+    def test_weathering_and_breakup_read_and_broken_ones_are_refused(self):
+        entry = material("Brick", settings={"breakup": {"macro": 0.3, "detail_normal": 0.4}})
+        doc = document([entry], [("Wall_w1_Left", "Brick")])
+        doc["weathering"] = {"amount": 0.5, "dirt_height": 0.6, "streaks": True, "edge_wear": True, "seed": 1}
+        materials_file.validate(doc)
+        broken = copy.deepcopy(doc)
+        broken["materials"][0]["settings"]["breakup"] = {"macro": "lots"}
+        with self.assertRaises(LinkError):
+            materials_file.validate(broken)
+        broken = copy.deepcopy(doc)
+        broken["weathering"] = {"amount": 0.5}
+        with self.assertRaises(LinkError):
+            materials_file.validate(broken)
+
+    # Breakup turns on world macro variation and the parents' detail normal at the file's strengths.
+    def test_breakup_turns_on_macro_and_detail(self):
+        entry = material("Brick", settings={"breakup": {"macro": 0.3, "detail_normal": 0.4}})
+        wanted = instance_plan.plan(entry, {})
+        self.assertEqual(wanted["switches"], {"UseMacroVariation": True, "MacroInWorld": True, "UseDetailNormal": True})
+        self.assertEqual(wanted["scalars"], {"MacroStrength": 0.3, "DetailNormalStrength": 0.4})
+        self.assertEqual(wanted["defaults"], {"DetailNormalMap": "T_Plynth_Default_DetailNormal"})
+        self.assertNotIn("defaults", instance_plan.plan(material("Plain"), {}))
+
+    # Weathering turns on for building materials of the opaque and masked parents, never for furniture or glass.
+    def test_weathering_switch(self):
+        self.assertEqual(instance_plan.plan(material("Brick"), {}, True)["switches"], {"UseWeathering": True})
+        self.assertEqual(instance_plan.plan(material("Brick", blend="masked"), {}, True)["switches"],
+                         {"UseWeathering": True})
+        self.assertEqual(instance_plan.plan(material("Brick"), {}, False)["switches"], {})
+        self.assertEqual(instance_plan.plan(material("Glass", blend="translucent", klass="glass"), {}, True)["switches"],
+                         {})
+        self.assertEqual(instance_plan.plan(material("Sofa_Fabric", asset="sofa"), {}, True)["switches"], {})
+
+
 if __name__ == "__main__":
     unittest.main()

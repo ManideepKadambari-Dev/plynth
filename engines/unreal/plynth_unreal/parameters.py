@@ -39,9 +39,16 @@ DEFAULT_TEXTURES = {
 DEFAULT_NOISE = {"role": "noise", "name": "T_Plynth_Default_Noise", "size": 64, "seed": 7,
                  "channel": "roughness", "srgb": False}
 
+# The detail normal tiling breakup (#119) puts on large tiled surfaces: a fine bumpy normal map made from noise the
+# same way as the macro noise. strength sets how steep its bumps are.
+DEFAULT_DETAIL_NORMAL = {"role": "detail_normal", "name": "T_Plynth_Default_DetailNormal", "size": 128, "seed": 11,
+                         "strength": 2.0, "channel": "normal", "srgb": False}
+
 # Every default texture by role: name, channel and sRGB, for the noise as well as the flat colors.
 ALL_DEFAULT_ROLES = dict((role, (entry[0], entry[2], entry[3])) for role, entry in DEFAULT_TEXTURES.items())
 ALL_DEFAULT_ROLES[DEFAULT_NOISE["role"]] = (DEFAULT_NOISE["name"], DEFAULT_NOISE["channel"], DEFAULT_NOISE["srgb"])
+ALL_DEFAULT_ROLES[DEFAULT_DETAIL_NORMAL["role"]] = (DEFAULT_DETAIL_NORMAL["name"], DEFAULT_DETAIL_NORMAL["channel"],
+                                                   DEFAULT_DETAIL_NORMAL["srgb"])
 
 
 # Returns which default texture a channel's sampler starts with.
@@ -111,6 +118,8 @@ FEATURES = {
         Param("MacroVariationMap", "texture", None, "noise", "roughness"),
         Param("MacroScale", "scalar", 0.1),
         Param("MacroStrength", "scalar", 0.5),
+        Param("MacroInWorld", "switch", False),
+        Param("MacroWorldSize", "scalar", 400.0),
     ]),
     "packed_orm": Feature("UsePackedORM", [
         Param("ORMMap", "texture", None, "orm", "roughness"),
@@ -126,6 +135,15 @@ FEATURES = {
     "refraction": Feature("UseRefraction", [
         Param("RefractionIOR", "scalar", 1.5),
     ], blends=("translucent",)),
+    # #116: the build's Plynth_Weathering vertex colours, red dirt, green streaks, blue worn edges.
+    "weathering": Feature("UseWeathering", [
+        Param("DirtColor", "vector", (0.16, 0.12, 0.08, 1.0)),
+        Param("DirtStrength", "scalar", 0.85),
+        Param("StreakColor", "vector", (0.35, 0.34, 0.32, 1.0)),
+        Param("StreakStrength", "scalar", 0.7),
+        Param("WearColor", "vector", (0.78, 0.76, 0.72, 1.0)),
+        Param("WearStrength", "scalar", 0.6),
+    ], blends=("opaque", "masked")),
 }
 
 
@@ -173,6 +191,25 @@ def roles_used():
             if param.kind == "texture":
                 roles.add(param.role)
     return roles
+
+
+# Returns size by size normal map colours (red, green, blue from 0 to 255, row by row) of bumps made from the
+# noise of the seed, read as heights. The picture repeats at its edges like the noise.
+def detail_normal_values(size, seed, strength):
+    heights = noise_values(size, seed, cell=4)
+    values = []
+    for y in range(size):
+        for x in range(size):
+            left = heights[y * size + (x - 1) % size]
+            right = heights[y * size + (x + 1) % size]
+            up = heights[((y - 1) % size) * size + x]
+            down = heights[((y + 1) % size) * size + x]
+            dx = (right - left) / 255.0 * strength
+            dy = (down - up) / 255.0 * strength
+            length = (dx * dx + dy * dy + 1.0) ** 0.5
+            normal = (-dx / length, -dy / length, 1.0 / length)
+            values.append(tuple(int(round((part * 0.5 + 0.5) * 255.0)) for part in normal))
+    return values
 
 
 # The material function that does parallax occlusion, its input names and the output that holds the new
