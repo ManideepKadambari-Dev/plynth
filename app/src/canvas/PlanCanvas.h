@@ -194,6 +194,17 @@ struct OverlaySlatScreen {
     QString tip;
 };
 
+// One pergola of the shown floor, in scene units: its outline, the places of its posts, the centre lines of its rafters,
+// and a tooltip with its size and what is wrong with it.
+struct OverlayPergola {
+    QString id;
+    QPolygonF outline;
+    QVector<QPointF> posts;
+    QVector<QLineF> rafters;
+    bool problem = false;
+    QString tip;
+};
+
 // One deck of the shown floor, in scene units: its outline, where its id label goes, the direction its boards
 // run (a unit vector along its longest edge) and its top and problem sentences for the tooltip.
 struct OverlayDeck {
@@ -282,6 +293,8 @@ struct OverlayData {
     QVector<OverlayDormer> dormers;
     // The slat screens of the shown floor.
     QVector<OverlaySlatScreen> slatScreens;
+    // The pergolas of the shown floor.
+    QVector<OverlayPergola> pergolas;
     // The site round the building, only while the ground floor is shown.
     QVector<OverlaySiteSurface> siteSurfaces;
     QVector<OverlaySiteBoundary> siteBoundaries;
@@ -386,6 +399,8 @@ public:
     QString dormerAt(const QPointF& scene) const;
     // The id of the slat screen of the shown floor whose footprint is under a scene point, or an empty string.
     QString slatScreenAt(const QPointF& scene) const;
+    // The id of the pergola of the shown floor whose outline edge or post lies under a scene point, or an empty string.
+    QString pergolaAt(const QPointF& scene) const;
     // The dormer of the shown floor with this id as drawn, or null.
     const OverlayDormer* dormer(const QString& id) const;
     // The id of the gate, fence or boundary wall whose drawn line passes under a scene point, gates first, or an
@@ -496,6 +511,7 @@ private:
     void paintDeckLabels(QPainter* painter);
     void paintRailings(QPainter* painter);
     void paintSlatScreens(QPainter* painter);
+    void paintPergolas(QPainter* painter);
     void paintDormers(QPainter* painter);
     void paintSiteSurfaces(QPainter* painter);
     void paintSiteLines(QPainter* painter);

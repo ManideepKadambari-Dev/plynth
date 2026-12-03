@@ -729,6 +729,28 @@ Pick None to go back to the style's own parts. Each pick is one undo step. If an
 
 Columns are not railings. They are generators. The sample generators include round, square and tapered columns. Place one like furniture, then change its height and size in the Properties panel.
 
+## Pergolas
+
+A pergola is an open frame over a terrace, deck or patio: posts, beams along its outline and rafters across it, with nothing on top. Add one with the command line (`plynth pergola add --points 0,0 4,0 4,3 0,3`, see the command line guide) or let your AI assistant add it. The plan view draws it as a dashed outline with a dot at each post and a thin line for each rafter.
+
+With the Select tool, click an edge or a post of a pergola to select it. The Properties panel shows the Pergola group. Delete removes it.
+
+### The Pergola group
+
+- **Height** is the underside of the beams above the floor.
+- **Automatic direction** runs the rafters across the longest edge, so they span the short way. Turn it off to set the **Direction** in degrees.
+- **Posts**: the **Shape** is one of the column shapes. **Width** is the width of a post. **Spacing** is the most distance between posts along an edge. An edge that lies within 0.3 m of a wall has no posts: its beam is fixed to the wall.
+- **Beams** and **Rafters** have a depth and a width. Rafter **Spacing** is the most distance between rafter centres. **Batten gap** above 0 lays battens across the rafters, that far apart.
+- The frame uses the project's deck material, a timber look, unless the plan names another. Posts match the frame unless they have their own material.
+
+### Pergola problems
+
+| Problem | What it means |
+|---|---|
+| Outline invalid | The outline has fewer than three points, no area, or crosses itself. The pergola is left out. |
+| Too many parts | More than 200 posts or 400 rafters or battens would be needed. The pergola is left out. Use wider spacing. |
+| Unknown post shape | The post shape is not a registered column shape. The pergola has no posts. |
+
 ## Slat screens
 
 A slat screen is a row of slats standing in front of a wall or a window, as on modern villas: a tall screen of vertical wooden battens beside a glass balcony, or fins along a facade. The screen stands clear of the wall, so it never cuts a window or door. The build makes each slat as a plain box, joins them into one object, and sets the texture so the grain runs along each slat.

@@ -100,7 +100,7 @@ std::vector<Vec2> postPoints(const Floor& floor, const Pergola& pergola)
     std::vector<bool> ledger;
     ledger.reserve(n);
     for (std::size_t i = 0; i < n; ++i) ledger.push_back(edgeOnWall(floor, outline[i], outline[(i + 1) % n]));
-    const double spacing = std::max(pergola.postSpacing, kMinPostSpacing);
+    const double spacing = std::max(pergola.postSpacing, kMinPergolaPostSpacing);
     for (std::size_t i = 0; i < n; ++i) {
         const std::size_t previous = (i + n - 1) % n;
         if (!ledger[previous] || !ledger[i]) out.push_back(outline[i]);
@@ -215,7 +215,7 @@ Status checkPergolaValues(const Pergola& pergola, const std::string& path)
     if (!inRange(pergola.postWidth, kMinColumnWidth, kMaxColumnWidth)) {
         return fail(ErrorCode::InvalidValue, "The post width must be from 0.05 to 2 metres.", path + "/post_width");
     }
-    if (!inRange(pergola.postSpacing, kMinPostSpacing, kMaxPostSpacing)) {
+    if (!inRange(pergola.postSpacing, kMinPergolaPostSpacing, kMaxPergolaPostSpacing)) {
         return fail(ErrorCode::InvalidValue, "The post spacing must be from 0.5 to 12 metres.", path + "/post_spacing");
     }
     if (!inRange(pergola.beamDepth, kMinBeamSize, kMaxBeamSize)) {

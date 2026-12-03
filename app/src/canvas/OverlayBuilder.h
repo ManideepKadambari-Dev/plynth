@@ -62,6 +62,11 @@ void addOverlayOpenings(OverlayData& overlay, const plynth::Floor& floor, double
 // horizontal screen, and a tooltip with the number of slats and what is wrong.
 OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth::SlatScreen& screen, double ppm);
 
+// A pergola as what the canvas draws, in image pixels: its outline, its posts and the centre lines of its rafters, and a
+// tooltip with the number of posts and what is wrong.
+OverlayPergola makeOverlayPergola(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Pergola& pergola,
+                                  double ppm);
+
 // Adds every canopy of the floor to the overlay: its outline as drawn, its id and the generator items standing
 // inside it as its posts.
 void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double ppm);

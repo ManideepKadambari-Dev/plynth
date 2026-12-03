@@ -35,8 +35,8 @@ namespace plynth {
 inline constexpr double kPergolaWallReach = 0.3;   // how close an edge must lie to a wall band to be a ledger
 inline constexpr double kMinPergolaHeight = 1.0;
 inline constexpr double kMaxPergolaHeight = 8.0;
-inline constexpr double kMinPostSpacing = 0.5;
-inline constexpr double kMaxPostSpacing = 12.0;
+inline constexpr double kMinPergolaPostSpacing = 0.5;
+inline constexpr double kMaxPergolaPostSpacing = 12.0;
 inline constexpr double kMinBeamSize = 0.03;       // least width or depth of a beam
 inline constexpr double kMaxBeamSize = 1.0;
 inline constexpr double kMinRafterSize = 0.02;     // least width or depth of a rafter
