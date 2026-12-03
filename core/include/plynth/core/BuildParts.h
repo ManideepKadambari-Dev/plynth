@@ -142,7 +142,9 @@ struct PartAssetPlacement {
     std::string role;
     std::string object;  // <floor>_<part>_<Role>_<NN>, NN from 01
     OpeningAssetBuild build;
-    std::vector<ItemMaterial> materials;
+    // The look: slot and material from the part's PartAsset; buildSlot is filled by makeBuildPlan as for a stair
+    // asset's look (the material checked with the library, empty when it cannot be used).
+    std::vector<ItemMaterialBuild> materials;
     std::vector<std::string> hiddenParts;
 
     bool operator==(const PartAssetPlacement&) const = default;

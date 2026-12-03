@@ -1245,8 +1245,22 @@ std::vector<RoofCut> takeMakerOutput(PartOutput made, const PartMaker& maker, co
         }
         if (sink.lights) sink.lights->push_back(std::move(light));
     }
-    if (sink.assets) {
-        for (PartAssetPlacement& asset : made.assets) sink.assets->push_back(std::move(asset));
+    for (PartAssetPlacement& asset : made.assets) {
+        std::string fault;
+        if (!sink.assets) fault = "there is no floor to take it";
+        else if (!isValidId(asset.part)) fault = "its part id is not valid";
+        else if (asset.object.empty() || objects.count(asset.object) != 0) fault = "its object name is empty or taken";
+        else if (!(asset.build.scale.x > 0.0 && asset.build.scale.y > 0.0 && asset.build.scale.z > 0.0)) {
+            fault = "its scale is not above 0";
+        }
+        if (!fault.empty()) {
+            problems.push_back(checkProblem("part_invalid", BuildSeverity::Error,
+                                            "The asset " + asset.object + " from " + from + " is left out: " + fault + ".",
+                                            sink.floor, isValidId(asset.part) ? asset.part : Id()));
+            continue;
+        }
+        objects.insert(asset.object);
+        sink.assets->push_back(std::move(asset));
     }
     return std::move(made.roofCuts);
 }
@@ -1354,6 +1368,20 @@ void registerStairSlots(FloorBuild& floor, MaterialChecker& checker, SlotNamer& 
         if (!stair.asset) continue;
         for (ItemMaterialBuild& m : stair.asset->materials) {
             m.material = checker.useForStair(m.material, stair.id, floor.id);
+            m.buildSlot = partSlot(kItemSlotName, kGeneratedSurface, m.material.empty() ? std::nullopt : std::optional<std::string>(m.material)).slot;
+            namer.use(std::string(kItemSlotName), m.material, kGeneratedSurface);
+            uses.push_back({&m.buildSlot, std::string(kItemSlotName), m.material});
+        }
+    }
+}
+
+// The same for the look of every part asset copy.
+void registerPartAssetSlots(std::vector<PartAssetPlacement>& placements, const Id& floor, MaterialChecker& checker,
+                            SlotNamer& namer, std::vector<PartSlotUse>& uses)
+{
+    for (PartAssetPlacement& placement : placements) {
+        for (ItemMaterialBuild& m : placement.materials) {
+            m.material = checker.usePart(m.material, placement.part, floor, "The " + placement.role + " of " + placement.part);
             m.buildSlot = partSlot(kItemSlotName, kGeneratedSurface, m.material.empty() ? std::nullopt : std::optional<std::string>(m.material)).slot;
             namer.use(std::string(kItemSlotName), m.material, kGeneratedSurface);
             uses.push_back({&m.buildSlot, std::string(kItemSlotName), m.material});
@@ -1522,7 +1550,13 @@ Json partAssetsJson(const std::vector<PartAssetPlacement>& placements)
         entry["rotation_z"] = p.build.rotationZ;
         entry["scale"] = xyz(p.build.scale);
         Json materials = Json::array();
-        for (const ItemMaterial& m : p.materials) materials.push_back(Json{{"slot", m.slot}, {"material", m.material}});
+        for (const ItemMaterialBuild& m : p.materials) {
+            Json look = Json::object();
+            look["slot"] = m.slot;
+            look["material"] = textOrNull(m.material);
+            look["build_slot"] = m.buildSlot;
+            materials.push_back(std::move(look));
+        }
         entry["materials"] = std::move(materials);
         Json hidden = Json::array();
         for (const std::string& part : p.hiddenParts) hidden.push_back(part);
@@ -1973,6 +2007,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         input.project = &project;
         input.levels = &levels;
         input.floors = &plan.floors;
+        input.asset = partAssetLookup(assets);
         const PartSink sink{&plan.siteParts, plan.stripLights.empty() ? nullptr : &plan.stripLights.front(), Id(),
                             plan.partAssets.empty() ? nullptr : &plan.partAssets.front()};
         for (RoofCut& cut : takeMakerOutput(maker->siteParts(input), *maker, sink, partObjects, plan.problems)) {
@@ -2008,6 +2043,18 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         finish.railings.push_back(std::move(railing));
     }
     plan.generators = std::move(made);
+    // The assets of the part asset copies join the job's list; a copy whose asset the library does not have is
+    // dropped (fitPartAsset only places assets it found, so this only guards a maker that places its own).
+    for (std::vector<PartAssetPlacement>& list : plan.partAssets) {
+        std::vector<PartAssetPlacement> kept;
+        for (PartAssetPlacement& placement : list) {
+            const std::optional<BuildAssetState> state = assets ? assets(placement.build.asset) : std::nullopt;
+            if (!state || state->broken) continue;
+            used.emplace(placement.build.asset, BuildAsset{placement.build.asset, state->blendFile, state->materials});
+            kept.push_back(std::move(placement));
+        }
+        list = std::move(kept);
+    }
     for (auto& [id, asset] : used) plan.assets.push_back(std::move(asset));
     const bool noLibrary = std::any_of(plan.problems.begin(), plan.problems.end(),
                                        [](const BuildProblem& p) { return p.code == "no_library"; });
@@ -2020,6 +2067,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
     for (std::size_t i = 0; i < plan.floors.size(); ++i) {
         registerItemSlots(plan.floors[i], checker, namer, itemSlotUses);
         registerStairSlots(plan.floors[i], checker, namer, itemSlotUses);
+        if (i < plan.partAssets.size()) registerPartAssetSlots(plan.partAssets[i], plan.floors[i].id, checker, namer, itemSlotUses);
     }
     // A caller that gives an assets source has a library; the materials source then speaks for itself.
     checker.finish(plan, noLibrary || static_cast<bool>(assets));

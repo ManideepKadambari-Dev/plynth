@@ -40,6 +40,7 @@ using Json = nlohmann::ordered_json;
 //                                                 Gable_<floor>_<NN>, Glazing_<floor>_<NN>
 //   trim of a floor                               <Kind>_<floor>: Skirting_f1, Cornice_f1, Casing_f1, Sill_f1
 //   a build part (deck, canopy, site, light strip) <Base>_<object>, for example Deck_f1_d1_Deck
+//   a catalog asset put on a part (PartAssets.h)  none: it keeps the asset's own slots, like an item
 // <Base> is the shared slot name without its material ending (slotNameWithMaterial), so changing a material in
 // Plynth never renames a part slot. A name that another slot of the export already has (case ignored) gets _2,
 // _3 and so on.

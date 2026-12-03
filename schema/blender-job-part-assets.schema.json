@@ -22,11 +22,12 @@
         "type": "array",
         "items": {
           "type": "object",
-          "required": ["slot", "material"],
+          "required": ["slot", "material", "build_slot"],
           "additionalProperties": false,
           "properties": {
-            "slot": { "type": "string", "minLength": 1, "maxLength": 128 },
-            "material": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" }
+            "slot": { "description": "The material's name in the asset.", "type": "string", "minLength": 1, "maxLength": 128 },
+            "material": { "description": "The library material, or null when it is missing or broken (the slot keeps the asset's own material).", "type": ["string", "null"], "pattern": "^[A-Za-z0-9_-]+$" },
+            "build_slot": { "description": "The build slot the material shows in, as for an item's look.", "type": "string" }
           }
         }
       },

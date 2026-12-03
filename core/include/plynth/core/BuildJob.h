@@ -264,6 +264,10 @@ struct BuildSettings {
 // missing_material or material_broken with the stair as object, and its slot keeps the asset's material.
 // Railing assets (RailingAssets.h): missing_asset and asset_broken (errors, object the railing, the style's own
 // posts or infill are built) and asset_unmeasured (warning, the same).
+// Part assets (PartAssets.h, fitPartAsset): missing_asset and asset_broken (errors, object the part, Plynth's own
+// piece is built), asset_unmeasured, part_asset_cannot_fit and part_asset_stretched (warnings, the same). A look
+// material that is missing or broken gets missing_material or material_broken with the part as object. A placement
+// with a taken object name or a bad scale gets part_invalid and is left out.
 // Light strips (LightStrips.h): light_strip_stair_missing (error, object the strip), light_strip_stair_asset
 // (warning, the same).
 // Generator items (GeneratorBuild.h): found by core missing_generator, generator_broken (errors),

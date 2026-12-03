@@ -1,7 +1,11 @@
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/Columns.h"
+#include "plynth/core/PartAssets.h"
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
+#include <numbers>
 #include <string>
 
 namespace plynth {
@@ -16,6 +20,21 @@ std::string plain(const Id& id)
         if (c == '-') c = '_';
     }
     return out;
+}
+
+// The box a column asset fills: the column's footprint, its blocks included, from its foot to its top, turned as
+// the column is.
+PartAssetTarget columnBox(const Column& column, double bottom, double top)
+{
+    double side = std::max(column.width, column.topWidth.value_or(column.width));
+    if (column.base > 0.0 || column.capital > 0.0) side *= kColumnBlockScale;
+    PartAssetTarget box;
+    box.base = {column.x, -column.y, bottom};
+    box.rotationZ = column.rotation == 0.0 ? 0.0 : -column.rotation * std::numbers::pi / 180.0;
+    box.width = side;
+    box.depth = side;
+    box.height = top - bottom;
+    return box;
 }
 
 // Makes one part for each column of a floor, and gives the problems of the floor's columns and open walls.
@@ -36,7 +55,15 @@ public:
         if (!input.levels || input.floorIndex >= input.levels->size()) return out;
         const double elevation = (*input.levels)[input.floorIndex];
         for (const Column& column : floor.columns) {
-            BuildPart part = columnPart(*input.project, column, elevation, elevation + columnHeight(floor, column),
+            const double top = elevation + columnHeight(floor, column);
+            PartAssetFitResult fitted = fitPartAsset(input, column.id, "column", "column", column.asset, PartAssetFit::Post,
+                                                     {columnBox(column, elevation, top)});
+            for (BuildProblem& problem : fitted.problems) out.problems.push_back(std::move(problem));
+            if (!fitted.usePlynthPart) {
+                for (PartAssetPlacement& placement : fitted.placements) out.assets.push_back(std::move(placement));
+                continue;
+            }
+            BuildPart part = columnPart(*input.project, column, elevation, top,
                                         plain(floor.id) + "_" + plain(column.id) + "_Column");
             if (part.prisms.empty() && part.faces.empty()) continue;
             out.parts.push_back(std::move(part));
