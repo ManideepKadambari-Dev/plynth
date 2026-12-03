@@ -4,6 +4,7 @@
 #include "canvas/SitePaint.h"
 #include "tools/LightStripTool.h"
 
+#include <plynth/core/Awnings.h>
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Canopies.h>
 #include <plynth/core/Columns.h>
@@ -261,6 +262,55 @@ static OverlayColumn makeOverlayColumn(const plynth::Column& column, double ppm)
     return out;
 }
 
+// Turns an awning into its footprint in image pixels.
+OverlayAwning makeOverlayAwning(const plynth::Floor& floor, const plynth::Awning& awning, double ppm)
+{
+    OverlayAwning out;
+    out.id = fromCore(awning.id);
+    const plynth::Wall* wall = plynth::findWall(floor, awning.wall);
+    const plynth::WallCurve curve = wall ? plynth::wallCurve(floor, *wall) : plynth::WallCurve{};
+    if (!wall || !curve.valid || !(curve.length > 0.0)) {
+        out.problem = true;
+        out.tip = QObject::tr("Awning %1. Its wall %2 is gone, so it is left out of the build.").arg(out.id, fromCore(awning.wall));
+        return out;
+    }
+    const plynth::Status valid = plynth::checkAwning(awning);
+    const plynth::AwningRange range = plynth::awningRange(awning, curve.length);
+    const double side = awning.side == plynth::WallSide::Right ? 1.0 : -1.0;
+    const double back = wall->thickness / 2.0;
+    const double front = back + awning.projection;
+    const auto place = [&](double u, double w) {
+        const double at = std::clamp(u, 0.0, curve.length);
+        const plynth::Vec2 base = plynth::pointAlong(curve, at);
+        const plynth::Vec2 away = plynth::rightOf(plynth::tangentAlong(curve, at));
+        return plynth::Vec2{base.x + away.x * side * w, base.y + away.y * side * w};
+    };
+    if (!range.empty()) {
+        const int count = curve.curved ? plynth::arcSegmentCount(curve.radius, std::fabs(curve.sweep) * (range.to - range.from) / curve.length) : 1;
+        std::vector<plynth::Vec2> ring;
+        for (int k = 0; k <= count; ++k)
+            ring.push_back(place(range.from + (range.to - range.from) * k / count, back));
+        for (int k = count; k >= 0; --k)
+            ring.push_back(place(range.from + (range.to - range.from) * k / count, front));
+        out.area = toPolygon(ring, ppm);
+    }
+    QStringList sentences{QObject::tr("Awning %1, %2 m out, %3 m high")
+                              .arg(out.id)
+                              .arg(awning.projection, 0, 'f', 2)
+                              .arg(awning.height, 0, 'f', 2)};
+    if (!valid.ok()) {
+        out.problem = true;
+        sentences << fromCore(valid.message);
+    }
+    if (range.cut) {
+        out.problem = true;
+        sentences << (range.empty() ? QObject::tr("There is no room on the wall, so it is left out of the build.")
+                                    : QObject::tr("It reaches past the wall and is cut to fit."));
+    }
+    out.tip = sentences.join(QLatin1Char('\n'));
+    return out;
+}
+
 // Turns a slat screen into the footprints of its slats in image pixels.
 OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth::SlatScreen& screen, double ppm)
 {
@@ -506,6 +556,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         overlay.slatScreens.append(makeOverlaySlatScreen(floor, screen, ppm));
     for (const plynth::Column& column : floor.columns)
         overlay.columns.append(makeOverlayColumn(column, ppm));
+    for (const plynth::Awning& awning : floor.awnings)
+        overlay.awnings.append(makeOverlayAwning(floor, awning, ppm));
 
     if (!floor.dormers.empty()) {
         const std::vector<double> levels = plynth::floorElevations(plan);

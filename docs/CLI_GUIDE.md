@@ -1651,6 +1651,84 @@ Lists the columns of every floor, or of one floor with `--floor <id>`, and the c
 | `open_wall_beam_too_deep` | warning | The beam is deeper than the wall is high, so it is cut to the wall's height. The `object` is the wall. |
 | `opening_on_open_wall` | warning | The opening is on an open wall, so it is left out. The `object` is the opening. |
 
+### Awnings
+
+An awning is a cover that stands out from one face of a wall, for example over a shop front or a door. It is built from the pieces of its style: cloth, a hanging valance and a frame, as closed solids joined into one object, `<floor>_<id>_Awning`. The styles are `sloped` (the cloth falls from the wall to the front by `--pitch`), `box` (a closed box of cloth) and `dome` (a quarter dome; the pitch is not used). `awning styles` lists them. An awning has no collision. The awning commands follow the edit rules of every command that changes the plan; `awning list` and `awning styles` only read.
+
+An awning entry looks like this:
+
+```json
+{"id":"aw1","floor":"f1","wall":"w1","side":"left","start":null,"end":null,"height":2.4,"projection":1.2,"pitch":20.0,"valance":0.2,"style":"sloped","material":null,"frame_material":null,"problems":[]}
+```
+
+| Field | Meaning |
+|---|---|
+| `wall`, `side` | The wall and the face of it the awning stands on, `left` or `right` seen from the wall's first point toward its second. |
+| `start`, `end` | The stretch of wall covered, in metres along the wall. `null` is the wall's start or end. |
+| `height` | Where the awning meets the wall, above the floor's level. |
+| `projection` | How far it stands out from the wall face. |
+| `pitch` | How steeply it falls toward the front, in degrees. |
+| `valance` | The depth of the strip that hangs from the front edge. 0 for none. |
+| `style` | An awning style id. |
+| `material`, `frame_material` | Library materials for the cloth and the frame, or `null` for the neutral look and the project's frame default. |
+| `problems` | The build problems about this awning. |
+
+### awning add
+
+Adds an awning on a wall face.
+
+| Option | Meaning |
+|---|---|
+| `--wall <id>` | Required. The wall of the awning. |
+| `--side <left or right>` | The wall face. Default `right`. |
+| `--start <metres>`, `--end <metres>` | The stretch of wall covered. Default: the whole wall. |
+| `--height <metres>` | Where it meets the wall, 0.5 to 20. Default 2.4. |
+| `--projection <metres>` | How far it stands out, 0.2 to 4. Default 1.2. |
+| `--pitch <degrees>` | 0 to 60. Default 20. |
+| `--valance <metres>` | 0 to 1. Default 0.2. |
+| `--style <id>` | A style from `awning styles`. Default `sloped`. |
+| `--material <id or none>`, `--frame-material <id or none>` | Library materials. |
+| `--library <folder>` | The library the materials are checked in. Default: the one in the settings. |
+
+```
+plynth awning add --wall w1 --side left
+plynth awning add --wall w1 --side left --start 1 --end 3 --height 2.8 --projection 1.6 --style dome
+```
+
+An unknown wall is `not_found`, a bad value or an unknown style `invalid_value`, a side that is not `left` or `right` `bad_arguments`. The answer is the awning entry.
+
+### awning set
+
+Changes an awning. Give its id and at least one option of `awning add`. What you leave out stays. `--full-length` clears `--start` and `--end`, and `--material none` or `--frame-material none` clears a material. All changes are one step. An unknown awning is `not_found`.
+
+```
+plynth awning set aw1 --projection 2 --style box
+```
+
+### awning remove
+
+Removes an awning. An unknown awning is `not_found`.
+
+```
+plynth awning remove aw1
+```
+
+### awning list
+
+Lists the awnings of every floor, or of one floor with `--floor <id>`, as `{"awnings":[...]}`.
+
+### awning styles
+
+Lists the awning styles as `{"styles":[{"id":"box","name":"Box"},...]}`.
+
+**Awning problem codes.** The entry lists them, and `build --check` and the build report list them with the awning as the `object`.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `awning_wall_missing` | warning | The wall of the awning is gone. The awning is left out. |
+| `awning_outside_wall` | warning | The range reaches past the wall, so the awning is cut to fit, or nothing is left and it is left out. |
+| `awning_style_unknown` | warning | The style is not known, so the sloped style is built. |
+
 ### Stair cores
 
 A stair core is the walls round a stair, running up through a range of floors. You give it an outline and the lowest and highest floor. On every floor of the range the build adds walls along the outline (the same walls as any other: thickness, material, trim, collision), a door in the middle of one edge, and cuts one shaft through every slab between the floors of the range. The stair inside is an ordinary stair. A stair that spans several floors or a landing is whatever `stair add` makes there; the core does not know about them.
@@ -2058,7 +2136,7 @@ Changes the type, shape, hinge, swing, door or window asset, fill, fit, trim or 
 | `--hinge start\|end` | The jamb a door hangs on. |
 | `--swing left\|right` | The side a door opens toward. |
 | `--frame <asset\|auto\|generated>` | What fills the opening. An asset id from the library sets that door or window. `auto` lets the build pick a catalog door or window that fits (the default for every opening). `generated` keeps the door or window Plynth builds itself. An asset is checked as the app's frame picker checks it: `not_found` when the library does not have it, and `invalid_value` for a plain opening, an asset outside the `door` category for a door or the `window` category for a window, a broken asset ("<name> cannot be fitted: <problem>") and one that is not measured yet ("<name> is not measured yet, so it cannot be fitted. Retry its render first."). |
-| `--fill <id\|none>` | The kind of door or window Plynth builds when no catalog asset is fitted: `sliding_door` for a door, `fixed_window` or `glass_wall` for a window, or `none` for the type's own (a hinged door or a framed window). `opening fills` lists them. |
+| `--fill <id\|none>` | The kind of door or window Plynth builds when no catalog asset is fitted: `sliding_door`, `garage_door`, `roller_shutter`, `bifold_door` or `double_door` for a door, `fixed_window`, `glass_wall` or `shop_front` for a window, or `none` for the type's own (a hinged door or a framed window). `opening fills` lists them. |
 | `--fit stretch\|keep_proportions\|repeat\|leaf_only` | How a catalog door or window fills the opening. `stretch` (the default) stretches the asset to the opening, `keep_proportions` scales it evenly to the smaller side and centres it, `repeat` sets as many copies side by side as the asset fits across the opening, each stretched to share it (windows only) and `leaf_only` stretches the asset to the opening inside Plynth's frame. |
 | `--plynth-frame on\|off\|auto` | Plynth's own frame round the catalog asset. `auto` is on for `leaf_only` and off for the other fits. |
 | `--casing on\|off\|auto` | The casing round this opening. `auto` follows the project's trim settings. |

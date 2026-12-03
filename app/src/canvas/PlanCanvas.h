@@ -203,6 +203,15 @@ struct OverlayColumn {
     QString tip;
 };
 
+// One awning of the shown floor, in scene units: area is its footprint, the strip between the wall face and its front
+// edge along the stretch it covers. tip is its size and what is wrong with it.
+struct OverlayAwning {
+    QString id;
+    QPolygonF area;
+    bool problem = false;
+    QString tip;
+};
+
 // One deck of the shown floor, in scene units: its outline, where its id label goes, the direction its boards
 // run (a unit vector along its longest edge) and its top and problem sentences for the tooltip.
 struct OverlayDeck {
@@ -293,6 +302,8 @@ struct OverlayData {
     QVector<OverlaySlatScreen> slatScreens;
     // The columns of the shown floor.
     QVector<OverlayColumn> columns;
+    // The awnings of the shown floor.
+    QVector<OverlayAwning> awnings;
     // The site round the building, only while the ground floor is shown.
     QVector<OverlaySiteSurface> siteSurfaces;
     QVector<OverlaySiteBoundary> siteBoundaries;
@@ -399,6 +410,8 @@ public:
     QString slatScreenAt(const QPointF& scene) const;
     // The id of the column whose foot holds a scene point, within a few pixels. Empty for none.
     QString columnAt(const QPointF& scene) const;
+    // The id of the awning of the shown floor whose footprint is under a scene point, or an empty string.
+    QString awningAt(const QPointF& scene) const;
     // The dormer of the shown floor with this id as drawn, or null.
     const OverlayDormer* dormer(const QString& id) const;
     // The id of the gate, fence or boundary wall whose drawn line passes under a scene point, gates first, or an
@@ -510,6 +523,7 @@ private:
     void paintRailings(QPainter* painter);
     void paintSlatScreens(QPainter* painter);
     void paintColumns(QPainter* painter);
+    void paintAwnings(QPainter* painter);
     void paintDormers(QPainter* painter);
     void paintSiteSurfaces(QPainter* painter);
     void paintSiteLines(QPainter* painter);

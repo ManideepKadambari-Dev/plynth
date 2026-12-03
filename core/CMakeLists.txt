@@ -373,6 +373,16 @@ if(PLYNTH_RAILING_STYLE_SOURCES)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_railing_styles>)
 endif()
 
+# Awning styles (Awnings.h) register themselves the same way: one file each in src/awnings/styles/.
+file(GLOB PLYNTH_AWNING_STYLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/awnings/styles/*.cpp)
+if(PLYNTH_AWNING_STYLE_SOURCES)
+    add_library(plynth_awning_styles OBJECT ${PLYNTH_AWNING_STYLE_SOURCES})
+    target_include_directories(plynth_awning_styles PRIVATE include src)
+    target_compile_features(plynth_awning_styles PUBLIC cxx_std_20)
+    target_link_libraries(plynth_awning_styles PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_awning_styles>)
+endif()
+
 # Opening fills (Facade.h) register themselves the same way: one file each in src/fills/.
 file(GLOB PLYNTH_FILL_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/fills/*.cpp)
 if(PLYNTH_FILL_SOURCES)

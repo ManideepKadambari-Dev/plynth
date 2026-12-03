@@ -9,6 +9,7 @@
 #include "detection/DetectionSession.h"
 #include "theme/Theme.h"
 #include "furniture/FurniturePicker.h"
+#include "tools/AwningTool.h"
 #include "tools/CanopyTool.h"
 #include "tools/DeckTool.h"
 #include "tools/DetectTool.h"
@@ -132,6 +133,7 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
     tools_[static_cast<size_t>(ToolId::Railing)] = std::make_unique<RailingTool>(*this);
     tools_[static_cast<size_t>(ToolId::SlatScreen)] = std::make_unique<SlatScreenTool>(*this);
     tools_[static_cast<size_t>(ToolId::Column)] = std::make_unique<ColumnTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Awning)] = std::make_unique<AwningTool>(*this);
     tools_[static_cast<size_t>(ToolId::Dormer)] = std::make_unique<DormerTool>(*this);
     tools_[static_cast<size_t>(ToolId::Site)] = std::make_unique<SiteTool>(*this);
     detection_ = new DetectionSession(*this, this);
@@ -454,6 +456,14 @@ bool ToolController::placeDeckRailings(const plynth::Id& deckId, const std::stri
         return false;
     selection_->set(SelectionKind::Railing, QString::fromStdString(first->newRailingId()));
     return true;
+}
+
+// Adds an awning on a wall face as the Awning tool does when it is clicked, for checks.
+bool ToolController::placeAwning(const plynth::Id& wall, plynth::WallSide side)
+{
+    if (!isAvailable(ToolId::Awning))
+        return false;
+    return static_cast<AwningTool*>(tool(ToolId::Awning))->place(wall, side);
 }
 
 // Adds a slat screen on a wall face as the Slat screen tool does when it is clicked, for checks.
