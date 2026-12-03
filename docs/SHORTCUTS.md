@@ -44,6 +44,9 @@ Setting the plan image can be undone. A new project from an image starts with th
 | J | Slat screen tool, to stand a screen of slats in front of a wall |
 | U | Column tool, to place columns and posts |
 | M | Dormer tool, to place a dormer on a pitched roof |
+| N | Tower tool, to draw a round tower |
+| I | Bay window tool, to put a bay window on a wall |
+| X | Corner window tool, to put a window round a corner |
 | Y | Site tool, to draw paths, lawns, fences, boundary walls and gates round the building |
 | P | Furniture tool, to place furniture |
 | D | Detect tool |

@@ -92,6 +92,9 @@ A strip of buttons sits at the left edge of the plan. The active tool is the one
 | Slat screen | J | Stand a screen of timber slats in front of a wall |
 | Column | U | Place columns and posts |
 | Dormer | M | Place a dormer on a pitched roof |
+| Tower | N | Draw a round tower |
+| Bay window | I | Put a bay window on a wall |
+| Corner window | X | Put a window round a corner |
 | Site | Y | Draw the ground, paths, fences, boundary walls and gates round the building |
 | Furniture | P | Place furniture from the library |
 | Detect | D | Find walls, openings and rooms in the plan image for you |
@@ -854,6 +857,12 @@ A frame is a deep open box on a span of a wall that runs up through one or more 
 | No outside face | No solid wall is tall enough for the band, or openings cut every face away. The band is left out. |
 | Profile not registered | The profile is missing, so the plain rectangle is used. |
 
+## Curtain walls
+
+A curtain wall is a wall of glass held by a grid of mullions. Select a wall and pick **Curtain** as its kind. The **Curtain wall** group then sets the **Mullion spacing**, the **Transom spacing** (none for glass from sill to head), the **Mullion width** and **Mullion depth**, and the **Frame** and **Glass** materials. The build adds a sill, a head and spandrels. Two glass walls that meet at a corner are built as corner glass with no post.
+
+The mullions and the glass can each be swapped for a library asset. See "Swapping a part for your own asset". On the command line it is `plynth wall set --kind curtain`.
+
 ## Stair cores
 
 A stair core is the walls round a stair, running up through several floors. You give it a rectangle and the lowest and highest floor. On every floor of that range the build adds walls along the rectangle with a door in one side, and cuts one shaft through every slab between those floors, so a stair can rise through the whole core. The stairs inside are ordinary stairs: draw them with the Stair tool as usual.
@@ -873,6 +882,10 @@ The group is on the Properties panel when nothing is selected.
 The lowest floor of the range gets a floor inside the core and the highest gets a ceiling, so the core is closed at the foot and under the roof. The shaft is open between them: a landing is whatever stair or landing you draw there.
 
 A core with another outline, a wall material or a door on another edge comes from `plynth stair-core`. The group shows it and changes everything but the rectangle.
+
+### Lifts
+
+Set **Kind** of a core to **Lift** and it becomes a lift shaft: a pit under the lowest floor (**Pit depth**), a shaft that rises through the roof (**Overrun**), a lift car at the lowest floor (**Car**) and a lift door on every floor. The lift door and the car can be swapped for library assets. On the command line it is `plynth stair-core add --kind lift`.
 
 ### Stair core problems
 
@@ -910,6 +923,25 @@ The **Dormer** group in the Properties panel sets:
 
 A dormer must stay on the roof face it stands on: not past the ridge, a hip, a valley, the eaves or the edge of the roof section. When it does not fit, an amber line says why. The roof under it must be pitched. A flat roof takes no dormer.
 
+## Bay windows and corner windows
+
+**Bay windows.** The Bay window tool (key I) puts a bay window on a straight wall. Click the wall at the place you want it. The **Bay window** group sets the wall, the side, the offset along the wall, the shape (canted, box or bow), the angle of the side panes, the width and projection, the base, sill and glass height, the highest floor it runs through, the roof type and pitch, and the materials. A base above 0 makes an oriel that hangs from the wall. A bay can run through several floors. The build adds its walls, glass, roof and floor edge.
+
+**Corner windows.** The Corner window tool (key X) puts two windows round a corner point where exactly two straight walls meet. They are joined across the corner. The window's group has a **Corner window** box that turns one window of a pair into a corner window or back, and a post width. With no post the glass meets glass.
+
+On the command line they are `plynth bay` and `plynth opening corner add`.
+
+## Swapping a part for your own asset
+
+Every part Plynth adds, other than the shell of walls, floors, slabs, ceilings and roofs, can be built from an asset of your library instead. It works the same for columns, pergolas and their posts, awnings, bands, frames, opening surrounds, light well gratings, bay windows, curtain wall mullions and glass, lifts, corner posts and the rubble of a ruin.
+
+1. Select the part. Its group in the Properties panel has an **Asset** row.
+2. Press the row and pick an asset. The list shows the assets of the matching category first. **Show all assets** lists the rest.
+3. The asset is fitted to the size of the part. Its **Materials** can be set slot by slot, and parts of it hidden.
+4. **Built by Plynth** takes the asset off.
+
+Plynth's own part is the fallback. It is built when no asset is set, when the asset is not in the library, when it is broken, and when it has no size yet (refresh it in the Assets window). The group says why. Curtain walls, bay windows, lifts and ruin rubble have their own pickers in their groups, and they work the same way. On the command line it is `plynth part roles`, `plynth part asset` and `plynth part look`.
+
 ## The site and the foundation band
 
 The site is what lies round the building at ground level: the ground, paths and other flat surfaces, fences, boundary walls and gates. The foundation band is a low plinth round the bottom of the outer walls of the ground floor. All of it is drawn on the plan of the ground floor.
@@ -934,6 +966,12 @@ Select an element to see the **Site** group in the Properties panel:
 - The **Ground plane** is built round the building, cut where the building, decks and paths stand. **Margin** is how far it reaches past everything built.
 
 The **Foundation band** group sets the band's height and how far it steps out from the wall faces. It is cut where a door with no sill meets the ground. Ground, paving, fence, boundary wall and foundation each have a default material in the project materials. Lawns and the ground plane use `grass` to start with.
+
+## Ruins
+
+The **Ruin** group, on the Properties panel when nothing is selected, builds a ruined version of the building. Tick **Build as a ruin**. Wall tops and openings get breaks, the roofs and slabs get holes, most doors and glass are left out, and heaps of rubble lie at the foot of the breaks. **Seed** picks how it breaks, and the same seed always breaks it the same way. **Amount** goes from 0.05 (a few breaks) to 1 (a shell). **Break roofs and slabs**, **Leave out glass and doors** and **Rubble** turn each part on or off. **Rubble asset** puts a library asset at every heap instead of Plynth's heaps.
+
+The plan is not changed, so unticking the box gives the whole building back. On the command line it is `plynth ruin`.
 
 ## Floors below ground and ramps
 
@@ -983,6 +1021,12 @@ You can also type a number in the **Bend** box in the panel. It is the distance 
 Limits: the largest bend is a half circle, a bend of half the straight distance between the wall's points. A wall also cannot be bent so tightly that the radius of its curve is smaller than half its thickness. Such a bend is refused with a message. The same limits are checked when you move a point or change the thickness of a bent wall.
 
 On a bent wall, lengths and the places of openings are measured along the curve. The length shown in the panel is the length along the arc. You can place doors and windows on a bent wall like on any other. You can cut a bent wall in two with a T junction, and both halves stay on the same arc. Rooms can be closed by curved walls, and their area follows the curve.
+
+## Round towers
+
+The Tower tool (key N) draws a round tower in one drag. Press at the centre and drag out the radius. On every floor of the range it makes points round a circle, curved walls between them and a room inside, as one undo step. + and - change how many curved walls make the circle, from 2 to 16, and Ctrl places the centre freely instead of on the grid.
+
+A tower is made of ordinary walls, so you can add doors and windows, cladding and a roof to it as to any other wall. By default the tower runs from the first floor to the last. On the command line it is `plynth tower add`.
 
 ## Rounded corners
 
@@ -1710,6 +1754,27 @@ Click a row to open the picker. Pick a group, then a material. Hover a material 
 
 A new project uses these defaults: wall inside `white_paint`, wall outside `red_brick`, wall top `white_paint`, floor `oak_planks`, ceiling `white_paint`, door `painted_wood`, frame `white_paint`, glass `clear_glass`, handle `brushed_steel`, pitched roofs `roof_tiles`, flat roofs `concrete` and stairs `oak_planks`. Projects from earlier versions get the same defaults when they open. You can change any of them. If the sample materials are not in the library, each build says "Missing material" for them and the surfaces get the neutral look. Press **Add the sample materials** to fix that.
 
+## Moving and turning a texture
+
+A texture can be moved, turned and rescaled at three levels. All of them add to each other.
+
+- **A material.** In the materials catalog, the details of a material have a **Texture placement** part with an offset and a rotation. It moves every surface of that material.
+- **Many walls or rooms.** On the command line, `plynth select set` with `--uv-offset`, `--uv-rotation` and `--tile-size` changes every wall or room a rule selects in one step.
+- **One surface.** Select a wall or a room. The **Texture placement** group picks a surface (the left or right side of a wall, the floor or ceiling of a room) and has **Offset U**, **Offset V**, **Rotation** and **Tile size** rows, and **Reset placement**. The **Part slot** row shows the surface's name in the build, such as `Wall_w3_Left`.
+
+Offsets are in metres, rotation is in degrees counter clockwise. On the command line it is `plynth surface` and `plynth materials set --uv-offset`.
+
+## Look: weathering, bevels and normals
+
+The **Look** group, on the Properties panel when nothing is selected, adds finishing touches. Everything is off at first.
+
+- **Weathering** paints dirt at the foot of outside walls, streaks under sills and wear on outside corners into the vertex colours of the build. It has an **Amount**, a **Dirt height**, **Streaks under sills**, **Edge wear** and a **Seed**. Game engine materials can use the colours. Weathering does not show in the app's 3D preview.
+- **Bevel width** rounds wall corners, slab edges, sills and frames by your own width, 0.002 to 0.05 metres.
+- **Weighted normals** keep flat faces flat and let bevels catch the light.
+- **Tiling breakup** varies the colour of large tiled surfaces and adds a fine detail normal in the engine materials, so repeats do not show.
+
+Weathering, bevels and weighted normals take effect at the next build, and tiling breakup at the next export. On the command line it is `plynth look`.
+
 ## Materials in the 3D view
 
 After a build, the 3D view shows each material with its color, bumps, shine, metal and see-through parts. The brick outside, the paint inside, a handle that reflects its surroundings and glass you can see through all show. The view tones the light the way a camera would and lights the scene from a neutral sky, so colors are not washed out. Textures are smoothed when you zoom out.
@@ -1852,18 +1917,18 @@ A game engine runs well only when a building stays inside some limits. The game 
 | Number | Default | What it limits |
 |---|---|---|
 | Materials | 16 | Different materials on the building's parts. Furniture and other items are listed but not counted. |
-| Texture size | 2048 px | The largest side of any texture the export writes. |
-| Small item texture | 1024 px | The same for textures only a small item uses, an item no longer than half a metre on its largest side, such as a cup or a lamp. |
+| Texture size | Full size | The largest side of any texture the export writes. Full size makes no texture smaller. |
+| Small item texture | Full size | The same for textures only a small item uses, an item no longer than half a metre on its largest side, such as a cup or a lamp. |
 | Building triangles | 3 million | Triangles drawn in the whole export. A repeated item counts once for each place it stands. |
 | Item triangles | 150 000 | Triangles in one placed item. |
 
-Change a number and it is saved with the project, and you can undo it. **Use defaults** puts all five back. Texture sizes are powers of two from 128 to 8192, and the small item size cannot be above the other. On the command line, `plynth export budget` shows and sets the same numbers.
+Change a number and it is saved with the project, and you can undo it. **Use defaults** puts all five back. Texture sizes are Full size or powers of two from 128 to 8192, and the small item size cannot be above the other. A project made before 0.4.2 that still had the old automatic sizes of 2048 and 1024 now has full size, because full size is the default. Any size you chose yourself is kept. On the command line, `plynth export budget` shows and sets the same numbers.
 
 **What the export tells you.** After an export or a check, the window lists what the export held against the budget: the materials against the limit, the material slots (and the mesh with the most), the triangles drawn and stored, the items over their limit, the repeated meshes with their placements, the hidden faces removed, and every texture with its size. A texture that was made smaller says "resized from" and its first size. A value over its limit is amber, and the quality list gains a "Game budget" check that warns in the same cases. The report file, `export_report.json`, holds the same numbers.
 
 **What the export does to textures.** Both the plain export and the Unreal Engine link:
 
-- Make a picture smaller when a side is above its limit, to the nearest power of two that keeps its shape. A 4096 pixel picture becomes 2048, and one that is 1000 by 600 becomes 1024 by 512. Pictures that are already small are left alone.
+- Make a picture smaller when a side is above its limit (with Full size nothing is made smaller), to the nearest power of two that keeps its shape. A 4096 pixel picture becomes 2048, and one that is 1000 by 600 becomes 1024 by 512. Pictures that are already small are left alone.
 - Write a picture once when two materials or assets use the same one.
 
 The picture files you gave Plynth are never changed. Only the copies in `Textures` are.
@@ -1879,6 +1944,14 @@ The picture files you gave Plynth are never changed. Only the copies in `Texture
 - Packs occlusion, roughness and metallic of a material into one picture (an `_ORM` texture), so a material needs fewer pictures.
 
 **Mesh names since version 0.2.0.** A building used to be one mesh called `SM_<Name>`. It is now one mesh for each floor, `SM_<Name>_<floor>`, for example `SM_<Name>_f1` and `SM_<Name>_f2`, and the see-through faces of a floor go into a mesh ending `_Glass`. A floor with more than 64 slots has its rest in meshes ending `_2`, `_3` and so on. The building's actor in the level is found again by its label, an actor from 0.2.0 included, and an actor you moved stays where you put it.
+
+### Quality targets
+
+The **Quality target** menu at the top of the game budget says what the exports are made for. **Full quality** is the default and keeps every texture and mesh as it is. **PC high** keeps 4K and 8K textures and gives detailed collision. **Console** makes textures larger than 4K smaller. **Mobile** makes textures larger than 1K smaller, turns Nanite off and gives every mesh distance versions. All of them except Full quality pack occlusion, roughness and metallic into one image. Picking a target writes its texture sizes and counts into the numbers below, and you can still change any number. The box **Pack occlusion, roughness and metallic into one image** does the packing for one export with any target, without loss. It shows ticked, and cannot be cleared, when the target packs them. On the command line it is `plynth quality targets`, `plynth project set --quality-target` and `plynth export --pack-orm`.
+
+### Quality check
+
+After an export the **Quality check** group scores it from 0 to 100 against the project's target, or against another one picked in **Score against**. Changing that menu changes only the score. Under the score it lists what to fix: texture memory, materials, draw calls, triangles, missing maps and lightmap UVs, with fixes that lose nothing first. A warning costs points and an error costs more. Full size textures are never a problem for a target without a texture cap. On the command line it is `plynth check`.
 
 ## Unreal Engine link
 

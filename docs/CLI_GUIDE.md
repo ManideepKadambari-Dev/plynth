@@ -203,6 +203,7 @@ Changes the grid size, the export mode or the default sizes. Give at least one o
 | `--window-sill <metres>` | How far above the floor a new window starts. Default: 0.9. |
 | `--new-floor-height <metres>` | Ceiling height of floors made from now on. Default: 3.0. It does not change floors that exist. Use `floor set` for those. |
 | `--wall-item-centre <metres>` | Height of the middle of a wall item, such as a TV, when it is mounted without a height of its own. Default: 1.2. Above zero and below the ceiling height. |
+| `--quality-target <id>` | What the exports are made for: `full` (the default), `pc_high`, `console` or `mobile`. See `quality targets`. It writes the texture caps and counts of that target into the game budget. |
 
 ```
 plynth project set --door-height 2.0 --window-sill 0.8
@@ -637,6 +638,25 @@ Bending a wall keeps the offsets of its openings. If the new length is shorter, 
 ```
 
 Remove or resize the opening first, or pick a larger height.
+
+**Curtain walls.** `--kind curtain` builds the wall as a glass grid with mullions, a sill, a head and spandrels. These options belong to curtain walls and are kept when you change the kind back.
+
+| Option | Meaning |
+|---|---|
+| `--mullion-spacing <metres>` | Distance between mullions, centre to centre, 0.3 to 6. Default 1.5. |
+| `--transom-spacing <metres>` | Distance between transoms, 0.3 to 6, or 0 for none. Default 0. |
+| `--mullion-width <metres>`, `--mullion-depth <metres>` | Width seen from the front, 0.01 to 0.5, and depth across the wall, 0.02 to 1. Defaults 0.05 and 0.15. |
+| `--frame-material <id or none>`, `--glass-material <id or none>` | Library materials for the mullions, sill, head and spandrels, and for the glass. |
+| `--mullion-asset <id or none>` | A library asset, modelled as an upright bar, in place of every mullion. |
+| `--panel-asset <id or none>` | A library asset in place of the glass in every cell. |
+| `--library <folder>` | The library the assets are checked in. |
+
+```
+plynth wall set w3 --kind curtain --mullion-spacing 1.2 --transom-spacing 1.5
+plynth wall set w3 --glass-material tinted_glass --mullion-asset steel_bar
+```
+
+Plynth's mullions and glass are built whenever an asset is missing or cannot fit.
 
 ### wall remove
 
@@ -1950,6 +1970,25 @@ plynth frame remove fr1
 
 Lists the frames of the plan as `{"frames":[...]}`.
 
+### tower add
+
+Adds a round tower. On every floor of a range it makes points round a circle, curved walls joining them and a room inside, as one step. Openings, cladding and roofs then work on it like on any other wall.
+
+| Option | Meaning |
+|---|---|
+| `--centre <x,y>` | The centre on the plan, in metres. Required. |
+| `--radius <metres>` | Radius to the centre line of the wall, 0.5 to 50. Required. |
+| `--thickness <metres>` | Wall thickness, less than the radius. Default 0.2. |
+| `--arcs <n>` | How many curved walls make the circle, 2 to 16. Default 4. |
+| `--from-floor <id>`, `--to-floor <id>` | The lowest and highest floor. Defaults: the first and the last floor. |
+
+```
+plynth tower add --centre 5,5 --radius 3
+plynth tower add --centre 12,4 --radius 2.5 --arcs 8 --from-floor f1 --to-floor f3
+```
+
+The answer holds the tower and, for each floor, the room, the walls and the points it made. The app's Tower tool (key N) does the same with a drag.
+
 ### Stair cores
 
 A stair core is the walls round a stair, running up through a range of floors. You give it an outline and the lowest and highest floor. On every floor of the range the build adds walls along the outline (the same walls as any other: thickness, material, trim, collision), a door in the middle of one edge, and cuts one shaft through every slab between the floors of the range. The stair inside is an ordinary stair. A stair that spans several floors or a landing is whatever `stair add` makes there; the core does not know about them.
@@ -1987,10 +2026,16 @@ Adds a core.
 | `--door-width <metres>`, `--door-height <metres>` | 0.5 to 3 and 1.5 to 4. Defaults 0.9 and 2.1. |
 | `--thickness <metres>` | 0.05 to 1. Default 0.2. |
 | `--material <id or none>` | A library material. |
-| `--library <folder>` | The library the material is checked in. Default: the one in the settings. |
+| `--kind stair\|lift` | `stair` for walls round a stair (the default), or `lift` for a lift shaft. |
+| `--pit <metres>` | Lifts: depth of the pit below the lowest floor, 0 to 3. Default 1.2. |
+| `--overrun <metres>` | Lifts: height of the shaft above the highest ceiling, through the roof, 0 to 6. Default 1. |
+| `--car yes\|no` | Lifts: a lift car at the lowest floor. Default yes. |
+| `--lift-door-asset <id or none>`, `--car-asset <id or none>` | Lifts: library assets in place of Plynth's lift door on every floor and of Plynth's car. |
+| `--library <folder>` | The library the material and assets are checked in. Default: the one in the settings. |
 
 ```
 plynth stair-core add --rect 6,3,3,3
+plynth stair-core add --rect 6,3,2,2 --kind lift --pit 1.2 --overrun 1 --door south
 plynth stair-core add --points "6,3 9,3 9,6 6,6" --from-floor f1 --to-floor f3 --door west
 ```
 
@@ -2094,6 +2139,159 @@ plynth lightwell remove lw1
 ### lightwell list
 
 Lists the light wells of every floor, or of one floor with `--floor <id>`, as `{"light_wells":[...]}`.
+
+### Ruins
+
+A ruin is a building built broken: wall tops and openings with breaks, holes in the roofs and slabs, doors and glass left out, and heaps of rubble at the foot of the breaks. The same seed breaks the building the same way each time. Nothing in the plan is changed. A plan with no ruin builds whole.
+
+### ruin show
+
+Shows the ruin setting, or `null` without one, and what it takes from each floor: the wall breaks, roof holes, slab holes and rubble heaps, and the openings that lose their door or window.
+
+```
+plynth ruin show
+```
+
+### ruin set
+
+Builds the plan as a ruin, or changes its ruin. What you leave out stays, or takes the default for a new ruin.
+
+| Option | Meaning |
+|---|---|
+| `--seed <number>` | A whole number. Another seed breaks it another way. Default 1. |
+| `--amount <number>` | How ruined, from 0.05 (a few breaks) to 1 (a shell). Default 0.5. |
+| `--roofs on\|off` | Whether roofs and slabs break too, and wall tops under a roof. Default on. |
+| `--glass on\|off` | Whether glass and doors are left out. Default on. |
+| `--rubble on\|off` | Whether heaps of rubble lie at the foot of the breaks. Default on. |
+| `--rubble-asset <id or none>` | A library asset placed at every heap instead of Plynth's heaps. Its look is set with `part look ruin --role rubble`. |
+| `--library <folder>` | The library the asset is checked in. |
+
+```
+plynth ruin set --amount 0.6 --seed 4
+plynth ruin set --roofs off --glass off
+plynth ruin set --rubble-asset rock_pile
+```
+
+### ruin clear
+
+Builds the building whole again. The ruin's settings are not kept.
+
+```
+plynth ruin clear
+```
+
+### Bay windows
+
+A bay window stands out from a straight wall. Its shape is `canted`, `box` or `bow`. It has its own walls, glass, roof and floor edge, and it can run through several floors. A base above 0 makes an oriel that hangs from the wall.
+
+### bay add
+
+Adds a bay window.
+
+| Option | Meaning |
+|---|---|
+| `--wall <id>` | The straight wall it stands out from. Required. |
+| `--floor <id>` | The floor. Default: the floor of the wall. |
+| `--offset <metres>` | From the wall's first point to the centre of the bay. Default: the middle of the wall. |
+| `--width <metres>`, `--projection <metres>` | Width at the wall, 0.6 to 8, and how far it stands out, 0.2 to 3. Defaults 2.4 and 0.8. |
+| `--shape <id>` | See `bay shapes`. Default `canted`. |
+| `--angle <degrees>` | Angle of the side panes, 5 to 85, for shapes that use it. Default 45. |
+| `--base <metres>`, `--sill <metres>`, `--height <metres>` | Bottom of the bay above the floor (0 to 10), bottom of the glass above the base (0 to 3), height of the glass on each floor (0.3 to 6). Defaults 0, 0.5 and 1.6. |
+| `--to-floor <id>` | The highest floor the bay runs through. Default: its own floor only. |
+| `--roof <id>`, `--pitch <degrees>` | The roof type (`roof types`; `flat` gives a sill top) and its pitch, 0 to 75. Defaults `hip` and 30. |
+| `--side left\|right` | Which face of the wall the bay stands on. Default: the face that looks into no room. |
+| `--material <id>`, `--roof-material <id>`, `--frame-material <id>` | Library materials for the walls, the roof and the frames. |
+| `--asset <id>` | A library asset for the whole bay. Plynth's bay is built when the asset cannot fit. |
+| `--library <folder>` | The library the materials and the asset are checked in. |
+
+```
+plynth bay add --wall w3 --width 2.4 --projection 0.8
+plynth bay add --wall w5 --shape bow --width 3 --to-floor f2 --roof hip --pitch 25
+```
+
+### bay set
+
+Changes a bay window. Give its id and at least one option of `bay add`, except `--floor`. What you leave out stays. `--to-floor none` and `--side auto` go back to the defaults, and `none` for a material or the asset takes it off.
+
+```
+plynth bay set bay1 --projection 1 --shape box
+plynth bay set bay1 --asset none
+```
+
+### bay remove
+
+Removes a bay window.
+
+```
+plynth bay remove bay1
+```
+
+### bay list
+
+Lists the bay windows with their values and the problems the build would report. `--floor <id>` lists one floor only.
+
+```
+plynth bay list
+plynth bay list --floor f1
+```
+
+### bay shapes
+
+Lists the bay window shapes.
+
+```
+plynth bay shapes
+```
+
+### Swapping a generated part for an asset
+
+Every part Plynth adds to a building, other than the shell, can be built from a library asset instead. Plynth's own part is the fallback: it is built again when no asset is set, and when the asset is missing, broken or has no size. The asset is fitted to the size of the part. A part is named by its id, and the opening's id for a surround. Columns, pergolas, awnings, bands, frames, light wells and opening surrounds take `--asset` options on their own commands (`--asset`, `--post-asset`, `--grating-asset`, `--surround-asset`), and so do bay windows, lifts, curtain walls and ruins. The three commands below work on any of them.
+
+### part roles
+
+Lists the roles of a part that can be swapped, with the asset set on each. A pergola has the whole pergola and its posts, a column has one role, an opening has its surround.
+
+```
+plynth part roles p1
+```
+
+### part asset
+
+Builds a library asset in place of Plynth's part, or of one role of it. `--asset none` builds Plynth's part again.
+
+| Option | Meaning |
+|---|---|
+| `--role <role>` | The role to swap. `part roles` lists them. Default: the part's only role. |
+| `--asset <id or none>` | The asset id. Required. |
+| `--library <folder>` | The library the asset is checked in. |
+
+```
+plynth part asset c1 --asset round_column
+plynth part asset p1 --role post --asset timber_post
+plynth part asset c1 --asset none
+```
+
+An unknown asset is `not_found`. An asset with no size yet is `invalid_value`: measure it in Blender first.
+
+### part look
+
+Shows the material slots and the parts of the asset on a part, with what is set on them. With options it puts a library material on a slot, hides or shows a part of the asset, or takes every setting off. It is one step.
+
+| Option | Meaning |
+|---|---|
+| `--role <role>` | The role whose asset to change. Default: the part's only role. |
+| `--slot <name>`, `--material <id or none>` | Put a material on a slot of the asset, or `none` to show the asset's own. |
+| `--hide <name>`, `--show <name>` | Leave a part of the asset out, or show it again. |
+| `--reset` | Take every material and every hidden part off. |
+
+```
+plynth part look c1
+plynth part look c1 --slot Stone --material limestone
+plynth part look c1 --hide Cap
+plynth part look c1 --reset
+```
+
+The look of a ruin's rubble asset is set with `part look ruin rubble`, as the help for `ruin set` says.
 
 ### Flats
 
@@ -2501,6 +2699,26 @@ plynth opening set o2 --fill glass_wall
 ```
 
 The last answer has `"fill":"glass_wall","corner_glass":["o1"]`, and `opening list --wall w1` shows `"corner_glass":["o2"]` on `o1`.
+
+### opening corner add
+
+Adds a corner window: two windows, one on each of the two walls that meet at a corner point, joined across the corner. The answer has both ids.
+
+| Option | Meaning |
+|---|---|
+| `--point <id>` | The corner point where exactly two straight walls meet. Required. |
+| `--width <metres>` | Width on the wall with the lower id. Also the other width unless `--second-width` is given. Default 1.2. |
+| `--second-width <metres>` | Width on the other wall. Default: the `--width` value. |
+| `--sill <metres>`, `--height <metres>` | Bottom above the floor and height. Defaults 0.9 and 1.2. |
+| `--fill <id or none>` | What Plynth builds in both windows (`opening fills`). |
+| `--post <metres>` | Width of a post at the corner, 0.02 to 0.5. Default: none, glass to glass. |
+
+```
+plynth opening corner add --point p5
+plynth opening corner add --point p5 --width 1.5 --second-width 1 --post 0.1
+```
+
+An existing window joins another at a corner with `opening set <id> --corner on`. `--corner-post <metres or none>` sets the post on a pair, and `--corner-post-asset <id or none>` builds a library asset for the post instead of Plynth's. `--corner off` makes a plain window again.
 
 ### opening show
 
@@ -3989,6 +4207,42 @@ plynth select set --kind opening --side west --width 1 --dry-run
 
 Every part changes through the same rules as its own command, so a change that one part refuses, for example a window that no longer fits its wall, refuses the whole step and nothing is changed or saved. The answer is the selection of `select list` plus `changed`, with the values after the change. A change that sets nothing, or one the kind does not take, is `bad_arguments`. A rule that matches nothing is `not_found`. A material or asset that is not in the library is `not_found`, and without a library `no_library`.
 
+### surface list
+
+Lists the surfaces a texture can be placed on: wall sides, room floors and ceilings, roof planes and the other part slots, each with its texture placement. Slots that depend on materials appear after the first build. `--kind` keeps one kind: `wall_face`, `wall_top`, `threshold`, `fill`, `room_floor`, `room_ceiling`, `slab`, `stair`, `railing`, `roof`, `trim` or `build_part`.
+
+```
+plynth surface list
+plynth surface list --kind wall_face
+```
+
+### surface uv list
+
+Lists the texture placements of single surfaces.
+
+```
+plynth surface uv list
+```
+
+### surface uv set
+
+Moves, turns or rescales the texture on one surface, named by its part slot such as `Wall_w3_Left` or `Floor_r2`. It applies after the material's own placement. What you leave out stays.
+
+| Option | Meaning |
+|---|---|
+| `--offset <u,v>` | Move the texture by these metres along U and V. Write `--offset=-0.25,0.5` when it starts with a minus. |
+| `--rotation <degrees>` | Turn the texture counter clockwise, -360 to 360. |
+| `--tile-size <metres>` | Metres per repeat along U on this surface, 0.01 to 100. 0 gives back the material's. |
+| `--reset` | Take the surface's own placement off. |
+
+```
+plynth surface uv set Wall_w3_Left --offset 0.25,0.5 --rotation 15
+plynth surface uv set Floor_r2 --tile-size 0.6
+plynth surface uv set Wall_w3_Left --reset
+```
+
+The same placement for every surface of a material is `materials set <id> --uv-offset <u,v> --uv-rotation <degrees>`. For many walls or rooms at once use `select set` with `--uv-offset`, `--uv-rotation`, `--tile-size`, `--uv-reset` and `--uv-surface left|right|floor|ceiling`.
+
 ### Variations
 
 A seed varies a copy of the plan when it is built, never the plan you marked. Seed 0 builds the plan exactly as marked. Another seed may swap furniture for another asset of the same category and a similar size, and swap floor, wall and outside materials for others of the same material group. Doors and windows set to `auto` are picked in the same pass, and the set dressing rules add their props. `variation preview` shows all of it before a build, and the build then uses exactly that.
@@ -4235,6 +4489,7 @@ plynth export budget set --materials 12 --texture-size 1024
 | `--check` | Run the quality checks and write no FBX and no textures. The report is still written. |
 | `--force` | Write the files even when a check failed. The report records it. |
 | `--quiet` | Write no progress lines to standard error. |
+| `--pack-orm` | Pack each material's occlusion, roughness and metallic maps into one ORM image, without loss, for this export. See "export --pack-orm". |
 
 The options `--materials`, `--texture-size`, `--small-texture-size`, `--triangles`, `--item-triangles` and `--reset` belong to `export budget set` only. Any other form of `export` refuses them with `bad_arguments`.
 
@@ -4302,7 +4557,7 @@ plynth export slots
 
 #### export budget
 
-Shows the game budget of the project and what the last export measured against it. The budget is five numbers that every export is measured against. It only warns: an export over the budget still succeeds. The one thing it does is cap the textures, since an export never writes a texture with a side larger than its size. `export budget` only reads, takes only `--project`, and is never refused by the edit lock. `--json` is accepted and changes nothing, since every answer is JSON.
+Shows the game budget of the project and what the last export measured against it. The budget is five numbers that every export is measured against. It only warns: an export over the budget still succeeds. The one thing it does is cap the textures, since an export never writes a texture with a side larger than its size. Since 0.4.2 the texture sizes are `none` by default, so textures keep their full size, and the examples below that show 2048 and 1024 are from an earlier version. `export budget` only reads, takes only `--project`, and is never refused by the edit lock. `--json` is accepted and changes nothing, since every answer is JSON.
 
 ```
 plynth export budget
@@ -4336,8 +4591,8 @@ plynth export budget set --reset --materials 20
 | Option | Meaning |
 |---|---|
 | `--materials <count>` | Most unique building materials. 1 to 1000. Default 16. |
-| `--texture-size <pixels>` | Largest side of any texture an export writes. A power of two from 128 to 8192. Default 2048. |
-| `--small-texture-size <pixels>` | The largest side for textures only small items use, assets whose largest side is at most 0.5 m. A power of two, not above `--texture-size`. Default 1024. |
+| `--texture-size <pixels>` | Largest side of any texture an export writes. A power of two from 128 to 8192, or `none` for full size. Default `none`. |
+| `--small-texture-size <pixels>` | The largest side for textures only small items use, assets whose largest side is at most 0.5 m. A power of two, not above `--texture-size`, or `none` for no cap of its own. Default `none`. |
 | `--triangles <count>` | Most triangles drawn in one export, each placement of an instanced mesh counted. 1000 to 1000000000. Default 3000000. `--building-triangles` is the same option. |
 | `--item-triangles <count>` | Most triangles in one placement of one item. 100 up to `--triangles`. Default 150000. |
 | `--reset` | Put every number back to its default first, then apply the other options. |
@@ -4349,6 +4604,75 @@ At least one option is needed, or the answer is `bad_arguments`. The numbers mus
 ```
 
 The example is shortened and written by hand from the code and the tests. It was not run.
+
+### quality targets
+
+Lists the quality targets a project can export for, the full one first, with the texture caps, counts, Nanite, distance versions, collision and packing of each. `full` is the default and makes nothing smaller. The others are `pc_high`, `console` and `mobile`. Pick one with `project set --quality-target`.
+
+```
+plynth quality targets
+```
+
+| Target | Texture sizes | Materials, triangles | Nanite | Collision | Packed maps |
+|---|---|---|---|---|---|
+| `full` | full size | 16, 3 million | yes | simple | no |
+| `pc_high` | 8192, small items 4096 | 32, 10 million | yes | detailed | yes |
+| `console` | 4096, small items 2048 | 24, 5 million | yes | simple | yes |
+| `mobile` | 1024, small items 512 | 8, 500 000 | no | simple | yes |
+
+`mobile` also gives every mesh distance versions. Run `quality targets` for every number.
+
+The answer has every number as JSON, and `default` names the target a project has when none was picked. A target writes its texture caps and counts into the game budget when you pick it. The sizes are the largest side of a texture in pixels. You can still change a number with `export budget set`. `export budget set --texture-size none` and `--small-texture-size none` go back to full size, which is also what an old project gets for the old automatic caps of 2048 and 1024.
+
+### check
+
+Scores the last export from 0 to 100 against the project's quality target, or the one `--target` names: texture memory, materials, draw calls, triangles, missing maps and lightmap UVs. Each finding says what to fix, lossless fixes first. Full size textures are never a problem for a target without a texture cap. Export first: it reads `export\`.
+
+```
+plynth check
+plynth check --target mobile
+```
+
+`--target` with no id uses the project's target. The answer has the score, a plain summary, `target_name`, `project_target`, `export_target` and the findings. This is a different command from `build --check` and `export --check`, which check the plan.
+
+### export --pack-orm
+
+`plynth export --pack-orm` packs each material's occlusion, roughness and metallic maps into one ORM image, without loss, for that export. A quality target other than `full` packs them too.
+
+```
+plynth export --pack-orm
+```
+
+### look show
+
+Shows the project's look settings: weathering, bevel width, weighted normals and tiling breakup. `changes_build` says whether they change what Blender builds. Everything is off at first.
+
+```
+plynth look show
+```
+
+### look set
+
+Changes how the build is finished. What you leave out stays. Weathering, bevel and weighted normals take effect at the next build, tiling breakup at the next export. Give at least one option.
+
+| Option | Meaning |
+|---|---|
+| `--weathering <amount or none>` | Dirt at the foot of outside walls, streaks under sills and openings and wear on outside corners, painted into the vertex colour layer `Plynth_Weathering`. An amount from 0.05 to 1, or `none` to turn it off. |
+| `--dirt-height <metres>` | Dirt up from the foot of outside walls, 0 to 3. |
+| `--streaks on\|off`, `--edge-wear on\|off` | The streaks and the corner wear. |
+| `--seed <number>` | Seed of the weathering pattern, 0 to 2147483647. The same seed gives the same pattern. |
+| `--bevel <metres or none>` | Bevel width on wall corners, slab edges, sills and frames, 0.002 to 0.05. `none` for the build's own bevel. |
+| `--weighted-normals on\|off` | Weighted normals on hard edges, so flat faces stay flat and bevels catch the light. |
+| `--tiling-breakup on\|off` | Colour variation and a detail normal in the engine materials of large tiled surfaces, driven by world position, so repeats do not show. |
+
+A weathering option other than `--weathering` turns weathering on with its defaults when it is off. `--weathering none` cannot go with the other weathering options.
+
+```
+plynth look set --weathering 0.5 --streaks on
+plynth look set --bevel 0.01 --weighted-normals on
+plynth look set --tiling-breakup on
+plynth look set --weathering none
+```
 
 ### export sheets
 
@@ -5987,7 +6311,7 @@ plynth materials set red_brick --no-groups
 plynth materials set oak_planks --class wood
 ```
 
-Options: `--name <text>`, `--group <id>` (repeat; replaces all groups), `--no-groups`, `--tag <tag>` (repeat; replaces all tags), `--license <id>`, `--class <name>`, `--tile <WxH>`. An unknown class is `invalid_value`. `--group` with `--no-groups` is `bad_arguments`. The answer is the material entry. A new `--tile` makes the state `needs_refresh`, because the thumbnail shows the tile size. Run `materials thumbnail` to draw it again. An unknown group or license is `not_found` and nothing changes.
+Options: `--name <text>`, `--group <id>` (repeat; replaces all groups), `--no-groups`, `--tag <tag>` (repeat; replaces all tags), `--license <id>`, `--class <name>`, `--tile <WxH>`, `--uv-offset <u,v>` and `--uv-rotation <degrees>`. The last two move and turn the texture on every surface of the material, in metres and degrees, and `0,0` and `0` take them off. Write `--uv-offset=-0.25,0.5` when the value starts with a minus. An unknown class is `invalid_value`. `--group` with `--no-groups` is `bad_arguments`. The answer is the material entry. A new `--tile` makes the state `needs_refresh`, because the thumbnail shows the tile size. Run `materials thumbnail` to draw it again. An unknown group or license is `not_found` and nothing changes.
 
 ### materials remove
 
@@ -6206,6 +6530,16 @@ For a script on a new machine:
 4. `plynth assets import <file>` for each model. Add `--category` and `--tag` so you do not have to edit afterwards.
 5. `plynth assets search <words>` to find the ids you need.
 6. `plynth materials import samples\materials\*` to add the fourteen sample materials, which new projects use by default. Add `--skip-existing` to run it again safely. Then `plynth materials search <words>` finds material ids.
+
+## File format version 12
+
+`plan.json` is at format version 12 and `project.json` at version 9. Every new key is optional and written only when it is used, so a plan that uses none differs from before only in its version number.
+
+- Plan 12 adds the `asset` keys that swap a part for a library asset (and the assets of curtain walls, lifts, corner posts and ruin rubble), curtain walls with their grid, lifts in stair cores, corner windows, bay windows, the plan's `ruin` and its `surface_uvs` list for texture placement.
+- Project 9 adds `quality_target` and `look`. A game budget that still has the old automatic caps of 2048 and 1024 gets full size for both when the project is upgraded, because full size is the default now. Other caps were your choice and are kept.
+- Older files upgrade by themselves, as before, and the old files go into `backup/`. A file saved in plan 12 or project 9 is refused by 0.4.1 and older with `unsupported_version`. See `docs/COMPATIBILITY.md`.
+
+Sections below that say version 8 or 7 describe the older formats. They are kept for the changes they list.
 
 ## File format version 8
 
@@ -6443,6 +6777,15 @@ Every action of the app that changes or checks a project or the library has a co
 | Floor tabs | `floor add`, `floor set`, `floor copy`, `floor remove` |
 | Roof sections | `roof set`, `roof clear`, `roof list` |
 | Dormers | `dormer add`, `dormer set`, `dormer remove`, `dormer list` |
+| Tower tool | `tower add` |
+| Bay window tool, Bay window group | `bay add`, `bay set`, `bay remove`, `bay list`, `bay shapes` |
+| Corner window tool, Corner window row of an opening | `opening corner add`, `opening set --corner` |
+| Curtain wall and Lift groups | `wall set --kind curtain`, `stair-core add --kind lift`, `stair-core set` |
+| Ruin group | `ruin show`, `ruin set`, `ruin clear` |
+| Look group | `look show`, `look set` |
+| Texture placement | `surface list`, `surface uv set`, `materials set --uv-offset`, `select set --uv-offset` |
+| Asset pickers of parts | `part roles`, `part asset`, `part look` |
+| Quality target, Quality check | `quality targets`, `project set --quality-target`, `check` |
 | Flats: the Flats group of a floor, the Flat row of a room, Front door of on a door | `flat add`, `flat set`, `flat remove`, `flat list` |
 | Properties: furniture, swap, mount, Update item size | `place`, `item move`, `item rotate`, `item swap`, `item attach`, `item detach`, `item params` |
 | Properties: door and window assets | `opening set --frame` |
