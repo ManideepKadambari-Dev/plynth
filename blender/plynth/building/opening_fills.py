@@ -4,7 +4,7 @@ import bmesh
 
 from . import Step, count, report
 from .. import fills as fills_package
-from ..fills import common
+from ..fills import common, corner
 from .. import meshes, registry
 from ..registry import BUILD_STEPS, OPENING_FILLS
 
@@ -56,7 +56,10 @@ def build_fill(ctx, floor, opening):
         report(ctx, "fill_failed", "warning", "The opening is too small for a frame.", floor["id"], opening["id"])
         return False
     try:
-        made = entry.build(ctx, floor, at_depth(opening))
+        moved = at_depth(opening)
+        made = list(entry.build(ctx, floor, moved))
+        if opening.get("corner"):
+            made += corner.build(ctx, floor, moved, opening.get("depth") or 0.0)
     except Exception as error:
         report(ctx, "fill_failed", "warning", "The fill could not be made: %s" % error, floor["id"], opening["id"])
         return False
