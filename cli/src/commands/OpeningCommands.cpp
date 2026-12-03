@@ -1,5 +1,6 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../PartAssetCommon.h"
 
 #include <plynth/core/Facade.h>
 #include <plynth/core/OpeningAssets.h>
@@ -83,6 +84,7 @@ struct SetOptions {
     std::string surroundProfile;
     std::string surroundBottom;
     std::string surroundMaterial;
+    std::string surroundAsset;
 };
 
 struct ShowOptions {
@@ -251,16 +253,18 @@ bool fittingGiven(const SetOptions& options) {
 // True when any of the surround options is given.
 bool surroundGiven(const SetOptions& options) {
     return !options.surround.empty() || options.surroundDepth || options.surroundWidth || !options.surroundSide.empty() ||
-           !options.surroundProfile.empty() || !options.surroundBottom.empty() || !options.surroundMaterial.empty();
+           !options.surroundProfile.empty() || !options.surroundBottom.empty() || !options.surroundMaterial.empty() ||
+           !options.surroundAsset.empty();
 }
 
 // The surround an opening has once the given options are applied: empty for --surround off. What is left out stays,
 // and an opening with no surround starts from the defaults. Fills failed on a value that cannot be read.
 bool readSurround(const std::string& command, const SetOptions& options, const Opening& opening,
-                  std::optional<OpeningSurround>& surround, Answer& failed) {
+                  const PartAssetChoice& asset, std::optional<OpeningSurround>& surround, Answer& failed) {
     if (options.surround == "off") {
         if (options.surroundDepth || options.surroundWidth || !options.surroundSide.empty() ||
-            !options.surroundProfile.empty() || !options.surroundBottom.empty() || !options.surroundMaterial.empty()) {
+            !options.surroundProfile.empty() || !options.surroundBottom.empty() || !options.surroundMaterial.empty() ||
+            !options.surroundAsset.empty()) {
             failed = badArguments(command, "bad_arguments", "--surround off takes no other surround option.");
             return false;
         }
@@ -302,6 +306,7 @@ bool readSurround(const std::string& command, const SetOptions& options, const O
         }
         values.material = options.surroundMaterial;
     }
+    putPartAsset(values.asset, asset);
     surround = values;
     return true;
 }
@@ -407,6 +412,13 @@ Answer openingSet(const RunContext& context, const SetOptions& options) {
             return failed;
         }
     }
+    PartAssetChoice surroundAsset;
+    if (options.surround != "off") {
+        Answer failed;
+        if (!choosePartAsset(command, context, options.library, "--surround-asset", options.surroundAsset, surroundAsset, failed)) {
+            return failed;
+        }
+    }
     return editProject(command, context, options.project, [&](Document& document) {
         Answer failed;
         const Opening* current = resolveOpening(command, document.plan(), options.id, failed);
@@ -457,7 +469,7 @@ Answer openingSet(const RunContext& context, const SetOptions& options) {
         }
         if (surroundGiven(options)) {
             std::optional<OpeningSurround> surround;
-            if (!readSurround(command, options, *current, surround, failed)) {
+            if (!readSurround(command, options, *current, surroundAsset, surround, failed)) {
                 return failed;
             }
             group->add(std::make_unique<SetOpeningSurroundCommand>(options.id, surround));
@@ -714,6 +726,7 @@ std::vector<CommandSpec> openingCommands() {
         sub.add_option("--surround-material", options->surroundMaterial,
                        "Material id of the frame, or none for the project's wall default.")
             ->type_name("id|none");
+        addPartAssetOption(sub, "--surround-asset", options->surroundAsset, "the surround, round the opening's outer outline");
         addLibraryOption(sub, options->library);
         return [options](const RunContext& context) { return openingSet(context, *options); };
     };

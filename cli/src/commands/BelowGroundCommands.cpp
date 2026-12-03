@@ -1,5 +1,6 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../PartAssetCommon.h"
 
 #include <plynth/core/BelowGround.h>
 #include <plynth/core/BuildGeometry.h>
@@ -30,6 +31,7 @@ struct EditOptions {
     std::optional<double> wallThickness;
     std::string grating;  // on or off
     std::string material; // an id, or none
+    std::string gratingAsset; // a catalog asset id, or none
 };
 
 struct RemoveOptions {
@@ -143,6 +145,7 @@ Json wellEntry(const Plan& plan, const Floor& floor, const LightWell& well, cons
     entry["depth"] = well.depth ? Json(*well.depth) : Json(nullptr);
     entry["wall_thickness"] = well.wallThickness;
     entry["grating"] = well.grating;
+    entry["grating_asset"] = partAssetJson(well.gratingAsset);
     entry["material"] = well.material ? Json(*well.material) : Json(nullptr);
     const std::optional<std::size_t> index = floorIndex(plan, floor.id);
     const std::vector<double> levels = floorElevations(plan);
@@ -224,7 +227,9 @@ Answer wellAdd(const RunContext& context, const EditOptions& options) {
     const std::string command = "lightwell add";
     Answer failed;
     std::optional<std::vector<PlanXY>> outline;
-    if (!readOutline(command, options, outline, failed) || !checkMaterial(command, context, options, failed)) {
+    PartAssetChoice gratingAsset;
+    if (!readOutline(command, options, outline, failed) || !checkMaterial(command, context, options, failed) ||
+        !choosePartAsset(command, context, options.library, "--grating-asset", options.gratingAsset, gratingAsset, failed)) {
         return failed;
     }
     if (!outline) {
@@ -240,6 +245,7 @@ Answer wellAdd(const RunContext& context, const EditOptions& options) {
         if (!applyOptions(command, options, outline, well, refused)) {
             return refused;
         }
+        putPartAsset(well.gratingAsset, gratingAsset);
         auto added = std::make_unique<AddLightWellCommand>(floor->id, well);
         const AddLightWellCommand* raw = added.get();
         if (!runCommand(command, document, std::move(added), refused)) {
@@ -253,13 +259,16 @@ Answer wellAdd(const RunContext& context, const EditOptions& options) {
 Answer wellSet(const RunContext& context, const EditOptions& options) {
     const std::string command = "lightwell set";
     if (options.points.empty() && options.rect.empty() && options.depth.empty() && !options.wallThickness &&
-        options.grating.empty() && options.material.empty()) {
+        options.grating.empty() && options.material.empty() && options.gratingAsset.empty()) {
         return badArguments(command, "bad_arguments",
-                            "Give at least one of --rect, --points, --depth, --wall-thickness, --grating and --material.");
+                            "Give at least one of --rect, --points, --depth, --wall-thickness, --grating, --material and "
+                            "--grating-asset.");
     }
     Answer failed;
     std::optional<std::vector<PlanXY>> outline;
-    if (!readOutline(command, options, outline, failed) || !checkMaterial(command, context, options, failed)) {
+    PartAssetChoice gratingAsset;
+    if (!readOutline(command, options, outline, failed) || !checkMaterial(command, context, options, failed) ||
+        !choosePartAsset(command, context, options.library, "--grating-asset", options.gratingAsset, gratingAsset, failed)) {
         return failed;
     }
     return editProject(command, context, options.project, [&](Document& document) {
@@ -269,6 +278,7 @@ Answer wellSet(const RunContext& context, const EditOptions& options) {
             return failure(command, fail(ErrorCode::NotFound, "There is no light well " + options.id + "."));
         }
         LightWell values = *current;
+        putPartAsset(values.gratingAsset, gratingAsset);
         Answer refused;
         if (!applyOptions(command, options, outline, values, refused) ||
             !runCommand(command, document, std::make_unique<SetLightWellCommand>(options.id, values), refused)) {
@@ -340,6 +350,7 @@ void addValueOptions(CLI::App& sub, EditOptions& options, bool adding) {
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--material", options.material, "Material id for the pit floor and walls, or none for the project's foundation default.")
         ->type_name("id");
+    addPartAssetOption(sub, "--grating-asset", options.gratingAsset, "the grating, over the top of the well (with --grating on)");
 }
 
 }

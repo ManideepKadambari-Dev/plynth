@@ -1,5 +1,6 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../PartAssetCommon.h"
 
 #include <plynth/core/Columns.h>
 #include <plynth/core/Pergolas.h>
@@ -37,6 +38,8 @@ struct EditOptions {
     std::string covering;     // none, slats or glass
     std::string material;     // an id, or none
     std::string postMaterial; // an id, or none
+    std::string asset;        // a catalog asset id for the whole pergola, or none
+    std::string postAsset;    // a catalog asset id for the posts, or none
 };
 
 struct RemoveOptions {
@@ -88,6 +91,8 @@ Json pergolaEntry(const Project& project, const Floor& floor, const Pergola& per
     entry["covering"] = optionalJson(pergola.covering);
     entry["material"] = optionalJson(pergola.material);
     entry["post_material"] = optionalJson(pergola.postMaterial);
+    entry["asset"] = partAssetJson(pergola.asset);
+    entry["post_asset"] = partAssetJson(pergola.postAsset);
     entry["posts"] = static_cast<int>(pergolaPosts(project.plan, floor, pergola).size());
     int ledgers = 0;
     for (const bool onWall : pergolaWallEdges(floor, pergola)) {
@@ -184,7 +189,14 @@ bool anyValue(const EditOptions& options) {
     return !options.points.empty() || options.height || !options.direction.empty() || !options.postShape.empty() ||
            options.postWidth || options.postSpacing || options.beamDepth || options.beamWidth || options.rafterDepth ||
            options.rafterWidth || options.rafterSpacing || options.slatSpacing || !options.covering.empty() || !options.material.empty() ||
-           !options.postMaterial.empty();
+           !options.postMaterial.empty() || !options.asset.empty() || !options.postAsset.empty();
+}
+
+// Reads --asset and --post-asset. False with failed filled for an asset that cannot be used.
+bool chooseAssets(const std::string& command, const RunContext& context, const EditOptions& options,
+                  PartAssetChoice& asset, PartAssetChoice& postAsset, Answer& failed) {
+    return choosePartAsset(command, context, options.library, "--asset", options.asset, asset, failed) &&
+           choosePartAsset(command, context, options.library, "--post-asset", options.postAsset, postAsset, failed);
 }
 
 // Puts a material option into a value: none clears it.
@@ -265,9 +277,14 @@ Answer pergolaAdd(const RunContext& context, const EditOptions& options) {
     }
     Pergola pergola;
     Answer failed;
-    if (!applyOptions(command, options, pergola, failed) || !checkMaterials(command, context, options, failed)) {
+    PartAssetChoice asset;
+    PartAssetChoice postAsset;
+    if (!applyOptions(command, options, pergola, failed) || !checkMaterials(command, context, options, failed) ||
+        !chooseAssets(command, context, options, asset, postAsset, failed)) {
         return failed;
     }
+    putPartAsset(pergola.asset, asset);
+    putPartAsset(pergola.postAsset, postAsset);
     return editProject(command, context, options.project, [&](Document& document) {
         Answer refused;
         const Floor* floor = resolveFloor(command, document.plan(), options.floor, refused);
@@ -290,11 +307,15 @@ Answer pergolaSet(const RunContext& context, const EditOptions& options) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --points, --height, --direction, --post-shape, --post-width, "
                             "--post-spacing, --beam-depth, --beam-width, --rafter-depth, --rafter-width, "
-                            "--rafter-spacing, --slat-spacing, --covering, --material and --post-material.");
+                            "--rafter-spacing, --slat-spacing, --covering, --material, --post-material, --asset and "
+                            "--post-asset.");
     }
     Answer failed;
     Pergola probe;
-    if (!applyOptions(command, options, probe, failed) || !checkMaterials(command, context, options, failed)) {
+    PartAssetChoice asset;
+    PartAssetChoice postAsset;
+    if (!applyOptions(command, options, probe, failed) || !checkMaterials(command, context, options, failed) ||
+        !chooseAssets(command, context, options, asset, postAsset, failed)) {
         return failed;
     }
     return editProject(command, context, options.project, [&](Document& document) {
@@ -304,6 +325,8 @@ Answer pergolaSet(const RunContext& context, const EditOptions& options) {
             return failure(command, fail(ErrorCode::NotFound, "There is no pergola " + options.id + "."));
         }
         Pergola values = *current;
+        putPartAsset(values.asset, asset);
+        putPartAsset(values.postAsset, postAsset);
         Answer refused;
         if (!applyOptions(command, options, values, refused) ||
             !runCommand(command, document, std::make_unique<SetPergolaCommand>(options.id, values), refused)) {
@@ -404,6 +427,8 @@ void addValueOptions(CLI::App& sub, EditOptions& options, bool adding) {
         ->type_name("id");
     sub.add_option("--post-material", options.postMaterial, "Material id for the posts, or none to match the beams.")
         ->type_name("id");
+    addPartAssetOption(sub, "--asset", options.asset, "the whole pergola, over its outline's rectangle");
+    addPartAssetOption(sub, "--post-asset", options.postAsset, "each post");
 }
 
 }

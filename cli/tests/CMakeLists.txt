@@ -27,6 +27,7 @@ add_executable(plynth_cli_tests
     FloorCliTests.cpp
     StairCliTests.cpp
     StairAssetCliTests.cpp
+    PartAssetCliTests.cpp
     DeckCliTests.cpp
     RailingCliTests.cpp
     BasementCliTests.cpp

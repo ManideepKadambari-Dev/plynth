@@ -341,6 +341,9 @@ Json openingEntry(const Floor& floor, const Opening& opening) {
         surround["profile"] = s.profile ? Json(*s.profile) : Json(nullptr);
         surround["bottom"] = s.bottom;
         surround["material"] = s.material ? Json(*s.material) : Json(nullptr);
+        if (s.asset) {
+            surround["asset"] = s.asset->id;
+        }
         entry["surround"] = std::move(surround);
     }
     return entry;
