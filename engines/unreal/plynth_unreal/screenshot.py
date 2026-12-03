@@ -22,14 +22,23 @@ STREET_DISTANCE_CM = 1600.0
 # strips under the overhangs are seen big enough to glow.
 NIGHT_SUN_LUX = 3.0
 NIGHT_DISTANCE_CM = 900.0
-# The strip reading: a camera aimed at one light strip with nothing else drawn, six sides tried, the pixels read
-# on a grid. A pixel at or above STRIP_BRIGHT counts as glowing.
+# The strip reading: a camera aimed at one light strip with nothing else drawn, several sides tried, the pixels
+# read on a grid. A pixel at or above STRIP_BRIGHT counts as glowing.
 STRIP_SAMPLES_X = 32
 STRIP_SAMPLES_Y = 18
 STRIP_BRIGHT = 200
 STRIP_FILL = 1.3
 STRIP_MIN_DISTANCE_CM = 60.0
 STRIP_NAME = re.compile(r"light_?strip", re.IGNORECASE)
+# Close to a strip piece the camera stands far enough that the strip's width fills this share of the picture
+# height, which puts it across a few rows of the sample grid, but never nearer than the engine's near clip plane.
+STRIP_SHARE = 0.15
+STRIP_NEAR_CM = 12.0
+STRIP_FAR_CM = 300.0
+# Triangles within this of the middle of the chosen piece belong to that piece, and up to this many face
+# directions of it are tried, each from both sides.
+STRIP_TOUCH_CM = 5.0
+STRIP_SIDES = 3
 
 
 # Saves a picture of the building in the open level to the path with a scene capture placed to see all of
@@ -80,7 +89,9 @@ def read_strip(ours, stem):
         if strips:
             reading["found"] = True
             reading["actor"] = strips[0].get_actor_label()
-            reading.update(best_strip_view(strips[0], stem + "-strip.png"))
+            views = strip_piece_views(strips[0])
+            reading["aim"] = "strip piece" if views else "actor bounds"
+            reading.update(best_strip_view(strips[0], views or actor_views(strips[0]), stem + "-strip.png"))
     except Exception as error:
         ue.warn("the light strip could not be read: %s" % error)
         reading["error"] = str(error)
@@ -101,28 +112,246 @@ def strip_actors(ours):
     return sorted(found, key=lambda actor: actor.get_actor_label())
 
 
-# Looks at the actor from each of the six sides, keeps the view with the most glowing samples, writes its
-# picture to the path and returns its numbers.
-def best_strip_view(actor, path):
+# Tries each camera spot, keeps the one with the most glowing samples, writes its picture to the path and returns
+# its numbers. A spot is an eye position and a camera rotation.
+def best_strip_view(actor, views, path):
+    best = None
+    for eye, rotation in views:
+        numbers = strip_view(actor, eye, rotation, None)
+        if best is None or numbers["bright"] > best[0]["bright"]:
+            best = (numbers, eye, rotation)
+    strip_view(actor, best[1], best[2], path)
+    return best[0]
+
+
+# Returns camera spots looking at the middle of the whole actor from six sides. Used only when the strip's own
+# triangles cannot be read.
+def actor_views(actor):
     origin, extent = actor.get_actor_bounds(False)
     centre = [origin.x, origin.y, origin.z]
     size = 2.0 * max(extent.x, extent.y, extent.z, 1.0)
     distance = max(STRIP_MIN_DISTANCE_CM, size * STRIP_FILL / (2.0 * math.tan(math.radians(STREET_FIELD_OF_VIEW) / 2.0)))
-    best = None
+    views = []
     for direction in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0.2, 1), (0, 0.2, -1)):
         eye = [centre[axis] + direction[axis] * distance for axis in range(3)]
-        numbers = strip_view(actor, eye, centre, None)
-        if best is None or numbers["bright"] > best[0]["bright"]:
-            best = (numbers, eye)
-    strip_view(actor, best[1], centre, path)
-    return best[0]
+        views.append((eye, unreal.MathLibrary.find_look_at_rotation(unreal.Vector(*eye), unreal.Vector(*centre))))
+    return views
 
 
-# Captures the actor alone from the eye toward the target, reads a grid of pixels and returns how many are glowing,
+# Returns camera spots close in front of one piece of the actor's light strip, one for each way its faces look.
+# The strips are merged into the building mesh, so the piece is found from the triangles that use the strip's
+# material slot. The biggest such triangle picks the piece; the camera stands a short way out along each face
+# direction from the middle of that piece and turns so the strip runs across the picture. Empty when the
+# triangles cannot be read.
+def strip_piece_views(actor):
+    try:
+        triangles = [t for t in strip_triangles(actor) if area(t) > 1e-4]
+    except Exception as error:
+        ue.warn("the light strip triangles could not be read, so the camera aims at the whole actor: %s" % error)
+        return []
+    if not triangles:
+        ue.warn("no triangle uses the light strip slot, so the camera aims at the whole actor")
+        return []
+    seed = max(triangles, key=area)
+    edges = sorted(((length(sub(seed[(i + 1) % 3], seed[i])), seed[i], seed[(i + 1) % 3]) for i in range(3)),
+                   key=lambda edge: edge[0])
+    # On a rectangle face split in two, the longest edge is the diagonal, so its middle is the face's middle.
+    centre = scaled(add(edges[2][1], edges[2][2]), 0.5)
+    along = sub(edges[1][2], edges[1][1])
+    piece = [t for t in triangles if touches(t, centre, STRIP_TOUCH_CM)]
+    height_per_cm = 2.0 * math.tan(math.radians(STREET_FIELD_OF_VIEW) / 2.0) * HEIGHT / WIDTH
+    views = []
+    for normal in face_directions(piece):
+        facing = [t for t in piece if abs(dot(unit_normal(t), normal)) > 0.99]
+        width = edge_lengths(max(facing, key=area))[0]
+        distance = min(STRIP_FAR_CM, max(STRIP_NEAR_CM, width / (STRIP_SHARE * height_per_cm)))
+        for side in (1.0, -1.0):
+            out = scaled(normal, side)
+            # The face of the piece furthest out on this side is the one the camera sees.
+            front = max(dot(corner, out) for t in facing for corner in t)
+            point = add(centre, scaled(out, front - dot(centre, out)))
+            eye = add(point, scaled(out, distance))
+            views.append((eye, camera_rotation(out, along, eye, point)))
+    return views
+
+
+# Returns the triangles of the actor's meshes that use a light strip material slot, as three world points each in
+# centimetres. The mesh's source triangles are read first, since a Nanite mesh's drawn copy may be simplified;
+# the drawn sections are read when the source cannot be.
+def strip_triangles(actor):
+    found = []
+    for component in actor.get_components_by_class(unreal.StaticMeshComponent):
+        mesh = component.get_editor_property("static_mesh")
+        if mesh is None:
+            continue
+        slots = strip_slots(component, mesh)
+        if not slots:
+            continue
+        try:
+            local = source_triangles(mesh, slots)
+        except Exception as error:
+            ue.warn("the source triangles of %s could not be read: %s" % (mesh.get_name(), error))
+            local = []
+        if not local:
+            local = section_triangles(mesh, slots)
+        transform = component.get_world_transform()
+        for triangle in local:
+            found.append([to_world(transform, corner) for corner in triangle])
+    return found
+
+
+# Returns the indices of the mesh's material slots whose slot name or material is a light strip.
+def strip_slots(component, mesh):
+    names = [str(slot.get_editor_property("material_slot_name")) for slot in mesh.get_editor_property("static_materials")]
+    materials = component.get_materials()
+    found = []
+    for index in range(max(len(names), len(materials))):
+        texts = [names[index] if index < len(names) else ""]
+        if index < len(materials) and materials[index] is not None:
+            texts.append(materials[index].get_name())
+        if any(STRIP_NAME.search(text) for text in texts):
+            found.append(index)
+    return found
+
+
+# Returns the material slot each section of the mesh's first level of detail draws with.
+def section_slots(mesh):
+    tools = ue.mesh_tools()
+    slots = []
+    for section in range(mesh.get_num_sections(0)):
+        try:
+            slots.append(tools.get_lod_material_slot(mesh, 0, section))
+        except Exception:
+            slots.append(section)
+    return slots
+
+
+# Returns the triangles of the given slots from the mesh's source geometry, in the mesh's own space. The sections
+# are made from the polygon groups in order, so polygon group i draws with section i's slot. When the counts
+# differ that cannot be relied on and nothing is returned.
+def source_triangles(mesh, slots):
+    sections = section_slots(mesh)
+    description = mesh.get_static_mesh_description(0)
+    if description is None or description.get_polygon_group_count() != len(sections):
+        return []
+    positions = {}
+    found = []
+    for group, slot in enumerate(sections):
+        group_id = unreal.PolygonGroupID(id_value=group)
+        if slot not in slots or not description.is_polygon_group_valid(group_id):
+            continue
+        for polygon in description.get_polygon_group_polygons(group_id):
+            for triangle in description.get_polygon_triangles(polygon):
+                corners = []
+                for vertex in description.get_triangle_vertices(triangle):
+                    if vertex.id_value not in positions:
+                        p = description.get_vertex_position(vertex)
+                        positions[vertex.id_value] = (p.x, p.y, p.z)
+                    corners.append(positions[vertex.id_value])
+                if len(corners) == 3:
+                    found.append(corners)
+    return found
+
+
+# Returns the triangles of the given slots from the mesh's drawn sections, in the mesh's own space.
+def section_triangles(mesh, slots):
+    found = []
+    for section, slot in enumerate(section_slots(mesh)):
+        if slot not in slots:
+            continue
+        geometry = unreal.ProceduralMeshLibrary.get_section_from_static_mesh(mesh, 0, section)
+        vertices, indices = geometry[0], geometry[1]
+        for i in range(0, len(indices) - 2, 3):
+            found.append([(v.x, v.y, v.z) for v in (vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]])])
+    return found
+
+
+# Returns a point in a component's space moved into the world.
+def to_world(transform, point):
+    p = unreal.MathLibrary.transform_location(transform, unreal.Vector(*point))
+    return (p.x, p.y, p.z)
+
+
+# Returns the directions the faces of a strip piece look, without their sign, biggest faces first, at most
+# STRIP_SIDES of them.
+def face_directions(triangles):
+    groups = []
+    for triangle in sorted(triangles, key=area, reverse=True):
+        normal = unit_normal(triangle)
+        for group in groups:
+            if abs(dot(group[0], normal)) > 0.99:
+                group[1] += area(triangle)
+                break
+        else:
+            groups.append([normal, area(triangle)])
+    groups.sort(key=lambda group: group[1], reverse=True)
+    return [group[0] for group in groups[:STRIP_SIDES]]
+
+
+# Returns the rotation of a camera looking back along out, turned so the along direction runs across the
+# picture. When along points at the camera, it simply looks at the point.
+def camera_rotation(out, along, eye, point):
+    across = sub(along, scaled(out, dot(along, out)))
+    if length(across) < 1e-3:
+        return unreal.MathLibrary.find_look_at_rotation(unreal.Vector(*eye), unreal.Vector(*point))
+    return unreal.MathLibrary.make_rot_from_xy(unreal.Vector(*scaled(out, -1.0)), unreal.Vector(*across))
+
+
+# Returns True when the point lies within the margin of the triangle's box.
+def touches(triangle, point, margin):
+    return all(min(c[axis] for c in triangle) - margin <= point[axis] <= max(c[axis] for c in triangle) + margin
+               for axis in range(3))
+
+
+# Returns the lengths of a triangle's three edges, shortest first.
+def edge_lengths(triangle):
+    return sorted(length(sub(triangle[(i + 1) % 3], triangle[i])) for i in range(3))
+
+
+# Returns the area of a triangle.
+def area(triangle):
+    return 0.5 * length(cross(sub(triangle[1], triangle[0]), sub(triangle[2], triangle[0])))
+
+
+# Returns the direction a triangle faces, of length one.
+def unit_normal(triangle):
+    return normalized(cross(sub(triangle[1], triangle[0]), sub(triangle[2], triangle[0])))
+
+
+# Returns the sum of two vectors.
+def add(a, b):
+    return tuple(a[i] + b[i] for i in range(3))
+
+
+# Returns the first vector less the second.
+def sub(a, b):
+    return tuple(a[i] - b[i] for i in range(3))
+
+
+# Returns a vector made k times as long.
+def scaled(a, k):
+    return tuple(a[i] * k for i in range(3))
+
+
+# Returns the dot product of two vectors.
+def dot(a, b):
+    return sum(a[i] * b[i] for i in range(3))
+
+
+# Returns the cross product of two vectors.
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+# Returns the length of a vector.
+def length(a):
+    return math.sqrt(dot(a, a))
+
+
+# Captures the actor alone from the eye with the rotation, reads a grid of pixels and returns how many are glowing,
 # the brightest and the mean, as 0 to 255 brightness. With a path the picture is also saved there.
-def strip_view(actor, eye, target, path):
+def strip_view(actor, eye, rotation, path):
     world = ue.editor_world()
-    rotation = unreal.MathLibrary.find_look_at_rotation(unreal.Vector(*eye), unreal.Vector(*target))
     capture_actor = None
     try:
         texture = unreal.RenderingLibrary.create_render_target2d(

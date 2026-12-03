@@ -436,7 +436,7 @@ function Measure-StripReading([string]$path) {
     $reading = Get-Content -Raw $path | ConvertFrom-Json
     if (-not $reading.found) { return @{ Passed = $false; Note = 'the building has no light strip actor in the level' } }
     $passed = $reading.bright -ge 8 -and $reading.peak -ge 200
-    return @{ Passed = $passed; Note = ('strip {0}: {1} of {2} samples glowing, peak {3:N0}, mean {4:N1}' -f $reading.actor, $reading.bright, $reading.samples, $reading.peak, $reading.mean) }
+    return @{ Passed = $passed; Note = ('strip {0} aimed at {5}: {1} of {2} samples glowing, peak {3:N0}, mean {4:N1}' -f $reading.actor, $reading.bright, $reading.samples, $reading.peak, $reading.mean, $reading.aim) }
 }
 
 # Measures a daylight picture of the starter level. It must be lit: a mean brightness of at least 60 of 255, where
