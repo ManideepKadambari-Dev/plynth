@@ -206,6 +206,7 @@ add_library(plynth_core STATIC
     src/LookSettings.cpp
     src/commands/LookSettingsCommands.cpp
     src/SurfaceUvs.cpp
+    src/commands/BayWindowCommands.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)
