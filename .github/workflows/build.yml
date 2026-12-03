@@ -129,7 +129,7 @@ jobs:
       - name: Build Debug
         id: build
         shell: pwsh
-        run: cmake --build --preset debug
+        run: cmake --build --preset debug -- -k 0
 
       # The test shards download this as soon as the build is done.
       - name: Pack the test tree
@@ -264,7 +264,7 @@ jobs:
       - name: Build Release
         id: build
         shell: pwsh
-        run: cmake --build --preset release
+        run: cmake --build --preset release -- -k 0
 
       # The third party sources zip needs the archives vcpkg downloaded, which only this job has. A tag build
       # restores no vcpkg cache, so every archive was really downloaded here.
