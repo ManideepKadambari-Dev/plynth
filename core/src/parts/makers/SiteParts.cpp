@@ -1,4 +1,5 @@
 #include "plynth/core/BelowGround.h"
+#include "plynth/core/BuildGeometry.h"
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/Collision.h"
 #include "plynth/core/Decks.h"
@@ -386,6 +387,49 @@ private:
         return out;
     }
 
+    // How far below ground level the deepest floor below ground reaches, with its slab, in metres. Zero when no
+    // floor is below ground.
+    static double sunkenDepth(const Plan& plan)
+    {
+        const std::vector<double> levels = floorElevations(plan);
+        double deepest = 0.0;
+        for (std::size_t i = 0; i < levels.size() && i < plan.floors.size(); ++i) {
+            if (levels[i] < -1e-6) deepest = std::max(deepest, -levels[i] + plan.floors[i].slabThickness);
+        }
+        return deepest;
+    }
+
+    // Earth faces down the edges of a hole in the ground that lie along a cut for a floor below ground (cutRings,
+    // plan coordinates), facing into the hole, so the view past the top of a basement wall shows earth and not a
+    // gap. The hole is a ring of the ground face, turning clockwise seen from above.
+    static void cutFaces(BuildPart& part, const std::vector<Vec2>& hole, const Clipper2Lib::PathsD& cutRings,
+                         double depth, const std::string& slot)
+    {
+        if (cutRings.empty() || depth <= 1e-6) return;
+        const auto along = [&](Vec2 world) {
+            const Vec2 plan = worldToPlan(world);
+            double nearest = 1e300;
+            for (const Clipper2Lib::PathD& ring : cutRings) {
+                for (std::size_t i = 0; i < ring.size(); ++i) {
+                    const Clipper2Lib::PointD& a = ring[i];
+                    const Clipper2Lib::PointD& b = ring[(i + 1) % ring.size()];
+                    const double dx = b.x - a.x;
+                    const double dy = b.y - a.y;
+                    const double len2 = dx * dx + dy * dy;
+                    const double t = len2 > 0.0 ? std::clamp(((plan.x - a.x) * dx + (plan.y - a.y) * dy) / len2, 0.0, 1.0) : 0.0;
+                    nearest = std::min(nearest, std::hypot(plan.x - (a.x + dx * t), plan.y - (a.y + dy * t)));
+                }
+            }
+            return nearest < 1e-4;
+        };
+        for (std::size_t i = 0; i < hole.size(); ++i) {
+            const Vec2 p = hole[i];
+            const Vec2 q = hole[(i + 1) % hole.size()];
+            if (std::hypot(q.x - p.x, q.y - p.y) < 1e-6 || !along({0.5 * (p.x + q.x), 0.5 * (p.y + q.y)})) continue;
+            part.faces.push_back({{{p.x, p.y, -depth}, {q.x, q.y, -depth}, {q.x, q.y, 0.0}, {p.x, p.y, 0.0}}, {}, slot});
+        }
+    }
+
     // The ground plane over everything built and margin round it, with holes where the building and its
     // foundation band, the floors below ground and their stairs, the site surfaces and the skirted decks of the
     // ground floor stand.
@@ -441,10 +485,13 @@ private:
         part.id = "ground";
         part.bevel = false;
         const std::string slot = partSlot(project, Surface::Ground, plan.site.ground.material).slot;
+        const double cutDepth = sunkenDepth(plan);
+        const Clipper2Lib::PathsD cutRings = cutDepth > 1e-6 ? clipAndTidy(Clipper2Lib::ClipType::Union, sunken, {}) : Clipper2Lib::PathsD{};
         for (const RingPiece& piece : pieces) {
             const WorldPolygon polygon = worldPolygon(piece);
             part.faces.push_back(parts::flatFace(polygon, 0.0, slot));
             addCollision(part, polygon, -kGroundDepth, 0.0);
+            for (const std::vector<Vec2>& hole : polygon.holes) cutFaces(part, hole, cutRings, cutDepth, slot);
         }
         out.parts.push_back(std::move(part));
     }

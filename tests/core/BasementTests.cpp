@@ -363,6 +363,29 @@ TEST_CASE("the ground is cut round a sunken floor, its light well and its ramp",
         REQUIRE(ground.has_value());
         CHECK(faceArea(*ground) == Approx(8.2 * 8.2 - 4.2 * 4.2).margin(1e-4));
     }
+    SECTION("earth faces down the cut meet the basement's outer wall faces and face into the cut")
+    {
+        const std::optional<BuildPart> ground = sitePart(project, "Site_Ground");
+        REQUIRE(ground.has_value());
+        std::size_t sides = 0;
+        for (const PartFace& face : ground->faces) {
+            if (face.outline.size() != 4 || face.outline[0].z == face.outline[2].z) continue;
+            ++sides;
+            CHECK(face.outline[2].z == Approx(0.0));
+            CHECK(face.outline[0].z < -2.0);
+            const Vec3& a = face.outline[0];
+            const Vec3& b = face.outline[1];
+            const double nx = b.y - a.y;
+            const double ny = a.x - b.x;
+            const double mx = 0.5 * (a.x + b.x) + 1e-3 * nx / std::hypot(nx, ny);
+            const double my = 0.5 * (a.y + b.y) + 1e-3 * ny / std::hypot(nx, ny);
+            CHECK(mx > -0.1);
+            CHECK(mx < 4.1);
+            CHECK(my > -4.1);
+            CHECK(my < 0.1);
+        }
+        CHECK(sides == 4);
+    }
     SECTION("a light well: an area the basement's walls close that is no room stays open")
     {
         project.plan.floors[0] = boxFloor("b1", "b", 0.0, 0.0, 8.0, 4.0, false, 2.6);
