@@ -51,6 +51,7 @@ class StairAssetGroup;
 class RailingGroup;
 class SlatScreenGroup;
 class PergolaGroup;
+class ColumnGroup;
 class SymbolGroup;
 class FurnishGroup;
 class FlatsGroup;
@@ -139,6 +140,7 @@ private:
     void buildRailingPage();
     void buildSlatScreenPage();
     void buildPergolaPage();
+    void buildColumnPage();
     void buildDormerPage();
     void refreshDormer();
     void editDormer(const std::function<void(plynth::Dormer&)>& change, bool merge);
@@ -271,6 +273,8 @@ private:
     QLabel* wallOpenings_ = nullptr;
     QCheckBox* wallOwnHeight_ = nullptr;
     QDoubleSpinBox* wallHeight_ = nullptr;
+    QComboBox* wallKind_ = nullptr;
+    QDoubleSpinBox* wallBeam_ = nullptr;
     QDoubleSpinBox* ceilingSpin_ = nullptr;
     CladdingList* claddingList_ = nullptr;
     CladdingPage* claddingPage_ = nullptr;
@@ -449,6 +453,7 @@ private:
     RailingGroup* railingGroup_ = nullptr;
     SlatScreenGroup* slatScreenGroup_ = nullptr;
     PergolaGroup* pergolaGroup_ = nullptr;
+    ColumnGroup* columnGroup_ = nullptr;
     FurnishGroup* furnishGroup_ = nullptr;
     QLabel* dormerId_ = nullptr;
     QLabel* dormerRoof_ = nullptr;

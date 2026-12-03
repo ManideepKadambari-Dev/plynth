@@ -180,6 +180,8 @@ add_executable(plynth WIN32
     src/tools/FurnitureTool.cpp
     src/tools/SlatScreenTool.h
     src/tools/SlatScreenTool.cpp
+    src/tools/ColumnTool.h
+    src/tools/ColumnTool.cpp
     src/tools/CanopyTool.h
     src/tools/CanopyTool.cpp
     src/tools/DeckTool.h

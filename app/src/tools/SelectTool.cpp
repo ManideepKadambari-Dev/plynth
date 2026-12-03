@@ -119,6 +119,10 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         host_.selection().set(SelectionKind::Pergola, pergola);
         return;
     }
+    if (const QString column = host_.canvas().columnAt(mouse.scene); !column.isEmpty()) {
+        host_.selection().set(SelectionKind::Column, column);
+        return;
+    }
     if (site_.pressLine(mouse))
         return;
     const plynth::Vec2 at{mouse.scene.x() / *ppm, mouse.scene.y() / *ppm};

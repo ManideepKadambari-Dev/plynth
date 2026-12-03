@@ -6,6 +6,7 @@
 
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Canopies.h>
+#include <plynth/core/Columns.h>
 #include <plynth/core/Decks.h>
 #include <plynth/core/StairCores.h>
 #include <plynth/core/Geometry.h>
@@ -233,6 +234,32 @@ void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double
         }
         overlay.canopies.append(entry);
     }
+}
+
+// Turns a column into the outline of its foot in image pixels.
+static OverlayColumn makeOverlayColumn(const plynth::Column& column, double ppm)
+{
+    OverlayColumn out;
+    out.id = fromCore(column.id);
+    out.centre = QPointF(column.x * ppm, column.y * ppm);
+    const plynth::ColumnShape* shape = plynth::findColumnShape(column.shape);
+    if (shape == nullptr) {
+        out.problem = true;
+        out.tip = QObject::tr("Column %1. Its shape %2 is not known, so it is left out of the build.")
+                      .arg(out.id, fromCore(column.shape));
+        return out;
+    }
+    const double turn = column.rotation * std::numbers::pi / 180.0;
+    const double c = std::cos(turn);
+    const double s = std::sin(turn);
+    std::vector<plynth::Vec2> ring;
+    for (const plynth::Vec2& p : shape->section(column.width, column.topWidth.value_or(shape->defaultTopWidth(column.width)), 0.0))
+        ring.push_back({column.x + p.x * c - p.y * s, column.y + p.x * s + p.y * c});
+    out.outline = toPolygon(ring, ppm);
+    out.tip = QObject::tr("Column %1: %2, %3 m wide. Click it to select it.")
+                  .arg(out.id, fromCore(std::string(shape->name())))
+                  .arg(column.width, 0, 'f', 2);
+    return out;
 }
 
 // Turns a slat screen into the footprints of its slats in image pixels.
@@ -507,6 +534,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         overlay.slatScreens.append(makeOverlaySlatScreen(floor, screen, ppm));
     for (const plynth::Pergola& pergola : floor.pergolas)
         overlay.pergolas.append(makeOverlayPergola(plan, floor, pergola, ppm));
+    for (const plynth::Column& column : floor.columns)
+        overlay.columns.append(makeOverlayColumn(column, ppm));
 
     if (!floor.dormers.empty()) {
         const std::vector<double> levels = plynth::floorElevations(plan);

@@ -8,6 +8,7 @@
 #include <plynth/core/Collision.h>
 #include <plynth/core/Columns.h>
 #include <plynth/core/ProjectJson.h>
+#include <plynth/core/WallGeometry.h>
 #include <plynth/core/commands/ColumnCommands.h>
 #include <plynth/core/commands/DeleteCommands.h>
 #include <plynth/core/commands/OpeningCommands.h>
@@ -547,10 +548,10 @@ TEST_CASE("canopy posts include columns within reach", "[core][columns][canopies
     Floor floor = test::squareFloorWithWalls();
     Canopy canopy;
     canopy.outline = {{6.0, 0.0}, {9.0, 0.0}, {9.0, 2.0}, {6.0, 2.0}};
-    Column near = columnAt(6.2, 0.2);
-    near.id = "cl1";
-    Column far = columnAt(20.0, 20.0);
-    far.id = "cl2";
-    floor.columns = {near, far};
+    Column close = columnAt(6.2, 0.2);
+    close.id = "cl1";
+    Column distant = columnAt(20.0, 20.0);
+    distant.id = "cl2";
+    floor.columns = {close, distant};
     CHECK(canopyPosts(floor, canopy) == std::vector<Id>{"cl1"});
 }
