@@ -124,10 +124,10 @@ TEST_CASE("bay outlines start and end on the wall face and reach the projection"
         CHECK(outline.front().y == Approx(0.0).margin(1e-9));
         CHECK(outline.back().x == Approx(b.width / 2.0));
         CHECK(outline.back().y == Approx(0.0).margin(1e-9));
-        double far = 0.0;
-        for (const Vec2& p : outline) far = std::max(far, p.y);
-        CHECK(far <= b.projection + 1e-9);
-        CHECK(far >= b.projection * 0.9);
+        double farthest = 0.0;
+        for (const Vec2& p : outline) farthest = std::max(farthest, p.y);
+        CHECK(farthest <= b.projection + 1e-9);
+        CHECK(farthest >= b.projection * 0.9);
     }
     BayWindow canted = bayOnW1();
     canted.angle = 45.0;
