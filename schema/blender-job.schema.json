@@ -224,7 +224,7 @@
               "floors": { "type": "array", "items": { "$ref": "#/definitions/buildFloor" } },
               "lighting": { "$ref": "urn:plynth:schema:blender-job-lighting:1" },
               "look": {
-                "description": "Optional finishing of the look (LookSettings.h). Missing for the defaults.",
+                "description": "Optional finishing of the look (LookSettings.h): a vertex colour layer Plynth_Weathering (red dirt, green streaks, blue edge wear), the bevel width and weighted normals. Missing when none of them is set.",
                 "type": "object",
                 "required": ["weathering", "bevel", "weighted_normals"],
                 "additionalProperties": false,
@@ -233,13 +233,14 @@
                     "oneOf": [
                       {
                         "type": "object",
-                        "required": ["amount", "dirt_height", "streaks", "edge_wear"],
+                        "required": ["amount", "dirt_height", "streaks", "edge_wear", "seed"],
                         "additionalProperties": false,
                         "properties": {
                           "amount": { "type": "number", "minimum": 0.05, "maximum": 1 },
-                          "dirt_height": { "type": "number", "minimum": 0 },
+                          "dirt_height": { "type": "number", "minimum": 0, "maximum": 3 },
                           "streaks": { "type": "boolean" },
-                          "edge_wear": { "type": "boolean" }
+                          "edge_wear": { "type": "boolean" },
+                          "seed": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
                         }
                       },
                       { "type": "null" }

@@ -2,6 +2,7 @@
 
 #include "Build.h"
 #include "Library.h"
+#include "LookSettings.h"
 #include "PartSlots.h"
 #include "Status.h"
 #include "catalog/MaterialClass.h"
@@ -41,6 +42,15 @@ enum class MaterialMapping {
 std::string_view materialMappingName(MaterialMapping mapping);
 std::optional<MaterialMapping> materialMappingFromName(std::string_view name);
 
+// Tiling breakup of one material (#119): the engine parent's macro colour variation and detail normal, both read
+// from world position, so repeats of a large tiled surface do not show. Strengths from 0 to 1.
+struct MaterialBreakup {
+    double macro = 0.3;
+    double detailNormal = 0.4;
+
+    bool operator==(const MaterialBreakup&) const = default;
+};
+
 // The settings every engine material exposes, with Plynth's values. The defaults change nothing: the material
 // looks as it does in Blender.
 struct MaterialSettings {
@@ -57,6 +67,8 @@ struct MaterialSettings {
     // Glow: the light strip look has it, from build/materials.json "emission"; empty for everything else.
     std::optional<std::array<double, 3>> emissiveColour; // linear
     double emissiveStrength = 0.0;                       // Blender's emission strength
+    // Set by applyLookSettings for the materials that take tiling breakup; empty for everything else.
+    std::optional<MaterialBreakup> breakup;
 
     bool operator==(const MaterialSettings&) const = default;
 };
@@ -105,6 +117,9 @@ struct ExportSlot {
 struct ExportMaterialSet {
     std::vector<ExportMaterial> materials; // sorted by key
     std::vector<ExportSlot> slotList;        // sorted by slot
+    // The project's weathering (LookSettings.h), for the engine parents that blend the build's Plynth_Weathering
+    // vertex colours; empty when the project has none.
+    std::optional<Weathering> weathering;
 
     bool operator==(const ExportMaterialSet&) const = default;
 };
@@ -123,7 +138,16 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built,
                                     const std::vector<std::string>& textures, std::string_view texturePrefix,
                                     const std::optional<LibraryPaths>& library);
 
-// The file form, schema/export-materials.schema.json. Paths relative to the export folder, forward slashes.
+// True when a material takes tiling breakup: an opaque building surface that does not glow and is not glass, so
+// not furniture or other placed assets.
+bool takesTilingBreakup(const ExportMaterial& material);
+
+// Puts the project's look into the set: the weathering, and breakup on every material that takes it when tiling
+// breakup is on. With the default look the set is unchanged.
+void applyLookSettings(ExportMaterialSet& set, const LookSettings& look);
+
+// The file form, schema/export-materials.schema.json. "weathering" and a material's "settings.breakup" are written
+// only when set. Paths relative to the export folder, forward slashes.
 Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view building);
 
 }

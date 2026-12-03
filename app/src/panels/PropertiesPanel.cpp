@@ -17,6 +17,7 @@
 #include "tools/LightStripTool.h"
 #include "panels/ItemLookGroup.h"
 #include "panels/LightingGroup.h"
+#include "panels/LookGroup.h"
 #include "panels/RailingGroup.h"
 #include "panels/OpeningFitGroup.h"
 #include "panels/FurnishGroup.h"
@@ -389,6 +390,10 @@ void PropertiesPanel::buildNothingPage()
 
     lightingGroup_ = new LightingGroup(document_, controller_, grid, this);
     for (QWidget* editor : lightingGroup_->editors())
+        editors_.push_back(editor);
+
+    lookGroup_ = new LookGroup(document_, controller_, grid, this);
+    for (QWidget* editor : lookGroup_->editors())
         editors_.push_back(editor);
 
     buildFloorSection(grid);
@@ -2426,6 +2431,7 @@ void PropertiesPanel::refreshNothing()
     trimGroup_->refresh();
     variationGroup_->refresh();
     lightingGroup_->refresh();
+    lookGroup_->refresh();
     foundationGroup_->refresh();
     stairCoreGroup_->refresh();
     belowGroundGroup_->refresh();

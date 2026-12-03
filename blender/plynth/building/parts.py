@@ -293,18 +293,17 @@ def along_uv(face, layer, direction):
         loop[layer].uv = (co.dot(tangent), co.dot(up))
 
 
-# Rounds the sharp edges of a part with the build's bevel when the part asks for it and holds a solid. The
-# result is kept only when it is sound, as for the walls.
+# Rounds the sharp edges of a part with the build's bevel, or the project's own width, when the part asks for it
+# and holds a solid. The result is kept only when it is sound, as for the walls.
 def round_edges(ctx, obj, part, floor_id):
-    settings = ctx.params["settings"]
-    width = settings.get("bevel_width", 0.0)
+    width, segments, own = bevel_step.bevel_settings(ctx)
     if not part["bevel"] or width <= 0 or not (part["prisms"] or part["sweeps"]):
         return
     if meshes.volume(obj) <= MIN_AREA:
         return
-    bevel_step.bevel(ctx, floor_id, obj, width, settings.get("bevel_segments", 1),
+    bevel_step.bevel(ctx, floor_id, obj, width, segments,
                      message="The edges of %s could not be rounded, so they stay sharp." % obj.name,
-                     plan_id=part["plynth_id"])
+                     plan_id=part["plynth_id"], own_width=own)
 
 
 BUILD_STEPS.register("parts", Step(ORDER, "Building parts", run))

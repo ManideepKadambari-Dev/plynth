@@ -136,6 +136,8 @@ add_executable(plynth WIN32
     src/panels/FinishGroups.cpp
     src/panels/LightingGroup.h
     src/panels/LightingGroup.cpp
+    src/panels/LookGroup.h
+    src/panels/LookGroup.cpp
     src/panels/FurnishGroup.h
     src/panels/FurnishGroup.cpp
     src/panels/FlatsGroup.h

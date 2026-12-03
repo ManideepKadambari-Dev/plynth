@@ -94,10 +94,33 @@
                     }
                   }
                 ]
+              },
+              "breakup": {
+                "description": "Tiling breakup (project look tiling_breakup): the engine parent's macro colour variation and detail normal, read from world position. Only on opaque building surfaces that do not glow, and only when the project asks for it.",
+                "type": "object",
+                "required": ["macro", "detail_normal"],
+                "additionalProperties": false,
+                "properties": {
+                  "macro": { "description": "Strength of the macro colour variation.", "$ref": "#/definitions/unit" },
+                  "detail_normal": { "description": "Strength of the detail normal.", "$ref": "#/definitions/unit" }
+                }
               }
             }
           }
         }
+      }
+    },
+    "weathering": {
+      "description": "The project's weathering, when it has one. The building's meshes then carry the vertex colour layer Plynth_Weathering: red dirt at the foot of outside walls, green streaks under sills and openings, blue wear on outside corners. Engine parents blend it on materials that are not furniture.",
+      "type": "object",
+      "required": ["amount", "dirt_height", "streaks", "edge_wear", "seed"],
+      "additionalProperties": false,
+      "properties": {
+        "amount": { "type": "number", "minimum": 0.05, "maximum": 1 },
+        "dirt_height": { "type": "number", "minimum": 0, "maximum": 3 },
+        "streaks": { "type": "boolean" },
+        "edge_wear": { "type": "boolean" },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
       }
     },
     "slots": {

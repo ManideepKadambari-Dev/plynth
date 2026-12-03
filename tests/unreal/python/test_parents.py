@@ -61,11 +61,12 @@ class TablesTest(unittest.TestCase):
             "UseHeight": {"HeightMap", "HeightScale", "ParallaxSteps"},
             "UseEmissive": {"UseEmissiveMap", "EmissiveMap", "EmissiveColor", "EmissiveStrength"},
             "UseDetailNormal": {"DetailNormalMap", "DetailTiling", "DetailNormalStrength"},
-            "UseMacroVariation": {"MacroVariationMap", "MacroScale", "MacroStrength"},
+            "UseMacroVariation": {"MacroVariationMap", "MacroScale", "MacroStrength", "MacroInWorld", "MacroWorldSize"},
             "UsePackedORM": {"ORMMap"},
             "UseSubsurface": {"SubsurfaceColor", "SubsurfaceOpacity"},
             "UseClearCoat": {"ClearCoat", "ClearCoatRoughness"},
             "UseRefraction": {"RefractionIOR"},
+            "UseWeathering": {"DirtColor", "DirtStrength", "StreakColor", "StreakStrength", "WearColor", "WearStrength"},
         }
         found = dict((f.switch, set(p.name for p in f.params)) for f in parameters.FEATURES.values())
         self.assertEqual(found, wanted)
@@ -105,9 +106,31 @@ class TablesTest(unittest.TestCase):
         self.assertGreater(len(set(first)), 20)
         self.assertNotEqual(first, parameters.noise_values(64, 8))
 
-    # Parents made by the earlier version are rebuilt.
+    # Parents made by the earlier versions are rebuilt.
     def test_graph_version(self):
-        self.assertNotEqual(parents.GRAPH_VERSION, "parent-graph-1")
+        self.assertNotIn(parents.GRAPH_VERSION, ("parent-graph-1", "parent-graph-2"))
+
+    # Weathering is for the opaque and masked parents, not glass.
+    def test_weathering_blends(self):
+        self.assertIn("UseWeathering", parameters.expected_parameters("opaque"))
+        self.assertIn("UseWeathering", parameters.expected_parameters("masked"))
+        self.assertNotIn("UseWeathering", parameters.expected_parameters("translucent"))
+
+    # The detail normal is the same every time, repeats at its edges, points mostly up and has bumps.
+    def test_detail_normal(self):
+        size = parameters.DEFAULT_DETAIL_NORMAL["size"]
+        first = parameters.detail_normal_values(size, 11, 2.0)
+        self.assertEqual(first, parameters.detail_normal_values(size, 11, 2.0))
+        self.assertEqual(len(first), size * size)
+        self.assertTrue(all(0 <= part <= 255 for colour in first for part in colour))
+        self.assertTrue(all(colour[2] > 128 for colour in first))
+        self.assertGreater(len(set(first)), 20)
+        flat = parameters.detail_normal_values(size, 11, 0.0)
+        self.assertEqual(set(flat), {(128, 128, 255)})
+        self.assertIn("detail_normal", parameters.ALL_DEFAULT_ROLES)
+        roles = [entry[0] for entry in parents.default_plan()]
+        self.assertIn("detail_normal", roles)
+        self.assertEqual(len(roles), len(set(roles)))
 
 
 class GraphTest(unittest.TestCase):

@@ -11,9 +11,10 @@ from .parents import GRAPH_VERSION
 # instance as parent. An instance the user changed is left as it is and listed in ctx.edited.
 @step("instances", 70, "material_failed", applies=lambda ctx: ctx.pack)
 def run(ctx):
+    weathering = ctx.doc.get("weathering") is not None
     for entry in ctx.doc["materials"]:
         path = ctx.materials_folder + "/" + instance_plan.instance_name(entry)
-        wanted = instance_plan.plan(entry, ctx.texture_assets)
+        wanted = instance_plan.plan(entry, ctx.texture_assets, weathering)
         class_name = instance_plan.class_instance_name(entry)
         source_hash = value_hash("instance", wanted, class_name, GRAPH_VERSION, texture_stamps(ctx, wanted))
         instance = ue.load(path)
@@ -67,6 +68,12 @@ def fill(ctx, instance, wanted, parent):
         texture = ue.load(ctx.textures_folder + "/" + asset_name)
         if texture is None:
             raise LinkError("material_failed", "The material %s uses the texture %s, which was not imported."
+                            % (instance.get_name(), asset_name))
+        library.set_material_instance_texture_parameter_value(instance, parameter, texture)
+    for parameter, asset_name in wanted.get("defaults", {}).items():
+        texture = ue.load(ctx.materials_folder + "/" + asset_name)
+        if texture is None:
+            raise LinkError("material_failed", "The material %s uses the default texture %s, which was not made."
                             % (instance.get_name(), asset_name))
         library.set_material_instance_texture_parameter_value(instance, parameter, texture)
     for name, number in wanted["scalars"].items():

@@ -2162,6 +2162,7 @@ Json lightingJson(const Lighting& lighting)
 }
 
 // The "look" field of a build job (LookSettings.h): weathering or null, bevel in metres or null, weighted normals.
+// Tiling breakup is left out: it only changes the export's materials file.
 Json lookJson(const LookSettings& look)
 {
     Json out = Json::object();
@@ -2171,6 +2172,7 @@ Json lookJson(const LookSettings& look)
         w["dirt_height"] = look.weathering->dirtHeight;
         w["streaks"] = look.weathering->streaks;
         w["edge_wear"] = look.weathering->edgeWear;
+        w["seed"] = look.weathering->seed;
         out["weathering"] = std::move(w);
     } else {
         out["weathering"] = nullptr;
@@ -2298,7 +2300,7 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
         params["site_parts"] = std::move(site);
     }
     params["lighting"] = lightingJson(project.settings.lighting);
-    if (!(project.settings.look == LookSettings{})) params["look"] = lookJson(project.settings.look);
+    if (lookChangesBuild(project.settings.look)) params["look"] = lookJson(project.settings.look);
     if (!project.plan.surfaceUvs.empty()) params["surface_uvs"] = surfaceUvsJson(project.plan.surfaceUvs);
     return makeBlenderJob(kBuildTask, jobId, resultFile, std::move(params));
 }

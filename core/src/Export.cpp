@@ -490,8 +490,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     // The materials of this export, and what it holds measured against the project's budget. The budget check only
     // warns, so it never changes whether the export is blocked.
-    const ExportMaterialSet materialSet = exportMaterialSet(builtMaterials, out.partSlots, parts, out.textures,
-                                                            unreal ? std::string_view("T_") : std::string_view(), request.library);
+    ExportMaterialSet materialSet = exportMaterialSet(builtMaterials, out.partSlots, parts, out.textures,
+                                                      unreal ? std::string_view("T_") : std::string_view(), request.library);
+    applyLookSettings(materialSet, request.project.settings.look);
     report.budget = measureExportBudget(settings.budget, out, &materialSet);
     report.budget.target = request.project.settings.qualityTarget;
     report.checks.push_back(budgetCheck(report.budget, settings.shaping));

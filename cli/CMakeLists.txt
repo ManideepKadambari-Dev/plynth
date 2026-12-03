@@ -75,6 +75,7 @@ add_library(plynth_cli STATIC
     src/commands/TowerCommands.cpp
     src/commands/BayWindowCommands.cpp
     src/commands/QualityCommands.cpp
+    src/commands/LookCommands.cpp
 )
 add_library(plynth::cli ALIAS plynth_cli)
 

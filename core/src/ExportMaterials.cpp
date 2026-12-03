@@ -430,6 +430,7 @@ Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view buildi
         settings["normal_strength"] = s.normalStrength;
         settings["occlusion_strength"] = s.occlusionStrength;
         settings["emissive"] = std::move(emissive);
+        if (s.breakup) settings["breakup"] = Json{{"macro", s.breakup->macro}, {"detail_normal", s.breakup->detailNormal}};
 
         Json entry = Json::object();
         entry["key"] = m.key;
@@ -463,7 +464,32 @@ Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view buildi
         slots.push_back(Json{{"slot", slot.slot}, {"material", slot.material}, {"base", slot.base}, {"part", std::move(part)}});
     }
     json["slots"] = std::move(slots);
+    if (set.weathering) {
+        const Weathering& w = *set.weathering;
+        json["weathering"] = Json{{"amount", w.amount}, {"dirt_height", w.dirtHeight}, {"streaks", w.streaks},
+                                  {"edge_wear", w.edgeWear}, {"seed", w.seed}};
+    }
     return json;
+}
+
+// An opaque building surface that does not glow and is not glass or light.
+bool takesTilingBreakup(const ExportMaterial& material)
+{
+    return material.asset.empty() && material.blend == MaterialBlend::Opaque && !material.settings.emissiveColour &&
+           material.materialClass != MaterialClass::Glass && material.materialClass != MaterialClass::Light;
+}
+
+// Copies the weathering and marks the breakup materials.
+void applyLookSettings(ExportMaterialSet& set, const LookSettings& look)
+{
+    set.weathering = look.weathering;
+    for (ExportMaterial& m : set.materials) {
+        if (look.tilingBreakup && takesTilingBreakup(m)) {
+            m.settings.breakup = MaterialBreakup{};
+        } else {
+            m.settings.breakup.reset();
+        }
+    }
 }
 
 }

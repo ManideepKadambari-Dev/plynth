@@ -1,6 +1,6 @@
 import re
 
-from .parameters import MAP_PARAMETERS, PARENT_CHANNELS, VALUE_PARAMETERS, default_of
+from .parameters import DEFAULT_DETAIL_NORMAL, FEATURES, MAP_PARAMETERS, PARENT_CHANNELS, VALUE_PARAMETERS, default_of
 
 # The glow of the light strip is Blender's emission strength times this to get Unreal's EmissiveStrength. It is
 # one number so the headless run can tune it by looking at the night pictures.
@@ -43,9 +43,11 @@ def close_all(left, right):
 
 # Works out what a material's instance sets, from its entry in the materials file and the texture asset names
 # by file. Anything at its default is left out, so the class instance decides it. The result holds only plain
-# values: switches, scalars and vectors by parameter name, textures by parameter name to asset name, and the
-# two sided setting. Nothing here needs the engine.
-def plan(entry, texture_assets):
+# values: switches, scalars and vectors by parameter name, textures by parameter name to asset name, the parents'
+# default textures by parameter name to asset name, and the two sided setting. weathering says the file has the
+# building's weathering, which every building material that is not furniture blends. Nothing here needs the
+# engine.
+def plan(entry, texture_assets, weathering=False):
     blend = entry["blend"]
     channels = PARENT_CHANNELS[blend]
     switches, scalars, vectors, textures = {}, {}, {}, {}
@@ -69,8 +71,29 @@ def plan(entry, texture_assets):
                                                                                    VALUE_DEFAULTS[name]):
             scalars[name] = float(values[channel])
     settings_plan(entry["settings"], switches, scalars, vectors)
-    return {"switches": switches, "scalars": scalars, "vectors": vectors, "textures": textures,
-            "two_sided": bool(entry["two_sided"])}
+    defaults = breakup_plan(entry["settings"].get("breakup"), switches, scalars)
+    if weathering and entry.get("asset") is None and blend in FEATURES["weathering"].blends:
+        switches["UseWeathering"] = True
+    found = {"switches": switches, "scalars": scalars, "vectors": vectors, "textures": textures,
+             "two_sided": bool(entry["two_sided"])}
+    if defaults:
+        found["defaults"] = defaults
+    return found
+
+
+# Adds tiling breakup (#119): macro variation read from the world and the parents' own detail normal, at the
+# file's strengths. Returns the default textures it sets by parameter name, empty without breakup.
+def breakup_plan(breakup, switches, scalars):
+    if breakup is None:
+        return {}
+    switches["UseMacroVariation"] = True
+    switches["MacroInWorld"] = True
+    switches["UseDetailNormal"] = True
+    if not close(breakup["macro"], default_of("MacroStrength")):
+        scalars["MacroStrength"] = float(breakup["macro"])
+    if not close(breakup["detail_normal"], default_of("DetailNormalStrength")):
+        scalars["DetailNormalStrength"] = float(breakup["detail_normal"])
+    return {"DetailNormalMap": DEFAULT_DETAIL_NORMAL["name"]}
 
 
 # Adds the settings that are not at their defaults.

@@ -4,30 +4,61 @@ import bmesh
 import bpy
 
 from . import Step, report
-from .. import meshes
+from . import materials as materials_step
+from .. import meshes, partial
 from ..registry import BUILD_STEPS
 
 ORDER = 24
+LOOK_ORDER = 57
+NORMALS_ORDER = 109
+# The objects the project's own bevel width also rounds: slabs and Plynth's own doors and windows.
+LOOK_KINDS = ("slab", "door", "window")
 ANGLE = math.radians(30.0)
 VOLUME_TOLERANCE = 0.02
 TOP_SIDE = 3
 WEIGHT = "bevel_weight_edge"
+# Weighted normals: how strongly large faces win, and the angle above which an edge stays hard.
+NORMAL_WEIGHT = 50
+SHARP_ANGLE = math.radians(30.0)
+
+
+# Returns the bevel width and segments the build uses and whether the width is the project's own (look "bevel").
+# The project's width is applied without Blender's overlap clamp, which otherwise shrinks every edge to fit the
+# shortest one.
+def bevel_settings(ctx):
+    settings = ctx.params["settings"]
+    segments = settings.get("bevel_segments", 1)
+    look = ctx.params.get("look") or {}
+    if look.get("bevel") is not None:
+        return float(look["bevel"]), segments, True
+    return settings.get("bevel_width", 0.0), segments, False
 
 
 # Rounds the sharp edges of every walls object with a Bevel modifier. Skipped when the width is 0. If the
 # result is damaged the walls stay sharp and bevel_failed is reported.
 def run(ctx):
-    width = ctx.params["settings"]["bevel_width"]
+    width, segments, own = bevel_settings(ctx)
     if width <= 0:
         return
-    segments = ctx.params["settings"]["bevel_segments"]
     for floor_id, walls in ctx.state.get("walls_objects", {}).items():
-        bevel(ctx, floor_id, walls, width, segments)
+        bevel(ctx, floor_id, walls, width, segments, own_width=own)
+
+
+# Returns True when an edge has a neighbour at either end shorter than limit, so a bevel of half that width
+# would run past the neighbour's far end.
+def short_neighbour(edge, limit):
+    for vert in edge.verts:
+        for other in vert.link_edges:
+            if other is not edge and other.calc_length() < limit:
+                return True
+    return False
 
 
 # Marks the sharp edges of the walls for the bevel, leaving out the edges of the top and bottom faces: a slab,
-# a floor or the ground covers those, and a rounded edge there shows as a groove along the outside wall.
-def mark_edges(walls):
+# a floor or the ground covers those, and a rounded edge there shows as a groove along the outside wall. With
+# min_neighbour above 0, an edge next to an edge shorter than that stays sharp, so a bevel without the overlap
+# clamp cannot overlap.
+def mark_edges(walls, min_neighbour=0.0):
     bm = bmesh.new()
     bm.from_mesh(walls.data)
     sides = bm.faces.layers.int.get("plynth_side")
@@ -38,6 +69,8 @@ def mark_edges(walls):
             continue
         if sides is not None and any(face[sides] == TOP_SIDE for face in faces):
             continue
+        if min_neighbour > 0.0 and short_neighbour(edge, min_neighbour):
+            continue
         edge[weights] = 1.0
     bm.to_mesh(walls.data)
     bm.free()
@@ -45,18 +78,36 @@ def mark_edges(walls):
 
 # Bevels one walls object and keeps the result only when it is still closed and the volume is about the same.
 # With weighted true only the edges that carry a bevel weight are rounded (the kit pieces mark theirs). Other
-# objects, such as build parts, pass their own sentence and plan id for the problem.
-def bevel(ctx, floor_id, walls, width, segments, weighted=False, message=None, plan_id=None):
+# objects, such as build parts, pass their own sentence and plan id for the problem. With own_width the width is
+# the project's: edges next to short ones stay sharp and the rest get the full width without the overlap clamp;
+# when that result is not sound the clamped bevel is tried as without own_width, unless fallback is False.
+def bevel(ctx, floor_id, walls, width, segments, weighted=False, message=None, plan_id=None, own_width=False,
+          fallback=True):
+    if own_width and not weighted and try_bevel(walls, width, segments, False, 2.0 * width, False, True):
+        meshes.reproject_flat_uvs(walls)
+        return
+    if (fallback or not own_width) and try_bevel(walls, width, segments, weighted, 0.0, True, False):
+        meshes.reproject_flat_uvs(walls)
+        return
+    report(ctx, "bevel_failed", "warning", message or "The wall edges could not be rounded, so they stay sharp.",
+           floor_id, plan_id or floor_id)
+
+
+# Applies one bevel and keeps it when it is sound: closed when it was closed and about the same volume. Otherwise
+# the mesh is put back as it was and False is returned. With tidy a modifier left behind by a failed apply is
+# removed too, so the next try starts clean.
+def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy):
     backup = walls.data.copy()
     before = meshes.volume(walls)
     was_closed = meshes.is_manifold(walls)
     try:
         if not weighted:
-            mark_edges(walls)
+            mark_edges(walls, min_neighbour)
         modifier = walls.modifiers.new("plynth_bevel", "BEVEL")
         modifier.width = width
         modifier.segments = segments
         modifier.limit_method = "WEIGHT"
+        modifier.use_clamp_overlap = clamp
         meshes.apply_modifier(walls, modifier)
         if not weighted and WEIGHT in walls.data.attributes:
             walls.data.attributes.remove(walls.data.attributes[WEIGHT])
@@ -65,16 +116,79 @@ def bevel(ctx, floor_id, walls, width, segments, weighted=False, message=None, p
     except Exception:
         ok = False
     if not ok:
+        if tidy:
+            for left in [m for m in walls.modifiers if m.name.startswith("plynth_bevel")]:
+                walls.modifiers.remove(left)
         stale = walls.data
         name = stale.name
         walls.data = backup
         bpy.data.meshes.remove(stale)
         backup.name = name
-        report(ctx, "bevel_failed", "warning", message or "The wall edges could not be rounded, so they stay sharp.",
-               floor_id, plan_id or floor_id)
-        return
+        return False
     bpy.data.meshes.remove(backup)
-    meshes.reproject_flat_uvs(walls)
+    return True
+
+
+# With the project's own bevel width, also rounds the edges of slabs and of Plynth's doors and windows (frames,
+# leaves and sills), the same way as the walls but without the clamped try. Before the materials step, so the
+# UVs are still in metres.
+def look_bevel(ctx):
+    width, segments, own = bevel_settings(ctx)
+    if not own or width <= 0:
+        return
+    found = [o for o in bpy.data.objects if o.type == "MESH" and o.get("plynth_kind") in LOOK_KINDS
+             and "plynth_asset" not in o]
+    for obj in sorted(partial.own_objects(ctx, found), key=lambda o: o.name):
+        if obj.data.users > 1 or not obj.data.polygons:
+            continue
+        floor_id = obj.users_collection[0].name if obj.users_collection else None
+        bevel(ctx, floor_id, obj, width, segments, message="The edges of %s could not be rounded, so they stay sharp."
+              % obj.name, plan_id=obj.get("plynth_id"), own_width=True, fallback=False)
+
+
+# Gives every built object weighted normals when the job's look asks for them: faces are smooth, edges sharper
+# than SHARP_ANGLE stay hard, and each corner's normal leans to its largest face, so flat faces stay flat and
+# bevels catch the light. Runs after every step that changes the meshes, so the normals are kept.
+def weighted_normals(ctx):
+    look = ctx.params.get("look") or {}
+    if not look.get("weighted_normals"):
+        return
+    for obj in partial.own_objects(ctx, materials_step.built_objects()):
+        if obj.data.users > 1 or not obj.data.polygons:
+            continue
+        try:
+            set_weighted_normals(obj)
+        except Exception as error:
+            for left in [m for m in obj.modifiers if m.name == "plynth_weighted_normals"]:
+                obj.modifiers.remove(left)
+            report(ctx, "weighted_normals_failed", "warning",
+                   "The normals of %s could not be weighted, so they stay as they were: %s" % (obj.name, error),
+                   None, obj.get("plynth_id"))
+
+
+# Shades one object smooth with hard edges by angle and applies a Weighted Normal modifier to it, keeping every
+# data layer (UVs, vertex colours, face attributes).
+def set_weighted_normals(obj):
+    mesh = obj.data
+    mesh.shade_smooth()
+    mesh.set_sharp_from_angle(angle=SHARP_ANGLE)
+    modifier = obj.modifiers.new("plynth_weighted_normals", "WEIGHTED_NORMAL")
+    modifier.mode = "FACE_AREA"
+    modifier.weight = NORMAL_WEIGHT
+    modifier.keep_sharp = True
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    new_mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph), preserve_all_data_layers=True,
+                                               depsgraph=depsgraph)
+    old = obj.data
+    name = old.name
+    obj.modifiers.remove(modifier)
+    obj.data = new_mesh
+    if old.users == 0:
+        bpy.data.meshes.remove(old)
+    new_mesh.name = name
 
 
 BUILD_STEPS.register("bevel", Step(ORDER, "Rounding edges", run))
+BUILD_STEPS.register("look_bevel", Step(LOOK_ORDER, "Rounding slab and frame edges", look_bevel))
+BUILD_STEPS.register("weighted_normals", Step(NORMALS_ORDER, "Weighting normals", weighted_normals))

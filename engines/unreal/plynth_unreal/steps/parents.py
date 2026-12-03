@@ -9,12 +9,13 @@ import unreal
 from .. import importing, pngs, texture_settings, ue
 from ..context import value_hash
 from ..errors import LinkError
-from ..parameters import (DEFAULT_NOISE, DEFAULT_TEXTURES, MAP_PARAMETERS, PARENT_CHANNELS, PARENTS,
-                          POM_FUNCTION, VALUE_PARAMETERS, default_for, default_of, noise_values)
+from ..parameters import (DEFAULT_DETAIL_NORMAL, DEFAULT_NOISE, DEFAULT_TEXTURES, FEATURES, MAP_PARAMETERS,
+                          PARENT_CHANNELS, PARENTS, POM_FUNCTION, VALUE_PARAMETERS, default_for, default_of,
+                          detail_normal_values, noise_values)
 from ..registry import step
 
 # Changes when the parent graphs change, so existing parents are rebuilt once.
-GRAPH_VERSION = "parent-graph-2"
+GRAPH_VERSION = "parent-graph-3"
 
 # The tag that lists the features a parent could not build, so the check can name them later.
 TAG_PARENT_PROBLEMS = "PlynthParentProblems"
@@ -47,11 +48,21 @@ def run(ctx):
 # Writes a grey noise picture as an 8 bit RGB PNG file.
 def write_noise(path, size, seed):
     values = noise_values(size, seed)
+    write_rgb(path, size, [(value, value, value) for value in values])
+
+
+# Writes the detail normal picture as an 8 bit RGB PNG file.
+def write_detail_normal(path, size, seed, strength):
+    write_rgb(path, size, detail_normal_values(size, seed, strength))
+
+
+# Writes size by size colours, row by row, as an 8 bit RGB PNG file.
+def write_rgb(path, size, colours):
     rows = []
     for y in range(size):
         row = bytearray(b"\x00")
-        for value in values[y * size:(y + 1) * size]:
-            row += bytes((value, value, value))
+        for colour in colours[y * size:(y + 1) * size]:
+            row += bytes(colour)
         rows.append(bytes(row))
     header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
     with open(path, "wb") as handle:
@@ -62,13 +73,16 @@ def write_noise(path, size, seed):
 
 
 # Returns what to make for each default texture: role, name, fingerprint, channel, sRGB and color (None for
-# the noise).
+# the noise and the detail normal, which are drawn).
 def default_plan():
     plan = []
     for role, (name, rgb, channel, srgb) in DEFAULT_TEXTURES.items():
         plan.append((role, name, value_hash("default texture", rgb, channel, srgb), channel, srgb, rgb))
     plan.append((DEFAULT_NOISE["role"], DEFAULT_NOISE["name"], value_hash("default noise", DEFAULT_NOISE),
                  DEFAULT_NOISE["channel"], DEFAULT_NOISE["srgb"], None))
+    plan.append((DEFAULT_DETAIL_NORMAL["role"], DEFAULT_DETAIL_NORMAL["name"],
+                 value_hash("default detail normal", DEFAULT_DETAIL_NORMAL), DEFAULT_DETAIL_NORMAL["channel"],
+                 DEFAULT_DETAIL_NORMAL["srgb"], None))
     return plan
 
 
@@ -86,7 +100,10 @@ def default_textures(ctx):
                 if scratch is None:
                     scratch = tempfile.mkdtemp(prefix="plynth_unreal_")
                 filename = os.path.join(scratch, name + ".png")
-                if rgb is None:
+                if role == DEFAULT_DETAIL_NORMAL["role"]:
+                    write_detail_normal(filename, DEFAULT_DETAIL_NORMAL["size"], DEFAULT_DETAIL_NORMAL["seed"],
+                                        DEFAULT_DETAIL_NORMAL["strength"])
+                elif rgb is None:
                     write_noise(filename, DEFAULT_NOISE["size"], DEFAULT_NOISE["seed"])
                 else:
                     pngs.write_solid(filename, rgb)
@@ -335,15 +352,45 @@ def with_packed(g, packed, output, own):
     return g.switch("UsePackedORM", packed, own, on_output=output)
 
 
-# Returns the base color: map or value, then tint, then macro variation.
-def base_color(g, coordinates):
+# Returns coordinates read from the world position for macro variation, MacroWorldSize centimetres per repeat.
+# The two axes mix the ground axes with the height, so walls facing any way and floors all vary.
+def macro_world_coordinates(g):
+    position = g.math(unreal.MaterialExpressionDivide, g.node(unreal.MaterialExpressionWorldPosition),
+                      g.scalar("MacroWorldSize"))
+    px, py, pz = g.mask(position, "r"), g.mask(position, "g"), g.mask(position, "b")
+    across = g.math(unreal.MaterialExpressionAdd, px, py)
+    up = g.math(unreal.MaterialExpressionAdd, pz, g.math(unreal.MaterialExpressionMultiply, px, g.number(0.37)))
+    return g.math(unreal.MaterialExpressionAppendVector, across, up)
+
+
+# Returns the base color: map or value, then tint, then macro variation read from the surface or the world, then
+# the weathering vertex colours for the blends that have them.
+def base_color(g, coordinates, blend):
     color = g.math(unreal.MaterialExpressionMultiply, channel_source(g, "base_color", coordinates),
                    g.vector("Tint"))
     noise = g.sampler("MacroVariationMap", "noise", "roughness")
-    connect(g.math(unreal.MaterialExpressionMultiply, coordinates, g.scalar("MacroScale")), "", noise, "")
+    on_surface = g.math(unreal.MaterialExpressionMultiply, coordinates, g.scalar("MacroScale"))
+    connect(g.switch("MacroInWorld", macro_world_coordinates(g), on_surface), "", noise, "")
     factor = g.lerp(g.number(1.0), noise, g.scalar("MacroStrength"), second_output="R")
-    varied = g.math(unreal.MaterialExpressionMultiply, color, factor)
-    return g.switch("UseMacroVariation", varied, color)
+    varied = g.switch("UseMacroVariation", g.math(unreal.MaterialExpressionMultiply, color, factor), color)
+    if blend not in FEATURES["weathering"].blends:
+        return varied
+    return g.switch("UseWeathering", weathered(g, varied), varied)
+
+
+# Returns the color with the weathering vertex colours blended in: red mixes towards the dirt color, green
+# darkens towards the streak color, blue mixes towards the worn color, each by its strength.
+def weathered(g, color):
+    mul, lerp_class = unreal.MaterialExpressionMultiply, unreal.MaterialExpressionLinearInterpolate
+    painted = g.node(unreal.MaterialExpressionVertexColor)
+    dirt = g.math(mul, g.mask(painted, "r"), g.scalar("DirtStrength"))
+    streak = g.math(mul, g.mask(painted, "g"), g.scalar("StreakStrength"))
+    wear = g.math(mul, g.mask(painted, "b"), g.scalar("WearStrength"))
+    dirty = g.op(lerp_class, {"A": (color, ""), "B": (g.vector("DirtColor"), "RGB"), "Alpha": (dirt, "")})
+    darker = g.op(lerp_class, {"A": (g.triple(1.0, 1.0, 1.0), ""), "B": (g.vector("StreakColor"), "RGB"),
+                               "Alpha": (streak, "")})
+    streaked = g.math(mul, dirty, darker)
+    return g.op(lerp_class, {"A": (streaked, ""), "B": (g.vector("WearColor"), "RGB"), "Alpha": (wear, "")})
 
 
 # Returns the normal: the map or flat, the detail map when on, then the strength.
@@ -426,7 +473,7 @@ def build_graph(material, blend, defaults):
     packed = packed_sampler(g, coordinates)
     saturate = unreal.MaterialExpressionSaturate
     scaled = unreal.MaterialExpressionMultiply
-    to_output(base_color(g, coordinates), OUTPUTS["base_color"], material)
+    to_output(base_color(g, coordinates, blend), OUTPUTS["base_color"], material)
     to_output(normal(g, coordinates), OUTPUTS["normal"], material)
     rough = with_packed(g, packed, "G", channel_source(g, "roughness", coordinates))
     to_output(g.single(saturate, g.math(scaled, rough, g.scalar("RoughnessScale"))), OUTPUTS["roughness"], material)

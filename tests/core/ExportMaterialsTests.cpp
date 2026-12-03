@@ -812,3 +812,78 @@ TEST_CASE("pack ORM can be asked for one plain export without a target", "[core]
     CHECK(sentParams(f)["shaping"]["pack_orm"] == true);
     CHECK_FALSE(sentParams(f)["shaping"].contains("nanite"));
 }
+
+TEST_CASE("tiling breakup goes on opaque building surfaces only and the default look changes nothing", "[core][export][materials][look]")
+{
+    const ExportMaterialSet plain = exportMaterialSet(house(), {}, {}, kTextures, "T_", std::nullopt);
+    ExportMaterialSet same = plain;
+    applyLookSettings(same, LookSettings{});
+    CHECK(same == plain);
+    CHECK(asJson(same).dump() == asJson(plain).dump());
+    CHECK_FALSE(asJson(same).contains("weathering"));
+
+    LookSettings look;
+    look.tilingBreakup = true;
+    ExportMaterialSet broken = plain;
+    applyLookSettings(broken, look);
+    REQUIRE(materialOf(broken, "OakPlanks"));
+    REQUIRE(materialOf(broken, "OakPlanks")->settings.breakup);
+    CHECK(*materialOf(broken, "OakPlanks")->settings.breakup == MaterialBreakup{});
+    CHECK_FALSE(materialOf(broken, "Neutral_Glass")->settings.breakup);
+    CHECK_FALSE(materialOf(broken, "Sofa_Fabric")->settings.breakup);
+    CHECK_FALSE(materialOf(broken, "Light_Strip")->settings.breakup);
+    CHECK_FALSE(broken.weathering);
+    INFO(fileProblem(broken));
+    CHECK(fileProblem(broken).empty());
+    const nlohmann::json file = asJson(broken);
+    for (const nlohmann::json& m : file["materials"]) {
+        INFO(m["key"].get<std::string>());
+        CHECK(m["settings"].contains("breakup") == (m["key"] == "OakPlanks"));
+    }
+
+    applyLookSettings(broken, LookSettings{});
+    CHECK(broken == plain);
+}
+
+TEST_CASE("the materials file carries the project's weathering for the engine parents", "[core][export][materials][look]")
+{
+    ExportMaterialSet set = exportMaterialSet(house(), {}, {}, kTextures, "T_", std::nullopt);
+    LookSettings look;
+    Weathering w;
+    w.amount = 0.8;
+    w.dirtHeight = 1.0;
+    w.edgeWear = false;
+    w.seed = 42;
+    look.weathering = w;
+    applyLookSettings(set, look);
+    REQUIRE(set.weathering);
+    CHECK(*set.weathering == w);
+    INFO(fileProblem(set));
+    CHECK(fileProblem(set).empty());
+    const nlohmann::json file = asJson(set);
+    CHECK(file["weathering"]["amount"] == 0.8);
+    CHECK(file["weathering"]["dirt_height"] == 1.0);
+    CHECK(file["weathering"]["streaks"] == true);
+    CHECK(file["weathering"]["edge_wear"] == false);
+    CHECK(file["weathering"]["seed"] == 42);
+    for (const nlohmann::json& m : file["materials"]) CHECK_FALSE(m["settings"].contains("breakup"));
+}
+
+TEST_CASE("an export with tiling breakup and weathering writes them into the materials file", "[core][export][materials][look][run]")
+{
+    MaterialsExportFixture f("materials-look");
+    f.request.project.settings.look.tilingBreakup = true;
+    f.request.project.settings.look.weathering = Weathering{};
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    REQUIRE(fs::is_regular_file(report.materialsFile));
+    const nlohmann::json file = nlohmann::json::parse(readTextFile(report.materialsFile));
+    INFO(schemaProblem("export-materials.schema.json", file));
+    CHECK(schemaProblem("export-materials.schema.json", file).empty());
+    REQUIRE(file.contains("weathering"));
+    CHECK(file["weathering"]["seed"] == 1);
+    for (const nlohmann::json& m : file["materials"]) {
+        INFO(m["key"].get<std::string>());
+        CHECK(m["settings"].contains("breakup") == (m["key"] == "OakPlanks"));
+    }
+}
