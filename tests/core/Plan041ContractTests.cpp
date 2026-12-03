@@ -599,7 +599,7 @@ TEST_CASE("the 0.4.1 declarations exist and leave a plan that uses none unchange
     tower.toFloor = tower.fromFloor;
     CHECK(checkRoundTower(tower, p.plan).ok());
     CHECK(ruinFloor(p, 0, floorElevations(p.plan)).breaks.empty());
-    CHECK(curtainLayout(CurtainGrid{}, 4.0, 3.0, {}).cells.empty());
+    CHECK_FALSE(curtainLayout(CurtainGrid{}, 4.0, 3.0, {}).cells.empty());
 
     CHECK_FALSE(SetPartAssetCommand("cl1", "column", partAsset("pillar")).name().empty());
     CHECK_FALSE(SetPartAssetLookCommand("cl1", "column", {}, {}).name().empty());

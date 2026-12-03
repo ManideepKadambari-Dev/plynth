@@ -53,6 +53,7 @@ class RailingGroup;
 class SlatScreenGroup;
 class PergolaGroup;
 class ColumnGroup;
+class CurtainWallGroup;
 class AwningGroup;
 class FacadeTrimGroup;
 class SymbolGroup;
@@ -467,6 +468,7 @@ private:
     AwningGroup* awningGroup_ = nullptr;
     FacadeTrimGroup* frameGroup_ = nullptr;
     FacadeTrimGroup* wallBandsGroup_ = nullptr;
+    CurtainWallGroup* curtainWallGroup_ = nullptr;
     FacadeTrimGroup* bandGroup_ = nullptr;
     PartAssetGroup* columnAssets_ = nullptr;
     PartAssetGroup* pergolaAssets_ = nullptr;

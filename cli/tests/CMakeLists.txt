@@ -40,6 +40,7 @@ add_executable(plynth_cli_tests
     FacadeTrimCliTests.cpp
     PergolaCliTests.cpp
     StairCoreCliTests.cpp
+    CurtainLiftCliTests.cpp
     FlatCliTests.cpp
     ItemLookCliTests.cpp
     PlanToolsCliTests.cpp

@@ -156,10 +156,12 @@ private:
 
 // Sets what a wall is built as (WallKind, Columns.h) and, for an open wall, the depth of its beam. Empty beam clears
 // it; a beam on a solid wall is refused (checkOpenWall). NotFound for an unknown wall. Openings on a wall made
-// open stay in the plan; the build leaves them out and says so.
+// open stay in the plan; the build leaves them out and says so. curtain is the grid of a curtain wall
+// (CurtainWalls.h); a grid on another kind, or one checkCurtainGrid refuses, is refused. A curtain wall always gets
+// a grid: curtain, or the defaults when it is empty. Any other kind loses its grid.
 class SetWallKindCommand : public Command {
 public:
-    SetWallKindCommand(Id wallId, WallKind kind, std::optional<double> beam = {});
+    SetWallKindCommand(Id wallId, WallKind kind, std::optional<double> beam = {}, std::optional<CurtainGrid> curtain = {});
 
     std::string name() const override;
     Status apply(Project& project) override;
@@ -172,9 +174,11 @@ private:
     Id wallId_;
     WallKind kind_;
     std::optional<double> beam_;
+    std::optional<CurtainGrid> curtain_;
     Id floorId_;
     WallKind previousKind_ = WallKind::Solid;
     std::optional<double> previousBeam_;
+    std::optional<CurtainGrid> previousCurtain_;
 };
 
 // Bends a wall into an arc or straightens it (DESIGN.md section 7.2). bulge as in Plan.h; a bulge smaller

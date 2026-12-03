@@ -187,6 +187,19 @@ StairCoreGroup::StairCoreGroup(plynth::Document& document, ToolController& contr
                             "plynth stair-core set."),
                          valueRows_, false);
     shaft_ = addValue(grid, tr("Shaft"), tr("The clear area inside the walls that is cut through the slabs."), valueRows_);
+    kind_ = addCombo(grid, tr("Kind"),
+                     tr("Stair: walls round a stair. Lift: a lift shaft with a pit, an overrun through the roof, a car and a "
+                        "lift door on each floor."),
+                     valueRows_);
+    kind_->addItem(tr("Stair"), QStringLiteral("stair"));
+    kind_->addItem(tr("Lift"), QStringLiteral("lift"));
+    pit_ = addSpin(grid, tr("Pit depth"), 0.0, plynth::kMaxPitDepth, tr("How deep the lift pit goes below the lowest floor."),
+                   liftRows_);
+    overrun_ = addSpin(grid, tr("Overrun"), 0.0, plynth::kMaxOverrun,
+                       tr("How far the shaft rises above the highest floor's ceiling, through the roof."), liftRows_);
+    car_ = addCombo(grid, tr("Car"), tr("A lift car standing at the lowest floor."), liftRows_);
+    car_->addItem(tr("Yes"), true);
+    car_->addItem(tr("No"), false);
 
     problems_ = new QLabel(grid->parentWidget());
     problems_->setTextFormat(Qt::PlainText);
@@ -196,7 +209,7 @@ StairCoreGroup::StairCoreGroup(plynth::Document& document, ToolController& contr
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
     valueRows_.push_back(problems_);
 
-    editors_ = {add_, remove_, from_, to_, x_, y_, width_, depth_, door_, doorWidth_, thickness_};
+    editors_ = {add_, remove_, from_, to_, x_, y_, width_, depth_, door_, doorWidth_, thickness_, kind_, pit_, overrun_, car_};
 
     connect(core_, &QComboBox::activated, this, [this](int index) {
         current_ = core_->itemData(index).toString().toStdString();
@@ -226,6 +239,22 @@ StairCoreGroup::StairCoreGroup(plynth::Document& document, ToolController& contr
         });
     }
     connect(doorWidth_, &QDoubleSpinBox::valueChanged, this, [this](double v) { edit([v](plynth::StairCore& c) { c.doorWidth = v; }); });
+    connect(kind_, &QComboBox::activated, this, [this](int index) {
+        const bool lift = kind_->itemData(index).toString() == QLatin1String("lift");
+        edit([lift](plynth::StairCore& c) {
+            c.kind = lift ? plynth::CoreKind::Lift : plynth::CoreKind::Stair;
+            if (!lift) {
+                c.liftDoorAsset.reset();
+                c.carAsset.reset();
+            }
+        });
+    });
+    connect(pit_, &QDoubleSpinBox::valueChanged, this, [this](double v) { edit([v](plynth::StairCore& c) { c.pitDepth = v; }); });
+    connect(overrun_, &QDoubleSpinBox::valueChanged, this, [this](double v) { edit([v](plynth::StairCore& c) { c.overrun = v; }); });
+    connect(car_, &QComboBox::activated, this, [this](int index) {
+        const bool car = car_->itemData(index).toBool();
+        edit([car](plynth::StairCore& c) { c.car = car; });
+    });
     connect(thickness_, &QDoubleSpinBox::valueChanged, this, [this](double v) { edit([v](plynth::StairCore& c) { c.thickness = v; }); });
 }
 
@@ -322,6 +351,8 @@ void StairCoreGroup::refresh()
     remove_->setEnabled(core != nullptr && !document_.isReadOnly());
     for (QWidget* row : valueRows_)
         row->setVisible(core != nullptr);
+    for (QWidget* row : liftRows_)
+        row->setVisible(core != nullptr && core->kind == plynth::CoreKind::Lift);
     if (core == nullptr) {
         refreshing_ = false;
         return;
@@ -357,6 +388,14 @@ void StairCoreGroup::refresh()
     }
     setSpin(doorWidth_, core->doorWidth);
     setSpin(thickness_, core->thickness);
+    {
+        const QSignalBlocker a(kind_);
+        kind_->setCurrentIndex(core->kind == plynth::CoreKind::Lift ? 1 : 0);
+        const QSignalBlocker b(car_);
+        car_->setCurrentIndex(core->car ? 0 : 1);
+    }
+    setSpin(pit_, core->pitDepth);
+    setSpin(overrun_, core->overrun);
     material_->setText(core->material ? fromCore(*core->material) : tr("Project default"));
     const std::vector<plynth::Vec2> shaft = plynth::stairCoreShaft(*core);
     shaft_->setText(shaft.size() >= 3 ? tr("%1 m2").arg(std::abs(plynth::signedArea(shaft)), 0, 'f', 2) : tr("None"));

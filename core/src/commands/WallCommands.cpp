@@ -2,6 +2,7 @@
 
 #include "plynth/core/commands/PointCommands.h"
 #include "plynth/core/Columns.h"
+#include "plynth/core/CurtainWalls.h"
 #include "plynth/core/Items.h"
 #include "plynth/core/WallGeometry.h"
 #include "plynth/core/Openings.h"
@@ -975,8 +976,8 @@ bool SetWallBulgeCommand::mergeWith(const Command& next)
 
 namespace plynth {
 
-SetWallKindCommand::SetWallKindCommand(Id wallId, WallKind kind, std::optional<double> beam)
-    : wallId_(std::move(wallId)), kind_(kind), beam_(beam)
+SetWallKindCommand::SetWallKindCommand(Id wallId, WallKind kind, std::optional<double> beam, std::optional<CurtainGrid> curtain)
+    : wallId_(std::move(wallId)), kind_(kind), beam_(beam), curtain_(std::move(curtain))
 {
 }
 
@@ -985,7 +986,7 @@ std::string SetWallKindCommand::name() const
     return "Set wall kind";
 }
 
-// Sets the kind and beam of the wall unless the pair is refused.
+// Sets the kind, beam and curtain grid of the wall unless they are refused.
 Status SetWallKindCommand::apply(Project& project)
 {
     Floor* floor = detail::floorOfWall(project.plan, wallId_);
@@ -995,11 +996,23 @@ Status SetWallKindCommand::apply(Project& project)
     changed.kind = kind_;
     changed.beam = beam_;
     if (const Status s = checkOpenWall(changed, *floor); !s.ok()) return s;
+    if (curtain_) {
+        if (kind_ != WallKind::Curtain) return fail(ErrorCode::InvalidValue, "A curtain grid can only be set on a curtain wall.");
+        if (const Status s = checkCurtainGrid(*curtain_, std::string()); !s.ok()) return s;
+        if (curtain_->mullionAsset) {
+            if (const Status s = checkPartAssetValues(*curtain_->mullionAsset, std::string()); !s.ok()) return s;
+        }
+        if (curtain_->panelAsset) {
+            if (const Status s = checkPartAssetValues(*curtain_->panelAsset, std::string()); !s.ok()) return s;
+        }
+    }
     floorId_ = floor->id;
     previousKind_ = wall->kind;
     previousBeam_ = wall->beam;
+    previousCurtain_ = wall->curtain;
     wall->kind = kind_;
     wall->beam = beam_;
+    wall->curtain = kind_ == WallKind::Curtain ? std::optional<CurtainGrid>(curtain_.value_or(CurtainGrid{})) : std::nullopt;
     return {};
 }
 
@@ -1011,6 +1024,7 @@ void SetWallKindCommand::undo(Project& project)
     if (Wall* wall = findWall(*floor, wallId_)) {
         wall->kind = previousKind_;
         wall->beam = previousBeam_;
+        wall->curtain = previousCurtain_;
     }
 }
 

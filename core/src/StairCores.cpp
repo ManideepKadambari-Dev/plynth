@@ -58,6 +58,15 @@ bool buildable(const StairCore& core)
     return deckshape::simpleOutline(pointsOf(core.outline));
 }
 
+// Whether a lift also cuts the slab above the floor at floorIndex: the one under its lowest floor when it has a pit,
+// and the one above its highest floor when it has an overrun.
+bool liftCuts(const StairCore& core, std::pair<std::size_t, std::size_t> range, std::size_t floorIndex)
+{
+    if (core.kind != CoreKind::Lift) return false;
+    if (core.pitDepth > 0.0 && range.first > 0 && floorIndex == range.first - 1) return true;
+    return core.overrun > 0.0 && floorIndex == range.second;
+}
+
 // A plan ring as a world ring: y turned into -y, points reversed so it stays anticlockwise when it was.
 std::vector<Vec2> worldRing(const std::vector<Vec2>& plan)
 {
@@ -103,6 +112,8 @@ Status checkStairCoreValues(const StairCore& core, const std::string& path)
     if (core.material && !wellFormedName(*core.material)) {
         return refuse("The stair core material \"" + *core.material + "\" is not a valid name.", path, "material");
     }
+    if (!inRange(core.pitDepth, 0.0, kMaxPitDepth)) return refuse("The lift pit depth must be from 0 to 3 metres.", path, "pit_depth");
+    if (!inRange(core.overrun, 0.0, kMaxOverrun)) return refuse("The lift overrun must be from 0 to 6 metres.", path, "overrun");
     return {};
 }
 
@@ -203,7 +214,8 @@ std::vector<std::vector<Vec2>> stairCoreShafts(const Plan& plan, std::size_t flo
     std::vector<std::vector<Vec2>> out;
     for (const StairCore& core : plan.stairCores) {
         const auto range = stairCoreRange(plan, core);
-        if (!range || floorIndex < range->first || floorIndex >= range->second || !buildable(core)) continue;
+        if (!range || !buildable(core)) continue;
+        if (!(floorIndex >= range->first && floorIndex < range->second) && !liftCuts(core, *range, floorIndex)) continue;
         std::vector<Vec2> shaft = stairCoreShaft(core);
         if (shaft.size() >= 3) out.push_back(std::move(shaft));
     }
@@ -272,8 +284,11 @@ Project withStairCores(const Project& project)
                 const Vec2 probe{(a.x + b.x) / 2.0 + right.x * 0.1, (a.y + b.y) / 2.0 + right.y * 0.1};
                 door.swing = insidePolygon(probe, ring) ? WallSide::Left : WallSide::Right;
             }
+            // A lift's door is a plain opening: the lift_shafts part maker builds the door in it.
+            if (core.kind == CoreKind::Lift) door.type = OpeningType::Plain;
             floor.openings.push_back(std::move(door));
-            if (fi == range->first || fi == range->second) floor.rooms.push_back(std::move(room));
+            // A lift has no rooms: its pit and overrun stay open to the shaft.
+            if (core.kind != CoreKind::Lift && (fi == range->first || fi == range->second)) floor.rooms.push_back(std::move(room));
         }
     }
     return out;

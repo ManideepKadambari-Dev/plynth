@@ -142,6 +142,8 @@ add_executable(plynth WIN32
     src/panels/SlatScreenGroup.cpp
     src/panels/StairCoreGroup.h
     src/panels/StairCoreGroup.cpp
+    src/panels/CurtainWallGroup.h
+    src/panels/CurtainWallGroup.cpp
     src/panels/ColumnGroup.h
     src/panels/ColumnGroup.cpp
     src/panels/PergolaGroup.h

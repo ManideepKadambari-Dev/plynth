@@ -28,9 +28,10 @@ namespace plynth {
 //
 // Open walls: a wall of kind Open bounds rooms and carries the slab and roof above like any wall, but is not built.
 // isSolidWall is the one rule: wall solids, collision, wall material slots, cladding and the build's openings only
-// take walls for which it is true, so every kind that is not a solid wall (open, and the curtain wall of a later
-// stream) is left out the same way. Slab and roof footprints still count the band of every wall. An opening on a
-// wall that is not solid is left out of the build with the warning opening_on_open_wall (object the opening). The
+// take walls for which it is true, so every kind that is not a solid wall (open and curtain) is left out the same
+// way. Slab and roof footprints still count the band of every wall. An opening on an open wall is left out of the
+// build with the warning opening_on_open_wall (object the opening); a curtain wall builds its openings in its grid
+// (CurtainWalls.h). The
 // part maker "open_wall_beams" (order 23, kind "beam", group "structure") makes one part <floor>_<wall>_Beam for
 // each open wall that has a beam: the wall's band from beam metres below its top up to its top, in the same slot.
 //

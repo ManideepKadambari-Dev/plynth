@@ -1,10 +1,15 @@
+#include "../CatalogCommon.h"
 #include "../Common.h"
 
+#include <plynth/core/CurtainWalls.h>
+#include <plynth/core/PartAssets.h>
 #include <plynth/core/Snapping.h>
+#include <plynth/core/catalog/AssetInfo.h>
 #include <plynth/core/commands/WallCommands.h>
 
 #include <memory>
 #include <optional>
+#include <string>
 
 namespace plynth::cli {
 
@@ -56,8 +61,23 @@ struct SetOptions {
     std::optional<double> thickness;
     std::optional<double> bulge;
     std::string height; // a number in metres, or "none" to use the ceiling height
-    std::string kind;   // solid or open
+    std::string kind;   // solid, open or curtain
     std::string beam;   // a number in metres, or "none"
+    std::string library;
+    std::optional<double> mullionSpacing;
+    std::optional<double> transomSpacing;
+    std::optional<double> mullionWidth;
+    std::optional<double> mullionDepth;
+    std::string frameMaterial; // an id, or none
+    std::string glassMaterial; // an id, or none
+    std::string mullionAsset;  // an asset id, or none
+    std::string panelAsset;    // an asset id, or none
+
+    // Whether any curtain grid option was given.
+    bool curtainGiven() const {
+        return mullionSpacing || transomSpacing || mullionWidth || mullionDepth || !frameMaterial.empty() ||
+               !glassMaterial.empty() || !mullionAsset.empty() || !panelAsset.empty();
+    }
 };
 
 struct RemoveOptions {
@@ -209,12 +229,93 @@ bool parseHeight(const std::string& text, std::optional<double>& height) {
     }
 }
 
+// Reads an asset option of a part: none clears it, an id must be in the library, not broken and measured. The asset
+// is read before anything is opened for writing.
+bool readCurtainAsset(const std::string& command, const RunContext& context, const std::string& library,
+                      const std::string& assetId, std::optional<PartAsset>& chosen, Answer& failed) {
+    chosen.reset();
+    if (assetId.empty() || assetId == "none") {
+        return true;
+    }
+    if (!checkIdArgument(command, assetId, failed)) {
+        return false;
+    }
+    OpenedCatalog opened;
+    if (!openCatalog(command, context, library, opened, failed)) {
+        return false;
+    }
+    const std::optional<AssetRecord> record = opened.catalog->asset(assetId);
+    if (!record) {
+        failed = failure(command, fail(ErrorCode::NotFound, "There is no asset " + assetId + " in the library."));
+        return false;
+    }
+    if (record->state == AssetState::Broken) {
+        failed = failure(command, fail(ErrorCode::InvalidValue, "The asset " + assetId + " is broken: " + record->problem));
+        return false;
+    }
+    const AssetInfoRead read = readAssetInfo(record->folder / "info.json", record->id);
+    if (!read.status.ok()) {
+        failed = failure(command, read.status);
+        return false;
+    }
+    chosen = partAssetFor(read.info);
+    if (!chosen) {
+        failed = failure(command, fail(ErrorCode::InvalidValue,
+                                       "The asset " + assetId + " has no measured size yet. Rescan the library first."));
+        return false;
+    }
+    return true;
+}
+
+// Puts an asset option into a field: given empty leaves the field, none clears it, the same id keeps its look.
+void applyCurtainAsset(const std::string& option, const std::optional<PartAsset>& chosen, std::optional<PartAsset>& field) {
+    if (option.empty()) {
+        return;
+    }
+    if (chosen && field && field->id == chosen->id) {
+        return;
+    }
+    field = chosen;
+}
+
+// Checks a material option against the library. Nothing to check for none or empty.
+bool checkCurtainMaterial(const std::string& command, const RunContext& context, const std::string& library,
+                          const std::string& material, Answer& failed) {
+    if (material.empty() || material == "none") {
+        return true;
+    }
+    if (!checkIdArgument(command, material, failed)) {
+        return false;
+    }
+    OpenedMaterialCatalog opened;
+    if (!openMaterialCatalog(command, context, library, opened, failed)) {
+        return false;
+    }
+    const MaterialForUse usable = materialForUse(*opened.catalog, material);
+    if (!usable.status.ok()) {
+        failed = failure(command, usable.status);
+        return false;
+    }
+    return true;
+}
+
+// Puts a material option into a field: none clears it.
+void applyCurtainMaterial(const std::string& option, std::optional<std::string>& field) {
+    if (option == "none") {
+        field.reset();
+    } else if (!option.empty()) {
+        field = option;
+    }
+}
+
 // Changes the thickness and the bend of a wall. Several changes run as one step, so a refused one leaves the
 // others unapplied.
 Answer wallSet(const RunContext& context, const SetOptions& options) {
     const std::string name = "wall set";
-    if (!options.thickness && !options.bulge && options.height.empty() && options.kind.empty() && options.beam.empty()) {
-        return badArguments(name, "bad_arguments", "Give at least one of --thickness, --height, --bulge, --kind and --beam.");
+    if (!options.thickness && !options.bulge && options.height.empty() && options.kind.empty() && options.beam.empty() &&
+        !options.curtainGiven()) {
+        return badArguments(name, "bad_arguments",
+                            "Give at least one of --thickness, --height, --bulge, --kind, --beam and the curtain options.");
     }
     std::optional<double> height;
     if (!options.height.empty() && !parseHeight(options.height, height)) {
@@ -224,12 +325,21 @@ Answer wallSet(const RunContext& context, const SetOptions& options) {
     if (!options.kind.empty()) {
         kind = wallKindFromName(options.kind);
         if (!kind) {
-            return badArguments(name, "bad_arguments", "--kind is solid or open.");
+            return badArguments(name, "bad_arguments", "--kind is solid, open or curtain.");
         }
     }
     std::optional<double> beam;
     if (!options.beam.empty() && !parseHeight(options.beam, beam)) {
         return badArguments(name, "bad_arguments", "The beam must be a number in metres, or none.");
+    }
+    Answer refused;
+    std::optional<PartAsset> mullionAsset;
+    std::optional<PartAsset> panelAsset;
+    if (!checkCurtainMaterial(name, context, options.library, options.frameMaterial, refused) ||
+        !checkCurtainMaterial(name, context, options.library, options.glassMaterial, refused) ||
+        !readCurtainAsset(name, context, options.library, options.mullionAsset, mullionAsset, refused) ||
+        !readCurtainAsset(name, context, options.library, options.panelAsset, panelAsset, refused)) {
+        return refused;
     }
     return editProject(name, context, options.project, [&](Document& document) {
         auto group = std::make_unique<CommandGroup>("Change wall");
@@ -242,14 +352,41 @@ Answer wallSet(const RunContext& context, const SetOptions& options) {
         if (!options.height.empty()) {
             group->add(std::make_unique<SetWallHeightCommand>(options.id, height));
         }
-        if (kind || !options.beam.empty()) {
+        if (kind || !options.beam.empty() || options.curtainGiven()) {
             const Floor* floor = findFloorContaining(document.plan(), options.id);
             const Wall* current = floor == nullptr ? nullptr : findWall(*floor, options.id);
             if (current == nullptr) {
                 return failure(name, fail(ErrorCode::NotFound, "There is no wall " + options.id + "."));
             }
-            group->add(std::make_unique<SetWallKindCommand>(options.id, kind.value_or(current->kind),
-                                                            options.beam.empty() ? current->beam : beam));
+            const WallKind newKind = kind.value_or(current->kind);
+            std::optional<double> keptBeam = options.beam.empty() ? current->beam : beam;
+            std::optional<CurtainGrid> grid;
+            if (newKind == WallKind::Curtain) {
+                CurtainGrid values = current->kind == WallKind::Curtain ? curtainGridOf(*current) : CurtainGrid{};
+                if (options.mullionSpacing) {
+                    values.mullionSpacing = *options.mullionSpacing;
+                }
+                if (options.transomSpacing) {
+                    values.transomSpacing = *options.transomSpacing;
+                }
+                if (options.mullionWidth) {
+                    values.mullionWidth = *options.mullionWidth;
+                }
+                if (options.mullionDepth) {
+                    values.mullionDepth = *options.mullionDepth;
+                }
+                applyCurtainMaterial(options.frameMaterial, values.frameMaterial);
+                applyCurtainMaterial(options.glassMaterial, values.glassMaterial);
+                applyCurtainAsset(options.mullionAsset, mullionAsset, values.mullionAsset);
+                applyCurtainAsset(options.panelAsset, panelAsset, values.panelAsset);
+                grid = values;
+                if (options.beam.empty()) {
+                    keptBeam.reset();
+                }
+            } else if (options.curtainGiven()) {
+                return badArguments(name, "bad_arguments", "The curtain options need a curtain wall: add --kind curtain.");
+            }
+            group->add(std::make_unique<SetWallKindCommand>(options.id, newKind, keptBeam, grid));
         }
         Answer failed;
         if (!runCommand(name, document, std::move(group), failed)) {
@@ -390,10 +527,38 @@ std::vector<CommandSpec> wallCommands() {
         sub.add_option("--height", options->height, "Own height of the wall in metres, or none to use the ceiling height.")
             ->type_name("metres|none");
         sub.add_option("--kind", options->kind,
-                       "What the wall is built as: solid, or open for a side with no wall, only columns and an optional beam.")
-            ->type_name("solid|open");
+                       "What the wall is built as: solid, open for a side with no wall, only columns and an optional beam, "
+                       "or curtain for a glass grid with mullions.")
+            ->type_name("solid|open|curtain");
         sub.add_option("--beam", options->beam, "Depth of a beam along the top of an open wall in metres, or none.")
             ->type_name("metres|none");
+        addLibraryOption(sub, options->library);
+        sub.add_option("--mullion-spacing", options->mullionSpacing,
+                       "Curtain walls: distance between mullions, centre to centre, 0.3 to 6 metres. Default: 1.5.")
+            ->type_name("metres");
+        sub.add_option("--transom-spacing", options->transomSpacing,
+                       "Curtain walls: distance between transoms, 0.3 to 6 metres, or 0 for none. Default: 0.")
+            ->type_name("metres");
+        sub.add_option("--mullion-width", options->mullionWidth,
+                       "Curtain walls: width of mullions and transoms seen from the front, 0.01 to 0.5 metres. Default: 0.05.")
+            ->type_name("metres");
+        sub.add_option("--mullion-depth", options->mullionDepth,
+                       "Curtain walls: depth of mullions and transoms across the wall, 0.02 to 1 metre. Default: 0.15.")
+            ->type_name("metres");
+        sub.add_option("--frame-material", options->frameMaterial,
+                       "Curtain walls: material id of the mullions, sill, head and spandrels, or none for the frame default.")
+            ->type_name("id|none");
+        sub.add_option("--glass-material", options->glassMaterial,
+                       "Curtain walls: material id of the glass, or none for the glass default.")
+            ->type_name("id|none");
+        sub.add_option("--mullion-asset", options->mullionAsset,
+                       "Curtain walls: a library asset, modelled as an upright bar, that replaces every mullion, or none "
+                       "for Plynth's mullions.")
+            ->type_name("id|none");
+        sub.add_option("--panel-asset", options->panelAsset,
+                       "Curtain walls: a library asset that replaces the glass in every cell of the grid, or none for "
+                       "Plynth's glass.")
+            ->type_name("id|none");
         return [options](const RunContext& context) { return wallSet(context, *options); };
     };
 

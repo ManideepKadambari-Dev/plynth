@@ -177,6 +177,9 @@ struct OpeningBuild {
     // (issue 113).
     std::optional<OpeningCurve> curve;
     bool ruined = false;
+    // Plan 0.4.1 (issue 112): the opening stands in a curtain wall's grid, so nothing is cut from a wall solid and
+    // it gets no casing or sill trim; its fill or asset and its threshold are built as usual.
+    bool uncut = false;
 
     bool operator==(const OpeningBuild&) const = default;
 };

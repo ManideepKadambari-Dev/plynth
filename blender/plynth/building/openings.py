@@ -15,12 +15,17 @@ OVERLAP = 1e-6
 
 
 # Cuts every opening out of its floor walls, one Boolean cutter at a time, and lays a threshold through every
-# doorway that reaches the floor.
+# doorway that reaches the floor. An opening in a curtain wall's grid ("uncut") has no wall solid to cut and only
+# gets its threshold.
 def run(ctx):
     for floor in ctx.params["floors"]:
         walls = ctx.state.get("walls_objects", {}).get(floor["id"])
         thresholds = []
         for opening in floor["openings"]:
+            if opening.get("uncut"):
+                if opening["threshold"]:
+                    thresholds.append(opening)
+                continue
             if walls is None:
                 report(ctx, "cut_failed", "error", "There are no walls to cut the opening into.", floor["id"],
                        opening["id"])
