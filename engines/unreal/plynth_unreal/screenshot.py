@@ -364,8 +364,8 @@ def strip_view(actor, eye, rotation, path):
         component.set_editor_property("capture_on_movement", False)
         component.set_editor_property("capture_source", capture_source())
         mode = ue.enum_value("SceneCapturePrimitiveRenderMode", "PRM_USE_SHOW_ONLY_LIST")
-        if mode is not None and ue.try_set(component, "primitive_render_mode", mode):
-            ue.try_set(component, "show_only_actors", [actor])
+        if mode is not None and show_only(component, actor):
+            ue.try_set(component, "primitive_render_mode", mode)
         ue.try_set(component, "always_persist_rendering_state", True)
         for _ in range(CAPTURES):
             component.capture_scene()
@@ -385,6 +385,18 @@ def strip_view(actor, eye, rotation, path):
             ue.actors().destroy_actor(capture_actor)
     return {"bright": sum(1 for value in values if value >= STRIP_BRIGHT), "peak": max(values),
             "mean": sum(values) / len(values)}
+
+
+# Puts the actor's parts on the capture's show only list and returns True, or False when the engine refuses.
+# The list cannot be set as a property on a spawned capture, so the engine's own call is used; with an empty
+# list the show only mode draws nothing and the picture is black.
+def show_only(component, actor):
+    try:
+        component.show_only_actor_components(actor)
+        return True
+    except Exception as error:
+        ue.warn("could not draw only the light strip actor, so the whole scene is drawn: %s" % error)
+        return False
 
 
 # Returns True when the level's sun is dim, which is how a night scene is lit.
