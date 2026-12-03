@@ -148,6 +148,64 @@ void applyMitre(const Floor& floor, const Wall& wall, const Point& point, bool a
     end.left = sameWay ? pathLeft : pathRight;
 }
 
+// How far a plain end runs past its point. A wall that ends on two walls in a line stops at their far face
+// at most, so it never shows on the outside of them.
+double endReach(const Floor& floor, const Wall& wall, bool atStart, double half)
+{
+    const detail::TEnd t = detail::tJunctionEnd(floor, wall, atStart);
+    if (!t.found || !t.stem) return half;
+    const double along = std::fabs(dot(t.outward, t.face));
+    if (along < 0.1) return half;
+    const double across = std::fabs(dot(rightOf(t.outward), t.face));
+    const double reach = (t.throughHalf - half * across) / along;
+    return reach >= half ? half : std::max(0.0, reach);
+}
+
+}
+
+// Looks at the end of a wall and says whether it is part of a T junction.
+detail::TEnd detail::tJunctionEnd(const Floor& floor, const Wall& wall, bool atStart)
+{
+    TEnd out;
+    const Point* point = findPoint(floor, atStart ? wall.from : wall.to);
+    if (!point) return out;
+    const std::vector<const Wall*> walls = wallsAt(floor, *point);
+    if (walls.size() != 3) return out;
+
+    Vec2 leaving[3];
+    double half[3] = {};
+    int self = -1;
+    for (int i = 0; i < 3; ++i) {
+        const Wall& w = *walls[static_cast<std::size_t>(i)];
+        if (!straightWall(w) || w.from == w.to) return out;
+        const WallCurve curve = wallCurve(floor, w);
+        if (!curve.valid) return out;
+        leaving[i] = leavingDirection(curve, w.from == point->id);
+        half[i] = w.thickness / 2.0;
+        if (&w == &wall) self = i;
+    }
+    if (self < 0) return out;
+
+    const double straight = -std::cos(2.0 * kPi / 180.0);
+    int first = -1;
+    int second = -1;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = i + 1; j < 3; ++j) {
+            if (dot(leaving[i], leaving[j]) >= straight) continue;
+            if (first >= 0) return out;
+            first = i;
+            second = j;
+        }
+    }
+    if (first < 0) return out;
+
+    out.found = true;
+    out.stem = self == 3 - first - second;
+    out.point = positionOf(*point);
+    out.outward = {-leaving[self].x, -leaving[self].y};
+    out.face = rightOf(leaving[first]);
+    out.throughHalf = std::min(half[first], half[second]);
+    return out;
 }
 
 // The bend of the wall between two positions.
@@ -418,7 +476,7 @@ std::vector<std::vector<Vec2>> detail::wallBandWith(const Floor& floor, const Wa
         start.along = along;
     } else {
         const Vec2 t = tangentAlong(path.curve, 0.0);
-        start.position = plus(path.centreLine.front(), t, -half);
+        start.position = plus(path.centreLine.front(), t, -(mitre ? endReach(floor, wall, true, half) : half));
         start.along = t;
         if (mitre) applyMitre(floor, wall, *from, true, path.curve, half, start);
     }
@@ -432,7 +490,7 @@ std::vector<std::vector<Vec2>> detail::wallBandWith(const Floor& floor, const Wa
         end.along = along;
     } else {
         const Vec2 t = tangentAlong(path.curve, path.curve.length);
-        end.position = plus(path.centreLine.back(), t, half);
+        end.position = plus(path.centreLine.back(), t, mitre ? endReach(floor, wall, false, half) : half);
         end.along = t;
         if (mitre) applyMitre(floor, wall, *to, false, path.curve, half, end);
     }

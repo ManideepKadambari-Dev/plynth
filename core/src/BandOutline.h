@@ -49,6 +49,20 @@ std::vector<Vec2> bandAround(const std::vector<Vec2>& line, double half, const B
 // thickness.
 std::vector<std::vector<Vec2>> wallBandWith(const Floor& floor, const Wall& wall, bool mitre);
 
+// How a wall end sits at a T junction: exactly three straight walls meet at a point and two of them run on in
+// one line (the through walls). The third is the stem.
+struct TEnd {
+    bool found = false;
+    bool stem = false;        // the wall asked about is the stem
+    Vec2 point;               // the shared point, on the centre line of both through walls
+    Vec2 outward;             // from the wall's body toward and past the point
+    Vec2 face;                // unit vector across the through walls
+    double throughHalf = 0.0; // half the thickness of the thinner through wall
+};
+
+// Looks at the end of a wall (its from end when atStart) and says whether it is part of a T junction.
+TEnd tJunctionEnd(const Floor& floor, const Wall& wall, bool atStart);
+
 // The shortest distance from a position to a polygon's outline, 0 when the position is inside it.
 inline double distanceToPolygon(Vec2 position, const std::vector<Vec2>& polygon)
 {

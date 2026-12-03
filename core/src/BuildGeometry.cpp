@@ -49,6 +49,7 @@ struct WallInfo {
     double half = 0.0;
     std::vector<Vec2> line; // the drawn centre line, plan coordinates
     std::vector<std::vector<Vec2>> bands; // the band outlines, world coordinates
+    std::vector<Vec2> splits;             // where a merged face is cut again, world coordinates
 };
 
 // Turns a world point into a plan point and back; the two are the same flip.
@@ -128,6 +129,35 @@ std::vector<Vec2> splitAtVertices(const std::vector<Vec2>& ring, const std::vect
             out.push_back(v);
             last = offset;
         }
+    }
+    return out;
+}
+
+// The points where the faces of a wall's solid are cut again after the union: its band corners, except the
+// corners of an end that runs past a T junction's point, which lie on the other walls' faces and would cut them
+// away from the junction. Each through wall of a T junction adds the points where its faces cross the junction,
+// the one place the faces of the two walls change.
+std::vector<Vec2> splitPoints(const Floor& floor, const Wall& wall, const std::vector<std::vector<Vec2>>& bands)
+{
+    std::vector<detail::TEnd> ends;
+    for (const bool atStart : {true, false}) {
+        const detail::TEnd t = detail::tJunctionEnd(floor, wall, atStart);
+        if (t.found) ends.push_back(t);
+    }
+    std::vector<Vec2> out;
+    for (const std::vector<Vec2>& band : bands) {
+        for (const Vec2& v : band) {
+            const Vec2 p = flipped(v);
+            const bool past = std::any_of(ends.begin(), ends.end(), [&](const detail::TEnd& t) {
+                return detail::dot({p.x - t.point.x, p.y - t.point.y}, t.outward) > kClose;
+            });
+            if (!past) out.push_back(v);
+        }
+    }
+    for (const detail::TEnd& t : ends) {
+        if (t.stem) continue;
+        out.push_back(flipped(detail::plus(t.point, t.face, wall.thickness / 2.0)));
+        out.push_back(flipped(detail::plus(t.point, t.face, -wall.thickness / 2.0)));
     }
     return out;
 }
@@ -467,6 +497,7 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
             info.bands.push_back(std::move(world));
         }
         if (info.bands.empty() || info.line.size() < 2) continue;
+        info.splits = splitPoints(floor, *wall, info.bands);
         infos.push_back(std::move(info));
     }
     if (infos.empty()) return {};
@@ -487,8 +518,8 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
         for (const WallInfo* info : group) {
             for (const std::vector<Vec2>& band : info->bands) {
                 subject.push_back(toPath(band));
-                vertices.insert(vertices.end(), band.begin(), band.end());
             }
+            vertices.insert(vertices.end(), info->splits.begin(), info->splits.end());
         }
         Clipper2Lib::PathsD taller;
         for (const WallInfo& info : infos) {
