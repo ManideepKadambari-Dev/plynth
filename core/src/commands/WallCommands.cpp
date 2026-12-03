@@ -181,6 +181,9 @@ Status RemoveWallCommand::apply(Project& project)
     for (const Awning& a : floor->awnings) {
         if (a.wall == wallId_) return fail(ErrorCode::InUse, "The wall " + wallId_ + " has the awning " + a.id + " on it.");
     }
+    for (const BayWindow& b : floor->bayWindows) {
+        if (b.wall == wallId_) return fail(ErrorCode::InUse, "The wall " + wallId_ + " has the bay window " + b.id + " on it.");
+    }
     const auto it = std::find_if(floor->walls.begin(), floor->walls.end(), [&](const Wall& w) { return w.id == wallId_; });
     floorId_ = floor->id;
     index_ = static_cast<std::size_t>(it - floor->walls.begin());

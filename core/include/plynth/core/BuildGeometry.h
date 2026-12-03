@@ -118,8 +118,18 @@ struct OpeningCorner {
     Id point;           // the corner point
     double u = 0.0;     // the corner point's u in this opening's own box
     double reach = 0.0; // how far past the corner point, along this wall, its cut goes
+    std::optional<double> post; // width of the post at the corner (issue 130); empty is glass to glass
 
     bool operator==(const OpeningCorner&) const = default;
+};
+
+// The circle of a curved wall an opening stands on (issue 109), in world metres. Blender bends Plynth's own fills
+// along it; catalog assets stay as they are.
+struct OpeningCurve {
+    Vec2 centre;
+    double radius = 0.0;
+
+    bool operator==(const OpeningCurve&) const = default;
 };
 
 // One opening as the build makes it.
@@ -163,6 +173,10 @@ struct OpeningBuild {
     OpeningFit fit = OpeningFit::Stretch;
     double depth = 0.0;
     bool plynthFrame = false;
+    // Plan 0.4.1. curve is set on a curved wall (issue 109). ruined: no fill and no catalog asset is built in it
+    // (issue 113).
+    std::optional<OpeningCurve> curve;
+    bool ruined = false;
 
     bool operator==(const OpeningBuild&) const = default;
 };

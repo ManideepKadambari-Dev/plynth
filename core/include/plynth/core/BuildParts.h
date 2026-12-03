@@ -4,6 +4,7 @@
 #include "BuildProblem.h"
 #include "Collision.h"
 #include "MaterialDefaults.h"
+#include "OpeningAssets.h"
 #include "Plan.h"
 #include "Project.h"
 #include "Trim.h"
@@ -133,12 +134,27 @@ struct PartInput {
     PartAssetLookup asset;                // empty when there is no library: catalog assets are not used
 };
 
+// A catalog asset a maker places instead of, or beside, its own parts (PartAssets.h, issue 149). The worker places
+// each one like an opening asset.
+struct PartAssetPlacement {
+    Id part;
+    std::string kind;    // the host's plynth_kind
+    std::string role;
+    std::string object;  // <floor>_<part>_<Role>_<NN>, NN from 01
+    OpeningAssetBuild build;
+    std::vector<ItemMaterial> materials;
+    std::vector<std::string> hiddenParts;
+
+    bool operator==(const PartAssetPlacement&) const = default;
+};
+
 // What a maker gives for one call.
 struct PartOutput {
     std::vector<BuildPart> parts;
     std::vector<RoofCut> roofCuts;
     std::vector<StripLight> lights;
     std::vector<BuildProblem> problems;
+    std::vector<PartAssetPlacement> assets; // placements a maker gives instead of, or beside, its own parts
 };
 
 // The export group a maker's parts go to by default (ExportGroups.h): "structure" (walls, windows and doors) or

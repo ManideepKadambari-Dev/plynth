@@ -56,6 +56,7 @@ struct FloorRemovals {
     std::set<Id> awnings;
     std::set<Id> bands;
     std::set<Id> lightWells;
+    std::set<Id> bayWindows;
     std::set<Id> flats;
 };
 
@@ -110,6 +111,11 @@ void addFloorRemovals(const Floor& floor, FloorRemovals& named, DeleteSet& remov
         if (!named.awnings.count(a.id) && !named.walls.count(a.wall)) continue;
         removes.awnings.push_back(a.id);
         group.add(std::make_unique<RemoveAwningCommand>(a.id));
+    }
+    for (const BayWindow& b : floor.bayWindows) {
+        if (!named.bayWindows.count(b.id) && !named.walls.count(b.wall)) continue;
+        removes.bayWindows.push_back(b.id);
+        group.add(std::make_unique<RemoveBayWindowCommand>(b.id));
     }
     for (const FacadeBand& b : floor.bands) {
         if (!named.bands.count(b.id)) continue;
@@ -301,10 +307,12 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
             named.bands.insert(id);
         } else if (findLightWell(*found, id)) {
             named.lightWells.insert(id);
+        } else if (findBayWindow(*found, id)) {
+            named.bayWindows.insert(id);
         } else {
             return refuse(ErrorCode::NotFound, "The id " + id +
                                                    " is not a point, wall, room, opening, item, stair, light, light strip, "
-                                                   "canopy, deck, railing, dormer, cladding zone, slat screen, column, pergola, awning, band, light well or site element.");
+                                                   "canopy, deck, railing, dormer, cladding zone, slat screen, column, pergola, awning, band, light well, bay window or site element.");
         }
     }
 

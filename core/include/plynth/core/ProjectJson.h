@@ -34,6 +34,9 @@ using Json = nlohmann::ordered_json;
 // Version 11 adds the 0.4.0 objects and keys (columns, open and curtain wall kinds, below ground floors, light wells, down stairs,
 // awnings, pergolas, bands, opening surrounds and the large door fills), all optional and written only when used; the step from 10
 // adds nothing.
+// Plan 0.4.1 adds optional keys to version 11 of the plan (part assets, curtain walls, lifts, corner windows, bay windows, "ruin"
+// and "surface_uvs") and to version 8 of the project ("quality_target" and "look"), all written only when used, so a file that uses none
+// has the same bytes as before and an older Plynth refuses a file that uses one. The release bumps the plan to 12 and the project to 9.
 // The plan is written as version 11 and the project as version 8 once the steps below are in; every older version
 // stays readable for ever (docs/COMPATIBILITY.md), with a saved file of each kept under tests/data/formats/.
 // The schema for the current version is schema/plan.schema.json and schema/project.schema.json; older

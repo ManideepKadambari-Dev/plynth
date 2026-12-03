@@ -215,7 +215,7 @@ TEST_CASE("ids of the new objects are found, taken and new ids avoid them", "[co
     CHECK_FALSE(idInUse(p.plan, fresh));
     CHECK(wallKindFromName(wallKindName(WallKind::Open)) == WallKind::Open);
     CHECK(bandKindFromName(bandKindName(BandKind::Cornice)) == BandKind::Cornice);
-    CHECK_FALSE(wallKindFromName("curtain").has_value());
+    CHECK_FALSE(wallKindFromName("glass").has_value());
 }
 
 TEST_CASE("deleting the new objects removes them and undo puts them back", "[core][plan][commands][plan040]")

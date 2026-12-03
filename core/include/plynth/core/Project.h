@@ -3,6 +3,7 @@
 #include "ExportBudget.h"
 #include "FinishSettings.h"
 #include "Lighting.h"
+#include "LookSettings.h"
 #include "MaterialDefaults.h"
 #include "Plan.h"
 #include "Status.h"
@@ -63,6 +64,9 @@ struct ProjectSettings {
     VariationSettings variation; // project.json "variation" (format 6)
     Lighting lighting;           // project.json "lighting" (format 8)
     ExportBudget budget;         // project.json "budget" (format 8, optional, always written)
+    // Plan 0.4.1, optional keys of project format 8, written only when used.
+    std::string qualityTarget = "full"; // "quality_target", written only when not "full" (QualityTargets.h)
+    LookSettings look;                  // "look", written only when not the defaults
 
     bool operator==(const ProjectSettings&) const = default;
 };

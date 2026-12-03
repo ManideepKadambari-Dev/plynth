@@ -50,6 +50,8 @@ inline constexpr std::string_view kAwningIdPrefix = "aw";
 inline constexpr std::string_view kBandIdPrefix = "bd";
 inline constexpr std::string_view kLightWellIdPrefix = "lw";
 inline constexpr std::string_view kFrameIdPrefix = "fr";
+// Plan 0.4.1.
+inline constexpr std::string_view kBayWindowIdPrefix = "bw";
 
 // The characters a new id has after its prefix: digits and lower case letters without i, l, o and u, so none
 // looks like another.
@@ -121,10 +123,61 @@ struct CladdingZone {
     bool operator==(const CladdingZone&) const = default;
 };
 
-// What a wall is built as. Names in files: "solid", "open".
+// The size of a placed asset in metres, copied from the catalog when it is placed or swapped, so the
+// footprint, fit and overlap work without the library (a project moved to another machine). width runs along
+// the asset's own x, depth along its own y (back to front), height up. All above zero.
+struct ItemSize {
+    double width = 0.0;
+    double depth = 0.0;
+    double height = 0.0;
+
+    bool operator==(const ItemSize&) const = default;
+};
+
+// A library material put on one material slot of a placed asset (plan format 9). slot is the material's name in
+// the asset (AssetInfo::materials), material a materials catalog id.
+struct ItemMaterial {
+    std::string slot;
+    std::string material;
+
+    bool operator==(const ItemMaterial&) const = default;
+};
+
+inline constexpr std::size_t kMaxItemSlotLength = 128;
+
+// A catalog asset that replaces a Plynth part, or one role of it (PartAssets.h, issue 149). The rules of StairAsset
+// without top: id is an assets catalog id, size is copied from the catalog when it is set (so the fit is known
+// without the library), materials and hiddenParts are its look with the rules of an item's. Swapping to another id
+// clears the look.
+struct PartAsset {
+    std::string id;
+    ItemSize size;
+    std::vector<ItemMaterial> materials;
+    std::vector<std::string> hiddenParts;
+
+    bool operator==(const PartAsset&) const = default;
+};
+
+// What a wall is built as. Names in files: "solid", "open", "curtain".
 // Solid: as before. Open: bounds rooms and carries the slab and roof, but no wall is built (no solid, faces, trim,
-// collision or openings); a beam may run along its top.
-enum class WallKind { Solid, Open };
+// collision or openings); a beam may run along its top. Curtain: a glass grid with mullions instead of a solid
+// (CurtainWalls.h); isSolidWall is false for it.
+enum class WallKind { Solid, Open, Curtain };
+
+// The grid of a curtain wall (issue 112). Spacings are centre to centre in metres; transomSpacing 0 means no
+// transoms. A catalog asset may replace the mullions or the glass panels (PartAssets.h).
+struct CurtainGrid {
+    double mullionSpacing = 1.5;
+    double transomSpacing = 0.0;
+    double mullionWidth = 0.05;
+    double mullionDepth = 0.15;
+    std::optional<std::string> frameMaterial;
+    std::optional<std::string> glassMaterial;
+    std::optional<PartAsset> mullionAsset; // "mullion_asset", role "mullion", fit Run along each mullion and transom
+    std::optional<PartAsset> panelAsset;   // "panel_asset", role "panel", fit Panel in each grid cell
+
+    bool operator==(const CurtainGrid&) const = default;
+};
 
 // A wall between two points of the same floor.
 // bulge bends the wall into a circular arc: the signed distance in metres from the middle of the straight
@@ -145,6 +198,7 @@ struct Wall {
     // Optional, no format change (absent = as before).
     WallKind kind = WallKind::Solid;    // "kind", written only when not solid
     std::optional<double> beam;         // "beam", open walls only: depth of a beam under the ceiling along the wall
+    std::optional<CurtainGrid> curtain; // "curtain", curtain walls only; empty uses the defaults of CurtainGrid
 
     bool operator==(const Wall&) const = default;
 };
@@ -207,6 +261,7 @@ struct OpeningSurround {
     std::optional<std::string> profile;
     bool bottom = true;                // false leaves the bottom off (a door, or a sill below)
     std::optional<std::string> material;
+    std::optional<PartAsset> asset;    // "asset", role "surround", fit Box round the opening's outer outline
 
     bool operator==(const OpeningSurround&) const = default;
 };
@@ -246,19 +301,14 @@ struct Opening {
     OpeningTrim trim;
     std::optional<double> depth;
     std::optional<OpeningSurround> surround; // "surround", written only when set (optional, no format change)
+    // Plan 0.4.1, optional. corner true joins this window with the window on the other wall at the corner
+    // (issue 130). cornerPost is the width of a post at the corner, empty is glass to glass. cornerPostAsset is
+    // role "corner_post", fit Post, and needs cornerPost.
+    bool corner = false;                       // "corner"
+    std::optional<double> cornerPost;          // "corner_post"
+    std::optional<PartAsset> cornerPostAsset;  // "corner_post_asset"
 
     bool operator==(const Opening&) const = default;
-};
-
-// The size of a placed asset in metres, copied from the catalog when it is placed or swapped, so the
-// footprint, fit and overlap work without the library (a project moved to another machine). width runs along
-// the asset's own x, depth along its own y (back to front), height up. All above zero.
-struct ItemSize {
-    double width = 0.0;
-    double depth = 0.0;
-    double height = 0.0;
-
-    bool operator==(const ItemSize&) const = default;
 };
 
 // One parameter value of a placed generator (Generators.h): a number (lengths in metres, angles in degrees,
@@ -282,17 +332,6 @@ struct GeneratorUse {
 
     bool operator==(const GeneratorUse&) const = default;
 };
-
-// A library material put on one material slot of a placed asset (plan format 9). slot is the material's name in
-// the asset (AssetInfo::materials), material a materials catalog id.
-struct ItemMaterial {
-    std::string slot;
-    std::string material;
-
-    bool operator==(const ItemMaterial&) const = default;
-};
-
-inline constexpr std::size_t kMaxItemSlotLength = 128;
 
 // A catalog asset a stair is built from instead of its type's steps (plan format 9, StairAssets.h). id is an
 // assets catalog id. size is the asset's size when it was put on (AssetInfo::size), kept in the plan like an
@@ -590,6 +629,7 @@ struct Column {
     double capital = 0.0;              // height of a capital block at the top, 0 none
     double rotation = 0.0;
     std::optional<std::string> material;
+    std::optional<PartAsset> asset;    // "asset", role "column", fit Post
 
     bool operator==(const Column&) const = default;
 };
@@ -613,6 +653,10 @@ struct Pergola {
     std::optional<std::string> covering; // "slats" (battens) or "glass" (a pane on the rafters); empty none
     std::optional<std::string> material;
     std::optional<std::string> postMaterial;
+    // "asset", role "pergola", fit Box over the outline's rectangle along the rafters (only for a rectangular
+    // outline, otherwise part_asset_cannot_fit). "post_asset", role "post", fit Post at every post place.
+    std::optional<PartAsset> asset;
+    std::optional<PartAsset> postAsset;
 
     bool operator==(const Pergola&) const = default;
 };
@@ -631,6 +675,7 @@ struct Awning {
     std::string style = "sloped";
     std::optional<std::string> material;
     std::optional<std::string> frameMaterial;
+    std::optional<PartAsset> asset;    // "asset", role "awning", fit Box over span, projection and drop
 
     bool operator==(const Awning&) const = default;
 };
@@ -648,6 +693,7 @@ struct FacadeBand {
     double profileDepth = 0.1;
     std::vector<Id> walls;             // empty: every outside face of the floor's solid walls
     std::optional<std::string> material;
+    std::optional<PartAsset> asset;    // "asset", role "band", fit Run along every straight piece of the band
 
     bool operator==(const FacadeBand&) const = default;
 };
@@ -661,8 +707,34 @@ struct LightWell {
     double wallThickness = 0.2;
     bool grating = false;
     std::optional<std::string> material;
+    std::optional<PartAsset> gratingAsset; // "grating_asset", role "grating", fit Box over the well's top; needs grating
 
     bool operator==(const LightWell&) const = default;
+};
+
+// A bay window standing out from a wall (BayWindows.h, issue 131). shape names an entry of the bay shape registry,
+// built in "canted", "box" and "bow".
+struct BayWindow {
+    Id id;
+    Id wall;
+    std::optional<WallSide> side;      // empty: the face that looks into no room
+    double offset = 0.0;               // centre along the wall, like an opening's
+    double width = 2.4;                // at the wall
+    double projection = 0.8;
+    std::string shape = "canted";
+    double angle = 45.0;               // canted sides, degrees from the wall
+    double base = 0.0;                 // bottom of the bay above the floor's level; above 0 is an oriel
+    double sill = 0.5;                 // glass bottom above base
+    double height = 1.6;               // glass height on each floor
+    std::optional<Id> toFloor;         // the highest floor it runs through; empty: this floor only
+    std::string roofType = "hip";      // a roof type; "flat" gives a sill top
+    double roofPitch = 30.0;
+    std::optional<std::string> material;
+    std::optional<std::string> roofMaterial;
+    std::optional<std::string> frameMaterial;
+    std::optional<PartAsset> asset;    // "asset", role "bay", fit Box over the whole bay
+
+    bool operator==(const BayWindow&) const = default;
 };
 
 // One storey. image is a path in UTF-8 with forward slashes, relative to the project folder
@@ -697,6 +769,8 @@ struct Floor {
     std::vector<Awning> awnings;         // "awnings"
     std::vector<FacadeBand> bands;       // "bands"
     std::vector<LightWell> lightWells;   // "light_wells"
+    // Plan 0.4.1.
+    std::vector<BayWindow> bayWindows;   // "bay_windows"
 
     bool operator==(const Floor&) const = default;
 };
@@ -795,6 +869,9 @@ struct RoofSection {
     bool operator==(const RoofSection&) const = default;
 };
 
+// What a stair core is. Names in files: "stair" (written as nothing), "lift".
+enum class CoreKind { Stair, Lift };
+
 // A stair core: walls round a stair that run through a range of floors, with a door on each floor and one shaft
 // cut through every slab in the range (StairCores.h). outline is a simple polygon in plan metres, at least three
 // points, the first not repeated, along the centre line of the walls. fromFloor and toFloor are floor ids, the
@@ -811,6 +888,14 @@ struct StairCore {
     int doorEdge = 0;
     double doorWidth = 0.9;
     double doorHeight = 2.1;
+    // Plan 0.4.1, written only for a lift (issue 112). pitDepth goes below the lowest floor's level, overrun above
+    // the highest floor's ceiling through its roof, car puts a lift car at the lowest floor.
+    CoreKind kind = CoreKind::Stair;   // "kind"
+    double pitDepth = 1.2;             // "pit_depth"
+    double overrun = 1.0;              // "overrun"
+    bool car = true;                   // "car"
+    std::optional<PartAsset> liftDoorAsset; // "lift_door_asset", role "lift_door", fit Box in each floor's door
+    std::optional<PartAsset> carAsset;      // "car_asset", role "car", fit Box inside the shaft
 
     bool operator==(const StairCore&) const = default;
 };
@@ -834,8 +919,34 @@ struct FacadeFrame {
     bool top = true;
     bool bottom = true;
     std::optional<std::string> material;
+    std::optional<PartAsset> asset;    // "asset", role "frame", fit Box
 
     bool operator==(const FacadeFrame&) const = default;
+};
+
+// A ruined version of the whole building, the same each time for the same seed (Ruins.h, issue 113).
+struct Ruin {
+    int seed = 1;
+    double amount = 0.5;               // 0.05 to 1
+    bool roofs = true;                 // roofs and slabs broken too
+    bool glass = true;                 // glass and doors left out
+    bool rubble = true;
+    std::optional<PartAsset> rubbleAsset; // "rubble_asset", role "rubble", fit Scatter at every heap
+
+    bool operator==(const Ruin&) const = default;
+};
+
+// A texture placement change on one surface (SurfaceUvs.h, issue 148), named by its part slot (PartSlots.h, for
+// example "Wall_w3_Left" or "Floor_r2") so it survives rebuilds as the slot names do. Offsets are in metres along
+// the surface's U and V, rotation in degrees, tileSize is metres per repeat (empty: the material's).
+struct SurfaceUv {
+    std::string slot;
+    double offsetU = 0.0;
+    double offsetV = 0.0;
+    double rotation = 0.0;
+    std::optional<double> tileSize;
+
+    bool operator==(const SurfaceUv&) const = default;
 };
 
 // Everything the user marks on the plan. Saved as plan.json. Floors are listed from the lowest up.
@@ -854,6 +965,9 @@ struct Plan {
     std::vector<StairCore> stairCores;
     // Optional like stairCores: projecting frames over a range of floors.
     std::vector<FacadeFrame> frames;
+    // Plan 0.4.1, each written only when set or not empty.
+    std::optional<Ruin> ruin;              // "ruin"
+    std::vector<SurfaceUv> surfaceUvs;     // "surface_uvs", sorted by slot, each slot once
 
     bool operator==(const Plan&) const = default;
 };
@@ -888,6 +1002,10 @@ const StairCore* findStairCore(const Plan& plan, std::string_view id);
 // Finds a projecting frame by its id. Null when there is none.
 FacadeFrame* findFrame(Plan& plan, std::string_view id);
 const FacadeFrame* findFrame(const Plan& plan, std::string_view id);
+
+// Finds a bay window on a floor by its id. Null when there is none.
+BayWindow* findBayWindow(Floor& floor, std::string_view id);
+const BayWindow* findBayWindow(const Floor& floor, std::string_view id);
 
 // Find one object on a floor by its id. Null when there is none.
 Point* findPoint(Floor& floor, std::string_view id);
@@ -967,7 +1085,14 @@ bool isValidId(std::string_view id);
 // the library, is not part of the format; the build reports it.
 // Stair asset (format 9): id a well formed name; size sides finite and above 0; top finite, above 0 and at most
 // size.height; materials and hiddenParts by the rules of an item's; no asset on a ramp.
+// Plan 0.4.1: every PartAsset by checkPartAssetValues; the curtain grid, bay windows, lift fields, ruin and
+// surface placements by the check*Values of their own headers (CurtainWalls.h, BayWindows.h, StairCores.h, Ruins.h,
+// SurfaceUvs.h).
 Status checkPlan(const Plan& plan);
+
+// Checks one part asset: id well formed, size sides finite and above 0, materials and hiddenParts by the rules of an
+// item's. path is the JSON pointer of the asset, put into the problem's where.
+Status checkPartAssetValues(const PartAsset& asset, const std::string& path);
 
 // Find one plan format 8 object on a floor by its id. Null when there is none.
 Deck* findDeck(Floor& floor, std::string_view id);
@@ -1049,6 +1174,10 @@ std::optional<StairTurn> stairTurnFromName(std::string_view name);
 // The names used in files for a wall kind and a band kind, and the kind for a name. Empty for an unknown name.
 std::string_view wallKindName(WallKind kind);
 std::optional<WallKind> wallKindFromName(std::string_view name);
+
+// The names used in files for a core kind, and the kind for a name. Empty for an unknown name.
+std::string_view coreKindName(CoreKind kind);
+std::optional<CoreKind> coreKindFromName(std::string_view name);
 std::string_view bandKindName(BandKind kind);
 std::optional<BandKind> bandKindFromName(std::string_view name);
 

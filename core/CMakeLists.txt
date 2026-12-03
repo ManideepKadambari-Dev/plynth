@@ -195,6 +195,17 @@ add_library(plynth_core STATIC
     src/catalog/CatalogChecks.cpp
     src/catalog/MaterialRescan.cpp
     src/RecentProjects.cpp
+    src/PartAssets.cpp
+    src/commands/PartAssetCommands.cpp
+    src/RoundTowers.cpp
+    src/CurtainWalls.cpp
+    src/BayWindows.cpp
+    src/Ruins.cpp
+    src/QualityTargets.cpp
+    src/QualityCheck.cpp
+    src/LookSettings.cpp
+    src/commands/LookSettingsCommands.cpp
+    src/SurfaceUvs.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)
@@ -352,6 +363,36 @@ if(PLYNTH_PART_MAKER_SOURCES)
     target_compile_features(plynth_part_makers PUBLIC cxx_std_20)
     target_link_libraries(plynth_part_makers PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_part_makers>)
+endif()
+
+# Part asset hosts (PartAssets.h) register themselves the same way: one file each in src/parts/hosts/.
+file(GLOB PLYNTH_PART_ASSET_HOST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/parts/hosts/*.cpp)
+if(PLYNTH_PART_ASSET_HOST_SOURCES)
+    add_library(plynth_part_asset_hosts OBJECT ${PLYNTH_PART_ASSET_HOST_SOURCES})
+    target_include_directories(plynth_part_asset_hosts PRIVATE include src)
+    target_compile_features(plynth_part_asset_hosts PUBLIC cxx_std_20)
+    target_link_libraries(plynth_part_asset_hosts PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_part_asset_hosts>)
+endif()
+
+# Bay shapes (BayWindows.h) register themselves the same way: one file each in src/bays/shapes/.
+file(GLOB PLYNTH_BAY_SHAPE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/bays/shapes/*.cpp)
+if(PLYNTH_BAY_SHAPE_SOURCES)
+    add_library(plynth_bay_shapes OBJECT ${PLYNTH_BAY_SHAPE_SOURCES})
+    target_include_directories(plynth_bay_shapes PRIVATE include src)
+    target_compile_features(plynth_bay_shapes PUBLIC cxx_std_20)
+    target_link_libraries(plynth_bay_shapes PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_bay_shapes>)
+endif()
+
+# Quality targets (QualityTargets.h) register themselves the same way: one file each in src/quality/targets/.
+file(GLOB PLYNTH_QUALITY_TARGET_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/quality/targets/*.cpp)
+if(PLYNTH_QUALITY_TARGET_SOURCES)
+    add_library(plynth_quality_targets OBJECT ${PLYNTH_QUALITY_TARGET_SOURCES})
+    target_include_directories(plynth_quality_targets PRIVATE include src)
+    target_compile_features(plynth_quality_targets PUBLIC cxx_std_20)
+    target_link_libraries(plynth_quality_targets PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_quality_targets>)
 endif()
 
 # Column shapes (Columns.h) register themselves the same way: one file each in src/columns/shapes/.
