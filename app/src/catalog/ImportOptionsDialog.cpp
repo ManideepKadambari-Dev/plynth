@@ -64,7 +64,7 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& what, QWidget* parent) :
     for (int pixels = plynth::kMinBakeSize; pixels <= plynth::kMaxBakeSize; pixels *= 2)
         bake_->addItem(tr("%1 pixels").arg(pixels), pixels);
     bake_->setCurrentIndex(std::max(0, bake_->findData(last.bakeSize)));
-    const QString bakeTip = tr("Pixels across a texture made by baking a material. "Match the source" keeps the size of the largest image the material uses. Larger is sharper and slower.");
+    const QString bakeTip = tr("Pixels across a texture made by baking a material. Match the source keeps the size of the largest image the material uses. Larger is sharper and slower.");
     bake_->setToolTip(bakeTip);
     WheelGuard::guard(bake_);
     auto* bakeName = new QLabel(tr("Bake size"), this);

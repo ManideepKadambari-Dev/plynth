@@ -410,7 +410,7 @@ void FabImportDialog::addImportOptions(int index)
     row->setSpacing(t.unit() * 2);
     auto* name = new QLabel(tr("Bake size"), wrap);
     name->setFont(t.uiFont(t.sizeNormal()));
-    const QString bakeTip = tr("Pixels across a texture made by baking a material. "Match the source" keeps the size of the largest image the material uses. Larger is sharper and slower.");
+    const QString bakeTip = tr("Pixels across a texture made by baking a material. Match the source keeps the size of the largest image the material uses. Larger is sharper and slower.");
     name->setToolTip(bakeTip);
     row->addWidget(name, 1);
     auto* size = new QComboBox(wrap);
