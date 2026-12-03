@@ -9,13 +9,24 @@ MIN_GAIN = 0.85
 
 
 # Returns the share of triangles each distance version should keep, nearest first. A mesh with fewer than 60
-# triangles gets none, up to 500 one, up to 2000 two, and larger ones three.
-def lod_ratios(triangles):
+# triangles gets none, up to 500 one, up to 2000 two, and larger ones three; limit, when given, is the most it
+# gets (the quality target's lod_count).
+def lod_ratios(triangles, limit=None):
     ratios = ()
     for minimum, wanted in STEPS:
         if triangles >= minimum:
             ratios = wanted
-    return list(ratios)
+    ratios = list(ratios)
+    return ratios if limit is None else ratios[:max(int(limit), 0)]
+
+
+# Says whether a mesh of the class lod_class gives gets distance versions. With Nanite on (the default) only
+# see-through meshes get them, as the engine draws the others with Nanite. With Nanite off every mesh gets
+# them, except one that holds see-through faces beside solid ones.
+def wants_versions(kind, nanite=True):
+    if kind == "translucent":
+        return True
+    return not nanite and kind != "mixed"
 
 
 # Says whether a version with the new triangle count is simpler enough than the one before it to be worth

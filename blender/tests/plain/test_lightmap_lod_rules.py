@@ -83,6 +83,22 @@ class LodRuleTests(unittest.TestCase):
         self.assertEqual(lods.lod_class([], 100, 0), None)
         self.assertEqual(lods.lod_class(["item"], 0, 0), None)
 
+    # The quality target's count cuts the versions, 0 gives none, and no count keeps the rule's own.
+    def test_ratios_limited(self):
+        self.assertEqual(lods.lod_ratios(5000, 1), [0.5])
+        self.assertEqual(lods.lod_ratios(5000, 0), [])
+        self.assertEqual(lods.lod_ratios(5000, 7), lods.lod_ratios(5000))
+        self.assertEqual(lods.lod_ratios(100, 3), [0.5])
+
+    # With Nanite on only see-through meshes get versions; with it off every mesh but a mixed one does.
+    def test_wants_versions(self):
+        self.assertTrue(lods.wants_versions("translucent"))
+        for kind in ("furniture", None, "mixed"):
+            self.assertFalse(lods.wants_versions(kind))
+        for kind in ("translucent", "furniture", None):
+            self.assertTrue(lods.wants_versions(kind, nanite=False))
+        self.assertFalse(lods.wants_versions("mixed", nanite=False))
+
 
 if __name__ == "__main__":
     unittest.main()
