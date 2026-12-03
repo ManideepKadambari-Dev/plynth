@@ -119,12 +119,6 @@ bool quarterTurn(int degrees)
     return degrees == 0 || degrees == 90 || degrees == 180 || degrees == 270;
 }
 
-// Says whether a number is a power of two.
-bool powerOfTwo(int n)
-{
-    return n > 0 && (n & (n - 1)) == 0;
-}
-
 // Checks the parts of a request that need no catalog.
 Status checkRequest(const ImportRequest& request)
 {
@@ -140,8 +134,8 @@ Status checkRequest(const ImportRequest& request)
     if (!quarterTurn(request.rotateX) || !quarterTurn(request.rotateY)) {
         return fail(ErrorCode::InvalidValue, "The turns about X and Y must be 0, 90, 180 or 270 degrees.");
     }
-    if (request.bakeSize < kMinBakeSize || request.bakeSize > kMaxBakeSize || !powerOfTwo(request.bakeSize)) {
-        return fail(ErrorCode::InvalidValue, "The bake size must be a power of two from " + std::to_string(kMinBakeSize) +
+    if (!isValidBakeSize(request.bakeSize)) {
+        return fail(ErrorCode::InvalidValue, "The bake size must be 0 (match the source) or a power of two from " + std::to_string(kMinBakeSize) +
                                                  " to " + std::to_string(kMaxBakeSize) + " pixels.");
     }
     if (!request.id.empty()) {

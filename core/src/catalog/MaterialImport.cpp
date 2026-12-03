@@ -92,12 +92,6 @@ std::vector<std::string> withoutRepeats(const std::vector<std::string>& values)
     return out;
 }
 
-// Says whether a number is a power of two.
-bool isPowerOfTwo(int n)
-{
-    return n > 0 && (n & (n - 1)) == 0;
-}
-
 // The channels that may be given as a single value.
 bool takesValue(MapChannel channel)
 {
@@ -144,8 +138,8 @@ Status checkRequest(const MaterialImportRequest& request)
             return fail(ErrorCode::NotFound, "The " + std::string(mapChannelName(channel)) + " map " + pathToUtf8(file) + " was not found.");
         }
     }
-    if (request.bakeSize < kMinBakeSize || request.bakeSize > kMaxBakeSize || !isPowerOfTwo(request.bakeSize)) {
-        return fail(ErrorCode::InvalidValue, "The bake size must be a power of two from " + std::to_string(kMinBakeSize) + " to " +
+    if (!isValidBakeSize(request.bakeSize)) {
+        return fail(ErrorCode::InvalidValue, "The bake size must be 0 (match the source) or a power of two from " + std::to_string(kMinBakeSize) + " to " +
                                                  std::to_string(kMaxBakeSize) + " pixels.");
     }
     return {};

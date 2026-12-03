@@ -88,7 +88,7 @@
               "rotate_x": { "description": "Degrees, turned first, about the world X axis, for a model that lies on its back.", "enum": [0, 90, 180, 270] },
               "rotate_y": { "description": "Degrees, turned second, about the world Y axis.", "enum": [0, 90, 180, 270] },
               "triangle_warning": { "type": "integer", "minimum": 1 },
-              "bake_size": { "description": "Pixels across a material map rendered with Eevee over the material's UV square (catalog/AssetJobs.h, step material_maps).", "enum": [256, 512, 1024, 2048, 4096] },
+              "bake_size": { "description": "Pixels across a material map rendered with Eevee over the material's UV square (catalog/AssetJobs.h, step material_maps). 0 follows the largest image of each material, at least 2048 for a procedural one.", "enum": [0, 256, 512, 1024, 2048, 4096, 8192] },
               "surface_bake": { "description": "Bake materials that use object or generated coordinates over the model's own surface (UV map PlynthBake) instead of its UV square.", "type": "boolean" },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
             }
@@ -490,7 +490,7 @@
               },
               "output_folder": { "description": "An empty folder. The worker writes textures/<channel>.<ext> and thumb.png into it.", "type": "string", "minLength": 1 },
               "tile_size": { "description": "null: material.json's, otherwise 1 m square.", "oneOf": [{ "$ref": "#/definitions/tileSize" }, { "type": "null" }] },
-              "bake_size": { "description": "Pixels across a channel rendered with Eevee.", "enum": [256, 512, 1024, 2048, 4096] },
+              "bake_size": { "description": "Pixels across a channel rendered with Eevee. 0 follows the largest image the material reads, at least 2048 for a procedural one.", "enum": [0, 256, 512, 1024, 2048, 4096, 8192] },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
             }
           }
