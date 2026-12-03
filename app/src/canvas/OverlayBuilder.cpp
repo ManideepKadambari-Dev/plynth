@@ -786,8 +786,7 @@ OverlayBayWindow makeOverlayBayWindow(const plynth::Plan& plan, const plynth::Fl
         out.problem = true;
         sentences << QObject::tr("It stops below the floor it was set to reach.");
     }
-    out.tip = sentences.join(QLatin1Char('
-'));
+    out.tip = sentences.join(QLatin1Char('\n'));
     return out;
 }
 
