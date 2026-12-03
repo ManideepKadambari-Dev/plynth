@@ -170,6 +170,7 @@ Json projectInfoJson(const std::filesystem::path& folder, const Project& project
     result["export_mode"] = std::string(exportModeName(project.settings.exportMode));
     result["grid_size"] = project.settings.gridSize;
     result["defaults"] = defaultsJson(project.settings.defaults);
+    if (project.settings.qualityTarget != "full") result["quality_target"] = project.settings.qualityTarget;
     result["has_autosave"] = findAutosave(folder).exists;
     result["plan"] = std::move(plan);
     return result;
