@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <numbers>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace plynth {
 
@@ -32,6 +34,45 @@ Vec2 middleOf(const std::vector<Vec2>& ring)
     return {o.x + sx / (3.0 * twice), o.y + sy / (3.0 * twice)};
 }
 
+// The convex hull of a ring, anticlockwise, without points on a straight line.
+std::vector<Vec2> hullOf(std::vector<Vec2> points)
+{
+    std::sort(points.begin(), points.end(), [](Vec2 a, Vec2 b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    const auto turn = [](Vec2 o, Vec2 a, Vec2 b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
+    std::vector<Vec2> hull(2 * points.size());
+    std::size_t k = 0;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        while (k >= 2 && turn(hull[k - 2], hull[k - 1], points[i]) <= 0.0) --k;
+        hull[k++] = points[i];
+    }
+    for (std::size_t i = points.size() - 1, low = k + 1; i-- > 0;) {
+        while (k >= low && turn(hull[k - 2], hull[k - 1], points[i]) <= 0.0) --k;
+        hull[k++] = points[i];
+    }
+    hull.resize(k > 0 ? k - 1 : 0);
+    return hull;
+}
+
+// How far a point lies from the nearest edge of a ring.
+double distanceToRing(Vec2 p, const std::vector<Vec2>& ring)
+{
+    double best = 1e18;
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+        const Vec2 a = ring[i];
+        const Vec2 b = ring[(i + 1) % ring.size()];
+        const double dx = b.x - a.x;
+        const double dy = b.y - a.y;
+        const double len2 = dx * dx + dy * dy;
+        const double t = len2 > 0.0 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2, 0.0, 1.0) : 0.0;
+        best = std::min(best, std::hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
+    }
+    return best;
+}
+
+// Inward steps up to this deep are smoothed out of a dome's outline. Round walls joined end to end leave steps of a
+// few millimetres where their square ends overlap.
+constexpr double kDomeNotch = 0.02;
+
 // The outline of a dome and how far its middle lies inside each edge.
 struct DomeBase {
     std::vector<Vec2> ring;
@@ -47,6 +88,12 @@ DomeBase domeBaseOf(const WorldPolygon& section)
 {
     DomeBase out;
     out.ring = roofskeleton::withoutStraightPoints(section.outline);
+    if (out.ring.size() >= 3 && !roofskeleton::convexRing(out.ring)) {
+        std::vector<Vec2> hull = hullOf(out.ring);
+        const bool shallow = std::all_of(out.ring.begin(), out.ring.end(),
+                                         [&](Vec2 p) { return distanceToRing(p, hull) <= kDomeNotch; });
+        if (hull.size() >= 3 && shallow) out.ring = std::move(hull);
+    }
     if (out.ring.size() < 3) return out;
     out.middle = middleOf(out.ring);
     out.nearest = 1e18;
