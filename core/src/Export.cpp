@@ -10,6 +10,7 @@
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/GameplayData.h"
 #include "plynth/core/JobProgress.h"
+#include "plynth/core/PathLength.h"
 #include "plynth/core/catalog/LicensedItems.h"
 #include "plynth/core/catalog/MaterialCatalog.h"
 #include "plynth/core/ProjectFiles.h"
@@ -302,6 +303,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     std::vector<ExportGroup> groups = std::move(review.groups);
     report.groupNotes = review.notes;
+    {
+        std::vector<std::string> files;
+        for (const ExportGroup& g : groups) files.push_back(g.file);
+        const fs::path where = request.outputFolder.empty() ? exportFolder(request.projectFolder) : request.outputFolder;
+        if (report.status = checkExportPaths(request.projectFolder, where, files); !report.status.ok()) return report;
+    }
     report.kit.asked = unreal && request.kit;
     if (groups.empty()) {
         report.status = fail(ErrorCode::InvalidValue, "The exporter has no file to write.");

@@ -5,6 +5,7 @@ import bpy
 
 from . import CHANNEL_WORDS, Step, pascal, sanitize, unique_name
 from . import texture_budget
+from .. import pathfit
 from ..jobs import WorkerError
 from ..registry import EXPORT_STEPS
 
@@ -195,6 +196,19 @@ def write_entry(entry, folder, size, source):
                                      os.path.getsize(target), packed)
 
 
+# Cuts the name of every entry whose path in the folder would pass the Windows limit, as pathfit does, keeping
+# every name different. Names that fit are left as they are.
+def fit_names(plan, folder):
+    taken = {entry["name"].lower() for entry in plan}
+    for entry in plan:
+        fitted = pathfit.fit_name(folder, entry["name"])
+        if fitted == entry["name"]:
+            continue
+        stem, extension = os.path.splitext(fitted)
+        taken.discard(entry["name"].lower())
+        entry["name"] = unique_name(stem, taken) + extension
+
+
 # Names every image after its material, with the texture prefix of the job's profile. Pictures of the same
 # content are one file. With a texture budget in the job each picture is capped (a picture only small items use
 # by the small item cap) and written at a power of two; with shaping.pack_orm a material's occlusion,
@@ -217,6 +231,7 @@ def run(ctx):
     if shaping.get("pack_orm"):
         for entry in plan_orm(ctx.state["materials"], plan, prefix):
             entry["small"] = all(owner in small for owner in entry["users"])
+    fit_names(plan, os.path.join(ctx.params["output_folder"], ctx.params["textures_folder"]))
     ctx.state["texture_plan"] = plan
     if not ctx.params["write"]:
         return

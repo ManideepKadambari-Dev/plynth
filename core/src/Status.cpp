@@ -15,7 +15,7 @@ constexpr std::array kAllCodes = {
     ErrorCode::DatabaseError, ErrorCode::QualityFailed,    ErrorCode::GraphicsUnavailable, ErrorCode::RenderFailed,
     ErrorCode::UpdateNotAvailable, ErrorCode::UpdateNotInstalled, ErrorCode::UpdateBlocked, ErrorCode::UpdateInProgress,
     ErrorCode::SignatureInvalid, ErrorCode::NetworkFailed, ErrorCode::EngineNotFound, ErrorCode::EngineFailed,
-    ErrorCode::ChecksumFailed,
+    ErrorCode::ChecksumFailed, ErrorCode::PathTooLong,
 };
 
 }
@@ -64,6 +64,7 @@ std::string_view errorCodeName(ErrorCode code)
     case ErrorCode::EngineNotFound: return "engine_not_found";
     case ErrorCode::EngineFailed: return "engine_failed";
     case ErrorCode::ChecksumFailed: return "checksum_failed";
+    case ErrorCode::PathTooLong: return "path_too_long";
     }
     return "invalid_value";
 }
@@ -102,6 +103,7 @@ std::string_view errorCodeDescription(ErrorCode code)
     case ErrorCode::EngineNotFound: return "No running game engine editor answered, or not the one asked for.";
     case ErrorCode::EngineFailed: return "The game engine editor ran the import and it failed.";
     case ErrorCode::ChecksumFailed: return "A download did not match its published checksum, so it was deleted.";
+    case ErrorCode::PathTooLong: return "A file the build or export would write has a path longer than Windows allows (260 characters), so the project folder is too deep.";
     }
     return "";
 }

@@ -770,5 +770,5 @@ TEST_CASE("the engine and checksum error codes have names and descriptions", "[c
         CHECK_FALSE(errorCodeDescription(code).empty());
         CHECK(std::count(codes.begin(), codes.end(), code) == 1);
     }
-    CHECK(codes.back() == ErrorCode::ChecksumFailed);
+    CHECK(codes.back() == ErrorCode::PathTooLong);
 }
