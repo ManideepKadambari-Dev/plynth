@@ -485,7 +485,7 @@ TEST_CASE("bad requests are refused before Blender runs", "[core][materialimport
     r = f.request(set);
     r.bakeSize = 1000;
     REQUIRE(code(r) == ErrorCode::InvalidValue);
-    r.bakeSize = 8192;
+    r.bakeSize = 16384;
     REQUIRE(code(r) == ErrorCode::InvalidValue);
     r = f.request(set);
     r.maps = {{MapChannel::Normal, f.lib.tmp.path() / "in" / "missing.png"}};

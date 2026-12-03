@@ -5111,7 +5111,7 @@ Options:
 - `--scale <number>`: multiply the size of the model. Use it when the file has other units, for example `--scale 0.01` for a model drawn in centimetres.
 - `--rotate <0|90|180|270>`: turn the model about the vertical axis. Use it when the front of the model does not face the way Plynth expects (see the user guide).
 - `--rotate-x <0|90|180|270>`, `--rotate-y <0|90|180|270>`: turn the model about the X axis and then the Y axis, before `--rotate`. Use them for a model that lies on its back or its side, such as one made with Y up. Default: 0. `assets orient` does the same for an asset already in the library.
-- `--bake-size <pixels>`: the width of a material map that Blender makes by baking, a power of two from 256 to 4096. Default: 1024.
+- `--bake-size <pixels>`: the width of a material map that Blender makes by baking, 0 or a power of two from 256 to 8192. Default: 0, which makes each baked map as large as the largest image the material reads (4K stays 4K, 8K stays 8K), and at least 2048 for a material with no image. Only a new import changes an item already in the library.
 - `--no-surface-bake`: a material whose nodes use object or generated coordinates is normally baked over the model's own surface, so the maps look like the material did on the model. With this flag it is baked over the material's own UV square instead, which can look different and gives the warning `material_approximated`.
 - `--keep-original`: keep a zip after the import. Without it, an imported zip goes to the Windows Recycle Bin. Files and folders you point at are never touched, only zips.
 - `--importer <id>`: use this importer instead of the best match. `assets importers` lists the ids. An unknown id is `not_found`.
@@ -5132,7 +5132,7 @@ Problems with the model are warnings in the top level `warnings` list. The impor
 
 Cleanup warning codes: `high_polycount` (more triangles than the limit in the settings), `scale_suspicious` (largest side above 30 m or below 0.02 m), `missing_texture` (a texture file could not be found), `removed_objects` (cameras, lights or empties were removed), `unsupported_object`, `fbx_failed` (`asset.fbx`, which the app uses for the live 3D preview of the asset, could not be written; the asset itself is fine).
 
-Refusals: an ending no importer reads is `invalid_value` and names the endings. Text that is neither a file nor a BlenderKit address is `invalid_value` too. A rotation that is not 0, 90, 180 or 270 is `invalid_value`, and so is a `--bake-size` that is not a power of two from 256 to 4096. A file that Blender cannot turn into a model is `blender_failed` with the reason. No Blender is `blender_not_found`. No library is `no_library`. Nothing is left in the library after a failed import.
+Refusals: an ending no importer reads is `invalid_value` and names the endings. Text that is neither a file nor a BlenderKit address is `invalid_value` too. A rotation that is not 0, 90, 180 or 270 is `invalid_value`, and so is a `--bake-size` that is not 0 or a power of two from 256 to 8192. A file that Blender cannot turn into a model is `blender_failed` with the reason. No Blender is `blender_not_found`. No library is `no_library`. Nothing is left in the library after a failed import.
 
 ```json
 {"ok":false,"command":"assets import","error":{"code":"invalid_value","message":"The rotation must be 0, 90, 180 or 270 degrees."}}
@@ -5582,7 +5582,7 @@ Options:
 - `--map <channel=file>`: use this image for a channel. Repeat. The channels are `base_color`, `normal`, `roughness`, `metallic`, `opacity` and `occlusion`. It beats the file names and `material.json`.
 - `--value <channel=number>`: use a number from 0 to 1 for roughness, metallic, opacity or occlusion. Repeat. It beats `material.json`.
 - `--normal <auto|opengl|directx>`: the convention of the normal map. `auto` reads `gl` or `dx` from the file name and takes OpenGL when neither is there. DirectX maps get their green channel flipped. Maps are always stored as OpenGL.
-- `--bake-size <pixels>`: the size of images drawn from a `.blend` material that is not plain image textures. Default 1024. A power of two from 256 to 4096.
+- `--bake-size <pixels>`: the size of images drawn from a `.blend` material that is not plain image textures. Default 0, which follows the largest image the material reads (at least 2048 when it reads none). Otherwise a power of two from 256 to 8192.
 - `--keep`: keep a zip after the import. Without it the imported zip goes to the Windows Recycle Bin. Files and folders you point at are never touched.
 - `--skip-existing`: when the material's id is taken, skip it instead of making a new id.
 - `--importer <id>`, `--option <key=value>` and `--dry-run`: as for `assets import`. With `--dry-run` and one path the answer is the preview. With several paths it is `{"previews":[...]}` and each preview names its `source`.
