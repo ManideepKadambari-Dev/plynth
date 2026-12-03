@@ -33,6 +33,14 @@ on:
         description: Extra app options for one more screenshot, such as --view 3d --camera top.
         type: string
         default: ''
+      compiler_cache:
+        description: Use the compiler cache. Switch it off to time a true full build.
+        type: boolean
+        default: true
+      precompiled_headers:
+        description: Build with precompiled headers. Switch it off to time a build as it was before they were added.
+        type: boolean
+        default: true
       license_texts:
         description: Only download the license texts listed in installer/license-sources.json and upload them as license-texts. Builds nothing.
         type: boolean
@@ -73,7 +81,8 @@ jobs:
       # and saves no cache at all. It does read the compiler cache, which only main or the tag itself can have
       # written, since GitHub never lets a tag read the caches of other branches.
       CACHES: ${{ github.ref_type != 'tag' && 'true' || 'false' }}
-      COMPILER_CACHE: 'true'
+      COMPILER_CACHE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.compiler_cache) && 'false' || 'true' }}
+      PRECOMPILED_HEADERS: ${{ (github.event_name == 'workflow_dispatch' && !inputs.precompiled_headers) && 'OFF' || 'ON' }}
       PLYNTH_GATE: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'true' || 'false' }}
       PACKAGE_CONFIG: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'Release' || 'Debug' }}
       TEST_FILTER: ${{ inputs.tests }}
@@ -220,7 +229,8 @@ jobs:
       # and saves no cache at all. It does read the compiler cache, which only main or the tag itself can have
       # written, since GitHub never lets a tag read the caches of other branches.
       CACHES: ${{ github.ref_type != 'tag' && 'true' || 'false' }}
-      COMPILER_CACHE: 'true'
+      COMPILER_CACHE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.compiler_cache) && 'false' || 'true' }}
+      PRECOMPILED_HEADERS: ${{ (github.event_name == 'workflow_dispatch' && !inputs.precompiled_headers) && 'OFF' || 'ON' }}
       PLYNTH_GATE: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'true' || 'false' }}
       PACKAGE_CONFIG: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.config != 'debug')) && 'Release' || 'Debug' }}
       TEST_FILTER: ${{ inputs.tests }}

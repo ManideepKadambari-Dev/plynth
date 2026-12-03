@@ -82,6 +82,7 @@ add_executable(plynth_cli_tests
 )
 target_link_libraries(plynth_cli_tests PRIVATE plynth::cli Catch2::Catch2WithMain
     nlohmann_json::nlohmann_json nlohmann_json_schema_validator::validator)
+plynth_use_pch(plynth_cli_tests PchTests.h)
 target_compile_definitions(plynth_cli_tests PRIVATE
     PLYNTH_EXPECTED_VERSION="${PROJECT_VERSION}"
     PLYNTH_SCHEMA_DIR="${PROJECT_SOURCE_DIR}/schema"

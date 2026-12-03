@@ -11,6 +11,8 @@ if(MSVC)
     add_compile_options(/W4 /permissive- /utf-8)
 endif()
 
+include(cmake/PlynthPch.cmake)
+
 option(PLYNTH_BUILD_TESTS "Build the unit tests" ON)
 # The headless Unreal test starts a real Unreal Editor, so it is only added on a PC that asks for it.
 option(PLYNTH_UNREAL_TESTS "Add the headless Unreal Engine link test" OFF)
