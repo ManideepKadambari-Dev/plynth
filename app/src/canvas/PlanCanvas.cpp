@@ -557,6 +557,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     paintSlatScreens(painter);
     paintColumns(painter);
     paintAwnings(painter);
+    paintBands(painter);
     paintDormers(painter);
     paintLights(painter);
     paintDeckLabels(painter);
@@ -1073,6 +1074,29 @@ QString PlanCanvas::columnAt(const QPointF& scene) const
     return QString();
 }
 
+// The id of the band whose line passes within a few pixels of a scene point. The one drawn last wins.
+QString PlanCanvas::bandAt(const QPointF& scene) const
+{
+    const double reach = 4.0 / zoom_;
+    for (int i = static_cast<int>(overlay_.bands.size()) - 1; i >= 0; --i) {
+        for (const QPolygonF& line : overlay_.bands[i].lines) {
+            for (int k = 0; k + 1 < line.size(); ++k) {
+                const double dx = line[k + 1].x() - line[k].x();
+                const double dy = line[k + 1].y() - line[k].y();
+                const double len2 = dx * dx + dy * dy;
+                const double along =
+                    len2 > 0.0 ? std::clamp(((scene.x() - line[k].x()) * dx + (scene.y() - line[k].y()) * dy) / len2, 0.0, 1.0)
+                               : 0.0;
+                const double nx = line[k].x() + dx * along;
+                const double ny = line[k].y() + dy * along;
+                if (std::hypot(scene.x() - nx, scene.y() - ny) <= reach)
+                    return overlay_.bands[i].id;
+            }
+        }
+    }
+    return QString();
+}
+
 // Paints every column of the shown floor as a filled foot, the selected one amber and one with a problem dashed.
 void PlanCanvas::paintColumns(QPainter* painter)
 {
@@ -1095,6 +1119,26 @@ void PlanCanvas::paintColumns(QPainter* painter)
             painter->drawEllipse(view.map(entry.centre), 4.0, 4.0);
         else
             painter->drawPolygon(view.map(entry.outline));
+    }
+}
+
+// Paints every band of the shown floor as a line along the outside of its walls, a cornice dashed, the selected one amber.
+void PlanCanvas::paintBands(QPainter* painter)
+{
+    if (overlay_.bands.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    const qreal dash = t.proposalDash();
+    for (const OverlayBand& entry : overlay_.bands) {
+        const bool selected = selectionKind_ == SelectionKind::Band && entry.id == selectionId_;
+        QPen pen(selected ? t.signalAmber() : t.signalBlue(), selected ? 2.5 : 2.0);
+        if (entry.cornice)
+            pen.setDashPattern({dash, dash});
+        painter->setPen(pen);
+        painter->setBrush(Qt::NoBrush);
+        for (const QPolygonF& line : entry.lines)
+            painter->drawPolyline(view.map(line));
     }
 }
 

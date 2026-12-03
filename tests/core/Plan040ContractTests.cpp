@@ -82,6 +82,15 @@ Project projectWithEverything()
     w.depth = 2.0;
     w.grating = true;
     f.lightWells.push_back(w);
+    FacadeFrame frame;
+    frame.id = "fr1";
+    frame.wall = "w1";
+    frame.start = 0.5;
+    frame.end = 2.0;
+    frame.fromFloor = f.id;
+    frame.toFloor = f.id;
+    frame.material = "plaster";
+    p.plan.frames.push_back(frame);
     return p;
 }
 
@@ -112,6 +121,7 @@ TEST_CASE("plan 0.4.0 objects round trip through the plan file and fit the schem
     CHECK(json["floors"][0]["openings"][0].contains("surround"));
     CHECK(json["floors"][0]["stairs"][0]["down"] == true);
     for (const char* key : {"columns", "pergolas", "awnings", "bands", "light_wells"}) CHECK(json["floors"][0].contains(key));
+    CHECK(json.contains("frames"));
     CHECK(test::schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())).empty());
     const PlanRead read = planFromJson(json);
     test::requireOk(read.status);
@@ -123,7 +133,7 @@ TEST_CASE("a plan that uses none of the plan 0.4.0 objects writes none of their 
 {
     const Project p = test::squareProjectWithWalls();
     const Json json = planToJson(p.plan);
-    for (const char* key : {"columns", "pergolas", "awnings", "bands", "light_wells", "surround", "beam", "down"}) {
+    for (const char* key : {"columns", "pergolas", "awnings", "bands", "light_wells", "frames", "surround", "beam", "down"}) {
         INFO(key);
         CHECK_FALSE(hasKey(json, key));
     }
@@ -143,7 +153,7 @@ TEST_CASE("every sample plan reads and writes without a plan 0.4.0 key", "[core]
         INFO(file.string());
         test::requireOk(read.status);
         const Json written = planToJson(read.plan);
-        for (const char* key : {"columns", "pergolas", "awnings", "bands", "light_wells", "surround", "beam", "down"}) {
+        for (const char* key : {"columns", "pergolas", "awnings", "bands", "light_wells", "frames", "surround", "beam", "down"}) {
             INFO(key);
             CHECK(hasKey(written, key) == hasKey(original, key));
         }

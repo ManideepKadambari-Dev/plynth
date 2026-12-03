@@ -1732,6 +1732,149 @@ Lists the awning styles as `{"styles":[{"id":"box","name":"Box"},...]}`.
 | `awning_outside_wall` | warning | The range reaches past the wall, so the awning is cut to fit, or nothing is left and it is left out. |
 | `awning_style_unknown` | warning | The style is not known, so the sloped style is built. |
 
+### Bands and cornices
+
+A band is a moulding that runs along the outside faces of the walls of one floor: a string course between floors, a plinth, or a cornice under the roof. It follows the outside face of the solid walls (the faces that look into no room), so corners are mitred, curved walls and rounded corners are followed and it needs no wall list. It is broken where an opening reaches into its height (and a little wider when that opening has a surround), and where the walls are lower than the band. The band is one object, `<floor>_<id>_Band` (`_Cornice` for a cornice), with no collision of its own because the wall's covers it. A plan without bands is built as before.
+
+A band is a `band`, which sits with its bottom `--height` metres above the floor (half the ceiling height when you give none), or a `cornice`, which ends at the top of the walls. The shape comes from a trim profile (`trim profiles` lists them): `square` is a plain rectangle, `bevel` a chamfer, `rounded`, `classic`, `cove`, and `string_course` and `cornice` are classic mouldings. A profile from the library works too.
+
+A band entry looks like this:
+
+```json
+{"id":"bd1","floor":"f1","kind":"band","profile":"square","height":null,"profile_height":0.2,"profile_depth":0.1,"walls":[],"material":null,"problems":[]}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | `band` or `cornice`. |
+| `profile` | The trim profile id. |
+| `height` | The bottom of the band above the floor's level, or `null`: half the ceiling height for a band, the wall top for a cornice. |
+| `profile_height`, `profile_depth` | How tall the moulding is and how far it stands out from the wall. |
+| `walls` | The walls it runs along. Empty is every outside face of the floor. |
+| `material` | A library material, or `null` for the project's wall default. |
+| `problems` | The build problems about this band. |
+
+**Band problem codes.** The entry lists them, and `build --check` and the build report list them with the band as the `object`.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `band_wall_missing` | warning | A wall the band lists is gone. The band skips it, or is left out when none of its walls is left. Deleting a wall keeps the bands that list it. |
+| `band_no_face` | warning | Nothing of the band stands on this floor: no solid wall is tall enough for it, or openings cut every face away. It is left out. |
+| `band_profile_missing` | warning | The profile is not registered, so the square profile is used. |
+
+### band add
+
+Adds a band or cornice to a floor.
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | The floor. Default: the first floor. |
+| `--kind <band or cornice>` | Default `band`. |
+| `--profile <id>` | The trim profile. Default `square`. An unknown profile is `not_found`. |
+| `--height <metres>` | The bottom of the band above the floor, 0 to 100. Default: half the ceiling height. A cornice ends at the top of the walls unless you give it. |
+| `--profile-height <metres>`, `--profile-depth <metres>` | 0.02 to 2 and 0.01 to 1.5. Defaults 0.2 and 0.1. |
+| `--walls <id,id>` | The walls it runs along, separated by commas. Default: every outside face of the floor. |
+| `--material <id or none>` | A library material. |
+| `--library <folder>` | The library the material is checked in. Default: the one in the settings. |
+
+```
+plynth band add
+plynth band add --kind cornice --profile cornice --profile-height 0.3 --profile-depth 0.25
+plynth band add --profile string_course --height 2.9 --walls w1,w2
+```
+
+An unknown floor or wall is `not_found`, a bad value `invalid_value`, a kind that is not `band` or `cornice` `bad_arguments`. The answer is the band entry.
+
+### band set
+
+Changes a band. Give its id and at least one option of `band add`. What you leave out stays. `--wall-top` clears `--height`, `--all-walls` clears `--walls` and `--material none` clears the material. All changes are one step. An unknown band is `not_found`.
+
+```
+plynth band set bd1 --profile-height 0.3 --profile bevel
+plynth band set bd1 --all-walls --wall-top
+```
+
+### band remove
+
+Removes a band or cornice. An unknown band is `not_found`.
+
+```
+plynth band remove bd1
+```
+
+### band list
+
+Lists the bands of every floor, or of one floor with `--floor <id>`, as `{"bands":[...]}`.
+
+### Frames
+
+A frame is a deep open box that stands out from a span of a wall over one or more floors, as round a balcony or a group of windows on a modern villa or apartment block. It reaches from the level of the lowest floor to the top of the slab of the highest floor, so it joins the slabs it passes. It has two sides, and a top and a bottom when they are on. Put frames on some floors and not on others to get the staggered look. Frames belong to the plan, not to a floor; a plan without frames is built as before.
+
+A frame is the object `<id>_Frame`. When it stands out more than 0.05 m it also has collision, one box for each piece, and so does an opening surround that deep (one convex piece for each stretch of the frame).
+
+A frame entry looks like this:
+
+```json
+{"id":"fr1","wall":"w1","start":1.0,"end":3.0,"side":null,"from_floor":"f1","to_floor":"f2","depth":0.6,"thickness":0.3,"top":true,"bottom":true,"material":null,"problems":[]}
+```
+
+| Field | Meaning |
+|---|---|
+| `wall`, `start`, `end` | A wall of the lowest floor and the stretch of it, in metres along its centre line. The frame stands on that face at the same place on every floor. |
+| `side` | `left` or `right` seen from the wall's first point toward its second, or `null` for the face that looks into no room. |
+| `from_floor`, `to_floor` | The lowest and highest floor of the frame. |
+| `depth`, `thickness` | How far it stands out from the wall and the width of each side seen from the front. |
+| `top`, `bottom` | Whether those sides are there. |
+| `material` | A library material, or `null` for the project's wall default. |
+| `problems` | The build problems about this frame. |
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `frame_floor_missing` | warning | A floor of the frame is not in the plan, or the floors are the wrong way round. The frame is left out. |
+| `frame_wall_missing` | warning | The wall is not on the lowest floor. The frame is left out. |
+| `frame_outside_wall` | warning | The span reaches past the wall, so the frame is cut to fit, or nothing is left and it is left out. |
+
+### frame add
+
+Adds a frame.
+
+| Option | Meaning |
+|---|---|
+| `--wall <id>` | Required. The wall that gives the face and the span. |
+| `--start <metres>`, `--end <metres>` | The stretch of wall. Defaults 0 and 1. |
+| `--side <left or right or auto>` | The wall face. Default `auto`. |
+| `--from-floor <id>`, `--to-floor <id>` | The lowest and highest floor. Defaults: the floor of the wall, and the lowest floor. |
+| `--depth <metres>`, `--thickness <metres>` | 0.01 to 3 and 0.02 to 2. Defaults 0.6 and 0.3. |
+| `--top <on or off>`, `--bottom <on or off>` | Whether the top and bottom sides are there. Default `on`. |
+| `--material <id or none>` | A library material. |
+
+```
+plynth frame add --wall w1 --start 1 --end 3
+plynth frame add --wall w1 --start 1 --end 4 --to-floor f3 --depth 0.8 --bottom off
+```
+
+An unknown wall or floor is `not_found`, a bad value or floors the wrong way round `invalid_value`. The answer is the frame entry.
+
+### frame set
+
+Changes a frame. Give its id and at least one option of `frame add`. What you leave out stays. All changes are one step. An unknown frame is `not_found`.
+
+```
+plynth frame set fr1 --depth 1 --top off
+```
+
+### frame remove
+
+Removes a frame. An unknown frame is `not_found`.
+
+```
+plynth frame remove fr1
+```
+
+### frame list
+
+Lists the frames of the plan as `{"frames":[...]}`.
+
 ### Stair cores
 
 A stair core is the walls round a stair, running up through a range of floors. You give it an outline and the lowest and highest floor. On every floor of the range the build adds walls along the outline (the same walls as any other: thickness, material, trim, collision), a door in the middle of one edge, and cuts one shaft through every slab between the floors of the range. The stair inside is an ordinary stair. A stair that spans several floors or a landing is whatever `stair add` makes there; the core does not know about them.
@@ -2200,7 +2343,7 @@ plynth opening resize o2 --width 1 --height 1.5
 
 ### opening set
 
-Changes the type, shape, hinge, swing, door or window asset, fill, fit, trim or depth of an opening. What you leave out stays. Give at least one option. All changes are one step.
+Changes the type, shape, hinge, swing, door or window asset, fill, fit, trim, depth or surround of an opening. What you leave out stays. Give at least one option. All changes are one step.
 
 | Option | Meaning |
 |---|---|
@@ -2217,11 +2360,22 @@ Changes the type, shape, hinge, swing, door or window asset, fill, fit, trim or 
 | `--sill on\|off\|auto` | The window sill of this opening. `auto` follows the project's trim settings. |
 | `--casing-profile <id\|none>` | The trim profile of this opening's casing, from `trim profiles` or the library. `none` goes back to the project's profile. An unknown profile is `not_found`. |
 | `--depth <metres\|outside\|inside\|centre\|none>` | Where the door or window sits across the wall, in metres from the wall's centre line toward its right side. `outside` and `inside` put it flush with that face (outside is the side that looks into no room), `centre` puts it on the centre line and `none` clears the depth. The flush depths use the depth of the asset set with `--frame`, or 0.1 m for the fill Plynth builds. More than half the wall's thickness is `invalid_value`. |
+| `--surround on\|off` | A projecting frame round the opening, standing out from one wall face (a deep concrete box round a balcony door, or a moulding round a window). `off` takes it away. Any `--surround-*` option turns it on, with the defaults for what you leave out. |
+| `--surround-depth <metres>` | How far the frame stands out from the wall face, 0.01 to 2. Default 0.25. |
+| `--surround-width <metres>` | The width of each side of the frame seen from the front, 0.02 to 2. Default 0.15. |
+| `--surround-side left\|right\|auto` | The wall face, seen from the wall's first point toward its second. `auto` (the default) is the face that looks into no room. |
+| `--surround-profile <id\|none>` | A trim profile swept round the opening instead of a plain box. `none` is the box. An unknown profile is `not_found`. |
+| `--surround-bottom on\|off` | `off` leaves the bottom side out, for a door or a window with a sill below it. |
+| `--surround-material <id\|none>` | The material of the frame. `none` is the project's wall default. |
 | `--library <folder>` | The library a `--frame` asset is checked in. Default: the one in the settings. |
 
 ```
 plynth opening set o1 --hinge end --swing left
+plynth opening set o1 --surround-depth 0.6 --surround-width 0.3 --surround-bottom off
+plynth opening set o1 --surround off
 ```
+
+An opening entry has a `surround` object (`depth`, `width`, `side`, `profile`, `bottom`, `material`) only when it has a surround. The frame is built as the object `<floor>_<opening>_Surround`; a plan without surrounds is built as before. A frame stands only on an opening that fits its wall. The build reports `surround_profile_missing` (warning, the `object` is the opening) when the profile is not registered and the plain box profile is used.
 
 ```json
 {"ok":true,"command":"opening set","result":{"id":"o1","floor":"f1","wall":"w2","offset":2.0,"type":"door","shape":"rectangle","width":0.9,"height":2.1,"sill":0.0,"hinge":"end","swing":"left","frame":null,"auto_frame":true,"fill":null,"corner_glass":[],"centre":{"x":5.0,"y":5.0},"fits":true,"problem":null,"fit":"stretch","trim":{"frame":null,"casing":null,"sill":null,"casing_profile":null},"plynth_frame":false,"depth":null}}

@@ -49,6 +49,7 @@ inline constexpr std::string_view kPergolaIdPrefix = "pg";
 inline constexpr std::string_view kAwningIdPrefix = "aw";
 inline constexpr std::string_view kBandIdPrefix = "bd";
 inline constexpr std::string_view kLightWellIdPrefix = "lw";
+inline constexpr std::string_view kFrameIdPrefix = "fr";
 
 // The characters a new id has after its prefix: digits and lower case letters without i, l, o and u, so none
 // looks like another.
@@ -813,6 +814,29 @@ struct StairCore {
     bool operator==(const StairCore&) const = default;
 };
 
+// A projecting frame on a span of a wall over a range of floors (FacadeTrim.h, issue 128): one deep box, open in
+// the middle, standing out from one face of the wall. wall is a wall of fromFloor that gives the face and the span:
+// start and end are metres along its centre line. The frame reaches from the level of fromFloor to the top of
+// the slab of toFloor (the level of the floor above it), so it joins the slabs it passes. depth is how far it
+// stands out from the face, thickness the width of each side seen from the front. top and bottom say whether the
+// top and bottom sides are there. Optional, written to the file only when there are some.
+struct FacadeFrame {
+    Id id;
+    Id wall;
+    double start = 0.0;
+    double end = 1.0;
+    std::optional<WallSide> side;      // empty: the face that looks into no room
+    Id fromFloor;
+    Id toFloor;
+    double depth = 0.6;
+    double thickness = 0.3;
+    bool top = true;
+    bool bottom = true;
+    std::optional<std::string> material;
+
+    bool operator==(const FacadeFrame&) const = default;
+};
+
 // Everything the user marks on the plan. Saved as plan.json. Floors are listed from the lowest up.
 // roof is the default for every roof section without an entry of its own in roofSections.
 // groundFloor (plan format 8) is the floor at ground level; floors below it in plan order lie below the ground,
@@ -827,6 +851,8 @@ struct Plan {
     Foundation foundation;
     // Optional: written to the file only when there are some. A plan without cores builds as before.
     std::vector<StairCore> stairCores;
+    // Optional like stairCores: projecting frames over a range of floors.
+    std::vector<FacadeFrame> frames;
 
     bool operator==(const Plan&) const = default;
 };
@@ -857,6 +883,10 @@ const RoofSection* findRoofSection(const Plan& plan, std::string_view id);
 // Finds a stair core by its id. Null when there is none.
 StairCore* findStairCore(Plan& plan, std::string_view id);
 const StairCore* findStairCore(const Plan& plan, std::string_view id);
+
+// Finds a projecting frame by its id. Null when there is none.
+FacadeFrame* findFrame(Plan& plan, std::string_view id);
+const FacadeFrame* findFrame(const Plan& plan, std::string_view id);
 
 // Find one object on a floor by its id. Null when there is none.
 Point* findPoint(Floor& floor, std::string_view id);

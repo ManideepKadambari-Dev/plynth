@@ -15,15 +15,18 @@ Shop fronts, large doors and awnings:
 - Four new door and window fills: garage door, roller shutter, bifold door and shop front. Choose them in the fill list of an opening, or with `plynth opening set --fill`. They are plain closed meshes with frames and panels at full detail.
 - Awnings: a sloped, box or dome cover that stands out from one face of a wall, over a shop front or a door, with cloth, a valance and a frame. In the app, use the Awning tool and the Awning group. From the command line, use `plynth awning`.
 
-Facade trim and pergolas: [pending merge of the frames and bands stream and the pergola stream]
-- Window and door frames that project from the wall, and moulded surrounds, on one face of an opening.
-- Bands: string courses and cornices along the outside faces of the walls of a floor.
+Facade trim:
+- Bands and cornices: a string course, a plinth or a cornice that runs along the outside faces of the walls of a floor, broken at openings, mitred at corners and following curved walls. The shape comes from a trim profile. In the app, select a wall and use the Facade trim group in Properties. From the command line, use `plynth band`.
+- Frames round windows and doors: a deep box or a moulding that stands out from the wall round an opening, on one face. Choose the depth, the width, the side and the profile, and leave the bottom out for a door. In the app, select an opening and turn on Frame round the opening. From the command line, use `plynth opening set` with the surround options.
+- Frames over several floors: a deep open box on a span of a wall that runs up through the floors you choose, as round the balconies of a modern apartment block. In the app, use Add frame on this wall in the Facade trim group. From the command line, use `plynth frame`.
+
+Pergolas: [pending merge of the pergola stream]
 - Pergolas: posts, beams and rafters over a terrace or a path.
 
 Materials:
 - The bake size of a store or Blender material is now 0 by default. A map that Blender makes by baking is as large as the largest image the material reads, so 4K and 8K sources stay 4K and 8K, and a material with no image gets at least 2048. You can still choose a size from 256 to 8192, in the import options or with `--bake-size`. Only a new import changes an item that is already in your library.
 
-Copy a floor with the new objects: [pending the merge of the frames and bands stream and the pergola stream]
+Copy a floor with the new objects: [pending the pergola stream]
 
 ## Upgrading
 

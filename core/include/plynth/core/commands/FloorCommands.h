@@ -204,6 +204,7 @@ private:
     std::vector<Floor> previousFloors_; // the floors before a move, for an exact undo
     std::vector<RoofSection> previousRoofSections_;
     std::vector<StairCore> previousCores_;
+    std::vector<FacadeFrame> previousFrames_;
 };
 
 // A stair that copyFloor left off a floor, with the floor it would have stood on.

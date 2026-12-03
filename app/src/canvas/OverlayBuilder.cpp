@@ -311,6 +311,39 @@ OverlayAwning makeOverlayAwning(const plynth::Floor& floor, const plynth::Awning
     return out;
 }
 
+// Turns a band or cornice into lines along the outside faces of its walls in image pixels.
+OverlayBand makeOverlayBand(const plynth::Floor& floor, const plynth::FacadeBand& band, double ppm)
+{
+    OverlayBand out;
+    out.id = fromCore(band.id);
+    out.cornice = band.kind == plynth::BandKind::Cornice;
+    for (const plynth::Wall& wall : floor.walls) {
+        if (!band.walls.empty() && std::find(band.walls.begin(), band.walls.end(), wall.id) == band.walls.end())
+            continue;
+        const plynth::WallCurve curve = plynth::wallCurve(floor, wall);
+        if (!curve.valid || !(curve.length > 0.0))
+            continue;
+        const double away = wall.thickness / 2.0 + 0.04;
+        const plynth::Vec2 mid = plynth::pointAlong(curve, curve.length / 2.0);
+        const plynth::Vec2 midRight = plynth::rightOf(plynth::tangentAlong(curve, curve.length / 2.0));
+        for (const double side : {1.0, -1.0}) {
+            const plynth::Vec2 probe{mid.x + midRight.x * side * (away + 0.06), mid.y + midRight.y * side * (away + 0.06)};
+            if (!plynth::roomAt(floor, probe).empty())
+                continue;
+            const int steps = curve.curved ? std::max(2, static_cast<int>(std::ceil(std::fabs(curve.sweep) / 0.1))) : 1;
+            QPolygonF line;
+            for (int k = 0; k <= steps; ++k) {
+                const double at = curve.length * k / steps;
+                const plynth::Vec2 base = plynth::pointAlong(curve, at);
+                const plynth::Vec2 normal = plynth::rightOf(plynth::tangentAlong(curve, at));
+                line << QPointF((base.x + normal.x * side * away) * ppm, (base.y + normal.y * side * away) * ppm);
+            }
+            out.lines.append(line);
+        }
+    }
+    return out;
+}
+
 // Turns a slat screen into the footprints of its slats in image pixels.
 OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth::SlatScreen& screen, double ppm)
 {
@@ -558,6 +591,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         overlay.columns.append(makeOverlayColumn(column, ppm));
     for (const plynth::Awning& awning : floor.awnings)
         overlay.awnings.append(makeOverlayAwning(floor, awning, ppm));
+    for (const plynth::FacadeBand& band : floor.bands)
+        overlay.bands.append(makeOverlayBand(floor, band, ppm));
 
     if (!floor.dormers.empty()) {
         const std::vector<double> levels = plynth::floorElevations(plan);

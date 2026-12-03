@@ -424,6 +424,12 @@ Sweep sweepPath(const std::vector<Vec3>& path, bool closed, const std::vector<Ve
     return sweepWithUps(path, std::vector<Vec3>(path.size(), up), closed, profile);
 }
 
+// Sweeps a profile along a path with an up direction at each point.
+Sweep sweepPathWithUps(const std::vector<Vec3>& path, const std::vector<Vec3>& ups, bool closed, const std::vector<Vec2>& profile)
+{
+    return sweepWithUps(path, ups, closed, profile);
+}
+
 // Works out the trim of a floor.
 std::vector<TrimBuild> trimBuild(const Floor& floor, const FloorBuild& build, const TrimSettings& settings,
                                  const std::vector<WorldPolygon>& skipAtFloor,
