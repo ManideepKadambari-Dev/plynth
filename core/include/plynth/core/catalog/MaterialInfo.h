@@ -7,6 +7,7 @@
 #include "MaterialClass.h"
 #include "MaterialMaps.h"
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <span>
@@ -71,6 +72,17 @@ struct TileSize {
 // InvalidValue unless both sides are finite and from kMinTileSize to kMaxTileSize.
 Status checkTileSize(const TileSize& size);
 
+// Texture placement of a material (issue 148): offsets in metres, rotation in degrees.
+inline constexpr double kMaxUvOffset = 1000.0;
+inline constexpr double kMaxUvRotation = 360.0;
+
+// InvalidValue unless the offsets are finite and at most kMaxUvOffset either way and the rotation is finite and
+// at most kMaxUvRotation either way. Empty values pass.
+Status checkUvPlacement(const std::optional<std::array<double, 2>>& offset, const std::optional<double>& rotation);
+
+// "0.25,-0.5" (metres along U and V), as the CLI takes an offset. InvalidValue when malformed or out of range.
+Status parseUvOffset(std::string_view text, std::array<double, 2>& out);
+
 // "1.2x0.6" or "1.2" (square), metres, as the CLI takes it. InvalidValue when malformed or out of range.
 Status parseTileSize(std::string_view text, TileSize& out);
 
@@ -103,6 +115,11 @@ struct MaterialInfo {
     std::string author;               // who made it, empty when unknown; info.json "author", optional
     AssetSource source;               // kind is kSourceTextureSet, kSourceBlendMaterial and so on
     TileSize tileSize;
+    // Texture placement the build applies to every surface of this material before a surface's own (issue 148):
+    // the texture moved uvOffset metres along U and V and turned uvRotation degrees counter clockwise. Empty or
+    // zero: none. info.json "uv_offset" [u, v] and "uv_rotation", optional, written only when set.
+    std::optional<std::array<double, 2>> uvOffset;
+    std::optional<double> uvRotation;
     MaterialMaps maps;
     TextureSize textureSize;
     MaterialFiles files;

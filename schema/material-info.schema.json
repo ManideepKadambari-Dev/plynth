@@ -52,6 +52,19 @@
         "height": { "type": "number", "minimum": 0.01, "maximum": 100 }
       }
     },
+    "uv_offset": {
+      "description": "Optional. Moves the texture on every surface of this material by these metres along U and V, before a surface's own placement (plan.json surface_uvs). Missing: none.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "number", "minimum": -1000, "maximum": 1000 }
+    },
+    "uv_rotation": {
+      "description": "Optional. Turns the texture on every surface of this material by these degrees, counter clockwise. Missing: none.",
+      "type": "number",
+      "minimum": -360,
+      "maximum": 360
+    },
     "maps": {
       "type": "object",
       "required": ["base_color", "normal", "roughness", "metallic", "opacity", "occlusion"],
