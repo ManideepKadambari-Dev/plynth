@@ -956,6 +956,8 @@ KitPiece localPiece(const Cand& c, const FloorCtx& ctx, const Frame& f)
         o.opening.tangent = dirToLocal(info.build.tangent, f);
         o.opening.right = dirToLocal(info.build.right, f);
         o.opening.threshold.clear();
+        // Kit pieces keep their fills flat, so the wall's circle, in world metres, is not carried into the piece.
+        o.opening.curve.reset();
         for (std::vector<Vec3>* side : {&o.opening.cutter.right, &o.opening.cutter.left}) {
             for (Vec3& pt : *side) {
                 const Vec2 l = toLocal({pt.x, pt.y}, f);

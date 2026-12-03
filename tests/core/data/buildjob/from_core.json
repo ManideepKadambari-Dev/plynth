@@ -3669,6 +3669,13 @@
               "frame": "Frame",
               "glass": "Glass",
               "handle": "Handle"
+            },
+            "curve": {
+              "centre": [
+                4.25,
+                -2.0
+              ],
+              "radius": 4.25
             }
           },
           {

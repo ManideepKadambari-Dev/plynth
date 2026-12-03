@@ -656,6 +656,7 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
     out.cornerEnd = openingCorner(floor, opening, HingeEnd::End);
     out.thickness = wall->thickness;
     out.curved = curve.curved;
+    if (curve.curved) out.curve = OpeningCurve{planToWorld(curve.centre), curve.radius};
 
     const Vec2 tangentPlan = tangentAlong(curve, opening.offset);
     const Vec2 rightPlan = rightOf(tangentPlan);
