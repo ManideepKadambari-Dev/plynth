@@ -36,8 +36,10 @@ public:
         out.push_back({{{0.0, top - kFabric - kRail}, {kRail, top - kFabric - kRail}, {kRail, top - kFabric}, {0.0, top - kFabric}},
                        AwningSurface::Frame, false});
         const double rail = std::min(kRail, a.projection / 2.0);
-        out.push_back({{{a.projection - rail, front - kFabric - rail}, {a.projection, front - kFabric - rail},
-                        {a.projection, front - kFabric}, {a.projection - rail, front - kFabric}},
+        // With a valance the front rail stops behind it, so their front faces never share a plane.
+        const double railEnd = a.valance > 0.0 ? std::max(rail, a.projection - kFabric) : a.projection;
+        out.push_back({{{railEnd - rail, front - kFabric - rail}, {railEnd, front - kFabric - rail},
+                        {railEnd, front - kFabric}, {railEnd - rail, front - kFabric}},
                        AwningSurface::Frame, false});
         const double wall = top - kFabric - 0.35 * std::max(drop, 0.2) - 0.1;
         const double tip = front - kFabric - rail;
