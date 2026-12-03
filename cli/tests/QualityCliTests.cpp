@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 namespace fs = std::filesystem;
@@ -25,6 +26,12 @@ struct QualitySettingsReset {
     QualitySettingsReset() { plynth::cli::testing::removeSettingsFileSafely(); }
     ~QualitySettingsReset() { plynth::cli::testing::removeSettingsFileSafely(); }
 };
+
+// A texture entry of the budget in export_report.json, at its own size.
+nlohmann::json budgetTexture(const std::string& file, int size, long long bytes) {
+    return {{"file", file}, {"width", size}, {"height", size}, {"source_width", size}, {"source_height", size},
+            {"bytes", bytes}, {"packed", nlohmann::json::array()}};
+}
 
 // The saved project.json of a sample.
 nlohmann::json savedProject(const Sample& sample) {
@@ -105,4 +112,76 @@ TEST_CASE("export --pack-orm belongs to the export itself", "[cli][quality][orm]
     const auto stray = sample.run({"export", "report", "--pack-orm"});
     CHECK(stray.exitCode == kExitBadArguments);
     CHECK(errorCode(stray) == "bad_arguments");
+}
+
+TEST_CASE("check says to export first and refuses an unknown target", "[cli][aaacheck]") {
+    QualitySettingsReset reset;
+    Sample sample("aaacheck-none");
+    sample.drawRoomSquare();
+    const auto none = sample.run({"check"});
+    CHECK(none.exitCode == kExitFailed);
+    CHECK(errorCode(none) == "not_found");
+    CHECK(none.answer.at("error").at("message").get<std::string>().find("Export the project first") != std::string::npos);
+
+    const auto unknown = sample.run({"check", "--target", "ultra"});
+    CHECK(unknown.exitCode == kExitFailed);
+    CHECK(errorCode(unknown) == "invalid_value");
+    CHECK(unknown.answer.at("error").at("message").get<std::string>().find("mobile") != std::string::npos);
+}
+
+TEST_CASE("check scores the last export against the project's target or the one asked", "[cli][aaacheck]") {
+    QualitySettingsReset reset;
+    Sample sample("aaacheck-score");
+    sample.drawRoomSquare();
+    const fs::path fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
+    REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
+    REQUIRE(sample.run({"export", "--blender", utf8(fake)}).exitCode == kExitOk);
+
+    // An 8K and a 4K picture in the last export, as a full size export of large maps writes them.
+    const fs::path file = sample.folder / "export" / "export_report.json";
+    nlohmann::json report = nlohmann::json::parse(readFile(file));
+    report["budget"]["textures"] = nlohmann::json::array(
+        {budgetTexture("T_Brick_BaseColor.png", 8192, 1001), budgetTexture("T_Oak_BaseColor.png", 4096, 1002)});
+    report["budget"]["drawn_triangles"] = 1200000;
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << report.dump(2);
+    const std::string project = readFile(sample.folder / "project.json");
+
+    const auto full = sample.run({"check"});
+    REQUIRE(full.exitCode == kExitOk);
+    CHECK(full.answer.at("command") == "check");
+    const auto& result = full.answer.at("result");
+    CHECK(result.at("target") == "full");
+    CHECK(result.at("target_name") == "Full quality");
+    CHECK(result.at("project_target") == "full");
+    CHECK(result.at("export_target") == "full");
+    CHECK(result.at("exported") == true);
+    CHECK(result.at("score").is_number_integer());
+    CHECK(result.at("summary").is_string());
+    REQUIRE(result.at("findings").is_array());
+    bool memory = false;
+    for (const auto& finding : result.at("findings")) {
+        CHECK(finding.at("code") != "texture_over_cap");
+        memory = memory || finding.at("code") == "texture_memory";
+        CHECK(finding.contains("severity"));
+        CHECK(finding.contains("message"));
+        CHECK(finding.contains("fix"));
+    }
+    CHECK(memory);
+
+    const auto mobile = sample.run({"check", "--target", "mobile", "--json"});
+    REQUIRE(mobile.exitCode == kExitOk);
+    CHECK(mobile.answer.at("result").at("target") == "mobile");
+    bool overCap = false;
+    for (const auto& finding : mobile.answer.at("result").at("findings")) {
+        overCap = overCap || finding.at("code") == "texture_over_cap";
+    }
+    CHECK(overCap);
+    CHECK(mobile.answer.at("result").at("score").get<int>() < result.at("score").get<int>());
+    CHECK(readFile(sample.folder / "project.json") == project);
+
+    REQUIRE(sample.run({"project", "set", "--quality-target", "console"}).exitCode == kExitOk);
+    const auto alone = sample.run({"check", "--target"});
+    REQUIRE(alone.exitCode == kExitOk);
+    CHECK(alone.answer.at("result").at("target") == "console");
+    CHECK(alone.answer.at("result").at("project_target") == "console");
 }

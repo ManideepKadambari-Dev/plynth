@@ -32,6 +32,7 @@ class ExportBudgetGroup;
 class ExportBudgetList;
 class ExportGroupsList;
 class ExportSlotsList;
+class QualityCheckGroup;
 
 // What the Export window needs to know besides the report.
 struct ExportPanelState {
@@ -139,6 +140,7 @@ private:
     ExportGroupsList* groups_ = nullptr;
     ExportBudgetGroup* budgetGroup_ = nullptr; // kept across redraws so a number being typed is not lost
     ExportBudgetList* budgetList_ = nullptr;
+    QualityCheckGroup* qualityCheck_ = nullptr; // kept across redraws so the target picked there is kept
     UnrealLinkSection* unreal_ = nullptr; // kept across redraws, like the groups list
     bool stale_ = false;        // the last review was out of date, so the old body is shown greyed
     bool refreshDue_ = false;   // a refresh waits for the name editor to close
