@@ -2,6 +2,8 @@ import os
 
 import bpy
 
+from .. import pathfit
+
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
 PNG_EXTENSIONS = (".png",)
 JPEG_EXTENSIONS = (".jpg", ".jpeg")
@@ -143,7 +145,8 @@ def make_preview_copies(ctx, objects):
                 key = normal_path(source)
                 if key not in copies:
                     channel = node.label if node.label in CHANNELS else "image"
-                    stem = unique_stem("%s_%s" % (names[mat.name], channel), used)
+                    extension = copy_target(source, "x", folder)[1]
+                    stem = unique_stem(pathfit.fit_stem(folder, "%s_%s" % (names[mat.name], channel), extension), used)
                     os.makedirs(folder, exist_ok=True)
                     target, _ = copy_target(source, stem, folder)
                     size = copy_size(*node.image.size, limit)

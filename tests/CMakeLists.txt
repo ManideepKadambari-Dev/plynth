@@ -121,6 +121,7 @@ add_executable(plynth_core_tests
     core/PlanPictureTests.cpp
     core/PlanSheetTests.cpp
     core/StatusTests.cpp
+    core/PathLengthTests.cpp
     core/PackTests.cpp
     core/UnpackTests.cpp
     core/GapTests.cpp
@@ -239,6 +240,7 @@ target_link_libraries(plynth_core_tests PRIVATE
     Clipper2::Clipper2
     unofficial::sqlite3::sqlite3
     nlohmann_json_schema_validator::validator)
+plynth_use_pch(plynth_core_tests PchTests.h)
 target_compile_definitions(plynth_core_tests PRIVATE
     PLYNTH_EXPECTED_VERSION="${PROJECT_VERSION}"
     PLYNTH_SCHEMA_DIR="${PROJECT_SOURCE_DIR}/schema"

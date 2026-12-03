@@ -285,6 +285,7 @@ endif()
 
 target_include_directories(plynth PRIVATE src)
 target_link_libraries(plynth PRIVATE plynth::core plynth::cli plynth::terminal plynth::guide_ui Qt6::Widgets Qt6::Quick Qt6::QuickWidgets Qt6::Quick3D)
+plynth_use_pch(plynth PchApp.h)
 
 # Copy the Qt DLLs and plugins next to plynth.exe so it runs from the build folder.
 get_target_property(PLYNTH_QMAKE Qt6::qmake IMPORTED_LOCATION)

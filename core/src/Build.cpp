@@ -12,6 +12,7 @@
 #include "plynth/core/GeneratorBuild.h"
 #include "plynth/core/Generators.h"
 #include "plynth/core/JobProgress.h"
+#include "plynth/core/PathLength.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/ProjectJson.h"
@@ -543,6 +544,7 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
         report.status = fail(ErrorCode::BlenderNotFound, "There is no usable Blender to build with.");
         return report;
     }
+    if (report.status = checkBuildPaths(request.projectFolder); !report.status.ok()) return report;
 
     const fs::path folder = buildFolder(request.projectFolder);
     fs::create_directories(folder, ec);

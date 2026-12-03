@@ -112,20 +112,19 @@ class SampleTests(MaterialTest):
                                normal="directx")
         self.assertEqual(self.pixels(self.map_path(result, "normal"))[0, 0][1], 191)
 
-    # white_paint's roughness is a 4 pixel image of its value, and metallic and normal are constants too.
+    # white_paint takes its roughness, normal and occlusion from its images; metallic has no image and is a constant.
     def test_values_become_constant_images(self):
         result = self.clean_ok(os.path.join(SAMPLES, "white_paint"))
         maps = result["output"]["maps"]
-        self.assertEqual(maps["roughness"], {"file": "textures/roughness.png", "from": "value", "detail": "0.9"})
-        made = self.pixels(self.map_path(result, "roughness"))
-        self.assertEqual(made.shape[:2], (4, 4))
-        self.assertTrue(np.all(made[:, :, :3] == 230))
-        self.assertEqual(maps["normal"]["detail"], "flat")
-        self.assertEqual(tuple(self.pixels(self.map_path(result, "normal"))[0, 0][:3]), (128, 128, 255))
+        self.assertEqual(maps["roughness"], {"file": "textures/roughness.png", "from": "file", "detail": "paint_roughness.png"})
+        self.assertEqual(maps["normal"]["from"], "file")
+        self.assertEqual(maps["occlusion"]["from"], "file")
         self.assertEqual(maps["metallic"]["from"], "value")
+        made = self.pixels(self.map_path(result, "metallic"))
+        self.assertTrue(np.all(made[:, :, :3] == made[0, 0, :3]))
         self.assertEqual(result["output"]["texture_size"], {"width": 512, "height": 512})
 
-    # clear_glass has an opacity map and no image at all; brushed_steel has a roughness image and no opacity.
+    # clear_glass has an opacity map and no image at all; brushed_steel has images for every map but opacity.
     def test_glass_and_steel(self):
         glass = self.clean_ok(os.path.join(SAMPLES, "clear_glass"))
         maps = glass["output"]["maps"]
@@ -137,8 +136,8 @@ class SampleTests(MaterialTest):
         maps = steel["output"]["maps"]
         self.assertEqual(maps["opacity"], {"file": None, "from": "none", "detail": ""})
         self.assertEqual(maps["roughness"]["from"], "file")
-        self.assertEqual(maps["metallic"], {"file": "textures/metallic.png", "from": "value", "detail": "1"})
-        self.assertEqual(maps["occlusion"]["from"], "none")
+        self.assertEqual(maps["metallic"], {"file": "textures/metallic.png", "from": "file", "detail": "brushed_steel_metallic.png"})
+        self.assertEqual(maps["occlusion"]["from"], "file")
 
     # grey_tile keeps its occlusion image, a 2K scan.
     def test_occlusion_image(self):

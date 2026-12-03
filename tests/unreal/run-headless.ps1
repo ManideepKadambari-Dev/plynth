@@ -399,21 +399,19 @@ function Start-Editor {
     return $proc
 }
 
-# Measures a night picture. The sky (top fifth) must be dark, which a daylight picture never is, and the building
-# band below it must hold almost white pixels, which is what a glowing light strip gives.
+# Measures a night picture. The sky (top fifth) must be dark, which a daylight picture never is, and the picture
+# as a whole must be neither black nor washed out. The strips are checked on their own by Measure-StripReading,
+# because in this wide view they are only a few pixels.
 function Measure-NightPicture([string]$path) {
     if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no picture at $path" } }
     Add-Type -AssemblyName System.Drawing
     $bitmap = New-Object System.Drawing.Bitmap $path
     try {
         $skyEnd = [int]($bitmap.Height * 0.2)
-        $buildingStart = [int]($bitmap.Height * 0.25)
-        $buildingEnd = [int]($bitmap.Height * 0.9)
         $sum = 0.0
         $count = 0
         $skySum = 0.0
         $skyCount = 0
-        $bright = 0
         for ($y = 0; $y -lt $bitmap.Height; $y += 2) {
             for ($x = 0; $x -lt $bitmap.Width; $x += 2) {
                 $pixel = $bitmap.GetPixel($x, $y)
@@ -421,14 +419,24 @@ function Measure-NightPicture([string]$path) {
                 $sum += $value
                 $count++
                 if ($y -lt $skyEnd) { $skySum += $value; $skyCount++ }
-                elseif ($y -ge $buildingStart -and $y -lt $buildingEnd -and $value -gt 200) { $bright++ }
             }
         }
         $mean = $sum / [Math]::Max(1, $count)
         $sky = $skySum / [Math]::Max(1, $skyCount)
-        $passed = $sky -le 30 -and $mean -ge 6 -and $mean -le 120 -and $bright -ge 3
-        return @{ Passed = $passed; Note = ('sky brightness {0:N1} (at most 30), mean {1:N1}, {2} glowing sample points in the building band' -f $sky, $mean, $bright) }
+        $passed = $sky -le 30 -and $mean -ge 6 -and $mean -le 120
+        return @{ Passed = $passed; Note = ('sky brightness {0:N1} (at most 30), mean {1:N1}' -f $sky, $mean) }
     } finally { $bitmap.Dispose() }
+}
+
+# Reads the strip reading the night capture wrote beside the picture. The camera was aimed at a light strip with
+# nothing else drawn, so the glowing samples and the peak are the strip's own emissive output: at least 8 of the
+# samples at 200 or more and a peak of at least 200.
+function Measure-StripReading([string]$path) {
+    if (-not (Test-Path $path)) { return @{ Passed = $false; Note = "no strip reading at $path" } }
+    $reading = Get-Content -Raw $path | ConvertFrom-Json
+    if (-not $reading.found) { return @{ Passed = $false; Note = 'the building has no light strip actor in the level' } }
+    $passed = $reading.bright -ge 8 -and $reading.peak -ge 200
+    return @{ Passed = $passed; Note = ('strip {0}: {1} of {2} samples glowing, peak {3:N0}, mean {4:N1}' -f $reading.actor, $reading.bright, $reading.samples, $reading.peak, $reading.mean) }
 }
 
 # Measures a daylight picture of the starter level. It must be lit: a mean brightness of at least 60 of 255, where
@@ -652,7 +660,9 @@ try {
             Add-Step "${label}: the light strip has its own material instance" ($strips.Count -gt 0) 'look at the night picture: the strips must glow'
             $picture = Join-Path (Join-Path $script:run 'shots') "$label.png"
             $measured = Measure-NightPicture $picture
-            Add-Step "${label}: the picture shows the building and glowing strips" $measured.Passed $measured.Note
+            Add-Step "${label}: the night picture is dark with a lit building" $measured.Passed $measured.Note
+            $stripReading = Measure-StripReading (Join-Path (Join-Path $script:run 'shots') "$label-strip.json")
+            Add-Step "${label}: a camera aimed at a light strip reads its glow" $stripReading.Passed $stripReading.Note
         }
         $lit = (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.setup()') -and
             (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')

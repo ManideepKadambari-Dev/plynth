@@ -23,7 +23,8 @@
     "base_color": "wood_soffit_basecolor.jpg",
     "normal": "wood_soffit_normal.jpg",
     "roughness": "wood_soffit_roughness.jpg",
-    "occlusion": "wood_soffit_ao.jpg"
+    "occlusion": "wood_soffit_ao.jpg",
+    "height": "wood_soffit_height.jpg"
   },
   "normal": "opengl",
   "license": "cc0"

@@ -123,10 +123,12 @@ runs:
     - name: Configure
       shell: pwsh
       run: |
+        $pch = if ($env:PRECOMPILED_HEADERS -eq 'OFF') { 'OFF' } else { 'ON' }
         if ($env:COMPILER_CACHE -eq 'true') {
-          cmake --preset msvc -DPLYNTH_UNREAL_TESTS=OFF -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>'
+          cmake --preset msvc -DPLYNTH_UNREAL_TESTS=OFF "-DPLYNTH_PRECOMPILED_HEADERS=$pch" -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>'
         } else {
-          cmake --preset msvc -DPLYNTH_UNREAL_TESTS=OFF
+          # A cache free run keeps the same embedded debug information, so its time compares with a cached run.
+          cmake --preset msvc -DPLYNTH_UNREAL_TESTS=OFF "-DPLYNTH_PRECOMPILED_HEADERS=$pch" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>'
         }
 
     - name: Check for new packages

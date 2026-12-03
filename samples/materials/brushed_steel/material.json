@@ -15,8 +15,14 @@
     "width": 0.5,
     "height": 0.5
   },
-  "values": {
-    "metallic": 1.0
+  "maps": {
+    "base_color": "brushed_steel_basecolor.png",
+    "normal": "brushed_steel_normal.png",
+    "roughness": "brushed_steel_roughness.png",
+    "metallic": "brushed_steel_metallic.png",
+    "occlusion": "brushed_steel_ao.png",
+    "height": "brushed_steel_height.png"
   },
+  "normal": "opengl",
   "license": "cc0"
 }

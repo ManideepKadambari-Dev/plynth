@@ -111,6 +111,7 @@ The app itself, when you give it `--screenshot`, uses its own codes. 0 means the
 | `engine_not_found` | No running game engine editor answered, or the one that answered is not the one asked for. |
 | `engine_failed` | The game engine editor ran the import and it failed. The message gives the editor's reason. |
 | `checksum_failed` | A download did not match its published checksum, so it was deleted and not used. |
+| `path_too_long` | `build` or `export` would write a file whose full path is over the 260 character Windows limit. Nothing is started. The message names the folder. Move the project to a shorter folder. |
 | `internal_error` | Something unexpected went wrong inside Plynth. Exit 1. The message says what. |
 
 `plynth help` lists the same codes under `error_codes`, each with `code`, `description` and `from` (`core` for codes the shared engine gives, `cli` for the three only the command line gives), and the exit codes under `exit_codes`. A script can read both lists instead of copying this table.

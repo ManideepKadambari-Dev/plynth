@@ -23,7 +23,8 @@
     "base_color": "timber_cladding_basecolor.jpg",
     "normal": "timber_cladding_normal.jpg",
     "roughness": "timber_cladding_roughness.jpg",
-    "occlusion": "timber_cladding_ao.jpg"
+    "occlusion": "timber_cladding_ao.jpg",
+    "height": "timber_cladding_height.jpg"
   },
   "normal": "opengl",
   "license": "cc0"

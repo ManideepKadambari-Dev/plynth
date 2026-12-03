@@ -22,7 +22,8 @@
     "base_color": "light_render_basecolor.jpg",
     "normal": "light_render_normal.jpg",
     "roughness": "light_render_roughness.jpg",
-    "occlusion": "light_render_ao.jpg"
+    "occlusion": "light_render_ao.jpg",
+    "height": "light_render_height.jpg"
   },
   "normal": "opengl",
   "license": "cc0"
