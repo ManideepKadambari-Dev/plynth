@@ -20,7 +20,8 @@
     "base_color": "roof_tiles_basecolor.jpg",
     "normal": "roof_tiles_normal.jpg",
     "roughness": "roof_tiles_roughness.jpg",
-    "occlusion": "roof_tiles_ao.jpg"
+    "occlusion": "roof_tiles_ao.jpg",
+    "height": "roof_tiles_height.jpg"
   },
   "normal": "opengl",
   "license": "cc0"

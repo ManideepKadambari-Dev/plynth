@@ -20,7 +20,8 @@
     "base_color": "red_brick_basecolor.jpg",
     "normal": "red_brick_normal.jpg",
     "roughness": "red_brick_roughness.jpg",
-    "occlusion": "red_brick_ao.jpg"
+    "occlusion": "red_brick_ao.jpg",
+    "height": "red_brick_height.jpg"
   },
   "normal": "opengl",
   "license": "cc0"

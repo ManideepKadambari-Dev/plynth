@@ -21,7 +21,8 @@
     "base_color": "stone_cladding_basecolor.jpg",
     "normal": "stone_cladding_normal.jpg",
     "roughness": "stone_cladding_roughness.jpg",
-    "occlusion": "stone_cladding_ao.jpg"
+    "occlusion": "stone_cladding_ao.jpg",
+    "height": "stone_cladding_height.jpg"
   },
   "normal": "opengl",
   "license": "cc0"

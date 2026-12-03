@@ -35,7 +35,8 @@
         "roughness": { "type": "string", "minLength": 1 },
         "metallic": { "type": "string", "minLength": 1 },
         "opacity": { "type": "string", "minLength": 1 },
-        "occlusion": { "type": "string", "minLength": 1 }
+        "occlusion": { "type": "string", "minLength": 1 },
+        "height": { "description": "A height map. Listed so the set says what it holds; the build does not use it yet.", "type": "string", "minLength": 1 }
       }
     },
     "values": {

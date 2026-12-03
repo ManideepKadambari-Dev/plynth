@@ -22,7 +22,8 @@
     "base_color": "grey_tile_basecolor.jpg",
     "normal": "grey_tile_normal.jpg",
     "roughness": "grey_tile_roughness.jpg",
-    "occlusion": "grey_tile_ao.jpg"
+    "occlusion": "grey_tile_ao.jpg",
+    "height": "grey_tile_height.jpg"
   },
   "normal": "opengl",
   "license": "cc0"

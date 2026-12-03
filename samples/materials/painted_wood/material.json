@@ -22,7 +22,8 @@
     "base_color": "painted_wood_basecolor.jpg",
     "normal": "painted_wood_normal.jpg",
     "roughness": "painted_wood_roughness.jpg",
-    "occlusion": "painted_wood_ao.jpg"
+    "occlusion": "painted_wood_ao.jpg",
+    "height": "painted_wood_height.jpg"
   },
   "normal": "opengl",
   "license": "cc0"

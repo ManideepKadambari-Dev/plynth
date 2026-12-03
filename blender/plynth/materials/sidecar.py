@@ -7,6 +7,8 @@ from ..jobs import WorkerError
 ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 TAG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 MAP_CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
+# A height map may be listed so the set says what it holds. The build does not use it, so the import skips it.
+LISTED_ONLY = ("height",)
 VALUE_CHANNELS = ("roughness", "metallic", "opacity", "occlusion")
 FIELDS = ("format", "version", "id", "name", "groups", "tags", "license", "tile_size", "maps", "values",
           "base_color_value", "normal", "class")
@@ -48,7 +50,7 @@ def check(data, label):
             bad("the tile size must be between 0.01 and 100 m")
     if "maps" in data:
         maps = data["maps"]
-        if not (isinstance(maps, dict) and all(key in MAP_CHANNELS and isinstance(value, str) and value
+        if not (isinstance(maps, dict) and all(key in MAP_CHANNELS + LISTED_ONLY and isinstance(value, str) and value
                                                for key, value in maps.items())):
             bad("maps must name files for known channels")
     if "values" in data:

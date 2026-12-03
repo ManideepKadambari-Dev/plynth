@@ -15,8 +15,10 @@ Then:
 
 Ids after "--" draw only those materials; without them every material is drawn again.
 
-It draws only white_paint, brushed_steel and clear_glass, from numbers (tileable noise). The output is the same
-every time. The other samples are scanned CC0 sets from Poly Haven, listed in README.md, and are not drawn here.
+It draws only white_paint, brushed_steel and clear_glass, from numbers (tileable noise). White paint and brushed
+steel get a full set: colour, normal, roughness, occlusion and height, and brushed steel a metallic map too.
+Clear glass has no maps, only values. The output is the same every time. The other samples are scanned CC0 sets
+from Poly Haven, listed in README.md, and are not drawn here.
 Naming ids after "--" that are not drawn does nothing, and a drawn folder is replaced in full.
 """
 import json
@@ -86,6 +88,21 @@ def save_grey(path, plane):
     write_png(path, to_bytes(plane)[:, :, None])
 
 
+# Returns a plane of floats stretched to cover 0 to 1.
+def stretch(plane):
+    return (plane - plane.min()) / (plane.max() - plane.min())
+
+
+# Returns an OpenGL normal map (RGB floats 0 to 1) from a tileable height plane. strength is the slope of a
+# height step of 1 over one pixel.
+def normal_from_height(height, strength):
+    slope_x = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5 * strength
+    slope_y = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5 * strength
+    normal = np.stack([-slope_x, slope_y, np.ones_like(height)], axis=2)
+    normal /= np.linalg.norm(normal, axis=2, keepdims=True)
+    return normal * 0.5 + 0.5
+
+
 # Brushed steel: a tile 0.5 m square of fine horizontal streaks.
 def brushed_steel(folder):
     size = 512
@@ -98,6 +115,11 @@ def brushed_steel(folder):
     roughness = 0.22 + 0.22 * tone
     save_rgb(os.path.join(folder, "brushed_steel_basecolor.png"), np.clip(color, 0, 1))
     save_grey(os.path.join(folder, "brushed_steel_roughness.png"), roughness)
+    height = stretch(0.5 * tone + 0.5 * fine)
+    save_rgb(os.path.join(folder, "brushed_steel_normal.png"), normal_from_height(height, 2.5))
+    save_grey(os.path.join(folder, "brushed_steel_metallic.png"), 0.96 + 0.04 * tone)
+    save_grey(os.path.join(folder, "brushed_steel_ao.png"), 0.97 + 0.03 * smoothstep(0.3, 0.7, streak))
+    save_grey(os.path.join(folder, "brushed_steel_height.png"), height)
 
 
 # White wall paint: a faint mottled off white.
@@ -109,6 +131,11 @@ def white_paint(folder):
     tone = 0.93 + 0.025 * soft + 0.012 * fine
     color = np.stack([tone, tone * 0.995, tone * 0.98], axis=2)
     save_rgb(os.path.join(folder, "paint.png"), color)
+    height = stretch(0.6 * fine + 0.4 * soft)
+    save_rgb(os.path.join(folder, "paint_normal.png"), normal_from_height(height, 1.5))
+    save_grey(os.path.join(folder, "paint_roughness.png"), 0.9 + 0.03 * (fine - 0.5))
+    save_grey(os.path.join(folder, "paint_ao.png"), 0.97 + 0.03 * smoothstep(0.35, 0.65, soft))
+    save_grey(os.path.join(folder, "paint_height.png"), height)
 
 
 # Clear glass has no images, only values in material.json.
@@ -120,10 +147,15 @@ def clear_glass(folder):
 MATERIALS = [
     ("white_paint", white_paint, {
         "name": "White paint", "groups": ["wall", "ceiling"], "tags": ["paint", "smooth", "white"], "class": "plaster",
-        "tile_size": {"width": 1.0, "height": 1.0}, "maps": {"base_color": "paint.png"}, "values": {"roughness": 0.9}}),
+        "tile_size": {"width": 1.0, "height": 1.0},
+        "maps": {"base_color": "paint.png", "normal": "paint_normal.png", "roughness": "paint_roughness.png",
+                 "occlusion": "paint_ao.png", "height": "paint_height.png"}, "normal": "opengl"}),
     ("brushed_steel", brushed_steel, {
         "name": "Brushed steel", "groups": ["metal"], "tags": ["metal", "steel"], "class": "metal",
-        "tile_size": {"width": 0.5, "height": 0.5}, "values": {"metallic": 1.0}}),
+        "tile_size": {"width": 0.5, "height": 0.5},
+        "maps": {"base_color": "brushed_steel_basecolor.png", "normal": "brushed_steel_normal.png",
+                 "roughness": "brushed_steel_roughness.png", "metallic": "brushed_steel_metallic.png",
+                 "occlusion": "brushed_steel_ao.png", "height": "brushed_steel_height.png"}, "normal": "opengl"}),
     ("clear_glass", clear_glass, {
         "name": "Clear glass", "groups": ["glass"], "tags": ["clear", "glass"], "class": "glass",
         "tile_size": {"width": 1.0, "height": 1.0}, "base_color_value": [0.82, 0.9, 0.93],
