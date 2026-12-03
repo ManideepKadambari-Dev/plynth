@@ -46,7 +46,7 @@ TEST_CASE("plan JSON round trip", "[core][json]") {
     const PlanRead r = planFromJson(planToJson(plan));
     plynth::test::requireOk(r.status);
     REQUIRE(r.plan == plan);
-    REQUIRE(r.fileVersion == 10);
+    REQUIRE(r.fileVersion == 11);
     REQUIRE_FALSE(r.migrated);
 }
 
@@ -198,10 +198,10 @@ TEST_CASE("the reader refuses what breaks the format", "[core][json]") {
     }
     SECTION("a newer version") {
         Json j = minimalPlanJson();
-        j["version"] = 11;
+        j["version"] = 12;
         const PlanRead r = planFromJson(j);
         REQUIRE(r.status.code == ErrorCode::UnsupportedVersion);
-        REQUIRE(r.fileVersion == 11);
+        REQUIRE(r.fileVersion == 12);
     }
     SECTION("a bad opening type, hinge or swing") {
         Json j = planToJson(fullPlan());
@@ -417,10 +417,10 @@ TEST_CASE("migrateJson stops at a failing step and reports a missing step", "[co
     REQUIRE(migrateJson(text, 3, steps).code == ErrorCode::BadFile);
 }
 
-TEST_CASE("the current format versions are 10 and 8", "[core][json][migrate]") {
-    REQUIRE(kPlanFormatVersion == 10);
+TEST_CASE("the current format versions are 11 and 8", "[core][json][migrate]") {
+    REQUIRE(kPlanFormatVersion == 11);
     REQUIRE(kProjectFormatVersion == 8);
-    REQUIRE(planMigrations().size() == 9);
+    REQUIRE(planMigrations().size() == 10);
     REQUIRE(planMigrations()[0].fromVersion == 1);
     REQUIRE(planMigrations()[1].fromVersion == 2);
     REQUIRE(planMigrations()[2].fromVersion == 3);
@@ -430,6 +430,7 @@ TEST_CASE("the current format versions are 10 and 8", "[core][json][migrate]") {
     REQUIRE(planMigrations()[6].fromVersion == 7);
     REQUIRE(planMigrations()[7].fromVersion == 8);
     REQUIRE(planMigrations()[8].fromVersion == 9);
+    REQUIRE(planMigrations()[9].fromVersion == 10);
     REQUIRE(projectMigrations().size() == 7);
     REQUIRE(projectMigrations()[0].fromVersion == 1);
     REQUIRE(projectMigrations()[1].fromVersion == 2);
@@ -455,7 +456,7 @@ TEST_CASE("a version 4 plan reads with the new fields at their defaults", "[core
     REQUIRE(r.plan.roof == RoofSettings{});
     REQUIRE(r.plan.roofSections.empty());
     const Json written = planToJson(r.plan);
-    REQUIRE(written["version"] == 10);
+    REQUIRE(written["version"] == 11);
     REQUIRE(written["floors"][1]["slab_thickness"] == 0.2);
     REQUIRE(written["roof"]["type"] == "flat");
     REQUIRE(written["roof"]["direction"].is_null());
@@ -524,7 +525,7 @@ TEST_CASE("a version 2 plan upgrades with empty item lists", "[core][json][migra
     REQUIRE(r.migrated);
     for (const Floor& f : r.plan.floors) REQUIRE(f.items.empty());
     const Json written = planToJson(r.plan);
-    REQUIRE(written["version"] == 10);
+    REQUIRE(written["version"] == 11);
     REQUIRE(written["floors"][0]["items"].is_array());
     REQUIRE(written["floors"][0]["items"].empty());
     REQUIRE(written["floors"][1]["items"].empty());
@@ -599,7 +600,7 @@ TEST_CASE("a version 1 plan upgrades with hinge start and swing right", "[core][
         REQUIRE(o.swing == WallSide::Right);
     }
     const Json written = planToJson(r.plan);
-    REQUIRE(written["version"] == 10);
+    REQUIRE(written["version"] == 11);
     REQUIRE(written["floors"][0]["openings"][0]["hinge"] == "start");
     REQUIRE(written["floors"][0]["openings"][0]["swing"] == "right");
 }
@@ -788,7 +789,7 @@ TEST_CASE("a version 4 plan upgrades to 6 with no generators", "[core][json][mig
         for (const Floor& f : r.plan.floors) {
             for (const Item& it : f.items) REQUIRE_FALSE(it.generator.has_value());
         }
-        REQUIRE(planToJson(r.plan)["version"] == 10);
+        REQUIRE(planToJson(r.plan)["version"] == 11);
     }
 }
 

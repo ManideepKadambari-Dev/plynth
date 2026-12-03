@@ -18,6 +18,12 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plan format 11
+
+Plynth 0.4.0 saves the plan as format 11. It adds optional keys for the new parts: columns, the kind and beam of a wall, light wells, stairs marked down, awnings, pergolas, bands and the surround of an opening, and the new door and window fills.
+
+All of them are written only when they are used, so a plan that uses none is the same as before apart from its version number. Nothing is added to an older file when it is upgraded. Format 10 opens like any other older format. A project saved in format 11 does not open in Plynth 0.3.1 or older.
+
 ## Plan format 10
 
 Plynth 0.3.1 saves the plan as format 10. It adds two optional lists:
