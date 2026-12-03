@@ -4,7 +4,9 @@ import bmesh
 import bpy
 
 from . import Step, count, report, slot_table
+from . import uv_placement
 from .. import partial, shading, surfaces
+from ..exporting import part_rules
 from ..jobs import WorkerError
 from ..registry import BUILD_STEPS
 
@@ -65,6 +67,7 @@ def run(ctx):
         clear_neutral_images(folder)
     built = list(ctx.state.get("built_materials", []))
     tiles = dict(ctx.state.get("material_tiles", {}))
+    placements = dict(ctx.state.get("material_placements", {}))
     for name in sorted(used):
         if name in kept:
             continue
@@ -91,6 +94,8 @@ def run(ctx):
             surface = slot["surface"] if slot["surface"] in surfaces.LOOKS else "Wall_Inside"
             maps = shading.apply_neutral(mat, surface, folder)
         tiles[name] = tile
+        if surface is None and glow is None:
+            note_placement(placements, name, entry)
         entry_out = {
             "name": name,
             "material": slot["material"] if surface is None else None,
@@ -100,13 +105,15 @@ def run(ctx):
         }
         if surface is None:
             entry_out["tile_size"] = {"width": tile[0], "height": tile[1]}
+            add_placement(entry_out, placements.get(name))
         if glow is not None:
             entry_out["emission"] = emission_of(glow)
         built.append(entry_out)
         count(ctx, "materials")
-    scale_uvs(objects, tiles)
+    scale_uvs(objects, tiles, placements, surface_entries(ctx))
     ctx.state["built_materials"] = built
     ctx.state["material_tiles"] = tiles
+    ctx.state["material_placements"] = placements
     listed = ctx.state.get("built_objects", []) + [
         {"name": o.name, "slots": [m.name if m else "" for m in o.data.materials]} for o in objects] + ctx.state.get("item_objects", [])
     ctx.state["built_objects"] = sorted(listed, key=lambda entry: entry["name"])
@@ -121,6 +128,7 @@ def finish_late_objects(ctx, objects):
     library = {m["id"]: m for m in ctx.params.get("materials", [])}
     slots = slot_table(ctx)
     tiles = ctx.state.setdefault("material_tiles", {})
+    placements = ctx.state.setdefault("material_placements", {})
     done = {entry["name"] for entry in ctx.state["built_materials"]}
     folder = os.path.join(ctx.params["output_folder"], ctx.params.get("textures_folder", "textures"))
     os.makedirs(folder, exist_ok=True)
@@ -151,6 +159,8 @@ def finish_late_objects(ctx, objects):
                 surface = slot["surface"] if slot["surface"] in surfaces.LOOKS else "Wall_Inside"
                 maps = shading.apply_neutral(mat, surface, folder)
             tiles[mat.name] = tile
+            if surface is None and glow is None:
+                note_placement(placements, mat.name, entry)
             late = {
                 "name": mat.name,
                 "material": slot["material"] if surface is None else None,
@@ -158,11 +168,13 @@ def finish_late_objects(ctx, objects):
                 "maps": maps,
                 "alpha_mode": "blend" if maps.get("opacity") else "opaque",
             }
+            if surface is None:
+                add_placement(late, placements.get(mat.name))
             if glow is not None:
                 late["emission"] = emission_of(glow)
             ctx.state["built_materials"].append(late)
             count(ctx, "materials")
-    scale_uvs(objects, tiles)
+    scale_uvs(objects, tiles, placements, surface_entries(ctx))
     listed = ctx.state.setdefault("built_objects", [])
     for obj in sorted(objects, key=lambda o: o.name):
         listed.append({"name": obj.name, "slots": [m.name if m else "" for m in obj.data.materials]})
@@ -229,18 +241,99 @@ def unlisted_slot(name):
     return {"name": name, "material": None, "surface": GENERATED if name == GENERATED else "Wall_Inside"}
 
 
-# Divides the UVs of every face by the tile size of its material.
-def scale_uvs(objects, tiles):
+# Keeps the placement of a library material that loaded under its Blender material name, when it has one.
+def note_placement(placements, name, entry):
+    found = uv_placement.material_placement(entry)
+    if found is not None:
+        placements[name] = found
+    else:
+        placements.pop(name, None)
+
+
+# Writes a material's placement into its materials.json entry, only when it has one.
+def add_placement(entry_out, found):
+    if found is not None:
+        entry_out["uv_offset"] = [found[0], found[1]]
+        entry_out["uv_rotation"] = found[2]
+
+
+# Returns the job's surface placements that core could tie to faces, by object name: each with its match, its
+# placement and its tile size. Empty when the job has none.
+def surface_entries(ctx):
+    found = {}
+    for entry in ctx.params.get("surface_uvs") or []:
+        if not entry.get("object"):
+            continue
+        placement, tile = uv_placement.surface_change(entry)
+        found.setdefault(entry["object"], []).append(
+            {"name": entry["slot"], "match": entry.get("match") or {}, "placement": placement, "tile": tile})
+    return found
+
+
+# Reads one integer face attribute of a mesh as a list, or returns None when the mesh has none.
+def face_ints(mesh, name):
+    attribute = mesh.attributes.get(name)
+    if attribute is None or attribute.domain != "FACE" or attribute.data_type != "INT":
+        return None
+    values = [0] * len(mesh.polygons)
+    attribute.data.foreach_get("value", values)
+    return values
+
+
+# Turns face indexes into names through the list an object keeps beside them; None where there is none.
+def face_names(indexes, names, count_faces):
+    if indexes is None or names is None:
+        return [None] * count_faces
+    names = list(names)
+    return [names[i] if 0 <= i < len(names) else None for i in indexes]
+
+
+# Returns the surface entry each face of an object takes, by the rules of the export's part slots, or None for a
+# face no entry takes.
+def face_surfaces(obj, entries, slot_names):
+    mesh = obj.data
+    total = len(mesh.polygons)
+    walls = face_names(face_ints(mesh, "plynth_wall"), obj.get("plynth_walls"), total)
+    rooms = face_names(face_ints(mesh, "plynth_room"), obj.get("plynth_rooms"), total)
+    codes = face_ints(mesh, "plynth_side") or [-1] * total
+    openings = face_names(face_ints(mesh, "plynth_opening"), obj.get("plynth_openings"), total)
+    roof_faces = face_ints(mesh, "plynth_roof_face") or [None] * total
+    sides = part_rules.effective_sides(walls, codes, rooms)
+    lookup = part_rules.index_entries(entries)
+    chosen = []
+    for index, polygon in enumerate(mesh.polygons):
+        slot = slot_names[polygon.material_index] if 0 <= polygon.material_index < len(slot_names) else None
+        picked = part_rules.pick(lookup, walls[index], sides[index], openings[index], roof_faces[index], slot or "")
+        chosen.append(entries[picked] if picked >= 0 else None)
+    return chosen
+
+
+# Divides the UVs of every face by the tile size of its material. A face whose material or surface has a texture
+# placement (placements by material name, surfaces by object name from surface_entries) has it applied first.
+def scale_uvs(objects, tiles, placements=None, surfaces=None):
+    placements = placements or {}
+    surfaces = surfaces or {}
     for obj in objects:
         names = [m.name if m else None for m in obj.data.materials]
+        entries = surfaces.get(obj.name)
+        chosen = face_surfaces(obj, entries, names) if entries else None
         bm = bmesh.new()
         bm.from_mesh(obj.data)
         uv = bm.loops.layers.uv.get("UVMap")
         if uv is not None:
-            for face in bm.faces:
-                width, height = tiles.get(names[face.material_index], NEUTRAL_TILE)
+            for index, face in enumerate(bm.faces):
+                name = names[face.material_index]
+                width, height = tiles.get(name, NEUTRAL_TILE)
+                material = placements.get(name)
+                surface = chosen[index] if chosen else None
+                if material is None and surface is None:
+                    for loop in face.loops:
+                        loop[uv].uv = (loop[uv].uv.x / width, loop[uv].uv.y / height)
+                    continue
+                tile = uv_placement.face_tile((width, height), surface["tile"] if surface else None)
+                moved = surface["placement"] if surface else None
                 for loop in face.loops:
-                    loop[uv].uv = (loop[uv].uv.x / width, loop[uv].uv.y / height)
+                    loop[uv].uv = uv_placement.place(loop[uv].uv.x, loop[uv].uv.y, tile, material, moved)
             bm.to_mesh(obj.data)
         bm.free()
 
