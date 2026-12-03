@@ -13,6 +13,8 @@ This is the eighth early preview. It is free and open source. An installed 0.4.1
 - Quality check: `plynth check` and the Quality check group score the last export from 0 to 100 against a target and say what to fix, lossless fixes first.
 - ORM packing: `plynth export --pack-orm` packs each material's occlusion, roughness and metallic maps into one image without loss. The targets other than `full` pack them too.
 - Look: `plynth look set` and the Look group add weathering (dirt, streaks and corner wear in the vertex colours), your own bevel width, weighted normals and tiling breakup in the engine materials. All are off at first.
+- Light strips light up Unreal: with gameplay data on (`plynth link unreal set --gameplay on`), the Unreal Engine link places a rect light at every light strip piece, as Blender does. A resend moves the lights in place.
+- Soffit light strips now hang just below their line, so their glowing face shows under a ceiling in every engine.
 - Texture placement: a material, or a single wall side, floor or ceiling, can have a texture offset and rotation (`surface list`, `surface uv set`, `materials set --uv-offset`, `select set --uv-offset`).
 
 ## Upgrading
@@ -20,6 +22,7 @@ This is the eighth early preview. It is free and open source. An installed 0.4.1
 - The plan file is now at format 12 and the project file at format 9. Every new key is optional and written only when it is used. A plan that uses none of the new parts differs from a 0.4.1 plan only in its version number.
 - A 0.4.2 file that uses the new parts is refused by 0.4.1 and older with `unsupported_version`. Keep a copy of a project before you open it in an older version.
 - A game budget that still has the old automatic texture caps, 2048 and 1024, gets full size for both when the project is upgraded. Caps you chose yourself are kept. To get a cap back, set it again or pick a quality target.
+- Soffit light strips move down by their depth, 1.5 cm, so they hang below the ceiling instead of sitting inside the slab.
 - Older files upgrade by themselves, and the old files are kept in `backup/`.
 
 ## What it does
