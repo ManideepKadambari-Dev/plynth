@@ -176,13 +176,21 @@ std::vector<PergolaLine> linesAlong(const std::vector<Vec2>& outline, double deg
     return out;
 }
 
+// The gap between battens: none under glass, a default gap for slats with no gap set, else the pergola's own.
+double battenGap(const Pergola& pergola)
+{
+    if (pergola.covering && *pergola.covering == kCoveringGlass) return 0.0;
+    if (pergola.covering && *pergola.covering == kCoveringSlats && !(pergola.slatSpacing > 0.0)) return kDefaultSlatGap;
+    return pergola.slatSpacing;
+}
+
 // Whether the posts and lines of an outline are within the limits.
 bool withinLimits(const Floor& floor, const Pergola& pergola, const std::vector<Vec2>& outline)
 {
     if (static_cast<int>(postPoints(floor, pergola).size()) > kMaxPergolaPosts) return false;
     const double direction = pergolaDirection(pergola);
     if (lineCount(outline, direction, pergola.rafterSpacing) > kMaxPergolaLines) return false;
-    if (pergola.slatSpacing > 0.0 && lineCount(outline, direction + 90.0, pergola.slatSpacing + pergola.rafterWidth) > kMaxPergolaLines) return false;
+    if (battenGap(pergola) > 0.0 && lineCount(outline, direction + 90.0, battenGap(pergola) + pergola.rafterWidth) > kMaxPergolaLines) return false;
     return true;
 }
 
@@ -241,6 +249,9 @@ Status checkPergolaValues(const Pergola& pergola, const std::string& path)
     }
     if (pergola.slatSpacing > 0.0 && pergola.slatSpacing < kMinSlatGap) {
         return fail(ErrorCode::InvalidValue, "The slat spacing must be 0 for none, or at least 0.02 metres.", path + "/slat_spacing");
+    }
+    if (pergola.covering && *pergola.covering != kCoveringSlats && *pergola.covering != kCoveringGlass) {
+        return fail(ErrorCode::InvalidValue, "The pergola covering must be slats or glass, or left out for none.", path + "/covering");
     }
     if (const Status s = checkMaterial(pergola.material, path + "/material"); !s.ok()) return s;
     return checkMaterial(pergola.postMaterial, path + "/post_material");
@@ -324,8 +335,9 @@ std::vector<PergolaLine> pergolaRafters(const Pergola& pergola)
 // The batten lines.
 std::vector<PergolaLine> pergolaBattens(const Pergola& pergola)
 {
-    if (!(pergola.slatSpacing > 0.0)) return {};
-    return linesAlong(outlineOf(pergola), pergolaDirection(pergola) + 90.0, pergola.slatSpacing + pergola.rafterWidth);
+    const double gap = battenGap(pergola);
+    if (!(gap > 0.0)) return {};
+    return linesAlong(outlineOf(pergola), pergolaDirection(pergola) + 90.0, gap + pergola.rafterWidth);
 }
 
 // The problems of the pergolas of one floor.

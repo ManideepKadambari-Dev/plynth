@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -125,6 +126,13 @@ private:
             std::vector<Vec2> ring = boxRing(line.from, line.to, pergola.rafterWidth, 0.0);
             if (ring.empty()) continue;
             part.prisms.push_back({std::move(ring), {}, rafterTop, battenTop, slot, std::string()});
+        }
+        if (pergola.covering && *pergola.covering == kCoveringGlass && n >= 3) {
+            std::vector<Vec2> pane;
+            for (const Vec2& p : outline) pane.push_back(planToWorld(p));
+            const std::string glass = partSlot(project, Surface::Glass, std::nullopt).slot;
+            part.prisms.push_back({partgeometry::anticlockwise(std::move(pane)), {}, rafterTop, rafterTop + kGlassThickness, glass,
+                                   std::string()});
         }
         return part;
     }

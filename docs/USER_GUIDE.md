@@ -741,6 +741,7 @@ With the Select tool, click an edge or a post of a pergola to select it. The Pro
 - **Automatic direction** runs the rafters across the longest edge, so they span the short way. Turn it off to set the **Direction** in degrees.
 - **Posts**: the **Shape** is one of the column shapes. **Width** is the width of a post. **Spacing** is the most distance between posts along an edge. An edge that lies within 0.3 m of a wall has no posts: its beam is fixed to the wall.
 - **Beams** and **Rafters** have a depth and a width. Rafter **Spacing** is the most distance between rafter centres. **Batten gap** above 0 lays battens across the rafters, that far apart.
+- **Covering** is none, slats or a pane of glass on top of the rafters.
 - The frame uses the project's deck material, a timber look, unless the plan names another. Posts match the frame unless they have their own material.
 
 ### Pergola problems

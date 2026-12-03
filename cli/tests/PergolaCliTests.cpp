@@ -95,3 +95,19 @@ TEST_CASE("pergola set changes some values, list shows them and remove takes the
     CHECK(removed.answer.at("result").at("removed") == "pg1");
     CHECK(errorCode(sample.run({"pergola", "remove", "pg1"})) == "not_found");
 }
+
+TEST_CASE("pergola add and set take a covering", "[cli][pergolas]") {
+    Sample sample("pergola-covering");
+    sample.drawRoomSquare();
+    const auto added = sample.run({"pergola", "add", "--points", "7,3 11,3 11,6 7,6", "--covering", "glass"});
+    REQUIRE(added.exitCode == kExitOk);
+    CHECK(added.answer.at("result").at("covering") == "glass");
+    CHECK(added.answer.at("result").at("battens") == 0);
+    const auto slats = sample.run({"pergola", "set", "pg1", "--covering", "slats"});
+    REQUIRE(slats.exitCode == kExitOk);
+    CHECK(slats.answer.at("result").at("battens").get<int>() > 0);
+    const auto none = sample.run({"pergola", "set", "pg1", "--covering", "none"});
+    REQUIRE(none.exitCode == kExitOk);
+    CHECK(none.answer.at("result").at("covering").is_null());
+    CHECK(sample.run({"pergola", "set", "pg1", "--covering", "thatch"}).exitCode == kExitBadArguments);
+}

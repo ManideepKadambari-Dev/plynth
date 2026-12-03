@@ -160,6 +160,10 @@ PergolaGroup::PergolaGroup(plynth::Document& document, ToolController& controlle
     rafterWidth_ = addSpin(grid, tr("Width"), plynth::kMinRafterSize, plynth::kMaxRafterSize, metres, tr("Width of each rafter."));
     rafterSpacing_ = addSpin(grid, tr("Spacing"), plynth::kMinRafterSpacing, plynth::kMaxRafterSpacing, metres,
                              tr("Most distance between rafter centres."));
+    covering_ = addCombo(grid, tr("Covering"), tr("What lies on top of the rafters: nothing, slats laid across them, or a pane of glass."));
+    covering_->addItem(tr("None"), QStringLiteral(""));
+    covering_->addItem(tr("Slats"), QStringLiteral("slats"));
+    covering_->addItem(tr("Glass"), QStringLiteral("glass"));
     slatSpacing_ = addSpin(grid, tr("Batten gap"), 0.0, plynth::kMaxRafterSpacing, metres,
                            tr("The gap between battens laid across the rafters. 0 for no battens."));
 
@@ -175,7 +179,7 @@ PergolaGroup::PergolaGroup(plynth::Document& document, ToolController& controlle
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
 
     editors_ = {height_,     autoDirection_, direction_,   postShape_,    postWidth_,   postSpacing_,
-                beamDepth_,  beamWidth_,     rafterDepth_, rafterWidth_,  rafterSpacing_, slatSpacing_};
+                beamDepth_,  beamWidth_,     rafterDepth_, rafterWidth_,  rafterSpacing_, covering_, slatSpacing_};
     for (QDoubleSpinBox* spin : {height_, direction_, postWidth_, postSpacing_, beamDepth_, beamWidth_, rafterDepth_,
                                  rafterWidth_, rafterSpacing_, slatSpacing_}) {
         spin->installEventFilter(this);
@@ -186,6 +190,17 @@ PergolaGroup::PergolaGroup(plynth::Document& document, ToolController& controlle
     connect(postShape_, &QComboBox::activated, this, [this](int index) {
         const std::string value = postShape_->itemData(index).toString().toStdString();
         edit([value](plynth::Pergola& p) { p.postShape = value; }, false);
+    });
+    connect(covering_, &QComboBox::activated, this, [this](int index) {
+        const std::string value = covering_->itemData(index).toString().toStdString();
+        edit(
+            [value](plynth::Pergola& p) {
+                if (value.empty())
+                    p.covering.reset();
+                else
+                    p.covering = value;
+            },
+            false);
     });
     connect(autoDirection_, &QCheckBox::clicked, this, [this](bool on) {
         edit(
@@ -274,6 +289,10 @@ void PergolaGroup::refresh()
     setSpin(rafterWidth_, pergola->rafterWidth);
     setSpin(rafterSpacing_, pergola->rafterSpacing);
     setSpin(slatSpacing_, pergola->slatSpacing);
+    {
+        const QSignalBlocker blocker(covering_);
+        covering_->setCurrentIndex(std::max(0, covering_->findData(pergola->covering ? fromCore(*pergola->covering) : QStringLiteral(""))));
+    }
     const OverlayPergola shown = makeOverlayPergola(document_.plan(), *floor, *pergola, 1.0);
     counts_->setText(tr("%1 posts, %2 rafters, %3 battens")
                          .arg(shown.posts.size())

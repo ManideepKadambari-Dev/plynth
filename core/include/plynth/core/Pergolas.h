@@ -6,6 +6,7 @@
 #include "Status.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace plynth {
@@ -27,6 +28,10 @@ namespace plynth {
 // and battens are in the Deck slot with the pergola's material; the posts take postMaterial, else the same slot as
 // the beams.
 //
+// covering (empty: none) is "slats", which lays the battens (slatSpacing is their gap, kDefaultSlatGap when it is 0),
+// or "glass", one pane kGlassThickness thick on top of the rafters over the outline, in the Glass slot with no
+// collision and no battens. With no covering, a slatSpacing above 0 still lays battens, as before.
+//
 // Problems (object the pergola): pergola_outline_invalid (error: fewer than three points, no area, or the outline
 // crosses itself; not built), pergola_post_shape_unknown (warning: the post shape is not registered, so it has no
 // posts), pergola_too_many_parts (error: it would need more than kMaxPergolaPosts posts or kMaxPergolaLines
@@ -44,6 +49,10 @@ inline constexpr double kMaxRafterSize = 0.5;
 inline constexpr double kMinRafterSpacing = 0.1;
 inline constexpr double kMaxRafterSpacing = 3.0;
 inline constexpr double kMinSlatGap = 0.02;        // least gap between battens
+inline constexpr double kDefaultSlatGap = 0.05;    // gap of slats when the covering is slats and no gap is set
+inline constexpr std::string_view kCoveringSlats = "slats";
+inline constexpr std::string_view kCoveringGlass = "glass";
+inline constexpr double kGlassThickness = 0.012;
 inline constexpr int kMaxPergolaPosts = 200;
 inline constexpr int kMaxPergolaLines = 400;       // most rafters, and most battens
 

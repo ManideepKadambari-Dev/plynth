@@ -34,6 +34,7 @@ struct EditOptions {
     std::optional<double> rafterWidth;
     std::optional<double> rafterSpacing;
     std::optional<double> slatSpacing;
+    std::string covering;     // none, slats or glass
     std::string material;     // an id, or none
     std::string postMaterial; // an id, or none
 };
@@ -84,6 +85,7 @@ Json pergolaEntry(const Project& project, const Floor& floor, const Pergola& per
     entry["rafter_width"] = pergola.rafterWidth;
     entry["rafter_spacing"] = pergola.rafterSpacing;
     entry["slat_spacing"] = pergola.slatSpacing;
+    entry["covering"] = optionalJson(pergola.covering);
     entry["material"] = optionalJson(pergola.material);
     entry["post_material"] = optionalJson(pergola.postMaterial);
     entry["posts"] = static_cast<int>(pergolaPosts(project.plan, floor, pergola).size());
@@ -181,7 +183,7 @@ bool checkMaterials(const std::string& command, const RunContext& context, const
 bool anyValue(const EditOptions& options) {
     return !options.points.empty() || options.height || !options.direction.empty() || !options.postShape.empty() ||
            options.postWidth || options.postSpacing || options.beamDepth || options.beamWidth || options.rafterDepth ||
-           options.rafterWidth || options.rafterSpacing || options.slatSpacing || !options.material.empty() ||
+           options.rafterWidth || options.rafterSpacing || options.slatSpacing || !options.covering.empty() || !options.material.empty() ||
            !options.postMaterial.empty();
 }
 
@@ -241,6 +243,15 @@ bool applyOptions(const std::string& command, const EditOptions& options, Pergol
     if (options.slatSpacing) {
         pergola.slatSpacing = *options.slatSpacing;
     }
+    if (options.covering == "none") {
+        pergola.covering.reset();
+    } else if (!options.covering.empty()) {
+        if (options.covering != "slats" && options.covering != "glass") {
+            failed = badArguments(command, "bad_arguments", "--covering is none, slats or glass.");
+            return false;
+        }
+        pergola.covering = options.covering;
+    }
     applyMaterial(options.material, pergola.material);
     applyMaterial(options.postMaterial, pergola.postMaterial);
     return true;
@@ -279,7 +290,7 @@ Answer pergolaSet(const RunContext& context, const EditOptions& options) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --points, --height, --direction, --post-shape, --post-width, "
                             "--post-spacing, --beam-depth, --beam-width, --rafter-depth, --rafter-width, "
-                            "--rafter-spacing, --slat-spacing, --material and --post-material.");
+                            "--rafter-spacing, --slat-spacing, --covering, --material and --post-material.");
     }
     Answer failed;
     Pergola probe;
@@ -386,6 +397,9 @@ void addValueOptions(CLI::App& sub, EditOptions& options, bool adding) {
     sub.add_option("--slat-spacing", options.slatSpacing,
                    "Gap between battens laid across the rafters, 0.02 metres or more, 0 for none. Default: 0.")
         ->type_name("metres");
+    sub.add_option("--covering", options.covering,
+                   "What lies on top of the rafters: none, slats (battens, see --slat-spacing) or glass (one pane). Default: none.")
+        ->type_name("none|slats|glass");
     sub.add_option("--material", options.material, "Material id for beams, rafters and battens, or none for the deck default.")
         ->type_name("id");
     sub.add_option("--post-material", options.postMaterial, "Material id for the posts, or none to match the beams.")

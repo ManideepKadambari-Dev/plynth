@@ -62,6 +62,7 @@ private:
     QDoubleSpinBox* rafterDepth_ = nullptr;
     QDoubleSpinBox* rafterWidth_ = nullptr;
     QDoubleSpinBox* rafterSpacing_ = nullptr;
+    QComboBox* covering_ = nullptr;
     QDoubleSpinBox* slatSpacing_ = nullptr;
     QLabel* counts_ = nullptr;
     QLabel* material_ = nullptr;

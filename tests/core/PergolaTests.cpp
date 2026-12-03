@@ -468,3 +468,69 @@ TEST_CASE("pergolas are written to plan.json and read back", "[core][pergolas][j
     bad["floors"][0]["pergolas"][0]["post_shape"] = "spiral";
     CHECK_FALSE(planFromJson(bad).status.ok());
 }
+
+TEST_CASE("a pergola covering is slats or glass", "[core][pergolas]")
+{
+    Pergola p = freePergola();
+    p.covering = "slats";
+    CHECK(checkPergolaValues(p, "/p").ok());
+    p.covering = "glass";
+    CHECK(checkPergolaValues(p, "/p").ok());
+    p.covering = "thatch";
+    const Status refused = checkPergolaValues(p, "/p");
+    CHECK(refused.code == ErrorCode::InvalidValue);
+    CHECK(refused.where == "/p/covering");
+}
+
+TEST_CASE("slats as a covering lay battens at a default gap", "[core][pergolas]")
+{
+    Pergola p = freePergola();
+    p.covering = "slats";
+    CHECK(pergolaBattens(p).size() == 30);
+    p.slatSpacing = 0.2;
+    CHECK(pergolaBattens(p).size() == 12);
+    p.slatSpacing = 0.0;
+    p.covering = std::nullopt;
+    CHECK(pergolaBattens(p).empty());
+}
+
+TEST_CASE("a glass covering is one pane on the rafters in the glass slot", "[core][pergolas]")
+{
+    Pergola glass = freePergola();
+    glass.covering = "glass";
+    glass.slatSpacing = 0.3;
+    Id id;
+    Project p = projectWithPergola(glass, id);
+    CHECK(pergolaBattens(glass).empty());
+    const BuildPart* part = partOf(makeBuildPlan(p, {}), id);
+    REQUIRE(part);
+    CHECK(part->prisms.size() == 6 + 4 + 10 + 1);
+    const PartPrism& pane = part->prisms.back();
+    CHECK(pane.bottom == Approx(2.6 + 0.2 + 0.15));
+    CHECK(pane.top == Approx(2.6 + 0.2 + 0.15 + kGlassThickness));
+    CHECK(pane.outline.size() == 4);
+    CHECK(pane.slot != part->prisms[0].slot);
+    CHECK(part->collision.size() == 6 + 4);
+}
+
+TEST_CASE("the covering is written only when set and read back", "[core][pergolas][json]")
+{
+    Id plainId;
+    Project plain = projectWithPergola(freePergola(), plainId);
+    CHECK_FALSE(planToJson(plain.plan)["floors"][0]["pergolas"][0].contains("covering"));
+
+    Pergola glass = freePergola();
+    glass.covering = "glass";
+    Id id;
+    Project p = projectWithPergola(glass, id);
+    const Json json = planToJson(p.plan);
+    CHECK(json["floors"][0]["pergolas"][0]["covering"] == "glass");
+    CHECK(test::schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())).empty());
+    const PlanRead read = planFromJson(json);
+    test::requireOk(read.status);
+    CHECK(read.plan == p.plan);
+
+    Json bad = json;
+    bad["floors"][0]["pergolas"][0]["covering"] = "thatch";
+    CHECK_FALSE(planFromJson(bad).status.ok());
+}

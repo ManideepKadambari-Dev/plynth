@@ -1671,6 +1671,7 @@ A pergola entry looks like this:
 | `beam_depth`, `beam_width` | The beams along the outline. |
 | `rafter_depth`, `rafter_width`, `rafter_spacing` | The rafters. |
 | `slat_spacing` | Gap between battens, 0.02 or more, 0 for none. |
+| `covering` | `slats`, `glass`, or null for none. |
 | `material`, `post_material` | Library materials, or null. |
 | `posts`, `ledger_edges`, `rafters`, `battens` | How many of each the build makes. |
 | `problems` | The build problems about this pergola. |
@@ -1690,6 +1691,7 @@ Adds a pergola.
 | `--beam-depth <m>`, `--beam-width <m>` | Beam size. Defaults 0.2 and 0.1. |
 | `--rafter-depth <m>`, `--rafter-width <m>`, `--rafter-spacing <m>` | Rafter size and most distance between centres. Defaults 0.15, 0.05 and 0.4. |
 | `--slat-spacing <m>` | Gap between battens laid across the rafters, 0.02 or more. Default 0, none. |
+| `--covering <none, slats or glass>` | What lies on top of the rafters. `slats` lays battens (gap `--slat-spacing`, 0.05 when it is 0); `glass` puts one pane on the rafters, in the glass look, with no collision. Default `none`. |
 | `--material <id>`, `--post-material <id>` | Library materials. |
 
 ```
