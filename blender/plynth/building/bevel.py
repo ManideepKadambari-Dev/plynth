@@ -17,6 +17,7 @@ ANGLE = math.radians(30.0)
 VOLUME_TOLERANCE = 0.02
 TOP_SIDE = 3
 WEIGHT = "bevel_weight_edge"
+SKIPPED = "plynth_bevel_skipped"
 # Weighted normals: how strongly large faces win, and the angle above which an edge stays hard.
 NORMAL_WEIGHT = 50
 SHARP_ANGLE = math.radians(30.0)
@@ -26,7 +27,7 @@ SHARP_ANGLE = math.radians(30.0)
 # The project's width is applied without Blender's overlap clamp, which otherwise shrinks every edge to fit the
 # shortest one.
 def bevel_settings(ctx):
-    settings = ctx.params["settings"]
+    settings = ctx.params.get("settings") or {}
     segments = settings.get("bevel_segments", 1)
     look = ctx.params.get("look") or {}
     if look.get("bevel") is not None:
@@ -57,12 +58,13 @@ def short_neighbour(edge, limit):
 # Marks the sharp edges of the walls for the bevel, leaving out the edges of the top and bottom faces: a slab,
 # a floor or the ground covers those, and a rounded edge there shows as a groove along the outside wall. With
 # min_neighbour above 0, an edge next to an edge shorter than that stays sharp, so a bevel without the overlap
-# clamp cannot overlap.
+# clamp cannot overlap; those edges get the SKIPPED mark so a second pass can round them.
 def mark_edges(walls, min_neighbour=0.0):
     bm = bmesh.new()
     bm.from_mesh(walls.data)
     sides = bm.faces.layers.int.get("plynth_side")
     weights = bm.edges.layers.float.get(WEIGHT) or bm.edges.layers.float.new(WEIGHT)
+    skipped = bm.edges.layers.int.get(SKIPPED) or bm.edges.layers.int.new(SKIPPED) if min_neighbour > 0.0 else None
     for edge in bm.edges:
         faces = edge.link_faces
         if len(faces) != 2 or edge.calc_face_angle(0.0) < ANGLE:
@@ -70,8 +72,25 @@ def mark_edges(walls, min_neighbour=0.0):
         if sides is not None and any(face[sides] == TOP_SIDE for face in faces):
             continue
         if min_neighbour > 0.0 and short_neighbour(edge, min_neighbour):
+            edge[skipped] = 1
             continue
         edge[weights] = 1.0
+    bm.to_mesh(walls.data)
+    bm.free()
+
+
+# Gives the weight of the bevel to the edges the first pass skipped and only those.
+def mark_skipped(walls):
+    bm = bmesh.new()
+    bm.from_mesh(walls.data)
+    skipped = bm.edges.layers.int.get(SKIPPED)
+    weights = bm.edges.layers.float.get(WEIGHT) or bm.edges.layers.float.new(WEIGHT)
+    if skipped is None:
+        bm.free()
+        return
+    for edge in bm.edges:
+        if edge[skipped]:
+            edge[weights] = 1.0
     bm.to_mesh(walls.data)
     bm.free()
 
@@ -83,7 +102,10 @@ def mark_edges(walls, min_neighbour=0.0):
 # when that result is not sound the clamped bevel is tried as without own_width, unless fallback is False.
 def bevel(ctx, floor_id, walls, width, segments, weighted=False, message=None, plan_id=None, own_width=False,
           fallback=True):
-    if own_width and not weighted and try_bevel(walls, width, segments, False, 2.0 * width, False, True):
+    if own_width and not weighted and try_bevel(walls, width, segments, False, 2.0 * width, False, True, True):
+        try_bevel(walls, width, segments, False, 0.0, True, True, skipped_only=True)
+        if SKIPPED in walls.data.attributes:
+            walls.data.attributes.remove(walls.data.attributes[SKIPPED])
         meshes.reproject_flat_uvs(walls)
         return
     if (fallback or not own_width) and try_bevel(walls, width, segments, weighted, 0.0, True, False):
@@ -95,13 +117,16 @@ def bevel(ctx, floor_id, walls, width, segments, weighted=False, message=None, p
 
 # Applies one bevel and keeps it when it is sound: closed when it was closed and about the same volume. Otherwise
 # the mesh is put back as it was and False is returned. With tidy a modifier left behind by a failed apply is
-# removed too, so the next try starts clean.
-def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy):
+# removed too, so the next try starts clean. With keep_skipped the mark of the edges left sharp stays for a second
+# pass; skipped_only makes that pass round exactly those edges.
+def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy, keep_skipped=False, skipped_only=False):
     backup = walls.data.copy()
     before = meshes.volume(walls)
     was_closed = meshes.is_manifold(walls)
     try:
-        if not weighted:
+        if skipped_only:
+            mark_skipped(walls)
+        elif not weighted:
             mark_edges(walls, min_neighbour)
         modifier = walls.modifiers.new("plynth_bevel", "BEVEL")
         modifier.width = width
@@ -111,6 +136,8 @@ def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy):
         meshes.apply_modifier(walls, modifier)
         if not weighted and WEIGHT in walls.data.attributes:
             walls.data.attributes.remove(walls.data.attributes[WEIGHT])
+        if not keep_skipped and SKIPPED in walls.data.attributes:
+            walls.data.attributes.remove(walls.data.attributes[SKIPPED])
         after = meshes.volume(walls)
         ok = abs(after - before) <= before * VOLUME_TOLERANCE and (meshes.is_manifold(walls) or not was_closed)
     except Exception:

@@ -94,7 +94,7 @@ class CornerWindowTests(facade.FacadeFillTest):
                 low, high = world_bounds(made["a"])
                 self.assertLess(high[0], 2.8 + 0.04)
                 self.assertLess(high[1], 0.04)
-                self.assertAlmostEqual(high[0] - 2.8, 0.0, delta=0.05)
+                self.assertAlmostEqual(high[0], 2.7, delta=TOLERANCE)
 
     # A glass wall with a post gets only the post, as its glass already runs to the corner.
     def test_glass_wall_gets_post_only(self):

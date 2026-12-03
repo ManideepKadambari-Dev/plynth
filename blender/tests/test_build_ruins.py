@@ -73,7 +73,7 @@ class RuinBuildTests(BuildTest):
         counts = result["output"]["counts"]
         self.assertEqual(counts["openings_cut"], 1)
         self.assertEqual(counts["wall_breaks_cut"], 1)
-        self.assertNotIn("fills", counts)
+        self.assertEqual(counts["fills"], 0)
 
 
 if __name__ == "__main__":

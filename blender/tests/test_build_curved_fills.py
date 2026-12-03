@@ -42,8 +42,10 @@ class CurvedFillTests(BuildTest):
         across = [(p.x - cx) * rx + (p.y - cy) * ry for p in flat_points]
         out = [math.hypot(p.x - ox, p.y - oy) for p in bent_points]
         self.assertAlmostEqual(max(out) - min(out), max(across) - min(across), delta=1e-4)
-        flat_out = [math.hypot(p.x - ox, p.y - oy) for p in flat_points]
-        self.assertGreater(max(flat_out) - min(flat_out), max(across) - min(across) + 0.01)
+        at = math.hypot(cx - ox, cy - oy)
+        outward = 1.0 if rx * (cx - ox) + ry * (cy - oy) > 0.0 else -1.0
+        stand_out = max(abs(math.hypot(p.x - ox, p.y - oy) - (at + outward * w)) for p, w in zip(flat_points, across))
+        self.assertGreater(stand_out, 0.01)
 
         self.assertGreater(len(bent_points), len(flat_points))
         half = opening["width"] / 2.0
