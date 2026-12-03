@@ -190,6 +190,37 @@ class MeshTests(unittest.TestCase):
             counts[MESHES + "/SM_ChairOak"] = 0
             self.assertIn("no collision", collision.run(ctx)[1])
 
+    def test_a_target_without_nanite_turns_it_off_for_every_mesh_and_the_check_agrees(self):
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f1_Glass", True)])])
+        ctx.quality = {"target": "mobile", "nanite": False, "lod_count": 3, "collision": "simple", "extras": []}
+        meshes.run(ctx)
+        self.assertFalse(mesh_settings.nanite_enabled(self.mesh("SM_House_f1")))
+        self.assertFalse(mesh_settings.nanite_enabled(self.mesh("SM_House_f1_Glass")))
+        status, message = nanite.run(ctx)
+        self.assertEqual(status, "pass")
+        self.assertIn("off", message)
+        self.mesh("SM_House_f1").props["nanite_settings"].props["enabled"] = True
+        self.assertEqual(nanite.run(ctx)[0], "fail")
+
+    def test_detailed_collision_lets_traces_hit_the_mesh_and_the_check_agrees(self):
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
+        ctx.quality = {"target": "pc_high", "nanite": True, "lod_count": 3, "collision": "detailed", "extras": []}
+        meshes.run(ctx)
+        self.assertFalse(mesh_settings.simple_as_complex(self.mesh("SM_House_f1")))
+        self.assertTrue(mesh_settings.trace_flag_right(ctx, self.mesh("SM_House_f1")))
+        with mock.patch.object(ue, "collision_count", lambda mesh: 1):
+            status, message = collision.run(ctx)
+            self.assertEqual(status, "pass")
+            self.assertIn("own triangles", message)
+            mesh_settings.set_simple_as_complex(self.mesh("SM_House_f1"))
+            self.assertEqual(collision.run(ctx)[0], "fail")
+
+    def test_a_job_without_quality_keeps_the_full_targets_switches(self):
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
+        self.assertEqual(ctx.quality["target"], "full")
+        self.assertTrue(ctx.quality["nanite"])
+        self.assertEqual(ctx.quality["collision"], "simple")
+
     def test_the_placements_file_with_a_wrong_matrix_is_refused(self):
         document_ = placements_doc([("SM_ChairOak", "item")])
         document_["meshes"][0]["placements"][0]["matrix"] = [1, 2, 3]

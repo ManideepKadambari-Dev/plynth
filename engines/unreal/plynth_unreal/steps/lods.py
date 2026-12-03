@@ -1,14 +1,14 @@
 import os
 
-from .. import ue
+from .. import mesh_settings, ue
 from ..lod_rules import lod_file, lod_screen_sizes
 from ..registry import step
 
 
 # Brings in the distance versions of each mesh and sets when each one shows. The export writes each version as a
-# file of its own beside the meshes (furniture and see-through meshes only), and this step imports them as the
-# levels of the mesh. A mesh with Nanite on gets none, as Nanite does its own, and a mesh without version files
-# is left as it is.
+# file of its own beside the meshes (see-through meshes, and every mesh when the quality target turns Nanite
+# off), and this step imports them as the levels of the mesh, at most the target's count. A mesh with Nanite on
+# gets none, as Nanite does its own, and a mesh without version files is left as it is.
 @step("lods", 32, "import_failed")
 def run(ctx):
     tools = ue.mesh_tools()
@@ -17,13 +17,18 @@ def run(ctx):
         mesh = ue.load(path)
         if mesh is None or nanite_on(mesh):
             continue
-        files = version_files(ctx, asset_entry["asset"])
+        files = wanted_files(ctx, asset_entry["asset"])
         if not files and tools.get_lod_count(mesh) < 2:
             continue
         changed = bring_in(tools, mesh, files)
         changed = set_sizes(tools, mesh) or changed
         if changed:
             ctx.touched(mesh, path)
+
+
+# Returns the version files of a mesh to bring in: those that exist, at most the quality target's count.
+def wanted_files(ctx, asset):
+    return version_files(ctx, asset)[:mesh_settings.quality(ctx)["lod_count"]]
 
 
 # Returns the version files of a mesh that exist in the export folder, nearest first, up to the first gap.

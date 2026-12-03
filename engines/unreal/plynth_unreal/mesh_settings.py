@@ -40,9 +40,11 @@ def has_translucent(ctx, mesh, flagged):
     return bool(flagged) or "translucent" in mesh_blends(ctx, mesh)
 
 
-# Returns True when Nanite should be on for the mesh: not with a translucent slot, and not with a masked slot
-# before the engine draws those.
+# Returns True when Nanite should be on for the mesh: not when the quality target turns Nanite off, not with a
+# translucent slot, and not with a masked slot before the engine draws those.
 def wants_nanite(ctx, mesh, flagged):
+    if not quality(ctx)["nanite"]:
+        return False
     if has_translucent(ctx, mesh, flagged):
         return False
     if "masked" in mesh_blends(ctx, mesh):
@@ -82,6 +84,44 @@ def set_nanite(mesh, enabled):
         ue.mesh_tools().set_nanite_settings(mesh, settings, True)
     except Exception:
         ue.try_set(mesh, "nanite_settings", settings)
+    return True
+
+
+# Returns the quality switches of the job a context runs.
+def quality(ctx):
+    found = getattr(ctx, "quality", None)
+    return found if isinstance(found, dict) else {"nanite": True, "lod_count": 3, "collision": "simple", "extras": []}
+
+
+# Returns the trace flag a mesh should have: its simple collision used as complex for the simple kind, the
+# engine's default (traces hit the mesh's own triangles) for the detailed kind.
+def wanted_trace_flag(ctx):
+    name = "CTF_USE_DEFAULT" if quality(ctx)["collision"] == "detailed" else "CTF_USE_SIMPLE_AS_COMPLEX"
+    return ue.enum_value("CollisionTraceFlag", name)
+
+
+# Returns True when the mesh's trace flag is the one the job's collision kind wants, or None when this engine
+# does not say.
+def trace_flag_right(ctx, mesh):
+    setup = ue.try_get(mesh, "body_setup")
+    wanted = wanted_trace_flag(ctx)
+    if setup is None or wanted is None:
+        return None
+    return ue.try_get(setup, "collision_trace_flag") == wanted
+
+
+# Gives the mesh the trace flag the job's collision kind wants. Returns True when it changed.
+def set_trace_flag(ctx, mesh):
+    if quality(ctx)["collision"] != "detailed":
+        return set_simple_as_complex(mesh)
+    setup = ue.try_get(mesh, "body_setup")
+    wanted = wanted_trace_flag(ctx)
+    if setup is None or wanted is None:
+        ue.warn("this engine gives no collision setup for %s" % mesh.get_name())
+        return False
+    if ue.try_get(setup, "collision_trace_flag") == wanted:
+        return False
+    ue.try_set(setup, "collision_trace_flag", wanted)
     return True
 
 
