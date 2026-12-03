@@ -19,6 +19,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -44,7 +45,8 @@ using Json = nlohmann::ordered_json;
 //    "assets": [{"id": "sofa", "blend_file": "D:/Library/assets/items/sofa/asset.blend", "collection": "sofa",
 //                "materials": [{"name": "Fabric", "maps": {"base_color": "D:/Library/assets/items/sofa/
 //                               textures/maps/fabric/base_color.png", ..., "opacity": null, "occlusion": null}}]}],
-//    "materials": [{"id": "oak_planks", "tile_size": {"width": 2.0, "height": 2.0},
+//    "materials": [{"id": "oak_planks", "tile_size": {"width": 2.0, "height": 2.0}, ("uv_offset": [u, v],
+//                   "uv_rotation": degrees, only when the material has them)
 //                   "maps": {"base_color": "D:/Library/materials/items/oak_planks/textures/base_color.jpg",
 //                            "normal": "...", "roughness": "...", "metallic": "...",
 //                            "opacity": null, "occlusion": null}}],
@@ -313,6 +315,10 @@ struct BuildAsset {
 struct BuildMaterial {
     std::string id;
     TileSize tileSize;
+    // The material's texture placement (MaterialInfo), empty when it has none. Job "uv_offset" and "uv_rotation",
+    // written only when set.
+    std::optional<std::array<double, 2>> uvOffset;
+    std::optional<double> uvRotation;
     std::filesystem::path baseColor;
     std::filesystem::path normal;
     std::filesystem::path roughness;

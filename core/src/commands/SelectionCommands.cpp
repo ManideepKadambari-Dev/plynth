@@ -1,5 +1,6 @@
 #include "plynth/core/commands/SelectionCommands.h"
 
+#include "plynth/core/SurfaceUvs.h"
 #include "plynth/core/commands/FinishCommands.h"
 #include "plynth/core/commands/ItemCommands.h"
 #include "plynth/core/commands/MaterialCommands.h"
@@ -20,6 +21,32 @@ std::optional<std::string> materialValue(const std::string& text)
     return text;
 }
 
+// Adds the command that changes the texture placement of one surface: the fields the change gives, the
+// surface's own placement for the rest.
+void addPlacement(CommandGroup& group, const Project& project, const std::string& slot, const PartChange& c)
+{
+    if (c.uvReset) {
+        group.add(std::make_unique<SetSurfaceUvCommand>(slot, std::nullopt));
+        return;
+    }
+    const SurfaceUv* now = findSurfaceUv(project.plan, slot);
+    SurfaceUv placement = now ? *now : SurfaceUv{};
+    placement.slot = slot;
+    if (c.uvOffset) {
+        placement.offsetU = (*c.uvOffset)[0];
+        placement.offsetV = (*c.uvOffset)[1];
+    }
+    if (c.uvRotation) placement.rotation = *c.uvRotation;
+    if (c.uvTileSize) placement.tileSize = *c.uvTileSize == 0.0 ? std::nullopt : c.uvTileSize;
+    group.add(std::make_unique<SetSurfaceUvCommand>(slot, placement));
+}
+
+// Says whether a change sets a texture placement.
+bool placesTexture(const PartChange& c)
+{
+    return c.uvOffset || c.uvRotation || c.uvTileSize || c.uvReset;
+}
+
 // Adds the commands that change one wall.
 Status addWall(CommandGroup& group, const Project& project, const PartRef& part, const PartChange& c)
 {
@@ -31,6 +58,10 @@ Status addWall(CommandGroup& group, const Project& project, const PartRef& part,
     if (c.clearHeight) group.add(std::make_unique<SetWallHeightCommand>(part.id, std::nullopt));
     if (c.materialInside) group.add(std::make_unique<SetWallMaterialCommand>(part.id, WallFace::Inside, materialValue(*c.materialInside)));
     if (c.materialOutside) group.add(std::make_unique<SetWallMaterialCommand>(part.id, WallFace::Outside, materialValue(*c.materialOutside)));
+    if (placesTexture(c)) {
+        if (c.uvSurface.value_or("left") == "left") addPlacement(group, project, wallSideSlot(part.id, WallSide::Left), c);
+        if (c.uvSurface.value_or("right") == "right") addPlacement(group, project, wallSideSlot(part.id, WallSide::Right), c);
+    }
     return {};
 }
 
@@ -88,6 +119,10 @@ Status addRoom(CommandGroup& group, const Project& project, const PartRef& part,
     if (c.floorMaterial) group.add(std::make_unique<SetRoomMaterialCommand>(part.id, RoomSurface::Floor, materialValue(*c.floorMaterial)));
     if (c.wallMaterial) group.add(std::make_unique<SetRoomMaterialCommand>(part.id, RoomSurface::Walls, materialValue(*c.wallMaterial)));
     if (c.ceilingMaterial) group.add(std::make_unique<SetRoomMaterialCommand>(part.id, RoomSurface::Ceiling, materialValue(*c.ceilingMaterial)));
+    if (placesTexture(c)) {
+        if (c.uvSurface.value_or("floor") == "floor") addPlacement(group, project, roomFloorSlot(part.id), c);
+        if (c.uvSurface.value_or("ceiling") == "ceiling") addPlacement(group, project, roomCeilingSlot(part.id), c);
+    }
     return {};
 }
 

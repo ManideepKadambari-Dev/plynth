@@ -233,6 +233,7 @@ add_executable(plynth_core_tests
     core/StyleTests.cpp
     core/FurnishTests.cpp
     core/SelectionTests.cpp
+    core/SurfaceUvTests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core

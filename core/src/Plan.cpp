@@ -892,7 +892,13 @@ Status checkRuinAndSurfaces(const Plan& plan)
         if (auto s = checkAssetField(plan.ruin->rubbleAsset, "/ruin/rubble_asset"); !s.ok()) return s;
     }
     for (std::size_t i = 0; i < plan.surfaceUvs.size(); ++i) {
-        if (auto s = checkSurfaceUv(plan.surfaceUvs[i], "/surface_uvs/" + std::to_string(i)); !s.ok()) return s;
+        const std::string where = "/surface_uvs/" + std::to_string(i);
+        if (auto s = checkSurfaceUv(plan.surfaceUvs[i], where); !s.ok()) return s;
+        for (std::size_t j = 0; j < i; ++j) {
+            if (plan.surfaceUvs[j].slot == plan.surfaceUvs[i].slot) {
+                return fail(ErrorCode::InvalidValue, "The surface " + plan.surfaceUvs[i].slot + " has a texture placement twice.", where + "/slot");
+            }
+        }
     }
     return {};
 }

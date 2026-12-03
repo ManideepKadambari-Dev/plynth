@@ -509,6 +509,58 @@ std::optional<PartKind> partKindFromName(std::string_view name)
     return std::nullopt;
 }
 
+// The text with odd characters turned into "_".
+std::string plainSlotName(std::string_view text)
+{
+    return plainName(text);
+}
+
+// The part slots a build of this plan can place textures on.
+std::vector<PartSlot> buildPartSlots(const Plan& plan, const std::filesystem::path& projectFolder)
+{
+    const BuiltMaterialsRead last = readBuiltMaterials(projectFolder);
+    std::vector<BuiltMaterial> materials;
+    std::vector<BuiltObjectSlots> objects;
+    if (last.status.ok()) {
+        materials = last.materials;
+        objects = last.objects;
+    }
+    std::set<std::string> known;
+    for (const BuiltObjectSlots& o : objects) known.insert(o.object);
+    const auto expect = [&](const std::string& object) {
+        if (known.insert(object).second) objects.push_back(BuiltObjectSlots{object, {}});
+    };
+    const std::vector<double> levels = floorElevations(plan);
+    for (std::size_t i = 0; i < plan.floors.size(); ++i) {
+        const Floor& floor = plan.floors[i];
+        if (anySolidWall(floor)) expect(floor.id + "_Walls");
+        if (!floor.openings.empty()) expect(floor.id + "_Thresholds");
+        for (const Room& room : floor.rooms) {
+            expect(floor.id + "_" + room.id + "_Floor");
+            expect(floor.id + "_" + room.id + "_Ceiling");
+        }
+        for (const Stair& stair : stairsOnFloor(plan, floor)) {
+            if (!stair.asset) expect(floor.id + "_" + stair.id + "_Stair");
+        }
+        for (const RoofBuild& roof : floorRoofs(plan, i, levels).roofs) expect(floor.id + "_Roof_" + twoDigits(roof.index));
+        for (const char* kind : {"Skirting", "Cornice", "Casing", "Sill"}) expect(floor.id + "_" + kind);
+    }
+    return partSlots(plan, materials, objects);
+}
+
+// The match of one part slot in job form.
+Json partMatchToJob(const PartMatch& match)
+{
+    Json out = Json::object();
+    if (!match.wall.empty()) out["wall"] = match.wall;
+    if (match.side) out["side"] = std::string(wallSideName(*match.side));
+    if (match.top) out["top"] = true;
+    if (!match.opening.empty()) out["opening"] = match.opening;
+    if (match.roofFace) out["roof_face"] = *match.roofFace;
+    if (!match.slot.empty()) out["slot"] = match.slot;
+    return out;
+}
+
 // The part slots of a built project.
 std::vector<PartSlot> partSlots(const Plan& builtPlan, const std::vector<BuiltMaterial>& materials,
                                 const std::vector<BuiltObjectSlots>& objects)
@@ -536,14 +588,7 @@ Json partSlotsToJob(const std::vector<PartSlot>& slots)
 {
     Json list = Json::array();
     for (const PartSlot& slot : slots) {
-        Json match = Json::object();
-        if (!slot.match.wall.empty()) match["wall"] = slot.match.wall;
-        if (slot.match.side) match["side"] = std::string(wallSideName(*slot.match.side));
-        if (slot.match.top) match["top"] = true;
-        if (!slot.match.opening.empty()) match["opening"] = slot.match.opening;
-        if (slot.match.roofFace) match["roof_face"] = *slot.match.roofFace;
-        if (!slot.match.slot.empty()) match["slot"] = slot.match.slot;
-        list.push_back(Json{{"name", slot.name}, {"object", slot.object}, {"match", std::move(match)}});
+        list.push_back(Json{{"name", slot.name}, {"object", slot.object}, {"match", partMatchToJob(slot.match)}});
     }
     return list;
 }

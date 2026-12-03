@@ -6,6 +6,7 @@
 #include "Project.h"
 #include "Status.h"
 
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -87,6 +88,9 @@ PartSelection selectParts(const Project& project, const PartFilter& filter);
 //   opening  type, shape, width, height, sill, asset
 //   item     asset (with assetSize, the library's measured size, which the caller looks up)
 //   room     type, floorMaterial, wallMaterial, ceilingMaterial
+// Walls and rooms also take the texture placement of their surfaces (SurfaceUvs.h): uvOffset, uvRotation,
+// uvTileSize (0 gives back the material's) and uvReset, on the surfaces uvSurface names ("left" or "right" for
+// walls, "floor" or "ceiling" for rooms; empty: both). Fields not given keep each surface's own values.
 struct PartChange {
     std::optional<double> thickness;
     std::optional<double> height;
@@ -102,6 +106,11 @@ struct PartChange {
     std::optional<std::string> floorMaterial;
     std::optional<std::string> wallMaterial;
     std::optional<std::string> ceilingMaterial;
+    std::optional<std::array<double, 2>> uvOffset;
+    std::optional<double> uvRotation;
+    std::optional<double> uvTileSize;
+    bool uvReset = false;
+    std::optional<std::string> uvSurface;
 
     bool operator==(const PartChange&) const = default;
 };

@@ -8,6 +8,7 @@
 #include "plynth/core/Flats.h"
 #include "plynth/core/Items.h"
 #include "plynth/core/Materials.h"
+#include "plynth/core/PartSlots.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/ProjectJson.h"
 #include "plynth/core/Roofs.h"
@@ -2103,16 +2104,24 @@ Json lookJson(const LookSettings& look)
     return out;
 }
 
-// The "surface_uvs" field of a build job: the plan's texture placements.
-Json surfaceUvsJson(const std::vector<SurfaceUv>& list)
+// The "surface_uvs" field of a build job: the plan's texture placements, each with the object and the faces its
+// part slot takes when the slot is known (buildPartSlots).
+Json surfaceUvsJson(const Plan& plan, const std::filesystem::path& projectFolder)
 {
+    std::map<std::string, const PartSlot*> byName;
+    const std::vector<PartSlot> slots = buildPartSlots(plan, projectFolder);
+    for (const PartSlot& slot : slots) byName.emplace(slot.name, &slot);
     Json out = Json::array();
-    for (const SurfaceUv& uv : list) {
+    for (const SurfaceUv& uv : plan.surfaceUvs) {
         Json entry = Json::object();
         entry["slot"] = uv.slot;
         entry["offset"] = Json::array({uv.offsetU, uv.offsetV});
         entry["rotation"] = uv.rotation;
         entry["tile_size"] = uv.tileSize ? Json(*uv.tileSize) : Json(nullptr);
+        if (const auto found = byName.find(uv.slot); found != byName.end()) {
+            entry["object"] = found->second->object;
+            entry["match"] = partMatchToJob(found->second->match);
+        }
         out.push_back(std::move(entry));
     }
     return out;
@@ -2183,6 +2192,8 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
         Json material = Json::object();
         material["id"] = m.id;
         material["tile_size"] = std::move(tile);
+        if (m.uvOffset) material["uv_offset"] = Json::array({(*m.uvOffset)[0], (*m.uvOffset)[1]});
+        if (m.uvRotation) material["uv_rotation"] = *m.uvRotation;
         material["maps"] = std::move(maps);
         materialList.push_back(std::move(material));
     }
@@ -2222,7 +2233,7 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
     }
     params["lighting"] = lightingJson(project.settings.lighting);
     if (!(project.settings.look == LookSettings{})) params["look"] = lookJson(project.settings.look);
-    if (!project.plan.surfaceUvs.empty()) params["surface_uvs"] = surfaceUvsJson(project.plan.surfaceUvs);
+    if (!project.plan.surfaceUvs.empty()) params["surface_uvs"] = surfaceUvsJson(project.plan, projectFolder);
     return makeBlenderJob(kBuildTask, jobId, resultFile, std::move(params));
 }
 

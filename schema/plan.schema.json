@@ -226,14 +226,14 @@
       }
     },
     "surfaceUv": {
-      "description": "A texture placement change on one surface, named by its part slot. offset is metres along the surface's U and V, rotation in degrees, tile_size metres per repeat (null: the material's).",
+      "description": "A texture placement change on one surface, named by its part slot. offset moves the texture that many metres along the surface's U and V, rotation turns it counter clockwise in degrees, tile_size is metres per repeat along U, the V size keeping the material's proportion (null: the material's). Applied after the material's own placement (material info uv_offset and uv_rotation) and baked into the UVs of the build and every export.",
       "type": "object",
       "required": ["slot"],
       "additionalProperties": false,
       "properties": {
-        "slot": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "offset": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" }, "default": [0, 0] },
-        "rotation": { "type": "number", "default": 0 },
+        "slot": { "description": "A part slot name such as Wall_w3_Left, Floor_r2 or Roof_f2_00_01.", "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9_]+$" },
+        "offset": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 }, "default": [0, 0] },
+        "rotation": { "type": "number", "minimum": -360, "maximum": 360, "default": 0 },
         "tile_size": { "oneOf": [ { "$ref": "#/definitions/positiveMetres" }, { "type": "null" } ], "default": null }
       }
     },
