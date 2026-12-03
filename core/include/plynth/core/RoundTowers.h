@@ -34,20 +34,42 @@ struct RoundTower {
 // fromFloor not above toFloor. InvalidValue or NotFound with one plain sentence.
 Status checkRoundTower(const RoundTower& tower, const Plan& plan);
 
+// The ids a tower got on one floor: its points and walls in order round the circle, and its room.
+struct RoundTowerFloorIds {
+    Id floor;
+    std::vector<Id> points;
+    std::vector<Id> walls;
+    Id room;
+
+    bool operator==(const RoundTowerFloorIds&) const = default;
+};
+
+// The points of a tower in plan metres, one per arc, the first straight above the centre (toward -y), then on
+// round the circle the way the plan's angles turn.
+std::vector<PlanXY> roundTowerPoints(const RoundTower& tower);
+
+// The bulge of every wall of a tower (Plan.h): the arc between two neighbouring points bends away from the centre.
+double roundTowerBulge(const RoundTower& tower);
+
 // Adds a round tower: on every floor of its range one point per arc, one bulged wall per arc and a room that lists
 // them. Ids are new and the same on redo. NotFound for an unknown floor, and whatever checkRoundTower refuses.
 class AddRoundTowerCommand : public Command {
 public:
     explicit AddRoundTowerCommand(RoundTower tower);
 
+    // What the last apply added, one entry for each floor of the range from the lowest. Empty before it.
+    const std::vector<RoundTowerFloorIds>& added() const;
+
     std::string name() const override;
     Status apply(Project& project) override;
     void undo(Project& project) override;
     unsigned changes() const override;
+    Id floorId() const override;
 
 private:
     RoundTower tower_;
     std::vector<Floor> previous_; // the floors of the range as they were
+    std::vector<RoundTowerFloorIds> ids_;
 };
 
 }

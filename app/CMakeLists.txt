@@ -186,6 +186,8 @@ add_executable(plynth WIN32
     src/tools/ColumnTool.cpp
     src/tools/AwningTool.h
     src/tools/AwningTool.cpp
+    src/tools/TowerTool.h
+    src/tools/TowerTool.cpp
     src/tools/CanopyTool.h
     src/tools/CanopyTool.cpp
     src/tools/DeckTool.h

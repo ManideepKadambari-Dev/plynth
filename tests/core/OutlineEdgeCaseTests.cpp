@@ -3,6 +3,7 @@
 #include <plynth/core/Collision.h>
 #include <plynth/core/Roofs.h>
 #include <plynth/core/Rooms.h>
+#include <plynth/core/RoundTowers.h>
 #include <plynth/core/Stairs.h>
 #include <plynth/core/Storeys.h>
 #include <plynth/core/WallGeometry.h>
@@ -1568,6 +1569,62 @@ TEST_CASE("edge cases a hip on a D bay keeps its apex", "[core][edges]")
         }
     }
     requireNone(r);
+}
+
+namespace {
+
+// Builds round towers made by AddRoundTowerCommand and judges each by the rules: alone on one floor, three floors
+// high, and three floors high beside a one storey house, each straight and turned and moved.
+void checkTowers(const std::string& roofType)
+{
+    Report r;
+    static constexpr double kRadii[] = {0.8, 3.0, 9.0};
+    static constexpr int kArcs[] = {2, 3, 4, 7, 16};
+    const std::vector<std::pair<double, Place>> places{{0.0, {}}, {30.0, {80.3, 60.1, 0.0}}};
+    for (const double radius : kRadii) {
+        for (const int arcs : kArcs) {
+            for (int variant = 0; variant < 3; ++variant) {
+                for (const auto& [angle, place] : places) {
+                    Project project = makeNewProject();
+                    project.plan = emptyPlan(roofType);
+                    if (variant > 0) {
+                        addFloor(project.plan);
+                        addFloor(project.plan);
+                    }
+                    if (variant == 2) addBox(project.plan.floors[0], "h", radius + 1.0, -2.0, radius + 6.0, 2.0);
+                    RoundTower tower;
+                    tower.radius = radius;
+                    tower.thickness = radius < 1.0 ? 0.2 : 0.3;
+                    tower.arcs = arcs;
+                    tower.fromFloor = project.plan.floors.front().id;
+                    tower.toFloor = project.plan.floors.back().id;
+                    AddRoundTowerCommand add(tower);
+                    const Status added = add.apply(project);
+                    std::ostringstream what;
+                    what << roofType << " tower radius " << radius << ", " << arcs << " arcs, variant " << variant;
+                    r.begin(named(what.str(), angle, place));
+                    r.expect(added.ok(), "the tower was refused: " + added.message);
+                    if (!added.ok()) continue;
+                    Plan plan = project.plan;
+                    turn(plan, angle, place);
+                    audit(r, plan);
+                }
+            }
+        }
+    }
+    requireNone(r);
+}
+
+}
+
+TEST_CASE("edge cases round towers with flat roofs", "[core][edges][tower]")
+{
+    checkTowers("flat");
+}
+
+TEST_CASE("edge cases round towers with dome roofs", "[core][edges][tower]")
+{
+    checkTowers("dome");
 }
 
 TEST_CASE("edge cases two pieces nearer than the merge distance join", "[core][edges]")

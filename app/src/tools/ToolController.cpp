@@ -21,6 +21,7 @@
 #include "tools/RailingTool.h"
 #include "tools/SlatScreenTool.h"
 #include "tools/ColumnTool.h"
+#include "tools/TowerTool.h"
 #include "tools/RoomTool.h"
 #include "tools/ScaleTool.h"
 #include "tools/SelectTool.h"
@@ -134,6 +135,7 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
     tools_[static_cast<size_t>(ToolId::SlatScreen)] = std::make_unique<SlatScreenTool>(*this);
     tools_[static_cast<size_t>(ToolId::Column)] = std::make_unique<ColumnTool>(*this);
     tools_[static_cast<size_t>(ToolId::Awning)] = std::make_unique<AwningTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Tower)] = std::make_unique<TowerTool>(*this);
     tools_[static_cast<size_t>(ToolId::Dormer)] = std::make_unique<DormerTool>(*this);
     tools_[static_cast<size_t>(ToolId::Site)] = std::make_unique<SiteTool>(*this);
     detection_ = new DetectionSession(*this, this);

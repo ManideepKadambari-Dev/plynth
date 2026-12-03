@@ -831,7 +831,8 @@ void MainWindow::buildMenus()
     const std::array<ToolId, kToolCount>& toolIds = kStripTools;
     const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
                                                    Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_K, Qt::Key_C, Qt::Key_B,
-                                                   Qt::Key_H, Qt::Key_J, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D, Qt::Key_U, Qt::Key_A};
+                                                   Qt::Key_H, Qt::Key_J, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D, Qt::Key_U, Qt::Key_A,
+                                                   Qt::Key_N};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolStrip::toolName(id)),
@@ -2329,6 +2330,8 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Dormer;
     else if (key == QStringLiteral("site"))
         id = ToolId::Site;
+    else if (key == QStringLiteral("tower"))
+        id = ToolId::Tower;
     else
         return false;
     tools_->setActive(id);
