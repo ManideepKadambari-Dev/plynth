@@ -170,3 +170,52 @@ TEST_CASE("the 0.4.0 part commands take an asset option", "[cli][partasset]") {
     REQUIRE(roles.exitCode == kExitOk);
     CHECK(roles.answer.at("result").at("roles")[0].at("role") == "surround");
 }
+
+TEST_CASE("the 0.4.2 parts take a library asset through part asset and none takes it off", "[cli][partasset]") {
+    const std::string name = "part-asset-042";
+    MaterialLibrary library(name + "-lib");
+    makePartAsset(library.root, "pillar", {0.3, 0.3, 2.6});
+    Sample sample(name);
+    sample.drawRoomSquare();
+
+    const auto bay = sample.run({"bay", "add", "--wall", "w1"});
+    REQUIRE(bay.exitCode == kExitOk);
+    const auto corner = sample.run({"opening", "corner", "add", "--point", "p1", "--post", "0.1"});
+    REQUIRE(corner.exitCode == kExitOk);
+    REQUIRE(sample.run({"wall", "set", "w2", "--kind", "curtain"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"stair-core", "add", "--rect", "6,3,3,3", "--kind", "lift"}).exitCode == kExitOk);
+
+    struct Target {
+        std::string id;
+        std::string role;
+    };
+    const std::vector<Target> targets = {{bay.answer.at("result").at("id").get<std::string>(), "bay"},
+                                         {corner.answer.at("result").at("ids").at(0).get<std::string>(), "corner_post"},
+                                         {"w2", "mullion"},
+                                         {"w2", "panel"},
+                                         {"sk1", "lift_door"},
+                                         {"sk1", "car"}};
+    const auto assetOf = [](const auto& outcome, const std::string& role) {
+        for (const auto& entry : outcome.answer.at("result").at("roles")) {
+            if (entry.at("role") == role) return entry.at("asset");
+        }
+        return nlohmann::json("role missing");
+    };
+    for (const Target& t : targets) {
+        INFO(t.id << " " << t.role);
+        const auto put = sample.run({"part", "asset", t.id, "--role", t.role, "--asset", "pillar"});
+        REQUIRE(put.exitCode == kExitOk);
+        CHECK(assetOf(put, t.role).at("id") == "pillar");
+    }
+    const std::string saved = readFile(sample.folder / "plan.json");
+    for (const char* key : {"\"asset\"", "\"corner_post_asset\"", "\"mullion_asset\"", "\"panel_asset\"", "\"lift_door_asset\"",
+                            "\"car_asset\""}) {
+        CHECK(saved.find(key) != std::string::npos);
+    }
+    for (const Target& t : targets) {
+        INFO(t.id << " " << t.role);
+        const auto none = sample.run({"part", "asset", t.id, "--role", t.role, "--asset", "none"});
+        REQUIRE(none.exitCode == kExitOk);
+        CHECK(assetOf(none, t.role).is_null());
+    }
+}
