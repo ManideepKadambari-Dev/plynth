@@ -94,7 +94,10 @@ unsigned projectDifference(const Project& before, const Project& after, Id& only
     unsigned flags = 0;
     if (before.settings != after.settings) flags |= Change::Settings;
     if (before.plan.scale != after.plan.scale) flags |= Change::Scale;
-    if (before.plan.roof != after.plan.roof || before.plan.roofSections != after.plan.roofSections) flags |= Change::Roofs;
+    if (before.plan.roof != after.plan.roof || before.plan.roofSections != after.plan.roofSections ||
+        before.plan.ruin != after.plan.ruin) {
+        flags |= Change::Roofs;
+    }
 
     const auto& a = before.plan.floors;
     const auto& b = after.plan.floors;

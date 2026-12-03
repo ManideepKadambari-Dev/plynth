@@ -112,6 +112,7 @@ add_library(plynth_core STATIC
     src/commands/LightingCommands.cpp
     src/commands/SettingsCommands.cpp
     src/commands/RoomCommands.cpp
+    src/commands/RuinCommands.cpp
     src/commands/DeleteCommands.cpp
     src/commands/OpeningCommands.cpp
     src/commands/ItemCommands.cpp
