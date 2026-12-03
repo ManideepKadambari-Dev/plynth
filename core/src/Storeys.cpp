@@ -262,6 +262,13 @@ std::vector<PlanArea> overhangArea(const Plan& plan, std::size_t floorIndex)
 // The slab above floor i: the footprint of the floor and of the floor above, without the stair wells.
 SlabBuild slabBuild(const Plan& plan, std::size_t floorIndex, const std::vector<double>& levels)
 {
+    return slabBuild(plan, floorIndex, levels, {});
+}
+
+// Works out the slab above floor i with more holes.
+SlabBuild slabBuild(const Plan& plan, std::size_t floorIndex, const std::vector<double>& levels,
+                    const std::vector<WorldPolygon>& extraHoles)
+{
     SlabBuild slab;
     if (floorIndex >= plan.floors.size()) return slab;
     const Floor& floor = plan.floors[floorIndex];
@@ -276,6 +283,11 @@ SlabBuild slabBuild(const Plan& plan, std::size_t floorIndex, const std::vector<
         if (layout.status.ok() && layout.footprint.size() >= 3) holes.push_back(toPath(layout.footprint));
     }
     for (const std::vector<Vec2>& shaft : stairCoreShafts(plan, floorIndex)) holes.push_back(toPath(shaft));
+    for (const WorldPolygon& extra : extraHoles) {
+        std::vector<Vec2> ring;
+        for (const Vec2& p : extra.outline) ring.push_back(worldToPlan(p));
+        if (ring.size() >= 3) holes.push_back(toPath(ring));
+    }
 
     std::vector<PlanArea> own = floorFootprint(floor);
     Clipper2Lib::PathsD cover = pathsOf(own);

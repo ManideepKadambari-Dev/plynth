@@ -1492,7 +1492,9 @@
             "properties": {
               "wall": { "$ref": "#/definitions/planId" },
               "right": { "type": "array", "minItems": 3, "items": { "$ref": "#/definitions/xyz" } },
-              "left": { "type": "array", "minItems": 3, "items": { "$ref": "#/definitions/xyz" } }
+              "left": { "type": "array", "minItems": 3, "items": { "$ref": "#/definitions/xyz" } },
+              "outline": { "description": "The same ring flat: distance along the wall's centre line from its from end, and world Z. Missing when not known.", "type": "array", "minItems": 3, "items": { "$ref": "#/definitions/xy" } },
+              "thickness": { "description": "The wall's thickness in metres. Missing when not known.", "type": "number", "exclusiveMinimum": 0 }
             }
           }
         },

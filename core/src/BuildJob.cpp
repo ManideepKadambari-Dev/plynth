@@ -1541,6 +1541,8 @@ Json wallBreaksJson(const std::vector<WallBreak>& breaks)
         entry["wall"] = b.wall;
         entry["right"] = xyzList(b.right);
         entry["left"] = xyzList(b.left);
+        if (!b.outline.empty()) entry["outline"] = xyList(b.outline);
+        if (b.thickness > 0.0) entry["thickness"] = b.thickness;
         list.push_back(std::move(entry));
     }
     return list;
@@ -1629,9 +1631,20 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
     }
 
     std::map<std::string, BuildAsset> used;
+    // A ruin's slab holes of the floor below (cut from this floor's floors) and the gaps of every floor so far,
+    // kept for when a floor's collision is worked out again. Both stay empty without a ruin.
+    std::vector<WorldPolygon> ruinHolesBelow;
+    std::vector<std::vector<RuinGap>> ruinGaps;
     for (std::size_t index = 0; index < project.plan.floors.size(); ++index) {
         const Floor& floor = project.plan.floors[index];
         const double level = levels[index];
+        // A ruin works on the floor's roofs before any cut, so they are worked out early for it.
+        std::optional<FloorRoofs> earlyRoofs;
+        RuinFloor ruinHere;
+        if (project.plan.ruin) {
+            earlyRoofs = floorRoofs(project.plan, index, levels);
+            ruinHere = ruinFloor(project, index, levels, earlyRoofs->roofs);
+        }
         // Everything worked out for this floor below, up to its collision, is watched for broken outlines.
         RingFaultScope ringFaults;
         RoomShapeScope roomShapes(floor);
@@ -1718,7 +1731,9 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
             }
             for (WorldPolygon& shaft : stairCoreShaftHoles(project.plan, index - 1)) floorHoles.push_back(std::move(shaft));
         }
+        floorHoles.insert(floorHoles.end(), ruinHolesBelow.begin(), ruinHolesBelow.end());
         std::vector<WorldPolygon> ceilingHoles = stairCoreShaftHoles(project.plan, index);
+        ceilingHoles.insert(ceilingHoles.end(), ruinHere.slabHoles.begin(), ruinHere.slabHoles.end());
         // Outside steps arrive on no floor, so they cut nothing.
         for (const StairBuild& own : build.stairs) {
             if (!own.toFloor.empty()) ceilingHoles.push_back(own.hole);
@@ -1733,6 +1748,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                     checkProblem("opening_does_not_fit", BuildSeverity::Error, made.status.message, floor.id, opening.id));
                 continue;
             }
+            made.opening.ruined = std::binary_search(ruinHere.ruinedOpenings.begin(), ruinHere.ruinedOpenings.end(), opening.id);
             build.openings.push_back(std::move(made.opening));
         }
         for (BuildProblem& problem : facadeProblems(floor)) plan.problems.push_back(std::move(problem));
@@ -1835,9 +1851,11 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         for (BuildProblem& problem : stairProblemList) plan.problems.push_back(std::move(problem));
 
         if (index > 0) build.slabBelow = project.plan.floors[index - 1].slabThickness;
-        build.slab = slabBuild(project.plan, index, levels);
-        FloorRoofs roofs = floorRoofs(project.plan, index, levels);
+        build.slab = ruinHere.slabHoles.empty() ? slabBuild(project.plan, index, levels)
+                                                : slabBuild(project.plan, index, levels, ruinHere.slabHoles);
+        FloorRoofs roofs = earlyRoofs ? std::move(*earlyRoofs) : floorRoofs(project.plan, index, levels);
         build.roofs = std::move(roofs.roofs);
+        applyRuinToRoofs(build.roofs, ruinHere);
         for (const RoofProblem& problem : roofs.problems) {
             plan.problems.push_back(checkProblem(problem.code, BuildSeverity::Warning, problem.message, floor.id, problem.object));
         }
@@ -1866,16 +1884,20 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                     plan.roofCuts.push_back(std::move(cut));
                 }
             }
-            for (const std::size_t k : recut) plan.collision[k] = floorCollision(project.plan.floors[k], plan.floors[k]);
+            for (const std::size_t k : recut) {
+                plan.collision[k] = floorCollision(project.plan.floors[k], plan.floors[k]);
+                cutRuinCollision(plan.collision[k], ruinGaps[k]);
+            }
         }
         plan.railingAssets.push_back(floorRailingAssets(project, floor, levels, assets, used));
-        plan.wallBreaks.push_back(project.plan.ruin ? ruinFloor(project, index, levels).breaks : std::vector<WallBreak>{});
+        plan.wallBreaks.push_back(ruinHere.breaks);
         FloorFinish finish;
         finish.floor = floor.id;
         {
             std::vector<WorldPolygon> atFloor = floorHoles;
             atFloor.insert(atFloor.end(), ceilingHoles.begin(), ceilingHoles.end());
             finish.trim = trimBuild(floor, current, project.settings.trim, atFloor, ceilingHoles);
+            dropRuinedTrim(finish.trim, ruinHere.gaps);
             for (const TrimBuild& t : finish.trim) {
                 if (!t.profileMissing) continue;
                 const std::string kind(trimKindName(t.kind));
@@ -1894,7 +1916,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         }
         for (const OpeningBuild& built : current.openings) {
             const Opening* opening = findOpening(floor, built.id);
-            if (!opening) continue;
+            if (!opening || built.ruined) continue;
             const std::vector<AssetChoice>& offered = choices ? choices->assets : noChoices;
             const std::optional<std::string> chosen =
                 assets ? chooseOpeningAsset(*opening, opening->autoFrame && choices, offered, seed) : std::nullopt;
@@ -1958,6 +1980,9 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         plan.finish.push_back(std::move(finish));
         plan.floorMaterials.push_back(floorMaterials(project, floor, current, checker, namer));
         plan.collision.push_back(floorCollision(floor, current));
+        cutRuinCollision(plan.collision.back(), ruinHere.gaps);
+        ruinGaps.push_back(std::move(ruinHere.gaps));
+        ruinHolesBelow = std::move(ruinHere.slabHoles);
         if (ringFaults.any()) {
             plan.problems.push_back(checkProblem("outline_failed", BuildSeverity::Error,
                                                  "An outline of floor " + floor.id +
@@ -1979,6 +2004,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
             for (std::size_t k = 0; k < plan.floors.size(); ++k) {
                 if (plan.floors[k].id == cut.floor && applyRoofCuts(plan.floors[k], {cut})) {
                     plan.collision[k] = floorCollision(project.plan.floors[k], plan.floors[k]);
+                    if (k < ruinGaps.size()) cutRuinCollision(plan.collision[k], ruinGaps[k]);
                 }
             }
             plan.roofCuts.push_back(std::move(cut));
