@@ -112,7 +112,7 @@ TEST_CASE("plan 0.4.0 objects round trip through the plan file and fit the schem
     CHECK(json["floors"][0]["openings"][0].contains("surround"));
     CHECK(json["floors"][0]["stairs"][0]["down"] == true);
     for (const char* key : {"columns", "pergolas", "awnings", "bands", "light_wells"}) CHECK(json["floors"][0].contains(key));
-    CHECK(test::schemaProblem("plan.schema.json", Json::parse(json.dump())).empty());
+    CHECK(test::schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())).empty());
     const PlanRead read = planFromJson(json);
     test::requireOk(read.status);
     CHECK(read.plan == p.plan);
