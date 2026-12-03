@@ -11,7 +11,9 @@ from ..registry import BUILD_STEPS, OPENING_FILLS
 ORDER = 26
 FRAME_PROUD = 0.005
 FRAME_DEPTH = 0.07
-FRAME_DEPTHS = {"fixed_window": 0.07, "window": 0.07, "glass_wall": 0.09, "sliding_door": 0.12}
+FRAME_DEPTHS = {"fixed_window": 0.07, "window": 0.07, "glass_wall": 0.09, "sliding_door": 0.12, "garage_door": 0.12,
+                "roller_shutter": 0.14, "bifold_door": 0.12, "double_door": 0.12, "shop_front": 0.1}
+KEPT_IN_WALL = ("sliding_door", "garage_door", "roller_shutter", "bifold_door", "double_door")
 
 
 # Returns the fill entry that serves an opening type, or None.
@@ -81,7 +83,7 @@ def frame_depth(opening):
     key = opening.get("fill") or opening.get("type")
     if key == "door":
         return opening["thickness"] + 2.0 * FRAME_PROUD
-    if key == "sliding_door":
+    if key in KEPT_IN_WALL:
         return min(FRAME_DEPTHS[key], opening["thickness"] + 0.01)
     return FRAME_DEPTHS.get(key, FRAME_DEPTH)
 

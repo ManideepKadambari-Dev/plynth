@@ -424,7 +424,8 @@ int main(int argc, char* argv[])
                                          QStringLiteral("wall,side,start,end,bottom,top,material"));
     QCommandLineOption openingFillOption(QStringLiteral("opening-fill"),
                                          QStringLiteral("Set the fill of an opening (an id, first-window or first-door) to "
-                                                        "sliding_door, fixed_window, glass_wall or none. Repeat for "
+                                                        "sliding_door, garage_door, roller_shutter, bifold_door, double_door, "
+                                                        "fixed_window, glass_wall, shop_front or none. Repeat for "
                                                         "several. For checks only."),
                                          QStringLiteral("opening=fill"));
     parser.addOption(addCladdingOption);

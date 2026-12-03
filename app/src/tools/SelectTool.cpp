@@ -115,6 +115,10 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         host_.selection().set(SelectionKind::SlatScreen, screen);
         return;
     }
+    if (const QString awning = host_.canvas().awningAt(mouse.scene); !awning.isEmpty()) {
+        host_.selection().set(SelectionKind::Awning, awning);
+        return;
+    }
     if (site_.pressLine(mouse))
         return;
     const plynth::Vec2 at{mouse.scene.x() / *ppm, mouse.scene.y() / *ppm};

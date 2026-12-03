@@ -388,6 +388,8 @@ Answer removeCascade(const std::string& command, const std::string& kind, const 
                 actual = "light strip";
             } else if (findSlatScreen(*floor, id) != nullptr) {
                 actual = "slat screen";
+            } else if (findAwning(*floor, id) != nullptr) {
+                actual = "awning";
             } else if (findFlat(*floor, id) != nullptr) {
                 actual = "flat";
             }

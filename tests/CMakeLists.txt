@@ -182,6 +182,7 @@ add_executable(plynth_core_tests
     core/ColumnTests.cpp
     core/PergolaTests.cpp
     core/AwningTests.cpp
+    core/LargeFillTests.cpp
     core/FacadeTrimTests.cpp
     core/BelowGroundTests.cpp
     core/LightStripTests.cpp

@@ -743,7 +743,7 @@
           "default": true
         },
         "fill": {
-          "description": "The kind of fill Plynth builds when no catalog door or window is fitted. Built in: sliding_door (doors), fixed_window and glass_wall (windows). null: a hinged door or a framed window. A reader without that fill should report it rather than refuse the file.",
+          "description": "The kind of fill Plynth builds when no catalog door or window is fitted. Built in: sliding_door, garage_door, roller_shutter, bifold_door and double_door (doors), fixed_window, glass_wall and shop_front (windows). null: a hinged door or a framed window. A reader without that fill should report it rather than refuse the file.",
           "$ref": "#/definitions/optionalName",
           "default": null
         },

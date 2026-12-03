@@ -555,6 +555,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     paintLightStrips(painter);
     paintRailings(painter);
     paintSlatScreens(painter);
+    paintAwnings(painter);
     paintDormers(painter);
     paintLights(painter);
     paintDeckLabels(painter);
@@ -634,7 +635,8 @@ bool PlanCanvas::overRoofCover(const QPointF& scene) const
             return true;
     if (!stairAt(scene).isEmpty() || !lightAt(scene).isEmpty() || !lightStripAt(scene).isEmpty() ||
         !canopyAt(scene).isEmpty() || !deckAt(scene).isEmpty() || !railingAt(scene).isEmpty() ||
-        !dormerAt(scene).isEmpty() || !siteLineAt(scene).isEmpty() || !slatScreenAt(scene).isEmpty())
+        !dormerAt(scene).isEmpty() || !siteLineAt(scene).isEmpty() || !slatScreenAt(scene).isEmpty() ||
+        !awningAt(scene).isEmpty())
         return true;
     const double radius = Theme::instance().pointDot() / zoom_;
     for (const OverlayPoint& point : overlay_.points)
@@ -1079,6 +1081,42 @@ void PlanCanvas::paintSlatScreens(QPainter* painter)
     }
 }
 
+// The id of the awning whose footprint holds a scene point, within a few pixels. The one drawn last wins.
+QString PlanCanvas::awningAt(const QPointF& scene) const
+{
+    const double reach = 3.0 / zoom_;
+    for (int i = static_cast<int>(overlay_.awnings.size()) - 1; i >= 0; --i) {
+        const OverlayAwning& entry = overlay_.awnings[i];
+        if (!entry.area.boundingRect().adjusted(-reach, -reach, reach, reach).contains(scene))
+            continue;
+        if (entry.area.containsPoint(scene, Qt::OddEvenFill))
+            return entry.id;
+    }
+    return QString();
+}
+
+// Paints every awning of the shown floor as a filled strip along its wall, the selected one amber.
+void PlanCanvas::paintAwnings(QPainter* painter)
+{
+    if (overlay_.awnings.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    const qreal dash = t.proposalDash();
+    for (const OverlayAwning& entry : overlay_.awnings) {
+        const bool selected = selectionKind_ == SelectionKind::Awning && entry.id == selectionId_;
+        const QColor accent = selected || entry.problem ? t.signalAmber() : t.signalBlue();
+        QColor fill = accent;
+        fill.setAlpha(t.roomFillAlpha() * (selected ? 3 : 2));
+        QPen pen(accent, selected ? 1.5 : 1.0);
+        if (entry.problem && !selected)
+            pen.setDashPattern({dash, dash});
+        painter->setPen(pen);
+        painter->setBrush(fill);
+        painter->drawPolygon(view.map(entry.area));
+    }
+}
+
 // The drawn dormer with an id.
 const OverlayDormer* PlanCanvas::dormer(const QString& id) const
 {
@@ -1312,6 +1350,10 @@ bool PlanCanvas::event(QEvent* event)
         const QString screen = slatScreenAt(scene);
         for (const OverlaySlatScreen& entry : overlay_.slatScreens)
             if (!screen.isEmpty() && entry.id == screen)
+                text = entry.tip;
+        const QString awning = awningAt(scene);
+        for (const OverlayAwning& entry : overlay_.awnings)
+            if (!awning.isEmpty() && entry.id == awning)
                 text = entry.tip;
         const QString light = lightAt(scene);
         for (const OverlayLight& entry : overlay_.lights)

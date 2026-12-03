@@ -21,6 +21,7 @@
 #include "panels/OpeningFitGroup.h"
 #include "panels/FurnishGroup.h"
 #include "panels/FlatsGroup.h"
+#include "panels/AwningGroup.h"
 #include "panels/SlatScreenGroup.h"
 #include "panels/StairCoreGroup.h"
 #include "panels/StairAssetGroup.h"
@@ -151,6 +152,7 @@ constexpr int kDormerPage = 15;
 constexpr int kSitePage = 16;
 constexpr int kCladdingPage = 17;
 constexpr int kSlatScreenPage = 18;
+constexpr int kAwningPage = 19;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -190,6 +192,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildSitePage();
     buildCladdingPage();
     buildSlatScreenPage();
+    buildAwningPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -2140,6 +2143,10 @@ void PropertiesPanel::refresh()
         page = kSlatScreenPage;
         slatScreenGroup_->refresh();
         break;
+    case SelectionKind::Awning:
+        page = kAwningPage;
+        awningGroup_->refresh();
+        break;
     case SelectionKind::Dormer:
         page = kDormerPage;
         refreshDormer();
@@ -3016,6 +3023,16 @@ void PropertiesPanel::buildSlatScreenPage()
     makePage(&grid);
     slatScreenGroup_ = new SlatScreenGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : slatScreenGroup_->editors())
+        editors_.push_back(editor);
+}
+
+// The page for a selected awning: the Awning group with its wall, range, style and size.
+void PropertiesPanel::buildAwningPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    awningGroup_ = new AwningGroup(document_, controller_, selection_, grid, this);
+    for (QWidget* editor : awningGroup_->editors())
         editors_.push_back(editor);
 }
 

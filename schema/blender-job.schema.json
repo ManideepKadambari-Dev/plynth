@@ -1491,7 +1491,7 @@
         "plynth_frame": { "description": "Build Plynth's frame round the fitted asset, round inner_outline.", "const": true },
         "asset_repeats": { "description": "The other copies of a repeat fit, left to right, each placed like asset.", "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/finishOpeningAsset" } },
         "fill": {
-          "description": "The registered fill to build instead of the type's own when no asset is fitted or the asset does not load, for example sliding_door, fixed_window or glass_wall (Facade.h). Left out: the type's own fill.",
+          "description": "The registered fill to build instead of the type's own when no asset is fitted or the asset does not load, for example sliding_door, garage_door, roller_shutter, bifold_door, double_door, fixed_window, glass_wall or shop_front (Facade.h). Left out: the type's own fill.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$"
         },

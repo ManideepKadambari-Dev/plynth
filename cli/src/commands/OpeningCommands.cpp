@@ -573,9 +573,9 @@ std::vector<CommandSpec> openingCommands() {
                        "generated for the fill Plynth builds.")
             ->type_name("asset|auto|generated");
         sub.add_option("--fill", options->fill,
-                       "What Plynth builds when no catalog door or window is fitted: sliding_door for a door, "
-                       "fixed_window or glass_wall for a window, or none for the type's own. Run 'opening fills' to "
-                       "list them. Two glass walls that meet at a corner become corner glass with no post.")
+                       "What Plynth builds when no catalog door or window is fitted: sliding_door, garage_door, "
+                       "roller_shutter, bifold_door or double_door for a door, fixed_window, glass_wall or shop_front for "
+                       "a window, or none for the type's own. Run 'opening fills' to list them. Two glass walls that meet at a corner become corner glass with no post.")
             ->type_name("id|none");
         sub.add_option("--fit", options->fit,
                        "How the catalog door or window fills the opening: stretch, keep_proportions, repeat "
