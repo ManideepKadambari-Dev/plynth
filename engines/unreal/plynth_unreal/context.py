@@ -54,6 +54,7 @@ class Context:
         self.ownership_checked = False
         self.pieces = []           # the moving pieces: their openings file entry and the package path of their mesh
         self.piece_blueprint = None  # the Blueprint class the moving pieces are placed with, when it was made
+        self.strip_lights = []     # the planned light of every light strip piece, from the gameplay data file
 
     # Returns the materials file key a slot name shows. A part slot the file does not list, such as Glass_o3, shows
     # what its shorter base name (Glass) shows.

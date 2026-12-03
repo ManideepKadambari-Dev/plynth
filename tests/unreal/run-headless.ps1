@@ -655,7 +655,17 @@ try {
             (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
         Add-Step "${label}: the test level is set to night" $dark ''
         if ($dark) {
-            $null = Invoke-Send $label $first[$NightSample]
+            # The strip lights are made from the gameplay data file, which the samples leave off.
+            $gameplay = Invoke-Plynth "$label-gameplay-on" @('link', 'unreal', 'set', '--gameplay', 'on', '--project', $first[$NightSample]) 5
+            $problem = Get-AnswerProblem $gameplay
+            if ($problem) { Add-Step "${label}: link unreal set --gameplay on" $false $problem }
+            $night = Invoke-Send $label $first[$NightSample]
+            if (-not (Get-AnswerProblem $night)) {
+                $stripLights = @(Get-Actors $night | Where-Object { $_.label -match '_Light_' })
+                $stripCheck = @(Get-List (Get-Value (Get-Value $night.Answer 'result') 'checks') | Where-Object { $_.id -eq 'strip_lights' })
+                $checkNote = if ($stripCheck.Count) { "check $($stripCheck[0].status): $($stripCheck[0].message)" } else { 'no strip_lights check' }
+                Add-Step "${label}: the light strips have rect lights" ($stripLights.Count -gt 0) "$($stripLights.Count) strip lights; $checkNote"
+            }
             $strips = @(Get-Assets $firstSends[$NightSample] @('material_instance') | Where-Object { $_.path -match 'Light_?Strip' })
             Add-Step "${label}: the light strip has its own material instance" ($strips.Count -gt 0) 'look at the night picture: the strips must glow'
             $picture = Join-Path (Join-Path $script:run 'shots') "$label.png"
