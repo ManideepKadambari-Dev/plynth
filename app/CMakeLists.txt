@@ -176,6 +176,8 @@ add_executable(plynth WIN32
     src/panels/RightPanel.cpp
     src/panels/ToolStrip.h
     src/panels/ToolStrip.cpp
+    src/panels/SurfaceUvGroup.h
+    src/panels/SurfaceUvGroup.cpp
     src/tools/FurnitureTool.h
     src/tools/FurnitureTool.cpp
     src/tools/SlatScreenTool.h

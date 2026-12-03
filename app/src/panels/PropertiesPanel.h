@@ -62,6 +62,7 @@ class StairCoreGroup;
 class BelowGroundGroup;
 class LightingGroup;
 class SiteGroup;
+class SurfaceUvGroup;
 struct MaterialHooks;
 class TrimGroup;
 class VariationGroup;
@@ -464,6 +465,8 @@ private:
     AwningGroup* awningGroup_ = nullptr;
     FacadeTrimGroup* frameGroup_ = nullptr;
     FacadeTrimGroup* wallBandsGroup_ = nullptr;
+    SurfaceUvGroup* wallUvGroup_ = nullptr;
+    SurfaceUvGroup* roomUvGroup_ = nullptr;
     FacadeTrimGroup* bandGroup_ = nullptr;
     FurnishGroup* furnishGroup_ = nullptr;
     QLabel* dormerId_ = nullptr;
