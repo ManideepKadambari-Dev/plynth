@@ -84,8 +84,8 @@ TEST_CASE("a surface placement is checked in plain sentences", "[core][surfaceuv
     CHECK_FALSE(checkSurfaceUv(placement("Wall w3", 0.0, 0.0, 0.0), "").ok());
     CHECK_FALSE(checkSurfaceUv(placement(std::string(129, 'a'), 0.0, 0.0, 0.0), "").ok());
 
-    const Status far = checkSurfaceUv(placement("Floor_r2", 1000.5, 0.0, 0.0), "/x");
-    CHECK(far.where == "/x/offset");
+    const Status farOff = checkSurfaceUv(placement("Floor_r2", 1000.5, 0.0, 0.0), "/x");
+    CHECK(farOff.where == "/x/offset");
     CHECK(checkSurfaceUv(placement("Floor_r2", 0.0, 0.0, 361.0), "/x").where == "/x/rotation");
     CHECK(checkSurfaceUv(placement("Floor_r2", 0.0, 0.0, 0.0, 0.005), "/x").where == "/x/tile_size");
     CHECK(checkSurfaceUv(placement("Floor_r2", 0.0, 0.0, 0.0, 101.0), "/x").where == "/x/tile_size");
@@ -275,9 +275,9 @@ TEST_CASE("select set refuses texture changes that do not fit the kind", "[core]
     change.uvReset = true;
     CHECK_FALSE(checkPartChange(SelectKind::Room, change).ok());
 
-    PartChange far;
-    far.uvOffset = std::array<double, 2>{2000.0, 0.0};
-    CHECK_FALSE(checkPartChange(SelectKind::Wall, far).ok());
+    PartChange farOff;
+    farOff.uvOffset = std::array<double, 2>{2000.0, 0.0};
+    CHECK_FALSE(checkPartChange(SelectKind::Wall, farOff).ok());
     PartChange tiny;
     tiny.uvTileSize = 0.001;
     CHECK_FALSE(checkPartChange(SelectKind::Wall, tiny).ok());
