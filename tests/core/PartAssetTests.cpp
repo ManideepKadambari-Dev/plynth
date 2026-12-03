@@ -215,14 +215,14 @@ TEST_CASE("the scatter fit scales alike on every axis to the largest side", "[co
 TEST_CASE("an asset that cannot fit leaves Plynth's part in place", "[core][partasset]")
 {
     MakerInput m;
-    const PartAssetFitResult far = fitPartAsset(m.input, "aw1", "awning", "awning", assetNamed("block"), PartAssetFit::Box,
+    const PartAssetFitResult tooBig = fitPartAsset(m.input, "aw1", "awning", "awning", assetNamed("block"), PartAssetFit::Box,
                                                 {boxOf(3.0, 0.5, 2.0)});
-    CHECK(far.usePlynthPart);
-    CHECK(far.placements.empty());
-    REQUIRE(has(far.problems, "part_asset_cannot_fit"));
-    CHECK(far.problems[0].severity == BuildSeverity::Warning);
-    CHECK(far.problems[0].object == "aw1");
-    CHECK(far.problems[0].floor == "f1");
+    CHECK(tooBig.usePlynthPart);
+    CHECK(tooBig.placements.empty());
+    REQUIRE(has(tooBig.problems, "part_asset_cannot_fit"));
+    CHECK(tooBig.problems[0].severity == BuildSeverity::Warning);
+    CHECK(tooBig.problems[0].object == "aw1");
+    CHECK(tooBig.problems[0].floor == "f1");
 
     const PartAssetFitResult small = fitPartAsset(m.input, "aw1", "awning", "awning", assetNamed("block"), PartAssetFit::Box,
                                                   {boxOf(0.4, 0.5, 2.0)});
