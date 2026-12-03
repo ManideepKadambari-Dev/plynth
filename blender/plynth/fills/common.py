@@ -1,4 +1,5 @@
 from .. import meshes
+from . import curve
 from ..building import slot_name
 
 EPSILON = 1e-6
@@ -76,8 +77,10 @@ def part_slots(ctx, opening, parts):
     return names, indices
 
 
-# Makes the object of one opening from a bmesh and the names of its slots.
+# Makes the object of one opening from a bmesh and the names of its slots. On a curved wall the mesh is bent along
+# the wall first.
 def finish(ctx, floor, opening, bm, suffix, kind, surface_names):
+    curve.bend_mesh(bm, opening)
     collection = ctx.state["collections"][floor["id"]]
     name = "%s_%s_%s" % (floor["id"], opening["id"], suffix)
     obj = meshes.make_object(name, bm, collection, opening["id"], kind)
@@ -105,7 +108,7 @@ def set_hinge(obj, floor, opening, place, inner, angle):
     start = opening["hinge"] == "start"
     us = [u for u, _ in inner]
     u = min(us) if start else max(us)
-    point = place(u, min(v for _, v in inner), 0.0)
+    point = curve.bend_point(opening, place(u, min(v for _, v in inner), 0.0))
     free = 1.0 if start else -1.0
     toward = 1.0 if opening["swing"] == "right" else -1.0
     t, r = opening["tangent"], opening["right"]
