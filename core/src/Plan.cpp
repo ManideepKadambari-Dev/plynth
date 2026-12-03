@@ -5,6 +5,7 @@
 #include "plynth/core/BelowGround.h"
 #include "plynth/core/Columns.h"
 #include "plynth/core/CurtainWalls.h"
+#include "plynth/core/Facade.h"
 #include "plynth/core/FacadeTrim.h"
 #include "plynth/core/Flats.h"
 #include "plynth/core/Pergolas.h"
@@ -291,6 +292,10 @@ Status checkOpenings(const Floor& floor, const std::string& floorPath, IdSet& se
         if (o.surround) {
             if (auto s = checkSurroundValues(*o.surround, base + "/surround"); !s.ok()) return s;
             if (auto s = checkAssetField(o.surround->asset, base + "/surround/asset"); !s.ok()) return s;
+        }
+        if (o.cornerPost && (!std::isfinite(*o.cornerPost) || *o.cornerPost < kMinCornerPost - 1e-9 ||
+                             *o.cornerPost > kMaxCornerPost + 1e-9)) {
+            return fail(ErrorCode::InvalidValue, "The corner post must be from 0.02 to 0.5 metres wide.", base + "/corner_post");
         }
         if (auto s = checkAssetField(o.cornerPostAsset, base + "/corner_post_asset"); !s.ok()) return s;
         if (o.depth && (!std::isfinite(*o.depth) || std::abs(*o.depth) > kMaxOpeningDepth + 1e-9)) {

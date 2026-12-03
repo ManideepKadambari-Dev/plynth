@@ -117,6 +117,7 @@ Status migrateJson(Json& json, int currentVersion, std::span<const Migration> st
 // "panel_asset": null, each unless already there.
 // 9 to 10: nothing is added, because "stair_cores" and "flats" are optional and read as empty when missing.
 // 10 to 11: nothing is added, because every key of the 0.4.0 objects is optional and reads as the old behaviour when missing.
+// 11 to 12: nothing is added, because every key of the 0.4.2 objects is optional and reads as the old behaviour when missing.
 // When the format changes: raise kPlanFormatVersion, add a step here, keep the old schema as
 // plan.vN.schema.json and update plan.schema.json.
 std::span<const Migration> planMigrations();
@@ -133,6 +134,8 @@ std::span<const Migration> planMigrations();
 // "fence": "painted_wood" and "boundary_wall": "red_brick" to "materials", each unless already there.
 // 7 to 8: adds "lighting" with the Lighting defaults and "budget" with the ExportBudget defaults, each unless
 // already there.
+// 8 to 9: sets both texture caps in "budget" to null, meaning full size, only when they are the old defaults 2048
+// and 1024.
 std::span<const Migration> projectMigrations();
 
 }

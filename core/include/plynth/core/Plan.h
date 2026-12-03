@@ -50,7 +50,7 @@ inline constexpr std::string_view kAwningIdPrefix = "aw";
 inline constexpr std::string_view kBandIdPrefix = "bd";
 inline constexpr std::string_view kLightWellIdPrefix = "lw";
 inline constexpr std::string_view kFrameIdPrefix = "fr";
-// Plan 0.4.1.
+// Plan format 12.
 inline constexpr std::string_view kBayWindowIdPrefix = "bw";
 
 // The characters a new id has after its prefix: digits and lower case letters without i, l, o and u, so none
@@ -301,7 +301,7 @@ struct Opening {
     OpeningTrim trim;
     std::optional<double> depth;
     std::optional<OpeningSurround> surround; // "surround", written only when set (optional, no format change)
-    // Plan 0.4.1, optional. corner true joins this window with the window on the other wall at the corner
+    // Plan format 12, optional. corner true joins this window with the window on the other wall at the corner
     // (issue 130). cornerPost is the width of a post at the corner, empty is glass to glass. cornerPostAsset is
     // role "corner_post", fit Post, and needs cornerPost.
     bool corner = false;                       // "corner"
@@ -769,7 +769,7 @@ struct Floor {
     std::vector<Awning> awnings;         // "awnings"
     std::vector<FacadeBand> bands;       // "bands"
     std::vector<LightWell> lightWells;   // "light_wells"
-    // Plan 0.4.1.
+    // Plan format 12.
     std::vector<BayWindow> bayWindows;   // "bay_windows"
 
     bool operator==(const Floor&) const = default;
@@ -888,7 +888,7 @@ struct StairCore {
     int doorEdge = 0;
     double doorWidth = 0.9;
     double doorHeight = 2.1;
-    // Plan 0.4.1, written only for a lift (issue 112). pitDepth goes below the lowest floor's level, overrun above
+    // Plan format 12, written only for a lift (issue 112). pitDepth goes below the lowest floor's level, overrun above
     // the highest floor's ceiling through its roof, car puts a lift car at the lowest floor.
     CoreKind kind = CoreKind::Stair;   // "kind"
     double pitDepth = 1.2;             // "pit_depth"
@@ -965,7 +965,7 @@ struct Plan {
     std::vector<StairCore> stairCores;
     // Optional like stairCores: projecting frames over a range of floors.
     std::vector<FacadeFrame> frames;
-    // Plan 0.4.1, each written only when set or not empty.
+    // Plan format 12, each written only when set or not empty.
     std::optional<Ruin> ruin;              // "ruin"
     std::vector<SurfaceUv> surfaceUvs;     // "surface_uvs", sorted by slot, each slot once
 
@@ -1085,7 +1085,7 @@ bool isValidId(std::string_view id);
 // the library, is not part of the format; the build reports it.
 // Stair asset (format 9): id a well formed name; size sides finite and above 0; top finite, above 0 and at most
 // size.height; materials and hiddenParts by the rules of an item's; no asset on a ramp.
-// Plan 0.4.1: every PartAsset by checkPartAssetValues; the curtain grid, bay windows, lift fields, ruin and
+// Plan format 12: every PartAsset by checkPartAssetValues; the curtain grid, bay windows, lift fields, ruin and
 // surface placements by the check*Values of their own headers (CurtainWalls.h, BayWindows.h, StairCores.h, Ruins.h,
 // SurfaceUvs.h).
 Status checkPlan(const Plan& plan);
