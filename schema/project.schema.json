@@ -166,9 +166,10 @@
               "additionalProperties": false,
               "properties": {
                 "amount": { "type": "number", "minimum": 0.05, "maximum": 1, "default": 0.5 },
-                "dirt_height": { "description": "Metres of dirt up from the foot of outside walls.", "type": "number", "minimum": 0, "default": 0.6 },
+                "dirt_height": { "description": "Metres of dirt up from the foot of outside walls.", "type": "number", "minimum": 0, "maximum": 3, "default": 0.6 },
                 "streaks": { "type": "boolean", "default": true },
-                "edge_wear": { "type": "boolean", "default": true }
+                "edge_wear": { "type": "boolean", "default": true },
+                "seed": { "description": "The same seed gives the same pattern.", "type": "integer", "minimum": 0, "maximum": 2147483647, "default": 1 }
               }
             },
             { "type": "null" }

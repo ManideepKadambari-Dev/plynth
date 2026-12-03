@@ -378,7 +378,9 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
         Json kitJson = Json::object();
         kitJson["file"] = exportFileStem(project.settings.name) + std::string(kKitFileSuffix);
         kitJson["fill_openings"] = kitBuild.fillOpenings;
-        kitJson["bevel"] = Json{{"width", kitBuild.bevelWidth}, {"segments", kitBuild.bevelSegments}};
+        // The kit pieces follow the project's own bevel width when it has one, so they match the walls.
+        const double kitBevel = project.settings.look.bevel.value_or(kitBuild.bevelWidth);
+        kitJson["bevel"] = Json{{"width", kitBevel}, {"segments", kitBuild.bevelSegments}};
         kitJson["pieces"] = std::move(pieces);
         params["kit"] = std::move(kitJson);
     } else {

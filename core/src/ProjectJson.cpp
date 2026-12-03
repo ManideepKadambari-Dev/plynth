@@ -2034,6 +2034,7 @@ Json lookToJson(const LookSettings& look)
         w["dirt_height"] = look.weathering->dirtHeight;
         w["streaks"] = look.weathering->streaks;
         w["edge_wear"] = look.weathering->edgeWear;
+        w["seed"] = look.weathering->seed;
         out["weathering"] = std::move(w);
     } else {
         out["weathering"] = nullptr;
@@ -2051,12 +2052,18 @@ LookSettings readLook(const Json& j, const std::string& where)
     LookSettings look;
     if (auto wit = j.find("weathering"); wit != j.end() && !wit->is_null()) {
         const std::string at = child(where, "weathering");
-        expectObject(*wit, at, {"amount", "dirt_height", "streaks", "edge_wear"});
+        expectObject(*wit, at, {"amount", "dirt_height", "streaks", "edge_wear", "seed"});
         Weathering w;
         w.amount = getNumberOr(*wit, "amount", at, w.amount);
         w.dirtHeight = getNumberOr(*wit, "dirt_height", at, w.dirtHeight);
         w.streaks = getBoolOr(*wit, "streaks", at, true);
         w.edgeWear = getBoolOr(*wit, "edge_wear", at, true);
+        if (auto sit = wit->find("seed"); sit != wit->end()) {
+            if (!sit->is_number_integer() || sit->get<long long>() < 0 || sit->get<long long>() > kMaxWeatheringSeed) {
+                refuse("The seed must be a whole number from 0 to 2147483647.", child(at, "seed"));
+            }
+            w.seed = static_cast<int>(sit->get<long long>());
+        }
         look.weathering = w;
     }
     look.bevel = getOptionalNumber(j, "bevel", where);

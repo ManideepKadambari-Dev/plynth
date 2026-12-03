@@ -244,7 +244,8 @@ struct BuildSettings {
 // Codes the worker steps report: cut_failed (error), fill_failed (warning, the opening is cut but empty),
 // asset_load_failed (error), bevel_failed (warning, the walls are left sharp), material_failed (warning, a
 // map could not be loaded and the surface got its neutral look), collision_failed (warning, a collision piece
-// or a hull could not be made; object is the room, floor, stair or item). New steps may add codes.
+// or a hull could not be made; object is the room, floor, stair or item), weighted_normals_failed (warning, the
+// look's weighted normals could not be set on an object, which keeps its normals). New steps may add codes.
 // Also found by core: the StairProblem codes of Stairs.h (object the stair), the RoofProblem codes
 // of Roofs.h (object the roof section entry, or empty), and outline_failed (error: an outline of the floor could
 // not be worked out by the rules of Storeys.h, so its slab or roof would be wrong; object empty). Found by the
