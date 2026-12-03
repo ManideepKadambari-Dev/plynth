@@ -68,6 +68,10 @@ OverlayAwning makeOverlayAwning(const plynth::Floor& floor, const plynth::Awning
 // A band or cornice as what the canvas draws, in image pixels: a line just outside each wall face that no room of
 // the floor claims, for the walls it lists, or for every wall when it lists none.
 OverlayBand makeOverlayBand(const plynth::Floor& floor, const plynth::FacadeBand& band, double ppm);
+// A pergola as what the canvas draws, in image pixels: its outline, its posts and the centre lines of its rafters, and a
+// tooltip with the number of posts and what is wrong.
+OverlayPergola makeOverlayPergola(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Pergola& pergola,
+                                  double ppm);
 
 // Adds every canopy of the floor to the overlay: its outline as drawn, its id and the generator items standing
 // inside it as its posts.

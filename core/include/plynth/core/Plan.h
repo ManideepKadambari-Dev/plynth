@@ -610,6 +610,7 @@ struct Pergola {
     double rafterWidth = 0.05;
     double rafterSpacing = 0.4;
     double slatSpacing = 0.0;          // battens across the rafters, 0 none
+    std::optional<std::string> covering; // "slats" (battens) or "glass" (a pane on the rafters); empty none
     std::optional<std::string> material;
     std::optional<std::string> postMaterial;
 

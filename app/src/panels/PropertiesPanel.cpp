@@ -22,6 +22,7 @@
 #include "panels/FurnishGroup.h"
 #include "panels/FlatsGroup.h"
 #include "panels/AwningGroup.h"
+#include "panels/PergolaGroup.h"
 #include "panels/SlatScreenGroup.h"
 #include "panels/ColumnGroup.h"
 #include "panels/FacadeTrimGroup.h"
@@ -159,6 +160,7 @@ constexpr int kSlatScreenPage = 18;
 constexpr int kColumnPage = 19;
 constexpr int kAwningPage = 20;
 constexpr int kBandPage = 21;
+constexpr int kPergolaPage = 22;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -201,6 +203,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildColumnPage();
     buildAwningPage();
     buildBandPage();
+    buildPergolaPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -2207,6 +2210,10 @@ void PropertiesPanel::refresh()
         page = kSlatScreenPage;
         slatScreenGroup_->refresh();
         break;
+    case SelectionKind::Pergola:
+        page = kPergolaPage;
+        pergolaGroup_->refresh();
+        break;
     case SelectionKind::Column:
         page = kColumnPage;
         columnGroup_->refresh();
@@ -3105,6 +3112,16 @@ void PropertiesPanel::buildSlatScreenPage()
     makePage(&grid);
     slatScreenGroup_ = new SlatScreenGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : slatScreenGroup_->editors())
+        editors_.push_back(editor);
+}
+
+// The page for a selected pergola: the Pergola group with its height, direction, posts, beams, rafters and materials.
+void PropertiesPanel::buildPergolaPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    pergolaGroup_ = new PergolaGroup(document_, controller_, selection_, grid, this);
+    for (QWidget* editor : pergolaGroup_->editors())
         editors_.push_back(editor);
 }
 

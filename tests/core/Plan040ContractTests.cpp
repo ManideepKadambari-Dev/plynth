@@ -59,6 +59,7 @@ Project projectWithEverything()
     pg.outline = {{0.0, 0.0}, {2.0, 0.0}, {2.0, 2.0}, {0.0, 2.0}};
     pg.direction = 90.0;
     pg.slatSpacing = 0.1;
+    pg.covering = "slats";
     pg.material = "wood";
     pg.postMaterial = "wood";
     f.pergolas.push_back(pg);

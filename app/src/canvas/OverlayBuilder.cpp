@@ -16,6 +16,7 @@
 #include <plynth/core/Roofs.h>
 #include <plynth/core/Storeys.h>
 #include <plynth/core/RoomTypes.h>
+#include <plynth/core/Pergolas.h>
 #include <plynth/core/SlatScreens.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/WallGeometry.h>
@@ -407,6 +408,33 @@ OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth
     return out;
 }
 
+// Turns a pergola into its outline, posts and rafter lines in image pixels.
+OverlayPergola makeOverlayPergola(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Pergola& pergola,
+                                  double ppm)
+{
+    OverlayPergola out;
+    out.id = fromCore(pergola.id);
+    for (const plynth::PlanXY& p : pergola.outline)
+        out.outline << QPointF(p.x * ppm, p.y * ppm);
+    const plynth::Status valid = plynth::checkPergola(pergola, floor);
+    if (valid.ok()) {
+        for (const plynth::Column& post : plynth::pergolaPosts(plan, floor, pergola))
+            out.posts << QPointF(post.x * ppm, post.y * ppm);
+        for (const plynth::PergolaLine& line : plynth::pergolaRafters(pergola))
+            out.rafters << QLineF(line.from.x * ppm, line.from.y * ppm, line.to.x * ppm, line.to.y * ppm);
+    }
+    QStringList sentences{QObject::tr("Pergola %1, %2 posts, rafters %3 m apart")
+                              .arg(out.id)
+                              .arg(out.posts.size())
+                              .arg(pergola.rafterSpacing, 0, 'f', 2)};
+    if (!valid.ok()) {
+        out.problem = true;
+        sentences << fromCore(valid.message);
+    }
+    out.tip = sentences.join(QLatin1Char('\n'));
+    return out;
+}
+
 // Turns a dormer into its cut, front and tip in image pixels. The placement is in world X and Y, so worldToPlan
 // turns it back into plan x and y.
 OverlayDormer makeOverlayDormer(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Dormer& dormer,
@@ -587,6 +615,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         overlay.railings.append(makeOverlayRailing(floor, railing, ppm));
     for (const plynth::SlatScreen& screen : floor.slatScreens)
         overlay.slatScreens.append(makeOverlaySlatScreen(floor, screen, ppm));
+    for (const plynth::Pergola& pergola : floor.pergolas)
+        overlay.pergolas.append(makeOverlayPergola(plan, floor, pergola, ppm));
     for (const plynth::Column& column : floor.columns)
         overlay.columns.append(makeOverlayColumn(column, ppm));
     for (const plynth::Awning& awning : floor.awnings)

@@ -168,6 +168,7 @@
         "rafter_width": { "$ref": "#/definitions/positiveMetres", "default": 0.05 },
         "rafter_spacing": { "$ref": "#/definitions/positiveMetres", "default": 0.4 },
         "slat_spacing": { "$ref": "#/definitions/nonNegativeMetres", "default": 0 },
+        "covering": { "description": "What lies on top of the rafters: slats (battens, using slat_spacing) or glass (one pane). Left out for none.", "enum": ["slats", "glass"] },
         "material": { "$ref": "#/definitions/optionalName", "default": null },
         "post_material": { "$ref": "#/definitions/optionalName", "default": null }
       }

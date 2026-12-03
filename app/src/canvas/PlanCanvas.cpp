@@ -554,6 +554,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
 
     paintLightStrips(painter);
     paintRailings(painter);
+    paintPergolas(painter);
     paintSlatScreens(painter);
     paintColumns(painter);
     paintAwnings(painter);
@@ -1061,6 +1062,32 @@ QString PlanCanvas::slatScreenAt(const QPointF& scene) const
     return QString();
 }
 
+// The id of the pergola whose outline edge or post lies under a scene point, within a few pixels. The one drawn last
+// wins. The inside of the outline is not a hit, so rooms and items under a pergola stay selectable.
+QString PlanCanvas::pergolaAt(const QPointF& scene) const
+{
+    const double reach = 4.0 / zoom_;
+    for (int i = static_cast<int>(overlay_.pergolas.size()) - 1; i >= 0; --i) {
+        const OverlayPergola& entry = overlay_.pergolas[i];
+        for (const QPointF& post : entry.posts)
+            if (std::hypot(post.x() - scene.x(), post.y() - scene.y()) <= reach)
+                return entry.id;
+        const int count = static_cast<int>(entry.outline.size());
+        for (int k = 0; k < count; ++k) {
+            const QPointF a = entry.outline[k];
+            const QPointF b = entry.outline[(k + 1) % count];
+            const double dx = b.x() - a.x();
+            const double dy = b.y() - a.y();
+            const double len2 = dx * dx + dy * dy;
+            double t = len2 > 1e-12 ? ((scene.x() - a.x()) * dx + (scene.y() - a.y()) * dy) / len2 : 0.0;
+            t = std::clamp(t, 0.0, 1.0);
+            if (std::hypot(scene.x() - (a.x() + dx * t), scene.y() - (a.y() + dy * t)) <= reach)
+                return entry.id;
+        }
+    }
+    return QString();
+}
+
 // The id of the column whose foot holds a scene point, within a few pixels. The one drawn last wins.
 QString PlanCanvas::columnAt(const QPointF& scene) const
 {
@@ -1095,6 +1122,35 @@ QString PlanCanvas::bandAt(const QPointF& scene) const
         }
     }
     return QString();
+}
+
+// Paints every pergola of the shown floor: a dashed outline, thin lines for the rafters and a dot at each post. The
+// selected pergola is amber, and one with a problem has an amber dashed outline.
+void PlanCanvas::paintPergolas(QPainter* painter)
+{
+    if (overlay_.pergolas.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    const qreal dash = t.proposalDash();
+    for (const OverlayPergola& entry : overlay_.pergolas) {
+        const bool selected = selectionKind_ == SelectionKind::Pergola && entry.id == selectionId_;
+        const QColor accent = selected || entry.problem ? t.signalAmber() : t.signalBlue();
+        QPen thin(accent, 0.75);
+        painter->setPen(thin);
+        painter->setBrush(Qt::NoBrush);
+        for (const QLineF& rafter : entry.rafters)
+            painter->drawLine(view.map(rafter));
+        QPen outline(accent, selected ? 1.5 : 1.0);
+        outline.setDashPattern({dash, dash});
+        painter->setPen(outline);
+        painter->drawPolygon(view.map(entry.outline));
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(accent);
+        const double radius = t.pointDot() / 2.0;
+        for (const QPointF& post : entry.posts)
+            painter->drawEllipse(view.map(post), radius, radius);
+    }
 }
 
 // Paints every column of the shown floor as a filled foot, the selected one amber and one with a problem dashed.
@@ -1434,6 +1490,10 @@ bool PlanCanvas::event(QEvent* event)
         const QString screen = slatScreenAt(scene);
         for (const OverlaySlatScreen& entry : overlay_.slatScreens)
             if (!screen.isEmpty() && entry.id == screen)
+                text = entry.tip;
+        const QString pergola = pergolaAt(scene);
+        for (const OverlayPergola& entry : overlay_.pergolas)
+            if (!pergola.isEmpty() && entry.id == pergola)
                 text = entry.tip;
         const QString column = columnAt(scene);
         for (const OverlayColumn& entry : overlay_.columns)

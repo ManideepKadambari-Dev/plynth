@@ -50,6 +50,7 @@ class ItemLookGroup;
 class StairAssetGroup;
 class RailingGroup;
 class SlatScreenGroup;
+class PergolaGroup;
 class ColumnGroup;
 class AwningGroup;
 class FacadeTrimGroup;
@@ -141,6 +142,7 @@ private:
     void editLightStrip(const std::function<void(plynth::LightStrip&)>& change, bool merge);
     void buildRailingPage();
     void buildSlatScreenPage();
+    void buildPergolaPage();
     void buildColumnPage();
     void buildAwningPage();
     void buildBandPage();
@@ -457,6 +459,7 @@ private:
     StairAssetGroup* stairAssetGroup_ = nullptr;
     RailingGroup* railingGroup_ = nullptr;
     SlatScreenGroup* slatScreenGroup_ = nullptr;
+    PergolaGroup* pergolaGroup_ = nullptr;
     ColumnGroup* columnGroup_ = nullptr;
     AwningGroup* awningGroup_ = nullptr;
     FacadeTrimGroup* frameGroup_ = nullptr;

@@ -656,7 +656,7 @@ Column readColumn(const Json& j, const std::string& where)
 Pergola readPergola(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"id", "outline", "height", "direction", "post_shape", "post_width", "post_spacing", "beam_depth",
-                            "beam_width", "rafter_depth", "rafter_width", "rafter_spacing", "slat_spacing", "material",
+                            "beam_width", "rafter_depth", "rafter_width", "rafter_spacing", "slat_spacing", "covering", "material",
                             "post_material"});
     Pergola p;
     p.id = getString(j, "id", where);
@@ -672,6 +672,7 @@ Pergola readPergola(const Json& j, const std::string& where)
     p.rafterWidth = getNumberOr(j, "rafter_width", where, p.rafterWidth);
     p.rafterSpacing = getNumberOr(j, "rafter_spacing", where, p.rafterSpacing);
     p.slatSpacing = getNumberOr(j, "slat_spacing", where, p.slatSpacing);
+    p.covering = getOptionalString(j, "covering", where);
     p.material = getOptionalString(j, "material", where);
     p.postMaterial = getOptionalString(j, "post_material", where);
     return p;
@@ -1084,6 +1085,7 @@ Json pergolasToJson(const std::vector<Pergola>& pergolas)
         jp["rafter_width"] = p.rafterWidth;
         jp["rafter_spacing"] = p.rafterSpacing;
         jp["slat_spacing"] = p.slatSpacing;
+        if (p.covering) jp["covering"] = *p.covering;
         jp["material"] = optionalText(p.material);
         jp["post_material"] = optionalText(p.postMaterial);
         out.push_back(std::move(jp));

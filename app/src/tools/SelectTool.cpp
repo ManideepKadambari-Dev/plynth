@@ -115,6 +115,10 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         host_.selection().set(SelectionKind::SlatScreen, screen);
         return;
     }
+    if (const QString pergola = host_.canvas().pergolaAt(mouse.scene); !pergola.isEmpty()) {
+        host_.selection().set(SelectionKind::Pergola, pergola);
+        return;
+    }
     if (const QString column = host_.canvas().columnAt(mouse.scene); !column.isEmpty()) {
         host_.selection().set(SelectionKind::Column, column);
         return;

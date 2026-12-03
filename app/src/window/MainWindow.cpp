@@ -2381,6 +2381,8 @@ void MainWindow::selectById(const QString& id)
             kind = SelectionKind::SlatScreen;
         if (plynth::findAwning(floor, key) != nullptr)
             kind = SelectionKind::Awning;
+        if (plynth::findPergola(floor, key) != nullptr)
+            kind = SelectionKind::Pergola;
         const plynth::Plan& plan = doc_.plan();
         if (plynth::groundLevelFloor(plan).id == floor.id &&
             (key == kGroundSelection || plynth::findBoundary(plan, key) != nullptr ||

@@ -1654,6 +1654,80 @@ Lists the columns of every floor, or of one floor with `--floor <id>`, and the c
 | `open_wall_beam_too_deep` | warning | The beam is deeper than the wall is high, so it is cut to the wall's height. The `object` is the wall. |
 | `opening_on_open_wall` | warning | The opening is on an open wall, so it is left out. The `object` is the opening. |
 
+### Pergolas
+
+A pergola is an open frame over an outline: posts, beams along the outline and rafters across it. Nothing covers it, so the sky shows between the rafters. Use it over a terrace, a deck or a patio.
+
+The beams run along every edge of the outline, with their underside `--height` above the floor's level. Posts stand under the beams, one at each corner and more along an edge so that no two are further apart than `--post-spacing`. The post shape is a column shape (`column list`). An edge that lies within 0.3 m of a solid wall gets no posts: its beam is a ledger fixed to the wall, and the corner where a free edge meets it still gets a post. Rafters run along `--direction` (degrees on the plan) at `--rafter-spacing` or less between centres, on top of the beams and cut to the outline. With automatic direction they run across the longest edge, so they span the short way. `--slat-spacing` above 0 lays battens, as wide and deep as a rafter, across the rafters on top of them, that far apart (the gap).
+
+The build makes each pergola one object named `<floor>_<pergola>_Pergola` with plain mesh, in the deck look (or the pergola's material), with collision over the posts and the beams. Posts take `--post-material`, or the beams' look when it is not set. A plan without pergolas is built exactly as before.
+
+A pergola entry looks like this:
+
+| Field | Meaning |
+|---|---|
+| `id`, `floor` | The pergola and its floor. |
+| `outline` | The points on the plan, `[[x, y], ...]` in metres. |
+| `height` | Underside of the beams above the floor, 1 to 8. |
+| `direction`, `direction_used` | The own direction in degrees, or null; and the direction that applies. |
+| `post_shape`, `post_width`, `post_spacing` | The posts. |
+| `beam_depth`, `beam_width` | The beams along the outline. |
+| `rafter_depth`, `rafter_width`, `rafter_spacing` | The rafters. |
+| `slat_spacing` | Gap between battens, 0.02 or more, 0 for none. |
+| `covering` | `slats`, `glass`, or null for none. |
+| `material`, `post_material` | Library materials, or null. |
+| `posts`, `ledger_edges`, `rafters`, `battens` | How many of each the build makes. |
+| `problems` | The build problems about this pergola. |
+
+### pergola add
+
+Adds a pergola.
+
+| Option | Meaning |
+|---|---|
+| `--points <x,y ...>` | The outline on the plan, three or more points in metres. Required. |
+| `--floor <id>` | The floor. Default: the first floor. |
+| `--height <m>` | Underside of the beams above the floor, 1 to 8. Default 2.6. |
+| `--direction <degrees or auto>` | The way the rafters run. Default `auto`. |
+| `--post-shape <id>` | A column shape. Default `square`. |
+| `--post-width <m>`, `--post-spacing <m>` | Post width (default 0.15) and most distance between posts (default 3). |
+| `--beam-depth <m>`, `--beam-width <m>` | Beam size. Defaults 0.2 and 0.1. |
+| `--rafter-depth <m>`, `--rafter-width <m>`, `--rafter-spacing <m>` | Rafter size and most distance between centres. Defaults 0.15, 0.05 and 0.4. |
+| `--slat-spacing <m>` | Gap between battens laid across the rafters, 0.02 or more. Default 0, none. |
+| `--covering <none, slats or glass>` | What lies on top of the rafters. `slats` lays battens (gap `--slat-spacing`, 0.05 when it is 0); `glass` puts one pane on the rafters, in the glass look, with no collision. Default `none`. |
+| `--material <id>`, `--post-material <id>` | Library materials. |
+
+```
+plynth pergola add --points 0,0 4,0 4,3 0,3
+plynth pergola add --points 0,0 6,0 6,4 0,4 --post-shape round --post-width 0.2 --slat-spacing 0.2
+```
+
+An unknown floor is `not_found`. An outline that crosses itself, has no area or needs too many posts or rafters, an unknown post shape, or a value out of range is `invalid_value`. The answer is the pergola entry.
+
+### pergola set
+
+Changes a pergola. Give its id and at least one option of `pergola add` except `--floor`. What you leave out stays. `--direction auto` and `--material none` clear the value. All changes are one step. An unknown pergola is `not_found`.
+
+```
+plynth pergola set pg1 --height 2.8 --rafter-spacing 0.3
+```
+
+### pergola remove
+
+Removes a pergola. An unknown pergola is `not_found`.
+
+### pergola list
+
+Lists the pergolas of every floor, or of one floor with `--floor <id>`, as `{"pergolas":[...]}`.
+
+**Pergola problem codes.** The entry lists them, and `build --check` and the build report list them.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `pergola_outline_invalid` | error | The outline has fewer than three points, no area, or crosses itself. The pergola is left out. |
+| `pergola_too_many_parts` | error | It would need more than 200 posts or 400 rafters or battens. The pergola is left out. Use wider spacing. |
+| `pergola_post_shape_unknown` | warning | The post shape is not registered. The pergola has no posts. |
+
 ### Awnings
 
 An awning is a cover that stands out from one face of a wall, for example over a shop front or a door. It is built from the pieces of its style: cloth, a hanging valance and a frame, as closed solids joined into one object, `<floor>_<id>_Awning`. The styles are `sloped` (the cloth falls from the wall to the front by `--pitch`), `box` (a closed box of cloth) and `dome` (a quarter dome; the pitch is not used). `awning styles` lists them. An awning has no collision. The awning commands follow the edit rules of every command that changes the plan; `awning list` and `awning styles` only read.
@@ -4047,6 +4121,8 @@ The stages are `preparing`, `blender` (one line per step, `index` counting from 
 | `opening_does_not_fit` | error | The opening reaches past its wall or the wall's height. It is not cut. The message says how far. |
 | `opening_on_open_wall` | warning | The opening is on an open wall (`wall set --kind open`), so it is left out. The `object` is the opening. |
 | `column_inside_wall`, `column_unknown_shape`, `open_wall_beam_too_deep` | warning | The column and open wall problems listed under `column list`. |
+| `pergola_outline_invalid`, `pergola_too_many_parts` | error | The pergola problems listed under `pergola list`. The pergola is left out. |
+| `pergola_post_shape_unknown` | warning | The pergola has no posts. See `pergola list`. |
 | `room_not_closed` | error | The room's walls do not close a shape, so it gets no floor and no ceiling. |
 | `outline_failed` | error | An outline of the floor could not be worked out, so its slab or roof would be wrong. The `object` is empty. Report the plan. |
 | `missing_asset` | error | The item's asset is not in the library. The item is left out. |

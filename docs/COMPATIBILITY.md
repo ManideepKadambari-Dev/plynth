@@ -20,7 +20,7 @@ The number is the format version the file had before the upgrade. The names abov
 
 ## Plan format 11
 
-Plynth 0.4.0 saves the plan as format 11. It adds optional keys for the new parts: columns, the kind and beam of a wall, light wells, stairs marked down, awnings, pergolas, bands, the surround of an opening, the plan's `frames` list, and the new door and window fills.
+Plynth 0.4.0 saves the plan as format 11. It adds optional keys for the new parts: columns, the kind and beam of a wall, light wells, stairs marked down, awnings, pergolas (with their covering), bands, the surround of an opening, the plan's `frames` list, and the new door and window fills.
 
 All of them are written only when they are used, so a plan that uses none is the same as before apart from its version number. Nothing is added to an older file when it is upgraded. Format 10 opens like any other older format. A project saved in format 11 does not open in Plynth 0.3.1 or older.
 
