@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include "plynth/core/Columns.h"
 
 namespace plynth {
 
@@ -564,7 +565,9 @@ std::vector<CollisionShape> floorCollision(const Floor& floor, const FloorBuild&
     CollisionShape walls;
     walls.kind = CollisionTargetKind::Walls;
     walls.id = floor.id;
-    for (const Wall& wall : floor.walls) wallPieces(floor, build, wall, walls.pieces);
+    for (const Wall& wall : floor.walls) {
+        if (isSolidWall(wall)) wallPieces(floor, build, wall, walls.pieces);
+    }
     if (!walls.pieces.empty()) shapes.push_back(std::move(walls));
 
     const double down = std::min(kCollisionSlabThickness, build.slabBelow.value_or(kCollisionSlabThickness));

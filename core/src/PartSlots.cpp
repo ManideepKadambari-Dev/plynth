@@ -13,6 +13,7 @@
 #include <limits>
 #include <map>
 #include <set>
+#include "plynth/core/Columns.h"
 
 namespace plynth {
 
@@ -218,6 +219,7 @@ void addWalls(Collector& c, const Floor& floor)
     c.claim(object);
     const Facing facing = facingOf(floor);
     for (const Wall& wall : floor.walls) {
+        if (!isSolidWall(wall)) continue;
         for (const WallSide side : {WallSide::Left, WallSide::Right}) {
             PartMatch match;
             match.wall = wall.id;
@@ -229,7 +231,7 @@ void addWalls(Collector& c, const Floor& floor)
                   "Wall " + wall.id + ", " + sideWord + " side, " + facingWords(floor, it == facing.end() ? std::vector<Id>{} : it->second));
         }
     }
-    if (floor.walls.empty()) return;
+    if (!anySolidWall(floor)) return;
     PartMatch top;
     top.top = true;
     c.add("WallTop_" + plainName(floor.id), PartKind::WallTop, object, top, floor.id, floor.id, "Wall tops and bottoms of " + floor.name);

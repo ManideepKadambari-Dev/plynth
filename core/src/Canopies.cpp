@@ -63,14 +63,19 @@ std::vector<Id> canopyPosts(const Floor& floor, const Canopy& canopy)
     if (outline.size() < 3) return out;
     const Clipper2Lib::PathsD reach = offsetByTurning(
         Clipper2Lib::PathsD{partgeometry::pathOf(partgeometry::anticlockwise(outline))}, kCanopySupportReach, 5.0);
-    for (const Item& item : floor.items) {
-        if (!isGeneratorItem(item)) continue;
+    const auto reaches = [&](double x, double y) {
         int winding = 0;
         for (const Clipper2Lib::PathD& path : reach) {
             const std::vector<Vec2> ring = ringOfPath(path);
-            if (insidePolygon({item.x, item.y}, ring)) winding += ringAreaOf(ring) > 0.0 ? 1 : -1;
+            if (insidePolygon({x, y}, ring)) winding += ringAreaOf(ring) > 0.0 ? 1 : -1;
         }
-        if (winding > 0) out.push_back(item.id);
+        return winding > 0;
+    };
+    for (const Item& item : floor.items) {
+        if (isGeneratorItem(item) && reaches(item.x, item.y)) out.push_back(item.id);
+    }
+    for (const Column& column : floor.columns) {
+        if (reaches(column.x, column.y)) out.push_back(column.id);
     }
     return out;
 }

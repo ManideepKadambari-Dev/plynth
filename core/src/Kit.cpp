@@ -16,6 +16,7 @@
 #include <sstream>
 #include <tuple>
 #include <utility>
+#include "plynth/core/Columns.h"
 
 namespace plynth {
 
@@ -1424,6 +1425,7 @@ FloorCtx makeContext(const Project& project, const BuildPlan& plan, std::size_t 
     for (const WallSolid& solid : ctx.build->wallSolids) ctx.edges.push_back(sourceEdges(solid, ctx.materials));
 
     for (const Wall& wall : floor.walls) {
+        if (!isSolidWall(wall)) continue;
         const WallPath path = wallPath(floor, wall);
         if (!path.curve.valid || path.centreLine.size() < 2) continue;
         WallInfo w;

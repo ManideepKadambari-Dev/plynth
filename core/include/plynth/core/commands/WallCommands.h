@@ -154,6 +154,29 @@ private:
     std::optional<double> previous_;
 };
 
+// Sets what a wall is built as (WallKind, Columns.h) and, for an open wall, the depth of its beam. Empty beam clears
+// it; a beam on a solid wall is refused (checkOpenWall). NotFound for an unknown wall. Openings on a wall made
+// open stay in the plan; the build leaves them out and says so.
+class SetWallKindCommand : public Command {
+public:
+    SetWallKindCommand(Id wallId, WallKind kind, std::optional<double> beam = {});
+
+    std::string name() const override;
+    Status apply(Project& project) override;
+    void undo(Project& project) override;
+    // Walls.
+    unsigned changes() const override;
+    Id floorId() const override;
+
+private:
+    Id wallId_;
+    WallKind kind_;
+    std::optional<double> beam_;
+    Id floorId_;
+    WallKind previousKind_ = WallKind::Solid;
+    std::optional<double> previousBeam_;
+};
+
 // Bends a wall into an arc or straightens it (DESIGN.md section 7.2). bulge as in Plan.h; a bulge smaller
 // than kMinBulge either way is stored as 0. NotFound for an unknown wall. InvalidValue when bulge is not
 // finite, is larger either way than kMaxBulgeRatio times the straight distance between the wall's points,

@@ -353,6 +353,16 @@ if(PLYNTH_PART_MAKER_SOURCES)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_part_makers>)
 endif()
 
+# Column shapes (Columns.h) register themselves the same way: one file each in src/columns/shapes/.
+file(GLOB PLYNTH_COLUMN_SHAPE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/columns/shapes/*.cpp)
+if(PLYNTH_COLUMN_SHAPE_SOURCES)
+    add_library(plynth_column_shapes OBJECT ${PLYNTH_COLUMN_SHAPE_SOURCES})
+    target_include_directories(plynth_column_shapes PRIVATE include src)
+    target_compile_features(plynth_column_shapes PUBLIC cxx_std_20)
+    target_link_libraries(plynth_column_shapes PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_column_shapes>)
+endif()
+
 # Railing styles (Railings.h) register themselves the same way: one file each in src/railings/styles/.
 file(GLOB PLYNTH_RAILING_STYLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/railings/styles/*.cpp)
 if(PLYNTH_RAILING_STYLE_SOURCES)

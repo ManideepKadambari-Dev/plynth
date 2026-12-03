@@ -270,6 +270,10 @@ Json wallEntry(const Floor& floor, const Wall& wall) {
         entry["radius"] = nullptr;
     }
     entry["height_used"] = wallHeight(floor, wall);
+    if (wall.kind != WallKind::Solid) {
+        entry["kind"] = std::string(wallKindName(wall.kind));
+        entry["beam"] = wall.beam ? Json(*wall.beam) : Json(nullptr);
+    }
     entry["rooms"] = std::move(rooms);
     entry["openings"] = std::move(onWall);
     return entry;
@@ -390,6 +394,8 @@ Answer removeCascade(const std::string& command, const std::string& kind, const 
                 actual = "slat screen";
             } else if (findFlat(*floor, id) != nullptr) {
                 actual = "flat";
+            } else if (findColumn(*floor, id) != nullptr) {
+                actual = "column";
             }
             if (actual != kind) {
                 const auto article = [](const std::string& word) { return word == "item" || word == "opening" ? "an " : "a "; };
