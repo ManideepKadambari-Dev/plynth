@@ -20,7 +20,8 @@
     "base_color": "oak_planks_basecolor.jpg",
     "normal": "oak_planks_normal.jpg",
     "roughness": "oak_planks_roughness.jpg",
-    "occlusion": "oak_planks_ao.jpg"
+    "occlusion": "oak_planks_ao.jpg",
+    "height": "oak_planks_height.jpg"
   },
   "normal": "opengl",
   "license": "cc0"

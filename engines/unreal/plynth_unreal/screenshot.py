@@ -1,5 +1,7 @@
+import json
 import math
 import os
+import re
 import time
 
 import unreal
@@ -20,6 +22,14 @@ STREET_DISTANCE_CM = 1600.0
 # strips under the overhangs are seen big enough to glow.
 NIGHT_SUN_LUX = 3.0
 NIGHT_DISTANCE_CM = 900.0
+# The strip reading: a camera aimed at one light strip with nothing else drawn, six sides tried, the pixels read
+# on a grid. A pixel at or above STRIP_BRIGHT counts as glowing.
+STRIP_SAMPLES_X = 32
+STRIP_SAMPLES_Y = 18
+STRIP_BRIGHT = 200
+STRIP_FILL = 1.3
+STRIP_MIN_DISTANCE_CM = 60.0
+STRIP_NAME = re.compile(r"light_?strip", re.IGNORECASE)
 
 
 # Saves a picture of the building in the open level to the path with a scene capture placed to see all of
@@ -40,6 +50,7 @@ def take(ctx, path):
         stem, extension = os.path.splitext(path)
         far_eye, far_target = street_view(bounds)
         capture(stem + "-street" + extension, far_eye, far_target, STREET_FIELD_OF_VIEW)
+        read_strip(ours, stem)
         return made
     center, radius = view_of(ours)
     direction = view_direction()
@@ -57,6 +68,94 @@ def take(ctx, path):
         eye, target = street_view(bounds)
         capture(stem + "-street" + extension, eye, target, STREET_FIELD_OF_VIEW)
     return made
+
+
+# Aims a camera at the first light strip of the building and writes what it reads to <stem>-strip.json, with
+# the picture beside it as <stem>-strip.png. The strip is the only thing drawn, so the reading is its own glow
+# and not the light of the night around it. The file says found false when the building has no strip.
+def read_strip(ours, stem):
+    reading = {"found": False, "samples": STRIP_SAMPLES_X * STRIP_SAMPLES_Y, "bright": 0, "peak": 0.0, "mean": 0.0}
+    try:
+        strips = strip_actors(ours)
+        if strips:
+            reading["found"] = True
+            reading["actor"] = strips[0].get_actor_label()
+            reading.update(best_strip_view(strips[0], stem + "-strip.png"))
+    except Exception as error:
+        ue.warn("the light strip could not be read: %s" % error)
+        reading["error"] = str(error)
+    with open(stem + "-strip.json", "w", encoding="utf-8") as handle:
+        json.dump(reading, handle, indent=2)
+    ue.log("light strip reading: %s" % json.dumps(reading))
+
+
+# Returns the actors of the building that show a light strip material, sorted by label so the choice is stable.
+def strip_actors(ours):
+    found = []
+    for actor in ours:
+        for component in actor.get_components_by_class(unreal.StaticMeshComponent):
+            names = [material.get_name() for material in component.get_materials() if material is not None]
+            if any(STRIP_NAME.search(name) for name in names):
+                found.append(actor)
+                break
+    return sorted(found, key=lambda actor: actor.get_actor_label())
+
+
+# Looks at the actor from each of the six sides, keeps the view with the most glowing samples, writes its
+# picture to the path and returns its numbers.
+def best_strip_view(actor, path):
+    origin, extent = actor.get_actor_bounds(False)
+    centre = [origin.x, origin.y, origin.z]
+    size = 2.0 * max(extent.x, extent.y, extent.z, 1.0)
+    distance = max(STRIP_MIN_DISTANCE_CM, size * STRIP_FILL / (2.0 * math.tan(math.radians(STREET_FIELD_OF_VIEW) / 2.0)))
+    best = None
+    for direction in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0.2, 1), (0, 0.2, -1)):
+        eye = [centre[axis] + direction[axis] * distance for axis in range(3)]
+        numbers = strip_view(actor, eye, centre, None)
+        if best is None or numbers["bright"] > best[0]["bright"]:
+            best = (numbers, eye)
+    strip_view(actor, best[1], centre, path)
+    return best[0]
+
+
+# Captures the actor alone from the eye toward the target, reads a grid of pixels and returns how many are glowing,
+# the brightest and the mean, as 0 to 255 brightness. With a path the picture is also saved there.
+def strip_view(actor, eye, target, path):
+    world = ue.editor_world()
+    rotation = unreal.MathLibrary.find_look_at_rotation(unreal.Vector(*eye), unreal.Vector(*target))
+    capture_actor = None
+    try:
+        texture = unreal.RenderingLibrary.create_render_target2d(
+            world, WIDTH, HEIGHT, unreal.TextureRenderTargetFormat.RTF_RGBA8)
+        capture_actor = ue.actors().spawn_actor_from_class(unreal.SceneCapture2D, unreal.Vector(*eye), rotation)
+        component = capture_actor.get_editor_property("capture_component2d")
+        component.set_editor_property("texture_target", texture)
+        component.set_editor_property("fov_angle", STREET_FIELD_OF_VIEW)
+        component.set_editor_property("capture_every_frame", False)
+        component.set_editor_property("capture_on_movement", False)
+        component.set_editor_property("capture_source", capture_source())
+        mode = ue.enum_value("SceneCapturePrimitiveRenderMode", "PRM_USE_SHOW_ONLY_LIST")
+        if mode is not None and ue.try_set(component, "primitive_render_mode", mode):
+            ue.try_set(component, "show_only_actors", [actor])
+        ue.try_set(component, "always_persist_rendering_state", True)
+        for _ in range(CAPTURES):
+            component.capture_scene()
+        values = []
+        for row in range(STRIP_SAMPLES_Y):
+            for column in range(STRIP_SAMPLES_X):
+                x = int((column + 0.5) * WIDTH / STRIP_SAMPLES_X)
+                y = int((row + 0.5) * HEIGHT / STRIP_SAMPLES_Y)
+                pixel = unreal.RenderingLibrary.read_render_target_pixel(world, texture, x, y)
+                values.append(0.2126 * pixel.r + 0.7152 * pixel.g + 0.0722 * pixel.b)
+        if path:
+            folder, name = os.path.split(os.path.abspath(path))
+            os.makedirs(folder, exist_ok=True)
+            unreal.RenderingLibrary.export_render_target(world, texture, folder, name)
+    finally:
+        if capture_actor is not None:
+            ue.actors().destroy_actor(capture_actor)
+    return {"bright": sum(1 for value in values if value >= STRIP_BRIGHT), "peak": max(values),
+            "mean": sum(values) / len(values)}
 
 
 # Returns True when the level's sun is dim, which is how a night scene is lit.

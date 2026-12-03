@@ -121,6 +121,7 @@ add_executable(plynth_core_tests
     core/PlanPictureTests.cpp
     core/PlanSheetTests.cpp
     core/StatusTests.cpp
+    core/PathLengthTests.cpp
     core/PackTests.cpp
     core/UnpackTests.cpp
     core/GapTests.cpp

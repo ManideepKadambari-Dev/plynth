@@ -18,10 +18,12 @@
     "height": 1.0
   },
   "maps": {
-    "base_color": "paint.png"
+    "base_color": "paint.png",
+    "normal": "paint_normal.png",
+    "roughness": "paint_roughness.png",
+    "occlusion": "paint_ao.png",
+    "height": "paint_height.png"
   },
-  "values": {
-    "roughness": 0.9
-  },
+  "normal": "opengl",
   "license": "cc0"
 }

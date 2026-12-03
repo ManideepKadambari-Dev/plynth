@@ -21,7 +21,8 @@
     "base_color": "grass_basecolor.jpg",
     "normal": "grass_normal.jpg",
     "roughness": "grass_roughness.jpg",
-    "occlusion": "grass_ao.jpg"
+    "occlusion": "grass_ao.jpg",
+    "height": "grass_height.jpg"
   },
   "normal": "opengl",
   "license": "cc0"

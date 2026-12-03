@@ -53,6 +53,7 @@ add_library(plynth_core STATIC
     src/Openings.cpp
     src/BuildGeometry.cpp
     src/BuildJob.cpp
+    src/PathLength.cpp
     src/Build.cpp
     src/BuildPartial.cpp
     src/JobProgress.cpp

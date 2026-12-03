@@ -23,7 +23,8 @@
     "base_color": "concrete_basecolor.jpg",
     "normal": "concrete_normal.jpg",
     "roughness": "concrete_roughness.jpg",
-    "occlusion": "concrete_ao.jpg"
+    "occlusion": "concrete_ao.jpg",
+    "height": "concrete_height.jpg"
   },
   "normal": "opengl",
   "license": "cc0"

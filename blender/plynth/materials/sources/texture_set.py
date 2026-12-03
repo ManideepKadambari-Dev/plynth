@@ -97,7 +97,8 @@ def load(ctx, source):
 
     request_maps = {c: require_file(p, "map") for c, p in source.get("maps", {}).items()}
     request_values = dict(source.get("values", {}))
-    side_maps = {c: require_file(os.path.join(side_folder, p), "map") for c, p in (side or {}).get("maps", {}).items()}
+    side_maps = {c: require_file(os.path.join(side_folder, p), "map") for c, p in (side or {}).get("maps", {}).items()
+                 if c in sidecar.MAP_CHANNELS}
     side_values = dict((side or {}).get("values", {}))
     groups = names.group(images)
     used = set()

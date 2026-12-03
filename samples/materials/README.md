@@ -6,13 +6,13 @@ texture set with a `material.json` that gives its id, name, groups, tags, class 
 (`cc0`) and tile size.
 
 Each scanned set holds a base color and an OpenGL normal map (JPG), and roughness, ambient occlusion and height maps
-(grey JPG), all 2048 x 2048. The height map is not used by the build yet. It is kept so a material can use it later.
+(grey JPG), all 2048 x 2048. The height map is not used by the build yet. It is kept and listed in `material.json` so a material can use it later.
 The tile size is the real size of the scanned area, as Poly Haven gives it.
 
 | Id | Tile size (m) | Maps | Poly Haven set | Author |
 |---|---|---|---|---|
-| `white_paint` | 1.0 x 1.0 | base color, roughness value | drawn | |
-| `brushed_steel` | 0.5 x 0.5 | base color, roughness, metallic value 1 | drawn | |
+| `white_paint` | 1.0 x 1.0 | base color, normal, roughness, occlusion, height | drawn | |
+| `brushed_steel` | 0.5 x 0.5 | base color, normal, roughness, metallic, occlusion, height | drawn | |
 | `clear_glass` | 1.0 x 1.0 | values only: color, roughness 0.05, opacity 0.2 | drawn | |
 | `red_brick` | 1.4 x 1.4 | base color, normal, roughness, occlusion, height | [Red Brick](https://polyhaven.com/a/red_brick) | Rob Tuytel |
 | `oak_planks` | 1.2 x 1.2 | same | [Oak Wood Planks](https://polyhaven.com/a/oak_wood_planks) | Dimitrios Savva |
@@ -28,7 +28,7 @@ The tile size is the real size of the scanned area, as Poly Haven gives it.
 
 The scanned images were converted from Poly Haven's 2K files to JPG (quality 88 for color and normal, 85 for the grey maps) to keep the folder small. Nothing else was changed.
 
-The three drawn materials use different file names (`paint.png`, `brushed_steel_basecolor.png`) so the name matching of the importer is still exercised. The scanned sets list their maps in `material.json`.
+The two drawn sets are 512 x 512 and have every map that applies; clear glass has only values, since a normal or height map means nothing for it. The three drawn materials use different file names (`paint.png`, `brushed_steel_basecolor.png`) so the name matching of the importer is still exercised. The scanned sets list their maps in `material.json`.
 
 Blender must not use your own settings folders for these commands. Set all five user variables to a folder you can throw away first (PowerShell):
 
