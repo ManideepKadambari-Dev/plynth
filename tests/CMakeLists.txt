@@ -92,6 +92,7 @@ add_executable(plynth_core_tests
     core/StairFloorsTests.cpp
     core/DeckTests.cpp
     core/StairCoreTests.cpp
+    core/LiftTests.cpp
     core/DeckCommandTests.cpp
     core/DeckMaterialTests.cpp
     core/RailingTests.cpp
@@ -181,6 +182,7 @@ add_executable(plynth_core_tests
     core/Plan040ContractTests.cpp
     core/Plan041ContractTests.cpp
     core/ColumnTests.cpp
+    core/CurtainWallTests.cpp
     core/PergolaTests.cpp
     core/AwningTests.cpp
     core/LargeFillTests.cpp
