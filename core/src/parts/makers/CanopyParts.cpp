@@ -43,7 +43,8 @@ struct RoofReach {
     double high = 0.0;
 };
 
-// The slot of each kind of canopy face.
+// The slot of each kind of canopy face. The triangle under a pitched covering is fascia too, so the side of a
+// canopy reads as one closed board and not as a gap showing the wall colour.
 struct CanopySlots {
     std::string covering;
     std::string soffit;
@@ -57,9 +58,9 @@ struct CanopySlots {
         switch (part) {
         case RoofPart::Covering: return covering;
         case RoofPart::Underside: return soffit;
-        case RoofPart::Edge: return fascia;
+        case RoofPart::Edge:
+        case RoofPart::Gable: return fascia;
         case RoofPart::Glazing: return glass;
-        case RoofPart::Gable:
         case RoofPart::Parapet: return wall;
         }
         return wall;
