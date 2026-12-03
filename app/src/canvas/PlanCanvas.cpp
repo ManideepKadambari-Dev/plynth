@@ -559,6 +559,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     paintColumns(painter);
     paintAwnings(painter);
     paintBands(painter);
+    paintBayWindows(painter);
     paintDormers(painter);
     paintLights(painter);
     paintDeckLabels(painter);
@@ -640,7 +641,7 @@ bool PlanCanvas::overRoofCover(const QPointF& scene) const
         !canopyAt(scene).isEmpty() || !deckAt(scene).isEmpty() || !railingAt(scene).isEmpty() ||
         !dormerAt(scene).isEmpty() || !siteLineAt(scene).isEmpty() || !slatScreenAt(scene).isEmpty() ||
         !columnAt(scene).isEmpty() ||
-        !awningAt(scene).isEmpty())
+        !awningAt(scene).isEmpty() || !bayWindowAt(scene).isEmpty())
         return true;
     const double radius = Theme::instance().pointDot() / zoom_;
     for (const OverlayPoint& point : overlay_.points)
@@ -1503,6 +1504,10 @@ bool PlanCanvas::event(QEvent* event)
         for (const OverlayAwning& entry : overlay_.awnings)
             if (!awning.isEmpty() && entry.id == awning)
                 text = entry.tip;
+        const QString bay = bayWindowAt(scene);
+        for (const OverlayBayWindow& entry : overlay_.bayWindows)
+            if (!bay.isEmpty() && entry.id == bay)
+                text = entry.tip;
         const QString light = lightAt(scene);
         for (const OverlayLight& entry : overlay_.lights)
             if (!light.isEmpty() && entry.id == light)
@@ -2127,6 +2132,42 @@ void PlanCanvas::updateCursor()
         viewport()->setCursor(Qt::SizeAllCursor);
     else
         viewport()->setCursor(tool_ != nullptr ? tool_->cursor() : Qt::ArrowCursor);
+}
+
+// The id of the bay window whose outline holds a scene point, within a few pixels. The one drawn last wins.
+QString PlanCanvas::bayWindowAt(const QPointF& scene) const
+{
+    const double reach = 3.0 / zoom_;
+    for (int i = static_cast<int>(overlay_.bayWindows.size()) - 1; i >= 0; --i) {
+        const OverlayBayWindow& entry = overlay_.bayWindows[i];
+        if (!entry.area.boundingRect().adjusted(-reach, -reach, reach, reach).contains(scene))
+            continue;
+        if (entry.area.containsPoint(scene, Qt::OddEvenFill))
+            return entry.id;
+    }
+    return QString();
+}
+
+// Paints every bay window of the shown floor as a filled outline standing out from its wall, the selected one amber.
+void PlanCanvas::paintBayWindows(QPainter* painter)
+{
+    if (overlay_.bayWindows.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    const qreal dash = t.proposalDash();
+    for (const OverlayBayWindow& entry : overlay_.bayWindows) {
+        const bool selected = selectionKind_ == SelectionKind::BayWindow && entry.id == selectionId_;
+        const QColor accent = selected || entry.problem ? t.signalAmber() : t.signalBlue();
+        QColor fill = accent;
+        fill.setAlpha(t.roomFillAlpha() * (selected ? 3 : 2));
+        QPen pen(accent, selected ? 1.5 : 1.0);
+        if (entry.problem && !selected)
+            pen.setDashPattern({dash, dash});
+        painter->setPen(pen);
+        painter->setBrush(fill);
+        painter->drawPolygon(view.map(entry.area));
+    }
 }
 
 }

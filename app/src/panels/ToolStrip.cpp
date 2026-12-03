@@ -148,6 +148,21 @@ void ToolButton::paintEvent(QPaintEvent*)
         p.drawLine(c + QPointF(-10, -9) * u, c + QPointF(10, -9) * u);
         break;
     }
+    case ToolId::BayWindow: {
+        p.drawLine(c + QPointF(-10, 8) * u, c + QPointF(-6, 3) * u);
+        p.drawLine(c + QPointF(-6, 3) * u, c + QPointF(-6, -7) * u);
+        p.drawLine(c + QPointF(-6, -7) * u, c + QPointF(6, -7) * u);
+        p.drawLine(c + QPointF(6, -7) * u, c + QPointF(6, 3) * u);
+        p.drawLine(c + QPointF(6, 3) * u, c + QPointF(10, 8) * u);
+        p.drawLine(c + QPointF(-11, 8) * u, c + QPointF(11, 8) * u);
+        break;
+    }
+    case ToolId::CornerWindow: {
+        p.drawLine(c + QPointF(-10, -8) * u, c + QPointF(4, -8) * u);
+        p.drawLine(c + QPointF(4, -8) * u, c + QPointF(4, 8) * u);
+        p.drawRect(QRectF(c + QPointF(-4, -4) * u, QSizeF(8, 8) * u));
+        break;
+    }
     case ToolId::LightStrip: {
         p.drawLine(c + QPointF(-10, -4) * u, c + QPointF(10, -4) * u);
         for (double x : {-7.0, 0.0, 7.0})
@@ -271,6 +286,8 @@ QString ToolStrip::toolName(ToolId id)
     case ToolId::SlatScreen: return tr("Slat screen");
     case ToolId::Column: return tr("Column");
     case ToolId::Awning: return tr("Awning");
+    case ToolId::BayWindow: return tr("Bay window");
+    case ToolId::CornerWindow: return tr("Corner window");
     case ToolId::Furniture: return tr("Furniture");
     case ToolId::Detect: return tr("Detect");
     }
@@ -297,6 +314,8 @@ QString ToolStrip::toolKey(ToolId id)
     case ToolId::SlatScreen: return QStringLiteral("J");
     case ToolId::Column: return QStringLiteral("U");
     case ToolId::Awning: return QStringLiteral("A");
+    case ToolId::BayWindow: return QStringLiteral("I");
+    case ToolId::CornerWindow: return QStringLiteral("X");
     case ToolId::Furniture: return QStringLiteral("P");
     case ToolId::Detect: return QStringLiteral("D");
     }

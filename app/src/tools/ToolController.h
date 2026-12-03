@@ -81,6 +81,12 @@ public:
     // For checks: adds an awning on the left or right face of a wall of the shown floor and selects it. False when
     // it was refused.
     bool placeAwning(const plynth::Id& wall, plynth::WallSide side);
+    // For checks: adds a bay window on the left or right face of a wall of the shown floor at an offset along the
+    // wall, with the defaults, and selects it. False when it was refused.
+    bool placeBayWindow(const plynth::Id& wall, plynth::WallSide side, double offset);
+    // For checks: adds a corner window with the project's default window sizes at a point of the shown floor and
+    // selects its first window. False when it was refused.
+    bool placeCornerWindow(const plynth::Id& point);
     // For checks: switches to the Deck tool and shows an outline being drawn, in metres, with the cursor at its
     // last corner. False when the tool is not available.
     bool showDeckDraft(const std::vector<plynth::Vec2>& corners);

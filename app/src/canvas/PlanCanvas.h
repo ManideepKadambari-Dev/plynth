@@ -230,6 +230,15 @@ struct OverlayBand {
     QVector<QPolygonF> lines;
 };
 
+// One bay window of the shown floor, in scene units: area is the outline of the bay standing out from its wall face,
+// closed along the wall. tip is its size and what is wrong with it.
+struct OverlayBayWindow {
+    QString id;
+    QPolygonF area;
+    bool problem = false;
+    QString tip;
+};
+
 // One deck of the shown floor, in scene units: its outline, where its id label goes, the direction its boards
 // run (a unit vector along its longest edge) and its top and problem sentences for the tooltip.
 struct OverlayDeck {
@@ -329,6 +338,8 @@ struct OverlayData {
     QVector<OverlaySiteBoundary> siteBoundaries;
     // The bands and cornices of the shown floor.
     QVector<OverlayBand> bands;
+    // The bay windows of the shown floor.
+    QVector<OverlayBayWindow> bayWindows;
 };
 
 // One proposed wall, in scene units.
@@ -438,6 +449,8 @@ public:
     QString awningAt(const QPointF& scene) const;
     // The id of the band of the shown floor whose line is near a scene point, or an empty string.
     QString bandAt(const QPointF& scene) const;
+    // The id of the bay window of the shown floor whose outline holds a scene point, or an empty string.
+    QString bayWindowAt(const QPointF& scene) const;
     // The dormer of the shown floor with this id as drawn, or null.
     const OverlayDormer* dormer(const QString& id) const;
     // The id of the gate, fence or boundary wall whose drawn line passes under a scene point, gates first, or an
@@ -552,6 +565,7 @@ private:
     void paintColumns(QPainter* painter);
     void paintAwnings(QPainter* painter);
     void paintBands(QPainter* painter);
+    void paintBayWindows(QPainter* painter);
     void paintDormers(QPainter* painter);
     void paintSiteSurfaces(QPainter* painter);
     void paintSiteLines(QPainter* painter);

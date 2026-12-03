@@ -53,6 +53,7 @@ class SlatScreenGroup;
 class PergolaGroup;
 class ColumnGroup;
 class AwningGroup;
+class BayWindowGroup;
 class FacadeTrimGroup;
 class SymbolGroup;
 class FurnishGroup;
@@ -145,6 +146,7 @@ private:
     void buildPergolaPage();
     void buildColumnPage();
     void buildAwningPage();
+    void buildBayWindowPage();
     void buildBandPage();
     void buildDormerPage();
     void refreshDormer();
@@ -462,6 +464,7 @@ private:
     PergolaGroup* pergolaGroup_ = nullptr;
     ColumnGroup* columnGroup_ = nullptr;
     AwningGroup* awningGroup_ = nullptr;
+    BayWindowGroup* bayWindowGroup_ = nullptr;
     FacadeTrimGroup* frameGroup_ = nullptr;
     FacadeTrimGroup* wallBandsGroup_ = nullptr;
     FacadeTrimGroup* bandGroup_ = nullptr;

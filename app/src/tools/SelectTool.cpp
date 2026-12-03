@@ -131,6 +131,10 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         host_.selection().set(SelectionKind::Band, band);
         return;
     }
+    if (const QString bay = host_.canvas().bayWindowAt(mouse.scene); !bay.isEmpty()) {
+        host_.selection().set(SelectionKind::BayWindow, bay);
+        return;
+    }
     if (site_.pressLine(mouse))
         return;
     const plynth::Vec2 at{mouse.scene.x() / *ppm, mouse.scene.y() / *ppm};
