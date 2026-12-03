@@ -145,7 +145,7 @@ TEST_CASE("stair add --down marks a stair that stands on the floor below", "[cli
 TEST_CASE("stair add --down is refused with a rise, with to-floor and on the lowest floor", "[cli][belowground][stair]") {
     Sample sample("stair-down-bad");
     makeBasement(sample);
-    CHECK(errorCode(sample.run({"stair", "add", "--floor", "f1", "--down", "--rise", "1"})) == "invalid_value");
-    CHECK(errorCode(sample.run({"stair", "add", "--floor", "f1", "--down", "--to-floor", "f1"})) == "invalid_value");
-    CHECK(errorCode(sample.run({"stair", "add", "--floor", "f2", "--down"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"stair", "add", "--floor", "f1", "--x", "3", "--y", "1.5", "--down", "--rise", "1"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"stair", "add", "--floor", "f1", "--x", "3", "--y", "1.5", "--down", "--to-floor", "f1"})) == "invalid_value");
+    CHECK(errorCode(sample.run({"stair", "add", "--floor", "f2", "--x", "3", "--y", "1.5", "--down"})) == "invalid_value");
 }
