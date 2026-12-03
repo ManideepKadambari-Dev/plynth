@@ -131,7 +131,7 @@ private:
             std::vector<Vec2> pane;
             for (const Vec2& p : outline) pane.push_back(planToWorld(p));
             const std::string glass = partSlot(project, Surface::Glass, std::nullopt).slot;
-            part.prisms.push_back({partgeometry::anticlockwise(std::move(pane)), {}, rafterTop, rafterTop + kGlassThickness, glass,
+            part.prisms.push_back({partgeometry::anticlockwise(std::move(pane)), {}, rafterTop, rafterTop + kPergolaGlassThickness, glass,
                                    std::string()});
         }
         return part;

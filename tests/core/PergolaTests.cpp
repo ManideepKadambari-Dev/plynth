@@ -507,7 +507,7 @@ TEST_CASE("a glass covering is one pane on the rafters in the glass slot", "[cor
     CHECK(part->prisms.size() == 6 + 4 + 10 + 1);
     const PartPrism& pane = part->prisms.back();
     CHECK(pane.bottom == Approx(2.6 + 0.2 + 0.15));
-    CHECK(pane.top == Approx(2.6 + 0.2 + 0.15 + kGlassThickness));
+    CHECK(pane.top == Approx(2.6 + 0.2 + 0.15 + kPergolaGlassThickness));
     CHECK(pane.outline.size() == 4);
     CHECK(pane.slot != part->prisms[0].slot);
     CHECK(part->collision.size() == 6 + 4);

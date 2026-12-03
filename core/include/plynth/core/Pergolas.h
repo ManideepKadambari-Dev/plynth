@@ -29,7 +29,7 @@ namespace plynth {
 // the beams.
 //
 // covering (empty: none) is "slats", which lays the battens (slatSpacing is their gap, kDefaultSlatGap when it is 0),
-// or "glass", one pane kGlassThickness thick on top of the rafters over the outline, in the Glass slot with no
+// or "glass", one pane kPergolaGlassThickness thick on top of the rafters over the outline, in the Glass slot with no
 // collision and no battens. With no covering, a slatSpacing above 0 still lays battens, as before.
 //
 // Problems (object the pergola): pergola_outline_invalid (error: fewer than three points, no area, or the outline
@@ -52,7 +52,7 @@ inline constexpr double kMinSlatGap = 0.02;        // least gap between battens
 inline constexpr double kDefaultSlatGap = 0.05;    // gap of slats when the covering is slats and no gap is set
 inline constexpr std::string_view kCoveringSlats = "slats";
 inline constexpr std::string_view kCoveringGlass = "glass";
-inline constexpr double kGlassThickness = 0.012;
+inline constexpr double kPergolaGlassThickness = 0.012;
 inline constexpr int kMaxPergolaPosts = 200;
 inline constexpr int kMaxPergolaLines = 400;       // most rafters, and most battens
 
