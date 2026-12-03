@@ -4,6 +4,7 @@
 
 #include <plynth/core/BayWindows.h>
 #include <plynth/core/BuildJob.h>
+#include <plynth/core/Columns.h>
 #include <plynth/core/CommandStack.h>
 #include <plynth/core/CurtainWalls.h>
 #include <plynth/core/LookSettings.h>
