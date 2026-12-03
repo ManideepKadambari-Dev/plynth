@@ -702,7 +702,7 @@ TEST_CASE("saved group edits rename the file and the next export removes the old
                                                        "export_report.json", "Square_materials.json"});
     REQUIRE(second.fileOutputs[2].name == "Lounge props");
     // The structure members as before and the two members of the merged bedroom group.
-    REQUIRE(lastJob(f)["params"]["groups"][0]["members"].size() == 3 + structureMakerMembers().size() + 2);
+    REQUIRE(lastJob(f)["params"]["groups"][0]["members"].size() == 3 + structureMakerMembers(f.request.project).size() + 2);
     REQUIRE(reportProblem(f.reportFile()).empty());
     REQUIRE(second.groupNotes.empty());
 }
