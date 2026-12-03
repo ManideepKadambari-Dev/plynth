@@ -48,6 +48,7 @@ class OpeningFitGroup;
 class OpeningAssetPicker;
 class ItemLookGroup;
 class StairAssetGroup;
+class PartAssetGroup;
 class RailingGroup;
 class SlatScreenGroup;
 class PergolaGroup;
@@ -66,6 +67,7 @@ struct MaterialHooks;
 class TrimGroup;
 class VariationGroup;
 class Selection;
+enum class SelectionKind;
 class ToolController;
 
 // The panel at the right of the canvas. It shows what is selected and lets the user edit it, and runs
@@ -145,6 +147,7 @@ private:
     void buildPergolaPage();
     void buildColumnPage();
     void buildAwningPage();
+    plynth::Id selectedPartId(SelectionKind kind) const;
     void buildBandPage();
     void buildDormerPage();
     void refreshDormer();
@@ -465,6 +468,13 @@ private:
     FacadeTrimGroup* frameGroup_ = nullptr;
     FacadeTrimGroup* wallBandsGroup_ = nullptr;
     FacadeTrimGroup* bandGroup_ = nullptr;
+    PartAssetGroup* columnAssets_ = nullptr;
+    PartAssetGroup* pergolaAssets_ = nullptr;
+    PartAssetGroup* awningAssets_ = nullptr;
+    PartAssetGroup* bandAssets_ = nullptr;
+    PartAssetGroup* surroundAssets_ = nullptr;
+    PartAssetGroup* frameAssets_ = nullptr;
+    PartAssetGroup* lightWellAssets_ = nullptr;
     FurnishGroup* furnishGroup_ = nullptr;
     QLabel* dormerId_ = nullptr;
     QLabel* dormerRoof_ = nullptr;

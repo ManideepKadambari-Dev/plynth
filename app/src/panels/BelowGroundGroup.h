@@ -36,6 +36,12 @@ public:
     void refresh();
     // The controls that are turned off while the project is read only.
     const std::vector<QWidget*>& editors() const { return editors_; }
+    // The light well the group shows, or empty.
+    plynth::Id currentWellId() const { return selected() ? current_ : plynth::Id(); }
+
+signals:
+    // The user picked another light well in the list.
+    void picked();
 
 private:
     const plynth::LightWell* selected() const;

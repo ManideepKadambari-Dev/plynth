@@ -172,6 +172,7 @@ BelowGroundGroup::BelowGroundGroup(plynth::Document& document, ToolController& c
     connect(well_, &QComboBox::activated, this, [this](int index) {
         current_ = well_->itemData(index).toString().toStdString();
         refresh();
+        emit picked();
     });
     connect(add_, &QPushButton::clicked, this, [this]() { add(); });
     connect(remove_, &QPushButton::clicked, this, [this]() { remove(); });
