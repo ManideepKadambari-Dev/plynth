@@ -47,6 +47,8 @@
               "strength": { "type": "number", "minimum": 0, "maximum": 1000 }
             }
           },
+          "uv_offset": { "description": "The catalog material's texture offset the build applied, metres along U and V. Left out when it has none.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
+          "uv_rotation": { "description": "The catalog material's texture rotation the build applied, degrees. Left out when it has none.", "type": "number" },
           "tile_size": {
             "description": "The tile size the build divided the UVs of this catalog material by, in metres: width along U, height along V. Left out for a neutral look and for furniture, and may be missing in older files.",
             "type": "object",

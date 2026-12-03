@@ -259,6 +259,8 @@ Json materialJson(const BuiltMaterial& m)
     maps["occlusion"] = pathOrNull(m.occlusion);
     json["maps"] = std::move(maps);
     json["alpha_mode"] = m.alphaMode == AlphaMode::Blend ? "blend" : "opaque";
+    if (m.uvOffset) json["uv_offset"] = Json::array({(*m.uvOffset)[0], (*m.uvOffset)[1]});
+    if (m.uvRotation) json["uv_rotation"] = *m.uvRotation;
     return json;
 }
 

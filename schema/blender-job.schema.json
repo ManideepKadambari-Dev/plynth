@@ -190,6 +190,8 @@
                   "properties": {
                     "id": { "$ref": "#/definitions/catalogId" },
                     "tile_size": { "$ref": "#/definitions/tileSize" },
+                    "uv_offset": { "description": "The material's texture offset in metres along U and V, applied before a surface's own. Missing: none.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
+                    "uv_rotation": { "description": "The material's texture rotation in degrees, counter clockwise. Missing: none.", "type": "number" },
                     "maps": {
                       "description": "Absolute paths. base_color is sRGB, the rest linear; grey maps are read from the red channel; normal is OpenGL.",
                       "type": "object",
@@ -251,7 +253,7 @@
                 }
               },
               "surface_uvs": {
-                "description": "Texture placement on single surfaces by part slot, as in plan.json surface_uvs. Missing when there is none.",
+                "description": "Texture placement on single surfaces by part slot, as in plan.json surface_uvs. Missing when there is none. object and match say which faces the slot takes, by the rules of the export's part_slots (core/include/plynth/core/PartSlots.h), worked out by core from the plan and the objects of the last build; both are missing when core cannot tell, and then no face takes the placement. A face gets its material's placement (materials uv_offset and uv_rotation) first, then this one; tile_size replaces the material's tile width and keeps its proportion.",
                 "type": "array",
                 "minItems": 1,
                 "items": {
@@ -262,7 +264,20 @@
                     "slot": { "type": "string", "minLength": 1, "maxLength": 128 },
                     "offset": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
                     "rotation": { "type": "number" },
-                    "tile_size": { "type": ["number", "null"] }
+                    "tile_size": { "type": ["number", "null"] },
+                    "object": { "description": "The object's name in building.blend.", "type": "string", "minLength": 1 },
+                    "match": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "wall": { "type": "string", "minLength": 1 },
+                        "side": { "enum": ["left", "right"] },
+                        "top": { "type": "boolean" },
+                        "opening": { "type": "string", "minLength": 1 },
+                        "roof_face": { "type": "integer", "minimum": 0 },
+                        "slot": { "type": "string", "minLength": 1 }
+                      }
+                    }
                   }
                 }
               },

@@ -27,6 +27,7 @@
 #include "panels/PergolaGroup.h"
 #include "panels/SlatScreenGroup.h"
 #include "panels/ColumnGroup.h"
+#include "panels/SurfaceUvGroup.h"
 #include "panels/FacadeTrimGroup.h"
 #include "panels/StairCoreGroup.h"
 #include "panels/BelowGroundGroup.h"
@@ -1482,6 +1483,9 @@ void PropertiesPanel::buildWallPage()
 
     curtainWallGroup_ = new CurtainWallGroup(document_, controller_, selection_, grid, this);
     editors_.insert(editors_.end(), curtainWallGroup_->editors().begin(), curtainWallGroup_->editors().end());
+
+    wallUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Wall, this);
+    editors_.insert(editors_.end(), wallUvGroup_->editors().begin(), wallUvGroup_->editors().end());
 }
 
 // The page for a selected cladding zone.
@@ -1571,6 +1575,9 @@ void PropertiesPanel::buildRoomPage()
     for (QWidget* editor : furnishGroup_->editors())
         editors_.push_back(editor);
     connect(&controller_, &ToolController::furnishingChanged, furnishGroup_, &FurnishGroup::refresh);
+
+    roomUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Room, this);
+    editors_.insert(editors_.end(), roomUvGroup_->editors().begin(), roomUvGroup_->editors().end());
 }
 
 // Adds a row with a slider: its name and value on one line, the slider under them.
@@ -2196,10 +2203,12 @@ void PropertiesPanel::refresh()
         wallBandsGroup_->refresh();
         frameAssets_->refresh();
         curtainWallGroup_->refresh();
+        wallUvGroup_->refresh();
         break;
     case SelectionKind::Room:
         page = kRoomPage;
         refreshRoom();
+        roomUvGroup_->refresh();
         break;
     case SelectionKind::Opening:
         page = kOpeningPage;

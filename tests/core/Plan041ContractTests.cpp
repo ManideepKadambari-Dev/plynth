@@ -593,7 +593,9 @@ TEST_CASE("the 0.4.1 declarations exist and leave a plan that uses none unchange
     CHECK(checkCurtainGrid(CurtainGrid{}, "").ok());
     CHECK(checkLookSettings(LookSettings{}, "").ok());
     CHECK(checkRuin(Ruin{}, "").ok());
-    CHECK(checkSurfaceUv(SurfaceUv{}, "").ok());
+    SurfaceUv uv;
+    uv.slot = "Floor_r2";
+    CHECK(checkSurfaceUv(uv, "").ok());
     RoundTower tower;
     tower.fromFloor = p.plan.floors.front().id;
     tower.toFloor = tower.fromFloor;

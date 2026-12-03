@@ -373,6 +373,10 @@ BuildMaterialSource buildMaterialSourceFor(const MaterialCatalog& catalog)
                         return map.file.empty() ? fs::path() : record->folder / pathFromUtf8(map.file);
                     };
                     state.material.tileSize = read.info.tileSize;
+                    if (read.info.uvOffset && ((*read.info.uvOffset)[0] != 0.0 || (*read.info.uvOffset)[1] != 0.0)) {
+                        state.material.uvOffset = read.info.uvOffset;
+                    }
+                    if (read.info.uvRotation && *read.info.uvRotation != 0.0) state.material.uvRotation = read.info.uvRotation;
                     state.material.baseColor = absolute(read.info.maps.baseColor);
                     state.material.normal = absolute(read.info.maps.normal);
                     state.material.roughness = absolute(read.info.maps.roughness);
@@ -1029,6 +1033,17 @@ BuiltMaterialsRead readBuiltMaterials(const fs::path& projectFolder)
                     return tile[key].get<double>();
                 };
                 built.tileSize = TileSize{number("width"), number("height")};
+            }
+            if (m.contains("uv_offset")) {
+                const Json& offset = m["uv_offset"];
+                if (!offset.is_array() || offset.size() != 2 || !offset[0].is_number() || !offset[1].is_number()) {
+                    throw std::string(where + "/uv_offset");
+                }
+                built.uvOffset = std::array<double, 2>{offset[0].get<double>(), offset[1].get<double>()};
+            }
+            if (m.contains("uv_rotation")) {
+                if (!m["uv_rotation"].is_number()) throw std::string(where + "/uv_rotation");
+                built.uvRotation = m["uv_rotation"].get<double>();
             }
             if (m.contains("emission")) {
                 const Json& glow = m["emission"];

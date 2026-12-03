@@ -67,6 +67,7 @@ class RuinGroup;
 class LightingGroup;
 class LookGroup;
 class SiteGroup;
+class SurfaceUvGroup;
 struct MaterialHooks;
 class TrimGroup;
 class VariationGroup;
@@ -476,6 +477,8 @@ private:
     FacadeTrimGroup* frameGroup_ = nullptr;
     FacadeTrimGroup* wallBandsGroup_ = nullptr;
     CurtainWallGroup* curtainWallGroup_ = nullptr;
+    SurfaceUvGroup* wallUvGroup_ = nullptr;
+    SurfaceUvGroup* roomUvGroup_ = nullptr;
     FacadeTrimGroup* bandGroup_ = nullptr;
     PartAssetGroup* columnAssets_ = nullptr;
     PartAssetGroup* pergolaAssets_ = nullptr;

@@ -95,6 +95,7 @@ std::vector<CommandSpec> bayWindowCommands();
 std::vector<CommandSpec> ruinCommands();
 std::vector<CommandSpec> qualityCommands();
 std::vector<CommandSpec> lookCommands();
+std::vector<CommandSpec> surfaceCommands();
 
 // All commands in the order help lists them.
 const std::vector<CommandSpec>& allCommands();

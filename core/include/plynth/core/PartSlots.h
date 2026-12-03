@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -98,6 +99,20 @@ struct PartSlot {
 // keep their own slots get no entry. The same plan and materials always give the same list.
 std::vector<PartSlot> partSlots(const Plan& builtPlan, const std::vector<BuiltMaterial>& materials,
                                 const std::vector<BuiltObjectSlots>& objects);
+
+// The part slots a build of this plan can place textures on (SurfaceUvs.h): partSlots of the plan with the
+// objects of the last build in projectFolder (build/materials.json, when there is one) and the objects every build
+// of the plan makes whatever their materials (the walls, thresholds, room floors and ceilings, stairs, roof
+// sections and trim of each floor). A slot that needs the material slots of an object the last build did not make
+// (a slab part, a fill part, a deck) is missing until that object has been built once.
+std::vector<PartSlot> buildPartSlots(const Plan& plan, const std::filesystem::path& projectFolder);
+
+// A text with every character other than a letter, digit or "_" turned into "_", as part slot names use ids.
+std::string plainSlotName(std::string_view text);
+
+// The match of one part slot as the job writes it: {"wall", "side", "top", "opening", "roof_face", "slot"}, with
+// the fields that are set and nothing else.
+Json partMatchToJob(const PartMatch& match);
 
 // The export job's "part_slots" list (ExportJob.h):
 //   [{"name", "object", "match": {"wall", "side", "top", "opening", "roof_face", "slot"}}]

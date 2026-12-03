@@ -1,6 +1,7 @@
 #include "plynth/core/Selection.h"
 
 #include "plynth/core/Rooms.h"
+#include "plynth/core/SurfaceUvs.h"
 #include "plynth/core/WallGeometry.h"
 
 #include <algorithm>
@@ -227,11 +228,22 @@ PartSelection selectParts(const Project& project, const PartFilter& filter)
     return out;
 }
 
+namespace {
+
+// Says whether a change sets a texture placement.
+bool changesPlacement(const PartChange& c)
+{
+    return c.uvOffset || c.uvRotation || c.uvTileSize || c.uvReset;
+}
+
+}
+
 // Says whether nothing is set.
 bool changeIsEmpty(const PartChange& c)
 {
     return !c.thickness && !c.height && !c.clearHeight && !c.width && !c.sill && !c.type && !c.shape && !c.asset &&
-           !c.materialInside && !c.materialOutside && !c.floorMaterial && !c.wallMaterial && !c.ceilingMaterial;
+           !c.materialInside && !c.materialOutside && !c.floorMaterial && !c.wallMaterial && !c.ceilingMaterial &&
+           !changesPlacement(c);
 }
 
 // Checks that every field set is one the kind takes.
@@ -258,6 +270,27 @@ Status checkPartChange(SelectKind kind, const PartChange& c)
     if (c.assetSize && !item) return refuse("asset size");
     if ((c.materialInside || c.materialOutside) && !wall) return refuse("material");
     if ((c.floorMaterial || c.wallMaterial || c.ceilingMaterial) && !room) return refuse("material");
+    if ((changesPlacement(c) || c.uvSurface) && !(wall || room)) return refuse("texture placement");
+    if (c.uvSurface && !changesPlacement(c)) return fail(ErrorCode::InvalidValue, "A surface choice needs a texture placement change.");
+    if (c.uvSurface) {
+        const bool known = wall ? (*c.uvSurface == "left" || *c.uvSurface == "right") : (*c.uvSurface == "floor" || *c.uvSurface == "ceiling");
+        if (!known) {
+            return fail(ErrorCode::InvalidValue, std::string("The surface '") + *c.uvSurface + "' is unknown. Use " +
+                                                     (wall ? "left or right" : "floor or ceiling") + ", or leave it out for both.");
+        }
+    }
+    if (c.uvReset && (c.uvOffset || c.uvRotation || c.uvTileSize)) {
+        return fail(ErrorCode::InvalidValue, "Reset the texture placement or change it, not both.");
+    }
+    SurfaceUv probe;
+    probe.slot = "probe";
+    if (c.uvOffset) {
+        probe.offsetU = (*c.uvOffset)[0];
+        probe.offsetV = (*c.uvOffset)[1];
+    }
+    if (c.uvRotation) probe.rotation = *c.uvRotation;
+    if (c.uvTileSize && *c.uvTileSize != 0.0) probe.tileSize = c.uvTileSize;
+    if (Status s = checkSurfaceUv(probe, ""); !s.ok()) return s;
     return {};
 }
 

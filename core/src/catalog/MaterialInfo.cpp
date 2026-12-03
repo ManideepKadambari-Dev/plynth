@@ -142,7 +142,7 @@ MaterialInfo parseInfo(const Json& json, std::string_view folderName)
 {
     objectAt(json, "", {"format", "version", "id", "name", "groups", "tags", "license", "source", "tile_size", "maps",
                         "texture_size", "files", "thumbnail", "cleanup"},
-             {"author", "class"});
+             {"author", "class", "uv_offset", "uv_rotation"});
     if (!json.at("format").is_string() || json.at("format").get<std::string>() != kMaterialInfoFormat) {
         throw ReadProblem{"/format", "This is not a Plynth material file."};
     }
@@ -198,6 +198,16 @@ MaterialInfo parseInfo(const Json& json, std::string_view folderName)
     info.tileSize.width = numberAt(tile, "width", "/tile_size");
     info.tileSize.height = numberAt(tile, "height", "/tile_size");
     require(checkTileSize(info.tileSize), "/tile_size");
+    if (json.contains("uv_offset")) {
+        const Json& offset = json.at("uv_offset");
+        if (!offset.is_array() || offset.size() != 2 || !offset[0].is_number() || !offset[1].is_number()) {
+            throw ReadProblem{"/uv_offset", "Must be two numbers, u and v."};
+        }
+        info.uvOffset = std::array<double, 2>{offset[0].get<double>(), offset[1].get<double>()};
+    }
+    if (json.contains("uv_rotation")) info.uvRotation = numberAt(json, "uv_rotation", "");
+    require(checkUvPlacement(info.uvOffset, std::nullopt), "/uv_offset");
+    require(checkUvPlacement(std::nullopt, info.uvRotation), "/uv_rotation");
 
     const Json& maps = objectAt(json.at("maps"), "/maps", {"base_color", "normal", "roughness", "metallic", "opacity", "occlusion"});
     for (const MapChannel channel : allMapChannels()) {
@@ -352,6 +362,42 @@ Status checkTileSize(const TileSize& size)
     return {};
 }
 
+// Checks a material's texture placement.
+Status checkUvPlacement(const std::optional<std::array<double, 2>>& offset, const std::optional<double>& rotation)
+{
+    if (offset) {
+        for (const double v : *offset) {
+            if (!std::isfinite(v) || std::fabs(v) > kMaxUvOffset) {
+                return fail(ErrorCode::InvalidValue, "The texture offset must be from -1000 to 1000 metres each way.");
+            }
+        }
+    }
+    if (rotation && (!std::isfinite(*rotation) || std::fabs(*rotation) > kMaxUvRotation)) {
+        return fail(ErrorCode::InvalidValue, "The texture rotation must be from -360 to 360 degrees.");
+    }
+    return {};
+}
+
+// Reads "0.25,-0.5".
+Status parseUvOffset(std::string_view text, std::array<double, 2>& out)
+{
+    const auto number = [](std::string_view part, double& value) {
+        while (!part.empty() && part.front() == ' ') part.remove_prefix(1);
+        while (!part.empty() && part.back() == ' ') part.remove_suffix(1);
+        if (part.empty()) return false;
+        const auto [end, ec] = std::from_chars(part.data(), part.data() + part.size(), value);
+        return ec == std::errc() && end == part.data() + part.size();
+    };
+    const std::size_t comma = text.find(',');
+    std::array<double, 2> offset{0.0, 0.0};
+    if (comma == std::string_view::npos || !number(text.substr(0, comma), offset[0]) || !number(text.substr(comma + 1), offset[1])) {
+        return fail(ErrorCode::InvalidValue, "The offset \"" + std::string(text) + "\" is not two numbers such as 0.25,-0.5.");
+    }
+    if (Status s = checkUvPlacement(offset, std::nullopt); !s.ok()) return s;
+    out = offset;
+    return {};
+}
+
 // Reads "1.2x0.6" or "1.2".
 Status parseTileSize(std::string_view text, TileSize& out)
 {
@@ -433,6 +479,8 @@ Status writeMaterialInfo(const fs::path& file, const MaterialInfo& info)
                           {"reference", info.source.reference},
                           {"imported_at", formatSessionTime(info.source.importedAt)}};
     json["tile_size"] = Json{{"width", info.tileSize.width}, {"height", info.tileSize.height}};
+    if (info.uvOffset) json["uv_offset"] = Json::array({(*info.uvOffset)[0], (*info.uvOffset)[1]});
+    if (info.uvRotation) json["uv_rotation"] = *info.uvRotation;
     Json maps = Json::object();
     for (const MapChannel channel : allMapChannels()) {
         maps[std::string(mapChannelName(channel))] = mapToJson(materialMap(info.maps, channel));
