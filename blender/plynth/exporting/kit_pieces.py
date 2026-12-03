@@ -258,12 +258,12 @@ def asset_parts(asset, collection):
 
 
 # Makes the door and window parts of the openings a piece gets and joins them into the piece. An opening with a
-# catalog asset gets copies of that asset instead of the built fill.
+# catalog asset gets copies of that asset instead of the built fill. A ruined opening gets neither.
 def add_fills(ctx, shim, piece, obj):
     floor = {"id": "kit", "elevation": 0.0}
     parts = []
     for opening in piece["openings"]:
-        if opening["id"] not in piece["fills"]:
+        if opening["id"] not in piece["fills"] or opening.get("ruined"):
             continue
         if opening.get("asset"):
             copies = asset_parts(opening["asset"], obj.users_collection[0])
