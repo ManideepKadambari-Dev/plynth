@@ -17,7 +17,6 @@
 #include <string>
 
 using namespace plynth;
-using Json = nlohmann::json;
 
 namespace {
 
