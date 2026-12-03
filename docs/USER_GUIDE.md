@@ -90,6 +90,7 @@ A strip of buttons sits at the left edge of the plan. The active tool is the one
 | Deck | B | Draw a deck, porch or terrace outside the walls |
 | Railing | H | Draw a railing along a line, or round a deck |
 | Slat screen | J | Stand a screen of timber slats in front of a wall |
+| Column | U | Place columns and posts |
 | Dormer | M | Place a dormer on a pitched roof |
 | Site | Y | Draw the ground, paths, fences, boundary walls and gates round the building |
 | Furniture | P | Place furniture from the library |
@@ -757,6 +758,44 @@ With the Select tool, click a screen to select it. Delete removes it. Deleting a
 | Wall gone | The wall of the screen was removed. The screen is left out. |
 | Reaches past the wall | The range or top goes past the wall. The screen is cut to fit, or left out when nothing is left. |
 | Too many slats | More than 2000 slats would fit. The screen is left out. Use wider slats or a shorter range. |
+
+## Columns and open sides
+
+A column stands on a floor and holds up the slab or roof above it. Round, square, tapered and octagonal columns are included, each with an optional plinth at the foot and capital at the top. A wall can also be open: it bounds the room and carries the slab and roof, but nothing is built there, so a veranda, a porch or a car park can have columns and open sides. A beam can run along the top of an open side.
+
+### Placing a column
+
+1. Pick the **Column** tool (key **U**). It needs a scale.
+2. Click on the plan. A round column is added where you click, snapped to the grid. Hold Ctrl to place it freely.
+3. Drag a column to move it. Change its shape and size in the Properties panel.
+
+With the Select tool, click a column to select it. Delete removes it.
+
+### The Column group
+
+- **X** and **Y** are the place of the column on the plan.
+- **Shape** is round, square, tapered or octagon. **Width** is the diameter or side at the foot. **Own top width** gives the top a different width.
+- **Up to ceiling height** runs the column to the ceiling of the floor. Switch it off to set a **Height**.
+- **Base** and **Capital** are the heights of a square plinth block and a square capital block. 0 leaves them out.
+- **Turn** rotates the column.
+- The material is the project's outside wall material unless the plan names another.
+
+### Open sides
+
+Select a wall and set **Kind** to **Open**. The wall stays on the plan and keeps the room closed, but the build makes no wall, trim, collision or openings there. A door or window on it is left out and the build says so. **Beam** adds a beam of that depth under the top of the open wall. Set **Kind** back to **Solid** to build the wall again.
+
+### Roofs on columns
+
+A canopy drawn over columns is a free standing roof. The columns within 0.3 m of the canopy's outline count as its posts.
+
+### Column problems
+
+| Problem | What it means |
+|---|---|
+| Inside a wall | The centre of the column is inside a solid wall. It is built anyway. |
+| Unknown shape | The shape is not registered. The column is left out. |
+| Beam too deep | The beam is deeper than the wall is high, so it is cut to the wall's height. |
+| Opening on an open wall | A door or window sits on an open wall, so it is left out. |
 
 ## Stair cores
 

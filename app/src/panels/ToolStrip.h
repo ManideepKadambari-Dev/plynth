@@ -18,7 +18,7 @@ inline constexpr std::array<ToolId, kToolCount> kStripTools{ToolId::Select,     
                                                             ToolId::Light,      ToolId::LightStrip,
                                                             ToolId::Canopy,     ToolId::Deck,   ToolId::Railing,
                                                             ToolId::SlatScreen, ToolId::Dormer,     ToolId::Site,   ToolId::Furniture,
-                                                            ToolId::Detect};
+                                                            ToolId::Detect,     ToolId::Column};
 
 // One square tool button with an icon drawn in code.
 class ToolButton : public QAbstractButton {
