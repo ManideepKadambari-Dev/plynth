@@ -55,6 +55,7 @@ class FurnishGroup;
 class FlatsGroup;
 class FoundationGroup;
 class StairCoreGroup;
+class BelowGroundGroup;
 class LightingGroup;
 class SiteGroup;
 struct MaterialHooks;
@@ -380,6 +381,7 @@ private:
     QLabel* stairStepRiseLabel_ = nullptr;
     QCheckBox* stairCheeks_ = nullptr;
     QCheckBox* stairRailing_ = nullptr;
+    QCheckBox* stairDown_ = nullptr;
     QComboBox* stairReach_ = nullptr;
     QLabel* stairReachLabel_ = nullptr;
     QDoubleSpinBox* stairLandingStart_ = nullptr;
@@ -418,6 +420,7 @@ private:
     VariationGroup* variationGroup_ = nullptr;
     FoundationGroup* foundationGroup_ = nullptr;
     StairCoreGroup* stairCoreGroup_ = nullptr;
+    BelowGroundGroup* belowGroundGroup_ = nullptr;
     FlatsGroup* flatsGroup_ = nullptr;
     LightingGroup* lightingGroup_ = nullptr;
     SiteGroup* siteGroup_ = nullptr;

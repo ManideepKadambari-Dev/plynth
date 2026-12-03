@@ -23,6 +23,7 @@
 #include "panels/FlatsGroup.h"
 #include "panels/SlatScreenGroup.h"
 #include "panels/StairCoreGroup.h"
+#include "panels/BelowGroundGroup.h"
 #include "panels/StairAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "document/Selection.h"
@@ -386,6 +387,10 @@ void PropertiesPanel::buildNothingPage()
     for (QWidget* editor : stairCoreGroup_->editors())
         editors_.push_back(editor);
 
+    belowGroundGroup_ = new BelowGroundGroup(document_, controller_, grid, this);
+    for (QWidget* editor : belowGroundGroup_->editors())
+        editors_.push_back(editor);
+
     addMaterialSection(grid, tr("Roof default"));
     buildRoofEditor(grid, roofDefault_, false);
     unusedRoofBox_ = new QWidget(grid->parentWidget());
@@ -605,6 +610,13 @@ void PropertiesPanel::buildStairPage()
     stairRailing_->setToolTip(tr("Build the railings of this stair. Turn it off for low steps that need none."));
     grid->addWidget(stairRailing_, grid->rowCount(), 1);
     editors_.push_back(stairRailing_);
+    stairDown_ = new QCheckBox(tr("Goes down"), grid->parentWidget());
+    stairDown_->setFont(t.uiFont(t.sizeNormal()));
+    stairDown_->setStyle(t.controlStyle());
+    stairDown_->setToolTip(tr("The stair stands on the floor below this one and climbs to this floor, for a stair down to a "
+                              "basement. It cannot be outside steps or reach several floors."));
+    grid->addWidget(stairDown_, grid->rowCount(), 1);
+    editors_.push_back(stairDown_);
     stairReach_ = addComboRow(grid, tr("Reaches"),
                               tr("The floor this stair finally reaches. Above the next floor, a lined up flight of the same stair "
                                  "stands on every floor in between, with a hole through each slab."),
@@ -699,6 +711,9 @@ void PropertiesPanel::buildStairPage()
     connect(stairRailing_, &QCheckBox::clicked, this, [this](bool on) {
         editStair([on](plynth::Stair& stair) { stair.railing = on; });
     });
+    connect(stairDown_, &QCheckBox::clicked, this, [this](bool on) {
+        editStair([on](plynth::Stair& stair) { stair.down = on; });
+    });
 }
 
 // Runs SetStairCommand with the selected stair after a change. The boxes go back to the real values on a refusal.
@@ -743,7 +758,11 @@ void PropertiesPanel::refreshStair()
         if (document_.plan().floors[i].id == floor->id)
             upper = &document_.plan().floors[i + 1];
     const auto floorName = [](const plynth::Floor& f) { return f.name.empty() ? fromCore(f.id) : fromCore(f.name); };
-    if (stair->rise)
+    const plynth::Floor* lower = plynth::floorBelow(document_.plan(), floor->id);
+    if (stair->down)
+        stairFloors_->setText(lower != nullptr ? tr("%1 down to %2").arg(floorName(*floor), floorName(*lower))
+                                               : tr("%1, no floor below").arg(floorName(*floor)));
+    else if (stair->rise)
         stairFloors_->setText(tr("%1, outside steps").arg(floorName(*floor)));
     else
         stairFloors_->setText(upper != nullptr ? tr("%1 to %2").arg(floorName(*floor), floorName(*upper))
@@ -752,10 +771,13 @@ void PropertiesPanel::refreshStair()
         const QSignalBlocker outside(stairOutside_);
         const QSignalBlocker cheeks(stairCheeks_);
         const QSignalBlocker railing(stairRailing_);
+        const QSignalBlocker down(stairDown_);
         stairOutside_->setChecked(stair->rise.has_value());
         stairCheeks_->setChecked(stair->cheeks);
         stairRailing_->setChecked(stair->railing);
+        stairDown_->setChecked(stair->down);
     }
+    stairDown_->setVisible(!stair->rise.has_value());
     stairStepRise_->setVisible(stair->rise.has_value());
     stairStepRiseLabel_->setVisible(stair->rise.has_value());
     if (stair->rise)
@@ -799,7 +821,7 @@ void PropertiesPanel::refreshStair()
     const bool landings = !stair->rise && !stair->asset && stair->type != plynth::kSpiralStairId &&
                           stair->type != plynth::kRampStairId;
     for (QWidget* w : {static_cast<QWidget*>(stairReach_), static_cast<QWidget*>(stairReachLabel_)})
-        w->setVisible(!stair->rise);
+        w->setVisible(!stair->rise && !stair->down);
     for (QWidget* w : {static_cast<QWidget*>(stairLandingStart_), static_cast<QWidget*>(stairLandingStartLabel_),
                        static_cast<QWidget*>(stairLandingEnd_), static_cast<QWidget*>(stairLandingEndLabel_)})
         w->setVisible(landings);
@@ -2308,6 +2330,7 @@ void PropertiesPanel::refreshNothing()
     lightingGroup_->refresh();
     foundationGroup_->refresh();
     stairCoreGroup_->refresh();
+    belowGroundGroup_->refresh();
     flatsGroup_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;

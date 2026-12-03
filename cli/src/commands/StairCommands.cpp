@@ -39,6 +39,8 @@ struct EditOptions {
     std::string toFloor;       // a floor id, or none
     std::string landingStart;  // metres, or none
     std::string landingEnd;    // metres, or none
+    bool down = false;         // mark the stair down
+    bool up = false;           // mark the stair up again
     std::string asset;    // a catalog asset id, or none
     std::optional<double> assetTop;
 };
@@ -161,6 +163,9 @@ Json stairEntry(const Project& project, const Floor& floor, const Stair& stair) 
     }
     if (stair.landingEnd) {
         entry["landing_end"] = *stair.landingEnd;
+    }
+    if (stair.down) {
+        entry["down"] = true;
     }
     if (stair.rise) {
         entry["own_rise"] = *stair.rise;
@@ -380,6 +385,12 @@ void applyOptions(const EditOptions& options, Stair& stair) {
     if (!options.landingEnd.empty()) {
         parseLanding(options.landingEnd, stair.landingEnd);
     }
+    if (options.down) {
+        stair.down = true;
+    }
+    if (options.up) {
+        stair.down = false;
+    }
 }
 
 // Adds a stair or ramp to a floor. It goes up to the next floor, or by its own rise.
@@ -422,10 +433,13 @@ Answer stairSet(const RunContext& context, const EditOptions& options) {
     if (!options.x && !options.y && !options.rotation && options.type.empty() && !options.width &&
         options.turn.empty() && options.material.empty() && options.rise.empty() && options.cheeks.empty() &&
         options.railing.empty() && options.toFloor.empty() && options.landingStart.empty() &&
-        options.landingEnd.empty() && options.asset.empty() && !options.assetTop) {
+        options.landingEnd.empty() && !options.down && !options.up && options.asset.empty() && !options.assetTop) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --x, --y, --rot, --type, --width, --turn, --material, --rise, "
-                            "--cheeks, --railing, --to-floor, --landing-start, --landing-end, --asset and --asset-top.");
+                            "--cheeks, --railing, --to-floor, --landing-start, --landing-end, --down, --up, --asset and --asset-top.");
+    }
+    if (options.down && options.up) {
+        return badArguments(command, "bad_arguments", "Give --down or --up, not both.");
     }
     Answer refused;
     if (!checkRise(command, options, refused) || !checkLandings(command, options, refused) ||
@@ -439,7 +453,7 @@ Answer stairSet(const RunContext& context, const EditOptions& options) {
     const bool otherValues = options.x || options.y || options.rotation || !options.type.empty() || options.width ||
                              !options.turn.empty() || !options.material.empty() || !options.rise.empty() ||
                              !options.cheeks.empty() || !options.railing.empty() || !options.toFloor.empty() ||
-                             !options.landingStart.empty() || !options.landingEnd.empty();
+                             !options.landingStart.empty() || !options.landingEnd.empty() || options.down || options.up;
     return editProject(command, context, options.project, [&](Document& document) {
         Answer failed;
         const Stair* current = nullptr;
@@ -789,6 +803,9 @@ void addEditOptions(CLI::App& sub, EditOptions& options) {
                    "Depth of a flat landing after the last step, at the level reached, from 0.6 to 3 metres, or "
                    "none.")
         ->type_name("metres|none");
+    sub.add_flag("--down", options.down,
+                 "Mark the stair down: it stands on the floor below and climbs to this floor. Not with --rise or --to-floor.");
+    sub.add_flag("--up", options.up, "Mark a stair that goes down as an ordinary stair again. For stair set.");
     sub.add_option("--asset", options.asset,
                    "Build the stair from this catalog asset instead of its steps, or none to build the steps again. "
                    "The stair type says what kind of stair the asset is.")
