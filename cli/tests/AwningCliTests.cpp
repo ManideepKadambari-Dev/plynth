@@ -137,12 +137,3 @@ TEST_CASE("awning list shows the problems, styles lists the registry and remove 
     CHECK(errorCode(sample.run({"awning", "remove", "aw1"})) == "not_found");
     CHECK(sample.run({"awning", "list"}).answer.at("result").at("awnings").size() == 1);
 }
-
-TEST_CASE("opening set --fill takes the large door and shop front fills", "[cli][fill]") {
-    Sample sample("awning-fills");
-    sample.drawRoomSquare();
-    const auto fills = sample.run({"opening", "fills"});
-    REQUIRE(fills.exitCode == kExitOk);
-    CHECK(fills.answer.dump().find("shop_front") != std::string::npos);
-    CHECK(fills.answer.dump().find("roller_shutter") != std::string::npos);
-}

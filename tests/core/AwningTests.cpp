@@ -324,7 +324,8 @@ TEST_CASE("the sloped style falls by its pitch and a range limits the awning", "
     a.end = 2.0;
     Id id;
     Project p = projectWithAwning(a, id);
-    const BuildPart* part = partFor(makeBuildPlan(p, {}), id);
+    const BuildPlan plan = makeBuildPlan(p, {});
+    const BuildPart* part = partFor(plan, id);
     REQUIRE(part);
     const auto [x0, x1] = range(*part, &Vec3::x);
     CHECK(x0 == Approx(1.0));
@@ -345,7 +346,8 @@ TEST_CASE("the right side puts the awning on the room side", "[core][awning][par
     a.side = WallSide::Right;
     Id id;
     Project p = projectWithAwning(a, id);
-    const BuildPart* part = partFor(makeBuildPlan(p, {}), id);
+    const BuildPlan plan = makeBuildPlan(p, {});
+    const BuildPart* part = partFor(plan, id);
     REQUIRE(part);
     const auto [y0, y1] = range(*part, &Vec3::y);
     CHECK(y1 <= -0.1 + 1e-6);
@@ -374,7 +376,8 @@ TEST_CASE("an awning on a curved wall follows it in closed runs", "[core][awning
     p.plan.floors[0].walls[0].bulge = 0.6;
     AddAwningCommand add("f1", awningOnW1());
     test::requireOk(add.apply(p));
-    const BuildPart* part = partFor(makeBuildPlan(p, {}), add.newAwningId());
+    const BuildPlan plan = makeBuildPlan(p, {});
+    const BuildPart* part = partFor(plan, add.newAwningId());
     REQUIRE(part);
     CHECK(part->faces.size() > 20);
     double volume = 0.0;

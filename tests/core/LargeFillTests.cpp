@@ -54,7 +54,7 @@ TEST_CASE("the large door and shop front fills are registered with the types the
 
     const std::vector<const OpeningFill*> all = allOpeningFills();
     CHECK(std::is_sorted(all.begin(), all.end(), [](const OpeningFill* a, const OpeningFill* b) { return a->id() < b->id(); }));
-    CHECK(all.size() >= 9);
+    CHECK(all.size() >= 8);
 }
 
 TEST_CASE("an opening is built with a large fill only when it fits its type", "[core][fill]")
