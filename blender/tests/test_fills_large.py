@@ -8,7 +8,7 @@ from plynth.building import opening_fills
 from plynth.exporting import kit_pieces
 from plynth.fills import glazing
 from plynth.registry import OPENING_FILLS
-from test_fills_facade import FacadeFillTest, islands, opening, points_of
+from test_fills_facade import TOP, FacadeFillTest, islands, opening, points_of
 
 TOLERANCE = 1e-5
 DOOR_FILLS = {
@@ -154,8 +154,10 @@ class DoubleDoorTests(FacadeFillTest):
         found = islands(obj, "Glass")
         self.assertEqual(len(found), 2)
         centres = sorted(sum(p[0] for p in points_of([group])) / len(points_of([group])) for group in found)
-        self.assertLess(centres[0], 0.0)
-        self.assertGreater(centres[1], 0.0)
+        middle = TOP["centre"][0]
+        self.assertLess(centres[0], middle)
+        self.assertGreater(centres[1], middle)
+        self.assertAlmostEqual(centres[0] + centres[1], 2 * middle, places=4)
 
 
 class ShopFrontTests(FacadeFillTest):
