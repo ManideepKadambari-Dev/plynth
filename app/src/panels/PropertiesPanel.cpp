@@ -29,6 +29,7 @@
 #include "panels/FacadeTrimGroup.h"
 #include "panels/StairCoreGroup.h"
 #include "panels/BelowGroundGroup.h"
+#include "panels/RuinGroup.h"
 #include "panels/StairAssetGroup.h"
 #include "panels/PartAssetGroup.h"
 #include "panels/SiteGroup.h"
@@ -411,6 +412,10 @@ void PropertiesPanel::buildNothingPage()
     lightWellAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
                                           [this]() { return belowGroundGroup_->currentWellId(); }, this);
     connect(belowGroundGroup_, &BelowGroundGroup::picked, lightWellAssets_, &PartAssetGroup::refresh);
+
+    ruinGroup_ = new RuinGroup(document_, controller_, grid, this);
+    for (QWidget* editor : ruinGroup_->editors())
+        editors_.push_back(editor);
 
     addMaterialSection(grid, tr("Roof default"));
     buildRoofEditor(grid, roofDefault_, false);
@@ -2425,6 +2430,7 @@ void PropertiesPanel::refreshNothing()
     stairCoreGroup_->refresh();
     belowGroundGroup_->refresh();
     lightWellAssets_->refresh();
+    ruinGroup_->refresh();
     flatsGroup_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;

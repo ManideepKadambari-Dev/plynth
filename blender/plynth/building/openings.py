@@ -2,7 +2,7 @@ import bmesh
 import bpy
 from mathutils import Vector
 
-from . import Step, count, report, slot_name
+from . import Step, break_rules, count, report, slot_name
 from .. import meshes, surfaces
 from ..registry import BUILD_STEPS
 
@@ -12,11 +12,14 @@ MINIMUM_SHARE = 0.5
 MAXIMUM_SHARE = 2.0
 SOLVERS = ("MANIFOLD", "EXACT")
 OVERLAP = 1e-6
+TOP_SIDE = 3
+BREAK_FALLBACK_SLOT = "Exterior_Wall"
 
 
 # Cuts every opening out of its floor walls, one Boolean cutter at a time, and lays a threshold through every
 # doorway that reaches the floor. An opening in a curtain wall's grid ("uncut") has no wall solid to cut and only
-# gets its threshold.
+# gets its threshold. Then the breaks of a ruin are cut the same way, after the openings, since a break may reach
+# into an opening and would leave the opening's own cut too little wall to take.
 def run(ctx):
     for floor in ctx.params["floors"]:
         walls = ctx.state.get("walls_objects", {}).get(floor["id"])
@@ -34,6 +37,38 @@ def run(ctx):
                 thresholds.append(opening)
         if thresholds:
             make_thresholds(ctx, floor, thresholds)
+        if walls is not None:
+            cut_breaks(ctx, floor, walls)
+
+
+# Cuts the breaks of a ruin (core Ruins.h) out of a floor's walls. A break may reach past an opening or the end of
+# its own cut, so any volume up to its outline's counts. Its cut faces take the slot of its wall's outside faces.
+def cut_breaks(ctx, floor, walls):
+    breaks = floor.get("wall_breaks", [])
+    if not breaks:
+        return
+    faces = wall_faces(walls)
+    names = list(walls.get("plynth_walls", []))
+    for wall_break in breaks:
+        index = names.index(wall_break["wall"]) if wall_break["wall"] in names else -1
+        slot = break_rules.break_slot(faces, index, (TOP_SIDE, CUT_SIDE), BREAK_FALLBACK_SLOT)
+        opening = break_rules.break_opening(wall_break, slot)
+        cut(ctx, floor, walls, opening, partial=True, counted="wall_breaks_cut",
+            failed="The ruin's break could not be cut into its wall.")
+
+
+# Returns (wall index, room index, side code, slot name) for every face of the walls mesh.
+def wall_faces(walls):
+    mesh = walls.data
+    layers = [mesh.attributes.get(name) for name in ("plynth_wall", "plynth_room", "plynth_side")]
+    if any(layer is None for layer in layers):
+        return []
+    names = [material.name if material else "" for material in mesh.materials]
+    out = []
+    for polygon in mesh.polygons:
+        slot = names[polygon.material_index] if polygon.material_index < len(names) else ""
+        out.append(tuple(layer.data[polygon.index].value for layer in layers) + (slot,))
+    return out
 
 
 # Builds the closed cutter solid of an opening as an object linked into the scene.
@@ -45,9 +80,11 @@ def make_cutter(ctx, opening, walls):
     wall_index = names.index(opening["wall"])
     right = opening["cutter"]["right"]
     left = opening["cutter"]["left"]
-    centre = Vector((opening["centre"][0], opening["centre"][1], 0.0))
-    tangent = Vector((opening["tangent"][0], opening["tangent"][1], 0.0))
-    flat = [((Vector((p[0], p[1], 0.0)) - centre).dot(tangent), p[2]) for p in right]
+    flat = opening.get("flat")
+    if flat is None:
+        centre = Vector((opening["centre"][0], opening["centre"][1], 0.0))
+        tangent = Vector((opening["tangent"][0], opening["tangent"][1], 0.0))
+        flat = [((Vector((p[0], p[1], 0.0)) - centre).dot(tangent), p[2]) for p in right]
     bm = bmesh.new()
     wall_layer = bm.faces.layers.int.new("plynth_wall")
     room_layer = bm.faces.layers.int.new("plynth_room")
@@ -130,8 +167,10 @@ def restore(walls, backup):
 # result). The Manifold solver goes first because it keeps merged wall solids closed; the Exact solver is the
 # fallback. A cut counts when every solid stays closed and together they lost at least half the volume the
 # outline should remove; otherwise the walls are put back as they were and cut_failed is reported. With partial
-# true the walls only hold part of the opening (a kit piece), so any volume up to the opening's own counts.
-def cut(ctx, floor, walls, opening, partial=False):
+# true the walls only hold part of the opening (a kit piece), so any volume up to the opening's own counts. counted
+# names the count a cut adds to and failed the message of cut_failed.
+def cut(ctx, floor, walls, opening, partial=False, counted="openings_cut",
+        failed="The opening could not be cut into its wall."):
     expected = abs(meshes.polygon_area(opening["outline"])) * opening["thickness"]
     cutter = make_cutter(ctx, opening, walls)
     reached, total = reached_pieces(walls, cutter)
@@ -146,10 +185,9 @@ def cut(ctx, floor, walls, opening, partial=False):
             remove_object(target)
     remove_object(cutter)
     if not ok:
-        report(ctx, "cut_failed", "error", "The opening could not be cut into its wall.", floor["id"],
-               opening["id"])
+        report(ctx, "cut_failed", "error", failed, floor["id"], opening["id"])
         return False
-    count(ctx, "openings_cut", floor=floor["id"])
+    count(ctx, counted, floor=floor["id"])
     return True
 
 

@@ -130,4 +130,9 @@ std::vector<PlanArea> overhangArea(const Plan& plan, std::size_t floorIndex);
 //   that would be both has a point where it changes.
 SlabBuild slabBuild(const Plan& plan, std::size_t floorIndex, const std::vector<double>& levels);
 
+// The same with more holes cut like the stair holes, in world coordinates (a ruin's slab holes, Ruins.h). Their
+// sides are Well. Without any it gives what the call above gives.
+SlabBuild slabBuild(const Plan& plan, std::size_t floorIndex, const std::vector<double>& levels,
+                    const std::vector<WorldPolygon>& extraHoles);
+
 }

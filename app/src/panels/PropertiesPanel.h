@@ -63,6 +63,7 @@ class FlatsGroup;
 class FoundationGroup;
 class StairCoreGroup;
 class BelowGroundGroup;
+class RuinGroup;
 class LightingGroup;
 class SiteGroup;
 struct MaterialHooks;
@@ -437,6 +438,7 @@ private:
     FoundationGroup* foundationGroup_ = nullptr;
     StairCoreGroup* stairCoreGroup_ = nullptr;
     BelowGroundGroup* belowGroundGroup_ = nullptr;
+    RuinGroup* ruinGroup_ = nullptr;
     FlatsGroup* flatsGroup_ = nullptr;
     LightingGroup* lightingGroup_ = nullptr;
     SiteGroup* siteGroup_ = nullptr;

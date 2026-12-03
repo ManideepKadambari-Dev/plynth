@@ -36,6 +36,7 @@ add_executable(plynth_cli_tests
     SlatScreenCliTests.cpp
     ColumnCliTests.cpp
     AwningCliTests.cpp
+    RuinCliTests.cpp
     BelowGroundCliTests.cpp
     FacadeTrimCliTests.cpp
     PergolaCliTests.cpp
