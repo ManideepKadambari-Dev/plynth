@@ -3037,8 +3037,8 @@ void PropertiesPanel::buildLightStripPage()
         stripKind_->setItemData(stripKind_->count() - 1, lightStripKindTip(kind), Qt::ToolTipRole);
     }
     stripHeight_ = addKeyedSpinRow(grid, tr("Height"), 0.0, 100.0, 0.05,
-                                   tr("Height of the line above the floor. A cove hangs just below it, a soffit sits "
-                                      "just above it and an edge strip is centred on it."));
+                                   tr("Height of the line above the floor. A cove and a soffit hang just below "
+                                      "it and an edge strip is centred on it."));
     stripHeightLabel_ = rowLabel();
     stripPower_ = addKeyedSpinRow(grid, tr("Power"), 0.0, 200.0, 1.0, tr("Watts for each metre of strip, from 0 to 200"));
     stripPower_->setDecimals(1);

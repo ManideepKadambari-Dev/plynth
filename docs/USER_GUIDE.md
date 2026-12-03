@@ -2040,7 +2040,7 @@ For step lights, click a stair instead. The strip follows the stair and lights u
 | Kind | Where it goes |
 |---|---|
 | Cove | Along a ceiling edge, hanging just below its height and shining up onto the ceiling. |
-| Soffit | Under a cabinet, a shelf or an overhang, just above its height and shining down. |
+| Soffit | Under a cabinet, a shelf or an overhang, hanging just below its height and shining down. |
 | Edge | Along a wall or a slab edge, centred on its height and shining to the right of the line as you drew it. |
 | Step | Under the nose of every step of a stair, shining down and forward. |
 

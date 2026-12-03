@@ -76,13 +76,13 @@ void addLinePieces(const LightStrip& strip, double level, BuildPart& part, PartO
         housing.slot = std::string(kStripSlot);
         switch (strip.kind) {
         case LightStripKind::Soffit:
-            light.start = at(a, z - kStripGap);
-            light.end = at(b, z - kStripGap);
+            light.start = at(a, z - kStripDepth - kStripGap);
+            light.end = at(b, z - kStripDepth - kStripGap);
             light.facing = {0.0, 0.0, -1.0};
             housing.outline = anticlockwise({plus(a2, times(right, half)), plus(b2, times(right, half)),
                                              minus(b2, times(right, half)), minus(a2, times(right, half))});
-            housing.bottom = z;
-            housing.top = z + kStripDepth;
+            housing.bottom = z - kStripDepth;
+            housing.top = z;
             break;
         case LightStripKind::Edge:
             light.start = at(plus(a, times(right, kStripGap)), z);

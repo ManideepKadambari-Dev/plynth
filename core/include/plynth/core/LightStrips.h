@@ -23,7 +23,8 @@ namespace plynth {
 // stair and kStepStripDrop below the tread, on the riser face, shining down and forward. And one part
 // <floor>_<strip>_Strip: a slim housing kStripWidth by kStripDepth along every piece in the neutral Light_Strip
 // slot, open on the side the light shines from, with the light kStripGap out from that side, no collision and
-// no bevel. A cove housing hangs below z, a soffit housing sits above it, an edge housing lies behind the line
+// no bevel. A cove housing and a soffit housing both hang below z (the soffit's glowing face is its bottom, so
+// it shows under a ceiling at z instead of sitting inside the slab), an edge housing lies behind the line
 // (to its left) centred on z, a step housing stands out from the riser. The lights go into the gameplay data
 // file's lights with kind "strip", their two ends, facing, width and power (GameplayData.h), so an engine can
 // rebuild them as its own lights. The FBX carries them as lights, which engines import as point or area
