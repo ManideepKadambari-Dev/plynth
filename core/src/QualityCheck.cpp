@@ -17,7 +17,7 @@ QualityScore scoreExport(const ExportReport& report, const ExportMaterialSet& ma
 Json qualityScoreToJson(const QualityScore& score)
 {
     Json findings = Json::array();
-    for (const QualityFinding& f : score.findings) {
+    for (const ScoreFinding& f : score.findings) {
         Json entry = Json::object();
         entry["code"] = f.code;
         entry["severity"] = f.severity;

@@ -18,19 +18,19 @@ using Json = nlohmann::ordered_json;
 // lossless fixes first (pack ORM, share materials and textures, remove duplicates).
 
 // One thing the check found. severity is "info", "warning" or "error"; fix is one plain sentence, empty for none.
-struct QualityFinding {
+struct ScoreFinding {
     std::string code;
     std::string severity;
     std::string message;
     std::string fix;
 
-    bool operator==(const QualityFinding&) const = default;
+    bool operator==(const ScoreFinding&) const = default;
 };
 
 struct QualityScore {
     int score = 100; // 0 to 100
     std::string target;
-    std::vector<QualityFinding> findings;
+    std::vector<ScoreFinding> findings;
 
     bool operator==(const QualityScore&) const = default;
 };
