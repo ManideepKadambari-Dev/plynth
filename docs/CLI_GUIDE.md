@@ -2311,6 +2311,7 @@ Say where it goes in one of two ways. Giving both ways, or neither, is `bad_argu
 | `--sill <metres>` | How far above the floor the bottom of the opening is. Default: 0 for doors and plain openings, the window sill default for windows. |
 | `--hinge start\|end` | The jamb a door hangs on. `start` is the jamb nearer the wall's `from` point. Default: `start`. |
 | `--swing left\|right` | The side of the wall a door opens toward. Default: `right`. |
+| `--fill <id\|none>` | The kind of door or window Plynth builds when no catalog asset is fitted, checked the same way as `opening set --fill`. Default: the type's own. `opening fills` lists them. |
 
 With no size options, a door takes the default door size, a window the default window size, and a plain opening the door size with no sill. Change the defaults with `project set`.
 

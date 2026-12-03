@@ -40,6 +40,7 @@ struct AddOptions {
     std::optional<double> sill;
     std::string hinge;
     std::string swing;
+    std::string fill;
 };
 
 struct MoveOptions {
@@ -144,6 +145,16 @@ Answer openingAdd(const RunContext& context, const AddOptions& options) {
         }
         if (!options.swing.empty()) {
             opening.swing = wallSideFromName(options.swing).value_or(opening.swing);
+        }
+        if (!options.fill.empty()) {
+            std::optional<std::string> fill;
+            if (options.fill != "none") {
+                fill = options.fill;
+            }
+            if (const Status checked = checkOpeningFill(fill, type); !checked.ok()) {
+                return failure(command, checked);
+            }
+            opening.fill = std::move(fill);
         }
         if (byWall) {
             opening.wall = options.wall;
@@ -589,6 +600,11 @@ std::vector<CommandSpec> openingCommands() {
         sub.add_option("--swing", options->swing, "The side of the wall a door opens toward. Default: right.")
             ->type_name("left|right")
             ->check(CLI::IsMember({"left", "right"}));
+        sub.add_option("--fill", options->fill,
+                       "What Plynth builds when no catalog door or window is fitted: sliding_door, garage_door, "
+                       "roller_shutter, bifold_door or double_door for a door, fixed_window, glass_wall or shop_front for "
+                       "a window, or none for the type's own. Run 'opening fills' to list them.")
+            ->type_name("id|none");
         return [options](const RunContext& context) { return openingAdd(context, *options); };
     };
 
