@@ -349,31 +349,6 @@ bool readCornerPost(const std::string& command, const std::string& text, std::op
     return true;
 }
 
-// Reads the library info of the asset a corner post uses: the asset must be in the library and not broken.
-bool readPostAssetInfo(const std::string& command, const RunContext& context, const std::string& libraryOption,
-                       const std::string& assetId, AssetInfo& info, Answer& failed) {
-    OpenedCatalog opened;
-    if (!openCatalog(command, context, libraryOption, opened, failed)) {
-        return false;
-    }
-    const std::optional<AssetRecord> record = opened.catalog->asset(assetId);
-    if (!record) {
-        failed = failure(command, fail(ErrorCode::NotFound, "There is no asset " + assetId + " in the library."));
-        return false;
-    }
-    if (record->state == AssetState::Broken) {
-        failed = failure(command, fail(ErrorCode::InvalidValue, "The asset " + assetId + " is broken: " + record->problem));
-        return false;
-    }
-    const AssetInfoRead read = readAssetInfo(record->folder / "info.json", record->id);
-    if (!read.status.ok()) {
-        failed = failure(command, read.status);
-        return false;
-    }
-    info = read.info;
-    return true;
-}
-
 // Makes the PartAsset for --corner-post-asset before anything is opened for writing. chosen stays empty for no option and
 // for none. False, with failed filled, for an unknown, broken or unmeasured asset.
 bool chooseCornerPostAsset(const std::string& command, const RunContext& context, const SetOptions& options,
@@ -385,7 +360,7 @@ bool chooseCornerPostAsset(const std::string& command, const RunContext& context
         return false;
     }
     AssetInfo info;
-    if (!readPostAssetInfo(command, context, options.library, options.cornerPostAsset, info, failed)) {
+    if (!readPartAssetInfo(command, context, options.library, options.cornerPostAsset, info, failed)) {
         return false;
     }
     chosen = partAssetFor(info);

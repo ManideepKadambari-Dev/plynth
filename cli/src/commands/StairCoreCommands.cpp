@@ -1,3 +1,4 @@
+#include "../PartAssetCommon.h"
 #include "../CatalogCommon.h"
 #include "../Common.h"
 
@@ -212,25 +213,11 @@ bool readLiftAsset(const std::string& command, const RunContext& context, const 
     if (!checkIdArgument(command, assetId, failed)) {
         return false;
     }
-    OpenedCatalog opened;
-    if (!openCatalog(command, context, library, opened, failed)) {
+    AssetInfo info;
+    if (!readPartAssetInfo(command, context, library, assetId, info, failed)) {
         return false;
     }
-    const std::optional<AssetRecord> record = opened.catalog->asset(assetId);
-    if (!record) {
-        failed = failure(command, fail(ErrorCode::NotFound, "There is no asset " + assetId + " in the library."));
-        return false;
-    }
-    if (record->state == AssetState::Broken) {
-        failed = failure(command, fail(ErrorCode::InvalidValue, "The asset " + assetId + " is broken: " + record->problem));
-        return false;
-    }
-    const AssetInfoRead read = readAssetInfo(record->folder / "info.json", record->id);
-    if (!read.status.ok()) {
-        failed = failure(command, read.status);
-        return false;
-    }
-    chosen = partAssetFor(read.info);
+    chosen = partAssetFor(info);
     if (!chosen) {
         failed = failure(command, fail(ErrorCode::InvalidValue,
                                        "The asset " + assetId + " has no measured size yet. Rescan the library first."));

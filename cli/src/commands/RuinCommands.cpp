@@ -1,3 +1,4 @@
+#include "../PartAssetCommon.h"
 #include "../CatalogCommon.h"
 #include "../Common.h"
 
@@ -30,30 +31,6 @@ struct SetOptions {
     std::string rubble;
     std::string rubbleAsset; // a catalog asset id, or none
 };
-
-// The answer form of a part asset: its id, size and look.
-Json partAssetJson(const std::optional<PartAsset>& asset) {
-    if (!asset) {
-        return Json(nullptr);
-    }
-    Json json = Json::object();
-    json["id"] = asset->id;
-    Json size = Json::object();
-    size["width"] = asset->size.width;
-    size["depth"] = asset->size.depth;
-    size["height"] = asset->size.height;
-    json["size"] = std::move(size);
-    Json materials = Json::array();
-    for (const ItemMaterial& m : asset->materials) {
-        Json entry = Json::object();
-        entry["slot"] = m.slot;
-        entry["material"] = m.material;
-        materials.push_back(std::move(entry));
-    }
-    json["materials"] = std::move(materials);
-    json["hidden_parts"] = asset->hiddenParts;
-    return json;
-}
 
 // The answer form of the plan's ruin, or null without one.
 Json ruinJson(const std::optional<Ruin>& ruin) {
@@ -118,25 +95,11 @@ bool chooseRubbleAsset(const std::string& command, const RunContext& context, co
     if (!checkIdArgument(command, options.rubbleAsset, failed)) {
         return false;
     }
-    OpenedCatalog opened;
-    if (!openCatalog(command, context, options.library, opened, failed)) {
+    AssetInfo info;
+    if (!readPartAssetInfo(command, context, options.library, options.rubbleAsset, info, failed)) {
         return false;
     }
-    const std::optional<AssetRecord> record = opened.catalog->asset(options.rubbleAsset);
-    if (!record) {
-        failed = failure(command, fail(ErrorCode::NotFound, "There is no asset " + options.rubbleAsset + " in the library."));
-        return false;
-    }
-    if (record->state == AssetState::Broken) {
-        failed = failure(command, fail(ErrorCode::InvalidValue, "The asset " + options.rubbleAsset + " is broken: " + record->problem));
-        return false;
-    }
-    const AssetInfoRead read = readAssetInfo(record->folder / "info.json", record->id);
-    if (!read.status.ok()) {
-        failed = failure(command, read.status);
-        return false;
-    }
-    chosen = partAssetFor(read.info);
+    chosen = partAssetFor(info);
     if (!chosen) {
         failed = failure(command, fail(ErrorCode::InvalidValue,
                                        "The asset " + options.rubbleAsset + " has no size yet. Measure it in Blender first."));

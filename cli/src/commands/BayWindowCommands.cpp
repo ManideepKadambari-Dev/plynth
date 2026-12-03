@@ -1,3 +1,4 @@
+#include "../PartAssetCommon.h"
 #include "../CatalogCommon.h"
 #include "../Common.h"
 
@@ -137,31 +138,6 @@ bool checkMaterials(const std::string& command, const RunContext& context, const
            checkOneMaterial(command, context, options, options.frameMaterial, failed);
 }
 
-// Reads the library info of the asset a bay window uses: the asset must be in the library and not broken.
-bool readAssetInfoFor(const std::string& command, const RunContext& context, const std::string& libraryOption,
-                      const std::string& assetId, AssetInfo& info, Answer& failed) {
-    OpenedCatalog opened;
-    if (!openCatalog(command, context, libraryOption, opened, failed)) {
-        return false;
-    }
-    const std::optional<AssetRecord> record = opened.catalog->asset(assetId);
-    if (!record) {
-        failed = failure(command, fail(ErrorCode::NotFound, "There is no asset " + assetId + " in the library."));
-        return false;
-    }
-    if (record->state == AssetState::Broken) {
-        failed = failure(command, fail(ErrorCode::InvalidValue, "The asset " + assetId + " is broken: " + record->problem));
-        return false;
-    }
-    const AssetInfoRead read = readAssetInfo(record->folder / "info.json", record->id);
-    if (!read.status.ok()) {
-        failed = failure(command, read.status);
-        return false;
-    }
-    info = read.info;
-    return true;
-}
-
 // Makes the PartAsset for the --asset value before anything is opened for writing. chosen stays empty for no --asset and
 // for none. False, with failed filled, for an unknown, broken or unmeasured asset.
 bool chooseAsset(const std::string& command, const RunContext& context, const EditOptions& options,
@@ -173,7 +149,7 @@ bool chooseAsset(const std::string& command, const RunContext& context, const Ed
         return false;
     }
     AssetInfo info;
-    if (!readAssetInfoFor(command, context, options.library, options.asset, info, failed)) {
+    if (!readPartAssetInfo(command, context, options.library, options.asset, info, failed)) {
         return false;
     }
     chosen = partAssetFor(info);
