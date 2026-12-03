@@ -93,6 +93,7 @@ struct FrameBuild {
     std::string code;                        // the problem code, or empty
     std::string message;
     bool cut = false;                        // the span was cut to the wall
+    Vec2 outward{0.0, 0.0};                  // world X and Y out from the face it stands on, at the span's middle
 };
 
 // Works out the boxes of a frame. floors are the plan's floor builds in plan order, for the rooms, and levels the

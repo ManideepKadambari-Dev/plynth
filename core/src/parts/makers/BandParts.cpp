@@ -1,6 +1,8 @@
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/FacadeTrim.h"
 
+#include "parts/PartAssetBoxes.h"
+
 #include <memory>
 #include <string>
 
@@ -68,6 +70,15 @@ public:
                                                    floor, band));
                 }
                 continue;
+            }
+            if (band.asset) {
+                std::vector<PartAssetTarget> boxes;
+                for (const Sweep& sweep : made.sweeps) {
+                    for (const PartAssetTarget& box : partassets::sweepPieceBoxes(sweep)) boxes.push_back(box);
+                }
+                if (!partassets::takeFit(fitPartAsset(input, band.id, "band", "band", band.asset, PartAssetFit::Run, boxes), out)) {
+                    continue;
+                }
             }
             const bool cornice = band.kind == BandKind::Cornice;
             BuildPart part;
