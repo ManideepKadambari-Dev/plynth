@@ -593,7 +593,10 @@ TEST_CASE("the 0.4.1 declarations exist and leave a plan that uses none unchange
     CHECK(checkLookSettings(LookSettings{}, "").ok());
     CHECK(checkRuin(Ruin{}, "").ok());
     CHECK(checkSurfaceUv(SurfaceUv{}, "").ok());
-    CHECK(checkRoundTower(RoundTower{}, p.plan).ok());
+    RoundTower tower;
+    tower.fromFloor = p.plan.floors.front().id;
+    tower.toFloor = tower.fromFloor;
+    CHECK(checkRoundTower(tower, p.plan).ok());
     CHECK(ruinFloor(p, 0, floorElevations(p.plan)).breaks.empty());
     CHECK(curtainLayout(CurtainGrid{}, 4.0, 3.0, {}).cells.empty());
 
