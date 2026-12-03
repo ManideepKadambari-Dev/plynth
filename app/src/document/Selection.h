@@ -13,7 +13,7 @@ namespace plynth::app {
 // fence, boundary wall, gate or site surface) is held by its id, and the ground plane by kGroundSelection. A
 // slat screen and a cladding zone are held by their ids; the wall view shows the wall that holds it.
 enum class SelectionKind { None, Point, Wall, Room, Opening, Item, Stair, RoofSection, Light, LightStrip, Canopy, Deck,
-                           Railing, Dormer, Site, Cladding, SlatScreen };
+                           Railing, Dormer, Site, Cladding, SlatScreen, Column, Pergola, Awning, Band, LightWell };
 
 // The id Selection holds for the ground plane, which has no id of its own in the plan.
 inline constexpr const char* kGroundSelection = "ground";

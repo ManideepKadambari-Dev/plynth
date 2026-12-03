@@ -2207,6 +2207,21 @@ void MainWindow::validateSelection()
         case SelectionKind::SlatScreen:
             found = plynth::findSlatScreen(*floor, id) != nullptr;
             break;
+        case SelectionKind::Column:
+            found = plynth::findColumn(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Pergola:
+            found = plynth::findPergola(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Awning:
+            found = plynth::findAwning(*floor, id) != nullptr;
+            break;
+        case SelectionKind::Band:
+            found = plynth::findBand(*floor, id) != nullptr;
+            break;
+        case SelectionKind::LightWell:
+            found = plynth::findLightWell(*floor, id) != nullptr;
+            break;
         case SelectionKind::Site: {
             const plynth::Plan& plan = doc_.plan();
             const bool shown = plynth::groundLevelFloor(plan).id == floor->id;

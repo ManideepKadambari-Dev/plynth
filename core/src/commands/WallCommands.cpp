@@ -177,6 +177,9 @@ Status RemoveWallCommand::apply(Project& project)
     for (const SlatScreen& s : floor->slatScreens) {
         if (s.wall == wallId_) return fail(ErrorCode::InUse, "The wall " + wallId_ + " has the slat screen " + s.id + " before it.");
     }
+    for (const Awning& a : floor->awnings) {
+        if (a.wall == wallId_) return fail(ErrorCode::InUse, "The wall " + wallId_ + " has the awning " + a.id + " on it.");
+    }
     const auto it = std::find_if(floor->walls.begin(), floor->walls.end(), [&](const Wall& w) { return w.id == wallId_; });
     floorId_ = floor->id;
     index_ = static_cast<std::size_t>(it - floor->walls.begin());
@@ -1228,6 +1231,24 @@ Status JoinWallsCommand::apply(Project& project)
     }
     for (Item& item : floor->items) {
         if (item.wall == otherWallId_) item.wall = wallId_;
+    }
+    for (Awning& a : floor->awnings) {
+        if (a.wall == wallId_) {
+            if (!plan.keepFirst) a.start = a.start.value_or(0.0) + keepShift;
+            a.end = a.end ? *a.end + keepShift : keepShift + plan.keepLength;
+        } else if (a.wall == otherWallId_) {
+            const double start = a.start.value_or(0.0);
+            const double end = a.end.value_or(dropLength);
+            a.wall = wallId_;
+            if (reversed) {
+                a.start = mapDrop(end);
+                a.end = mapDrop(start);
+                a.side = flipped(a.side);
+            } else {
+                a.start = mapDrop(start);
+                a.end = mapDrop(end);
+            }
+        }
     }
     for (SlatScreen& s : floor->slatScreens) {
         if (s.wall == wallId_) {
