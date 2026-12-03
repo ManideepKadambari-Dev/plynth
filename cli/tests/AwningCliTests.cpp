@@ -125,7 +125,8 @@ TEST_CASE("awning list shows the problems, styles lists the registry and remove 
     CHECK(sample.run({"awning", "list", "--floor", "f9"}).exitCode == kExitFailed);
     CHECK(sample.run({"awning", "list", "--floor", "f1"}).answer.at("result").at("awnings").size() == 2);
 
-    const auto styles = sample.run({"awning", "styles"});
+    plynth::cli::testing::TempFolder temp("awning-styles");
+    const auto styles = plynth::cli::testing::runChecked({"awning", "styles"}, temp.path());
     REQUIRE(styles.exitCode == kExitOk);
     std::vector<std::string> ids;
     for (const auto& style : styles.answer.at("result").at("styles")) ids.push_back(style.at("id").get<std::string>());
