@@ -10,6 +10,7 @@
 #include <plynth/core/ExportMaterials.h>
 #include <plynth/core/Exporter.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/QualityTargets.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
@@ -758,4 +759,56 @@ TEST_CASE("instances are written, moved with the group files and removed by the 
     CHECK(again.instancesFile.empty());
     CHECK_FALSE(fs::exists(f.exportDir() / "Square_Instances.fbx"));
     CHECK_FALSE(fs::exists(f.exportDir() / "Square_instances.json"));
+}
+
+TEST_CASE("a project without a quality target sends full size caps and no target switches", "[core][export][quality][run]")
+{
+    MaterialsExportFixture f("quality-full");
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    const nlohmann::json params = sentParams(f);
+    CHECK(params["texture_budget"]["max_size"].is_null());
+    CHECK(params["texture_budget"]["small_item_max_size"].is_null());
+    for (const char* key : {"nanite", "lod_count", "collision", "extras"}) CHECK_FALSE(params["shaping"].contains(key));
+    CHECK(params["shaping"]["pack_orm"] == false);
+    CHECK(report.budget.target == "full");
+    const nlohmann::json written = nlohmann::json::parse(readTextFile(report.reportFile));
+    CHECK_FALSE(written["budget"].contains("target"));
+    CHECK_FALSE(written["budget"].contains("reduced"));
+    CHECK(written["budget"]["limits"]["texture_size"].is_null());
+    CHECK(schemaProblem("export-report.schema.json", written).empty());
+}
+
+TEST_CASE("the mobile target sends its caps and switches and the report names it", "[core][export][quality][orm][run]")
+{
+    MaterialsExportFixture f("quality-mobile");
+    SetQualityTargetCommand pick("mobile");
+    requireOk(pick.apply(f.request.project));
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    const nlohmann::json params = sentParams(f);
+    CHECK(params["texture_budget"]["max_size"] == 1024);
+    CHECK(params["texture_budget"]["small_item_max_size"] == 512);
+    CHECK(params["shaping"]["nanite"] == false);
+    CHECK_FALSE(params["shaping"].contains("lod_count"));
+    CHECK_FALSE(params["shaping"].contains("collision"));
+    CHECK(params["shaping"]["pack_orm"] == true);
+    CHECK(schemaProblem("blender-job.schema.json", nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))).empty());
+    CHECK(report.budget.target == "mobile");
+    CHECK(report.budget.budget.textureSize == 1024);
+    const nlohmann::json written = nlohmann::json::parse(readTextFile(report.reportFile));
+    CHECK(written["budget"]["target"] == "mobile");
+    CHECK(schemaProblem("export-report.schema.json", written).empty());
+    const ExportReportRead read = readExportReport(f.projectFolder);
+    requireOk(read.status);
+    CHECK(read.report.budget.target == "mobile");
+}
+
+TEST_CASE("pack ORM can be asked for one plain export without a target", "[core][export][orm][run]")
+{
+    MaterialsExportFixture f("quality-pack");
+    f.request.settings.shaping.packOrm = true;
+    requireOk(runExport(f.request).status);
+    CHECK(sentParams(f)["shaping"]["pack_orm"] == true);
+    CHECK_FALSE(sentParams(f)["shaping"].contains("nanite"));
 }

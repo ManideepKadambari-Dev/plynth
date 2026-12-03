@@ -161,7 +161,8 @@ TEST_CASE("budget: slots, textures, triangles and items of a worker result", "[c
 
     const QualityCheckResult check = budgetCheck(r, ExportShaping{});
     REQUIRE(check.status == QualityStatus::Pass);
-    REQUIRE(check.message == "Within the game budget: 12 of 16 materials, 141 thousand of 3 million triangles.");
+    REQUIRE(check.message == "Within the game budget: 12 of 16 materials, 141 thousand of 3 million triangles. "
+                             "The texture caps made 1 texture smaller.");
 }
 
 TEST_CASE("budget: every warning names its thing and the check is never a failure", "[core][export][budget]") {
@@ -235,7 +236,8 @@ TEST_CASE("budget: the report form round trips and validates", "[core][export][b
     const nlohmann::json budgetOnly = plain(json);
     nlohmann::json schema = nlohmann::json::parse(plynth::test::readTextFile(std::filesystem::path(PLYNTH_SCHEMA_DIR) / "export-report.schema.json"));
     REQUIRE(schema["properties"].contains("budget"));
-    REQUIRE(schema["properties"]["budget"]["required"].size() == budgetOnly.size() - 1);
+    // material_names, reduced and orm_saved_bytes are the keys that are not required.
+    REQUIRE(schema["properties"]["budget"]["required"].size() == budgetOnly.size() - 3);
 }
 
 TEST_CASE("the instances file lists sorted meshes with sorted rounded placements", "[core][export][budget][schema]") {

@@ -449,7 +449,11 @@
                   "split_by_floor": { "type": "boolean" },
                   "translucent_apart": { "type": "boolean" },
                   "max_mesh_slots": { "description": "0 for no limit.", "type": "integer", "minimum": 0 },
-                  "pack_orm": { "type": "boolean" },
+                  "pack_orm": { "description": "Occlusion, roughness and metallic of a material in one lossless ORM PNG.", "type": "boolean" },
+                  "nanite": { "description": "From the quality target. Missing means true: the engine draws opaque meshes with its own detail system.", "type": "boolean" },
+                  "lod_count": { "description": "From the quality target. Missing means 3: the most distance versions a mesh gets.", "type": "integer", "minimum": 0, "maximum": 7 },
+                  "collision": { "description": "From the quality target. Missing means simple.", "enum": ["simple", "detailed"] },
+                  "extras": { "description": "From the quality target: further switches for the engine. Missing means none.", "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9_]+$" } },
                   "instances_file": { "description": "<Stem>_Instances.fbx when instances is on, else null.", "oneOf": [{ "type": "string", "pattern": "^[A-Za-z0-9_.-]+_Instances\\.fbx$" }, { "type": "null" }] },
                   "floors": {
                     "description": "The plan's floors in plan order: bottom the elevation, top the elevation plus the ceiling height.",
@@ -473,8 +477,8 @@
                 "required": ["max_size", "small_item_max_size", "small_item_size"],
                 "additionalProperties": false,
                 "properties": {
-                  "max_size": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] },
-                  "small_item_max_size": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] },
+                  "max_size": { "description": "null: full size, no picture is made smaller.", "enum": [128, 256, 512, 1024, 2048, 4096, 8192, null] },
+                  "small_item_max_size": { "description": "null: small items get max_size.", "enum": [128, 256, 512, 1024, 2048, 4096, 8192, null] },
                   "small_item_size": { "description": "Metres. An asset whose largest side is at most this is a small item.", "type": "number", "exclusiveMinimum": 0 }
                 }
               },

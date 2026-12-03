@@ -14,6 +14,7 @@
 #include "plynth/core/catalog/MaterialCatalog.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/ProjectJson.h"
+#include "plynth/core/QualityTargets.h"
 
 #include <nlohmann/json.hpp>
 
@@ -438,6 +439,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     if (builtPlan && materials.status.ok()) parts = partSlots(builtPlan->plan, builtMaterials, materials.objects);
     ExportSettings settings = request.settings;
     settings.budget = request.project.settings.budget;
+    applyProjectQualityTarget(settings.shaping, request.project.settings);
     const std::vector<std::string> translucentSlots = translucentSlotNames(builtMaterials, parts, request.library);
     const Json job = makeExportJob(boundsSource, groups, builtMaterials, buildState, settings, request.projectFolder, staging,
                                    report.jobId, work / pathFromUtf8(kResultFileName), kitInJob ? &kit : nullptr,
@@ -484,6 +486,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     const ExportMaterialSet materialSet = exportMaterialSet(builtMaterials, out.partSlots, parts, out.textures,
                                                             unreal ? std::string_view("T_") : std::string_view(), request.library);
     report.budget = measureExportBudget(settings.budget, out, &materialSet);
+    report.budget.target = request.project.settings.qualityTarget;
     report.checks.push_back(budgetCheck(report.budget, settings.shaping));
 
     std::vector<std::string> failed;

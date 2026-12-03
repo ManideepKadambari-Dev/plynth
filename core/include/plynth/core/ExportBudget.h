@@ -3,6 +3,7 @@
 #include "Status.h"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,10 +13,12 @@ namespace plynth {
 // The game budget of a project (issue 73): how much one export may hold before the export's "budget" check warns.
 // Saved in project.json "budget" (format 8, optional there: missing reads as the defaults; always written). Every
 // export, both profiles, is measured against it (ExportBudgetReport.h) and it never blocks an export. The two
-// texture sizes are also applied: the export writes no texture with a side larger than its cap (ExportJob.h,
-// textures step). Nothing here is engine specific.
+// texture caps are also applied when they are set: the export writes no texture with a side larger than its cap
+// (ExportJob.h, textures step). An empty cap is full size, the default since 0.4.1 (issue 115): textures keep the
+// size they have unless the user or a quality target (QualityTargets.h) sets a cap. Nothing here is engine specific.
 
 inline constexpr int kDefaultMaterialBudget = 16;
+// The caps every budget had before 0.4.1. The release migration turns a saved pair of exactly these into full size.
 inline constexpr int kDefaultTextureSize = 2048;
 inline constexpr int kDefaultSmallItemTextureSize = 1024;
 inline constexpr long long kDefaultBuildingTriangles = 3000000;
@@ -24,22 +27,26 @@ inline constexpr int kMinBudgetTextureSize = 128;
 inline constexpr int kMaxBudgetTextureSize = 8192;
 // An asset whose largest side is at most this many metres is a small item; its textures get the small cap.
 inline constexpr double kSmallItemSize = 0.5;
+// The most distance versions an export makes for one mesh (exporting/lod_rules.py).
+inline constexpr int kDefaultLodCount = 3;
+inline constexpr int kMaxLodCount = 7;
 // Two faces closer than this many metres along their normal are touching for hidden face removal.
 inline constexpr double kHiddenFaceGap = 0.02;
 
 struct ExportBudget {
     int materials = kDefaultMaterialBudget;          // unique materials of building parts (furniture not counted)
-    int textureSize = kDefaultTextureSize;           // largest side of any exported texture, pixels, power of two
-    int smallItemTextureSize = kDefaultSmallItemTextureSize; // for textures only small items use
+    std::optional<int> textureSize;          // largest side of any exported texture, pixels, power of two; empty: full size
+    std::optional<int> smallItemTextureSize; // for textures only small items use; empty: the texture size cap, if any
     long long buildingTriangles = kDefaultBuildingTriangles; // drawn in the whole export, instances per placement
     long long itemTriangles = kDefaultItemTriangles;         // one placement of one item
 
     bool operator==(const ExportBudget&) const = default;
 };
 
-// Checks a budget. InvalidValue with one plain sentence when materials is not 1 to 1000, a texture size is not a
-// power of two from kMinBudgetTextureSize to kMaxBudgetTextureSize, smallItemTextureSize is above textureSize,
-// buildingTriangles is not 1000 to 1000000000, or itemTriangles is not 100 to buildingTriangles.
+// Checks a budget. InvalidValue with one plain sentence when materials is not 1 to 1000, a set texture size is not
+// a power of two from kMinBudgetTextureSize to kMaxBudgetTextureSize, both caps are set and smallItemTextureSize
+// is above textureSize, buildingTriangles is not 1000 to 1000000000, or itemTriangles is not 100 to
+// buildingTriangles.
 Status checkExportBudget(const ExportBudget& budget);
 
 // How the worker reshapes the objects for whatever receives them, in engine neutral words. The plain export uses
@@ -52,6 +59,11 @@ struct ExportShaping {
     bool translucentApart = false; // faces with a translucent material go into their own mesh
     int maxMeshSlots = 0;          // 0: no limit; else no mesh gets more material slots than this
     bool packOrm = false;          // occlusion, roughness and metallic maps of a material in one image
+    // From the project's quality target (QualityTargets.h); the defaults are the "full" target's and change nothing.
+    bool nanite = true;               // the engine draws opaque meshes with its own detail system
+    int lodCount = kDefaultLodCount;  // the most distance versions a mesh the engine does not draw that way gets
+    std::string collision = "simple"; // "simple": collision meshes answer traces too; "detailed": traces hit the mesh
+    std::vector<std::string> extras;  // further switches of the target, for the engine to read
 
     bool operator==(const ExportShaping&) const = default;
 };
@@ -79,6 +91,7 @@ struct ExportTextureOutput {
     long long bytes = 0;
     std::vector<std::string> packed; // for a packed image the channels in R, G, B order:
                                      // {"occlusion", "roughness", "metallic"}; empty otherwise
+    long long packedSourcePixels = 0; // for a packed image the pixels of the separate maps it holds; 0 otherwise
 
     bool operator==(const ExportTextureOutput&) const = default;
 };

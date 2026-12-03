@@ -23,15 +23,19 @@ Status checkTextureSize(int size, const char* what)
 
 }
 
-// Checks the five numbers of a budget.
+// Checks the numbers of a budget; an empty texture cap is full size and always fine.
 Status checkExportBudget(const ExportBudget& budget)
 {
     if (budget.materials < 1 || budget.materials > 1000) {
         return fail(ErrorCode::InvalidValue, "The material budget must be a whole number from 1 to 1000.");
     }
-    if (Status s = checkTextureSize(budget.textureSize, "texture size"); !s.ok()) return s;
-    if (Status s = checkTextureSize(budget.smallItemTextureSize, "small item texture size"); !s.ok()) return s;
-    if (budget.smallItemTextureSize > budget.textureSize) {
+    if (budget.textureSize) {
+        if (Status s = checkTextureSize(*budget.textureSize, "texture size"); !s.ok()) return s;
+    }
+    if (budget.smallItemTextureSize) {
+        if (Status s = checkTextureSize(*budget.smallItemTextureSize, "small item texture size"); !s.ok()) return s;
+    }
+    if (budget.textureSize && budget.smallItemTextureSize && *budget.smallItemTextureSize > *budget.textureSize) {
         return fail(ErrorCode::InvalidValue, "The small item texture size must not be larger than the texture size.");
     }
     if (budget.buildingTriangles < 1000 || budget.buildingTriangles > 1000000000LL) {
