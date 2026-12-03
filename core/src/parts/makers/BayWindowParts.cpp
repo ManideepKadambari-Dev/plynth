@@ -488,7 +488,7 @@ private:
             const Vec3 way = f.dir({1.0, 0.0});
             roof.direction = {way.x, way.y};
             const RoofType* type = findRoofType(bay.roofType);
-            if (type && !type->fits(roof)) type = findRoofType(type->fallback());
+            if (type && !type->fits(roof).ok()) type = findRoofType(type->fallback());
             if (!type) type = findRoofType(kFlatRoofId);
             if (type) {
                 const Vec3 face = f.at({0.0, 0.0}, 0.0);
