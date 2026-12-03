@@ -92,13 +92,30 @@ struct PartAssetHostRegistrar {
 // Every host, sorted by id.
 std::vector<const PartAssetHost*> allPartAssetHosts();
 
-// The host that owns this part id. Null when none does.
+// The host that owns this part id: the first by id that has a field for it. Null when none does. Some ids have
+// more than one host (an opening with a surround and a corner post); partAssetRolesFor lists them all.
 const PartAssetHost* partAssetHostFor(const Plan& plan, std::string_view partId);
 
-// The asset field of one role of one part. Null when the part or the role is unknown.
+// The asset field of one role of one part, from whichever host has it. Null when the part or the role is unknown.
 const std::optional<PartAsset>* partAssetField(const Plan& plan, std::string_view partId, std::string_view role);
+
+// The same field to change. Null when the part or the role is unknown.
+std::optional<PartAsset>* partAssetField(Plan& plan, std::string_view partId, std::string_view role);
+
+// Every role a part offers now, over every host, in host id then role order. Empty when the id has no host.
+struct PartAssetRoleOf {
+    const PartAssetHost* host = nullptr;
+    PartAssetRole role;
+};
+std::vector<PartAssetRoleOf> partAssetRolesFor(const Plan& plan, std::string_view partId);
 
 // A PartAsset for a catalog asset with its measured size. Empty when the asset has no size yet.
 std::optional<PartAsset> partAssetFor(const AssetInfo& info);
+
+// A role as it stands in a placement's object name: "lift_door" gives "LiftDoor".
+std::string partAssetRoleWord(std::string_view role);
+
+// The role of a host with this name. Empty when the host has no such role.
+std::optional<PartAssetRole> findPartAssetRole(const PartAssetHost& host, std::string_view role);
 
 }

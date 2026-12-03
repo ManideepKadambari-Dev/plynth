@@ -1,5 +1,6 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../PartAssetCommon.h"
 
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/Awnings.h>
@@ -31,6 +32,7 @@ struct EditOptions {
     std::string style;
     std::string material;      // an id, or none
     std::string frameMaterial; // an id, or none
+    std::string asset;         // a catalog asset id, or none
 };
 
 struct RemoveOptions {
@@ -68,6 +70,7 @@ Json awningEntry(const Floor& floor, const Awning& awning, const std::vector<Bui
     entry["valance"] = awning.valance;
     entry["style"] = awning.style;
     entry["material"] = awning.material ? Json(*awning.material) : Json(nullptr);
+    entry["asset"] = partAssetJson(awning.asset);
     entry["frame_material"] = awning.frameMaterial ? Json(*awning.frameMaterial) : Json(nullptr);
     Json list = Json::array();
     for (const BuildProblem& problem : problems) {
@@ -125,7 +128,7 @@ bool checkMaterial(const std::string& command, const RunContext& context, const 
 bool anyValue(const EditOptions& options) {
     return !options.wall.empty() || !options.side.empty() || options.start || options.end || options.fullLength ||
            options.height || options.projection || options.pitch || options.valance || !options.style.empty() ||
-           !options.material.empty() || !options.frameMaterial.empty();
+           !options.material.empty() || !options.frameMaterial.empty() || !options.asset.empty();
 }
 
 // Puts the options that were given into an awning. False, with failed filled, for a side that cannot be read.
@@ -184,9 +187,12 @@ Answer awningAdd(const RunContext& context, const EditOptions& options) {
     const std::string command = "awning add";
     Awning awning;
     Answer failed;
-    if (!applyOptions(command, options, awning, failed) || !checkMaterial(command, context, options, failed)) {
+    PartAssetChoice asset;
+    if (!applyOptions(command, options, awning, failed) || !checkMaterial(command, context, options, failed) ||
+        !choosePartAsset(command, context, options.library, "--asset", options.asset, asset, failed)) {
         return failed;
     }
+    putPartAsset(awning.asset, asset);
     return editProject(command, context, options.project, [&](Document& document) {
         const Floor* floor = findFloorContaining(document.plan(), options.wall);
         if (floor == nullptr || findWall(*floor, options.wall) == nullptr) {
@@ -208,11 +214,13 @@ Answer awningSet(const RunContext& context, const EditOptions& options) {
     if (!anyValue(options)) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --wall, --side, --start, --end, --full-length, --height, --projection, "
-                            "--pitch, --valance, --style, --material and --frame-material.");
+                            "--pitch, --valance, --style, --material, --frame-material and --asset.");
     }
     Answer failed;
     Awning probe;
-    if (!applyOptions(command, options, probe, failed) || !checkMaterial(command, context, options, failed)) {
+    PartAssetChoice asset;
+    if (!applyOptions(command, options, probe, failed) || !checkMaterial(command, context, options, failed) ||
+        !choosePartAsset(command, context, options.library, "--asset", options.asset, asset, failed)) {
         return failed;
     }
     return editProject(command, context, options.project, [&](Document& document) {
@@ -222,6 +230,7 @@ Answer awningSet(const RunContext& context, const EditOptions& options) {
             return failure(command, fail(ErrorCode::NotFound, "There is no awning " + options.id + "."));
         }
         Awning values = *current;
+        putPartAsset(values.asset, asset);
         Answer refused;
         if (!applyOptions(command, options, values, refused) ||
             !runCommand(command, document, std::make_unique<SetAwningCommand>(options.id, values), refused)) {
@@ -314,6 +323,7 @@ void addValueOptions(CLI::App& sub, EditOptions& options, bool adding) {
         ->type_name("id");
     sub.add_option("--frame-material", options.frameMaterial, "Material id of the frame, or none for the project's frame default.")
         ->type_name("id");
+    addPartAssetOption(sub, "--asset", options.asset, "the whole awning, over its span, projection and drop");
 }
 
 // Lists the registered awning styles.

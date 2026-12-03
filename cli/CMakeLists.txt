@@ -13,6 +13,7 @@ add_library(plynth_cli STATIC
     src/Common.cpp
     src/ErrorList.cpp
     src/ItemStacking.cpp
+    src/PartAssetCommon.cpp
     src/Registry.cpp
     src/commands/AgentGuideCommands.cpp
     src/commands/AssetCommands.cpp
@@ -24,6 +25,7 @@ add_library(plynth_cli STATIC
     src/commands/FlatCommands.cpp
     src/commands/ColumnCommands.cpp
     src/commands/PergolaCommands.cpp
+    src/commands/PartAssetCommands.cpp
     src/commands/AwningCommands.cpp
     src/commands/FacadeTrimCommands.cpp
     src/commands/BelowGroundCommands.cpp

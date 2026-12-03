@@ -2,6 +2,8 @@
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/WallGeometry.h"
 
+#include "parts/PartAssetBoxes.h"
+
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -103,7 +105,15 @@ public:
                 style = findAwningStyle("sloped");
             }
             if (!style) continue;
-            out.parts.push_back(makePart(*input.project, floor, *wall, curve, awning, range, *style, elevation));
+            BuildPart part = makePart(*input.project, floor, *wall, curve, awning, range, *style, elevation);
+            if (awning.asset) {
+                const double side = awning.side == WallSide::Right ? 1.0 : -1.0;
+                const std::vector<PartAssetTarget> boxes = runBoxes(part, runs(curve, side, range));
+                if (!partassets::takeFit(fitPartAsset(input, awning.id, "awning", "awning", awning.asset, PartAssetFit::Box, boxes), out)) {
+                    continue;
+                }
+            }
+            out.parts.push_back(std::move(part));
         }
         return out;
     }
@@ -139,6 +149,28 @@ private:
             const Vec2 right = rightOf(tangent);
             run.out = {right.x * side, right.y * side};
             out.push_back(run);
+        }
+        return out;
+    }
+
+    // One box for each run of an awning's part: the part's corners that lie along the run, its front out from the wall.
+    static std::vector<PartAssetTarget> runBoxes(const BuildPart& part, const std::vector<Run>& all)
+    {
+        const std::vector<Vec3> points = partassets::partPoints(part);
+        std::vector<PartAssetTarget> out;
+        for (const Run& run : all) {
+            const Vec2 a = planToWorld(run.from);
+            const Vec2 b = planToWorld(run.to);
+            const double length = std::hypot(b.x - a.x, b.y - a.y);
+            if (!(length > 1e-9)) continue;
+            const Vec2 d{(b.x - a.x) / length, (b.y - a.y) / length};
+            std::vector<Vec3> near;
+            for (const Vec3& p : points) {
+                const double s = (p.x - a.x) * d.x + (p.y - a.y) * d.y;
+                if (s >= -1e-6 && s <= length + 1e-6) near.push_back(p);
+            }
+            if (near.empty()) continue;
+            out.push_back(partassets::boxAround(near, {run.out.x, -run.out.y}));
         }
         return out;
     }

@@ -2,6 +2,7 @@
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/Collision.h"
 
+#include "parts/PartAssetBoxes.h"
 #include "parts/PartRings.h"
 
 #include <algorithm>
@@ -56,15 +57,40 @@ public:
         }
         const double level = (*input.levels)[input.floorIndex];
         for (const LightWell* well : builtLightWells(plan, floor)) {
-            BuildPart part = makePart(*input.project, floor, *well, level);
+            bool ownGrating = well->grating;
+            if (well->grating && well->gratingAsset) {
+                ownGrating = partassets::takeFit(fitPartAsset(input, well->id, "light_well", "grating", well->gratingAsset,
+                                                              PartAssetFit::Box, {gratingBox(*well)}),
+                                                 out);
+            }
+            BuildPart part = makePart(*input.project, floor, *well, level, ownGrating);
             if (!part.prisms.empty()) out.parts.push_back(std::move(part));
         }
         return out;
     }
 
 private:
-    // The part of one light well.
-    static BuildPart makePart(const Project& project, const Floor& floor, const LightWell& well, double level)
+    // The box a grating asset fills: the outline's extent on the plan, from the grating's underside up to ground
+    // level.
+    static PartAssetTarget gratingBox(const LightWell& well)
+    {
+        double x0 = 1e300, x1 = -1e300, y0 = 1e300, y1 = -1e300;
+        for (const PlanXY& p : well.outline) {
+            x0 = std::min(x0, p.x);
+            x1 = std::max(x1, p.x);
+            y0 = std::min(y0, p.y);
+            y1 = std::max(y1, p.y);
+        }
+        PartAssetTarget box;
+        box.base = {(x0 + x1) / 2.0, -(y0 + y1) / 2.0, -kBarThickness};
+        box.width = x1 - x0;
+        box.depth = y1 - y0;
+        box.height = kBarThickness;
+        return box;
+    }
+
+    // The part of one light well, its grating only when ownGrating.
+    static BuildPart makePart(const Project& project, const Floor& floor, const LightWell& well, double level, bool ownGrating)
     {
         BuildPart part;
         part.object = plain(floor.id) + "_" + plain(well.id) + "_LightWell";
@@ -90,7 +116,7 @@ private:
             part.prisms.push_back({polygon.outline, polygon.holes, slabBottom, 0.0, slot, std::string()});
             for (std::vector<Vec2>& convex : convexPieces(polygon)) part.collision.push_back({std::move(convex), slabBottom, 0.0});
         }
-        if (well.grating) addGrating(project, well, pit, floorPieces, part);
+        if (ownGrating) addGrating(project, well, pit, floorPieces, part);
         return part;
     }
 

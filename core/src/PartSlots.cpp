@@ -3,6 +3,7 @@
 #include "plynth/core/BuildGeometry.h"
 #include "plynth/core/BuildJob.h"
 #include "plynth/core/MaterialSlots.h"
+#include "plynth/core/PartAssets.h"
 #include "plynth/core/Project.h"
 #include "plynth/core/Roofs.h"
 #include "plynth/core/Stairs.h"
@@ -452,6 +453,41 @@ std::set<std::string> generatorObjects(const Plan& plan)
     return out;
 }
 
+// Says whether a built object is a copy of a catalog asset put on a part (PartAssets.h), named
+// <floor>_<part>_<Role>_<NN>, where the part has that role and an asset on it.
+bool isPartAssetCopy(const Plan& plan, const std::string& object)
+{
+    const std::size_t last = object.rfind('_');
+    if (last == std::string::npos || last + 1 >= object.size()) return false;
+    for (std::size_t i = last + 1; i < object.size(); ++i) {
+        if (!std::isdigit(static_cast<unsigned char>(object[i]))) return false;
+    }
+    if (last == 0) return false;
+    const std::size_t roleAt = object.rfind('_', last - 1);
+    if (roleAt == std::string::npos) return false;
+    const std::string word = object.substr(roleAt + 1, last - roleAt - 1);
+    std::vector<std::string> prefixes{"Site_"};
+    for (const Floor& f : plan.floors) prefixes.push_back(f.id + "_");
+    for (const std::string& prefix : prefixes) {
+        if (object.compare(0, prefix.size(), prefix) != 0 || roleAt <= prefix.size()) continue;
+        const std::string part = object.substr(prefix.size(), roleAt - prefix.size());
+        for (const PartAssetRoleOf& role : partAssetRolesFor(plan, part)) {
+            if (partAssetRoleWord(role.role.role) != word) continue;
+            const std::optional<PartAsset>* field = partAssetField(plan, part, role.role.role);
+            if (field && field->has_value()) return true;
+        }
+    }
+    return false;
+}
+
+// Copies of catalog assets put on parts keep the asset's own slots, like an item, so they get no part slot.
+void addPartAssets(Collector& c, const Plan& plan)
+{
+    for (const BuiltObjectSlots& built : c.objects()) {
+        if (!c.claimed(built.object) && isPartAssetCopy(plan, built.object)) c.claim(built.object);
+    }
+}
+
 // Every other built object is a build part (deck, canopy, site and so on), one part slot per slot it uses.
 void addBuildParts(Collector& c, const Plan& plan)
 {
@@ -527,6 +563,7 @@ std::vector<PartSlot> partSlots(const Plan& builtPlan, const std::vector<BuiltMa
         addTrim(collector, floor);
     }
     for (const Floor& floor : builtPlan.floors) addFills(collector, floor);
+    addPartAssets(collector, builtPlan);
     addBuildParts(collector, builtPlan);
     return collector.finish();
 }

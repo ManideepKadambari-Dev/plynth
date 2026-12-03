@@ -29,6 +29,7 @@
 #include "panels/StairCoreGroup.h"
 #include "panels/BelowGroundGroup.h"
 #include "panels/StairAssetGroup.h"
+#include "panels/PartAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
@@ -403,6 +404,9 @@ void PropertiesPanel::buildNothingPage()
     belowGroundGroup_ = new BelowGroundGroup(document_, controller_, grid, this);
     for (QWidget* editor : belowGroundGroup_->editors())
         editors_.push_back(editor);
+    lightWellAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                          [this]() { return belowGroundGroup_->currentWellId(); }, this);
+    connect(belowGroundGroup_, &BelowGroundGroup::picked, lightWellAssets_, &PartAssetGroup::refresh);
 
     addMaterialSection(grid, tr("Roof default"));
     buildRoofEditor(grid, roofDefault_, false);
@@ -1455,6 +1459,9 @@ void PropertiesPanel::buildWallPage()
 
     wallBandsGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::WallBands, this);
     editors_.insert(editors_.end(), wallBandsGroup_->editors().begin(), wallBandsGroup_->editors().end());
+    frameAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                      [this]() { return wallBandsGroup_->pickedFrameId(); }, this);
+    connect(wallBandsGroup_, &FacadeTrimGroup::picked, frameAssets_, &PartAssetGroup::refresh);
 }
 
 // The page for a selected cladding zone.
@@ -2167,6 +2174,7 @@ void PropertiesPanel::refresh()
         page = kWallPage;
         refreshWall();
         wallBandsGroup_->refresh();
+        frameAssets_->refresh();
         break;
     case SelectionKind::Room:
         page = kRoomPage;
@@ -2176,6 +2184,7 @@ void PropertiesPanel::refresh()
         page = kOpeningPage;
         refreshOpening();
         frameGroup_->refresh();
+        surroundAssets_->refresh();
         break;
     case SelectionKind::Item:
         page = kItemPage;
@@ -2213,18 +2222,22 @@ void PropertiesPanel::refresh()
     case SelectionKind::Pergola:
         page = kPergolaPage;
         pergolaGroup_->refresh();
+        pergolaAssets_->refresh();
         break;
     case SelectionKind::Column:
         page = kColumnPage;
         columnGroup_->refresh();
+        columnAssets_->refresh();
         break;
     case SelectionKind::Awning:
         page = kAwningPage;
         awningGroup_->refresh();
+        awningAssets_->refresh();
         break;
     case SelectionKind::Band:
         page = kBandPage;
         bandGroup_->refresh();
+        bandAssets_->refresh();
         break;
     case SelectionKind::Dormer:
         page = kDormerPage;
@@ -2396,6 +2409,7 @@ void PropertiesPanel::refreshNothing()
     foundationGroup_->refresh();
     stairCoreGroup_->refresh();
     belowGroundGroup_->refresh();
+    lightWellAssets_->refresh();
     flatsGroup_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;
@@ -2576,6 +2590,8 @@ void PropertiesPanel::buildOpeningPage()
     editors_.insert(editors_.end(), fitGroup_->editors().begin(), fitGroup_->editors().end());
     frameGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::Frame, this);
     editors_.insert(editors_.end(), frameGroup_->editors().begin(), frameGroup_->editors().end());
+    surroundAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() { return selectedPartId(SelectionKind::Opening); },
+                                         this);
     {
         const QString tip = tr("The door or window built into this opening: Automatic picks a fitting catalog asset, "
                                "Built by Plynth makes its own, or choose an asset of the door or window category");
@@ -3123,6 +3139,8 @@ void PropertiesPanel::buildPergolaPage()
     pergolaGroup_ = new PergolaGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : pergolaGroup_->editors())
         editors_.push_back(editor);
+    pergolaAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() { return selectedPartId(SelectionKind::Pergola); },
+                                        this);
 }
 
 // The page for a selected column: the Column group with its place, shape, size, height and material.
@@ -3133,6 +3151,8 @@ void PropertiesPanel::buildColumnPage()
     columnGroup_ = new ColumnGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : columnGroup_->editors())
         editors_.push_back(editor);
+    columnAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() { return selectedPartId(SelectionKind::Column); },
+                                       this);
 }
 
 // The page for a selected awning: the Awning group with its wall, range, style and size.
@@ -3143,6 +3163,14 @@ void PropertiesPanel::buildAwningPage()
     awningGroup_ = new AwningGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : awningGroup_->editors())
         editors_.push_back(editor);
+    awningAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() { return selectedPartId(SelectionKind::Awning); },
+                                       this);
+}
+
+// The id of the selection when it is of this kind, for the part asset groups; empty otherwise.
+plynth::Id PropertiesPanel::selectedPartId(SelectionKind kind) const
+{
+    return selection_.kind() == kind ? selection_.id().toStdString() : plynth::Id();
 }
 
 // The page for a selected band or cornice: the Facade trim group with the list of bands and the fields of the picked one.
@@ -3153,6 +3181,8 @@ void PropertiesPanel::buildBandPage()
     bandGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::BandPage, this);
     for (QWidget* editor : bandGroup_->editors())
         editors_.push_back(editor);
+    bandAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() { return selectedPartId(SelectionKind::Band); },
+                                     this);
 }
 
 // The page for a selected dormer: its kind, the place of its front, its size and pitch, its window, the roof

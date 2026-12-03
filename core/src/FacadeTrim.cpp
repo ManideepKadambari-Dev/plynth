@@ -499,6 +499,10 @@ FrameBuild frameBuild(const Plan& plan, const std::vector<FloorBuild>& floors, c
         };
         if (looksIntoRoom(1.0) && !looksIntoRoom(-1.0)) side = -1.0;
     }
+    {
+        const Vec2 right = rightOf(tangentAlong(curve, (s0 + s1) / 2.0));
+        out.outward = planToWorld({right.x * side, right.y * side});
+    }
 
     const double zb = levels[*from];
     const double zt = levels[*to] + floorRise(plan.floors[*to]);

@@ -1,5 +1,6 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../PartAssetCommon.h"
 
 #include <plynth/core/Columns.h>
 #include <plynth/core/commands/ColumnCommands.h>
@@ -28,6 +29,7 @@ struct EditOptions {
     std::optional<double> capital;
     std::optional<double> rotation;
     std::string material; // an id, or none
+    std::string asset;    // a catalog asset id, or none
 };
 
 struct RemoveOptions {
@@ -80,6 +82,7 @@ Json columnEntry(const Project& project, const Floor& floor, const Column& colum
     entry["capital"] = column.capital;
     entry["rotation"] = column.rotation;
     entry["material"] = column.material ? Json(*column.material) : Json(nullptr);
+    entry["asset"] = partAssetJson(column.asset);
     entry["problems"] = partMakerProblems(project, floor, "columns", column.id);
     return entry;
 }
@@ -117,7 +120,8 @@ bool checkMaterial(const std::string& command, const RunContext& context, const 
 // Says whether any value option was given, for column set.
 bool anyValue(const EditOptions& options) {
     return options.x || options.y || !options.shape.empty() || options.width || !options.topWidth.empty() ||
-           !options.height.empty() || options.base || options.capital || options.rotation || !options.material.empty();
+           !options.height.empty() || options.base || options.capital || options.rotation || !options.material.empty() ||
+           !options.asset.empty();
 }
 
 // Puts the options that were given into a column. False, with failed filled, for a value that cannot be read.
@@ -167,9 +171,12 @@ Answer columnAdd(const RunContext& context, const EditOptions& options) {
     }
     Column column;
     Answer failed;
-    if (!applyOptions(command, options, column, failed) || !checkMaterial(command, context, options, failed)) {
+    PartAssetChoice asset;
+    if (!applyOptions(command, options, column, failed) || !checkMaterial(command, context, options, failed) ||
+        !choosePartAsset(command, context, options.library, "--asset", options.asset, asset, failed)) {
         return failed;
     }
+    putPartAsset(column.asset, asset);
     return editProject(command, context, options.project, [&](Document& document) {
         Answer refused;
         const Floor* floor = resolveFloor(command, document.plan(), options.floor, refused);
@@ -191,11 +198,13 @@ Answer columnSet(const RunContext& context, const EditOptions& options) {
     if (!anyValue(options)) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --x, --y, --shape, --width, --top-width, --height, --base, --capital, "
-                            "--rotation and --material.");
+                            "--rotation, --material and --asset.");
     }
     Answer failed;
     Column probe;
-    if (!applyOptions(command, options, probe, failed) || !checkMaterial(command, context, options, failed)) {
+    PartAssetChoice asset;
+    if (!applyOptions(command, options, probe, failed) || !checkMaterial(command, context, options, failed) ||
+        !choosePartAsset(command, context, options.library, "--asset", options.asset, asset, failed)) {
         return failed;
     }
     return editProject(command, context, options.project, [&](Document& document) {
@@ -205,6 +214,7 @@ Answer columnSet(const RunContext& context, const EditOptions& options) {
             return failure(command, fail(ErrorCode::NotFound, "There is no column " + options.id + "."));
         }
         Column values = *current;
+        putPartAsset(values.asset, asset);
         Answer refused;
         if (!applyOptions(command, options, values, refused) ||
             !runCommand(command, document, std::make_unique<SetColumnCommand>(options.id, values), refused)) {
@@ -291,6 +301,7 @@ void addValueOptions(CLI::App& sub, EditOptions& options, bool adding) {
     sub.add_option("--rotation", options.rotation, "Turn of the column, degrees.")->type_name("degrees");
     sub.add_option("--material", options.material, "Material id, or none for the project's outside wall default.")
         ->type_name("id");
+    addPartAssetOption(sub, "--asset", options.asset, "the whole column");
 }
 
 }

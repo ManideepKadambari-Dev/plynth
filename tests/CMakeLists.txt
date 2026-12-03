@@ -181,6 +181,8 @@ add_executable(plynth_core_tests
     core/FlatTests.cpp
     core/Plan040ContractTests.cpp
     core/Plan041ContractTests.cpp
+    core/PartAssetTests.cpp
+    core/PartAssetKindTests.cpp
     core/ColumnTests.cpp
     core/PergolaTests.cpp
     core/AwningTests.cpp

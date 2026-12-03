@@ -2,10 +2,12 @@
 #include "plynth/core/Columns.h"
 #include "plynth/core/Pergolas.h"
 
+#include "parts/PartAssetBoxes.h"
 #include "parts/PartGeometry.h"
 
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <vector>
@@ -63,12 +65,87 @@ public:
         const double elevation = (*input.levels)[input.floorIndex];
         for (const Pergola& pergola : floor.pergolas) {
             if (leftOut(out.problems, pergola)) continue;
-            out.parts.push_back(makePart(*input.project, floor, pergola, elevation));
+            const std::vector<Column> posts = pergolaPosts(input.project->plan, floor, pergola);
+            const BuildPart whole = makePart(*input.project, floor, pergola, elevation, posts, true);
+            if (pergola.asset && !wholeAsset(input, pergola, whole, elevation, out)) continue;
+            const std::vector<PartAssetTarget> postBoxes = postAssetBoxes(pergola, posts, elevation);
+            const bool ownPosts =
+                partassets::takeFit(fitPartAsset(input, pergola.id, "pergola", "post", pergola.postAsset, PartAssetFit::Post, postBoxes), out);
+            out.parts.push_back(ownPosts ? whole : makePart(*input.project, floor, pergola, elevation, posts, false));
         }
         return out;
     }
 
 private:
+    // Tries the whole pergola's asset over the outline's rectangle along the rafters. Says whether Plynth's pergola is
+    // still to be built.
+    static bool wholeAsset(const PartInput& input, const Pergola& pergola, const BuildPart& whole, double elevation,
+                           PartOutput& out)
+    {
+        std::vector<Vec2> outline;
+        for (const PlanXY& p : pergola.outline) outline.push_back(planToWorld({p.x, p.y}));
+        outline = partgeometry::withoutRepeatedPoints(outline);
+        if (!isRectangle(outline)) {
+            out.problems.push_back(partassets::cannotFitShape(input, pergola.id, "pergola", pergola.asset->id,
+                                                              "its outline is not a rectangle."));
+            return true;
+        }
+        Vec2 along{outline[1].x - outline[0].x, outline[1].y - outline[0].y};
+        const std::vector<PergolaLine> rafters = pergolaRafters(pergola);
+        if (!rafters.empty()) {
+            const Vec2 a = planToWorld(rafters.front().from);
+            const Vec2 b = planToWorld(rafters.front().to);
+            const Vec2 r{b.x - a.x, b.y - a.y};
+            const Vec2 other{outline[2].x - outline[1].x, outline[2].y - outline[1].y};
+            const auto across = [&](Vec2 e) { return std::fabs(e.x * r.y - e.y * r.x) / (std::hypot(e.x, e.y) + 1e-12); };
+            if (across(other) < across(along)) along = other;
+        }
+        double top = elevation;
+        for (const Vec3& p : partassets::partPoints(whole)) top = std::max(top, p.z);
+        std::vector<Vec3> corners;
+        for (const Vec2& p : outline) {
+            corners.push_back({p.x, p.y, elevation});
+            corners.push_back({p.x, p.y, top});
+        }
+        const PartAssetTarget box = partassets::boxAround(corners, {along.y, -along.x});
+        return partassets::takeFit(fitPartAsset(input, pergola.id, "pergola", "pergola", pergola.asset, PartAssetFit::Box, {box}), out);
+    }
+
+    // Whether four world points make a rectangle.
+    static bool isRectangle(const std::vector<Vec2>& ring)
+    {
+        if (ring.size() != 4) return false;
+        for (std::size_t i = 0; i < 4; ++i) {
+            const Vec2& a = ring[i];
+            const Vec2& b = ring[(i + 1) % 4];
+            const Vec2& c = ring[(i + 2) % 4];
+            const Vec2 u{b.x - a.x, b.y - a.y};
+            const Vec2 v{c.x - b.x, c.y - b.y};
+            const double lu = std::hypot(u.x, u.y);
+            const double lv = std::hypot(v.x, v.y);
+            if (!(lu > 1e-6) || !(lv > 1e-6)) return false;
+            if (std::fabs(u.x * v.x + u.y * v.y) / (lu * lv) > 1e-3) return false;
+        }
+        return true;
+    }
+
+    // One box for each post place, as a column of the post's width from the floor to the underside of the beams.
+    static std::vector<PartAssetTarget> postAssetBoxes(const Pergola& pergola, const std::vector<Column>& posts, double elevation)
+    {
+        std::vector<PartAssetTarget> out;
+        if (!pergola.postAsset) return out;
+        for (const Column& post : posts) {
+            PartAssetTarget box;
+            box.base = {post.x, -post.y, elevation};
+            box.rotationZ = post.rotation == 0.0 ? 0.0 : -post.rotation * std::numbers::pi / 180.0;
+            box.width = post.width;
+            box.depth = post.width;
+            box.height = pergola.height;
+            out.push_back(box);
+        }
+        return out;
+    }
+
     // Whether a problem of the floor leaves the pergola out.
     static bool leftOut(const std::vector<BuildProblem>& problems, const Pergola& pergola)
     {
@@ -78,8 +155,9 @@ private:
         return false;
     }
 
-    // The part of one pergola: posts, beams, rafters and battens.
-    static BuildPart makePart(const Project& project, const Floor& floor, const Pergola& pergola, double elevation)
+    // The part of one pergola: posts (when withPosts), beams, rafters and battens.
+    static BuildPart makePart(const Project& project, const Floor& floor, const Pergola& pergola, double elevation,
+                              const std::vector<Column>& posts, bool withPosts)
     {
         BuildPart part;
         part.object = plain(floor.id) + "_" + plain(pergola.id) + "_Pergola";
@@ -94,7 +172,8 @@ private:
         const double rafterTop = beamTop + pergola.rafterDepth;
         const double battenTop = rafterTop + pergola.rafterWidth;
 
-        for (Column& post : pergolaPosts(project.plan, floor, pergola)) {
+        for (const Column& post : posts) {
+            if (!withPosts) break;
             BuildPart postPart = columnPart(project, post, elevation, beamBottom, std::string());
             for (PartPrism& prism : postPart.prisms) {
                 if (!pergola.postMaterial) prism.slot = slot;
