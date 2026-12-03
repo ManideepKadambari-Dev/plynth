@@ -120,6 +120,8 @@ add_executable(plynth WIN32
     src/panels/ExportPanel.cpp
     src/panels/ExportBudgetGroup.h
     src/panels/ExportBudgetGroup.cpp
+    src/panels/QualityCheckGroup.h
+    src/panels/QualityCheckGroup.cpp
     src/panels/ExportSlotsList.h
     src/panels/ExportSlotsList.cpp
     src/panels/ExportGroupsList.h

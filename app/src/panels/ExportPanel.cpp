@@ -5,6 +5,7 @@
 #include "panels/ExportBudgetGroup.h"
 #include "panels/ExportGroupsList.h"
 #include "panels/ExportSlotsList.h"
+#include "panels/QualityCheckGroup.h"
 #include "theme/ElideLabel.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
@@ -268,6 +269,8 @@ ExportPanel::ExportPanel(QWidget* parent) : QWidget(parent)
     connect(budgetGroup_, &ExportBudgetGroup::qualityTargetPicked, this, &ExportPanel::qualityTargetPicked);
     budgetList_ = new ExportBudgetList(body_);
     budgetList_->hide();
+    qualityCheck_ = new QualityCheckGroup(body_);
+    qualityCheck_->hide();
 
     groups_ = new ExportGroupsList(guard_);
     groupsTree_ = groups_->findChild<QTreeWidget*>();
@@ -846,7 +849,7 @@ void ExportPanel::setReport(const plynth::ExportReport* report, const ExportPane
     while (QLayoutItem* item = column_->takeAt(0)) {
         if (item->widget() == groups_)
             groups_->hide();
-        else if (item->widget() == budgetGroup_ || item->widget() == budgetList_)
+        else if (item->widget() == budgetGroup_ || item->widget() == budgetList_ || item->widget() == qualityCheck_)
             item->widget()->hide();
         else if (item->widget() != unreal_)
             delete item->widget();
@@ -1017,6 +1020,11 @@ void ExportPanel::addPlainExport(const plynth::ExportReport* report, const Expor
     if (budgetList_->hasContent()) {
         column_->addWidget(budgetList_);
         budgetList_->show();
+    }
+    if (!state.projectFolder.empty() && state.project != nullptr) {
+        qualityCheck_->showCheck(state.projectFolder, state.project->settings);
+        column_->addWidget(qualityCheck_);
+        qualityCheck_->show();
     }
 
     addSlotsReport(*report, state);
