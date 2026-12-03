@@ -81,6 +81,8 @@ add_executable(plynth_cli_tests
     VariationCliTests.cpp
     GameplayCliTests.cpp
     LinkCliTests.cpp
+    BayWindowCliTests.cpp
+    CornerWindowCliTests.cpp
     IdTestListener.cpp
     TestSetup.cpp
     TestSupport.cpp
