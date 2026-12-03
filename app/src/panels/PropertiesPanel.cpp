@@ -22,6 +22,7 @@
 #include "panels/FurnishGroup.h"
 #include "panels/FlatsGroup.h"
 #include "panels/SlatScreenGroup.h"
+#include "panels/ColumnGroup.h"
 #include "panels/StairCoreGroup.h"
 #include "panels/StairAssetGroup.h"
 #include "panels/SiteGroup.h"
@@ -70,6 +71,7 @@
 #include <plynth/core/commands/StackCommands.h>
 #include <plynth/core/commands/StairCommands.h>
 #include <plynth/core/commands/SettingsCommands.h>
+#include <plynth/core/Columns.h>
 #include <plynth/core/commands/WallCommands.h>
 #include <plynth/core/detection/Detector.h>
 
@@ -151,6 +153,7 @@ constexpr int kDormerPage = 15;
 constexpr int kSitePage = 16;
 constexpr int kCladdingPage = 17;
 constexpr int kSlatScreenPage = 18;
+constexpr int kColumnPage = 19;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -190,6 +193,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildSitePage();
     buildCladdingPage();
     buildSlatScreenPage();
+    buildColumnPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -1373,6 +1377,36 @@ void PropertiesPanel::buildWallPage()
             refresh();
     });
     wallOpenings_ = addLabelRow(grid, tr("Openings"));
+    wallKind_ = addComboRow(grid, tr("Kind"),
+                            tr("A solid wall is built. An open wall bounds rooms and carries the slab and roof but is not built, "
+                               "for a porch or a car park held up by columns."));
+    wallKind_->addItem(tr("Solid"), QStringLiteral("solid"));
+    wallKind_->addItem(tr("Open"), QStringLiteral("open"));
+    connect(wallKind_, &QComboBox::activated, this, [this](int index) {
+        if (refreshing_ || selection_.kind() != SelectionKind::Wall)
+            return;
+        const bool open = wallKind_->itemData(index).toString() == QLatin1String("open");
+        std::optional<double> beam;
+        if (open && wallBeam_->value() >= plynth::kMinBeamDepth)
+            beam = wallBeam_->value();
+        if (!controller_.run(std::make_unique<plynth::SetWallKindCommand>(
+                                 selection_.id().toStdString(), open ? plynth::WallKind::Open : plynth::WallKind::Solid, beam))
+                 .ok())
+            refresh();
+    });
+    wallBeam_ = addKeyedSpinRow(grid, tr("Beam"), 0.0, plynth::kMaxBeamDepth, 0.05,
+                                tr("Depth of a beam along the top of an open wall. None for no beam."));
+    wallBeam_->setSpecialValueText(tr("None"));
+    connect(wallBeam_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        if (refreshing_ || selection_.kind() != SelectionKind::Wall || wallKind_->currentData().toString() != QLatin1String("open"))
+            return;
+        std::optional<double> beam;
+        if (value >= plynth::kMinBeamDepth)
+            beam = value;
+        if (!controller_.run(std::make_unique<plynth::SetWallKindCommand>(selection_.id().toStdString(), plynth::WallKind::Open, beam))
+                 .ok())
+            refresh();
+    });
 
     addMaterialSection(grid, tr("Materials"));
     plynth::MaterialTarget inside;
@@ -2140,6 +2174,10 @@ void PropertiesPanel::refresh()
         page = kSlatScreenPage;
         slatScreenGroup_->refresh();
         break;
+    case SelectionKind::Column:
+        page = kColumnPage;
+        columnGroup_->refresh();
+        break;
     case SelectionKind::Dormer:
         page = kDormerPage;
         refreshDormer();
@@ -2176,6 +2214,7 @@ void PropertiesPanel::refresh()
     for (QWidget* editor : editors_)
         editor->setEnabled(!readOnly);
     wallHeight_->setEnabled(!readOnly && wallOwnHeight_->isChecked());
+    wallBeam_->setEnabled(!readOnly && wallKind_->currentData().toString() == QLatin1String("open"));
     refreshing_ = false;
 }
 
@@ -2371,6 +2410,12 @@ void PropertiesPanel::refreshWall()
         if (opening.wall == wall->id)
             ++openings;
     wallOpenings_->setText(QString::number(openings));
+    {
+        const QSignalBlocker blocker(wallKind_);
+        wallKind_->setCurrentIndex(wall->kind == plynth::WallKind::Open ? 1 : 0);
+    }
+    setSpin(wallBeam_, wall->beam.value_or(0.0));
+    wallBeam_->setEnabled(!document_.isReadOnly() && wall->kind == plynth::WallKind::Open);
     refreshMaterialRows(kWallPage);
     claddingList_->refresh(*wall);
     straightenButton_->setEnabled(!document_.isReadOnly() && std::abs(wall->bulge) >= plynth::kMinBulge);
@@ -3016,6 +3061,16 @@ void PropertiesPanel::buildSlatScreenPage()
     makePage(&grid);
     slatScreenGroup_ = new SlatScreenGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : slatScreenGroup_->editors())
+        editors_.push_back(editor);
+}
+
+// The page for a selected column: the Column group with its place, shape, size, height and material.
+void PropertiesPanel::buildColumnPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    columnGroup_ = new ColumnGroup(document_, controller_, selection_, grid, this);
+    for (QWidget* editor : columnGroup_->editors())
         editors_.push_back(editor);
 }
 

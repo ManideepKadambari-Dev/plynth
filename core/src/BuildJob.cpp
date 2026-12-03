@@ -27,6 +27,7 @@
 #include <map>
 #include <set>
 #include <variant>
+#include "plynth/core/Columns.h"
 
 namespace plynth {
 
@@ -1648,6 +1649,8 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         }
 
         for (const Opening& opening : floor.openings) {
+            const Wall* host = findWall(floor, opening.wall);
+            if (host && !isSolidWall(*host)) continue;
             OpeningBuildResult made = openingBuild(floor, opening, level);
             if (!made.status.ok()) {
                 plan.problems.push_back(
@@ -1965,7 +1968,7 @@ Json buildProblemToJson(const BuildProblem& problem)
 Status checkBuildable(const Plan& plan)
 {
     for (const Floor& floor : plan.floors) {
-        if (!floor.walls.empty()) return {};
+        if (!floor.walls.empty() || !floor.columns.empty()) return {};
     }
     return fail(ErrorCode::InvalidValue, "The plan has no walls to build.");
 }

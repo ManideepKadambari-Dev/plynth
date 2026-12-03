@@ -555,6 +555,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     paintLightStrips(painter);
     paintRailings(painter);
     paintSlatScreens(painter);
+    paintColumns(painter);
     paintDormers(painter);
     paintLights(painter);
     paintDeckLabels(painter);
@@ -634,7 +635,8 @@ bool PlanCanvas::overRoofCover(const QPointF& scene) const
             return true;
     if (!stairAt(scene).isEmpty() || !lightAt(scene).isEmpty() || !lightStripAt(scene).isEmpty() ||
         !canopyAt(scene).isEmpty() || !deckAt(scene).isEmpty() || !railingAt(scene).isEmpty() ||
-        !dormerAt(scene).isEmpty() || !siteLineAt(scene).isEmpty() || !slatScreenAt(scene).isEmpty())
+        !dormerAt(scene).isEmpty() || !siteLineAt(scene).isEmpty() || !slatScreenAt(scene).isEmpty() ||
+        !columnAt(scene).isEmpty())
         return true;
     const double radius = Theme::instance().pointDot() / zoom_;
     for (const OverlayPoint& point : overlay_.points)
@@ -1056,6 +1058,44 @@ QString PlanCanvas::slatScreenAt(const QPointF& scene) const
     return QString();
 }
 
+// The id of the column whose foot holds a scene point, within a few pixels. The one drawn last wins.
+QString PlanCanvas::columnAt(const QPointF& scene) const
+{
+    const double reach = 3.0 / zoom_;
+    for (int i = static_cast<int>(overlay_.columns.size()) - 1; i >= 0; --i) {
+        const OverlayColumn& entry = overlay_.columns[i];
+        const QRectF box = entry.outline.isEmpty() ? QRectF(entry.centre, QSizeF(0, 0)) : entry.outline.boundingRect();
+        if (box.adjusted(-reach, -reach, reach, reach).contains(scene))
+            return entry.id;
+    }
+    return QString();
+}
+
+// Paints every column of the shown floor as a filled foot, the selected one amber and one with a problem dashed.
+void PlanCanvas::paintColumns(QPainter* painter)
+{
+    if (overlay_.columns.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    const qreal dash = t.proposalDash();
+    for (const OverlayColumn& entry : overlay_.columns) {
+        const bool selected = selectionKind_ == SelectionKind::Column && entry.id == selectionId_;
+        const QColor accent = selected || entry.problem ? t.signalAmber() : t.signalBlue();
+        QColor fill = accent;
+        fill.setAlpha(t.roomFillAlpha() * (selected ? 3 : 2));
+        QPen pen(accent, selected ? 1.5 : 1.0);
+        if (entry.problem && !selected)
+            pen.setDashPattern({dash, dash});
+        painter->setPen(pen);
+        painter->setBrush(fill);
+        if (entry.outline.isEmpty())
+            painter->drawEllipse(view.map(entry.centre), 4.0, 4.0);
+        else
+            painter->drawPolygon(view.map(entry.outline));
+    }
+}
+
 // Paints every slat screen of the shown floor: each slat as a small filled box, the selected screen amber.
 void PlanCanvas::paintSlatScreens(QPainter* painter)
 {
@@ -1312,6 +1352,10 @@ bool PlanCanvas::event(QEvent* event)
         const QString screen = slatScreenAt(scene);
         for (const OverlaySlatScreen& entry : overlay_.slatScreens)
             if (!screen.isEmpty() && entry.id == screen)
+                text = entry.tip;
+        const QString column = columnAt(scene);
+        for (const OverlayColumn& entry : overlay_.columns)
+            if (!column.isEmpty() && entry.id == column)
                 text = entry.tip;
         const QString light = lightAt(scene);
         for (const OverlayLight& entry : overlay_.lights)

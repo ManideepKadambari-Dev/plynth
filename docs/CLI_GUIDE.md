@@ -513,6 +513,7 @@ Every answer that shows a wall has the same shape (the "wall entry"):
 - `thickness` is in metres.
 - `height` is the wall's own height, or `null` when it uses the ceiling height of its floor.
 - `height_used` is the height that applies: the own height, or else the floor's ceiling height.
+- `kind` and `beam` are only there for an open wall: `"open"` and the beam depth or null.
 - `bulge` is how far the middle of the wall is bent away from the straight line, in metres. 0 is straight. See `wall set`.
 - `length` is the length along the wall, along the curve when it is bent, in metres.
 - `radius` is the radius of the arc, or `null` for a straight wall.
@@ -605,9 +606,12 @@ Changes a wall. Give at least one option. Options you leave out keep their value
 | `--thickness <metres>` | New thickness. Above zero. |
 | `--height <metres\|none>` | The wall's own height, or `none` to use the floor's ceiling height again. Above zero. |
 | `--bulge <metres>` | Bend the wall. Positive bends it to the right, negative to the left. 0 makes it straight. |
+| `--kind <solid or open>` | What the wall is built as. An open wall bounds rooms and carries the slab and roof but is not built. See Columns and open walls. |
+| `--beam <metres\|none>` | Depth of a beam along the top of an open wall, 0.05 to 2, or `none`. Only for an open wall, and not deeper than the wall is high. |
 
 ```
 plynth wall set w3 --bulge 0.5
+plynth wall set w1 --kind open --beam 0.3
 ```
 
 ```json
@@ -1570,6 +1574,82 @@ Lists the screens of every floor, or of one floor with `--floor <id>`, as `{"sla
 | `slat_screen_wall_missing` | warning | The wall of the screen is gone. The screen is left out. |
 | `slat_screen_outside_wall` | warning | The range or top reaches past the wall, so the screen is cut to fit, or nothing is left and it is left out. |
 | `slat_screen_too_many` | warning | More than 2000 slats would fit. The screen is left out. |
+
+### Columns and open walls
+
+A column stands on a floor at a point, from the floor's level up to its height. The default height is the floor's ceiling height, so a column carries the slab or roof above it. A column is made of a shaft, an optional square plinth at the foot (`--base`) and an optional square capital at the top (`--capital`). The shaft has one of the registered shapes: `round`, `square`, `tapered` (a round column that narrows toward the top) and `octagon`. `column list` shows the shapes. The build makes each column one object named `<floor>_<column>_Column` with plain mesh, in the outside wall look unless the column has a material, with collision over the whole column.
+
+A wall can be open instead of solid. An open wall still bounds rooms and carries the slab and roof, but the build makes no wall there: no faces, no trim, no collision, no openings. A beam can run along its top. Use it for a veranda, a car park or a porch held up by columns. The slab and the roof reach the outer face of an open wall as they do for any wall. A door or window on a wall that is open is left out of the build, with the warning `opening_on_open_wall`. A beam is the object `<floor>_<wall>_Beam`.
+
+A free standing roof on columns is a canopy: draw the canopy over the columns. Columns within 0.3 m of the canopy's outline count as its posts, so the build does not report `canopy_unsupported`.
+
+A column entry looks like this:
+
+| Field | Meaning |
+|---|---|
+| `id`, `floor` | The column and its floor. |
+| `x`, `y` | The place on the plan, in metres. |
+| `shape` | `round`, `square`, `tapered` or `octagon`. |
+| `width` | Diameter or side at the foot, 0.05 to 2. |
+| `top_width` | Width at the top, or null for the shape's own (the same as `width`, three quarters of it for `tapered`). |
+| `height`, `height_used` | The own height, or null; and the height that applies. |
+| `base`, `capital` | Heights of the plinth and capital blocks, 0 to 2. |
+| `rotation` | Degrees. |
+| `material` | A library material, or null. |
+| `problems` | The build problems about this column. |
+
+### column add
+
+Adds a column.
+
+| Option | Meaning |
+|---|---|
+| `--x <metres>`, `--y <metres>` | Required. The place on the plan. |
+| `--floor <id>` | The floor. Default: the first floor. |
+| `--shape <id>` | Default `round`. |
+| `--width <metres>` | Default 0.3. |
+| `--top-width <metres>` | Width at the top. |
+| `--height <metres>` | Default: the floor's ceiling height. |
+| `--base <metres>`, `--capital <metres>` | Plinth and capital heights. Default 0. |
+| `--rotation <degrees>` | Default 0. |
+| `--material <id>` | A library material. |
+| `--library <folder>` | The library the material is checked in. Default: the one in the settings. |
+
+```
+plynth column add --x 1 --y 1
+plynth column add --x 4 --y 1 --shape tapered --width 0.4 --base 0.2 --capital 0.2
+```
+
+An unknown floor is `not_found`, an unknown shape or a value out of range `invalid_value`. The answer is the column entry.
+
+### column set
+
+Changes a column. Give its id and at least one option of `column add` except `--floor`. What you leave out stays. `--top-width none`, `--height none` and `--material none` clear the value. All changes are one step. An unknown column is `not_found`.
+
+```
+plynth column set cl1 --x 2 --y 1.5 --shape square
+```
+
+### column remove
+
+Removes a column. An unknown column is `not_found`.
+
+```
+plynth column remove cl1
+```
+
+### column list
+
+Lists the columns of every floor, or of one floor with `--floor <id>`, and the column shapes, as `{"columns":[...],"shapes":[{"id":"round","name":"Round"},...]}`.
+
+**Column and open wall problem codes.** The entry lists them, and `build --check` and the build report list them.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `column_inside_wall` | warning | The column's centre lies inside a solid wall. It is built anyway. The `object` is the column. |
+| `column_unknown_shape` | warning | The shape is not registered. The column is left out. |
+| `open_wall_beam_too_deep` | warning | The beam is deeper than the wall is high, so it is cut to the wall's height. The `object` is the wall. |
+| `opening_on_open_wall` | warning | The opening is on an open wall, so it is left out. The `object` is the opening. |
 
 ### Stair cores
 
@@ -3659,6 +3739,8 @@ The stages are `preparing`, `blender` (one line per step, `index` counting from 
 | Code | Severity | Meaning |
 |---|---|---|
 | `opening_does_not_fit` | error | The opening reaches past its wall or the wall's height. It is not cut. The message says how far. |
+| `opening_on_open_wall` | warning | The opening is on an open wall (`wall set --kind open`), so it is left out. The `object` is the opening. |
+| `column_inside_wall`, `column_unknown_shape`, `open_wall_beam_too_deep` | warning | The column and open wall problems listed under `column list`. |
 | `room_not_closed` | error | The room's walls do not close a shape, so it gets no floor and no ceiling. |
 | `outline_failed` | error | An outline of the floor could not be worked out, so its slab or roof would be wrong. The `object` is empty. Report the plan. |
 | `missing_asset` | error | The item's asset is not in the library. The item is left out. |

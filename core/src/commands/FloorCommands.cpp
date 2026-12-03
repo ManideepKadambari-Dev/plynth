@@ -671,6 +671,33 @@ void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std:
         c.wall = mapped(walls, s.wall);
         floor().slatScreens.push_back(std::move(c));
     }
+    for (const Column& k : src.columns) {
+        Column c = k;
+        c.id = fresh(kColumnIdPrefix);
+        floor().columns.push_back(std::move(c));
+    }
+    for (const Pergola& p : src.pergolas) {
+        Pergola c = p;
+        c.id = fresh(kPergolaIdPrefix);
+        floor().pergolas.push_back(std::move(c));
+    }
+    for (const Awning& a : src.awnings) {
+        Awning c = a;
+        c.id = fresh(kAwningIdPrefix);
+        c.wall = mapped(walls, a.wall);
+        floor().awnings.push_back(std::move(c));
+    }
+    for (const FacadeBand& b : src.bands) {
+        FacadeBand c = b;
+        c.id = fresh(kBandIdPrefix);
+        for (Id& wall : c.walls) wall = mapped(walls, wall);
+        floor().bands.push_back(std::move(c));
+    }
+    for (const LightWell& w : src.lightWells) {
+        LightWell c = w;
+        c.id = fresh(kLightWellIdPrefix);
+        floor().lightWells.push_back(std::move(c));
+    }
 }
 
 }

@@ -56,6 +56,8 @@ struct SetOptions {
     std::optional<double> thickness;
     std::optional<double> bulge;
     std::string height; // a number in metres, or "none" to use the ceiling height
+    std::string kind;   // solid or open
+    std::string beam;   // a number in metres, or "none"
 };
 
 struct RemoveOptions {
@@ -211,12 +213,23 @@ bool parseHeight(const std::string& text, std::optional<double>& height) {
 // others unapplied.
 Answer wallSet(const RunContext& context, const SetOptions& options) {
     const std::string name = "wall set";
-    if (!options.thickness && !options.bulge && options.height.empty()) {
-        return badArguments(name, "bad_arguments", "Give at least one of --thickness, --height and --bulge.");
+    if (!options.thickness && !options.bulge && options.height.empty() && options.kind.empty() && options.beam.empty()) {
+        return badArguments(name, "bad_arguments", "Give at least one of --thickness, --height, --bulge, --kind and --beam.");
     }
     std::optional<double> height;
     if (!options.height.empty() && !parseHeight(options.height, height)) {
         return badArguments(name, "bad_arguments", "The height must be a number in metres, or none.");
+    }
+    std::optional<WallKind> kind;
+    if (!options.kind.empty()) {
+        kind = wallKindFromName(options.kind);
+        if (!kind) {
+            return badArguments(name, "bad_arguments", "--kind is solid or open.");
+        }
+    }
+    std::optional<double> beam;
+    if (!options.beam.empty() && !parseHeight(options.beam, beam)) {
+        return badArguments(name, "bad_arguments", "The beam must be a number in metres, or none.");
     }
     return editProject(name, context, options.project, [&](Document& document) {
         auto group = std::make_unique<CommandGroup>("Change wall");
@@ -228,6 +241,15 @@ Answer wallSet(const RunContext& context, const SetOptions& options) {
         }
         if (!options.height.empty()) {
             group->add(std::make_unique<SetWallHeightCommand>(options.id, height));
+        }
+        if (kind || !options.beam.empty()) {
+            const Floor* floor = findFloorContaining(document.plan(), options.id);
+            const Wall* current = floor == nullptr ? nullptr : findWall(*floor, options.id);
+            if (current == nullptr) {
+                return failure(name, fail(ErrorCode::NotFound, "There is no wall " + options.id + "."));
+            }
+            group->add(std::make_unique<SetWallKindCommand>(options.id, kind.value_or(current->kind),
+                                                            options.beam.empty() ? current->beam : beam));
         }
         Answer failed;
         if (!runCommand(name, document, std::move(group), failed)) {
@@ -366,6 +388,11 @@ std::vector<CommandSpec> wallCommands() {
                        "to the right of the wall's direction. 0 straightens it.")
             ->type_name("metres");
         sub.add_option("--height", options->height, "Own height of the wall in metres, or none to use the ceiling height.")
+            ->type_name("metres|none");
+        sub.add_option("--kind", options->kind,
+                       "What the wall is built as: solid, or open for a side with no wall, only columns and an optional beam.")
+            ->type_name("solid|open");
+        sub.add_option("--beam", options->beam, "Depth of a beam along the top of an open wall in metres, or none.")
             ->type_name("metres|none");
         return [options](const RunContext& context) { return wallSet(context, *options); };
     };

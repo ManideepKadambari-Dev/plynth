@@ -51,7 +51,8 @@ inline constexpr double kCanopySupportReach = 0.3;
 // and refuses an outline that crosses itself. InvalidValue with a plain sentence.
 Status checkCanopy(const Canopy& canopy);
 
-// The posts that hold a canopy up: the generator items of its floor (columns, posts, brackets) whose centre lies
+// The posts that hold a canopy up: the generator items of its floor (columns, posts, brackets), then its floor's columns
+// (Columns.h), whose centre lies
 // inside the canopy's outline grown by kCanopySupportReach, in the floor's item order. The build reports
 // canopy_unsupported when there are none and no wall or deck lies under it within the same reach. Empty for an
 // outline with fewer than three points.

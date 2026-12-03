@@ -1,0 +1,1 @@
+#include "AwningGroup.h"

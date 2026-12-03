@@ -22,6 +22,11 @@ add_library(plynth_cli STATIC
     src/commands/SlatScreenCommands.cpp
     src/commands/StairCoreCommands.cpp
     src/commands/FlatCommands.cpp
+    src/commands/ColumnCommands.cpp
+    src/commands/PergolaCommands.cpp
+    src/commands/AwningCommands.cpp
+    src/commands/FacadeTrimCommands.cpp
+    src/commands/BelowGroundCommands.cpp
     src/commands/DeckCommands.cpp
     src/commands/CladdingCommands.cpp
     src/commands/FloorCommands.cpp

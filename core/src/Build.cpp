@@ -461,6 +461,8 @@ std::optional<Vec2> problemPosition(const Plan& plan, const BuildProblem& proble
         return std::nullopt;
     }
 
+    if (const Column* column = findColumn(*floor, problem.object)) return Vec2{column->x, column->y};
+
     if (const Point* p = findPoint(*floor, problem.object)) return positionOf(*p);
     if (const Wall* w = findWall(*floor, problem.object)) return middleOfWall(*floor, *w);
     if (const Opening* o = findOpening(*floor, problem.object)) {

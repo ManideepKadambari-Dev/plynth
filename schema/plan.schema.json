@@ -116,7 +116,117 @@
         "dormers": { "description": "Dormers in the pitched roofs of this floor's roof sections.", "type": "array", "items": { "$ref": "#/definitions/dormer" }, "default": [] },
         "light_strips": { "type": "array", "items": { "$ref": "#/definitions/lightStrip" }, "default": [] },
         "slat_screens": { "description": "Screens of slats standing in front of walls of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/slatScreen" }, "default": [] },
-        "flats": { "description": "Named groups of rooms with one front door. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/flat" }, "default": [] }
+        "flats": { "description": "Named groups of rooms with one front door. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/flat" }, "default": [] },
+        "columns": { "description": "Columns standing on this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/column" }, "default": [] },
+        "pergolas": { "description": "Pergolas on this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/pergola" }, "default": [] },
+        "awnings": { "description": "Awnings on walls of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/awning" }, "default": [] },
+        "bands": { "description": "Bands and cornices along the outside faces of this floor's walls. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/band" }, "default": [] },
+        "light_wells": { "description": "Light wells beside this floor, for a floor below ground. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/lightWell" }, "default": [] }
+      }
+    },
+    "column": {
+      "description": "A column standing on a floor. shape is an entry of the column shape registry (round, square, tapered, octagon). width is the diameter or side at the foot, top_width the width at the top for tapering shapes (null: width). height null: the floor's ceiling height. base and capital are the heights of a plinth block and a capital block, 0 for none. rotation is in degrees.",
+      "type": "object",
+      "required": ["id", "x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "x": { "$ref": "#/definitions/metres" },
+        "y": { "$ref": "#/definitions/metres" },
+        "shape": { "$ref": "#/definitions/name", "default": "round" },
+        "width": { "$ref": "#/definitions/positiveMetres", "default": 0.3 },
+        "top_width": { "oneOf": [ { "$ref": "#/definitions/positiveMetres" }, { "type": "null" } ], "default": null },
+        "height": { "oneOf": [ { "$ref": "#/definitions/positiveMetres" }, { "type": "null" } ], "default": null },
+        "base": { "$ref": "#/definitions/nonNegativeMetres", "default": 0 },
+        "capital": { "$ref": "#/definitions/nonNegativeMetres", "default": 0 },
+        "rotation": { "type": "number", "default": 0 },
+        "material": { "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "pergola": {
+      "description": "A pergola: posts, beams along the outline and rafters across it, open above. height is the underside of the beams above the floor's level. direction is the way the rafters run, in degrees like a roof's (null: automatic). post_spacing is the most distance between posts along a free edge. slat_spacing is the gap of battens across the rafters, 0 for none. Edges within 0.3 m of an outer wall face get a ledger on the wall instead of posts.",
+      "type": "object",
+      "required": ["id", "outline"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "outline": { "$ref": "#/definitions/outline" },
+        "height": { "$ref": "#/definitions/positiveMetres", "default": 2.6 },
+        "direction": { "oneOf": [ { "type": "number" }, { "type": "null" } ], "default": null },
+        "post_shape": { "$ref": "#/definitions/name", "default": "square" },
+        "post_width": { "$ref": "#/definitions/positiveMetres", "default": 0.15 },
+        "post_spacing": { "$ref": "#/definitions/positiveMetres", "default": 3.0 },
+        "beam_depth": { "$ref": "#/definitions/positiveMetres", "default": 0.2 },
+        "beam_width": { "$ref": "#/definitions/positiveMetres", "default": 0.1 },
+        "rafter_depth": { "$ref": "#/definitions/positiveMetres", "default": 0.15 },
+        "rafter_width": { "$ref": "#/definitions/positiveMetres", "default": 0.05 },
+        "rafter_spacing": { "$ref": "#/definitions/positiveMetres", "default": 0.4 },
+        "slat_spacing": { "$ref": "#/definitions/nonNegativeMetres", "default": 0 },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "post_material": { "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "awning": {
+      "description": "An awning on one face of a wall. start and end are measured along the wall like a slat screen's (null: the whole wall). height is where it meets the wall, above the floor's level. pitch is in degrees below level. valance is the hanging front strip, 0 for none. style is an entry of the awning style registry (sloped, box, dome).",
+      "type": "object",
+      "required": ["id", "wall", "side"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "wall": { "$ref": "#/definitions/id" },
+        "side": { "enum": ["left", "right"] },
+        "start": { "oneOf": [ { "$ref": "#/definitions/nonNegativeMetres" }, { "type": "null" } ], "default": null },
+        "end": { "oneOf": [ { "$ref": "#/definitions/positiveMetres" }, { "type": "null" } ], "default": null },
+        "height": { "$ref": "#/definitions/positiveMetres", "default": 2.4 },
+        "projection": { "$ref": "#/definitions/positiveMetres", "default": 1.2 },
+        "pitch": { "type": "number", "default": 20 },
+        "valance": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.2 },
+        "style": { "$ref": "#/definitions/name", "default": "sloped" },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "frame_material": { "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "band": {
+      "description": "A band (a string course at a height) or a cornice (at the top of the walls) along the outside faces of a floor's walls. profile is a trim profile id. height is the bottom above the floor's level (null for a cornice: the wall top). walls lists the walls it runs along (empty: every outside face of the floor's solid walls).",
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "kind": { "enum": ["band", "cornice"], "default": "band" },
+        "profile": { "$ref": "#/definitions/name", "default": "square" },
+        "height": { "oneOf": [ { "$ref": "#/definitions/nonNegativeMetres" }, { "type": "null" } ], "default": null },
+        "profile_height": { "$ref": "#/definitions/positiveMetres", "default": 0.2 },
+        "profile_depth": { "$ref": "#/definitions/positiveMetres", "default": 0.1 },
+        "walls": { "type": "array", "items": { "$ref": "#/definitions/id" }, "uniqueItems": true, "default": [] },
+        "material": { "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "lightWell": {
+      "description": "A light well: an outline on a floor below ground, dug from ground level down to that floor's level (or depth below ground when set), with retaining walls and an optional grating on top.",
+      "type": "object",
+      "required": ["id", "outline"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "outline": { "$ref": "#/definitions/outline" },
+        "depth": { "oneOf": [ { "$ref": "#/definitions/positiveMetres" }, { "type": "null" } ], "default": null },
+        "wall_thickness": { "$ref": "#/definitions/positiveMetres", "default": 0.2 },
+        "grating": { "type": "boolean", "default": false },
+        "material": { "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "openingSurround": {
+      "description": "A frame standing out from a wall face round an opening: a plain box when profile is null, a moulding swept round the outline when profile names a trim profile. depth is how far it stands out, width the band width seen from the front. side null: the face that looks into no room. bottom false leaves the bottom off.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "depth": { "$ref": "#/definitions/positiveMetres", "default": 0.25 },
+        "width": { "$ref": "#/definitions/positiveMetres", "default": 0.15 },
+        "side": { "oneOf": [ { "enum": ["left", "right"] }, { "type": "null" } ], "default": null },
+        "profile": { "$ref": "#/definitions/optionalName", "default": null },
+        "bottom": { "type": "boolean", "default": true },
+        "material": { "$ref": "#/definitions/optionalName", "default": null }
       }
     },
     "flat": {
@@ -408,6 +518,7 @@
         "to_floor": { "description": "Optional. The floor the stair finally reaches. A flight of the same type, place and width then stands on every floor from this one up to the floor below it, with a hole through every slab in between. Absent: the stair reaches the next floor only.", "$ref": "#/definitions/id" },
         "landing_start": { "description": "Optional. Depth in metres of a flat landing before the first step, at the floor level. Absent: none.", "type": "number", "minimum": 0.6, "maximum": 3 },
         "landing_end": { "description": "Optional. Depth in metres of a flat landing after the last step, at the level reached, inside the hole of the floor above. Absent: none.", "type": "number", "minimum": 0.6, "maximum": 3 },
+        "down": { "description": "Optional. true: the stair descends from this floor to the floor below (or to to_floor, which is then below this floor). Left out when false.", "type": "boolean", "default": false },
         "railing": { "description": "Build the stair's railings.", "type": "boolean", "default": true },
         "asset": {
           "description": "A catalog asset the stair is built from instead of its type's steps; type then says what kind of stair it is. null: the type builds the steps.",
@@ -545,7 +656,9 @@
           "$ref": "#/definitions/optionalName",
           "default": null
         },
-        "cladding": { "type": "array", "items": { "$ref": "#/definitions/cladding" }, "default": [] }
+        "cladding": { "type": "array", "items": { "$ref": "#/definitions/cladding" }, "default": [] },
+        "kind": { "description": "Optional. solid (the default, left out) or open: an open wall bounds rooms and carries the slab and roof but no wall is built.", "enum": ["solid", "open"], "default": "solid" },
+        "beam": { "description": "Optional, open walls only. Depth of a beam under the ceiling along the wall.", "$ref": "#/definitions/positiveMetres" }
       }
     },
     "room": {
@@ -655,7 +768,8 @@
           "description": "Where the middle of the door, window or fill sits across the wall: metres from the wall's centre line toward its right side. null: on the centre line.",
           "oneOf": [ { "type": "number", "minimum": -1, "maximum": 1 }, { "type": "null" } ],
           "default": null
-        }
+        },
+        "surround": { "description": "Optional. A frame standing out from the wall face round the opening. Left out when there is none.", "$ref": "#/definitions/openingSurround" }
       },
       "if": { "properties": { "fit": { "const": "repeat" } }, "required": ["fit"] },
       "then": { "properties": { "type": { "const": "window" } } }

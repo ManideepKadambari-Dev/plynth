@@ -178,6 +178,12 @@ add_executable(plynth_core_tests
     core/CanopyCommandTests.cpp
     core/SlatScreenTests.cpp
     core/FlatTests.cpp
+    core/Plan040ContractTests.cpp
+    core/ColumnTests.cpp
+    core/PergolaTests.cpp
+    core/AwningTests.cpp
+    core/FacadeTrimTests.cpp
+    core/BelowGroundTests.cpp
     core/LightStripTests.cpp
     core/GameplayExportTests.cpp
     core/LicenseExportTests.cpp
