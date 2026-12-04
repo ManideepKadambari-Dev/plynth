@@ -209,7 +209,7 @@ private:
     double markStroke_ = 1.4;
     double keyLightBrightness_ = 1.0;
     double probeExposure_ = 1.0;
-    int aoStrength_ = 35;
+    int aoStrength_ = 0;
     QColor lightColor_ = Qt::white;
     QColor skyTop_ = Qt::lightGray, skyHorizon_ = Qt::lightGray;
     QColor groundHorizon_ = Qt::gray, groundBottom_ = Qt::gray;

@@ -476,7 +476,8 @@ Item {
                 }
             }
             probeExposure: Theme.probeExposure * scene.skyScale
-            aoEnabled: true
+            // Screen space occlusion has no blur, so it draws blocky view dependent patches on flat walls. A strength of 0 keeps it off.
+            aoEnabled: Theme.aoStrength > 0
             aoStrength: Theme.aoStrength
             aoDistance: 0.25
             aoSoftness: 30
