@@ -508,7 +508,11 @@ Item {
             visible: scene.sunScale > 0
             castsShadow: scene.shadows
             shadowFactor: 55
-            shadowMapQuality: Light.ShadowMapQualityHigh
+            // One shadow map over the whole view left blocky soft patches on large walls; cascades keep it sharp near
+            // the camera.
+            shadowMapQuality: Light.ShadowMapQualityVeryHigh
+            csmNumSplits: 3
+            csmBlendRatio: 0.05
             softShadowQuality: Light.PCF8
             shadowMapFar: Math.max(root.distance * 4, root.farReach * 1.2) + 10
             shadowBias: root.shadowBias
