@@ -12,9 +12,9 @@ from .starter_level import make_movable
 GAMEPLAY_SUFFIX = "_gameplay.json"
 GAMEPLAY_FORMAT = "plynth-gameplay"
 CM = 100.0
-# Blender gives a strip piece's power in watts. A perfect light source makes 683 lumens from a watt; a white LED
-# strip turns about 15 percent of that into light, so one watt becomes about 100 lumens.
-LUMENS_PER_WATT = 683.0 * 0.15
+# Blender gives a strip piece's power in watts as Blender's own light power. At 100 lumens a watt the night test
+# picture blew out, so one Blender watt becomes 10 lumens, which matches how bright the strips look in Blender.
+LUMENS_PER_WATT = 10.0
 # The light reaches as far as it still gives this much light (lux) straight in front, within the limits below.
 REACH_LUX = 5.0
 MIN_RADIUS_CM = 200.0
