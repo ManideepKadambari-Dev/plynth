@@ -114,6 +114,7 @@ plynth::Status renderShot(const plynth::RenderShot& shot, std::stop_token stop)
     if (parts.isEmpty())
         parts.append(ModelView::Part{QUrl::fromLocalFile(QString::fromStdWString(plan.fbx.wstring())), 0, false});
 
+    view->setLighting(plan.lighting);
     view->setAngle(plan.options.yaw.value_or(45.0), plan.options.pitch.value_or(25.0));
     view->setParts(parts, low, high);
     QSet<int> hidden;

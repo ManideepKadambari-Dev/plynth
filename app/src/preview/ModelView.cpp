@@ -6,6 +6,7 @@
 #include <plynth/core/Build.h>
 #include <plynth/core/BuildPreview.h>
 
+#include <QFileInfo>
 #include <QDebug>
 #include <QImageReader>
 #include <QQmlContext>
@@ -86,7 +87,10 @@ ModelView::ModelView(bool interactive, bool shadows, QWidget* parent, double ort
         if (state_ == State::Ready && framesSinceLoad_ < kFramesAfterLoad && ++framesSinceLoad_ == kFramesAfterLoad)
             emit pictureDrawn();
     });
-    setSource(QUrl(QStringLiteral("qrc:/qml/BuildScene.qml")));
+    // PLYNTH_DEV_SCENE can name a BuildScene.qml on disk, so the 3D view can be tuned without a rebuild.
+    const QString devScene = qEnvironmentVariable("PLYNTH_DEV_SCENE");
+    setSource(!devScene.isEmpty() && QFileInfo::exists(devScene) ? QUrl::fromLocalFile(devScene)
+                                                                 : QUrl(QStringLiteral("qrc:/qml/BuildScene.qml")));
     if (status() == QQuickWidget::Error) {
         state_ = State::Failed;
         error_ = tr("The 3D view could not start.");
@@ -300,7 +304,12 @@ void ModelView::clearModel(const QString& emptyText)
 // Turns the key light to the sun's place and sets how strong the sun and the sky light are.
 void ModelView::setLighting(const plynth::Lighting& lighting)
 {
-    const plynth::ResolvedLighting light = plynth::resolveLighting(lighting);
+    setLighting(plynth::resolveLighting(lighting));
+}
+
+// Same, from lighting that is already worked out, as a render has it.
+void ModelView::setLighting(const plynth::ResolvedLighting& light)
+{
     // Build world is X plan x, Y minus plan y, Z up. The scene is X right, Y up, Z toward the front of the plan.
     const double x = light.direction[0];
     const double y = light.direction[2];

@@ -96,6 +96,7 @@ public:
     // Lights the scene like the project does: the key light turns to the sun's place, its brightness follows the
     // sun's strength and the sky light follows the sky's strength. A view that never gets this keeps its fixed light.
     void setLighting(const plynth::Lighting& lighting);
+    void setLighting(const plynth::ResolvedLighting& light);
     // The key light's rotation in degrees, and the factors for its brightness and the sky light's exposure.
     QVector3D sunEuler() const { return sunEuler_; }
     double sunScale() const { return sunScale_; }
