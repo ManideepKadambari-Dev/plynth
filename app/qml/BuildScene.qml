@@ -508,8 +508,14 @@ Item {
             visible: scene.sunScale > 0
             castsShadow: scene.shadows
             shadowFactor: 55
-            shadowMapQuality: Light.ShadowMapQualityHigh
-            softShadowQuality: Light.PCF8
+            // Soft (PCF) sampling reads shadow map texels far from the pixel. On a wall that is tilted to the sun
+            // those texels belong to other objects, so the wall showed pale and dark rectangles and lost real
+            // shadows. Hard shadows compare only the pixel's own texel, which is correct. Cascades keep the map
+            // sharp near the camera.
+            shadowMapQuality: Light.ShadowMapQualityVeryHigh
+            csmNumSplits: 3
+            csmBlendRatio: 0.05
+            softShadowQuality: Light.Hard
             shadowMapFar: Math.max(root.distance * 4, root.farReach * 1.2) + 10
             shadowBias: root.shadowBias
         }

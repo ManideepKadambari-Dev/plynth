@@ -42,6 +42,12 @@ public:
     void refresh();
     // The controls that are turned off while the project is read only.
     const std::vector<QWidget*>& editors() const { return editors_; }
+    // The frame picked in the wall page's frame list, or empty.
+    plynth::Id pickedFrameId() const { return pickedPlanFrame() ? pickedFrame_ : plynth::Id(); }
+
+signals:
+    // The user picked another frame in the list.
+    void picked();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

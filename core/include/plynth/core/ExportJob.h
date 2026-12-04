@@ -80,7 +80,7 @@ using Json = nlohmann::ordered_json;
 //                "instances_file": null or "Flat_Instances.fbx",
 //                "floors": [{"id": "f1", "bottom": 0.0, "top": 3.0}],
 //                "translucent_slots": ["Living_Glass", "Glass_o3"]},
-//    "texture_budget": {"max_size": 2048, "small_item_max_size": 1024, "small_item_size": 0.5},
+//    "texture_budget": {"max_size": 2048 or null, "small_item_max_size": 1024 or null, "small_item_size": 0.5},
 //    "force": false, "write": true,
 //    "kit": null or {"file": "Flat_Kit.fbx", "fill_openings": true,
 //                    "bevel": {"width": 0.01, "segments": 2},
@@ -94,8 +94,10 @@ using Json = nlohmann::ordered_json;
 // shaping is ExportSettings::shaping; floors are the plan's floors, bottom the elevation and top the elevation
 // plus the ceiling height, in plan order; translucent_slots are the shared and part slot names whose material is
 // translucent by exportMaterialSet's blend rule (ExportMaterials.h), so the worker and the materials file agree;
-// instances_file is exportFileStem + kInstancesFileSuffix when instances is on, else null. texture_budget comes
-// from the project's budget, small_item_size is kSmallItemSize.
+// instances_file is exportFileStem + kInstancesFileSuffix when instances is on, else null. shaping also gets
+// "nanite", "lod_count", "collision" and "extras" from the quality target, each only when it differs from the
+// full target's (true, kDefaultLodCount, "simple", none). texture_budget comes from the project's budget, a cap of
+// null meaning full size; small_item_size is kSmallItemSize.
 //
 // What the worker does, in order (blender/plynth/exporting/, one registered step per file):
 //   open_blend      opens blend_file; no mesh with a plynth_kind in it is no_geometry
@@ -158,11 +160,13 @@ using Json = nlohmann::ordered_json;
 //                   ceiling, roof and stair objects only, a face goes when every sample point of it is covered by
 //                   an opaque face within hidden_face_gap, or lies inside a closed solid. A face partly hidden
 //                   stays whole. Counts the faces it removed
-//   textures        as above, and: a picture larger than its cap is written at the cap, sides go to a power of two,
-//                   the cap is texture_budget.small_item_max_size for pictures only small items use and max_size
+//   textures        as above, and: with a cap set, a picture larger than it is written at the cap and sides go
+//                   to a power of two (no cap: every picture keeps its size), the cap is texture_budget.small_item_max_size for pictures only small items use and max_size
 //                   for the rest, files of the same content are written once, and with shaping.pack_orm a
 //                   material with two or more of its occlusion, roughness and metallic maps gets one
-//                   <prefix><Material>_ORM.png in place of those maps. Source pictures are never changed
+//                   <prefix><Material>_ORM.png in place of those maps, packed without loss: at the largest size
+//                   of its maps (then capped like any picture), no map made smaller, 16 bits a channel when a map
+//                   has more than 8, a missing map filled with its constant. Source pictures are never changed
 //   finish_objects  for unreal, with shaping.split_by_floor each joined group is one mesh per floor
 //                   (<group mesh>_<floor id>), with shaping.translucent_apart faces with a slot of
 //                   translucent_slots go to <name>_Glass, and with max_mesh_slots above 0 a mesh with more slots

@@ -143,8 +143,10 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         info->ptMaxPosition.y = work.top - full.top;
         info->ptMaxSize.x = work.right - work.left;
         info->ptMaxSize.y = work.bottom - work.top;
-        info->ptMaxTrackSize.x = full.right - full.left;
-        info->ptMaxTrackSize.y = full.bottom - full.top;
+        const bool zoomed = IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd);
+        const RECT& limit = zoomed ? work : full;
+        info->ptMaxTrackSize.x = limit.right - limit.left;
+        info->ptMaxTrackSize.y = limit.bottom - limit.top;
         const qreal ratio = window.devicePixelRatioF();
         info->ptMinTrackSize.x = (std::min)(qRound(window.minimumWidth() * ratio), static_cast<int>(work.right - work.left));
         info->ptMinTrackSize.y = (std::min)(qRound(window.minimumHeight() * ratio), static_cast<int>(work.bottom - work.top));
@@ -155,14 +157,24 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         auto* pos = reinterpret_cast<WINDOWPOS*>(msg->lParam);
         RECT work{};
         RECT full{};
-        const bool moves = !(pos->flags & SWP_NOMOVE);
-        const bool sizes = !(pos->flags & SWP_NOSIZE);
-        if ((moves || sizes) && IsZoomed(msg->hwnd) && monitorAreas(msg->hwnd, work, full)) {
+        const bool hides = (pos->flags & SWP_HIDEWINDOW) != 0;
+        if (!hides && IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && monitorAreas(msg->hwnd, work, full)) {
             pos->x = work.left;
             pos->y = work.top;
             pos->cx = work.right - work.left;
             pos->cy = work.bottom - work.top;
             pos->flags &= ~(SWP_NOMOVE | SWP_NOSIZE);
+        }
+        return false;
+    }
+    case WM_WINDOWPOSCHANGED: {
+        RECT work{};
+        RECT full{};
+        RECT now{};
+        if (IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && IsWindowVisible(msg->hwnd) && monitorAreas(msg->hwnd, work, full)
+            && GetWindowRect(msg->hwnd, &now) && !EqualRect(&now, &work)) {
+            SetWindowPos(msg->hwnd, nullptr, work.left, work.top, work.right - work.left, work.bottom - work.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         }
         return false;
     }

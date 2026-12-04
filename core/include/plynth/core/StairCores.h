@@ -47,9 +47,31 @@ inline constexpr double kMaxCoreDoorHeight = 4.0;
 // The wall left at each end of the door's edge, beyond half the thickness of the walls that meet there.
 inline constexpr double kCoreDoorMargin = 0.1;
 
+// Lifts (issue 112, plan 0.4.1). A core of kind Lift is a lift shaft: the same walls and shaft through the range of
+// floors, plus a pit of pitDepth below the lowest floor's level, an overrun of overrun above the highest floor's
+// ceiling through its roof, a lift door on each floor and, when car is set, a car at the lowest floor. In the build
+// copy a lift has no rooms (the shaft stays open from the pit to the overrun) and its doors are plain openings. The
+// slab under the lowest floor (when there is a pit and a floor below) and the slab above the highest floor (when
+// there is an overrun) get the shaft cut through them too.
+//
+// The part maker "lift_shafts" (order 26, kind "lift_shaft", group "structure") makes one part per lift and floor of
+// its range, <floor>_<core>_Lift: on each floor the lift door in its opening (a frame and two closed leaves, in the
+// Lift_Door slot with the neutral look of a handle), on the lowest floor the pit (walls and floor under the core's
+// outline, down to pitDepth below the level) and the car (a box inside the shaft, in the Lift_Car slot), on the
+// highest floor the overrun (walls from the top of the slab above to overrun above the ceiling, and a lid), with
+// roof cuts where the overrun passes through the roofs of that floor. Pit and overrun walls use the core's
+// material. The lift_door role (fit Box in each floor's door) and the car role (fit Box inside the shaft) take a
+// library asset (PartAssets.h); Plynth's door or car is built when none is set or it cannot fit.
+inline constexpr double kMaxPitDepth = 3.0;  // metres, 0 for no pit
+inline constexpr double kMaxOverrun = 6.0;   // metres, 0 for no overrun
+inline constexpr double kLiftLidThickness = 0.2;
+inline constexpr double kLiftCarGap = 0.05;      // between the car and the shaft walls
+inline constexpr double kLiftCarHeadroom = 0.3;  // the car is this much higher than the door
+
 // Checks the values of a core as plain sentences, with where starting at path (empty: no where). The outline
 // has at least three finite points and more than 0.01 square metres, the ranges above, doorEdge is an edge of
-// the outline, both floors are named, the material is a well formed name. These are the rules of plan.json.
+// the outline, both floors are named, the material is a well formed name, pitDepth and overrun from 0 to
+// kMaxPitDepth and kMaxOverrun. These are the rules of plan.json.
 // Whether the outline crosses itself and whether the floors exist are not checked here (stairCoreProblems).
 Status checkStairCoreValues(const StairCore& core, const std::string& path);
 
@@ -87,8 +109,8 @@ std::vector<StairCoreProblem> stairCoreProblems(const Plan& plan);
 // largest piece. Empty when nothing is left.
 std::vector<Vec2> stairCoreShaft(const StairCore& core);
 
-// The shafts that cut the slab above the floor at floorIndex, plan metres, one ring each. Cores that are not
-// built (problems) cut nothing.
+// The shafts that cut the slab above the floor at floorIndex, plan metres, one ring each, with the extra slabs of
+// lifts above. Cores that are not built (problems) cut nothing.
 std::vector<std::vector<Vec2>> stairCoreShafts(const Plan& plan, std::size_t floorIndex);
 
 // The same as world polygons (anticlockwise outline, no holes), for cutting room floors and ceilings.

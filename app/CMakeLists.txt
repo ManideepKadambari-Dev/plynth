@@ -120,6 +120,8 @@ add_executable(plynth WIN32
     src/panels/ExportPanel.cpp
     src/panels/ExportBudgetGroup.h
     src/panels/ExportBudgetGroup.cpp
+    src/panels/QualityCheckGroup.h
+    src/panels/QualityCheckGroup.cpp
     src/panels/ExportSlotsList.h
     src/panels/ExportSlotsList.cpp
     src/panels/ExportGroupsList.h
@@ -134,6 +136,8 @@ add_executable(plynth WIN32
     src/panels/FinishGroups.cpp
     src/panels/LightingGroup.h
     src/panels/LightingGroup.cpp
+    src/panels/LookGroup.h
+    src/panels/LookGroup.cpp
     src/panels/FurnishGroup.h
     src/panels/FurnishGroup.cpp
     src/panels/FlatsGroup.h
@@ -142,6 +146,10 @@ add_executable(plynth WIN32
     src/panels/SlatScreenGroup.cpp
     src/panels/StairCoreGroup.h
     src/panels/StairCoreGroup.cpp
+    src/panels/CurtainWallGroup.h
+    src/panels/CurtainWallGroup.cpp
+    src/panels/RuinGroup.h
+    src/panels/RuinGroup.cpp
     src/panels/ColumnGroup.h
     src/panels/ColumnGroup.cpp
     src/panels/PergolaGroup.h
@@ -164,6 +172,8 @@ add_executable(plynth WIN32
     src/panels/OpeningAssetPicker.cpp
     src/panels/IntegrationsPanel.h
     src/panels/IntegrationsPanel.cpp
+    src/panels/BayWindowGroup.h
+    src/panels/BayWindowGroup.cpp
     src/panels/PropertiesPanel.h
     src/panels/PropertiesPanel.cpp
     src/panels/ItemLookGroup.h
@@ -172,10 +182,14 @@ add_executable(plynth WIN32
     src/panels/RailingGroup.cpp
     src/panels/StairAssetGroup.h
     src/panels/StairAssetGroup.cpp
+    src/panels/PartAssetGroup.h
+    src/panels/PartAssetGroup.cpp
     src/panels/RightPanel.h
     src/panels/RightPanel.cpp
     src/panels/ToolStrip.h
     src/panels/ToolStrip.cpp
+    src/panels/SurfaceUvGroup.h
+    src/panels/SurfaceUvGroup.cpp
     src/tools/FurnitureTool.h
     src/tools/FurnitureTool.cpp
     src/tools/SlatScreenTool.h
@@ -184,6 +198,8 @@ add_executable(plynth WIN32
     src/tools/ColumnTool.cpp
     src/tools/AwningTool.h
     src/tools/AwningTool.cpp
+    src/tools/TowerTool.h
+    src/tools/TowerTool.cpp
     src/tools/CanopyTool.h
     src/tools/CanopyTool.cpp
     src/tools/DeckTool.h
@@ -213,6 +229,10 @@ add_executable(plynth WIN32
     src/tools/SelectTool.h
     src/tools/SelectTool.cpp
     src/tools/SelectRoomMenu.cpp
+    src/tools/BayWindowTool.h
+    src/tools/BayWindowTool.cpp
+    src/tools/CornerWindowTool.h
+    src/tools/CornerWindowTool.cpp
     src/tools/Tool.h
     src/tools/ToolController.h
     src/tools/ToolController.cpp

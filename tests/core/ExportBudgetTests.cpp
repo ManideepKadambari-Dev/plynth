@@ -61,8 +61,8 @@ TEST_CASE("the default budget is the agreed one and passes its own check", "[cor
 {
     const ExportBudget b;
     CHECK(b.materials == 16);
-    CHECK(b.textureSize == 2048);
-    CHECK(b.smallItemTextureSize == 1024);
+    CHECK_FALSE(b.textureSize.has_value());
+    CHECK_FALSE(b.smallItemTextureSize.has_value());
     CHECK(b.buildingTriangles == 3000000);
     CHECK(b.itemTriangles == 150000);
     CHECK(checkExportBudget(b).ok());
@@ -95,8 +95,12 @@ TEST_CASE("checkExportBudget refuses every bad number with a sentence", "[core][
     refused([](ExportBudget& b) { b.smallItemTextureSize = 100; });
     refused([](ExportBudget& b) { b.smallItemTextureSize = 64; });
     refused([](ExportBudget& b) { b.smallItemTextureSize = 16384; });
-    refused([](ExportBudget& b) { b.smallItemTextureSize = 4096; });
-    CHECK(checkChanged([](ExportBudget& b) { b.smallItemTextureSize = b.textureSize; }).ok());
+    refused([](ExportBudget& b) { b.textureSize = 2048; b.smallItemTextureSize = 4096; });
+    CHECK(checkChanged([](ExportBudget& b) { b.textureSize = 2048; b.smallItemTextureSize = b.textureSize; }).ok());
+    // A cap left empty is full size, so a small item cap alone or a texture cap alone is fine.
+    CHECK(checkChanged([](ExportBudget& b) { b.smallItemTextureSize = 4096; }).ok());
+    CHECK(checkChanged([](ExportBudget& b) { b.textureSize = 512; }).ok());
+    CHECK(checkChanged([](ExportBudget& b) { b.textureSize.reset(); b.smallItemTextureSize.reset(); }).ok());
 
     refused([](ExportBudget& b) { b.buildingTriangles = 999; });
     refused([](ExportBudget& b) { b.buildingTriangles = 1000000001LL; });
@@ -115,7 +119,7 @@ TEST_CASE("the budget round trips through project.json and matches the schema", 
     settings.name = "Games";
     settings.budget = everyFieldBudget();
     const Json json = settingsToJson(settings);
-    CHECK(json["version"] == 8);
+    CHECK(json["version"] == 9);
     CHECK(json["budget"]["materials"] == 24);
     CHECK(json["budget"]["texture_size"] == 4096);
     CHECK(json["budget"]["small_item_texture_size"] == 512);
@@ -138,14 +142,54 @@ TEST_CASE("the default budget is always written and matches the schema", "[core]
     const Json json = settingsToJson(settings);
     REQUIRE(json.contains("budget"));
     CHECK(json["budget"]["materials"] == 16);
-    CHECK(json["budget"]["texture_size"] == 2048);
-    CHECK(json["budget"]["small_item_texture_size"] == 1024);
+    CHECK(json["budget"]["texture_size"].is_null());
+    CHECK(json["budget"]["small_item_texture_size"].is_null());
     CHECK(json["budget"]["building_triangles"] == 3000000);
     CHECK(json["budget"]["item_triangles"] == 150000);
     CHECK(schemaProblem("project.schema.json", plain(json)) == "");
     const SettingsRead read = settingsFromJson(json);
     test::requireOk(read.status);
     CHECK(read.settings.budget == ExportBudget{});
+}
+
+TEST_CASE("texture caps of null are full size, and a saved cap is kept as the user's choice", "[core][json][budget]")
+{
+    const SettingsRead nulls = readChanged([](Json& j) {
+        j["budget"]["texture_size"] = nullptr;
+        j["budget"]["small_item_texture_size"] = nullptr;
+    });
+    test::requireOk(nulls.status);
+    CHECK_FALSE(nulls.settings.budget.textureSize.has_value());
+    CHECK_FALSE(nulls.settings.budget.smallItemTextureSize.has_value());
+
+    const SettingsRead missing = readChanged([](Json& j) {
+        j["budget"].erase("texture_size");
+        j["budget"].erase("small_item_texture_size");
+    });
+    test::requireOk(missing.status);
+    CHECK(missing.settings.budget == ExportBudget{});
+
+    // The old caps stay as they are until the release migration turns them into full size.
+    const SettingsRead old = readChanged([](Json& j) {
+        j["budget"]["texture_size"] = 2048;
+        j["budget"]["small_item_texture_size"] = 1024;
+    });
+    test::requireOk(old.status);
+    CHECK(old.settings.budget.textureSize == 2048);
+    CHECK(old.settings.budget.smallItemTextureSize == 1024);
+    CHECK(settingsToJson(old.settings)["budget"]["texture_size"] == 2048);
+
+    ProjectSettings onlySmall;
+    onlySmall.name = "Small";
+    onlySmall.budget.smallItemTextureSize = 512;
+    const Json json = settingsToJson(onlySmall);
+    CHECK(json["budget"]["texture_size"].is_null());
+    CHECK(json["budget"]["small_item_texture_size"] == 512);
+    CHECK(schemaProblem("project.schema.json", plain(json)) == "");
+    const SettingsRead back = settingsFromJson(json);
+    test::requireOk(back.status);
+    CHECK(back.settings.budget == onlySmall.budget);
+    CHECK(settingsToJson(back.settings) == json);
 }
 
 TEST_CASE("a format 8 project without budget reads the defaults", "[core][json][budget]")
@@ -186,7 +230,8 @@ TEST_CASE("a bad budget in project.json is refused with its place", "[core][json
     refused([](Json& j) { j["budget"]["materials"] = "many"; }, "/budget/materials");
     refused([](Json& j) { j["budget"]["texture_size"] = 1000; }, "/budget");
     refused([](Json& j) { j["budget"]["texture_size"] = 4000000000LL; }, "/budget/texture_size");
-    refused([](Json& j) { j["budget"]["small_item_texture_size"] = 4096; }, "/budget");
+    refused([](Json& j) { j["budget"]["texture_size"] = 2048; j["budget"]["small_item_texture_size"] = 4096; }, "/budget");
+    refused([](Json& j) { j["budget"]["texture_size"] = "full"; }, "/budget/texture_size");
     refused([](Json& j) { j["budget"]["small_item_texture_size"] = -1; }, "/budget/small_item_texture_size");
     refused([](Json& j) { j["budget"]["building_triangles"] = 10; }, "/budget");
     refused([](Json& j) { j["budget"]["item_triangles"] = 3000001; }, "/budget");
@@ -219,7 +264,7 @@ TEST_CASE("a version 7 project opens at 8 with the default budget", "[core][json
     CHECK(read.migrated);
     CHECK(read.settings.budget == ExportBudget{});
     const Json upgraded = settingsToJson(read.settings);
-    CHECK(upgraded["version"] == 8);
+    CHECK(upgraded["version"] == 9);
     CHECK(schemaProblem("project.schema.json", plain(upgraded)) == "");
 }
 
@@ -227,10 +272,37 @@ TEST_CASE("the version 8 fixture carries its budget", "[core][json][budget]")
 {
     const std::string text = test::readTextFile(std::filesystem::path(PLYNTH_FORMATS_DIR) / "project.v8.json");
     REQUIRE_FALSE(text.empty());
-    CHECK(test::schemaProblemForText("project.schema.json", text).empty());
+    CHECK(test::schemaProblemForText("project.v8.schema.json", text).empty());
     const SettingsRead read = settingsFromJson(Json::parse(text));
     test::requireOk(read.status);
     CHECK(read.settings.budget == everyFieldBudget());
+}
+
+TEST_CASE("a version 8 project with the old automatic caps opens at full size and keeps chosen caps", "[core][json][budget][migrate]")
+{
+    ProjectSettings settings;
+    settings.name = "Old";
+    Json json = settingsToJson(settings);
+    json["version"] = 8;
+    json["budget"]["texture_size"] = 2048;
+    json["budget"]["small_item_texture_size"] = 1024;
+    CHECK(schemaProblem("project.v8.schema.json", plain(json)) == "");
+    const SettingsRead read = settingsFromJson(json);
+    test::requireOk(read.status);
+    CHECK(read.fileVersion == 8);
+    CHECK(read.migrated);
+    CHECK_FALSE(read.settings.budget.textureSize);
+    CHECK_FALSE(read.settings.budget.smallItemTextureSize);
+    const Json upgraded = settingsToJson(read.settings);
+    CHECK(upgraded["version"] == 9);
+    CHECK(upgraded["budget"]["texture_size"].is_null());
+    CHECK(schemaProblem("project.schema.json", plain(upgraded)) == "");
+
+    json["budget"]["texture_size"] = 4096;
+    const SettingsRead chosen = settingsFromJson(json);
+    test::requireOk(chosen.status);
+    CHECK(chosen.settings.budget.textureSize == 4096);
+    CHECK(chosen.settings.budget.smallItemTextureSize == 1024);
 }
 
 TEST_CASE("SetExportBudgetCommand replaces the budget and undoes", "[core][budget][command]")

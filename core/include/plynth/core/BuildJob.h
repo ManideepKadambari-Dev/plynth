@@ -13,11 +13,13 @@
 #include "Plan.h"
 #include "Project.h"
 #include "RailingAssets.h"
+#include "Ruins.h"
 #include "Status.h"
 #include "catalog/MaterialInfo.h"
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -43,7 +45,8 @@ using Json = nlohmann::ordered_json;
 //    "assets": [{"id": "sofa", "blend_file": "D:/Library/assets/items/sofa/asset.blend", "collection": "sofa",
 //                "materials": [{"name": "Fabric", "maps": {"base_color": "D:/Library/assets/items/sofa/
 //                               textures/maps/fabric/base_color.png", ..., "opacity": null, "occlusion": null}}]}],
-//    "materials": [{"id": "oak_planks", "tile_size": {"width": 2.0, "height": 2.0},
+//    "materials": [{"id": "oak_planks", "tile_size": {"width": 2.0, "height": 2.0}, ("uv_offset": [u, v],
+//                   "uv_rotation": degrees, only when the material has them)
 //                   "maps": {"base_color": "D:/Library/materials/items/oak_planks/textures/base_color.jpg",
 //                            "normal": "...", "roughness": "...", "metallic": "...",
 //                            "opacity": null, "occlusion": null}}],
@@ -243,7 +246,8 @@ struct BuildSettings {
 // Codes the worker steps report: cut_failed (error), fill_failed (warning, the opening is cut but empty),
 // asset_load_failed (error), bevel_failed (warning, the walls are left sharp), material_failed (warning, a
 // map could not be loaded and the surface got its neutral look), collision_failed (warning, a collision piece
-// or a hull could not be made; object is the room, floor, stair or item). New steps may add codes.
+// or a hull could not be made; object is the room, floor, stair or item), weighted_normals_failed (warning, the
+// look's weighted normals could not be set on an object, which keeps its normals). New steps may add codes.
 // Also found by core: the StairProblem codes of Stairs.h (object the stair), the RoofProblem codes
 // of Roofs.h (object the roof section entry, or empty), and outline_failed (error: an outline of the floor could
 // not be worked out by the rules of Storeys.h, so its slab or roof would be wrong; object empty). Found by the
@@ -263,6 +267,10 @@ struct BuildSettings {
 // missing_material or material_broken with the stair as object, and its slot keeps the asset's material.
 // Railing assets (RailingAssets.h): missing_asset and asset_broken (errors, object the railing, the style's own
 // posts or infill are built) and asset_unmeasured (warning, the same).
+// Part assets (PartAssets.h, fitPartAsset): missing_asset and asset_broken (errors, object the part, Plynth's own
+// piece is built), asset_unmeasured, part_asset_cannot_fit and part_asset_stretched (warnings, the same). A look
+// material that is missing or broken gets missing_material or material_broken with the part as object. A placement
+// with a taken object name or a bad scale gets part_invalid and is left out.
 // Light strips (LightStrips.h): light_strip_stair_missing (error, object the strip), light_strip_stair_asset
 // (warning, the same).
 // Generator items (GeneratorBuild.h): found by core missing_generator, generator_broken (errors),
@@ -312,6 +320,10 @@ struct BuildAsset {
 struct BuildMaterial {
     std::string id;
     TileSize tileSize;
+    // The material's texture placement (MaterialInfo), empty when it has none. Job "uv_offset" and "uv_rotation",
+    // written only when set.
+    std::optional<std::array<double, 2>> uvOffset;
+    std::optional<double> uvRotation;
     std::filesystem::path baseColor;
     std::filesystem::path normal;
     std::filesystem::path roughness;
@@ -472,6 +484,11 @@ struct BuildPlan {
     // are in assets. Problems for them (missing_asset, asset_broken, asset_unmeasured, object the railing) come
     // from the railing maker, so they follow the floor's parts problems.
     std::vector<std::vector<RailingAssetPlacement>> railingAssets;
+    // Plan 0.4.1. The catalog assets the part makers placed for each entry of floors (PartAssets.h), same order, and
+    // the cutters of the ruin's wall breaks for each entry of floors (Ruins.h), same order. Both are empty for a plan
+    // that uses neither.
+    std::vector<std::vector<PartAssetPlacement>> partAssets;
+    std::vector<std::vector<WallBreak>> wallBreaks;
 
     bool operator==(const BuildPlan&) const = default;
 };

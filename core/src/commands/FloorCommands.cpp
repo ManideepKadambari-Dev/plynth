@@ -704,6 +704,14 @@ void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std:
         c.id = fresh(kLightWellIdPrefix);
         floor().lightWells.push_back(std::move(c));
     }
+    for (const BayWindow& b : src.bayWindows) {
+        BayWindow c = b;
+        c.id = fresh(kBayWindowIdPrefix);
+        c.wall = mapped(walls, b.wall);
+        // A range of floors is counted from the floor it was drawn on, so a copy keeps this floor only.
+        c.toFloor.reset();
+        floor().bayWindows.push_back(std::move(c));
+    }
 }
 
 }

@@ -20,6 +20,7 @@ using Json = nlohmann::ordered_json;
 // export report, "plynth export budget" and the Export window show it.
 struct ExportBudgetReport {
     ExportBudget budget;                // the limits it was measured against
+    std::string target = "full";        // the project's quality target when it exported (QualityTargets.h)
     int materials = 0;                  // unique materials of building parts (materials file entries without asset)
     std::vector<std::string> materialNames; // the counted materials by name, sorted, for the budget finding
     int furnitureMaterials = 0;         // unique furniture materials, listed, not counted against the budget
@@ -34,9 +35,32 @@ struct ExportBudgetReport {
     int instanceMeshes = 0;
     int placements = 0;
     long long hiddenFacesRemoved = 0;
+    long long ormSavedBytes = 0;        // texture memory the packed ORM images save (textureMemoryBytes)
 
     bool operator==(const ExportBudgetReport&) const = default;
 };
+
+// The memory one texture takes in an engine before compression: 4 bytes a pixel and a third more for its smaller
+// copies. The budget report uses it to say what packing saves.
+long long textureMemoryBytes(long long pixels);
+
+// One texture the export wrote smaller than its source, because of a texture cap.
+struct ExportTextureReduction {
+    std::string file;
+    int fromWidth = 0;
+    int fromHeight = 0;
+    int toWidth = 0;
+    int toHeight = 0;
+
+    bool operator==(const ExportTextureReduction&) const = default;
+};
+
+// The textures of a report written smaller than their source, sorted by file. Empty when every texture kept its
+// size, which is always so without texture caps.
+std::vector<ExportTextureReduction> reducedTextures(const ExportBudgetReport& report);
+
+// One reduction in plain words: "T_Brick_BaseColor.png from 8192 by 8192 to 2048 by 2048 (each side divided by 4)".
+std::string reductionWords(const ExportTextureReduction& reduction);
 
 // Measures one export. materials is the export's material set when it was worked out (null when the export
 // stopped before), so a checked only export still counts its materials.
@@ -44,10 +68,11 @@ ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportW
                                        const ExportMaterialSet* materials);
 
 // The check "budget", name "Game budget", phase scene. Never fail: warning with one finding for each of: more
-// building materials than the budget (the finding lists them), a texture wider or taller than its cap (only when
-// the worker could not resize it), more drawn triangles than buildingTriangles, an item whose one placement has
-// more than itemTriangles (object the asset id or object name), a mesh with more slots than maxMeshSlots when the
-// shaping set one. Pass with "Within the game budget: 12 of 16 materials, 1.2 million of 3 million triangles."
+// building materials than the budget (the finding lists them), a texture wider or taller than its cap when a cap
+// is set (only when the worker could not resize it), more drawn triangles than buildingTriangles, an item whose
+// one placement has more than itemTriangles (object the asset id or object name), a mesh with more slots than
+// maxMeshSlots when the shaping set one. Pass with "Within the game budget: 12 of 16 materials, 1.2 million of 3
+// million triangles." Either message then says how many textures the caps made smaller, when any.
 QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportShaping& shaping);
 
 // The report's "budget" object, schema/export-report.schema.json:
@@ -58,6 +83,9 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
 //    "texture_bytes": 52000000, "drawn_triangles": 1200000, "unique_triangles": 400000,
 //    "items": [{"name", "kind", "placed", "instanced", "small", "triangles"}],
 //    "instance_meshes": 14, "placements": 96, "hidden_faces_removed": 1340}
+// texture_size and small_item_texture_size are null for full size. Written only when they apply: "target" when
+// it is not "full", "reduced": [{"file", "from": [w, h], "to": [w, h]}] when a cap made a texture smaller,
+// "source_pixels" on a packed texture, and "orm_saved_bytes" when an image was packed.
 Json exportBudgetToJson(const ExportBudgetReport& report);
 
 // Reads it back. Empty when the object is missing (a report from before this field); BadFile through status

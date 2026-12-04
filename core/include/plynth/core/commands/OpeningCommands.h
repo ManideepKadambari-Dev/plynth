@@ -3,7 +3,9 @@
 #include "../Command.h"
 
 #include <cstddef>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace plynth {
 
@@ -128,6 +130,71 @@ private:
     Id floorId_;
     Opening removed_;
     std::size_t index_ = 0;
+};
+
+// A corner window (issue 130): two windows, one on each of the two walls that meet at a corner point, both with
+// corner set, each with its jamb at the corner end of its wall's free part (Openings.h wallSpan), so they meet across
+// the corner (Facade.h openingCorner). The first is on the wall with the lower id.
+struct CornerWindow {
+    Id point;
+    double firstWidth = 1.2;           // along the wall with the lower id
+    double secondWidth = 1.2;          // along the other wall
+    double sill = 0.9;
+    double height = 1.2;
+    std::optional<std::string> fill;   // the fill of both (Facade.h); empty: the window's own
+    std::optional<double> post;        // the width of a post at the corner, on both; empty: glass to glass
+
+    bool operator==(const CornerWindow&) const = default;
+};
+
+// Adds the two windows of a corner window in one undo step, with new ids from newId with kOpeningIdPrefix (kept for
+// redo). NotFound for an unknown point; InvalidValue when the point is no corner a window can turn
+// (Facade.h cornerWindowWalls), the post is outside kMinCornerPost to kMaxCornerPost, the fill is unknown or does not
+// fit a window (checkOpeningFill), either window does not fit its wall (checkOpeningFit), or the two would not meet.
+class AddCornerWindowCommand : public Command {
+public:
+    explicit AddCornerWindowCommand(CornerWindow window);
+
+    // The ids of the two windows. Empty until apply has succeeded once.
+    const Id& firstId() const;
+    const Id& secondId() const;
+
+    std::string name() const override;
+    Status apply(Project& project) override;
+    void undo(Project& project) override;
+    // Openings.
+    unsigned changes() const override;
+    Id floorId() const override;
+
+private:
+    CornerWindow window_;
+    Id floorId_;
+    Id firstId_;
+    Id secondId_;
+};
+
+// Makes an opening a corner window or a plain one again, and sets the width of its corner post (empty: glass to
+// glass). The post is also set on every window it meets at a corner, so the two of a pair stay alike. Without corner,
+// or without a post, the corner post asset is taken off too, since it needs both. NotFound for an unknown opening;
+// InvalidValue for corner on an opening that is not a rectangular window, or a post outside kMinCornerPost to
+// kMaxCornerPost.
+class SetOpeningCornerCommand : public Command {
+public:
+    SetOpeningCornerCommand(Id openingId, bool corner, std::optional<double> post);
+
+    std::string name() const override;
+    Status apply(Project& project) override;
+    void undo(Project& project) override;
+    // Openings.
+    unsigned changes() const override;
+    Id floorId() const override;
+
+private:
+    Id openingId_;
+    bool corner_;
+    std::optional<double> post_;
+    Id floorId_;
+    std::vector<Opening> previous_;
 };
 
 }

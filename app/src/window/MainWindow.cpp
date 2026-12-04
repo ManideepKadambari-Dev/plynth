@@ -74,6 +74,7 @@
 #include <plynth/core/commands/DormerCommands.h>
 #include <plynth/core/commands/LightingCommands.h>
 #include <plynth/core/commands/ExportBudgetCommands.h>
+#include <plynth/core/QualityTargets.h>
 #include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/SetupCheck.h>
 #include <plynth/core/catalog/AssetImport.h>
@@ -319,6 +320,13 @@ MainWindow::MainWindow(QWidget* parent)
     connect(exportPanel_, &ExportPanel::openFolderRequested, this, &MainWindow::openExportFolder);
     connect(exportPanel_, &ExportPanel::budgetEdited, this, [this](const plynth::ExportBudget& budget) {
         const plynth::Status status = doc_.execute(std::make_unique<plynth::SetExportBudgetCommand>(budget));
+        if (!status.ok()) {
+            statusBar_->showMessage(fromCore(status.message));
+            updateExportUi();
+        }
+    });
+    connect(exportPanel_, &ExportPanel::qualityTargetPicked, this, [this](const QString& id) {
+        const plynth::Status status = doc_.execute(std::make_unique<plynth::SetQualityTargetCommand>(id.toStdString()));
         if (!status.ok()) {
             statusBar_->showMessage(fromCore(status.message));
             updateExportUi();
@@ -831,7 +839,8 @@ void MainWindow::buildMenus()
     const std::array<ToolId, kToolCount>& toolIds = kStripTools;
     const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
                                                    Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_K, Qt::Key_C, Qt::Key_B,
-                                                   Qt::Key_H, Qt::Key_J, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D, Qt::Key_U, Qt::Key_A};
+                                                   Qt::Key_H, Qt::Key_J, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D, Qt::Key_U, Qt::Key_A,
+                                                   Qt::Key_N, Qt::Key_I, Qt::Key_X};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolStrip::toolName(id)),
@@ -2222,6 +2231,9 @@ void MainWindow::validateSelection()
         case SelectionKind::LightWell:
             found = plynth::findLightWell(*floor, id) != nullptr;
             break;
+        case SelectionKind::BayWindow:
+            found = plynth::findBayWindow(*floor, id) != nullptr;
+            break;
         case SelectionKind::Site: {
             const plynth::Plan& plan = doc_.plan();
             const bool shown = plynth::groundLevelFloor(plan).id == floor->id;
@@ -2325,10 +2337,16 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Column;
     else if (key == QStringLiteral("awning"))
         id = ToolId::Awning;
+    else if (key == QStringLiteral("bay-window"))
+        id = ToolId::BayWindow;
+    else if (key == QStringLiteral("corner-window"))
+        id = ToolId::CornerWindow;
     else if (key == QStringLiteral("dormer"))
         id = ToolId::Dormer;
     else if (key == QStringLiteral("site"))
         id = ToolId::Site;
+    else if (key == QStringLiteral("tower"))
+        id = ToolId::Tower;
     else
         return false;
     tools_->setActive(id);
@@ -2383,6 +2401,8 @@ void MainWindow::selectById(const QString& id)
             kind = SelectionKind::Awning;
         if (plynth::findPergola(floor, key) != nullptr)
             kind = SelectionKind::Pergola;
+        if (plynth::findBayWindow(floor, key) != nullptr)
+            kind = SelectionKind::BayWindow;
         const plynth::Plan& plan = doc_.plan();
         if (plynth::groundLevelFloor(plan).id == floor.id &&
             (key == kGroundSelection || plynth::findBoundary(plan, key) != nullptr ||

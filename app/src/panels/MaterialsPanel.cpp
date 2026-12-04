@@ -420,6 +420,47 @@ void MaterialsPanel::buildDetails()
     connect(tileWidth_, &QDoubleSpinBox::editingFinished, this, tileEdited);
     connect(tileHeight_, &QDoubleSpinBox::editingFinished, this, tileEdited);
 
+    box->addWidget(mutedLabel(tr("Texture placement"), body));
+    auto* placeRow = new QHBoxLayout();
+    placeRow->setSpacing(t.unit() * 2);
+    const auto makePlaceSpin = [&](double limit, double step, const QString& suffix, const QString& tip) {
+        auto* spin = new QDoubleSpinBox(body);
+        spin->setDecimals(3);
+        spin->setRange(-limit, limit);
+        spin->setSingleStep(step);
+        spin->setSuffix(suffix);
+        spin->setFont(t.monoFont(t.sizeNormal()));
+        spin->setKeyboardTracking(false);
+        spin->setStyle(t.controlStyle());
+        spin->setToolTip(tip);
+        return spin;
+    };
+    offsetU_ = makePlaceSpin(plynth::kMaxUvOffset, 0.05, tr(" m"),
+                             tr("Move the texture along every surface with this material, in metres. Press Enter to save; rebuild to see it"));
+    offsetV_ = makePlaceSpin(plynth::kMaxUvOffset, 0.05, tr(" m"),
+                             tr("Move the texture up every surface with this material, or across a floor, in metres"));
+    rotation_ = makePlaceSpin(plynth::kMaxUvRotation, 5.0, tr(" deg"),
+                              tr("Turn the texture on every surface with this material counter clockwise, in degrees"));
+    placeRow->addWidget(offsetU_, 1);
+    placeRow->addWidget(offsetV_, 1);
+    placeRow->addWidget(rotation_, 1);
+    box->addLayout(placeRow);
+    const auto placementEdited = [this]() {
+        if (refreshing_ || !current_)
+            return;
+        const std::array<double, 2> offset{offsetU_->value(), offsetV_->value()};
+        if (offset == shownOffset_ && rotation_->value() == shownRotation_)
+            return;
+        plynth::MaterialEdit edit;
+        edit.uvOffset = offset;
+        edit.uvRotation = rotation_->value();
+        shownOffset_ = offset;
+        shownRotation_ = rotation_->value();
+        applyEdit(edit);
+    };
+    for (QDoubleSpinBox* spin : {offsetU_, offsetV_, rotation_})
+        connect(spin, &QDoubleSpinBox::editingFinished, this, placementEdited);
+
     textureLabel_ = new QLabel(body);
     textureLabel_->setFont(t.monoFont(t.sizeSmall()));
     textureLabel_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
@@ -935,6 +976,11 @@ void MaterialsPanel::showDetails()
     tileHeight_->setValue(record.tileSize.height);
 
     const plynth::MaterialInfoRead info = host_.materialCatalog()->info(record.id);
+    shownOffset_ = info.status.ok() && info.info.uvOffset ? *info.info.uvOffset : std::array<double, 2>{0.0, 0.0};
+    shownRotation_ = info.status.ok() && info.info.uvRotation ? *info.info.uvRotation : 0.0;
+    offsetU_->setValue(shownOffset_[0]);
+    offsetV_->setValue(shownOffset_[1]);
+    rotation_->setValue(shownRotation_);
     if (info.status.ok()) {
         textureLabel_->setText(QStringLiteral("%1 x %2 px").arg(info.info.textureSize.width).arg(info.info.textureSize.height));
         textureLabel_->show();

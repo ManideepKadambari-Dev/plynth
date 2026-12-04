@@ -3,6 +3,7 @@
 #include "plynth/core/BuildGeometry.h"
 #include "plynth/core/BuildJob.h"
 #include "plynth/core/MaterialSlots.h"
+#include "plynth/core/PartAssets.h"
 #include "plynth/core/Project.h"
 #include "plynth/core/Roofs.h"
 #include "plynth/core/Stairs.h"
@@ -452,6 +453,41 @@ std::set<std::string> generatorObjects(const Plan& plan)
     return out;
 }
 
+// Says whether a built object is a copy of a catalog asset put on a part (PartAssets.h), named
+// <floor>_<part>_<Role>_<NN>, where the part has that role and an asset on it.
+bool isPartAssetCopy(const Plan& plan, const std::string& object)
+{
+    const std::size_t last = object.rfind('_');
+    if (last == std::string::npos || last + 1 >= object.size()) return false;
+    for (std::size_t i = last + 1; i < object.size(); ++i) {
+        if (!std::isdigit(static_cast<unsigned char>(object[i]))) return false;
+    }
+    if (last == 0) return false;
+    const std::size_t roleAt = object.rfind('_', last - 1);
+    if (roleAt == std::string::npos) return false;
+    const std::string word = object.substr(roleAt + 1, last - roleAt - 1);
+    std::vector<std::string> prefixes{"Site_"};
+    for (const Floor& f : plan.floors) prefixes.push_back(f.id + "_");
+    for (const std::string& prefix : prefixes) {
+        if (object.compare(0, prefix.size(), prefix) != 0 || roleAt <= prefix.size()) continue;
+        const std::string part = object.substr(prefix.size(), roleAt - prefix.size());
+        for (const PartAssetRoleOf& role : partAssetRolesFor(plan, part)) {
+            if (partAssetRoleWord(role.role.role) != word) continue;
+            const std::optional<PartAsset>* field = partAssetField(plan, part, role.role.role);
+            if (field && field->has_value()) return true;
+        }
+    }
+    return false;
+}
+
+// Copies of catalog assets put on parts keep the asset's own slots, like an item, so they get no part slot.
+void addPartAssets(Collector& c, const Plan& plan)
+{
+    for (const BuiltObjectSlots& built : c.objects()) {
+        if (!c.claimed(built.object) && isPartAssetCopy(plan, built.object)) c.claim(built.object);
+    }
+}
+
 // Every other built object is a build part (deck, canopy, site and so on), one part slot per slot it uses.
 void addBuildParts(Collector& c, const Plan& plan)
 {
@@ -509,6 +545,58 @@ std::optional<PartKind> partKindFromName(std::string_view name)
     return std::nullopt;
 }
 
+// The text with odd characters turned into "_".
+std::string plainSlotName(std::string_view text)
+{
+    return plainName(text);
+}
+
+// The part slots a build of this plan can place textures on.
+std::vector<PartSlot> buildPartSlots(const Plan& plan, const std::filesystem::path& projectFolder)
+{
+    const BuiltMaterialsRead last = readBuiltMaterials(projectFolder);
+    std::vector<BuiltMaterial> materials;
+    std::vector<BuiltObjectSlots> objects;
+    if (last.status.ok()) {
+        materials = last.materials;
+        objects = last.objects;
+    }
+    std::set<std::string> known;
+    for (const BuiltObjectSlots& o : objects) known.insert(o.object);
+    const auto expect = [&](const std::string& object) {
+        if (known.insert(object).second) objects.push_back(BuiltObjectSlots{object, {}});
+    };
+    const std::vector<double> levels = floorElevations(plan);
+    for (std::size_t i = 0; i < plan.floors.size(); ++i) {
+        const Floor& floor = plan.floors[i];
+        if (anySolidWall(floor)) expect(floor.id + "_Walls");
+        if (!floor.openings.empty()) expect(floor.id + "_Thresholds");
+        for (const Room& room : floor.rooms) {
+            expect(floor.id + "_" + room.id + "_Floor");
+            expect(floor.id + "_" + room.id + "_Ceiling");
+        }
+        for (const Stair& stair : stairsOnFloor(plan, floor)) {
+            if (!stair.asset) expect(floor.id + "_" + stair.id + "_Stair");
+        }
+        for (const RoofBuild& roof : floorRoofs(plan, i, levels).roofs) expect(floor.id + "_Roof_" + twoDigits(roof.index));
+        for (const char* kind : {"Skirting", "Cornice", "Casing", "Sill"}) expect(floor.id + "_" + kind);
+    }
+    return partSlots(plan, materials, objects);
+}
+
+// The match of one part slot in job form.
+Json partMatchToJob(const PartMatch& match)
+{
+    Json out = Json::object();
+    if (!match.wall.empty()) out["wall"] = match.wall;
+    if (match.side) out["side"] = std::string(wallSideName(*match.side));
+    if (match.top) out["top"] = true;
+    if (!match.opening.empty()) out["opening"] = match.opening;
+    if (match.roofFace) out["roof_face"] = *match.roofFace;
+    if (!match.slot.empty()) out["slot"] = match.slot;
+    return out;
+}
+
 // The part slots of a built project.
 std::vector<PartSlot> partSlots(const Plan& builtPlan, const std::vector<BuiltMaterial>& materials,
                                 const std::vector<BuiltObjectSlots>& objects)
@@ -527,6 +615,7 @@ std::vector<PartSlot> partSlots(const Plan& builtPlan, const std::vector<BuiltMa
         addTrim(collector, floor);
     }
     for (const Floor& floor : builtPlan.floors) addFills(collector, floor);
+    addPartAssets(collector, builtPlan);
     addBuildParts(collector, builtPlan);
     return collector.finish();
 }
@@ -536,14 +625,7 @@ Json partSlotsToJob(const std::vector<PartSlot>& slots)
 {
     Json list = Json::array();
     for (const PartSlot& slot : slots) {
-        Json match = Json::object();
-        if (!slot.match.wall.empty()) match["wall"] = slot.match.wall;
-        if (slot.match.side) match["side"] = std::string(wallSideName(*slot.match.side));
-        if (slot.match.top) match["top"] = true;
-        if (!slot.match.opening.empty()) match["opening"] = slot.match.opening;
-        if (slot.match.roofFace) match["roof_face"] = *slot.match.roofFace;
-        if (!slot.match.slot.empty()) match["slot"] = slot.match.slot;
-        list.push_back(Json{{"name", slot.name}, {"object", slot.object}, {"match", std::move(match)}});
+        list.push_back(Json{{"name", slot.name}, {"object", slot.object}, {"match", partMatchToJob(slot.match)}});
     }
     return list;
 }

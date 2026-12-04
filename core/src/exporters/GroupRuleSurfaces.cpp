@@ -43,7 +43,7 @@ public:
             group.members.push_back({std::string(kind), Id()});
         }
         for (const PartMaker* maker : allPartMakers()) {
-            if (maker->exportGroup() != "surfaces") continue;
+            if (maker->exportGroup() != "surfaces" || !maker->listedFor(project)) continue;
             for (const std::string& kind : maker->kinds()) {
                 const ExportMember member{kind, Id()};
                 if (std::find(group.members.begin(), group.members.end(), member) == group.members.end()) {

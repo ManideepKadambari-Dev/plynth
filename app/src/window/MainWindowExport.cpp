@@ -76,6 +76,7 @@ void MainWindow::startExport(bool write, bool force)
     request.project = doc_.project();
     request.settings.write = write;
     request.settings.force = force;
+    request.settings.shaping.packOrm = exportPanel_->packOrm();
     if (host_->hasLibrary())
         request.library = host_->paths();
     buildProgressText_ = tr("Starting");

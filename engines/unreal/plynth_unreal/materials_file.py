@@ -72,6 +72,11 @@ def validate(doc):
             fail("materials[%d].key" % index, "is listed twice")
         keys.add(entry["key"])
     slots = set()
+    weathering = doc.get("weathering")
+    if weathering is not None:
+        need(weathering, "weathering", ("amount", "dirt_height", "streaks", "edge_wear"))
+        number(weathering["amount"], "weathering.amount")
+        number(weathering["dirt_height"], "weathering.dirt_height")
     for index, slot in enumerate(doc["slots"]):
         where = "slots[%d]" % index
         need(slot, where, ("slot", "material"))
@@ -125,6 +130,11 @@ def validate_material(entry, where):
         need(emissive, where + ".settings.emissive", ("colour", "strength"))
         numbers(emissive["colour"], where + ".settings.emissive.colour", 3)
         number(emissive["strength"], where + ".settings.emissive.strength")
+    breakup = settings.get("breakup")
+    if breakup is not None:
+        need(breakup, where + ".settings.breakup", ("macro", "detail_normal"))
+        number(breakup["macro"], where + ".settings.breakup.macro")
+        number(breakup["detail_normal"], where + ".settings.breakup.detail_normal")
 
 
 # Returns the asset name for a texture file, for example Textures/OakPlanks_BaseColor.jpg becomes

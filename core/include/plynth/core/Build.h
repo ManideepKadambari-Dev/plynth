@@ -222,6 +222,10 @@ struct BuiltMaterial {
     std::string asset;                // the asset id for a material of furniture; empty for a built surface
     std::optional<TileSize> tileSize; // what the build divided a catalog material's UVs by (tile_size in the file);
                                       // empty for a neutral look, for furniture and when the file has none
+    // The catalog material's texture placement the build applied (uv_offset and uv_rotation in the file); empty
+    // when it has none.
+    std::optional<std::array<double, 2>> uvOffset;
+    std::optional<double> uvRotation;
     // The glow of the light strip look, linear colour and Blender emission strength; empty for others.
     std::optional<std::array<double, 3>> emissionColour;
     double emissionStrength = 0.0;

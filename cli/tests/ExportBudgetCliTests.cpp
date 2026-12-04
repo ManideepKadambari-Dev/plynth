@@ -117,8 +117,8 @@ TEST_CASE("export budget shows the defaults of a new project and no export yet",
     CHECK(shown.answer.at("command") == "export budget");
     const auto& result = shown.answer.at("result");
     CHECK(result.at("budget") == nlohmann::json{{"materials", 16},
-                                                {"texture_size", 2048},
-                                                {"small_item_texture_size", 1024},
+                                                {"texture_size", nullptr},
+                                                {"small_item_texture_size", nullptr},
                                                 {"building_triangles", 3000000},
                                                 {"item_triangles", 150000}});
     CHECK(result.at("defaults") == result.at("budget"));
@@ -144,7 +144,7 @@ TEST_CASE("export budget set changes what is given, saves it and leaves the rest
     const auto& result = first.answer.at("result");
     CHECK(result.at("budget").at("materials") == 12);
     CHECK(result.at("budget").at("texture_size") == 4096);
-    CHECK(result.at("budget").at("small_item_texture_size") == 1024);
+    CHECK(result.at("budget").at("small_item_texture_size").is_null());
     CHECK(result.at("previous").at("materials") == 16);
     CHECK(result.at("is_default") == false);
     CHECK(savedBudget(sample).at("materials") == 12);
@@ -180,12 +180,36 @@ TEST_CASE("export budget set --reset puts the defaults back, then applies what i
     CHECK(reset1.answer.at("result").at("is_default") == true);
     CHECK(reset1.answer.at("result").at("previous").at("materials") == 30);
     CHECK(savedBudget(sample).at("materials") == 16);
-    CHECK(savedBudget(sample).at("texture_size") == 2048);
+    CHECK(savedBudget(sample).at("texture_size").is_null());
 
     const auto mixed = sample.run({"export", "budget", "set", "--reset", "--materials", "20"});
     REQUIRE(mixed.exitCode == kExitOk);
     CHECK(mixed.answer.at("result").at("budget").at("materials") == 20);
-    CHECK(mixed.answer.at("result").at("budget").at("texture_size") == 2048);
+    CHECK(mixed.answer.at("result").at("budget").at("texture_size").is_null());
+}
+
+TEST_CASE("export budget set takes none for full size textures", "[cli][export][budget]") {
+    BudgetSettingsReset reset;
+    Sample sample("budget-none");
+    sample.drawRoomSquare();
+    REQUIRE(sample.run({"export", "budget", "set", "--texture-size", "1024", "--small-texture-size", "512"}).exitCode ==
+            kExitOk);
+    CHECK(savedBudget(sample).at("texture_size") == 1024);
+
+    const auto small = sample.run({"export", "budget", "set", "--texture-size", "none"});
+    REQUIRE(small.exitCode == kExitOk);
+    CHECK(small.answer.at("result").at("budget").at("texture_size").is_null());
+    CHECK(small.answer.at("result").at("budget").at("small_item_texture_size") == 512);
+    CHECK(savedBudget(sample).at("texture_size").is_null());
+    CHECK(savedBudget(sample).at("small_item_texture_size") == 512);
+
+    const auto full = sample.run({"export", "budget", "set", "--small-texture-size", "none"});
+    REQUIRE(full.exitCode == kExitOk);
+    CHECK(full.answer.at("result").at("is_default") == true);
+
+    const auto bad = sample.run({"export", "budget", "set", "--texture-size", "full"});
+    CHECK(bad.exitCode == kExitFailed);
+    CHECK(errorCode(bad) == "invalid_value");
 }
 
 TEST_CASE("export budget set refuses a bad value and changes nothing", "[cli][export][budget]") {
@@ -204,7 +228,7 @@ TEST_CASE("export budget set refuses a bad value and changes nothing", "[cli][ex
         {"--texture-size", "1000"},
         {"--texture-size", "64"},
         {"--texture-size", "16384"},
-        {"--small-texture-size", "4096"},
+        {"--small-texture-size", "4096", "--texture-size", "2048"},
         {"--triangles", "999"},
         {"--triangles", "1000000001"},
         {"--item-triangles", "50"},
@@ -260,8 +284,8 @@ TEST_CASE("export, export report and export budget give the budget line and its 
     CHECK(exported.answer.at("result").contains("budget_line"));
 
     const auto limits = nlohmann::json{{"materials", 16},
-                                       {"texture_size", 2048},
-                                       {"small_item_texture_size", 1024},
+                                       {"texture_size", nullptr},
+                                       {"small_item_texture_size", nullptr},
                                        {"building_triangles", 3000000},
                                        {"item_triangles", 150000}};
     flat.writeMeasure(limits, false);

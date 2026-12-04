@@ -436,7 +436,7 @@ function Measure-StripReading([string]$path) {
     $reading = Get-Content -Raw $path | ConvertFrom-Json
     if (-not $reading.found) { return @{ Passed = $false; Note = 'the building has no light strip actor in the level' } }
     $passed = $reading.bright -ge 8 -and $reading.peak -ge 200
-    return @{ Passed = $passed; Note = ('strip {0}: {1} of {2} samples glowing, peak {3:N0}, mean {4:N1}' -f $reading.actor, $reading.bright, $reading.samples, $reading.peak, $reading.mean) }
+    return @{ Passed = $passed; Note = ('strip {0} aimed at {5}: {1} of {2} samples glowing, peak {3:N0}, mean {4:N1}' -f $reading.actor, $reading.bright, $reading.samples, $reading.peak, $reading.mean, $reading.aim) }
 }
 
 # Measures a daylight picture of the starter level. It must be lit: a mean brightness of at least 60 of 255, where
@@ -655,10 +655,21 @@ try {
             (Invoke-EditorPython 'import plynth_test_level; plynth_test_level.finish()')
         Add-Step "${label}: the test level is set to night" $dark ''
         if ($dark) {
-            $null = Invoke-Send $label $first[$NightSample]
+            # The strip lights are made from the gameplay data file, which the samples leave off.
+            $gameplay = Invoke-Plynth "$label-gameplay-on" @('link', 'unreal', 'set', '--gameplay', 'on', '--project', $first[$NightSample]) 5
+            $problem = Get-AnswerProblem $gameplay
+            if ($problem) { Add-Step "${label}: link unreal set --gameplay on" $false $problem }
+            $night = Invoke-Send $label $first[$NightSample]
+            if (-not (Get-AnswerProblem $night)) {
+                $stripLights = @(Get-Actors $night | Where-Object { $_.label -match '_Light_' })
+                $stripCheck = @(Get-List (Get-Value (Get-Value $night.Answer 'result') 'checks') | Where-Object { $_.id -eq 'strip_lights' })
+                $checkNote = if ($stripCheck.Count) { "check $($stripCheck[0].status): $($stripCheck[0].message)" } else { 'no strip_lights check' }
+                Add-Step "${label}: the light strips have rect lights" ($stripLights.Count -gt 0) "$($stripLights.Count) strip lights; $checkNote"
+            }
             $strips = @(Get-Assets $firstSends[$NightSample] @('material_instance') | Where-Object { $_.path -match 'Light_?Strip' })
             Add-Step "${label}: the light strip has its own material instance" ($strips.Count -gt 0) 'look at the night picture: the strips must glow'
-            $picture = Join-Path (Join-Path $script:run 'shots') "$label.png"
+            # The street picture shows the sky; the close picture's top is the lit soffit since strips make light.
+            $picture = Join-Path (Join-Path $script:run 'shots') "$label-street.png"
             $measured = Measure-NightPicture $picture
             Add-Step "${label}: the night picture is dark with a lit building" $measured.Passed $measured.Note
             $stripReading = Measure-StripReading (Join-Path (Join-Path $script:run 'shots') "$label-strip.json")

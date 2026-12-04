@@ -13,6 +13,7 @@ add_library(plynth_cli STATIC
     src/Common.cpp
     src/ErrorList.cpp
     src/ItemStacking.cpp
+    src/PartAssetCommon.cpp
     src/Registry.cpp
     src/commands/AgentGuideCommands.cpp
     src/commands/AssetCommands.cpp
@@ -24,6 +25,7 @@ add_library(plynth_cli STATIC
     src/commands/FlatCommands.cpp
     src/commands/ColumnCommands.cpp
     src/commands/PergolaCommands.cpp
+    src/commands/PartAssetCommands.cpp
     src/commands/AwningCommands.cpp
     src/commands/FacadeTrimCommands.cpp
     src/commands/BelowGroundCommands.cpp
@@ -68,7 +70,13 @@ add_library(plynth_cli STATIC
     src/commands/LightingCommands.cpp
     src/commands/TrimCommands.cpp
     src/commands/VariationCommands.cpp
+    src/commands/RuinCommands.cpp
     src/commands/GuideCommands.cpp
+    src/commands/TowerCommands.cpp
+    src/commands/BayWindowCommands.cpp
+    src/commands/QualityCommands.cpp
+    src/commands/LookCommands.cpp
+    src/commands/SurfaceCommands.cpp
 )
 add_library(plynth::cli ALIAS plynth_cli)
 

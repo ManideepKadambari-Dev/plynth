@@ -207,6 +207,17 @@ class LodStepTests(unittest.TestCase):
             os.remove(folder + "/" + lod_rules.lod_file("SM_A", 1))
             self.assertEqual(lods.version_files(Context(folder), "SM_A"), [])
 
+    # The quality target's count limits the files brought in; a job without a target takes every one up to 3.
+    def test_quality_lod_count(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.make_files(folder, "SM_A", 3)
+            self.assertEqual(len(lods.wanted_files(Context(folder), "SM_A")), 3)
+            limited = Context(folder)
+            limited.quality = {"target": "mobile", "nanite": False, "lod_count": 1, "collision": "simple", "extras": []}
+            self.assertEqual(len(lods.wanted_files(limited, "SM_A")), 1)
+            limited.quality["lod_count"] = 0
+            self.assertEqual(lods.wanted_files(limited, "SM_A"), [])
+
     # Files are imported as levels and the sizes follow the count.
     def test_bring_in_and_sizes(self):
         mesh = Mesh(levels=1)

@@ -98,6 +98,8 @@ private:
 // opening's own fill or a catalog door or window, as the Asset row sets) and every registered fill that fits the
 // opening's type; a choice runs SetOpeningFillCommand. Corner glass shows, for a fill that can make it, whether
 // this opening meets another at a corner with no post. Core decides that from the plan, so it cannot be ticked.
+// Corner window (a plain rectangular window) turns the opening into one half of a corner window with
+// SetOpeningCornerCommand, and Corner post sets the width of the post at the corner, glass to glass at zero.
 class OpeningFillGroup : public QObject {
     Q_OBJECT
 public:
@@ -113,8 +115,13 @@ private:
     QLabel* fillLabel_ = nullptr;
     QComboBox* fill_ = nullptr;
     QCheckBox* corner_ = nullptr;
+    QCheckBox* cornerWindow_ = nullptr;
+    QLabel* cornerPostLabel_ = nullptr;
+    QDoubleSpinBox* cornerPost_ = nullptr;
     std::vector<QWidget*> editors_;
     bool refreshing_ = false;
+
+    const plynth::Opening* selectedOpening() const;
 };
 
 }

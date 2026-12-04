@@ -89,6 +89,9 @@ struct MaterialEdit {
     std::optional<std::string> author; // empty clears it
     std::optional<MaterialClass> materialClass;
     std::optional<TileSize> tileSize;
+    // Texture placement (MaterialInfo::uvOffset and uvRotation). Zero clears it. Neither makes it NeedsRefresh.
+    std::optional<std::array<double, 2>> uvOffset;
+    std::optional<double> uvRotation;
 };
 
 class MaterialCatalog {
@@ -129,7 +132,8 @@ public:
     // Says whether an id is taken by an indexed material or a folder in items/ or .staging/.
     bool idTaken(std::string_view id) const;
 
-    // Changes a material, with the refusals of AssetCatalog::editAsset, and InvalidValue from checkTileSize.
+    // Changes a material, with the refusals of AssetCatalog::editAsset, and InvalidValue from checkTileSize and
+    // checkUvPlacement.
     Status editMaterial(std::string_view id, const MaterialEdit& edit);
     // Indexes the folder items/<info.id>, which must already hold info.json. Replaces an existing row. Groups
     // named in info that the catalog lacks are added, named with catalogNameFromStem.

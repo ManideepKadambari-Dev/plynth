@@ -4,7 +4,7 @@ import bmesh
 
 from . import Step, count, report
 from .. import fills as fills_package
-from ..fills import common
+from ..fills import common, corner
 from .. import meshes, registry
 from ..registry import BUILD_STEPS, OPENING_FILLS
 
@@ -33,7 +33,7 @@ def entry_of(opening):
 
 # Fits a door or a window into every opening of that type. Skipped when the settings say not to fill openings.
 # An opening whose catalog asset file is there is left for the opening_assets step, which builds this fill after
-# all when the asset does not load.
+# all when the asset does not load. A ruined opening (core Ruins.h) gets no fill.
 def run(ctx):
     registry.discover(fills_package)
     if not ctx.params["settings"]["fill_openings"]:
@@ -41,6 +41,8 @@ def run(ctx):
     asset_files = {a["id"]: a.get("blend_file") for a in ctx.params.get("assets", [])}
     for floor in ctx.params["floors"]:
         for opening in floor["openings"]:
+            if opening.get("ruined"):
+                continue
             asset = opening.get("asset")
             if asset and asset_files.get(asset["id"]) and os.path.isfile(asset_files[asset["id"]]):
                 continue
@@ -56,7 +58,10 @@ def build_fill(ctx, floor, opening):
         report(ctx, "fill_failed", "warning", "The opening is too small for a frame.", floor["id"], opening["id"])
         return False
     try:
-        made = entry.build(ctx, floor, at_depth(opening))
+        moved = at_depth(opening)
+        made = list(entry.build(ctx, floor, moved))
+        if opening.get("corner"):
+            made += corner.build(ctx, floor, moved, opening.get("depth") or 0.0)
     except Exception as error:
         report(ctx, "fill_failed", "warning", "The fill could not be made: %s" % error, floor["id"], opening["id"])
         return False

@@ -3,6 +3,7 @@ from mathutils import Matrix
 
 from . import COLLISION_KIND, Step, unique_name
 from .. import scene
+from ..building import weathering
 from ..jobs import WorkerError
 from ..registry import EXPORT_STEPS
 
@@ -116,9 +117,11 @@ def drop_sun(ctx):
 # Makes the scene ready: instances become real and one mesh per item, curves become meshes, modifiers are
 # applied, empties and parents go, every mesh has its own data and an identity transform. Everything then sits
 # at the building origin (DESIGN.md section 7.16). Collision meshes are told apart by their kind, never by name,
-# and the old SM_ start of a name is dropped.
+# and the old SM_ start of a name is dropped. The weathering blend of the build's preview materials is taken out, so
+# the files show the plain materials and engines blend the vertex colours themselves.
 def run(ctx):
     drop_sun(ctx)
+    weathering.unblend_all()
     show_everything()
     bpy.context.view_layer.update()
     for empty in [o for o in scene.scene_objects() if o.type == "EMPTY" and o.instance_type == "COLLECTION"

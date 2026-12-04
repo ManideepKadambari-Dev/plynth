@@ -18,6 +18,16 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plan format 12 and project format 9
+
+Plynth 0.4.2 saves the plan as format 12 and the project file as format 9.
+
+Plan format 12 adds optional keys: library assets that replace a part (the `asset` keys and the curtain wall, lift, corner post and rubble assets), curtain walls and their grid, lifts in stair cores, corner windows, bay windows, the plan's `ruin` and its `surface_uvs` list for texture placement. All of them are written only when they are used, so a plan that uses none is the same as before apart from its version number. Nothing is added to an older plan when it is upgraded.
+
+Project format 9 adds the optional `quality_target` and `look` keys, written only when they are used. It also changes one thing on upgrade: a game budget that still has the old automatic texture caps, 2048 for textures and 1024 for small items, gets full size for both, because full size is the default now. Any other caps were chosen by you and are kept. To get the old sizes back, set the caps again or pick a quality target.
+
+Format 11 plans and format 8 projects open like any other older format. A project saved in plan format 12 or project format 9 does not open in Plynth 0.4.1 or older.
+
 ## Plan format 11
 
 Plynth 0.4.0 saves the plan as format 11. It adds optional keys for the new parts: columns, the kind and beam of a wall, light wells, stairs marked down, awnings, pergolas (with their covering), bands, the surround of an opening, the plan's `frames` list, and the new door and window fills.

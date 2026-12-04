@@ -157,8 +157,8 @@
           "additionalProperties": false,
           "properties": {
             "materials": { "type": "integer", "minimum": 1 },
-            "texture_size": { "type": "integer", "minimum": 1 },
-            "small_item_texture_size": { "type": "integer", "minimum": 1 },
+            "texture_size": { "description": "null: full size, no cap.", "type": ["integer", "null"], "minimum": 1 },
+            "small_item_texture_size": { "description": "null: no cap of its own.", "type": ["integer", "null"], "minimum": 1 },
             "building_triangles": { "type": "integer", "minimum": 1 },
             "item_triangles": { "type": "integer", "minimum": 1 }
           }
@@ -182,10 +182,27 @@
               "source_width": { "type": "integer", "minimum": 0 },
               "source_height": { "type": "integer", "minimum": 0 },
               "bytes": { "type": "integer", "minimum": 0 },
-              "packed": { "description": "For a packed image the channels in R, G, B order; empty otherwise.", "type": "array", "items": { "enum": ["occlusion", "roughness", "metallic"] } }
+              "packed": { "description": "For a packed image the channels in R, G, B order; empty otherwise.", "type": "array", "items": { "enum": ["occlusion", "roughness", "metallic"] } },
+              "source_pixels": { "description": "Only on a packed image: the pixels of the separate maps it holds.", "type": "integer", "minimum": 0 }
             }
           }
         },
+        "target": { "description": "The quality target of the project when it exported. Left out for full.", "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "reduced": {
+          "description": "Only when a texture cap made a texture smaller: each such texture with its source size and its written size, by file.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "from", "to"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string" },
+              "from": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 2, "maxItems": 2 },
+              "to": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 2, "maxItems": 2 }
+            }
+          }
+        },
+        "orm_saved_bytes": { "description": "Only when an image was packed: the texture memory the packed ORM images save, at 4 bytes a pixel plus a third for the smaller copies.", "type": "integer", "minimum": 0 },
         "texture_bytes": { "type": "integer", "minimum": 0 },
         "drawn_triangles": { "description": "Building meshes plus every instance placement.", "type": "integer", "minimum": 0 },
         "unique_triangles": { "description": "Building meshes plus each instance mesh once.", "type": "integer", "minimum": 0 },

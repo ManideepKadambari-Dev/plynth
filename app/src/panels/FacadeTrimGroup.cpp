@@ -251,6 +251,7 @@ void FacadeTrimGroup::buildPlanFrames(QGridLayout* grid)
             return;
         pickedFrame_ = item->data(Qt::UserRole).toString().toStdString();
         refresh();
+        emit picked();
     });
     connect(addPlanFrame_, &QPushButton::clicked, this, [this]() { addPlanFrame(); });
     connect(removePlanFrame_, &QPushButton::clicked, this, [this]() { removePlanFrame(); });

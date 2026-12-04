@@ -37,7 +37,7 @@ public:
             }
         }
         for (const PartMaker* maker : allPartMakers()) {
-            if (maker->exportGroup() != "structure") continue;
+            if (maker->exportGroup() != "structure" || !maker->listedFor(project)) continue;
             for (const std::string& kind : maker->kinds()) {
                 const ExportMember member{kind, Id()};
                 if (std::find(group.members.begin(), group.members.end(), member) == group.members.end()) {

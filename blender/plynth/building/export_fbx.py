@@ -3,7 +3,7 @@ import os
 
 import bpy
 
-from . import Step, preview_textures
+from . import Step, preview_textures, weathering
 from .. import exporters, scene
 from ..exporters import fbx  # noqa: F401
 from ..jobs import WorkerError
@@ -44,10 +44,13 @@ def fbx_objects():
 
 
 # Makes instances real, points big images at preview copies, exports the scene without the collision meshes to
-# building.fbx under a temporary name and renames it. The export is skipped when the job has no fbx_file.
+# building.fbx under a temporary name and renames it. The export is skipped when the job has no fbx_file. The
+# weathering blend of the materials is taken out first, as building.blend keeps it and the FBX carries the plain
+# materials with the vertex colours.
 # Counts the objects and triangles that went into it. building.blend was saved before this step, so it keeps
 # the instances and the full size images.
 def run(ctx):
+    weathering.unblend_all()
     realize_instances()
     objects = fbx_objects()
     meshes = scene.mesh_objects(objects)

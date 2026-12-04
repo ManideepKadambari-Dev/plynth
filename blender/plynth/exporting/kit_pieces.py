@@ -12,7 +12,7 @@ from .. import meshes, registry, surfaces
 from ..building import bevel as build_bevel
 from ..building import collision as build_collision
 from ..building import materials as build_materials
-from ..building import opening_fills, openings, triangulate
+from ..building import opening_fills, openings, triangulate, uv_placement
 from ..jobs import WorkerError
 from ..registry import EXPORT_STEPS
 
@@ -117,6 +117,17 @@ def tile_sizes(ctx):
         size = (info["entry"] or {}).get("tile_size")
         if size:
             found[name] = (size["width"], size["height"])
+    return found
+
+
+# Returns the texture placement of every material the export knows that has one, by Blender material name, so the
+# kit's textures sit as they do on the building.
+def placements(ctx):
+    found = {}
+    for name, info in ctx.state["materials"].items():
+        placement = uv_placement.material_placement(info["entry"])
+        if placement is not None:
+            found[name] = placement
     return found
 
 
@@ -258,12 +269,12 @@ def asset_parts(asset, collection):
 
 
 # Makes the door and window parts of the openings a piece gets and joins them into the piece. An opening with a
-# catalog asset gets copies of that asset instead of the built fill.
+# catalog asset gets copies of that asset instead of the built fill. A ruined opening gets neither.
 def add_fills(ctx, shim, piece, obj):
     floor = {"id": "kit", "elevation": 0.0}
     parts = []
     for opening in piece["openings"]:
-        if opening["id"] not in piece["fills"]:
+        if opening["id"] not in piece["fills"] or opening.get("ruined"):
             continue
         if opening.get("asset"):
             copies = asset_parts(opening["asset"], obj.users_collection[0])
@@ -313,7 +324,7 @@ def make_piece(ctx, shim, kit, piece, collection):
     triangulate.run(shim)
     if kit["fill_openings"]:
         add_fills(ctx, shim, piece, obj)
-    build_materials.scale_uvs([obj], tile_sizes(ctx))
+    build_materials.scale_uvs([obj], tile_sizes(ctx), placements(ctx))
     drop_helpers(obj)
     return obj, make_collision(piece, collection)
 

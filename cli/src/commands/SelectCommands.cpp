@@ -2,9 +2,12 @@
 #include "../Common.h"
 
 #include <plynth/core/Selection.h>
+#include <plynth/core/SurfaceUvs.h>
 #include <plynth/core/catalog/ItemAssets.h>
+#include <plynth/core/catalog/MaterialInfo.h>
 #include <plynth/core/commands/SelectionCommands.h>
 
+#include <array>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -39,6 +42,11 @@ struct SelectOptions {
     std::optional<std::string> floorMaterial;
     std::optional<std::string> wallMaterial;
     std::optional<std::string> ceilingMaterial;
+    std::optional<std::string> uvOffset;
+    std::optional<double> uvRotation;
+    std::optional<double> tileSize;
+    bool uvReset = false;
+    std::optional<std::string> uvSurface;
     bool dryRun = false;
 };
 
@@ -92,6 +100,10 @@ PartChange makeChange(const SelectOptions& options) {
     change.floorMaterial = options.floorMaterial;
     change.wallMaterial = options.wallMaterial;
     change.ceilingMaterial = options.ceilingMaterial;
+    change.uvRotation = options.uvRotation;
+    change.uvTileSize = options.tileSize;
+    change.uvReset = options.uvReset;
+    change.uvSurface = options.uvSurface;
     return change;
 }
 
@@ -104,6 +116,24 @@ Json number(const std::optional<double>& value) {
 std::string nearestSide(double bearing) {
     const int index = static_cast<int>(std::lround(bearing / 45.0)) % 8;
     return std::string(compassName(static_cast<Compass>(index)));
+}
+
+// Adds the texture placements of the named surfaces to an answer entry, only when one of them has one.
+void addPlacements(Json& entry, const Plan& plan, const std::vector<std::string>& slots) {
+    Json list = Json::array();
+    for (const std::string& slot : slots) {
+        if (const SurfaceUv* uv = findSurfaceUv(plan, slot)) {
+            Json placement = Json::object();
+            placement["slot"] = uv->slot;
+            placement["offset"] = Json::array({uv->offsetU, uv->offsetV});
+            placement["rotation"] = uv->rotation;
+            placement["tile_size"] = number(uv->tileSize);
+            list.push_back(std::move(placement));
+        }
+    }
+    if (!list.empty()) {
+        entry["surface_uvs"] = std::move(list);
+    }
 }
 
 // What one part looks like in an answer.
@@ -128,6 +158,7 @@ Json partEntry(const Project& project, SelectKind kind, const PartRef& ref) {
         entry["material_outside"] = wall->materialOutside ? Json(*wall->materialOutside) : Json(nullptr);
         entry["bearing"] = number(bearing);
         entry["side"] = bearing ? Json(nearestSide(*bearing)) : Json(nullptr);
+        addPlacements(entry, project.plan, {wallSideSlot(wall->id, WallSide::Left), wallSideSlot(wall->id, WallSide::Right)});
         break;
     }
     case SelectKind::Opening: {
@@ -169,6 +200,7 @@ Json partEntry(const Project& project, SelectKind kind, const PartRef& ref) {
         entry["floor_material"] = room->floorMaterial ? Json(*room->floorMaterial) : Json(nullptr);
         entry["wall_material"] = room->wallMaterial ? Json(*room->wallMaterial) : Json(nullptr);
         entry["ceiling_material"] = room->ceilingMaterial ? Json(*room->ceilingMaterial) : Json(nullptr);
+        addPlacements(entry, project.plan, {roomFloorSlot(room->id), roomCeilingSlot(room->id)});
         break;
     }
     }
@@ -264,6 +296,13 @@ Answer selectSet(const RunContext& context, const SelectOptions& options) {
         return failed;
     }
     PartChange change = makeChange(options);
+    if (options.uvOffset) {
+        std::array<double, 2> offset{0.0, 0.0};
+        if (const Status parsed = parseUvOffset(*options.uvOffset, offset); !parsed.ok()) {
+            return failure(command, parsed);
+        }
+        change.uvOffset = offset;
+    }
     for (const std::optional<double>* value : {&change.thickness, &change.height, &change.width, &change.sill}) {
         if (value->has_value() && !std::isfinite(**value)) {
             return failure(command, fail(ErrorCode::InvalidValue, "The sizes must be finite numbers."));
@@ -336,8 +375,8 @@ std::vector<CommandSpec> selectCommands() {
 
     CommandSpec set;
     set.words = {"select", "set"};
-    set.description = "Change every wall, opening, item or room that matches a rule in one undo step: type, size, material "
-                      "or asset.";
+    set.description = "Change every wall, opening, item or room that matches a rule in one undo step: type, size, material, "
+                      "asset or texture placement.";
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<SelectOptions>();
         addFilterOptions(sub, *options);
@@ -358,6 +397,22 @@ std::vector<CommandSpec> selectCommands() {
         sub.add_option("--floor-material", options->floorMaterial, "Rooms: floor material. Empty clears it.")->type_name("id");
         sub.add_option("--wall-material", options->wallMaterial, "Rooms: wall material. Empty clears it.")->type_name("id");
         sub.add_option("--ceiling-material", options->ceilingMaterial, "Rooms: ceiling material. Empty clears it.")->type_name("id");
+        sub.add_option("--uv-offset", options->uvOffset,
+                       "Walls and rooms: move the texture on their surfaces by these metres along U and V, such as "
+                       "0.25,-0.5 (write --uv-offset=-0.25,0.5 when it starts with a minus).")
+            ->type_name("u,v");
+        sub.add_option("--uv-rotation", options->uvRotation,
+                       "Walls and rooms: turn the texture on their surfaces counter clockwise, -360 to 360 degrees.")
+            ->type_name("degrees");
+        sub.add_option("--tile-size", options->tileSize,
+                       "Walls and rooms: metres per texture repeat on their surfaces, 0.01 to 100. 0 gives back the "
+                       "material's.")
+            ->type_name("metres");
+        sub.add_flag("--uv-reset", options->uvReset, "Walls and rooms: take the texture placement of their surfaces off.");
+        sub.add_option("--uv-surface", options->uvSurface,
+                       "Which surfaces the texture options change: left or right for walls, floor or ceiling for rooms. "
+                       "Default: both.")
+            ->type_name("surface");
         sub.add_flag("--dry-run", options->dryRun, "Only list what would change. Nothing is changed or saved.");
         return [options](const RunContext& context) { return selectSet(context, *options); };
     };

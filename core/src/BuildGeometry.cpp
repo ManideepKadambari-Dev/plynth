@@ -49,6 +49,8 @@ struct WallInfo {
     double half = 0.0;
     std::vector<Vec2> line; // the drawn centre line, plan coordinates
     std::vector<std::vector<Vec2>> bands; // the band outlines, world coordinates
+    std::vector<Vec2> splits;             // where a merged face is cut again, world coordinates
+    std::vector<Vec2> passed;             // T junction end corners that must not stay on a merged face
 };
 
 // Turns a world point into a plan point and back; the two are the same flip.
@@ -127,6 +129,67 @@ std::vector<Vec2> splitAtVertices(const std::vector<Vec2>& ring, const std::vect
             if (offset - last < kClose) continue;
             out.push_back(v);
             last = offset;
+        }
+    }
+    return out;
+}
+
+// The ring without the straight-through points that lie on one of the given points, so a corner the union
+// left on a merged face does not cut it.
+std::vector<Vec2> withoutStraightAt(std::vector<Vec2> ring, const std::vector<Vec2>& points)
+{
+    if (points.empty()) return ring;
+    for (std::size_t i = 0; i < ring.size() && ring.size() > 3;) {
+        const std::size_t n = ring.size();
+        const Vec2 a = ring[(i + n - 1) % n];
+        const Vec2 b = ring[i];
+        const Vec2 c = ring[(i + 1) % n];
+        const bool onPoint = std::any_of(points.begin(), points.end(), [&](const Vec2& q) { return distance(q, b) < kClose; });
+        const bool straight = std::fabs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)) < kClose * 1e-3 + 1e-12 &&
+                              (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) > 0.0;
+        if (onPoint && straight) {
+            ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(i));
+        } else {
+            ++i;
+        }
+    }
+    return ring;
+}
+
+// The points where the faces of a wall's solid are cut again after the union: its band corners, except the
+// corners of an end that runs past a T junction's point, which lie on the other walls' faces and would cut them
+// away from the junction. Each through wall of a T junction adds the points where its faces cross the junction,
+// the one place the faces of the two walls change.
+std::vector<Vec2> splitPoints(const Floor& floor, const Wall& wall, const std::vector<std::vector<Vec2>>& bands,
+                              std::vector<Vec2>& passed)
+{
+    std::vector<detail::TEnd> ends;
+    for (const bool atStart : {true, false}) {
+        const detail::TEnd t = detail::tJunctionEnd(floor, wall, atStart);
+        if (t.found) ends.push_back(t);
+    }
+    std::vector<Vec2> out;
+    for (const std::vector<Vec2>& band : bands) {
+        for (const Vec2& v : band) {
+            const Vec2 p = flipped(v);
+            const bool past = std::any_of(ends.begin(), ends.end(), [&](const detail::TEnd& t) {
+                return detail::dot({p.x - t.point.x, p.y - t.point.y}, t.outward) > kClose;
+            });
+            if (!past) {
+                out.push_back(v);
+            } else {
+                passed.push_back(v);
+            }
+        }
+    }
+    const std::size_t kept = out.size();
+    for (const detail::TEnd& t : ends) {
+        if (t.stem) continue;
+        for (const double side : {wall.thickness / 2.0, -wall.thickness / 2.0}) {
+            const Vec2 v = flipped(detail::plus(t.point, t.face, side));
+            const bool have = std::any_of(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(kept),
+                                          [&](const Vec2& o) { return distance(o, v) < kClose; });
+            if (!have) out.push_back(v);
         }
     }
     return out;
@@ -467,6 +530,7 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
             info.bands.push_back(std::move(world));
         }
         if (info.bands.empty() || info.line.size() < 2) continue;
+        info.splits = splitPoints(floor, *wall, info.bands, info.passed);
         infos.push_back(std::move(info));
     }
     if (infos.empty()) return {};
@@ -484,11 +548,13 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
     for (const auto& [height, group] : byHeight) {
         Clipper2Lib::PathsD subject;
         std::vector<Vec2> vertices;
+        std::vector<Vec2> passed;
         for (const WallInfo* info : group) {
             for (const std::vector<Vec2>& band : info->bands) {
                 subject.push_back(toPath(band));
-                vertices.insert(vertices.end(), band.begin(), band.end());
             }
+            vertices.insert(vertices.end(), info->splits.begin(), info->splits.end());
+            passed.insert(passed.end(), info->passed.begin(), info->passed.end());
         }
         Clipper2Lib::PathsD taller;
         for (const WallInfo& info : infos) {
@@ -524,13 +590,13 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
             SolidRings piece;
             piece.height = height;
             piece.group = &group;
-            piece.outline = splitAtVertices(canonical(outers[i].points, true), vertices);
+            piece.outline = splitAtVertices(withoutStraightAt(canonical(outers[i].points, true), passed), vertices);
             std::vector<std::vector<Vec2>> rings;
             for (const AreaRing& h : holesOf[i]) rings.push_back(canonical(h.points, false));
             std::sort(rings.begin(), rings.end(), [](const auto& a, const auto& b) {
                 return a.front().x != b.front().x ? a.front().x < b.front().x : a.front().y < b.front().y;
             });
-            for (const std::vector<Vec2>& ring : rings) piece.holes.push_back(splitAtVertices(ring, vertices));
+            for (const std::vector<Vec2>& ring : rings) piece.holes.push_back(splitAtVertices(withoutStraightAt(ring, passed), vertices));
             pieces.push_back(std::move(piece));
         }
     }
@@ -656,6 +722,7 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
     out.cornerEnd = openingCorner(floor, opening, HingeEnd::End);
     out.thickness = wall->thickness;
     out.curved = curve.curved;
+    if (curve.curved) out.curve = OpeningCurve{planToWorld(curve.centre), curve.radius};
 
     const Vec2 tangentPlan = tangentAlong(curve, opening.offset);
     const Vec2 rightPlan = rightOf(tangentPlan);

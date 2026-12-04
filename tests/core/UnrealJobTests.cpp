@@ -123,6 +123,24 @@ TEST_CASE("the building name is the export stem of the project name", "[core][li
     CHECK(unrealBuildingName("Üé ï") == "Building");
 }
 
+TEST_CASE("the Unreal job carries the quality switches only for a target other than full", "[core][link][unreal][quality]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("quality"));
+    f.delivery.project.settings.qualityTarget = "future_target";
+    CHECK_FALSE(f.job().contains("quality"));
+    f.delivery.project.settings.qualityTarget = "mobile";
+    const nlohmann::json job = f.job();
+    REQUIRE(job.contains("quality"));
+    CHECK(job["quality"]["target"] == "mobile");
+    CHECK(job["quality"]["nanite"] == false);
+    CHECK(job["quality"]["lod_count"] == 3);
+    CHECK(job["quality"]["collision"] == "simple");
+    CHECK(job["quality"]["extras"] == nlohmann::json::array());
+    f.delivery.project.settings.qualityTarget = "pc_high";
+    CHECK(f.job()["quality"]["collision"] == "detailed");
+}
+
 TEST_CASE("the Unreal job lists the meshes, kit, materials file and data files of the export", "[core][link][unreal]")
 {
     JobFixture f;

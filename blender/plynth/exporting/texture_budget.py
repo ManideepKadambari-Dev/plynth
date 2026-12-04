@@ -1,5 +1,7 @@
 import hashlib
 import os
+import struct
+import zlib
 
 ORM_CHANNELS = ("occlusion", "roughness", "metallic")
 IMAGE_FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".tga": "TARGA", ".tif": "TIFF",
@@ -99,11 +101,73 @@ def can_pack(sources):
     return sum(1 for channel in ORM_CHANNELS if sources.get(channel)) >= 2
 
 
-# Returns the size an ORM image is written at: the larger of the sizes of the maps it packs (by the larger
-# side, then the other), brought within the cap. sizes is a list of (width, height) pairs.
+# Returns the size the maps of an ORM image come from: the widest width and the tallest height among them, so
+# no map is made smaller to fit. sizes is a list of (width, height) pairs.
+def orm_source_size(sizes):
+    return max(width for width, _ in sizes), max(height for _, height in sizes)
+
+
+# Returns the size an ORM image is written at: orm_source_size, brought within the cap when there is one.
 def orm_size(sizes, cap):
-    width, height = max(sizes, key=lambda size: (max(size), min(size)))
+    width, height = orm_source_size(sizes)
     return target_size(width, height, cap) if cap else (width, height)
+
+
+# Returns the bits each channel of the packed image gets: 16 when any map has more than 8 bits, else 8, so no
+# map loses a bit.
+def orm_bits(bits):
+    return 16 if any(b > 8 for b in bits) else 8
+
+
+# Turns the channels of an ORM image into whole numbers of the bit depth: occlusion, roughness and metallic as
+# red, green and blue. planes and constants are as pack_orm_pixels takes them. A value read from an 8 or 16 bit
+# map comes back as the same whole number (or, from 8 into 16 bits, the same value times 257), so packing loses
+# nothing. Returns an array of shape (height, width, 3), uint8 or uint16, rows in the order of the planes.
+def orm_samples(planes, constants, width, height, bits):
+    import numpy as np
+    top = 65535 if bits == 16 else 255
+    samples = np.empty((height, width, 3), dtype=np.uint16 if bits == 16 else np.uint8)
+    for index, channel in enumerate(ORM_CHANNELS):
+        plane = planes.get(channel)
+        if plane is None:
+            value = constants.get(channel, DEFAULT_CHANNEL_VALUES[channel])
+            samples[:, :, index] = int(round(min(max(float(value), 0.0), 1.0) * top))
+        else:
+            values = np.clip(np.asarray(plane, dtype=np.float32).reshape(height, width), 0.0, 1.0)
+            samples[:, :, index] = np.rint(values * top)
+    return samples
+
+
+# Returns one PNG chunk: its length, type, data and check sum.
+def png_chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+
+# Writes an RGB PNG of 8 or 16 bits a channel from an array of shape (height, width, 3), uint8 or uint16, the
+# first row at the top. No colour profile is written: the values are data. Rows are compressed a block at a
+# time, so an 8K picture needs no second full copy in memory.
+def write_png(path, samples):
+    import numpy as np
+    height, width, channels = samples.shape
+    if channels != 3:
+        raise ValueError("an RGB picture needs 3 channels")
+    bits = 16 if samples.dtype == np.uint16 else 8
+    row_bytes = width * 3 * (bits // 8)
+    block = max(1, (1 << 22) // (row_bytes + 1))
+    compressor = zlib.compressobj(6)
+    with open(path, "wb") as handle:
+        handle.write(b"\x89PNG\r\n\x1a\n")
+        handle.write(png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, bits, 2, 0, 0, 0)))
+        for start in range(0, height, block):
+            part = samples[start:start + block]
+            rows = part.astype(">u2").view(np.uint8) if bits == 16 else part
+            framed = np.zeros((part.shape[0], row_bytes + 1), dtype=np.uint8)
+            framed[:, 1:] = rows.reshape(part.shape[0], row_bytes)
+            data = compressor.compress(framed.tobytes())
+            if data:
+                handle.write(png_chunk(b"IDAT", data))
+        handle.write(png_chunk(b"IDAT", compressor.flush()))
+        handle.write(png_chunk(b"IEND", b""))
 
 
 # Makes the pixels of an ORM image: occlusion in red, roughness in green, metallic in blue, alpha 1. planes
@@ -148,40 +212,50 @@ def write_resized(source, target, width, height):
         bpy.data.images.remove(image)
 
 
-# Reads the red channel of a picture, scaled to the size, as an array of height rows with values 0 to 1. The
-# picture is read as data, so no color conversion changes the values.
+# Reads the red channel of a picture, scaled to the size, as an array of height rows (the bottom row first, as
+# Blender keeps them) with values 0 to 1, and the bits a channel of the file holds (16 for a picture Blender
+# keeps as more than 8 bits, else 8). The picture is read as data with its channels kept apart, so no colour
+# conversion or alpha changes the values. A picture of the size is never scaled.
 def read_plane(source, width, height):
     import bpy
     import numpy as np
     image = bpy.data.images.load(source, check_existing=False)
     try:
         image.colorspace_settings.name = "Non-Color"
+        image.alpha_mode = "CHANNEL_PACKED"
+        if hasattr(image, "use_half_precision"):
+            image.use_half_precision = False
+        bits = 16 if image.is_float else 8
         if image.size[0] != width or image.size[1] != height:
             image.scale(width, height)
         pixels = np.zeros(width * height * 4, dtype=np.float32)
         image.pixels.foreach_get(pixels)
     finally:
         bpy.data.images.remove(image)
-    return pixels.reshape(height, width, 4)[:, :, 0]
+    return pixels.reshape(height, width, 4)[:, :, 0].copy(), bits
 
 
 # Writes one ORM PNG from the maps (a path or None for each of the three channels) and the values a missing
-# map takes.
+# map takes, without loss: 16 bits a channel when a map has more than 8, else 8, and no further compression
+# than the PNG's own, which loses nothing.
 def write_orm(target, sources, constants, width, height):
-    import bpy
-    planes = {channel: (read_plane(path, width, height) if path else None) for channel, path in sources.items()}
-    pixels = pack_orm_pixels(planes, constants, width, height)
-    image = bpy.data.images.new("plynth_orm", width, height, alpha=False, float_buffer=False, is_data=True)
-    try:
-        image.pixels.foreach_set(pixels.ravel())
-        image.filepath_raw = target
-        image.file_format = "PNG"
-        image.save()
-    finally:
-        bpy.data.images.remove(image)
+    planes = {}
+    bits = []
+    for channel, path in sources.items():
+        if path:
+            planes[channel], depth = read_plane(path, width, height)
+            bits.append(depth)
+        else:
+            planes[channel] = None
+    samples = orm_samples(planes, constants, width, height, orm_bits(bits))
+    write_png(target, samples[::-1])
 
 
-# Returns the entry of the result's texture_files for one written file.
-def file_entry(name, width, height, source_width, source_height, size_bytes, packed=()):
-    return {"file": name, "width": int(width), "height": int(height), "source_width": int(source_width),
-            "source_height": int(source_height), "bytes": int(size_bytes), "packed": list(packed)}
+# Returns the entry of the result's texture_files for one written file. source_pixels is given for a packed
+# image only: the pixels of the separate maps it holds.
+def file_entry(name, width, height, source_width, source_height, size_bytes, packed=(), source_pixels=0):
+    entry = {"file": name, "width": int(width), "height": int(height), "source_width": int(source_width),
+             "source_height": int(source_height), "bytes": int(size_bytes), "packed": list(packed)}
+    if packed and source_pixels:
+        entry["source_pixels"] = int(source_pixels)
+    return entry

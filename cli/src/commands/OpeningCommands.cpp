@@ -1,5 +1,6 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../PartAssetCommon.h"
 
 #include <plynth/core/Facade.h>
 #include <plynth/core/OpeningAssets.h>
@@ -13,6 +14,9 @@
 #include <plynth/core/commands/OpeningCommands.h>
 #include <plynth/core/commands/OpeningFitCommands.h>
 #include <plynth/core/catalog/CatalogChecks.h>
+#include <plynth/core/PartAssets.h>
+#include <plynth/core/catalog/AssetInfo.h>
+#include <plynth/core/commands/PartAssetCommands.h>
 
 #include <algorithm>
 #include <cmath>
@@ -83,6 +87,21 @@ struct SetOptions {
     std::string surroundProfile;
     std::string surroundBottom;
     std::string surroundMaterial;
+    std::string surroundAsset;
+    std::string corner;          // on or off
+    std::string cornerPost;      // metres, or none
+    std::string cornerPostAsset; // an asset id, or none
+};
+
+struct CornerAddOptions {
+    std::string project;
+    std::string point;
+    std::optional<double> width;
+    std::optional<double> secondWidth;
+    std::optional<double> sill;
+    std::optional<double> height;
+    std::string fill;
+    std::optional<double> post;
 };
 
 struct ShowOptions {
@@ -251,16 +270,18 @@ bool fittingGiven(const SetOptions& options) {
 // True when any of the surround options is given.
 bool surroundGiven(const SetOptions& options) {
     return !options.surround.empty() || options.surroundDepth || options.surroundWidth || !options.surroundSide.empty() ||
-           !options.surroundProfile.empty() || !options.surroundBottom.empty() || !options.surroundMaterial.empty();
+           !options.surroundProfile.empty() || !options.surroundBottom.empty() || !options.surroundMaterial.empty() ||
+           !options.surroundAsset.empty();
 }
 
 // The surround an opening has once the given options are applied: empty for --surround off. What is left out stays,
 // and an opening with no surround starts from the defaults. Fills failed on a value that cannot be read.
 bool readSurround(const std::string& command, const SetOptions& options, const Opening& opening,
-                  std::optional<OpeningSurround>& surround, Answer& failed) {
+                  const PartAssetChoice& asset, std::optional<OpeningSurround>& surround, Answer& failed) {
     if (options.surround == "off") {
         if (options.surroundDepth || options.surroundWidth || !options.surroundSide.empty() ||
-            !options.surroundProfile.empty() || !options.surroundBottom.empty() || !options.surroundMaterial.empty()) {
+            !options.surroundProfile.empty() || !options.surroundBottom.empty() || !options.surroundMaterial.empty() ||
+            !options.surroundAsset.empty()) {
             failed = badArguments(command, "bad_arguments", "--surround off takes no other surround option.");
             return false;
         }
@@ -302,7 +323,52 @@ bool readSurround(const std::string& command, const SetOptions& options, const O
         }
         values.material = options.surroundMaterial;
     }
+    putPartAsset(values.asset, asset);
     surround = values;
+    return true;
+}
+
+// True when any of the corner options is given.
+bool cornerGiven(const SetOptions& options) {
+    return !options.corner.empty() || !options.cornerPost.empty() || !options.cornerPostAsset.empty();
+}
+
+// Reads --corner-post: none, or a number of metres. False, with failed filled, for anything else.
+bool readCornerPost(const std::string& command, const std::string& text, std::optional<double>& post, Answer& failed) {
+    if (text == "none") {
+        post.reset();
+        return true;
+    }
+    char* end = nullptr;
+    const double value = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || *end != '\0' || !std::isfinite(value)) {
+        failed = badArguments(command, "bad_arguments", "--corner-post is a number in metres, or none.");
+        return false;
+    }
+    post = value;
+    return true;
+}
+
+// Makes the PartAsset for --corner-post-asset before anything is opened for writing. chosen stays empty for no option and
+// for none. False, with failed filled, for an unknown, broken or unmeasured asset.
+bool chooseCornerPostAsset(const std::string& command, const RunContext& context, const SetOptions& options,
+                           std::optional<PartAsset>& chosen, Answer& failed) {
+    if (options.cornerPostAsset.empty() || options.cornerPostAsset == "none") {
+        return true;
+    }
+    if (!checkIdArgument(command, options.cornerPostAsset, failed)) {
+        return false;
+    }
+    AssetInfo info;
+    if (!readPartAssetInfo(command, context, options.library, options.cornerPostAsset, info, failed)) {
+        return false;
+    }
+    chosen = partAssetFor(info);
+    if (!chosen) {
+        failed = failure(command, fail(ErrorCode::InvalidValue, "The asset " + options.cornerPostAsset +
+                                                                    " has no size yet, so it cannot be fitted."));
+        return false;
+    }
     return true;
 }
 
@@ -395,15 +461,35 @@ bool readFitting(const std::string& command, const RunContext& context, const Se
 Answer openingSet(const RunContext& context, const SetOptions& options) {
     const std::string command = "opening set";
     const bool styled = !options.type.empty() || !options.shape.empty() || !options.hinge.empty() || !options.swing.empty();
-    if (!styled && options.frame.empty() && options.fill.empty() && !fittingGiven(options) && !surroundGiven(options)) {
+    if (!styled && options.frame.empty() && options.fill.empty() && !fittingGiven(options) && !surroundGiven(options) &&
+        !cornerGiven(options)) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --type, --shape, --hinge, --swing, --frame, --fill, --fit, "
-                            "--plynth-frame, --casing, --sill, --casing-profile, --depth and the --surround options.");
+                            "--plynth-frame, --casing, --sill, --casing-profile, --depth, --corner, --corner-post, "
+                            "--corner-post-asset and the --surround options.");
+    }
+    std::optional<double> cornerPost;
+    std::optional<PartAsset> cornerAsset;
+    {
+        Answer failed;
+        if (!options.cornerPost.empty() && !readCornerPost(command, options.cornerPost, cornerPost, failed)) {
+            return failed;
+        }
+        if (!chooseCornerPostAsset(command, context, options, cornerAsset, failed)) {
+            return failed;
+        }
     }
     const bool namedAsset = !options.frame.empty() && options.frame != "auto" && options.frame != "generated";
     if (namedAsset) {
         Answer failed;
         if (!checkIdArgument(command, options.frame, failed)) {
+            return failed;
+        }
+    }
+    PartAssetChoice surroundAsset;
+    if (options.surround != "off") {
+        Answer failed;
+        if (!choosePartAsset(command, context, options.library, "--surround-asset", options.surroundAsset, surroundAsset, failed)) {
             return failed;
         }
     }
@@ -457,15 +543,59 @@ Answer openingSet(const RunContext& context, const SetOptions& options) {
         }
         if (surroundGiven(options)) {
             std::optional<OpeningSurround> surround;
-            if (!readSurround(command, options, *current, surround, failed)) {
+            if (!readSurround(command, options, *current, surroundAsset, surround, failed)) {
                 return failed;
             }
             group->add(std::make_unique<SetOpeningSurroundCommand>(options.id, surround));
+        }
+        if (!options.corner.empty() || !options.cornerPost.empty()) {
+            const bool corner = options.corner.empty() ? current->corner : options.corner == "on";
+            const std::optional<double> post = options.cornerPost.empty() ? current->cornerPost : cornerPost;
+            group->add(std::make_unique<SetOpeningCornerCommand>(options.id, corner, post));
+        }
+        if (!options.cornerPostAsset.empty()) {
+            group->add(std::make_unique<SetPartAssetCommand>(options.id, "corner_post", cornerAsset));
         }
         if (!runCommand(command, document, std::move(group), failed)) {
             return failed;
         }
         return success(command, entryFor(document.plan(), options.id));
+    });
+}
+
+// Adds the two windows of a corner window at a corner point. One --width sets both widths unless --second-width is given.
+Answer openingCornerAdd(const RunContext& context, const CornerAddOptions& options) {
+    const std::string command = "opening corner add";
+    CornerWindow window;
+    window.point = options.point;
+    if (options.width) {
+        window.firstWidth = *options.width;
+        window.secondWidth = *options.width;
+    }
+    if (options.secondWidth) {
+        window.secondWidth = *options.secondWidth;
+    }
+    window.sill = options.sill.value_or(window.sill);
+    window.height = options.height.value_or(window.height);
+    window.post = options.post;
+    if (!options.fill.empty() && options.fill != "none") {
+        window.fill = options.fill;
+    }
+    return editProject(command, context, options.project, [&](Document& document) {
+        auto added = std::make_unique<AddCornerWindowCommand>(window);
+        const AddCornerWindowCommand* raw = added.get();
+        Answer failed;
+        if (!runCommand(command, document, std::move(added), failed)) {
+            return failed;
+        }
+        Json ids = Json::array();
+        ids.push_back(raw->firstId());
+        ids.push_back(raw->secondId());
+        Json result = Json::object();
+        result["ids"] = std::move(ids);
+        result["first"] = entryFor(document.plan(), raw->firstId());
+        result["second"] = entryFor(document.plan(), raw->secondId());
+        return success(command, std::move(result));
     });
 }
 
@@ -714,8 +844,52 @@ std::vector<CommandSpec> openingCommands() {
         sub.add_option("--surround-material", options->surroundMaterial,
                        "Material id of the frame, or none for the project's wall default.")
             ->type_name("id|none");
+        addPartAssetOption(sub, "--surround-asset", options->surroundAsset, "the surround, round the opening's outer outline");
+        sub.add_option("--corner", options->corner,
+                       "on makes a window join the window on the other wall at a corner, like corner glass with any "
+                       "Plynth fill. off makes it a plain window again.")
+            ->type_name("on|off")
+            ->check(CLI::IsMember({"on", "off"}));
+        sub.add_option("--corner-post", options->cornerPost,
+                       "The width of the post at the corner, 0.02 to 0.5 metres, or none for glass to glass. Set on both "
+                       "windows of a pair.")
+            ->type_name("metres|none");
+        sub.add_option("--corner-post-asset", options->cornerPostAsset,
+                       "A library asset id to use for the corner post instead of Plynth's own, or none to build Plynth's "
+                       "post again. Needs a corner window with a post.")
+            ->type_name("asset|none");
         addLibraryOption(sub, options->library);
         return [options](const RunContext& context) { return openingSet(context, *options); };
+    };
+
+    CommandSpec cornerAdd;
+    cornerAdd.words = {"opening", "corner", "add"};
+    cornerAdd.description = "Add a corner window: two windows, one on each of the two walls that meet at a corner point, "
+                            "joined across the corner. Prints both ids.";
+    cornerAdd.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<CornerAddOptions>();
+        addProjectOption(sub, options->project);
+        sub.add_option("--point", options->point, "Id of the corner point where exactly two straight walls meet.")
+            ->type_name("id")
+            ->required();
+        sub.add_option("--width", options->width,
+                       "Width of the window on the wall with the lower id, in metres. Also the other window's width "
+                       "unless --second-width is given. Default: 1.2.")
+            ->type_name("metres");
+        sub.add_option("--second-width", options->secondWidth,
+                       "Width of the window on the other wall, in metres. Default: the --width value.")
+            ->type_name("metres");
+        sub.add_option("--sill", options->sill, "Height of the bottom above the floor in metres. Default: 0.9.")
+            ->type_name("metres");
+        sub.add_option("--height", options->height, "Height in metres. Default: 1.2.")->type_name("metres");
+        sub.add_option("--fill", options->fill,
+                       "What Plynth builds in both windows: a window fill id, or none for the window's own. Run 'opening "
+                       "fills' to list them.")
+            ->type_name("id|none");
+        sub.add_option("--post", options->post,
+                       "Width of a post at the corner, 0.02 to 0.5 metres. Default: none, glass to glass.")
+            ->type_name("metres");
+        return [options](const RunContext& context) { return openingCornerAdd(context, *options); };
     };
 
     CommandSpec show;
@@ -771,7 +945,7 @@ std::vector<CommandSpec> openingCommands() {
         };
     }
 
-    return {add, move, resize, set, show, remove, list, shapes, fills};
+    return {add, move, resize, set, show, remove, list, shapes, fills, cornerAdd};
 }
 
 }

@@ -17,6 +17,19 @@
     "source_folder": { "type": "string", "minLength": 1 },
     "pack_materials": { "type": "boolean" },
     "grouped": { "type": "boolean" },
+    "quality": {
+      "description": "Optional, only when the project's quality target is not full: the target's engine switches. Missing: Nanite on for every opaque mesh, at most 3 distance versions, simple collision.",
+      "type": "object",
+      "required": ["target", "nanite", "lod_count", "collision", "extras"],
+      "additionalProperties": false,
+      "properties": {
+        "target": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "nanite": { "description": "false: no mesh gets Nanite, and every mesh gets the distance versions the export made.", "type": "boolean" },
+        "lod_count": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "collision": { "description": "simple: traces use the collision meshes. detailed: traces hit the mesh itself.", "enum": ["simple", "detailed"] },
+        "extras": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" } }
+      }
+    },
     "meshes": {
       "type": "array",
       "minItems": 1,

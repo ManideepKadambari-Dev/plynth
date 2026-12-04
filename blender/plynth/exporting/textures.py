@@ -156,23 +156,25 @@ def plan_orm(materials, plan, prefix=""):
 
 
 # Works out the size a plan entry is written at and the size it came from, from the cap of its users. A picture
-# that cannot be measured keeps the size it has.
+# that cannot be measured keeps the size it has. Without a cap nothing is made smaller. An ORM entry also keeps
+# the pixels of its separate maps, for the memory the report says packing saved.
 def entry_sizes(entry, budget):
     cap = texture_budget.cap_for(entry["small"], budget)
     if entry.get("orm"):
         sizes = [texture_budget.image_size(path) for path in entry["sources"].values()]
         sizes = [size for size in sizes if size[0] and size[1]]
+        entry["source_pixels"] = sum(width * height for width, height in sizes)
         if not sizes:
             return (1, 1), (1, 1)
-        return texture_budget.orm_size(sizes, cap), max(sizes, key=lambda size: (max(size), min(size)))
+        return texture_budget.orm_size(sizes, cap), texture_budget.orm_source_size(sizes)
     size = tuple(entry["images"][0].size) if entry["images"] else (0, 0)
     if size[0] and size[1] and cap:
         return texture_budget.target_size(size[0], size[1], cap), size
     return size, size
 
 
-# Writes one plan entry into the textures folder: an ORM image is packed, a picture above its cap or off a
-# power of two is resized, a file the engine does not take becomes a PNG, and any other is copied byte for
+# Writes one plan entry into the textures folder: an ORM image is packed without loss, a picture above its cap
+# or off a power of two (only with a cap) is resized, a file the engine does not take becomes a PNG, and any other is copied byte for
 # byte. The image datablocks of the entry then point at the written file, loaded again when it is not the
 # source. Returns the entry of texture_files.
 def write_entry(entry, folder, size, source):
@@ -193,7 +195,7 @@ def write_entry(entry, folder, size, source):
         if changed:
             image.reload()
     return texture_budget.file_entry(entry["name"], size[0], size[1], source[0], source[1],
-                                     os.path.getsize(target), packed)
+                                     os.path.getsize(target), packed, entry.get("source_pixels", 0))
 
 
 # Cuts the name of every entry whose path in the folder would pass the Windows limit, as pathfit does, keeping

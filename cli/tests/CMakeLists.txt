@@ -27,6 +27,7 @@ add_executable(plynth_cli_tests
     FloorCliTests.cpp
     StairCliTests.cpp
     StairAssetCliTests.cpp
+    PartAssetCliTests.cpp
     DeckCliTests.cpp
     RailingCliTests.cpp
     BasementCliTests.cpp
@@ -35,10 +36,12 @@ add_executable(plynth_cli_tests
     SlatScreenCliTests.cpp
     ColumnCliTests.cpp
     AwningCliTests.cpp
+    RuinCliTests.cpp
     BelowGroundCliTests.cpp
     FacadeTrimCliTests.cpp
     PergolaCliTests.cpp
     StairCoreCliTests.cpp
+    CurtainLiftCliTests.cpp
     FlatCliTests.cpp
     ItemLookCliTests.cpp
     PlanToolsCliTests.cpp
@@ -46,6 +49,7 @@ add_executable(plynth_cli_tests
     DormerCliTests.cpp
     ExportCliTests.cpp
     ExportBudgetCliTests.cpp
+    QualityCliTests.cpp
     ExportGroupsCliTests.cpp
     MaterialCliTests.cpp
     MaterialCatalogCliTests.cpp
@@ -74,6 +78,7 @@ add_executable(plynth_cli_tests
     LightCliTests.cpp
     LightStripCliTests.cpp
     LightingCliTests.cpp
+    LookCliTests.cpp
     SiteCliTests.cpp
     TrimCliTests.cpp
     FacadeCliTests.cpp
@@ -81,6 +86,10 @@ add_executable(plynth_cli_tests
     VariationCliTests.cpp
     GameplayCliTests.cpp
     LinkCliTests.cpp
+    TowerCliTests.cpp
+    BayWindowCliTests.cpp
+    CornerWindowCliTests.cpp
+    SurfaceCliTests.cpp
     IdTestListener.cpp
     TestSetup.cpp
     TestSupport.cpp

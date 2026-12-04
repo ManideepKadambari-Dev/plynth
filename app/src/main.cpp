@@ -19,6 +19,9 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QCursor>
+#include <QRect>
+#include <QScreen>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QMessageBox>
@@ -27,6 +30,7 @@
 #include <QRegularExpression>
 #include <QTimer>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -77,6 +81,43 @@ bool parseSize(const QString& text, QSize& out)
         return false;
     out = QSize(w, h);
     return true;
+}
+
+// Sizes the window to 80 percent of the work area of the screen the pointer is on, never below what its content
+// needs or above the work area, and centres it there. The app saves no window position, so this is every start.
+void placeFirstWindow(QWidget& window)
+{
+    const QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
+    if (screen == nullptr)
+        screen = QGuiApplication::primaryScreen();
+    if (screen == nullptr)
+        return;
+    const QRect area = screen->availableGeometry();
+    const QSize need = window.minimumSizeHint();
+    const QSize size(std::min(area.width(), std::max(area.width() * 4 / 5, need.width())),
+                     std::min(area.height(), std::max(area.height() * 4 / 5, need.height())));
+    window.resize(size);
+    window.move(area.center() - QPoint(size.width() / 2, size.height() / 2));
+}
+
+// After the first show, pulls a normal window back inside the work area of the screen it is mostly on, in case the
+// system or the content minimum size pushed it out.
+void keepWindowOnScreen(QWidget& window)
+{
+    if (window.isMaximized() || window.isFullScreen())
+        return;
+    const QScreen* screen = window.screen() != nullptr ? window.screen() : QGuiApplication::primaryScreen();
+    if (screen == nullptr)
+        return;
+    const QRect area = screen->availableGeometry();
+    QRect frame = window.frameGeometry();
+    if (area.contains(frame))
+        return;
+    frame.setWidth(std::min(frame.width(), area.width()));
+    frame.setHeight(std::min(frame.height(), area.height()));
+    frame.moveLeft(std::clamp(frame.left(), area.left(), area.right() - frame.width() + 1));
+    frame.moveTop(std::clamp(frame.top(), area.top(), area.bottom() - frame.height() + 1));
+    window.setGeometry(frame);
 }
 
 // Reads "x1,y1,x2,y2,..." in metres into points. Returns false when the numbers do not come in pairs.
@@ -1205,7 +1246,11 @@ int main(int argc, char* argv[])
         window.selectMaterial(parser.value(selectMaterialOption));
     if (parser.isSet(homeOption) || (!quiet && !hasProject && !parser.isSet(imageOption) && !parser.isSet(createProjectOption)))
         window.showHome();
+    if (!quiet && !hasSize)
+        placeFirstWindow(window);
     window.show();
+    if (!quiet && !hasSize)
+        QTimer::singleShot(0, &window, [&window]() { keepWindowOnScreen(window); });
     if (parser.isSet(helpPageOption)) {
         const QString page = parser.value(helpPageOption);
         QTimer::singleShot(0, &window, [&window, page]() { window.guide()->openHelp(page); });

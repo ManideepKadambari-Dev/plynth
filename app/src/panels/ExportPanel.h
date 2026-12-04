@@ -32,6 +32,7 @@ class ExportBudgetGroup;
 class ExportBudgetList;
 class ExportGroupsList;
 class ExportSlotsList;
+class QualityCheckGroup;
 
 // What the Export window needs to know besides the report.
 struct ExportPanelState {
@@ -78,6 +79,10 @@ public:
     void syncLinksAfterBuild();
     // For screenshots: the Unreal Engine section knows whether the editor is open.
     bool linkPictureReady() const;
+    // True when the next plain export packs occlusion, roughness and metallic into one image, as its box says.
+    bool packOrm() const { return packOrm_; }
+    // Ticks or clears the box that packs occlusion, roughness and metallic for the next export.
+    void setPackOrm(bool on);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -96,6 +101,8 @@ signals:
     void refreshRequested();
     // The game budget was edited to numbers core accepts; the window runs SetExportBudgetCommand with them.
     void budgetEdited(const plynth::ExportBudget& budget);
+    // A quality target was picked; the window runs SetQualityTargetCommand with its id.
+    void qualityTargetPicked(const QString& id);
     // A line from the Unreal Engine link for the status bar. refusal shows it in amber.
     void linkMessage(const QString& text, bool refusal);
 
@@ -109,6 +116,7 @@ private:
     void addChecks(const plynth::ExportReport& report);
     void addGroups(const ExportPanelState& state);
     void addLicensesSwitch(const ExportPanelState& state);
+    void addPackOrmSwitch(const ExportPanelState& state);
     void addLicensesReport(const plynth::ExportReport& report);
     void addGameplayReport(const plynth::ExportReport& report);
     void addLockLine();
@@ -132,11 +140,14 @@ private:
     ExportGroupsList* groups_ = nullptr;
     ExportBudgetGroup* budgetGroup_ = nullptr; // kept across redraws so a number being typed is not lost
     ExportBudgetList* budgetList_ = nullptr;
+    QualityCheckGroup* qualityCheck_ = nullptr; // kept across redraws so the target picked there is kept
     UnrealLinkSection* unreal_ = nullptr; // kept across redraws, like the groups list
     bool stale_ = false;        // the last review was out of date, so the old body is shown greyed
     bool refreshDue_ = false;   // a refresh waits for the name editor to close
     bool refreshAsked_ = false; // a request for a new review is on its way
     QPointer<QCheckBox> licensesBox_;
+    QPointer<QCheckBox> packOrmBox_;
+    bool packOrm_ = false; // for the next plain export only; not saved
     QPointer<QPushButton> repairButton_;
     QPointer<QLabel> lockLine_; // the guard's message where the list is not shown
     QTreeWidget* groupsTree_ = nullptr;

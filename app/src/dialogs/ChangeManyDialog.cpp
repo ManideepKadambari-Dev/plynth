@@ -6,6 +6,7 @@
 #include <plynth/core/Document.h>
 #include <plynth/core/OpeningShapes.h>
 #include <plynth/core/RoomTypes.h>
+#include <plynth/core/SurfaceUvs.h>
 #include <plynth/core/catalog/BuildChoices.h>
 #include <plynth/core/catalog/ItemAssets.h>
 #include <plynth/core/commands/SelectionCommands.h>
@@ -25,6 +26,7 @@
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
+#include <array>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -181,6 +183,7 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
                                tr("Set the material of the inside face of every picked wall"));
     wallOutside_ = addChangeRow(page, tr("Outside material"), makeIdCombo(materialIds, tr("The material of the wall face that looks outside. Empty clears it")),
                                 tr("Set the material of the outside face of every picked wall"));
+    wallTexture_ = addTextureRows(page, true);
     connect(wallHeight_.use, &QCheckBox::toggled, this, [this](bool on) {
         if (on)
             wallClearHeight_.use->setChecked(false);
@@ -234,6 +237,7 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
                               tr("Set the wall face material of every picked room"));
     roomCeiling_ = addChangeRow(page, tr("Ceiling material"), makeIdCombo(materialIds, tr("The ceiling material. Empty clears it")),
                                 tr("Set the ceiling material of every picked room"));
+    roomTexture_ = addTextureRows(page, false);
     layout->addWidget(changes_);
 
     result_ = new QLabel(this);
@@ -303,6 +307,80 @@ ChangeManyDialog::ChangeRow ChangeManyDialog::addChangeRow(QVBoxLayout* page, co
     page->insertWidget(page->count() - 1, line);
     connect(use, &QCheckBox::toggled, editor, &QWidget::setEnabled);
     return {use, editor};
+}
+
+// Adds the texture placement rows to the wall or room page: offset, rotation, tile size, reset and the one surface
+// they change.
+ChangeManyDialog::TextureRows ChangeManyDialog::addTextureRows(QVBoxLayout* page, bool wall)
+{
+    const Theme& t = Theme::instance();
+    TextureRows rows;
+    auto* pair = new QWidget(this);
+    auto* pairLayout = new QHBoxLayout(pair);
+    pairLayout->setContentsMargins(0, 0, 0, 0);
+    pairLayout->setSpacing(t.unit() * 2);
+    rows.offsetU = makeSpin(-plynth::kMaxSurfaceUvOffset, plynth::kMaxSurfaceUvOffset, 0.0, tr("Metres to move the texture along the surface"));
+    rows.offsetV = makeSpin(-plynth::kMaxSurfaceUvOffset, plynth::kMaxSurfaceUvOffset, 0.0,
+                            tr("Metres to move the texture up the surface, or across a floor"));
+    pairLayout->addWidget(rows.offsetU, 1);
+    pairLayout->addWidget(rows.offsetV, 1);
+    rows.offset = addChangeRow(page, tr("Texture offset"), pair, tr("Move the texture on the surfaces of every picked part"));
+    QDoubleSpinBox* turn = makeSpin(-plynth::kMaxSurfaceUvRotation, plynth::kMaxSurfaceUvRotation, 0.0,
+                                    tr("Degrees to turn the texture counter clockwise"));
+    turn->setSuffix(tr(" deg"));
+    rows.rotation = addChangeRow(page, tr("Texture rotation"), turn, tr("Turn the texture on the surfaces of every picked part"));
+    QDoubleSpinBox* tile = makeSpin(0.0, plynth::kMaxSurfaceTileSize, 0.0,
+                                    tr("Metres per texture repeat. Material's uses the tile size of the material"));
+    tile->setSpecialValueText(tr("Material's"));
+    rows.tileSize = addChangeRow(page, tr("Texture tile size"), tile, tr("Set the texture tile size on the surfaces of every picked part"));
+    rows.reset = addChangeRow(page, tr("Reset texture"), new QLabel(tr("take the texture placement off"), this),
+                              tr("Take the texture placement off the surfaces of every picked part"));
+    auto* surface = new QComboBox(this);
+    surface->setFont(t.uiFont(t.sizeNormal()));
+    surface->setStyle(t.controlStyle());
+    if (wall) {
+        surface->addItem(tr("Left side"), QStringLiteral("left"));
+        surface->addItem(tr("Right side"), QStringLiteral("right"));
+        surface->setToolTip(tr("Left and right as seen walking along each wall from its start point to its end point"));
+    } else {
+        surface->addItem(tr("Floor"), QStringLiteral("floor"));
+        surface->addItem(tr("Ceiling"), QStringLiteral("ceiling"));
+        surface->setToolTip(tr("The floor or the ceiling of each picked room"));
+    }
+    rows.surface = addChangeRow(page, tr("Only one surface"), surface,
+                                tr("Change the texture of one surface of each picked part instead of both"));
+    const ChangeRow reset = rows.reset;
+    const std::array<ChangeRow, 3> values{rows.offset, rows.rotation, rows.tileSize};
+    connect(reset.use, &QCheckBox::toggled, this, [values](bool on) {
+        if (on)
+            for (const ChangeRow& row : values)
+                row.use->setChecked(false);
+    });
+    for (const ChangeRow& row : values) {
+        connect(row.use, &QCheckBox::toggled, this, [reset](bool on) {
+            if (on)
+                reset.use->setChecked(false);
+        });
+    }
+    for (const ChangeRow& row : {rows.offset, rows.rotation, rows.tileSize, rows.reset, rows.surface})
+        connect(row.use, &QCheckBox::toggled, this, [this]() { refreshMatches(); });
+    return rows;
+}
+
+// Adds the ticked texture placement rows to a change.
+void ChangeManyDialog::readTextureRows(const TextureRows& rows, plynth::PartChange& change) const
+{
+    if (rows.offset.use->isChecked())
+        change.uvOffset = std::array<double, 2>{rows.offsetU->value(), rows.offsetV->value()};
+    if (rows.rotation.use->isChecked())
+        change.uvRotation = static_cast<QDoubleSpinBox*>(rows.rotation.editor)->value();
+    if (rows.tileSize.use->isChecked()) {
+        const double value = static_cast<QDoubleSpinBox*>(rows.tileSize.editor)->value();
+        change.uvTileSize = value < plynth::kMinSurfaceTileSize ? 0.0 : value;
+    }
+    change.uvReset = rows.reset.use->isChecked();
+    if (rows.surface.use->isChecked())
+        change.uvSurface = static_cast<QComboBox*>(rows.surface.editor)->currentData().toString().toStdString();
 }
 
 // A metre spin box with a range.
@@ -404,6 +482,7 @@ plynth::PartChange ChangeManyDialog::change() const
             result.materialInside = text(wallInside_);
         if (wallOutside_.use->isChecked())
             result.materialOutside = text(wallOutside_);
+        readTextureRows(wallTexture_, result);
         break;
     case plynth::SelectKind::Opening:
         if (openingType_.use->isChecked())
@@ -432,6 +511,7 @@ plynth::PartChange ChangeManyDialog::change() const
             result.wallMaterial = text(roomWalls_);
         if (roomCeiling_.use->isChecked())
             result.ceilingMaterial = text(roomCeiling_);
+        readTextureRows(roomTexture_, result);
         break;
     }
     return result;

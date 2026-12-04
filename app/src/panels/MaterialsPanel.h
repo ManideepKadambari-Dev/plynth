@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <array>
 #include <optional>
 
 class QComboBox;
@@ -30,7 +31,7 @@ class LibraryHost;
 
 // The Materials window: search, a group filter, the thumbnail grid and the details of the selected material. It
 // reads the catalog through LibraryHost and changes materials only with catalog calls. A new tile size or Retry
-// asks the window to clean the material again.
+// asks the window to clean the material again. The texture placement (offset and rotation) is saved as it is.
 class MaterialsPanel : public QWidget {
     Q_OBJECT
 public:
@@ -114,6 +115,11 @@ private:
     QLabel* idLabel_ = nullptr;
     QDoubleSpinBox* tileWidth_ = nullptr;
     QDoubleSpinBox* tileHeight_ = nullptr;
+    QDoubleSpinBox* offsetU_ = nullptr;
+    QDoubleSpinBox* offsetV_ = nullptr;
+    QDoubleSpinBox* rotation_ = nullptr;
+    std::array<double, 2> shownOffset_{0.0, 0.0}; // the texture placement of the shown material as saved
+    double shownRotation_ = 0.0;
     QLabel* textureLabel_ = nullptr;
     QGridLayout* mapsGrid_ = nullptr;
     QWidget* mapsBox_ = nullptr;

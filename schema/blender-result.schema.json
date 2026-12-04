@@ -269,7 +269,8 @@
             "opening_assets": { "description": "Catalog doors and windows placed. Missing when none was.", "type": "integer", "minimum": 0 },
             "trim": { "description": "Trim, railing and guard meshes made. Missing when none was.", "type": "integer", "minimum": 0 },
             "dressing": { "description": "Set dressing props placed. Missing when none was.", "type": "integer", "minimum": 0 },
-            "lights": { "description": "Point lights made at light markers. Missing when none was.", "type": "integer", "minimum": 0 }
+            "lights": { "description": "Point lights made at light markers. Missing when none was.", "type": "integer", "minimum": 0 },
+            "wall_breaks_cut": { "description": "Breaks of a ruin cut into the walls. Missing when none was.", "type": "integer", "minimum": 0 }
           }
         },
         "steps": {
@@ -439,7 +440,8 @@
               "source_width": { "type": "integer", "minimum": 0 },
               "source_height": { "type": "integer", "minimum": 0 },
               "bytes": { "type": "integer", "minimum": 0 },
-              "packed": { "description": "For a packed image the channels in R, G, B order; empty otherwise.", "type": "array", "items": { "enum": ["occlusion", "roughness", "metallic"] } }
+              "packed": { "description": "For a packed image the channels in R, G, B order; empty otherwise.", "type": "array", "items": { "enum": ["occlusion", "roughness", "metallic"] } },
+              "source_pixels": { "description": "Only on a packed image: the pixels of the separate maps it holds, each at its own size.", "type": "integer", "minimum": 0 }
             }
           }
         },
@@ -551,7 +553,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "mesh": { "type": "string", "minLength": 1 },
-                  "kind": { "enum": ["furniture", "translucent"] },
+                  "kind": { "description": "solid: a building mesh, only when the quality target turns Nanite off.", "enum": ["furniture", "translucent", "solid"] },
                   "triangles": { "type": "array", "minItems": 2, "items": { "type": "integer", "minimum": 1 } }
                 }
               }

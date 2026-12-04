@@ -1,6 +1,6 @@
 {
   "format": "plynth-plan",
-  "version": 11,
+  "version": 12,
   "scale": { "pixels_per_metre": 52.4 },
   "floors": [
     {

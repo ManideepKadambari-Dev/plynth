@@ -17,19 +17,25 @@
 #include "tools/LightStripTool.h"
 #include "panels/ItemLookGroup.h"
 #include "panels/LightingGroup.h"
+#include "panels/LookGroup.h"
 #include "panels/RailingGroup.h"
 #include "panels/OpeningFitGroup.h"
 #include "panels/FurnishGroup.h"
 #include "panels/FlatsGroup.h"
 #include "panels/AwningGroup.h"
+#include "panels/BayWindowGroup.h"
 #include "panels/PergolaGroup.h"
 #include "panels/SlatScreenGroup.h"
 #include "panels/ColumnGroup.h"
+#include "panels/SurfaceUvGroup.h"
 #include "panels/FacadeTrimGroup.h"
 #include "panels/StairCoreGroup.h"
 #include "panels/BelowGroundGroup.h"
+#include "panels/RuinGroup.h"
 #include "panels/StairAssetGroup.h"
+#include "panels/PartAssetGroup.h"
 #include "panels/SiteGroup.h"
+#include "panels/CurtainWallGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
 #include "theme/PaneFit.h"
@@ -161,6 +167,7 @@ constexpr int kColumnPage = 19;
 constexpr int kAwningPage = 20;
 constexpr int kBandPage = 21;
 constexpr int kPergolaPage = 22;
+constexpr int kBayWindowPage = 23;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -204,6 +211,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildAwningPage();
     buildBandPage();
     buildPergolaPage();
+    buildBayWindowPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -385,6 +393,10 @@ void PropertiesPanel::buildNothingPage()
     for (QWidget* editor : lightingGroup_->editors())
         editors_.push_back(editor);
 
+    lookGroup_ = new LookGroup(document_, controller_, grid, this);
+    for (QWidget* editor : lookGroup_->editors())
+        editors_.push_back(editor);
+
     buildFloorSection(grid);
 
     flatsGroup_ = new FlatsGroup(document_, controller_, this);
@@ -402,6 +414,13 @@ void PropertiesPanel::buildNothingPage()
 
     belowGroundGroup_ = new BelowGroundGroup(document_, controller_, grid, this);
     for (QWidget* editor : belowGroundGroup_->editors())
+        editors_.push_back(editor);
+    lightWellAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                          [this]() { return belowGroundGroup_->currentWellId(); }, this);
+    connect(belowGroundGroup_, &BelowGroundGroup::picked, lightWellAssets_, &PartAssetGroup::refresh);
+
+    ruinGroup_ = new RuinGroup(document_, controller_, grid, this);
+    for (QWidget* editor : ruinGroup_->editors())
         editors_.push_back(editor);
 
     addMaterialSection(grid, tr("Roof default"));
@@ -1410,19 +1429,22 @@ void PropertiesPanel::buildWallPage()
     wallOpenings_ = addLabelRow(grid, tr("Openings"));
     wallKind_ = addComboRow(grid, tr("Kind"),
                             tr("A solid wall is built. An open wall bounds rooms and carries the slab and roof but is not built, "
-                               "for a porch or a car park held up by columns."));
+                               "for a porch or a car park held up by columns. A curtain wall is a glass grid with mullions."));
     wallKind_->addItem(tr("Solid"), QStringLiteral("solid"));
     wallKind_->addItem(tr("Open"), QStringLiteral("open"));
+    wallKind_->addItem(tr("Curtain"), QStringLiteral("curtain"));
     connect(wallKind_, &QComboBox::activated, this, [this](int index) {
         if (refreshing_ || selection_.kind() != SelectionKind::Wall)
             return;
-        const bool open = wallKind_->itemData(index).toString() == QLatin1String("open");
+        const QString name = wallKind_->itemData(index).toString();
+        const bool open = name == QLatin1String("open");
+        plynth::WallKind kind = open ? plynth::WallKind::Open : plynth::WallKind::Solid;
+        if (name == QLatin1String("curtain"))
+            kind = plynth::WallKind::Curtain;
         std::optional<double> beam;
         if (open && wallBeam_->value() >= plynth::kMinBeamDepth)
             beam = wallBeam_->value();
-        if (!controller_.run(std::make_unique<plynth::SetWallKindCommand>(
-                                 selection_.id().toStdString(), open ? plynth::WallKind::Open : plynth::WallKind::Solid, beam))
-                 .ok())
+        if (!controller_.run(std::make_unique<plynth::SetWallKindCommand>(selection_.id().toStdString(), kind, beam)).ok())
             refresh();
     });
     wallBeam_ = addKeyedSpinRow(grid, tr("Beam"), 0.0, plynth::kMaxBeamDepth, 0.05,
@@ -1455,6 +1477,15 @@ void PropertiesPanel::buildWallPage()
 
     wallBandsGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::WallBands, this);
     editors_.insert(editors_.end(), wallBandsGroup_->editors().begin(), wallBandsGroup_->editors().end());
+    frameAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                      [this]() { return wallBandsGroup_->pickedFrameId(); }, this);
+    connect(wallBandsGroup_, &FacadeTrimGroup::picked, frameAssets_, &PartAssetGroup::refresh);
+
+    curtainWallGroup_ = new CurtainWallGroup(document_, controller_, selection_, grid, this);
+    editors_.insert(editors_.end(), curtainWallGroup_->editors().begin(), curtainWallGroup_->editors().end());
+
+    wallUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Wall, this);
+    editors_.insert(editors_.end(), wallUvGroup_->editors().begin(), wallUvGroup_->editors().end());
 }
 
 // The page for a selected cladding zone.
@@ -1544,6 +1575,9 @@ void PropertiesPanel::buildRoomPage()
     for (QWidget* editor : furnishGroup_->editors())
         editors_.push_back(editor);
     connect(&controller_, &ToolController::furnishingChanged, furnishGroup_, &FurnishGroup::refresh);
+
+    roomUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Room, this);
+    editors_.insert(editors_.end(), roomUvGroup_->editors().begin(), roomUvGroup_->editors().end());
 }
 
 // Adds a row with a slider: its name and value on one line, the slider under them.
@@ -2167,15 +2201,20 @@ void PropertiesPanel::refresh()
         page = kWallPage;
         refreshWall();
         wallBandsGroup_->refresh();
+        frameAssets_->refresh();
+        curtainWallGroup_->refresh();
+        wallUvGroup_->refresh();
         break;
     case SelectionKind::Room:
         page = kRoomPage;
         refreshRoom();
+        roomUvGroup_->refresh();
         break;
     case SelectionKind::Opening:
         page = kOpeningPage;
         refreshOpening();
         frameGroup_->refresh();
+        surroundAssets_->refresh();
         break;
     case SelectionKind::Item:
         page = kItemPage;
@@ -2213,18 +2252,26 @@ void PropertiesPanel::refresh()
     case SelectionKind::Pergola:
         page = kPergolaPage;
         pergolaGroup_->refresh();
+        pergolaAssets_->refresh();
         break;
     case SelectionKind::Column:
         page = kColumnPage;
         columnGroup_->refresh();
+        columnAssets_->refresh();
         break;
     case SelectionKind::Awning:
         page = kAwningPage;
         awningGroup_->refresh();
+        awningAssets_->refresh();
         break;
     case SelectionKind::Band:
         page = kBandPage;
         bandGroup_->refresh();
+        bandAssets_->refresh();
+        break;
+    case SelectionKind::BayWindow:
+        page = kBayWindowPage;
+        bayWindowGroup_->refresh();
         break;
     case SelectionKind::Dormer:
         page = kDormerPage;
@@ -2393,9 +2440,12 @@ void PropertiesPanel::refreshNothing()
     trimGroup_->refresh();
     variationGroup_->refresh();
     lightingGroup_->refresh();
+    lookGroup_->refresh();
     foundationGroup_->refresh();
     stairCoreGroup_->refresh();
     belowGroundGroup_->refresh();
+    lightWellAssets_->refresh();
+    ruinGroup_->refresh();
     flatsGroup_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;
@@ -2461,7 +2511,9 @@ void PropertiesPanel::refreshWall()
     wallOpenings_->setText(QString::number(openings));
     {
         const QSignalBlocker blocker(wallKind_);
-        wallKind_->setCurrentIndex(wall->kind == plynth::WallKind::Open ? 1 : 0);
+        const std::string_view kindName = plynth::wallKindName(wall->kind);
+        wallKind_->setCurrentIndex(
+            std::max(0, wallKind_->findData(QString::fromLatin1(kindName.data(), static_cast<qsizetype>(kindName.size())))));
     }
     setSpin(wallBeam_, wall->beam.value_or(0.0));
     wallBeam_->setEnabled(!document_.isReadOnly() && wall->kind == plynth::WallKind::Open);
@@ -2576,6 +2628,8 @@ void PropertiesPanel::buildOpeningPage()
     editors_.insert(editors_.end(), fitGroup_->editors().begin(), fitGroup_->editors().end());
     frameGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::Frame, this);
     editors_.insert(editors_.end(), frameGroup_->editors().begin(), frameGroup_->editors().end());
+    surroundAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() { return selectedPartId(SelectionKind::Opening); },
+                                         this);
     {
         const QString tip = tr("The door or window built into this opening: Automatic picks a fitting catalog asset, "
                                "Built by Plynth makes its own, or choose an asset of the door or window category");
@@ -2983,8 +3037,8 @@ void PropertiesPanel::buildLightStripPage()
         stripKind_->setItemData(stripKind_->count() - 1, lightStripKindTip(kind), Qt::ToolTipRole);
     }
     stripHeight_ = addKeyedSpinRow(grid, tr("Height"), 0.0, 100.0, 0.05,
-                                   tr("Height of the line above the floor. A cove hangs just below it, a soffit sits "
-                                      "just above it and an edge strip is centred on it."));
+                                   tr("Height of the line above the floor. A cove and a soffit hang just below "
+                                      "it and an edge strip is centred on it."));
     stripHeightLabel_ = rowLabel();
     stripPower_ = addKeyedSpinRow(grid, tr("Power"), 0.0, 200.0, 1.0, tr("Watts for each metre of strip, from 0 to 200"));
     stripPower_->setDecimals(1);
@@ -3123,6 +3177,8 @@ void PropertiesPanel::buildPergolaPage()
     pergolaGroup_ = new PergolaGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : pergolaGroup_->editors())
         editors_.push_back(editor);
+    pergolaAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() { return selectedPartId(SelectionKind::Pergola); },
+                                        this);
 }
 
 // The page for a selected column: the Column group with its place, shape, size, height and material.
@@ -3133,6 +3189,8 @@ void PropertiesPanel::buildColumnPage()
     columnGroup_ = new ColumnGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : columnGroup_->editors())
         editors_.push_back(editor);
+    columnAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() { return selectedPartId(SelectionKind::Column); },
+                                       this);
 }
 
 // The page for a selected awning: the Awning group with its wall, range, style and size.
@@ -3142,6 +3200,24 @@ void PropertiesPanel::buildAwningPage()
     makePage(&grid);
     awningGroup_ = new AwningGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : awningGroup_->editors())
+        editors_.push_back(editor);
+    awningAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() { return selectedPartId(SelectionKind::Awning); },
+                                       this);
+}
+
+// The id of the selection when it is of this kind, for the part asset groups; empty otherwise.
+plynth::Id PropertiesPanel::selectedPartId(SelectionKind kind) const
+{
+    return selection_.kind() == kind ? selection_.id().toStdString() : plynth::Id();
+}
+
+// The page for a selected bay window: the Bay window group with its shape, size, height, roof and materials.
+void PropertiesPanel::buildBayWindowPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    bayWindowGroup_ = new BayWindowGroup(document_, controller_, selection_, grid, this);
+    for (QWidget* editor : bayWindowGroup_->editors())
         editors_.push_back(editor);
 }
 
@@ -3153,6 +3229,8 @@ void PropertiesPanel::buildBandPage()
     bandGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::BandPage, this);
     for (QWidget* editor : bandGroup_->editors())
         editors_.push_back(editor);
+    bandAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() { return selectedPartId(SelectionKind::Band); },
+                                     this);
 }
 
 // The page for a selected dormer: its kind, the place of its front, its size and pitch, its window, the roof

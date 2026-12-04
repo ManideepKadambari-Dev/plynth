@@ -403,10 +403,10 @@ TEST_CASE("soffit strips shine down and edge strips shine to the right of their 
 
     const StripLight& down = out.lights[0];
     CHECK(down.facing == Vec3{0.0, 0.0, -1.0});
-    CHECK_THAT(down.start.z, WithinAbs(2.4 - kStripGap, 1e-9));
+    CHECK_THAT(down.start.z, WithinAbs(2.4 - kStripDepth - kStripGap, 1e-9));
     CHECK_THAT(down.power, WithinAbs(15.0, 1e-9));
-    CHECK_THAT(out.parts[0].prisms[0].bottom, WithinAbs(2.4, 1e-9));
-    CHECK_THAT(out.parts[0].prisms[0].top, WithinAbs(2.4 + kStripDepth, 1e-9));
+    CHECK_THAT(out.parts[0].prisms[0].bottom, WithinAbs(2.4 - kStripDepth, 1e-9));
+    CHECK_THAT(out.parts[0].prisms[0].top, WithinAbs(2.4, 1e-9));
 
     // The line runs along plan +x, so its right is plan +y, which is world -Y.
     const StripLight& side = out.lights[1];

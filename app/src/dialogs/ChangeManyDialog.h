@@ -29,7 +29,8 @@ class LibraryHost;
 
 // Edit > Change many: picks walls, openings, items or rooms by floor, room, side of the house, type or asset, shows
 // how many match, and changes all of them as one undo step (BulkChangeCommand). Only a ticked change is applied.
-// The plan changes only through the command handed to the runner.
+// Walls and rooms also take the texture placement of their surfaces. The plan changes only through the command
+// handed to the runner.
 class ChangeManyDialog : public QDialog {
     Q_OBJECT
 public:
@@ -50,7 +51,20 @@ private:
         QWidget* editor = nullptr;
     };
 
+    // The texture placement rows of the wall and room pages, with the two offset boxes.
+    struct TextureRows {
+        ChangeRow offset;
+        ChangeRow rotation;
+        ChangeRow tileSize;
+        ChangeRow reset;
+        ChangeRow surface;
+        QDoubleSpinBox* offsetU = nullptr;
+        QDoubleSpinBox* offsetV = nullptr;
+    };
+
     QWidget* makePage(QVBoxLayout** layoutOut);
+    TextureRows addTextureRows(QVBoxLayout* page, bool wall);
+    void readTextureRows(const TextureRows& rows, plynth::PartChange& change) const;
     ChangeRow addChangeRow(QVBoxLayout* page, const QString& name, QWidget* editor, const QString& tip);
     QDoubleSpinBox* makeSpin(double min, double max, double value, const QString& tip);
     QComboBox* makeIdCombo(const std::vector<std::string>& ids, const QString& tip);
@@ -98,6 +112,8 @@ private:
     ChangeRow roomFloor_;
     ChangeRow roomWalls_;
     ChangeRow roomCeiling_;
+    TextureRows wallTexture_;
+    TextureRows roomTexture_;
 };
 
 }

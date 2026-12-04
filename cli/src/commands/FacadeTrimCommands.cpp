@@ -1,5 +1,6 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../PartAssetCommon.h"
 
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/FacadeTrim.h>
@@ -30,6 +31,7 @@ struct EditOptions {
     std::vector<std::string> walls;
     bool allWalls = false;
     std::string material; // an id, or none
+    std::string asset;    // a catalog asset id, or none
 };
 
 struct RemoveOptions {
@@ -68,6 +70,7 @@ Json bandEntry(const Floor& floor, const FacadeBand& band, const std::vector<Bui
     }
     entry["walls"] = std::move(walls);
     entry["material"] = band.material ? Json(*band.material) : Json(nullptr);
+    entry["asset"] = partAssetJson(band.asset);
     Json list = Json::array();
     for (const BuildProblem& problem : problems) {
         if (problem.object != band.id) {
@@ -117,7 +120,7 @@ bool checkMaterial(const std::string& command, const RunContext& context, const 
 bool anyValue(const EditOptions& options) {
     return !options.kind.empty() || !options.profile.empty() || options.height || options.wallTop ||
            options.profileHeight || options.profileDepth || !options.walls.empty() || options.allWalls ||
-           !options.material.empty();
+           !options.material.empty() || !options.asset.empty();
 }
 
 // Puts the options that were given into a band. False, with failed filled, for a kind or profile that is not known.
@@ -169,9 +172,12 @@ Answer bandAdd(const RunContext& context, const EditOptions& options) {
     const std::string command = "band add";
     FacadeBand band;
     Answer failed;
-    if (!applyOptions(command, options, band, failed) || !checkMaterial(command, context, options, failed)) {
+    PartAssetChoice asset;
+    if (!applyOptions(command, options, band, failed) || !checkMaterial(command, context, options, failed) ||
+        !choosePartAsset(command, context, options.library, "--asset", options.asset, asset, failed)) {
         return failed;
     }
+    putPartAsset(band.asset, asset);
     return editProject(command, context, options.project, [&](Document& document) {
         Answer refused;
         const Floor* floor = resolveFloor(command, document.plan(), options.floor, refused);
@@ -193,11 +199,13 @@ Answer bandSet(const RunContext& context, const EditOptions& options) {
     if (!anyValue(options)) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --kind, --profile, --height, --wall-top, --profile-height, "
-                            "--profile-depth, --walls, --all-walls and --material.");
+                            "--profile-depth, --walls, --all-walls, --material and --asset.");
     }
     Answer failed;
     FacadeBand probe;
-    if (!applyOptions(command, options, probe, failed) || !checkMaterial(command, context, options, failed)) {
+    PartAssetChoice asset;
+    if (!applyOptions(command, options, probe, failed) || !checkMaterial(command, context, options, failed) ||
+        !choosePartAsset(command, context, options.library, "--asset", options.asset, asset, failed)) {
         return failed;
     }
     return editProject(command, context, options.project, [&](Document& document) {
@@ -207,6 +215,7 @@ Answer bandSet(const RunContext& context, const EditOptions& options) {
             return failure(command, fail(ErrorCode::NotFound, "There is no band " + options.id + "."));
         }
         FacadeBand values = *current;
+        putPartAsset(values.asset, asset);
         Answer refused;
         if (!applyOptions(command, options, values, refused) ||
             !runCommand(command, document, std::make_unique<SetBandCommand>(options.id, values), refused)) {
@@ -274,6 +283,7 @@ struct FrameOptions {
     std::string top;
     std::string bottom;
     std::string material; // an id, or none
+    std::string asset;    // a catalog asset id, or none
 };
 
 // The frame entry: its values and the build problems about it.
@@ -289,6 +299,7 @@ Json frameEntry(const FacadeFrame& frame, const std::vector<BuildProblem>& probl
     entry["depth"] = frame.depth;
     entry["thickness"] = frame.thickness;
     entry["top"] = frame.top;
+    entry["asset"] = partAssetJson(frame.asset);
     entry["bottom"] = frame.bottom;
     entry["material"] = frame.material ? Json(*frame.material) : Json(nullptr);
     Json list = Json::array();
@@ -315,7 +326,7 @@ Json frameEntryFor(const Project& project, const Id& id) {
 // Says whether any value option was given, for frame set.
 bool anyFrameValue(const FrameOptions& o) {
     return !o.wall.empty() || o.start || o.end || !o.side.empty() || !o.fromFloor.empty() || !o.toFloor.empty() ||
-           o.depth || o.thickness || !o.top.empty() || !o.bottom.empty() || !o.material.empty();
+           o.depth || o.thickness || !o.top.empty() || !o.bottom.empty() || !o.material.empty() || !o.asset.empty();
 }
 
 // Puts the options that were given into a frame.
@@ -375,9 +386,12 @@ Answer frameAdd(const RunContext& context, const FrameOptions& options) {
     const std::string command = "frame add";
     FacadeFrame frame;
     Answer failed;
-    if (!applyFrameOptions(command, options, frame, failed)) {
+    PartAssetChoice asset;
+    if (!applyFrameOptions(command, options, frame, failed) ||
+        !choosePartAsset(command, context, options.library, "--asset", options.asset, asset, failed)) {
         return failed;
     }
+    putPartAsset(frame.asset, asset);
     return editProject(command, context, options.project, [&](Document& document) {
         const Floor* floor = findFloorContaining(document.plan(), frame.wall);
         if (frame.fromFloor.empty()) {
@@ -405,7 +419,12 @@ Answer frameSet(const RunContext& context, const FrameOptions& options) {
     if (!anyFrameValue(options)) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --wall, --start, --end, --side, --from-floor, --to-floor, --depth, "
-                            "--thickness, --top, --bottom and --material.");
+                            "--thickness, --top, --bottom, --material and --asset.");
+    }
+    PartAssetChoice asset;
+    Answer failed;
+    if (!choosePartAsset(command, context, options.library, "--asset", options.asset, asset, failed)) {
+        return failed;
     }
     return editProject(command, context, options.project, [&](Document& document) {
         const FacadeFrame* current = findFrame(document.plan(), options.id);
@@ -413,6 +432,7 @@ Answer frameSet(const RunContext& context, const FrameOptions& options) {
             return failure(command, fail(ErrorCode::NotFound, "There is no frame " + options.id + "."));
         }
         FacadeFrame values = *current;
+        putPartAsset(values.asset, asset);
         Answer refused;
         if (!applyFrameOptions(command, options, values, refused) ||
             !runCommand(command, document, std::make_unique<SetFrameCommand>(options.id, values), refused)) {
@@ -486,6 +506,7 @@ void addFrameValueOptions(CLI::App& sub, FrameOptions& o, bool adding) {
         ->type_name("on|off")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--material", o.material, "Material id, or none for the project's wall default.")->type_name("id");
+    addPartAssetOption(sub, "--asset", o.asset, "the whole frame");
 }
 
 // Adds the value options that band add and band set share.
@@ -520,6 +541,7 @@ void addValueOptions(CLI::App& sub, EditOptions& options, bool adding) {
         sub.add_flag("--all-walls", options.allWalls, "Run along every outside face of the floor again.");
     }
     sub.add_option("--material", options.material, "Material id, or none for the project's wall default.")->type_name("id");
+    addPartAssetOption(sub, "--asset", options.asset, "the band, repeated along every straight piece");
 }
 
 }
@@ -581,6 +603,7 @@ std::vector<CommandSpec> frameCommands() {
     add.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<FrameOptions>();
         addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
         addFrameValueOptions(sub, *options, true);
         return [options](const RunContext& context) { return frameAdd(context, *options); };
     };
@@ -591,6 +614,7 @@ std::vector<CommandSpec> frameCommands() {
     set.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<FrameOptions>();
         addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
         sub.add_option("id", options->id, "Id of the frame.")->type_name("id")->required();
         addFrameValueOptions(sub, *options, false);
         return [options](const RunContext& context) { return frameSet(context, *options); };

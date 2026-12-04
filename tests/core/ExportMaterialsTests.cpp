@@ -10,6 +10,7 @@
 #include <plynth/core/ExportMaterials.h>
 #include <plynth/core/Exporter.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/QualityTargets.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
@@ -758,4 +759,131 @@ TEST_CASE("instances are written, moved with the group files and removed by the 
     CHECK(again.instancesFile.empty());
     CHECK_FALSE(fs::exists(f.exportDir() / "Square_Instances.fbx"));
     CHECK_FALSE(fs::exists(f.exportDir() / "Square_instances.json"));
+}
+
+TEST_CASE("a project without a quality target sends full size caps and no target switches", "[core][export][quality][run]")
+{
+    MaterialsExportFixture f("quality-full");
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    const nlohmann::json params = sentParams(f);
+    CHECK(params["texture_budget"]["max_size"].is_null());
+    CHECK(params["texture_budget"]["small_item_max_size"].is_null());
+    for (const char* key : {"nanite", "lod_count", "collision", "extras"}) CHECK_FALSE(params["shaping"].contains(key));
+    CHECK(params["shaping"]["pack_orm"] == false);
+    CHECK(report.budget.target == "full");
+    const nlohmann::json written = nlohmann::json::parse(readTextFile(report.reportFile));
+    CHECK_FALSE(written["budget"].contains("target"));
+    CHECK_FALSE(written["budget"].contains("reduced"));
+    CHECK(written["budget"]["limits"]["texture_size"].is_null());
+    CHECK(schemaProblem("export-report.schema.json", written).empty());
+}
+
+TEST_CASE("the mobile target sends its caps and switches and the report names it", "[core][export][quality][orm][run]")
+{
+    MaterialsExportFixture f("quality-mobile");
+    SetQualityTargetCommand pick("mobile");
+    requireOk(pick.apply(f.request.project));
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    const nlohmann::json params = sentParams(f);
+    CHECK(params["texture_budget"]["max_size"] == 1024);
+    CHECK(params["texture_budget"]["small_item_max_size"] == 512);
+    CHECK(params["shaping"]["nanite"] == false);
+    CHECK_FALSE(params["shaping"].contains("lod_count"));
+    CHECK_FALSE(params["shaping"].contains("collision"));
+    CHECK(params["shaping"]["pack_orm"] == true);
+    CHECK(schemaProblem("blender-job.schema.json", nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))).empty());
+    CHECK(report.budget.target == "mobile");
+    CHECK(report.budget.budget.textureSize == 1024);
+    const nlohmann::json written = nlohmann::json::parse(readTextFile(report.reportFile));
+    CHECK(written["budget"]["target"] == "mobile");
+    CHECK(schemaProblem("export-report.schema.json", written).empty());
+    const ExportReportRead read = readExportReport(f.projectFolder);
+    requireOk(read.status);
+    CHECK(read.report.budget.target == "mobile");
+}
+
+TEST_CASE("pack ORM can be asked for one plain export without a target", "[core][export][orm][run]")
+{
+    MaterialsExportFixture f("quality-pack");
+    f.request.settings.shaping.packOrm = true;
+    requireOk(runExport(f.request).status);
+    CHECK(sentParams(f)["shaping"]["pack_orm"] == true);
+    CHECK_FALSE(sentParams(f)["shaping"].contains("nanite"));
+}
+
+TEST_CASE("tiling breakup goes on opaque building surfaces only and the default look changes nothing", "[core][export][materials][look]")
+{
+    const ExportMaterialSet plain = exportMaterialSet(house(), {}, {}, kTextures, "T_", std::nullopt);
+    ExportMaterialSet same = plain;
+    applyLookSettings(same, LookSettings{});
+    CHECK(same == plain);
+    CHECK(asJson(same).dump() == asJson(plain).dump());
+    CHECK_FALSE(asJson(same).contains("weathering"));
+
+    LookSettings look;
+    look.tilingBreakup = true;
+    ExportMaterialSet broken = plain;
+    applyLookSettings(broken, look);
+    REQUIRE(materialOf(broken, "OakPlanks"));
+    REQUIRE(materialOf(broken, "OakPlanks")->settings.breakup);
+    CHECK(*materialOf(broken, "OakPlanks")->settings.breakup == MaterialBreakup{});
+    CHECK_FALSE(materialOf(broken, "Neutral_Glass")->settings.breakup);
+    CHECK_FALSE(materialOf(broken, "Sofa_Fabric")->settings.breakup);
+    CHECK_FALSE(materialOf(broken, "Light_Strip")->settings.breakup);
+    CHECK_FALSE(broken.weathering);
+    INFO(fileProblem(broken));
+    CHECK(fileProblem(broken).empty());
+    const nlohmann::json file = asJson(broken);
+    for (const nlohmann::json& m : file["materials"]) {
+        INFO(m["key"].get<std::string>());
+        CHECK(m["settings"].contains("breakup") == (m["key"] == "OakPlanks"));
+    }
+
+    applyLookSettings(broken, LookSettings{});
+    CHECK(broken == plain);
+}
+
+TEST_CASE("the materials file carries the project's weathering for the engine parents", "[core][export][materials][look]")
+{
+    ExportMaterialSet set = exportMaterialSet(house(), {}, {}, kTextures, "T_", std::nullopt);
+    LookSettings look;
+    Weathering w;
+    w.amount = 0.8;
+    w.dirtHeight = 1.0;
+    w.edgeWear = false;
+    w.seed = 42;
+    look.weathering = w;
+    applyLookSettings(set, look);
+    REQUIRE(set.weathering);
+    CHECK(*set.weathering == w);
+    INFO(fileProblem(set));
+    CHECK(fileProblem(set).empty());
+    const nlohmann::json file = asJson(set);
+    CHECK(file["weathering"]["amount"] == 0.8);
+    CHECK(file["weathering"]["dirt_height"] == 1.0);
+    CHECK(file["weathering"]["streaks"] == true);
+    CHECK(file["weathering"]["edge_wear"] == false);
+    CHECK(file["weathering"]["seed"] == 42);
+    for (const nlohmann::json& m : file["materials"]) CHECK_FALSE(m["settings"].contains("breakup"));
+}
+
+TEST_CASE("an export with tiling breakup and weathering writes them into the materials file", "[core][export][materials][look][run]")
+{
+    MaterialsExportFixture f("materials-look");
+    f.request.project.settings.look.tilingBreakup = true;
+    f.request.project.settings.look.weathering = Weathering{};
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    REQUIRE(fs::is_regular_file(report.materialsFile));
+    const nlohmann::json file = nlohmann::json::parse(readTextFile(report.materialsFile));
+    INFO(schemaProblem("export-materials.schema.json", file));
+    CHECK(schemaProblem("export-materials.schema.json", file).empty());
+    REQUIRE(file.contains("weathering"));
+    CHECK(file["weathering"]["seed"] == 1);
+    for (const nlohmann::json& m : file["materials"]) {
+        INFO(m["key"].get<std::string>());
+        CHECK(m["settings"].contains("breakup") == (m["key"] == "OakPlanks"));
+    }
 }

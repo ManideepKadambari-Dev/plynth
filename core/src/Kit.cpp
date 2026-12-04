@@ -956,6 +956,8 @@ KitPiece localPiece(const Cand& c, const FloorCtx& ctx, const Frame& f)
         o.opening.tangent = dirToLocal(info.build.tangent, f);
         o.opening.right = dirToLocal(info.build.right, f);
         o.opening.threshold.clear();
+        // Kit pieces keep their fills flat, so the wall's circle, in world metres, is not carried into the piece.
+        o.opening.curve.reset();
         for (std::vector<Vec3>* side : {&o.opening.cutter.right, &o.opening.cutter.left}) {
             for (Vec3& pt : *side) {
                 const Vec2 l = toLocal({pt.x, pt.y}, f);
@@ -1419,7 +1421,8 @@ FloorCtx makeContext(const Project& project, const BuildPlan& plan, std::size_t 
                 if (a.opening == info.build.id) info.asset = a.build;
             }
         }
-        info.footprint = footprintOf(info.build);
+        // An opening in a curtain wall's grid cuts no kit piece.
+        if (!info.build.uncut) info.footprint = footprintOf(info.build);
         ctx.openings.push_back(std::move(info));
     }
     for (const WallSolid& solid : ctx.build->wallSolids) ctx.edges.push_back(sourceEdges(solid, ctx.materials));

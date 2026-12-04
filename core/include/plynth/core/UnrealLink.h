@@ -93,6 +93,8 @@ struct UnrealJobChecks {
 //    "building": "My_Flat", "project_folder": "D:/Projects/My Flat",
 //    "content_path": "/Game/Plynth/My_Flat", "source_folder": "D:/Projects/My Flat/build/links/unreal/out",
 //    "pack_materials": true, "grouped": false,
+//    "quality": {"target": "mobile", "nanite": false, "lod_count": 3, "collision": "simple", "extras": []}
+//              (only when the project's quality target is a registered one other than "full"),
 //    "meshes": [{"group": "building", "file": "My_Flat.fbx", "actor": "My_Flat",
 //                "assets": [{"asset": "SM_My_Flat_f1", "translucent": false},
 //                           {"asset": "SM_My_Flat_f1_Glass", "translucent": true}]}],

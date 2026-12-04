@@ -88,7 +88,14 @@ std::vector<CommandSpec> variationCommands();
 std::vector<CommandSpec> guideCommands();
 std::vector<CommandSpec> updateCommands();
 std::vector<CommandSpec> agentGuideCommands();
+std::vector<CommandSpec> partAssetCommands();
 std::vector<CommandSpec> lightWellCommands();
+std::vector<CommandSpec> towerCommands();
+std::vector<CommandSpec> bayWindowCommands();
+std::vector<CommandSpec> ruinCommands();
+std::vector<CommandSpec> qualityCommands();
+std::vector<CommandSpec> lookCommands();
+std::vector<CommandSpec> surfaceCommands();
 
 // All commands in the order help lists them.
 const std::vector<CommandSpec>& allCommands();

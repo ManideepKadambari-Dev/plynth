@@ -203,7 +203,7 @@ TEST_CASE("lighting round trips through project.json and matches the schema", "[
     settings.name = "Sunny";
     settings.lighting = everyFieldLighting();
     const Json json = settingsToJson(settings);
-    CHECK(json["version"] == 8);
+    CHECK(json["version"] == 9);
     CHECK(json["lighting"]["sun"]["mode"] == "direction");
     CHECK(json["lighting"]["sun"]["time"] == 9.5);
     CHECK(json["lighting"]["sky"]["enabled"] == false);
@@ -237,10 +237,10 @@ TEST_CASE("a version 7 project opens at 8 with the default lighting", "[core][js
     CHECK(read.fileVersion == 7);
     CHECK(read.migrated);
     CHECK(read.settings.lighting == Lighting{});
-    CHECK(settingsToJson(read.settings)["version"] == 8);
+    CHECK(settingsToJson(read.settings)["version"] == 9);
 
     Json newer = settingsToJson(settings);
-    newer["version"] = 9;
+    newer["version"] = 10;
     CHECK(settingsFromJson(newer).status.code == ErrorCode::UnsupportedVersion);
 }
 

@@ -1,6 +1,7 @@
 import bmesh
 
 from . import Step, count, materials, report, slot_name
+from . import bevel as bevel_step
 from .. import meshes, sweep_mesh
 from ..registry import BUILD_STEPS
 
@@ -8,9 +9,11 @@ ORDER = 90
 
 
 # Builds every trim entry of every floor as one mesh object from its sweeps: skirting, cornices, casings, sills,
-# railings and guards. A sweep that cannot be skinned gives trim_failed and the build goes on. The objects then
-# get their materials, since the materials step ran before them.
+# railings and guards. A sweep that cannot be skinned gives trim_failed and the build goes on. With the project's
+# own bevel width, sills get rounded edges. The objects then get their materials, since the materials step ran
+# before them.
 def run(ctx):
+    width, segments, own = bevel_step.bevel_settings(ctx)
     made_objects = []
     for floor in ctx.params["floors"]:
         for entry in floor.get("trim", []):
@@ -21,6 +24,10 @@ def run(ctx):
                     entry.get("kind", "trim"), entry.get("object", ""), error), floor["id"], entry.get("plan_id"))
                 continue
             if made is not None:
+                if own and width > 0 and entry.get("kind") == "sill":
+                    bevel_step.bevel(ctx, floor["id"], made, width, segments,
+                                     message="The edges of %s could not be rounded, so they stay sharp." % made.name,
+                                     plan_id=entry.get("plan_id"), own_width=True, fallback=False)
                 made_objects.append(made)
                 count(ctx, "trim", floor=floor["id"])
     materials.finish_late_objects(ctx, made_objects)

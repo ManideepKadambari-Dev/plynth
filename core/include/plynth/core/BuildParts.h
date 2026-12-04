@@ -4,6 +4,7 @@
 #include "BuildProblem.h"
 #include "Collision.h"
 #include "MaterialDefaults.h"
+#include "OpeningAssets.h"
 #include "Plan.h"
 #include "Project.h"
 #include "Trim.h"
@@ -133,12 +134,29 @@ struct PartInput {
     PartAssetLookup asset;                // empty when there is no library: catalog assets are not used
 };
 
+// A catalog asset a maker places instead of, or beside, its own parts (PartAssets.h, issue 149). The worker places
+// each one like an opening asset.
+struct PartAssetPlacement {
+    Id part;
+    std::string kind;    // the host's plynth_kind
+    std::string role;
+    std::string object;  // <floor>_<part>_<Role>_<NN>, NN from 01
+    OpeningAssetBuild build;
+    // The look: slot and material from the part's PartAsset; buildSlot is filled by makeBuildPlan as for a stair
+    // asset's look (the material checked with the library, empty when it cannot be used).
+    std::vector<ItemMaterialBuild> materials;
+    std::vector<std::string> hiddenParts;
+
+    bool operator==(const PartAssetPlacement&) const = default;
+};
+
 // What a maker gives for one call.
 struct PartOutput {
     std::vector<BuildPart> parts;
     std::vector<RoofCut> roofCuts;
     std::vector<StripLight> lights;
     std::vector<BuildProblem> problems;
+    std::vector<PartAssetPlacement> assets; // placements a maker gives instead of, or beside, its own parts
 };
 
 // The export group a maker's parts go to by default (ExportGroups.h): "structure" (walls, windows and doors) or
@@ -155,6 +173,9 @@ public:
     virtual std::vector<std::string> kinds() const = 0;
     // "structure" or "surfaces".
     virtual std::string_view exportGroup() const = 0;
+    // Whether the export groups list its kinds for this project. A maker of a newer feature lists them only when the
+    // plan uses that feature, so a plan without it keeps the export job it had before.
+    virtual bool listedFor(const Project& project) const { (void)project; return true; }
     // The parts of one floor.
     virtual PartOutput floorParts(const PartInput& input) const = 0;
     // The parts on the site (floor is null). Empty by default.

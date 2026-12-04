@@ -170,6 +170,7 @@ Json projectInfoJson(const std::filesystem::path& folder, const Project& project
     result["export_mode"] = std::string(exportModeName(project.settings.exportMode));
     result["grid_size"] = project.settings.gridSize;
     result["defaults"] = defaultsJson(project.settings.defaults);
+    if (project.settings.qualityTarget != "full") result["quality_target"] = project.settings.qualityTarget;
     result["has_autosave"] = findAutosave(folder).exists;
     result["plan"] = std::move(plan);
     return result;
@@ -274,6 +275,19 @@ Json wallEntry(const Floor& floor, const Wall& wall) {
         entry["kind"] = std::string(wallKindName(wall.kind));
         entry["beam"] = wall.beam ? Json(*wall.beam) : Json(nullptr);
     }
+    if (wall.kind == WallKind::Curtain) {
+        const CurtainGrid grid = wall.curtain ? *wall.curtain : CurtainGrid{};
+        Json curtain = Json::object();
+        curtain["mullion_spacing"] = grid.mullionSpacing;
+        curtain["transom_spacing"] = grid.transomSpacing;
+        curtain["mullion_width"] = grid.mullionWidth;
+        curtain["mullion_depth"] = grid.mullionDepth;
+        curtain["frame_material"] = grid.frameMaterial ? Json(*grid.frameMaterial) : Json(nullptr);
+        curtain["glass_material"] = grid.glassMaterial ? Json(*grid.glassMaterial) : Json(nullptr);
+        curtain["mullion_asset"] = grid.mullionAsset ? Json(grid.mullionAsset->id) : Json(nullptr);
+        curtain["panel_asset"] = grid.panelAsset ? Json(grid.panelAsset->id) : Json(nullptr);
+        entry["curtain"] = std::move(curtain);
+    }
     entry["rooms"] = std::move(rooms);
     entry["openings"] = std::move(onWall);
     return entry;
@@ -341,7 +355,19 @@ Json openingEntry(const Floor& floor, const Opening& opening) {
         surround["profile"] = s.profile ? Json(*s.profile) : Json(nullptr);
         surround["bottom"] = s.bottom;
         surround["material"] = s.material ? Json(*s.material) : Json(nullptr);
+        if (s.asset) {
+            surround["asset"] = s.asset->id;
+        }
         entry["surround"] = std::move(surround);
+    }
+    if (opening.corner) {
+        entry["corner"] = true;
+    }
+    if (opening.cornerPost) {
+        entry["corner_post"] = *opening.cornerPost;
+    }
+    if (opening.cornerPostAsset) {
+        entry["corner_post_asset"] = opening.cornerPostAsset->id;
     }
     return entry;
 }

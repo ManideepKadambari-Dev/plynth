@@ -1,15 +1,20 @@
 #include "plynth/core/Plan.h"
 
 #include "plynth/core/Awnings.h"
+#include "plynth/core/BayWindows.h"
 #include "plynth/core/BelowGround.h"
 #include "plynth/core/Columns.h"
+#include "plynth/core/CurtainWalls.h"
+#include "plynth/core/Facade.h"
 #include "plynth/core/FacadeTrim.h"
 #include "plynth/core/Flats.h"
 #include "plynth/core/Pergolas.h"
 #include "plynth/core/Roofs.h"
+#include "plynth/core/Ruins.h"
 #include "plynth/core/SlatScreens.h"
 #include "plynth/core/StairCores.h"
 #include "plynth/core/Stairs.h"
+#include "plynth/core/SurfaceUvs.h"
 
 #include "IdSource.h"
 #include "StairAssetCheck.h"
@@ -193,6 +198,9 @@ Status checkCladding(const CladdingZone& c, const std::string& base, IdSet& seen
     return {};
 }
 
+// Checks an optional part asset at a JSON pointer; defined with the look checks below.
+Status checkAssetField(const std::optional<PartAsset>& asset, const std::string& path);
+
 // Checks the walls of one floor.
 Status checkWalls(const Floor& floor, const std::string& floorPath, IdSet& seen)
 {
@@ -226,6 +234,14 @@ Status checkWalls(const Floor& floor, const std::string& floorPath, IdSet& seen)
             if (auto s = checkCladding(w.cladding[k], base + "/cladding/" + std::to_string(k), seen); !s.ok()) return s;
         }
         if (auto s = checkOpenWallValues(w, base); !s.ok()) return s;
+        if (w.curtain) {
+            if (w.kind != WallKind::Curtain) {
+                return fail(ErrorCode::InvalidValue, "A curtain grid can only be set on a curtain wall.", base + "/curtain");
+            }
+            if (auto s = checkCurtainGrid(*w.curtain, base + "/curtain"); !s.ok()) return s;
+            if (auto s = checkAssetField(w.curtain->mullionAsset, base + "/curtain/mullion_asset"); !s.ok()) return s;
+            if (auto s = checkAssetField(w.curtain->panelAsset, base + "/curtain/panel_asset"); !s.ok()) return s;
+        }
     }
     return {};
 }
@@ -275,7 +291,13 @@ Status checkOpenings(const Floor& floor, const std::string& floorPath, IdSet& se
         if (auto s = checkOptionalName(o.trim.casingProfile, "casing profile", base + "/trim/casing_profile"); !s.ok()) return s;
         if (o.surround) {
             if (auto s = checkSurroundValues(*o.surround, base + "/surround"); !s.ok()) return s;
+            if (auto s = checkAssetField(o.surround->asset, base + "/surround/asset"); !s.ok()) return s;
         }
+        if (o.cornerPost && (!std::isfinite(*o.cornerPost) || *o.cornerPost < kMinCornerPost - 1e-9 ||
+                             *o.cornerPost > kMaxCornerPost + 1e-9)) {
+            return fail(ErrorCode::InvalidValue, "The corner post must be from 0.02 to 0.5 metres wide.", base + "/corner_post");
+        }
+        if (auto s = checkAssetField(o.cornerPostAsset, base + "/corner_post_asset"); !s.ok()) return s;
         if (o.depth && (!std::isfinite(*o.depth) || std::abs(*o.depth) > kMaxOpeningDepth + 1e-9)) {
             return fail(ErrorCode::InvalidValue, "The opening depth must be from -1 to 1 metre.", base + "/depth");
         }
@@ -325,6 +347,12 @@ Status checkLookLists(const std::vector<ItemMaterial>& materials, const std::vec
         }
     }
     return {};
+}
+
+// Checks an optional part asset at a JSON pointer.
+Status checkAssetField(const std::optional<PartAsset>& asset, const std::string& path)
+{
+    return asset ? checkPartAssetValues(*asset, path) : Status{};
 }
 
 // Checks the library materials and hidden parts of one asset item.
@@ -659,12 +687,15 @@ Status checkFacadeObjects(const Floor& floor, const std::string& floorPath, IdSe
         const std::string base = floorPath + "/columns/" + std::to_string(i);
         if (auto st = checkId(c.id, seen, base + "/id"); !st.ok()) return st;
         if (auto st = checkColumnValues(c, base); !st.ok()) return st;
+        if (auto st = checkAssetField(c.asset, base + "/asset"); !st.ok()) return st;
     }
     for (std::size_t i = 0; i < floor.pergolas.size(); ++i) {
         const Pergola& p = floor.pergolas[i];
         const std::string base = floorPath + "/pergolas/" + std::to_string(i);
         if (auto st = checkId(p.id, seen, base + "/id"); !st.ok()) return st;
         if (auto st = checkPergolaValues(p, base); !st.ok()) return st;
+        if (auto st = checkAssetField(p.asset, base + "/asset"); !st.ok()) return st;
+        if (auto st = checkAssetField(p.postAsset, base + "/post_asset"); !st.ok()) return st;
     }
     for (std::size_t i = 0; i < floor.awnings.size(); ++i) {
         const Awning& a = floor.awnings[i];
@@ -672,6 +703,7 @@ Status checkFacadeObjects(const Floor& floor, const std::string& floorPath, IdSe
         if (auto st = checkId(a.id, seen, base + "/id"); !st.ok()) return st;
         if (!isValidId(a.wall)) return fail(ErrorCode::InvalidValue, "The awning wall id \"" + a.wall + "\" is not valid.", base + "/wall");
         if (auto st = checkAwningValues(a, base); !st.ok()) return st;
+        if (auto st = checkAssetField(a.asset, base + "/asset"); !st.ok()) return st;
     }
     for (std::size_t i = 0; i < floor.bands.size(); ++i) {
         const FacadeBand& b = floor.bands[i];
@@ -683,12 +715,22 @@ Status checkFacadeObjects(const Floor& floor, const std::string& floorPath, IdSe
             }
         }
         if (auto st = checkBandValues(b, base); !st.ok()) return st;
+        if (auto st = checkAssetField(b.asset, base + "/asset"); !st.ok()) return st;
     }
     for (std::size_t i = 0; i < floor.lightWells.size(); ++i) {
         const LightWell& w = floor.lightWells[i];
         const std::string base = floorPath + "/light_wells/" + std::to_string(i);
         if (auto st = checkId(w.id, seen, base + "/id"); !st.ok()) return st;
         if (auto st = checkLightWellValues(w, base); !st.ok()) return st;
+        if (auto st = checkAssetField(w.gratingAsset, base + "/grating_asset"); !st.ok()) return st;
+    }
+    for (std::size_t i = 0; i < floor.bayWindows.size(); ++i) {
+        const BayWindow& b = floor.bayWindows[i];
+        const std::string base = floorPath + "/bay_windows/" + std::to_string(i);
+        if (auto st = checkId(b.id, seen, base + "/id"); !st.ok()) return st;
+        if (!isValidId(b.wall)) return fail(ErrorCode::InvalidValue, "The bay window wall id \"" + b.wall + "\" is not valid.", base + "/wall");
+        if (auto st = checkBayWindowValues(b, base); !st.ok()) return st;
+        if (auto st = checkAssetField(b.asset, base + "/asset"); !st.ok()) return st;
     }
     return {};
 }
@@ -828,6 +870,8 @@ Status checkStairCores(const Plan& plan, IdSet& seen)
         const std::string base = "/stair_cores/" + std::to_string(i);
         if (auto s = checkId(c.id, seen, base + "/id"); !s.ok()) return s;
         if (auto s = checkStairCoreValues(c, base); !s.ok()) return s;
+        if (auto s = checkAssetField(c.liftDoorAsset, base + "/lift_door_asset"); !s.ok()) return s;
+        if (auto s = checkAssetField(c.carAsset, base + "/car_asset"); !s.ok()) return s;
     }
     return {};
 }
@@ -843,6 +887,26 @@ Status checkFrames(const Plan& plan, IdSet& seen)
             if (!isValidId(*id)) return fail(ErrorCode::InvalidValue, "The frame names an id that is not valid.", base);
         }
         if (auto s = checkFrameValues(f, base); !s.ok()) return s;
+        if (auto s = checkAssetField(f.asset, base + "/asset"); !s.ok()) return s;
+    }
+    return {};
+}
+
+// Checks the ruin setting and the surface texture placements.
+Status checkRuinAndSurfaces(const Plan& plan)
+{
+    if (plan.ruin) {
+        if (auto s = checkRuin(*plan.ruin, "/ruin"); !s.ok()) return s;
+        if (auto s = checkAssetField(plan.ruin->rubbleAsset, "/ruin/rubble_asset"); !s.ok()) return s;
+    }
+    for (std::size_t i = 0; i < plan.surfaceUvs.size(); ++i) {
+        const std::string where = "/surface_uvs/" + std::to_string(i);
+        if (auto s = checkSurfaceUv(plan.surfaceUvs[i], where); !s.ok()) return s;
+        for (std::size_t j = 0; j < i; ++j) {
+            if (plan.surfaceUvs[j].slot == plan.surfaceUvs[i].slot) {
+                return fail(ErrorCode::InvalidValue, "The surface " + plan.surfaceUvs[i].slot + " has a texture placement twice.", where + "/slot");
+            }
+        }
     }
     return {};
 }
@@ -911,7 +975,7 @@ Floor* findFloorContaining(Plan& plan, std::string_view objectId)
             return &f;
         }
         if (findColumn(f, objectId) || findPergola(f, objectId) || findAwning(f, objectId) || findBand(f, objectId)
-            || findLightWell(f, objectId)) {
+            || findLightWell(f, objectId) || findBayWindow(f, objectId)) {
             return &f;
         }
     }
@@ -968,6 +1032,24 @@ Status checkStairAssetValues(const Stair& stair, const std::string& base)
                     place("/top"));
     }
     return checkLookLists(a.materials, a.hiddenParts, base.empty() ? base : base + "/asset", "stair");
+}
+
+// Checks one part asset.
+Status checkPartAssetValues(const PartAsset& a, const std::string& path)
+{
+    const auto place = [&path](const char* tail) { return path.empty() ? std::string() : path + tail; };
+    if (!isValidName(a.id)) {
+        return fail(ErrorCode::InvalidValue, "The part asset \"" + a.id + "\" is not a valid name.", place("/id"));
+    }
+    const auto side = [&](double value, const char* name) -> Status {
+        if (std::isfinite(value) && value > 0.0) return {};
+        return fail(ErrorCode::InvalidValue, std::string("The part asset ") + name + " must be a number above 0.",
+                    place((std::string("/size/") + name).c_str()));
+    };
+    if (auto s = side(a.size.width, "width"); !s.ok()) return s;
+    if (auto s = side(a.size.depth, "depth"); !s.ok()) return s;
+    if (auto s = side(a.size.height, "height"); !s.ok()) return s;
+    return checkLookLists(a.materials, a.hiddenParts, path, "part");
 }
 
 Stair* findStair(Floor& floor, std::string_view id) { return findById(floor.stairs, id); }
@@ -1028,6 +1110,8 @@ Awning* findAwning(Floor& floor, std::string_view id) { return findById(floor.aw
 const Awning* findAwning(const Floor& floor, std::string_view id) { return findById(floor.awnings, id); }
 FacadeBand* findBand(Floor& floor, std::string_view id) { return findById(floor.bands, id); }
 const FacadeBand* findBand(const Floor& floor, std::string_view id) { return findById(floor.bands, id); }
+BayWindow* findBayWindow(Floor& floor, std::string_view id) { return findById(floor.bayWindows, id); }
+const BayWindow* findBayWindow(const Floor& floor, std::string_view id) { return findById(floor.bayWindows, id); }
 LightWell* findLightWell(Floor& floor, std::string_view id) { return findById(floor.lightWells, id); }
 const LightWell* findLightWell(const Floor& floor, std::string_view id) { return findById(floor.lightWells, id); }
 
@@ -1125,6 +1209,7 @@ static Id countedId(const Plan& plan, std::string_view prefix)
         for (const auto& l : f.awnings) consider(l.id);
         for (const auto& l : f.bands) consider(l.id);
         for (const auto& l : f.lightWells) consider(l.id);
+        for (const auto& l : f.bayWindows) consider(l.id);
     }
     for (const auto& r : plan.roofSections) consider(r.id);
     for (const auto& c : plan.stairCores) consider(c.id);
@@ -1175,6 +1260,7 @@ Status checkPlan(const Plan& plan)
     if (auto s = checkRoofs(plan, seen); !s.ok()) return s;
     if (auto s = checkStairCores(plan, seen); !s.ok()) return s;
     if (auto s = checkFrames(plan, seen); !s.ok()) return s;
+    if (auto s = checkRuinAndSurfaces(plan); !s.ok()) return s;
     if (plan.groundFloor && !findFloor(plan, *plan.groundFloor)) {
         return fail(ErrorCode::NotFound, "The ground floor " + *plan.groundFloor + " is not a floor of the plan.", "/ground_floor");
     }
@@ -1205,7 +1291,12 @@ std::optional<OpeningType> openingTypeFromName(std::string_view name)
 // The name used in files for a wall kind.
 std::string_view wallKindName(WallKind kind)
 {
-    return kind == WallKind::Open ? "open" : "solid";
+    switch (kind) {
+    case WallKind::Solid: return "solid";
+    case WallKind::Open: return "open";
+    case WallKind::Curtain: return "curtain";
+    }
+    return "solid";
 }
 
 // The wall kind for a name used in files.
@@ -1213,6 +1304,21 @@ std::optional<WallKind> wallKindFromName(std::string_view name)
 {
     if (name == "solid") return WallKind::Solid;
     if (name == "open") return WallKind::Open;
+    if (name == "curtain") return WallKind::Curtain;
+    return std::nullopt;
+}
+
+// The name used in files for a core kind.
+std::string_view coreKindName(CoreKind kind)
+{
+    return kind == CoreKind::Lift ? "lift" : "stair";
+}
+
+// The core kind for a name used in files.
+std::optional<CoreKind> coreKindFromName(std::string_view name)
+{
+    if (name == "stair") return CoreKind::Stair;
+    if (name == "lift") return CoreKind::Lift;
     return std::nullopt;
 }
 

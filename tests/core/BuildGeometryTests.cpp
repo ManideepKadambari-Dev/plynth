@@ -666,3 +666,109 @@ TEST_CASE("cleaning a ring keeps a sharp corner and a slit wider than the limit"
     const std::vector<Vec2> slit = squareWithSlit(2e-6);
     REQUIRE(detail::cleanedWallRing(slit) == slit);
 }
+
+namespace {
+
+// Two walls in a line along y = 0 (from x = 0 to 8, thickness 0.3) and a stem of the given thickness that runs
+// from the middle of them to y = 3. The walls meet at one point, so this is a T junction.
+Floor tJunctionFloor(double stemThickness)
+{
+    Floor f;
+    f.id = "f1";
+    f.points = {{"p1", 0.0, 0.0, 0.0}, {"p2", 4.0, 0.0, 0.0}, {"p3", 8.0, 0.0, 0.0}, {"p4", 4.0, 3.0, 0.0}};
+    const char* ends[3][2] = {{"p1", "p2"}, {"p2", "p3"}, {"p2", "p4"}};
+    for (int i = 0; i < 3; ++i) {
+        Wall w;
+        w.id = "w" + std::to_string(i + 1);
+        w.from = ends[i][0];
+        w.to = ends[i][1];
+        w.thickness = i == 2 ? stemThickness : 0.3;
+        f.walls.push_back(w);
+    }
+    return f;
+}
+
+// The x of every ring point that lies on a horizontal line at world y, in order.
+std::vector<double> pointsOnLine(const WallRing& ring, double y)
+{
+    std::vector<double> xs;
+    for (const Vec2& p : ring.points) {
+        if (std::fabs(p.y - y) < 1e-6) xs.push_back(p.x);
+    }
+    std::sort(xs.begin(), xs.end());
+    return xs;
+}
+
+}
+
+TEST_CASE("a stem at a T junction adds no cut points to the outside face", "[core][build][tjoin]") {
+    for (const double stem : {0.12, 0.3}) {
+        INFO("stem thickness " << stem);
+        const Floor f = tJunctionFloor(stem);
+        const std::vector<WallSolid> solids = wallSolids(f);
+        REQUIRE(solids.size() == 1);
+        const WallRing& ring = solids[0].outline;
+        std::string listed;
+        for (const Vec2& p : ring.points) listed += "(" + std::to_string(p.x) + ", " + std::to_string(p.y) + ") ";
+        INFO("ring " << listed);
+
+        // Plan y = 3 is world y = -3, so the stem is on the negative side and the outside face is world y = 0.15.
+        const std::vector<double> outside = pointsOnLine(ring, 0.15);
+        REQUIRE(outside.size() == 3);
+        REQUIRE(outside[0] == Approx(-0.15).margin(1e-6));
+        REQUIRE(outside[1] == Approx(4.0).margin(1e-6));
+        REQUIRE(outside[2] == Approx(8.15).margin(1e-6));
+
+        // The stem's sides meet the inside face and the inside face has no other point beside the junction.
+        const std::vector<double> inside = pointsOnLine(ring, -0.15);
+        const double h = stem / 2.0;
+        std::vector<double> beside;
+        for (const double x : inside) {
+            if (x > 3.0 && x < 5.0) beside.push_back(x);
+        }
+        REQUIRE(beside.size() == 2);
+        REQUIRE(beside[0] == Approx(4.0 - h).margin(1e-6));
+        REQUIRE(beside[1] == Approx(4.0 + h).margin(1e-6));
+
+        for (const Vec2& p : ring.points) REQUIRE(p.y <= 0.15 + 1e-6);
+    }
+}
+
+TEST_CASE("a stem thicker than the wall it ends on stops at that wall's outside face", "[core][build][tjoin]") {
+    const Floor f = tJunctionFloor(0.8);
+    const std::vector<std::vector<Vec2>> stem = wallOutline(f, f.walls[2]);
+    REQUIRE(stem.size() == 1);
+    double outermost = -1e300;
+    for (const Vec2& p : stem[0]) outermost = std::max(outermost, -p.y);
+    REQUIRE(outermost == Approx(0.15).margin(1e-6));
+
+    // The picking band keeps the square end.
+    double square = -1e300;
+    const std::vector<std::vector<Vec2>> band = wallBand(f, f.walls[2]);
+    REQUIRE(band.size() == 1);
+    for (const Vec2& p : band[0]) square = std::max(square, -p.y);
+    REQUIRE(square == Approx(0.4).margin(1e-6));
+
+    // Both through walls and a thin stem keep the square ends they had.
+    const Floor thin = tJunctionFloor(0.12);
+    for (const Wall& w : thin.walls) REQUIRE(wallOutline(thin, w) == wallBand(thin, w));
+}
+
+TEST_CASE("the outside face of a T junction is split once, where the two walls meet, and keeps its wall and room", "[core][build][tjoin]") {
+    const Floor f = tJunctionFloor(0.12);
+    const std::vector<WallSolid> solids = wallSolids(f);
+    REQUIRE(solids.size() == 1);
+    const WallRing& ring = solids[0].outline;
+    int found = 0;
+    for (std::size_t i = 0; i < ring.points.size(); ++i) {
+        const Vec2 a = ring.points[i];
+        const Vec2 b = ring.points[(i + 1) % ring.points.size()];
+        if (std::fabs(a.y - 0.15) > 1e-6 || std::fabs(b.y - 0.15) > 1e-6) continue;
+        ++found;
+        REQUIRE(ring.edges[i].side.has_value());
+        REQUIRE(ring.edges[i].room.empty());
+        const double middle = (a.x + b.x) / 2.0;
+        REQUIRE(ring.edges[i].wall == (middle < 4.0 ? "w1" : "w2"));
+    }
+    REQUIRE(found == 2);
+}

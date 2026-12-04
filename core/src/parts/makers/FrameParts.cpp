@@ -1,6 +1,8 @@
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/FacadeTrim.h"
 
+#include "parts/PartAssetBoxes.h"
+
 #include <memory>
 #include <string>
 
@@ -47,6 +49,19 @@ public:
                 out.problems.push_back(std::move(p));
             }
             if (made.prisms.empty()) continue;
+            if (frame.asset) {
+                std::vector<Vec3> points;
+                for (const PartPrism& prism : made.prisms) {
+                    for (const Vec2& p : prism.outline) {
+                        points.push_back({p.x, p.y, prism.bottom});
+                        points.push_back({p.x, p.y, prism.top});
+                    }
+                }
+                const PartAssetTarget box = partassets::boxAround(points, made.outward);
+                if (!partassets::takeFit(fitPartAsset(input, frame.id, "frame", "frame", frame.asset, PartAssetFit::Box, {box}), out)) {
+                    continue;
+                }
+            }
             const std::string slot = partSlot("Frame", "Wall_Outside", frame.material).slot;
             BuildPart part;
             part.object = plain(frame.id) + "_Frame";

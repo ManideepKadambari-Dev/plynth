@@ -733,6 +733,7 @@ Status MaterialCatalog::editMaterial(std::string_view id, const MaterialEdit& ed
     if (edit.tileSize) {
         if (Status s = checkTileSize(*edit.tileSize); !s.ok()) return s;
     }
+    if (Status s = checkUvPlacement(edit.uvOffset, edit.uvRotation); !s.ok()) return s;
     return guarded([&] {
         Database& db = *impl_->db;
         Transaction tx(db);
@@ -778,6 +779,11 @@ Status MaterialCatalog::editMaterial(std::string_view id, const MaterialEdit& ed
             // stays NeedsRefresh, also after a rescan, until a refresh measures the maps again.
             info.files = {};
         }
+        if (edit.uvOffset) {
+            const bool zero = (*edit.uvOffset)[0] == 0.0 && (*edit.uvOffset)[1] == 0.0;
+            info.uvOffset = zero ? std::nullopt : edit.uvOffset;
+        }
+        if (edit.uvRotation) info.uvRotation = *edit.uvRotation == 0.0 ? std::nullopt : edit.uvRotation;
 
         if (Status s = writeMaterialInfo(file, info); !s.ok()) return s;
         impl_->index(info);

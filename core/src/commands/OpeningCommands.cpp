@@ -1,10 +1,13 @@
 #include "plynth/core/commands/OpeningCommands.h"
 
+#include "plynth/core/Facade.h"
+#include "plynth/core/OpeningShapes.h"
 #include "plynth/core/Openings.h"
 
 #include "CommandSupport.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace plynth {
@@ -293,6 +296,180 @@ unsigned RemoveOpeningCommand::changes() const
 }
 
 Id RemoveOpeningCommand::floorId() const
+{
+    return floorId_;
+}
+
+namespace {
+
+// Says whether a corner post width is in range.
+bool postInRange(const std::optional<double>& post)
+{
+    return !post || (std::isfinite(*post) && *post >= kMinCornerPost - 1e-9 && *post <= kMaxCornerPost + 1e-9);
+}
+
+// The refusal for a post out of range.
+Status badPost()
+{
+    return fail(ErrorCode::InvalidValue, "The corner post must be from 0.02 to 0.5 metres wide.");
+}
+
+}
+
+AddCornerWindowCommand::AddCornerWindowCommand(CornerWindow window) : window_(std::move(window)) {}
+
+// The id of the window on the wall with the lower id, empty until the first apply.
+const Id& AddCornerWindowCommand::firstId() const
+{
+    return firstId_;
+}
+
+// The id of the window on the other wall, empty until the first apply.
+const Id& AddCornerWindowCommand::secondId() const
+{
+    return secondId_;
+}
+
+std::string AddCornerWindowCommand::name() const
+{
+    return "Add corner window";
+}
+
+// Puts one window on each wall of the corner, each reaching the corner end of its wall, and checks they meet.
+Status AddCornerWindowCommand::apply(Project& project)
+{
+    Floor* floor = detail::floorOfPoint(project.plan, window_.point);
+    if (!floor) return fail(ErrorCode::NotFound, "There is no point " + window_.point + ".");
+    const std::optional<std::pair<Id, Id>> walls = cornerWindowWalls(*floor, window_.point);
+    if (!walls) {
+        return fail(ErrorCode::InvalidValue, "Point " + window_.point +
+                                                 " is not a corner a window can turn: it needs exactly two straight walls meeting at 30 to 150 degrees, not rounded.");
+    }
+    if (!postInRange(window_.post)) return badPost();
+    if (Status s = checkOpeningFill(window_.fill, OpeningType::Window); !s.ok()) return fail(ErrorCode::InvalidValue, s.message);
+
+    const auto make = [&](const Id& wallId, double width, Id id, HingeEnd& cornerEnd) {
+        const Wall* wall = findWall(*floor, wallId);
+        const WallSpan span = wallSpan(*floor, *wall);
+        const bool atStart = wall->from == window_.point;
+        cornerEnd = atStart ? HingeEnd::Start : HingeEnd::End;
+        Opening o;
+        o.id = std::move(id);
+        o.wall = wallId;
+        o.type = OpeningType::Window;
+        o.shape = std::string(kRectangleShapeId);
+        o.width = width;
+        o.height = window_.height;
+        o.sill = window_.sill;
+        o.offset = atStart ? span.start + width / 2.0 : span.end - width / 2.0;
+        o.autoFrame = false;
+        o.fill = window_.fill;
+        o.corner = true;
+        o.cornerPost = window_.post;
+        return o;
+    };
+    const auto removeBoth = [&](const Id& a, const Id& b) {
+        std::erase_if(floor->openings, [&](const Opening& o) { return o.id == a || o.id == b; });
+    };
+
+    HingeEnd firstEnd = HingeEnd::Start;
+    HingeEnd secondEnd = HingeEnd::Start;
+    const Id firstId = firstId_.empty() ? newId(project.plan, kOpeningIdPrefix) : firstId_;
+    floor->openings.push_back(make(walls->first, window_.firstWidth, firstId, firstEnd));
+    const Id secondId = secondId_.empty() ? newId(project.plan, kOpeningIdPrefix) : secondId_;
+    floor->openings.push_back(make(walls->second, window_.secondWidth, secondId, secondEnd));
+    for (const Id& id : {firstId, secondId}) {
+        if (Status s = checkOpeningFit(*floor, *findOpening(*floor, id)); !s.ok()) {
+            removeBoth(firstId, secondId);
+            return s;
+        }
+    }
+    const std::optional<OpeningCorner> met = openingCorner(*floor, *findOpening(*floor, firstId), firstEnd);
+    if (!met || met->opening != secondId) {
+        removeBoth(firstId, secondId);
+        return fail(ErrorCode::InvalidValue, "The two windows would not meet at corner " + window_.point +
+                                                 ": another window is nearer the corner on one of the walls.");
+    }
+    (void)secondEnd;
+    firstId_ = firstId;
+    secondId_ = secondId;
+    floorId_ = floor->id;
+    return {};
+}
+
+// Removes the two windows that apply added.
+void AddCornerWindowCommand::undo(Project& project)
+{
+    Floor* floor = findFloor(project.plan, floorId_);
+    if (!floor) return;
+    std::erase_if(floor->openings, [&](const Opening& o) { return o.id == firstId_ || o.id == secondId_; });
+}
+
+unsigned AddCornerWindowCommand::changes() const
+{
+    return Change::Openings;
+}
+
+Id AddCornerWindowCommand::floorId() const
+{
+    return floorId_;
+}
+
+SetOpeningCornerCommand::SetOpeningCornerCommand(Id openingId, bool corner, std::optional<double> post)
+    : openingId_(std::move(openingId)), corner_(corner), post_(post)
+{
+}
+
+std::string SetOpeningCornerCommand::name() const
+{
+    return "Change corner window";
+}
+
+// Sets the corner flag and post on the opening and the post on the windows it meets at a corner.
+Status SetOpeningCornerCommand::apply(Project& project)
+{
+    Floor* floor = nullptr;
+    Opening* opening = nullptr;
+    if (Status s = findForEdit(project, openingId_, floor, opening); !s.ok()) return s;
+    if (corner_ && (opening->type != OpeningType::Window || opening->shape != kRectangleShapeId)) {
+        return fail(ErrorCode::InvalidValue, "Only a rectangular window can be a corner window.");
+    }
+    if (!postInRange(post_)) return badPost();
+
+    const std::optional<double> post = corner_ ? post_ : std::nullopt;
+    previous_.clear();
+    previous_.push_back(*opening);
+    opening->corner = corner_;
+    opening->cornerPost = post;
+    if (!post) opening->cornerPostAsset.reset();
+    if (corner_) {
+        for (const HingeEnd end : {HingeEnd::Start, HingeEnd::End}) {
+            const std::optional<OpeningCorner> met = openingCorner(*floor, *opening, end);
+            if (!met) continue;
+            Opening* partner = findOpening(*floor, met->opening);
+            if (!partner || partner->id == openingId_) continue;
+            previous_.push_back(*partner);
+            partner->cornerPost = post;
+            if (!post) partner->cornerPostAsset.reset();
+            opening = findOpening(*floor, openingId_);
+        }
+    }
+    floorId_ = floor->id;
+    return {};
+}
+
+// Puts every changed opening back as it was.
+void SetOpeningCornerCommand::undo(Project& project)
+{
+    for (const Opening& before : previous_) restore(project, floorId_, before);
+}
+
+unsigned SetOpeningCornerCommand::changes() const
+{
+    return Change::Openings;
+}
+
+Id SetOpeningCornerCommand::floorId() const
 {
     return floorId_;
 }

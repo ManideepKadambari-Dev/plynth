@@ -115,7 +115,8 @@ def remove_floors(rebuild):
                     break
 
 
-# Gives the build state the kept floors' share: the materials and objects they use and the tile sizes.
+# Gives the build state the kept floors' share: the materials and objects they use, the tile sizes and the
+# texture placements.
 def keep_earlier(ctx):
     partial = ctx.state["partial"]
     prior = partial["prior"]
@@ -129,6 +130,9 @@ def keep_earlier(ctx):
         entry["name"]: ((entry["tile_size"]["width"], entry["tile_size"]["height"])
                         if "tile_size" in entry else NEUTRAL_TILE)
         for entry in materials}
+    ctx.state["material_placements"] = {
+        entry["name"]: (entry["uv_offset"][0], entry["uv_offset"][1], entry.get("uv_rotation", 0.0))
+        for entry in materials if "uv_offset" in entry}
 
 
 # Returns the objects the materials step works on: all built ones, or only those this run made.

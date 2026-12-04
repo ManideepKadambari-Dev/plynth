@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace plynth {
@@ -133,20 +134,47 @@ std::optional<std::string> startingCladdingMaterial(const Project& project, cons
 // How close sill and height of the two openings of corner glass must be, in metres.
 inline constexpr double kCornerGlassTolerance = 0.005;
 
-// Corner glass at one jamb of an opening. Both openings of the pair have a fill with cornerGlass, the
-// rectangle shape, no frame and fit their walls (checkOpeningFit). Their walls are straight and are the only two
+// Corner windows (issue 130, plan 0.4.1): an opening with corner set joins the window it meets at a corner like
+// corner glass, with any Plynth fill. Its post, when the pair has one, is a square post of that width standing on the
+// corner point from the sill to the head. Limits of the post width, in metres:
+inline constexpr double kMinCornerPost = 0.02;
+inline constexpr double kMaxCornerPost = 0.5;
+
+// The two walls a corner window can turn at a point: exactly two walls meet there, both straight, the point is not
+// rounded and they meet at 30 to 150 degrees. Sorted by id. Empty when the point is no such corner.
+std::optional<std::pair<Id, Id>> cornerWindowWalls(const Floor& floor, const Id& point);
+
+// Corner glass at one jamb of an opening. Each opening of the pair either has a fill with cornerGlass or is a window
+// with corner set (a corner window, any fill), and has the rectangle shape, no frame and fits its wall
+// (checkOpeningFit). A corner window does not get an automatic catalog window (OpeningAssets.h). Their walls are straight and are the only two
 // walls at the corner point, which is not rounded, at an angle from 30 to 150 degrees. The jamb of each nearest
 // the point is at most half the other wall's thickness plus its own wall's thickness from it along its wall's
 // centre line. Sill and height match within kCornerGlassTolerance. On a wall with more than one such opening the
 // nearest one counts, ties by id. OpeningCorner::reach is how far past the point the cut goes along this wall:
 // to the other wall's far face, (other thickness / 2 + own thickness / 2 * |cos a|) / sin a plus kBuildCutMargin,
-// with a the angle between the walls. Empty when the jamb is no corner glass.
+// with a the angle between the walls. OpeningCorner::post is the pair's corner post: the cornerPost of the one with
+// the lower id when it has one, else the other's, and only when one of the two is a corner window. Empty when the jamb
+// is no corner glass.
 std::optional<OpeningCorner> openingCorner(const Floor& floor, const Opening& opening, HingeEnd end);
 
+// The opening whose corner post (cornerPost and cornerPostAsset) a pair uses at one jamb of an opening, by the rule
+// above. Null when the jamb is no corner glass or the pair has no post.
+const Opening* cornerPostOwner(const Floor& floor, const Opening& opening, HingeEnd end);
+
+// The part maker "corner_posts" (order 17, kind "corner_post", group "structure") gives no part of its own: Blender
+// builds the post with the fill (blender/plynth/fills/corner.py). For every pair with a post whose owner has a
+// cornerPostAsset it fits that asset (PartAssets.h, role "corner_post", fit Post) into the box of the post: on the
+// corner point of the walls' centre lines, from the sill to the head, the post's width both ways, turned with the
+// owner's wall. The worker leaves Plynth's post out where the floor's "part_assets" has a corner_post placement for
+// either opening of the pair.
+
 // The facade problems of a floor's openings, found by core (step "check"), in the floor's opening order:
-// fill_unknown (warning: the fill is not registered or does not fit the type; the type's own fill is built) and
+// fill_unknown (warning: the fill is not registered or does not fit the type; the type's own fill is built),
 // corner_glass_mismatch (warning: two openings would be corner glass but their sills or heights differ, so the
-// corner post stays; once per pair, on the opening with the lower id). object is the opening.
+// corner post stays; once per pair, on the opening with the lower id), corner_window_asset (warning: a corner window
+// has a catalog window, so it is built as a plain window with it and the corner is not joined) and
+// corner_window_alone (warning: a corner window meets no window at either corner of its wall, so it is built as a
+// plain window). object is the opening.
 std::vector<BuildProblem> facadeProblems(const Floor& floor);
 
 }

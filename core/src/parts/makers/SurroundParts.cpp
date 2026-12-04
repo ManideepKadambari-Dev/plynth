@@ -1,6 +1,8 @@
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/FacadeTrim.h"
 
+#include "parts/PartAssetBoxes.h"
+
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -51,6 +53,20 @@ public:
                 p.floor = floor.id;
                 p.object = opening.id;
                 out.problems.push_back(std::move(p));
+            }
+            if (opening.surround->asset) {
+                std::vector<Vec3> points;
+                for (const Sweep& sweep : made->sweeps) {
+                    const std::vector<Vec3> more = partassets::sweepPoints(sweep);
+                    points.insert(points.end(), more.begin(), more.end());
+                }
+                const double sign = made->side == WallSide::Right ? 1.0 : -1.0;
+                const PartAssetTarget box = partassets::boxAround(points, {built->right.x * sign, built->right.y * sign});
+                if (!partassets::takeFit(fitPartAsset(input, opening.id, "surround", "surround", opening.surround->asset,
+                                                      PartAssetFit::Box, {box}),
+                                         out)) {
+                    continue;
+                }
             }
             BuildPart part;
             part.object = plain(floor.id) + "_" + plain(opening.id) + "_Surround";

@@ -23,8 +23,9 @@ namespace plynth::app {
 class ToolController;
 
 // The Stair cores group of Properties: pick a core of the plan, add one or remove it, and set its floors, size,
-// door and wall thickness. A core is a rectangle here; a core with another outline (made with plynth stair-core)
-// shows its values and can change everything but the rectangle. Every edit runs a stair core command.
+// door, wall thickness and kind; a lift also has its pit depth, overrun and car. A core is a rectangle here; a core
+// with another outline (made with plynth stair-core) shows its values and can change everything but the rectangle.
+// Every edit runs a stair core command.
 class StairCoreGroup : public QObject {
     Q_OBJECT
 public:
@@ -64,6 +65,11 @@ private:
     QLabel* shaft_ = nullptr;
     QLabel* problems_ = nullptr;
     std::vector<QWidget*> valueRows_;
+    QComboBox* kind_ = nullptr;
+    QDoubleSpinBox* pit_ = nullptr;
+    QDoubleSpinBox* overrun_ = nullptr;
+    QComboBox* car_ = nullptr;
+    std::vector<QWidget*> liftRows_;
 };
 
 }
