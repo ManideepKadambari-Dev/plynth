@@ -708,6 +708,9 @@ TEST_CASE("a stem at a T junction adds no cut points to the outside face", "[cor
         const std::vector<WallSolid> solids = wallSolids(f);
         REQUIRE(solids.size() == 1);
         const WallRing& ring = solids[0].outline;
+        std::string listed;
+        for (const Vec2& p : ring.points) listed += "(" + std::to_string(p.x) + ", " + std::to_string(p.y) + ") ";
+        INFO("ring " << listed);
 
         // Plan y = 3 is world y = -3, so the stem is on the negative side and the outside face is world y = 0.15.
         const std::vector<double> outside = pointsOnLine(ring, 0.15);
@@ -741,7 +744,9 @@ TEST_CASE("a stem thicker than the wall it ends on stops at that wall's outside 
 
     // The picking band keeps the square end.
     double square = -1e300;
-    for (const Vec2& p : wallBand(f, f.walls[2])[0]) square = std::max(square, -p.y);
+    const std::vector<std::vector<Vec2>> band = wallBand(f, f.walls[2]);
+    REQUIRE(band.size() == 1);
+    for (const Vec2& p : band[0]) square = std::max(square, -p.y);
     REQUIRE(square == Approx(0.4).margin(1e-9));
 
     // Both through walls and a thin stem keep the square ends they had.
@@ -751,7 +756,9 @@ TEST_CASE("a stem thicker than the wall it ends on stops at that wall's outside 
 
 TEST_CASE("the outside face of a T junction is split once, where the two walls meet, and keeps its wall and room", "[core][build][tjoin]") {
     const Floor f = tJunctionFloor(0.12);
-    const WallRing& ring = wallSolids(f)[0].outline;
+    const std::vector<WallSolid> solids = wallSolids(f);
+    REQUIRE(solids.size() == 1);
+    const WallRing& ring = solids[0].outline;
     int found = 0;
     for (std::size_t i = 0; i < ring.points.size(); ++i) {
         const Vec2 a = ring.points[i];

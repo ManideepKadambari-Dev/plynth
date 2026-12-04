@@ -182,6 +182,7 @@ detail::TEnd detail::tJunctionEnd(const Floor& floor, const Wall& wall, bool atS
         if (!curve.valid) return out;
         leaving[i] = leavingDirection(curve, w.from == point->id);
         half[i] = w.thickness / 2.0;
+        if (std::fabs(wallHeight(floor, w) - wallHeight(floor, *walls[0])) > 1e-6) return out;
         if (&w == &wall) self = i;
     }
     if (self < 0) return out;

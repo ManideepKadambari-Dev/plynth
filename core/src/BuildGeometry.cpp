@@ -154,10 +154,15 @@ std::vector<Vec2> splitPoints(const Floor& floor, const Wall& wall, const std::v
             if (!past) out.push_back(v);
         }
     }
+    const std::size_t kept = out.size();
     for (const detail::TEnd& t : ends) {
         if (t.stem) continue;
-        out.push_back(flipped(detail::plus(t.point, t.face, wall.thickness / 2.0)));
-        out.push_back(flipped(detail::plus(t.point, t.face, -wall.thickness / 2.0)));
+        for (const double side : {wall.thickness / 2.0, -wall.thickness / 2.0}) {
+            const Vec2 v = flipped(detail::plus(t.point, t.face, side));
+            const bool have = std::any_of(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(kept),
+                                          [&](const Vec2& o) { return distance(o, v) < kClose; });
+            if (!have) out.push_back(v);
+        }
     }
     return out;
 }
