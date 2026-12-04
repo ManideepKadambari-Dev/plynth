@@ -668,7 +668,8 @@ try {
             }
             $strips = @(Get-Assets $firstSends[$NightSample] @('material_instance') | Where-Object { $_.path -match 'Light_?Strip' })
             Add-Step "${label}: the light strip has its own material instance" ($strips.Count -gt 0) 'look at the night picture: the strips must glow'
-            $picture = Join-Path (Join-Path $script:run 'shots') "$label.png"
+            # The street picture shows the sky; the close picture's top is the lit soffit since strips make light.
+            $picture = Join-Path (Join-Path $script:run 'shots') "$label-street.png"
             $measured = Measure-NightPicture $picture
             Add-Step "${label}: the night picture is dark with a lit building" $measured.Passed $measured.Note
             $stripReading = Measure-StripReading (Join-Path (Join-Path $script:run 'shots') "$label-strip.json")
