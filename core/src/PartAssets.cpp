@@ -210,6 +210,7 @@ PartAssetFitResult fitPartAsset(const PartInput& input, const Id& part, std::str
             placement.build.asset = asset->id;
             placement.build.location = {target.base.x + c * copy.along, target.base.y + s * copy.along, target.base.z};
             placement.build.rotationZ = target.rotationZ;
+            placement.rotationX = target.rotationX;
             placement.build.scale = copy.scale;
             for (const ItemMaterial& m : asset->materials) placement.materials.push_back({m.slot, m.material, {}});
             placement.hiddenParts = asset->hiddenParts;

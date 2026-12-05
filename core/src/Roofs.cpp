@@ -1,5 +1,8 @@
 #include "plynth/core/Roofs.h"
 
+#include "plynth/core/EaveLift.h"
+#include "plynth/core/RoofCoverings.h"
+
 #include "ClipperInclude.h"
 #include "PlanRingClean.h"
 #include "roofs/RoofParts.h"
@@ -841,6 +844,9 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
             section.pitched = type->usesPitch();
             section.input = makeInput(area, *type, base, above);
             section.faces = type->build(section.input);
+            section.faces = applyEaveLift(section.input, std::move(section.faces));
+            section.faces = applyRoofCovering(section.input, std::move(section.faces));
+            if (section.input.settings.covering) build.covering = section.input.settings.covering->type;
         }
         sections.push_back(std::move(section));
         out.roofs.push_back(std::move(build));

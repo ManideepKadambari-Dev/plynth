@@ -2234,6 +2234,12 @@ void MainWindow::validateSelection()
         case SelectionKind::BayWindow:
             found = plynth::findBayWindow(*floor, id) != nullptr;
             break;
+        case SelectionKind::FloorVoid:
+            found = plynth::findFloorVoid(*floor, id) != nullptr;
+            break;
+        case SelectionKind::FixtureSet:
+            found = plynth::findFixtureSet(*floor, id) != nullptr;
+            break;
         case SelectionKind::Site: {
             const plynth::Plan& plan = doc_.plan();
             const bool shown = plynth::groundLevelFloor(plan).id == floor->id;

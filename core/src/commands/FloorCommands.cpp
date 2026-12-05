@@ -712,6 +712,18 @@ void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std:
         c.toFloor.reset();
         floor().bayWindows.push_back(std::move(c));
     }
+    for (const FloorVoid& v : src.voids) {
+        FloorVoid c = v;
+        c.id = fresh(kFloorVoidIdPrefix);
+        c.toFloor.reset();
+        floor().voids.push_back(std::move(c));
+    }
+    for (const FixtureSet& f : src.fixtures) {
+        FixtureSet c = f;
+        c.id = fresh(kFixtureSetIdPrefix);
+        c.room = mapped(rooms, f.room);
+        floor().fixtures.push_back(std::move(c));
+    }
 }
 
 }

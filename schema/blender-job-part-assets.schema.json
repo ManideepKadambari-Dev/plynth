@@ -17,6 +17,7 @@
       "asset": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
       "location": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
       "rotation_z": { "description": "Radians about Z.", "type": "number" },
+      "rotation_x": { "description": "Radians about the asset's own x, applied before rotation_z. Left out when 0.", "type": "number" },
       "scale": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0 } },
       "materials": {
         "type": "array",

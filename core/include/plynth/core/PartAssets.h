@@ -35,6 +35,7 @@ struct PartAssetTarget {
     double width = 0.0;
     double depth = 0.0;
     double height = 0.0;
+    double rotationX = 0.0; // radians about the asset's own x before rotationZ, passed on to every placement
 };
 
 // A scale on any axis below kMinPartAssetScale or above kMaxPartAssetScale cannot fit: Plynth's part is built and

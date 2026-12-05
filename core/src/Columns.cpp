@@ -209,6 +209,12 @@ bool isSolidWall(const Wall& wall)
     return wall.kind == WallKind::Solid;
 }
 
+// Curtain and log walls build their own openings.
+bool wallBuildsOwnOpenings(const Wall& wall)
+{
+    return wall.kind == WallKind::Curtain || wall.kind == WallKind::Log;
+}
+
 // Whether any wall of the floor is solid.
 bool anySolidWall(const Floor& floor)
 {
@@ -316,11 +322,11 @@ std::vector<BuildProblem> columnProblems(const Floor& floor)
         if (inside) warn("column_inside_wall", "Column " + column.id + " stands inside a wall.", column.id);
     }
     for (const Wall& wall : floor.walls) {
-        if (wall.kind != WallKind::Open) continue;
-        if (wall.beam && *wall.beam > wallHeight(floor, wall) + 1e-9) {
+        if (wall.kind == WallKind::Open && wall.beam && *wall.beam > wallHeight(floor, wall) + 1e-9) {
             warn("open_wall_beam_too_deep", "The beam of open wall " + wall.id + " is deeper than the wall is high, so it is cut to fit.",
                  wall.id);
         }
+        if (isSolidWall(wall) || wallBuildsOwnOpenings(wall)) continue;
         for (const Opening& opening : floor.openings) {
             if (opening.wall != wall.id) continue;
             warn("opening_on_open_wall", "Opening " + opening.id + " is on the open wall " + wall.id + ", so it is left out.",

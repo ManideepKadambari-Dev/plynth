@@ -361,6 +361,7 @@ struct RoofBuild {
     Id section;         // the RoofSection entry that applies; empty for the default
     std::string type;   // the type built (the fallback when the chosen one did not fit)
     std::vector<RoofFace> faces;
+    std::string covering; // the roof covering type (RoofCoverings.h); empty for the type's plain covering
 
     bool operator==(const RoofBuild&) const = default;
 };

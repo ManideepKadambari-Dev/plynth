@@ -57,6 +57,8 @@ struct FloorRemovals {
     std::set<Id> bands;
     std::set<Id> lightWells;
     std::set<Id> bayWindows;
+    std::set<Id> voids;
+    std::set<Id> fixtureSets;
     std::set<Id> flats;
 };
 
@@ -136,6 +138,16 @@ void addFloorRemovals(const Floor& floor, FloorRemovals& named, DeleteSet& remov
         if (!named.lightWells.count(w.id)) continue;
         removes.lightWells.push_back(w.id);
         group.add(std::make_unique<RemoveLightWellCommand>(w.id));
+    }
+    for (const FloorVoid& v : floor.voids) {
+        if (!named.voids.count(v.id)) continue;
+        removes.voids.push_back(v.id);
+        group.add(std::make_unique<RemoveFloorVoidCommand>(v.id));
+    }
+    for (const FixtureSet& f : floor.fixtures) {
+        if (!named.fixtureSets.count(f.id) && !named.rooms.count(f.room)) continue;
+        removes.fixtureSets.push_back(f.id);
+        group.add(std::make_unique<RemoveFixtureSetCommand>(f.id));
     }
     for (const Canopy& c : floor.canopies) {
         if (!named.canopies.count(c.id)) continue;
@@ -309,6 +321,10 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
             named.lightWells.insert(id);
         } else if (findBayWindow(*found, id)) {
             named.bayWindows.insert(id);
+        } else if (findFloorVoid(*found, id)) {
+            named.voids.insert(id);
+        } else if (findFixtureSet(*found, id)) {
+            named.fixtureSets.insert(id);
         } else {
             return refuse(ErrorCode::NotFound, "The id " + id +
                                                    " is not a point, wall, room, opening, item, stair, light, light strip, "

@@ -188,4 +188,8 @@ std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& loo
 std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& lookup,
                                       const GeneratorItemLookup& generators);
 
+// The height of a room's ceiling underside above its floor: the floor's ceiling height less the drop of the room's
+// false ceiling (FalseCeilings.h) when it has one. itemProblems and the light height check use it.
+double roomCeilingUnderside(const Floor& floor, const Room& room);
+
 }

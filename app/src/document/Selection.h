@@ -15,7 +15,7 @@ namespace plynth::app {
 // held by its id.
 enum class SelectionKind { None, Point, Wall, Room, Opening, Item, Stair, RoofSection, Light, LightStrip, Canopy, Deck,
                            Railing, Dormer, Site, Cladding, SlatScreen, Column, Pergola, Awning, Band, LightWell,
-                           BayWindow };
+                           BayWindow, FloorVoid, FixtureSet };
 
 // The id Selection holds for the ground plane, which has no id of its own in the plan.
 inline constexpr const char* kGroundSelection = "ground";

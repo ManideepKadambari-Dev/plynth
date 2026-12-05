@@ -97,4 +97,19 @@ public:
     explicit RemoveBayWindowCommand(Id id) : RemoveListedObjectCommand(std::move(id), &Floor::bayWindows, "Remove bay window") {}
 };
 
+// Removes a floor void (FloorVoids.h). NotFound for an unknown id.
+class RemoveFloorVoidCommand : public RemoveListedObjectCommand<FloorVoid> {
+public:
+    explicit RemoveFloorVoidCommand(Id id) : RemoveListedObjectCommand(std::move(id), &Floor::voids, "Remove floor void") {}
+};
+
+// Removes a ceiling fixture set (CeilingFixtures.h). NotFound for an unknown id.
+class RemoveFixtureSetCommand : public RemoveListedObjectCommand<FixtureSet> {
+public:
+    explicit RemoveFixtureSetCommand(Id id)
+        : RemoveListedObjectCommand(std::move(id), &Floor::fixtures, "Remove ceiling fixture set")
+    {
+    }
+};
+
 }
