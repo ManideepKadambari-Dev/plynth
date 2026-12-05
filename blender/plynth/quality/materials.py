@@ -10,7 +10,8 @@ from ..registry import QUALITY_CHECKS
 ORDER = 90
 
 
-# Returns the findings for the meshes: no materials and faces on an empty slot.
+# Returns the findings for the meshes: no materials and faces on an empty slot, one for each object. A face
+# whose slot number is past the last slot counts as on an empty slot.
 def mesh_findings(meshes):
     findings = []
     for obj in meshes:
@@ -19,20 +20,32 @@ def mesh_findings(meshes):
             findings.append(finding("%s has no materials." % obj.name, obj.name, plan_id(obj)))
             continue
         empty = {slot for slot, m in enumerate(mesh.materials) if m is None}
-        if not empty:
-            continue
         indices = polygon_materials(mesh)
-        count = int(sum((indices == slot).sum() for slot in empty))
+        count = int(sum((indices == slot).sum() for slot in empty)) + int((indices >= len(mesh.materials)).sum())
         if count:
             findings.append(finding("%d face%s of %s sit on an empty material slot." % (
                 count, "" if count == 1 else "s", obj.name), obj.name, plan_id(obj)))
     return findings
 
 
-# Returns the findings for the materials: the neutral look, a missing file, a map that is all magenta and a base
-# color that is not an image. The copies of a shared slot's material that the part slots show are reported once,
-# under the shared slot.
+# Returns the objects that show each material, by the name its findings use (the shared slot of a part slot
+# copy), each list in name order.
+def users_of(ctx):
+    found = {}
+    for obj in ctx.state["meshes"]:
+        for material in obj.data.materials:
+            info = ctx.state["materials"].get(material.name) if material is not None else None
+            if info is None:
+                continue
+            found.setdefault(info.get("base") or material.name, set()).add(obj.name)
+    return {name: sorted(objects) for name, objects in found.items()}
+
+
+# Returns the findings for the materials: the neutral look (with the objects that show it), a missing file, a map
+# that is all magenta and a base color that is not an image. The copies of a shared slot's material that the part
+# slots show are reported once, under the shared slot.
 def material_findings(ctx):
+    users = users_of(ctx)
     findings = []
     missing = set()
     magenta = {}
@@ -44,8 +57,9 @@ def material_findings(ctx):
         reported.add(name)
         entry = material["entry"]
         if entry is not None and entry.get("surface") and not entry.get("asset"):
-            findings.append(finding("The slot %s has no material, so it shows the neutral %s look." % (
-                name, entry["surface"]), name))
+            shown = users.get(name)
+            findings.append(finding("The slot %s has no material, so it shows the neutral %s look%s." % (
+                name, entry["surface"], " on %s" % ", ".join(shown) if shown else ""), name))
         for node in image_nodes(material["material"]):
             path = bpy.path.abspath(node.image.filepath) if node.image.filepath else ""
             if path and not os.path.isfile(path) and (name, path) not in missing:
@@ -76,12 +90,27 @@ def material_findings(ctx):
     return findings
 
 
+# Returns the names of the objects behind the findings, once each and in name order: the object of a mesh
+# finding and every object that shows the material of a material finding.
+def failing_objects(ctx, meshes, materials):
+    users = users_of(ctx)
+    names = {f["object"] for f in meshes if f["object"]}
+    for f in materials:
+        names.update(users.get(f["object"], []))
+    return sorted(names)
+
+
 # Fails for a mesh without materials, a face on an empty slot, a slot with the neutral look, an image file that
-# is missing and a base color that is not an image.
+# is missing and a base color that is not an image. The message names every object that fails.
 def run(ctx):
-    findings = mesh_findings(ctx.state["meshes"]) + material_findings(ctx)
-    if findings:
-        return result("fail", "Some materials or textures are not ready for Unreal.", findings)
+    meshes = mesh_findings(ctx.state["meshes"])
+    materials = material_findings(ctx)
+    if meshes or materials:
+        objects = failing_objects(ctx, meshes, materials)
+        message = "Some materials or textures are not ready for Unreal."
+        if objects:
+            message = "%s Objects: %s." % (message, ", ".join(objects))
+        return result("fail", message, meshes + materials)
     return result("pass", "Every mesh has real materials with their image files.")
 
 

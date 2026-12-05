@@ -14,8 +14,8 @@ from plynth import quality, registry, scene
 from schema_check import load_schema, validate
 
 STEPS = ["open_blend", "instances", "prepare", "hidden_faces", "part_slots", "opening_pieces", "name_objects", "kit_pieces",
-         "textures", "checks", "opening_pieces_apart", "finish_objects", "lods", "lightmap_uvs", "opening_pivots", "write_fbx",
-         "write_kit", "write_openings", "write_instances", "write_lods", "file_checks"]
+         "textures", "fix_uvs", "fill_slots", "checks", "opening_pieces_apart", "finish_objects", "lods", "lightmap_uvs",
+         "opening_pivots", "write_fbx", "write_kit", "write_openings", "write_instances", "write_lods", "file_checks"]
 PROFILES = ("plain", "unreal")
 
 
