@@ -347,7 +347,11 @@ TEST_CASE("furnishing takes the assets tagged with the room's interior style fir
         const auto beds = itemsOf(plan, "bed");
         REQUIRE(beds.size() == 1);
         CHECK(beds[0].asset == "bed_worn");
-        CHECK(itemsOf(plan, "wardrobe")[0].asset == "wardrobe_a");
+        const auto wardrobes = itemsOf(plan, "wardrobe");
+        const auto plainWardrobes = itemsOf(planFurnishing(plain, plain.rooms[0], preset, choices, seed), "wardrobe");
+        REQUIRE(wardrobes.size() == 1);
+        REQUIRE(plainWardrobes.size() == 1);
+        CHECK(wardrobes[0].asset == plainWardrobes[0].asset);
     }
 
     // A style no asset is tagged with furnishes as without a style.

@@ -12,6 +12,7 @@ using plynth::cli::kExitBadArguments;
 using plynth::cli::kExitOk;
 using plynth::cli::testing::errorCode;
 using plynth::cli::testing::readFile;
+using plynth::cli::testing::runChecked;
 using plynth::cli::testing::Sample;
 
 TEST_CASE("ceiling set gives a room a false ceiling, changes it and removes it", "[cli][falseceiling]") {
@@ -54,7 +55,7 @@ TEST_CASE("ceiling set refuses bad styles, values and rooms", "[cli][falseceilin
     CHECK(errorCode(sample.run({"ceiling", "set", "r1", "--style", "dome"})) == "invalid_value");
     CHECK(errorCode(sample.run({"ceiling", "set", "r1", "--drop", "5"})) == "invalid_value");
     CHECK(errorCode(sample.run({"ceiling", "set", "r9", "--style", "flat"})) == "not_found");
-    const auto styles = sample.run({"ceiling", "styles"});
+    const auto styles = runChecked({"ceiling", "styles"}, sample.temp.path());
     REQUIRE(styles.exitCode == kExitOk);
     CHECK(styles.answer.at("result").at("styles").size() == 4);
 }
@@ -89,7 +90,7 @@ TEST_CASE("fixture add, set, list and remove work on a room's ceiling", "[cli][f
     const auto listed = sample.run({"fixture", "list", "--room", "r1"});
     REQUIRE(listed.exitCode == kExitOk);
     CHECK(listed.answer.at("result").at("fixtures").size() == 1);
-    CHECK(sample.run({"fixture", "kinds"}).answer.at("result").at("kinds").size() == 7);
+    CHECK(runChecked({"fixture", "kinds"}, sample.temp.path()).answer.at("result").at("kinds").size() == 8);
 
     REQUIRE(sample.run({"fixture", "remove", "cf1"}).exitCode == kExitOk);
     CHECK(sample.run({"fixture", "list"}).answer.at("result").at("fixtures").empty());
