@@ -52,6 +52,8 @@ Item {
 
     // Shadow bias in metres: about one shadow map texel, so it stops acne but is far smaller than a wall's thickness.
     readonly property real shadowBias: Math.max(0.03, Math.min(0.12, root.buildingSize * 0.004))
+    // How far the edge of a sun shadow is blurred, in metres.
+    readonly property real shadowSoftRadius: 0.03
 
     readonly property bool topOrtho: scene.orthoScale > 0
 
@@ -508,14 +510,14 @@ Item {
             visible: scene.sunScale > 0
             castsShadow: scene.shadows
             shadowFactor: 55
-            // Soft (PCF) sampling reads shadow map texels far from the pixel. On a wall that is tilted to the sun
-            // those texels belong to other objects, so the wall showed pale and dark rectangles and lost real
-            // shadows. Hard shadows compare only the pixel's own texel, which is correct. Cascades keep the map
-            // sharp near the camera.
+            // pcfFactor is a blur radius in metres. Qt's default of 2 m made soft sampling read other surfaces, which
+            // drew pale and dark rectangles on walls and lost real shadows. A few centimetres only softens the edge.
+            // Cascades keep the map sharp near the camera.
             shadowMapQuality: Light.ShadowMapQualityVeryHigh
             csmNumSplits: 3
             csmBlendRatio: 0.05
-            softShadowQuality: Light.Hard
+            softShadowQuality: Light.PCF16
+            pcfFactor: root.shadowSoftRadius
             shadowMapFar: Math.max(root.distance * 4, root.farReach * 1.2) + 10
             shadowBias: root.shadowBias
         }
