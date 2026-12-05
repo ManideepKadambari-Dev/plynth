@@ -7,6 +7,7 @@
 #include <plynth/core/Roofs.h>
 #include <plynth/core/commands/RoofEaveCommands.h>
 
+#include <nlohmann/json.hpp>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 

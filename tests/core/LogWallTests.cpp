@@ -288,9 +288,9 @@ TEST_CASE("butt joints run one wall through each corner and stop the other again
     CHECK(low == Approx(-0.125));
     CHECK(high == Approx(4.125));
     // w3 runs from (4, 4) to (0, 4): it stops against w2, which owns that corner, and runs through the corner it owns.
-    const BuildPart* far = partOf(plan, "w3", "log_wall");
-    REQUIRE(far);
-    const auto [farLow, farHigh] = sweepXRange(*far);
+    const BuildPart* farWall = partOf(plan, "w3", "log_wall");
+    REQUIRE(farWall);
+    const auto [farLow, farHigh] = sweepXRange(*farWall);
     CHECK(farLow == Approx(-0.125));
     CHECK(farHigh == Approx(3.875));
 }

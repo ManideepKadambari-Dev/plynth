@@ -1,3 +1,4 @@
+#include "FakeBlender.h"
 #include "SampleProject.h"
 #include "SettingsGuard.h"
 
