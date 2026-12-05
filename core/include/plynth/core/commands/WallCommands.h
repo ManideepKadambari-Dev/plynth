@@ -158,10 +158,14 @@ private:
 // it; a beam on a solid wall is refused (checkOpenWall). NotFound for an unknown wall. Openings on a wall made
 // open stay in the plan; the build leaves them out and says so. curtain is the grid of a curtain wall
 // (CurtainWalls.h); a grid on another kind, or one checkCurtainGrid refuses, is refused. A curtain wall always gets
-// a grid: curtain, or the defaults when it is empty. Any other kind loses its grid.
+// a grid: curtain, or the defaults when it is empty. Any other kind loses its grid. log is the logs of a log wall
+// (LogWalls.h) and is refused on another kind or when checkLogWallValues refuses it. A log wall always gets log
+// settings: log, or the defaults when it is empty, and its thickness becomes the log size. Any other kind loses
+// its log settings.
 class SetWallKindCommand : public Command {
 public:
-    SetWallKindCommand(Id wallId, WallKind kind, std::optional<double> beam = {}, std::optional<CurtainGrid> curtain = {});
+    SetWallKindCommand(Id wallId, WallKind kind, std::optional<double> beam = {}, std::optional<CurtainGrid> curtain = {},
+                       std::optional<LogWall> log = {});
 
     std::string name() const override;
     Status apply(Project& project) override;
@@ -175,10 +179,13 @@ private:
     WallKind kind_;
     std::optional<double> beam_;
     std::optional<CurtainGrid> curtain_;
+    std::optional<LogWall> log_;
     Id floorId_;
     WallKind previousKind_ = WallKind::Solid;
     std::optional<double> previousBeam_;
     std::optional<CurtainGrid> previousCurtain_;
+    std::optional<LogWall> previousLog_;
+    double previousThickness_ = 0.0;
 };
 
 // Bends a wall into an arc or straightens it (DESIGN.md section 7.2). bulge as in Plan.h; a bulge smaller

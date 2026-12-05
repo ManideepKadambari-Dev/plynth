@@ -91,6 +91,7 @@ add_executable(plynth_cli_tests
     CornerWindowCliTests.cpp
     SurfaceCliTests.cpp
     RoofCoveringCliTests.cpp
+    WallFinishCliTests.cpp
     IdTestListener.cpp
     TestSetup.cpp
     TestSupport.cpp

@@ -223,6 +223,7 @@ add_library(plynth_core STATIC
     src/commands/InteriorStyleCommands.cpp
     src/commands/RoofCoveringCommands.cpp
     src/commands/RoofEaveCommands.cpp
+    src/commands/WallFinishCommands.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)
@@ -523,4 +524,24 @@ if(PLYNTH_ROOF_COVERING_SOURCES)
     target_compile_features(plynth_roof_coverings PUBLIC cxx_std_20)
     target_link_libraries(plynth_roof_coverings PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_roof_coverings>)
+endif()
+
+# Half-timber patterns (HalfTimber.h) register themselves the same way: one file each in src/walls/timber/.
+file(GLOB PLYNTH_TIMBER_PATTERN_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/walls/timber/*.cpp)
+if(PLYNTH_TIMBER_PATTERN_SOURCES)
+    add_library(plynth_timber_patterns OBJECT ${PLYNTH_TIMBER_PATTERN_SOURCES})
+    target_include_directories(plynth_timber_patterns PRIVATE include src)
+    target_compile_features(plynth_timber_patterns PUBLIC cxx_std_20)
+    target_link_libraries(plynth_timber_patterns PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_timber_patterns>)
+endif()
+
+# Log profiles and notches (LogWalls.h) register themselves the same way: one file each in src/walls/logs/.
+file(GLOB PLYNTH_LOG_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/walls/logs/*.cpp)
+if(PLYNTH_LOG_SOURCES)
+    add_library(plynth_log_parts OBJECT ${PLYNTH_LOG_SOURCES})
+    target_include_directories(plynth_log_parts PRIVATE include src)
+    target_compile_features(plynth_log_parts PUBLIC cxx_std_20)
+    target_link_libraries(plynth_log_parts PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_log_parts>)
 endif()

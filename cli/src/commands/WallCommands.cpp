@@ -1,6 +1,7 @@
 #include "../PartAssetCommon.h"
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "WallFinishOptions.h"
 
 #include <plynth/core/CurtainWalls.h>
 #include <plynth/core/PartAssets.h>
@@ -62,7 +63,7 @@ struct SetOptions {
     std::optional<double> thickness;
     std::optional<double> bulge;
     std::string height; // a number in metres, or "none" to use the ceiling height
-    std::string kind;   // solid, open or curtain
+    std::string kind;   // solid, open, curtain or log
     std::string beam;   // a number in metres, or "none"
     std::string library;
     std::optional<double> mullionSpacing;
@@ -73,6 +74,7 @@ struct SetOptions {
     std::string glassMaterial; // an id, or none
     std::string mullionAsset;  // an asset id, or none
     std::string panelAsset;    // an asset id, or none
+    WallFinishOptions finish;  // half-timber and log options
 
     // Whether any curtain grid option was given.
     bool curtainGiven() const {
@@ -300,9 +302,10 @@ void applyCurtainMaterial(const std::string& option, std::optional<std::string>&
 Answer wallSet(const RunContext& context, const SetOptions& options) {
     const std::string name = "wall set";
     if (!options.thickness && !options.bulge && options.height.empty() && options.kind.empty() && options.beam.empty() &&
-        !options.curtainGiven()) {
+        !options.curtainGiven() && !options.finish.timberGiven() && !options.finish.logGiven()) {
         return badArguments(name, "bad_arguments",
-                            "Give at least one of --thickness, --height, --bulge, --kind, --beam and the curtain options.");
+                            "Give at least one of --thickness, --height, --bulge, --kind, --beam and the curtain, half-timber "
+                            "and log options.");
     }
     std::optional<double> height;
     if (!options.height.empty() && !parseHeight(options.height, height)) {
@@ -312,7 +315,7 @@ Answer wallSet(const RunContext& context, const SetOptions& options) {
     if (!options.kind.empty()) {
         kind = wallKindFromName(options.kind);
         if (!kind) {
-            return badArguments(name, "bad_arguments", "--kind is solid, open or curtain.");
+            return badArguments(name, "bad_arguments", "--kind is solid, open, curtain or log.");
         }
     }
     std::optional<double> beam;
@@ -328,6 +331,10 @@ Answer wallSet(const RunContext& context, const SetOptions& options) {
         !readCurtainAsset(name, context, options.library, options.panelAsset, panelAsset, refused)) {
         return refused;
     }
+    WallFinishRead finishRead;
+    if (!readWallFinishOptions(name, context, options.library, options.finish, finishRead, refused)) {
+        return refused;
+    }
     return editProject(name, context, options.project, [&](Document& document) {
         auto group = std::make_unique<CommandGroup>("Change wall");
         if (options.thickness) {
@@ -339,7 +346,7 @@ Answer wallSet(const RunContext& context, const SetOptions& options) {
         if (!options.height.empty()) {
             group->add(std::make_unique<SetWallHeightCommand>(options.id, height));
         }
-        if (kind || !options.beam.empty() || options.curtainGiven()) {
+        if (kind || !options.beam.empty() || options.curtainGiven() || options.finish.logGiven()) {
             const Floor* floor = findFloorContaining(document.plan(), options.id);
             const Wall* current = floor == nullptr ? nullptr : findWall(*floor, options.id);
             if (current == nullptr) {
@@ -373,7 +380,26 @@ Answer wallSet(const RunContext& context, const SetOptions& options) {
             } else if (options.curtainGiven()) {
                 return badArguments(name, "bad_arguments", "The curtain options need a curtain wall: add --kind curtain.");
             }
-            group->add(std::make_unique<SetWallKindCommand>(options.id, newKind, keptBeam, grid));
+            std::optional<LogWall> logs;
+            Answer refusedLog;
+            if (!logSettingsFor(name, *current, newKind, options.finish, finishRead, logs, refusedLog)) {
+                return refusedLog;
+            }
+            if (newKind == WallKind::Log && options.beam.empty()) {
+                keptBeam.reset();
+            }
+            group->add(std::make_unique<SetWallKindCommand>(options.id, newKind, keptBeam, grid, logs));
+        }
+        if (options.finish.timberGiven()) {
+            const Floor* floor = findFloorContaining(document.plan(), options.id);
+            const Wall* current = floor == nullptr ? nullptr : findWall(*floor, options.id);
+            if (current == nullptr) {
+                return failure(name, fail(ErrorCode::NotFound, "There is no wall " + options.id + "."));
+            }
+            Answer refusedTimber;
+            if (!addHalfTimberChange(name, *current, options.finish, finishRead, *group, refusedTimber)) {
+                return refusedTimber;
+            }
         }
         Answer failed;
         if (!runCommand(name, document, std::move(group), failed)) {
@@ -515,8 +541,8 @@ std::vector<CommandSpec> wallCommands() {
             ->type_name("metres|none");
         sub.add_option("--kind", options->kind,
                        "What the wall is built as: solid, open for a side with no wall, only columns and an optional beam, "
-                       "or curtain for a glass grid with mullions.")
-            ->type_name("solid|open|curtain");
+                       "curtain for a glass grid with mullions, or log for stacked logs that cross at the corners.")
+            ->type_name("solid|open|curtain|log");
         sub.add_option("--beam", options->beam, "Depth of a beam along the top of an open wall in metres, or none.")
             ->type_name("metres|none");
         addLibraryOption(sub, options->library);
@@ -546,6 +572,7 @@ std::vector<CommandSpec> wallCommands() {
                        "Curtain walls: a library asset that replaces the glass in every cell of the grid, or none for "
                        "Plynth's glass.")
             ->type_name("id|none");
+        addWallFinishOptions(sub, options->finish);
         return [options](const RunContext& context) { return wallSet(context, *options); };
     };
 
