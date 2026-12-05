@@ -29,6 +29,8 @@ constexpr double kMinFront = 0.02;
 constexpr double kRollSink = 0.4;
 // The longest a mitred corner of the eaves may reach, as a share of the front.
 constexpr double kMaxMitre = 3.0;
+// Two front edges whose directions differ by less than this (the sine of the angle) run straight on.
+constexpr double kStraightOn = 1e-5;
 
 Vec3 plus(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 Vec3 minus(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -282,6 +284,16 @@ Vec3 mitreOf(Vec3 in, Vec3 out)
     return times(m, 1.0 / std::max(c, 1.0 / kMaxMitre));
 }
 
+// Says whether one front edge runs straight on into the next on the same face, so the point between them is only a
+// stop on one straight edge and needs no section of its own.
+bool runsStraightOn(const ThatchSurface& surface, const EdgeUse& before, const EdgeUse& after)
+{
+    if (before.face != after.face) return false;
+    const Vec3 a = unit(minus(surface.points[before.to], surface.points[before.from]));
+    const Vec3 b = unit(minus(surface.points[after.to], surface.points[after.from]));
+    return dot(a, b) > 0.0 && lengthOf(cross(a, b)) < kStraightOn;
+}
+
 // The rounded fronts along the eaves and verges: one sweep along each run of edges that have a fascia under them,
 // closed where a run goes all the way round.
 std::vector<PartSweep> frontSweeps(const ThatchSurface& surface, const std::vector<EdgeUse>& fronts, double round,
@@ -321,6 +333,9 @@ std::vector<PartSweep> frontSweeps(const ThatchSurface& surface, const std::vect
         sweep.sweep.closed = closed;
         for (std::size_t k = 0; k < edges.size(); ++k) {
             const EdgeUse& edge = fronts[edges[k]];
+            if ((k > 0 || closed) && runsStraightOn(surface, fronts[edges[k > 0 ? k - 1 : edges.size() - 1]], edge)) {
+                continue;
+            }
             const Vec3 out = outwardOf(surface, edge);
             Vec3 at = out;
             if (k > 0) {
