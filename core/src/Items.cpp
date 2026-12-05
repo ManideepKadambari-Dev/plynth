@@ -516,6 +516,16 @@ bool sharesStack(const Item& a, const Item& b)
     return isUnderlay(a) != isUnderlay(b);
 }
 
+// The height of the ceiling above an item: the false ceiling's underside in a room that has one, the floor's
+// ceiling otherwise.
+double ceilingOver(const Floor& floor, const Item& item)
+{
+    const bool any = std::any_of(floor.rooms.begin(), floor.rooms.end(), [](const Room& r) { return r.falseCeiling.has_value(); });
+    if (!any) return floor.ceilingHeight;
+    const Room* room = findRoom(floor, roomAt(floor, {item.x, item.y}));
+    return room ? roomCeilingUnderside(floor, *room) : floor.ceilingHeight;
+}
+
 // The problems of one item, using the context of its floor.
 std::vector<ItemProblem> problemsFor(const Floor& floor, const FloorContext& context, const Item& item, const AssetLookup& lookup,
                                      const GeneratorItemLookup& generators)
@@ -591,8 +601,9 @@ std::vector<ItemProblem> problemsFor(const Floor& floor, const FloorContext& con
             wall && item.z + item.size.height > wallHeight(floor, *wall) + 1e-9) {
             add(ItemProblemKind::TooTall, wall->id, label + " is taller than wall " + wall->id + ".");
         }
-    } else if (item.z + item.size.height > floor.ceilingHeight + 1e-9) {
-        add(ItemProblemKind::TooTall, {}, label + " is taller than the ceiling.");
+    } else if (const double ceiling = ceilingOver(floor, item); item.z + item.size.height > ceiling + 1e-9) {
+        add(ItemProblemKind::TooTall, {}, label + (ceiling < floor.ceilingHeight - 1e-9 ? " is taller than the false ceiling."
+                                                                                       : " is taller than the ceiling."));
     }
 
     if (item.generator) {

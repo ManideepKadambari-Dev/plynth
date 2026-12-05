@@ -221,6 +221,7 @@ add_library(plynth_core STATIC
     src/commands/CeilingFixtureCommands.cpp
     src/InteriorStyles.cpp
     src/commands/InteriorStyleCommands.cpp
+    src/commands/FalseCeilingCommands.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)
@@ -511,4 +512,24 @@ if(PLYNTH_FURNISH_PRESET_SOURCES)
     target_compile_features(plynth_furnish_presets PUBLIC cxx_std_20)
     target_link_libraries(plynth_furnish_presets PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_furnish_presets>)
+endif()
+
+# False ceiling styles (FalseCeilings.h) register themselves the same way: one file each in src/ceilings/.
+file(GLOB PLYNTH_FALSE_CEILING_STYLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ceilings/*.cpp)
+if(PLYNTH_FALSE_CEILING_STYLE_SOURCES)
+    add_library(plynth_false_ceiling_styles OBJECT ${PLYNTH_FALSE_CEILING_STYLE_SOURCES})
+    target_include_directories(plynth_false_ceiling_styles PRIVATE include src)
+    target_compile_features(plynth_false_ceiling_styles PUBLIC cxx_std_20)
+    target_link_libraries(plynth_false_ceiling_styles PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_false_ceiling_styles>)
+endif()
+
+# Ceiling fixture kinds (CeilingFixtures.h) register themselves the same way: one file each in src/ceilings/fixtures/.
+file(GLOB PLYNTH_FIXTURE_KIND_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ceilings/fixtures/*.cpp)
+if(PLYNTH_FIXTURE_KIND_SOURCES)
+    add_library(plynth_fixture_kinds OBJECT ${PLYNTH_FIXTURE_KIND_SOURCES})
+    target_include_directories(plynth_fixture_kinds PRIVATE include src)
+    target_compile_features(plynth_fixture_kinds PUBLIC cxx_std_20)
+    target_link_libraries(plynth_fixture_kinds PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_fixture_kinds>)
 endif()

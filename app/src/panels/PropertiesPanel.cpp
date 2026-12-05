@@ -36,6 +36,7 @@
 #include "panels/PartAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "panels/CurtainWallGroup.h"
+#include "panels/InteriorGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
 #include "theme/PaneFit.h"
@@ -168,6 +169,7 @@ constexpr int kAwningPage = 20;
 constexpr int kBandPage = 21;
 constexpr int kPergolaPage = 22;
 constexpr int kBayWindowPage = 23;
+constexpr int kFixtureSetPage = 24;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -212,6 +214,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildBandPage();
     buildPergolaPage();
     buildBayWindowPage();
+    buildFixtureSetPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -1578,6 +1581,11 @@ void PropertiesPanel::buildRoomPage()
 
     roomUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Room, this);
     editors_.insert(editors_.end(), roomUvGroup_->editors().begin(), roomUvGroup_->editors().end());
+
+    interiorGroup_ = new InteriorGroup(document_, controller_, selection_, grid, InteriorGroup::Part::Room, this);
+    editors_.insert(editors_.end(), interiorGroup_->editors().begin(), interiorGroup_->editors().end());
+    falseCeilingAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                             [this]() { return selectedPartId(SelectionKind::Room); }, this);
 }
 
 // Adds a row with a slider: its name and value on one line, the slider under them.
@@ -2209,6 +2217,8 @@ void PropertiesPanel::refresh()
         page = kRoomPage;
         refreshRoom();
         roomUvGroup_->refresh();
+        interiorGroup_->refresh();
+        falseCeilingAssets_->refresh();
         break;
     case SelectionKind::Opening:
         page = kOpeningPage;
@@ -2272,6 +2282,11 @@ void PropertiesPanel::refresh()
     case SelectionKind::BayWindow:
         page = kBayWindowPage;
         bayWindowGroup_->refresh();
+        break;
+    case SelectionKind::FixtureSet:
+        page = kFixtureSetPage;
+        fixtureSetGroup_->refresh();
+        fixtureAssets_->refresh();
         break;
     case SelectionKind::Dormer:
         page = kDormerPage;
@@ -3219,6 +3234,19 @@ void PropertiesPanel::buildBayWindowPage()
     bayWindowGroup_ = new BayWindowGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : bayWindowGroup_->editors())
         editors_.push_back(editor);
+}
+
+// The page for a selected ceiling fixture set: the Ceiling fixtures group with its kind, layout and power, and the
+// asset that can stand at every fixture.
+void PropertiesPanel::buildFixtureSetPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    fixtureSetGroup_ = new InteriorGroup(document_, controller_, selection_, grid, InteriorGroup::Part::FixtureSet, this);
+    for (QWidget* editor : fixtureSetGroup_->editors())
+        editors_.push_back(editor);
+    fixtureAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                        [this]() { return selectedPartId(SelectionKind::FixtureSet); }, this);
 }
 
 // The page for a selected band or cornice: the Facade trim group with the list of bands and the fields of the picked one.

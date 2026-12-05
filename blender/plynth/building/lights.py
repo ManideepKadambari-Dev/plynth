@@ -1,3 +1,5 @@
+import math
+
 import bpy
 from mathutils import Matrix, Vector
 
@@ -6,11 +8,14 @@ from ..registry import BUILD_STEPS
 
 ORDER = 105
 MIN_LENGTH = 1e-6
+# How soft the edge of a spot lamp's cone is, from 0 (hard) to 1.
+SPOT_BLEND = 0.3
 
 
 # Makes a point light at every light marker, named Light_<floor>_<id>, with the power and colour the job gives,
-# then an area light for every straight piece of a light strip, named Light_<strip>_<NN>. Lights have no fixture
-# mesh: a lamp is a catalog asset and a strip's housing is a build part.
+# then an area light for every straight piece of a light strip, named Light_<strip>_<NN>, then a spot light for
+# every entry of spot_lights, named Light_<id>_<NN>. Lights have no fixture mesh: a lamp is a catalog asset, and a
+# strip's housing and a downlight's body are build parts.
 def run(ctx):
     numbers = {}
     for floor in ctx.params["floors"]:
@@ -41,6 +46,39 @@ def run(ctx):
                     light.get("id"), error), floor["id"], light.get("id"))
                 continue
             count(ctx, "lights", floor=floor["id"])
+        for light in floor.get("spot_lights", []):
+            number = numbers.get(light.get("id"), 0)
+            numbers[light.get("id")] = number + 1
+            try:
+                obj = spot_light(light, "Light_%s_%02d" % (light["id"], number))
+                ctx.state["collections"][floor["id"]].objects.link(obj)
+            except Exception as error:
+                report(ctx, "light_failed", "warning", "A spot light of %s could not be made: %s" % (
+                    light.get("id"), error), floor["id"], light.get("id"))
+                continue
+            count(ctx, "lights", floor=floor["id"])
+
+
+# Makes a spot light, such as a downlight of a ceiling fixture: a spot lamp at its position shining the way it
+# faces, its cone as wide as its angle. A spot lamp shines along its own minus Z.
+def spot_light(light, name):
+    facing = Vector(tuple(float(c) for c in light["facing"]))
+    if facing.length < MIN_LENGTH:
+        raise ValueError("it faces no way")
+    facing.normalize()
+    data = bpy.data.lights.new(name, "SPOT")
+    data.energy = float(light["power"])
+    data.color = tuple(float(c) for c in light["colour"])
+    data.spot_size = math.radians(float(light["angle"]))
+    data.spot_blend = SPOT_BLEND
+    obj = bpy.data.objects.new(name, data)
+    matrix = Vector((0.0, 0.0, -1.0)).rotation_difference(facing).to_matrix().to_4x4()
+    matrix.translation = Vector(tuple(float(c) for c in light["position"]))
+    obj.matrix_world = matrix
+    obj["plynth_id"] = light["id"]
+    obj["plynth_kind"] = "light"
+    obj["plynth_light"] = "spot"
+    return obj
 
 
 # Makes the area light of one strip piece: a rectangle as long as the piece and as wide as the strip, in the

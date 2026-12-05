@@ -62,13 +62,15 @@ using Json = nlohmann::ordered_json;
 //                               "pieces": [{"outline": [[x, y], ...], "bottom": 0.0, "top": 3.0}]}, ...],
 //                "generator_items": [generator item, ...],
 //                "trim": [trim, ...], "dressing": [prop, ...], "lights": [light, ...],
-//                "parts": [part, ...], "strip_lights": [strip light, ...]}],
+//                "parts": [part, ...], "strip_lights": [strip light, ...], "spot_lights": [spot light, ...]}],
 //    "site_parts": [part, ...], "lighting": lighting}
 //   lighting (schema/blender-job-lighting.schema.json): {"sun": {"direction": [x, y, z], "energy", "azimuth",
 //   "elevation"} or null, "sky": {"strength", "top_colour", "horizon_colour"} or null}, from resolveLighting
 //   (Lighting.h) of the project; always written. The worker's step "lighting" (order after "lights") adds the
 //   Sun lamp and the world sky to building.blend only; building.fbx, the preview parts and every export leave
 //   both out.
+//   spot light: {"id", "position": [x, y, z], "facing": [x, y, z], "power", "angle", "colour": [r, g, b]} (a spot
+//   lamp named Light_<id>_<NN>, shining along facing with a cone of angle degrees), left out when there is none.
 //   parts, strip_lights and site_parts are the build parts (BuildParts.h, schema/blender-job-parts.schema.json),
 //   each left out when empty. trim, dressing and lights are left out when empty, and an opening carries "asset" only when a catalog door or window is
 //   fitted (schema/blender-job-finish.schema.json):
@@ -273,6 +275,9 @@ struct BuildSettings {
 // with a taken object name or a bad scale gets part_invalid and is left out.
 // Light strips (LightStrips.h): light_strip_stair_missing (error, object the strip), light_strip_stair_asset
 // (warning, the same).
+// False ceilings (FalseCeilings.h): false_ceiling_room_open (warning, the false ceiling is left out) and
+// false_ceiling_style_unknown (warning, it is built flat), object the room. Ceiling fixtures (CeilingFixtures.h):
+// fixture_kind_unknown and fixture_room_missing (warnings, the set is left out), object the set.
 // Generator items (GeneratorBuild.h): found by core missing_generator, generator_broken (errors),
 // generator_unavailable, generator_changed (warnings); found by the worker generator_failed (error),
 // generator_unavailable, generator_size (warnings). object is the item. generator_unavailable from runBuild,
@@ -489,6 +494,10 @@ struct BuildPlan {
     // that uses neither.
     std::vector<std::vector<PartAssetPlacement>> partAssets;
     std::vector<std::vector<WallBreak>> wallBreaks;
+    // Plan 0.4.3. The spot lights the part makers gave for each entry of floors (BuildParts.h SpotLight, the
+    // downlights of ceiling fixtures), same order, the site's with the first floor. Written as the floor's
+    // "spot_lights", left out when empty.
+    std::vector<std::vector<SpotLight>> spotLights;
 
     bool operator==(const BuildPlan&) const = default;
 };

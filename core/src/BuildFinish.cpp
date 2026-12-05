@@ -1,5 +1,9 @@
 #include "plynth/core/BuildFinish.h"
 
+#include "plynth/core/Items.h"
+
+#include <algorithm>
+
 namespace plynth {
 
 // The power of a light of a kind.
@@ -13,13 +17,17 @@ double lightPower(LightKind kind)
     return kCeilingLightPower;
 }
 
-// The lights of a floor at a level.
+// The lights of a floor at a level. A light above the false ceiling of its room comes down by the drop, so it
+// hangs below the false ceiling as it hung below the ceiling.
 std::vector<LightBuild> floorLights(const Floor& floor, double elevation)
 {
     std::vector<LightBuild> out;
     for (const LightMarker& marker : floor.lights) {
         const Vec2 world = planToWorld({marker.x, marker.y});
-        out.push_back({marker.id, marker.kind, {world.x, world.y, elevation + marker.z}, lightPower(marker.kind)});
+        double z = marker.z;
+        const Room* room = marker.room ? findRoom(floor, *marker.room) : nullptr;
+        if (room && room->falseCeiling && z > roomCeilingUnderside(floor, *room)) z = std::max(0.0, z - room->falseCeiling->drop);
+        out.push_back({marker.id, marker.kind, {world.x, world.y, elevation + z}, lightPower(marker.kind)});
     }
     return out;
 }

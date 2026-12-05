@@ -68,6 +68,7 @@ class LightingGroup;
 class LookGroup;
 class SiteGroup;
 class SurfaceUvGroup;
+class InteriorGroup;
 struct MaterialHooks;
 class TrimGroup;
 class VariationGroup;
@@ -154,6 +155,7 @@ private:
     void buildAwningPage();
     plynth::Id selectedPartId(SelectionKind kind) const;
     void buildBayWindowPage();
+    void buildFixtureSetPage();
     void buildBandPage();
     void buildDormerPage();
     void refreshDormer();
@@ -479,6 +481,10 @@ private:
     CurtainWallGroup* curtainWallGroup_ = nullptr;
     SurfaceUvGroup* wallUvGroup_ = nullptr;
     SurfaceUvGroup* roomUvGroup_ = nullptr;
+    InteriorGroup* interiorGroup_ = nullptr;
+    PartAssetGroup* falseCeilingAssets_ = nullptr;
+    InteriorGroup* fixtureSetGroup_ = nullptr;
+    PartAssetGroup* fixtureAssets_ = nullptr;
     FacadeTrimGroup* bandGroup_ = nullptr;
     PartAssetGroup* columnAssets_ = nullptr;
     PartAssetGroup* pergolaAssets_ = nullptr;
