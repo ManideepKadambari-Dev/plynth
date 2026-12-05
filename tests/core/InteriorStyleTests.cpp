@@ -259,10 +259,9 @@ TEST_CASE("the shack style boards the windows, ruins and weathers the building, 
     requireOk(applyInteriorStyle(p, sample("shack"), std::nullopt));
     requirePlanValid(p.plan);
     const Floor& f = p.plan.floors[0];
-    const bool boardedKnown = findOpeningFill("boarded") != nullptr;
-    const std::optional<std::string> boarded = boardedKnown ? std::optional<std::string>("boarded") : std::nullopt;
-    CHECK(findOpening(f, "o1")->fill == boarded);
-    CHECK(findOpening(f, "o3")->fill == boarded);
+    REQUIRE(findOpeningFill("boarded") != nullptr);
+    CHECK(findOpening(f, "o1")->fill == std::optional<std::string>("boarded"));
+    CHECK(findOpening(f, "o3")->fill == std::optional<std::string>("boarded"));
     CHECK_FALSE(findOpening(f, "o2")->fill.has_value()); // a door keeps its own fill
     REQUIRE(p.plan.ruin.has_value());
     CHECK_THAT(p.plan.ruin->amount, WithinAbs(0.2, 1e-9));

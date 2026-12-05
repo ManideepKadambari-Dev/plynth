@@ -1,5 +1,6 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../PartAssetCommon.h"
 
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Materials.h>
@@ -98,7 +99,8 @@ Json pointJson(const Vec2& point) {
 }
 
 // Roof settings as {type, pitch, overhang, parapet, direction, second_pitch, break_ratio, ridge_offset, rise}, with
-// covering only when there is one; direction is null for automatic.
+// covering only when there is one, eave_lift and eave_curve only when the lift is above 0 and rafters only when set;
+// direction is null for automatic.
 Json settingsJson(const RoofSettings& settings) {
     Json json = Json::object();
     json["type"] = settings.type;
@@ -121,6 +123,21 @@ Json settingsJson(const RoofSettings& settings) {
         covering["rounding"] = settings.covering->rounding;
         covering["material"] = settings.covering->material ? Json(*settings.covering->material) : Json(nullptr);
         json["covering"] = covering;
+    }
+    if (settings.eaveLift > 0.0) {
+        json["eave_lift"] = settings.eaveLift;
+        json["eave_curve"] = settings.eaveCurve;
+    }
+    if (settings.rafters) {
+        const ExposedRafters& r = *settings.rafters;
+        Json rafters = Json::object();
+        rafters["spacing"] = r.spacing;
+        rafters["width"] = r.width;
+        rafters["depth"] = r.depth;
+        rafters["tail"] = r.tail;
+        rafters["material"] = r.material ? Json(*r.material) : Json(nullptr);
+        rafters["asset"] = partAssetJson(r.asset);
+        json["rafters"] = std::move(rafters);
     }
     return json;
 }

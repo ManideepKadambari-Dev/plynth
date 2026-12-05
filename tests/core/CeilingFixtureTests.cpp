@@ -194,6 +194,46 @@ TEST_CASE("fixture positions follow the grid, edge, count and point layouts", "[
     CHECK(fixturePositions(f, gone).empty());
 }
 
+TEST_CASE("grid and edge layouts stop at the most places a set may have and the build says so", "[core][fixtures][build]")
+{
+    Project p = office();
+    for (Point& point : p.plan.floors[0].points) {
+        point.x *= 10.0;
+        point.y *= 10.0;
+    }
+    const Floor& f = p.plan.floors[0];
+
+    FixtureSet grid = setOf("cf1", "supply_vent", "grid");
+    grid.spacing = 0.1;
+    CHECK(fixturePositions(f, grid).size() == static_cast<std::size_t>(kMaxFixturePlaces));
+    CHECK(fixturePositionsCapped(f, grid));
+
+    FixtureSet edge = setOf("cf2", "supply_vent", "edge");
+    edge.spacing = 0.1;
+    edge.edgeOffset = 0.5;
+    CHECK(fixturePositions(f, edge).size() == static_cast<std::size_t>(kMaxFixturePlaces));
+    CHECK(fixturePositionsCapped(f, edge));
+
+    FixtureSet few = setOf("cf3", "supply_vent", "grid");
+    few.spacing = 5.0;
+    CHECK(fixturePositions(f, few).size() < static_cast<std::size_t>(kMaxFixturePlaces));
+    CHECK_FALSE(fixturePositionsCapped(f, few));
+
+    FixtureSet most = setOf("cf4", "supply_vent", "count");
+    most.count = kMaxFixturePlaces;
+    CHECK(fixturePositions(f, most).size() == static_cast<std::size_t>(kMaxFixturePlaces));
+    CHECK_FALSE(fixturePositionsCapped(f, most));
+
+    p.plan.floors[0].fixtures = {grid, edge, few, most};
+    const BuildPlan plan = makeBuildPlan(p, {});
+    CHECK(planHas(plan, "fixture_places_capped", "cf1"));
+    CHECK(planHas(plan, "fixture_places_capped", "cf2"));
+    CHECK_FALSE(planHas(plan, "fixture_places_capped", "cf3"));
+    CHECK_FALSE(planHas(plan, "fixture_places_capped", "cf4"));
+    REQUIRE(partOf(plan, "cf1"));
+    CHECK(partOf(plan, "cf1")->prisms.size() == static_cast<std::size_t>(kMaxFixturePlaces));
+}
+
 TEST_CASE("the fixture commands refuse an unknown kind", "[core][fixtures][commands]")
 {
     Project p = office();

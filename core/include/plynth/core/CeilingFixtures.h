@@ -63,7 +63,15 @@ std::vector<const FixtureKind*> allFixtureKinds();
 // rules of plan.json.
 Status checkFixtureSetValues(const FixtureSet& set, const std::string& path);
 
-// The plan positions of the fixtures of a set in its room on a floor, by its layout. Empty when the room is gone.
+// The most fixtures one set places. The count layout is refused above it; the grid and edge layouts stop at it.
+inline constexpr int kMaxFixturePlaces = 500;
+
+// The plan positions of the fixtures of a set in its room on a floor, by its layout. Empty when the room is gone. At
+// most kMaxFixturePlaces: a grid or edge layout that gives more keeps the first ones in layout order.
 std::vector<PlanXY> fixturePositions(const Floor& floor, const FixtureSet& set);
+
+// Whether the layout of a set gives more than kMaxFixturePlaces places, so fixturePositions keeps only the first.
+// The part maker reports it as the build problem fixture_places_capped.
+bool fixturePositionsCapped(const Floor& floor, const FixtureSet& set);
 
 }

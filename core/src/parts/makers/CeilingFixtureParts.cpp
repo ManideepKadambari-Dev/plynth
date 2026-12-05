@@ -87,6 +87,14 @@ public:
             std::vector<Placed> places;
             for (const PlanXY& p : fixturePositions(floor, set)) places.push_back({p, level + underside.at({p.x, p.y})});
             if (places.empty()) continue;
+            if (fixturePositionsCapped(floor, set)) {
+                out.problems.push_back(fixtureProblem(input, "fixture_places_capped",
+                                                      "The layout of the ceiling fixtures " + set.id + " gives more than " +
+                                                          std::to_string(kMaxFixturePlaces) + " places, so only the first " +
+                                                          std::to_string(kMaxFixturePlaces) +
+                                                          " are built. Use a wider spacing.",
+                                                      set.id));
+            }
             const ItemSize size = kind->size();
             const bool own = set.asset ? placeAsset(input, set, size, places, out) : true;
             if (own) out.parts.push_back(makePart(floor, *room, set, *kind, places));
