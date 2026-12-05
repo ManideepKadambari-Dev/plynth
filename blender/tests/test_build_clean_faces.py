@@ -1,0 +1,172 @@
+import math
+
+import bmesh
+import bpy
+
+from build_helpers import BuildTest, load_params
+from plynth import meshes
+from plynth.building import clean_faces
+from plynth.quality import topology
+from test_build_steps import face_stats, plain_params, wrap_step
+
+# A 4 by 3 metre wall face in the XZ plane, cut into triangles with an extra point in the middle of its bottom edge
+# and one in the middle of the face, as a boolean leaves it.
+FACE_POINTS = [(0.0, 0.0), (2.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0), (2.0, 1.5)]
+FACE_TRIANGLES = [(0, 1, 5), (1, 2, 5), (2, 3, 5), (3, 4, 5), (4, 0, 5)]
+
+
+# Makes an object from triangles of FACE_POINTS in the plane y = 0, the part past x = 2 turned by bend degrees, with
+# UVs in metres (shifted on the last three triangles with uv_jump), and per triangle a material and a plynth_wall
+# value from materials and walls.
+def flat_object(name, materials=None, walls=None, bend=0.0, uv_jump=False):
+    bm = bmesh.new()
+    uv = meshes.uv_layer(bm)
+    wall_layer = bm.faces.layers.int.new("plynth_wall")
+    verts = []
+    for x, z in FACE_POINTS:
+        y = math.tan(math.radians(bend)) * max(0.0, x - 2.0)
+        verts.append(bm.verts.new((x, y, z)))
+    for index, triangle in enumerate(FACE_TRIANGLES):
+        face = bm.faces.new([verts[i] for i in triangle])
+        face.material_index = materials[index] if materials else 0
+        face[wall_layer] = walls[index] if walls else 0
+        for loop in face.loops:
+            shift = 10.0 if uv_jump and index >= 2 else 0.0
+            loop[uv].uv = (loop.vert.co.x + shift, loop.vert.co.z)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    for slot in range(max(materials or [0]) + 1):
+        mesh.materials.append(bpy.data.materials.new("%s_%d" % (name, slot)))
+    return obj
+
+
+# Returns the total face area of a mesh.
+def area_of(obj):
+    return sum(polygon.area for polygon in obj.data.polygons)
+
+
+class CleanFacesTests(BuildTest):
+    # Triangles of one plane with one material and running UVs become one face with only its four corners: the
+    # point on the bottom edge and the one inside are dropped, and the area is the same.
+    def test_merges_one_plane_and_drops_points(self):
+        obj = flat_object("plane")
+        self.assertTrue(clean_faces.clean_object(obj, triangulate=False))
+        self.assertEqual(len(obj.data.polygons), 1)
+        self.assertEqual(len(obj.data.vertices), 4)
+        self.assertAlmostEqual(area_of(obj), 12.0, places=6)
+
+    # Triangulated, the clean face is two triangles, and neither is a sliver.
+    def test_triangulates_without_slivers(self):
+        obj = flat_object("plane_tris")
+        self.assertTrue(clean_faces.clean_object(obj))
+        obj.data.calc_loop_triangles()
+        self.assertEqual(len(obj.data.loop_triangles), 2)
+        self.assertEqual(topology.slivers_of(obj.data), 0)
+        self.assertAlmostEqual(area_of(obj), 12.0, places=6)
+
+    # Faces of another material, another wall or with a UV jump between them are never merged across.
+    def test_keeps_different_faces_apart(self):
+        cases = {
+            "material": flat_object("two_materials", materials=[0, 0, 1, 1, 1]),
+            "wall": flat_object("two_walls", walls=[0, 0, 1, 1, 1]),
+            "uv": flat_object("uv_jump", uv_jump=True),
+        }
+        for name, obj in cases.items():
+            with self.subTest(kind=name):
+                clean_faces.clean_object(obj, triangulate=False)
+                self.assertGreaterEqual(len(obj.data.polygons), 2)
+                self.assertAlmostEqual(area_of(obj), 12.0, places=6)
+
+    # A face bent by one degree is a shape and stays as it was.
+    def test_keeps_a_bend(self):
+        obj = flat_object("bent", bend=1.0)
+        corners = sorted(tuple(round(c, 6) for c in v.co) for v in obj.data.vertices)
+        clean_faces.clean_object(obj, triangulate=False)
+        after = sorted(tuple(round(c, 6) for c in v.co) for v in obj.data.vertices)
+        self.assertTrue(set(after) <= set(corners))
+        self.assertGreaterEqual(len(obj.data.polygons), 2)
+        bent = [p for p in obj.data.polygons if abs(p.normal.y) > 1e-3]
+        self.assertTrue(bent)
+
+
+class CleanBuildTests(BuildTest):
+    # In a built wall with openings, at a T junction and round corners, the clean keeps every side, room and
+    # material with its area and the volume and has no more faces. The walls, slabs, floors, ceilings and roofs of
+    # the door and the from_core fixtures end with no sliver triangle.
+    def test_walls_keep_their_shape(self):
+        seen = []
+
+        def wrapper(real):
+            def run(ctx):
+                walls = list(ctx.state["walls_objects"].values())
+                before = [(face_stats(w), meshes.volume(w), len(w.data.polygons)) for w in walls]
+                real(ctx)
+                after = [(face_stats(w), meshes.volume(w), len(w.data.polygons)) for w in walls]
+                seen.append((before, after))
+            return run
+
+        wrap_step(self, "clean_faces", wrapper)
+        for name in ("door", "round_arch_window", "from_core"):
+            with self.subTest(fixture=name):
+                self.setUp()
+                seen.clear()
+                result = self.build(plain_params(name))
+                self.assertTrue(result["ok"], result["error"])
+                self.assertEqual(len(seen), 1)
+                for (stats, volume, faces), (stats_after, volume_after, faces_after) in zip(*seen[0]):
+                    self.assertLessEqual(faces_after, faces)
+                    self.assertAlmostEqual(volume_after, volume, delta=abs(volume) * 1e-6 + 1e-9)
+                    for key in ("side", "room", "material"):
+                        self.assertEqual(set(stats[key]), set(stats_after[key]), key)
+                        for tag, area in stats[key].items():
+                            self.assertAlmostEqual(stats_after[key][tag], area, delta=area * 1e-6 + 1e-9)
+                if name == "round_arch_window":
+                    continue
+                bpy.ops.wm.open_mainfile(filepath=self.path("build", "building.blend"))
+                for obj in bpy.data.objects:
+                    if obj.type == "MESH" and obj.get("plynth_kind") in ("walls", "slab", "floor", "ceiling", "roof"):
+                        self.assertEqual(topology.slivers_of(obj.data), 0, obj.name)
+
+    # The build lists the clean step between the openings and the bevel.
+    def test_step_order(self):
+        result = self.build(load_params("square_room"))
+        self.assertTrue(result["ok"], result["error"])
+        steps = [s["step"] for s in result["output"]["steps"]]
+        self.assertLess(steps.index("openings"), steps.index("clean_faces"))
+        self.assertLess(steps.index("clean_faces"), steps.index("bevel"))
+
+
+class TopologyCheckTests(BuildTest):
+    # A long thin triangle is a sliver and a fat one is not.
+    def test_finds_slivers(self):
+        bm = bmesh.new()
+        a, b, c = bm.verts.new((0.0, 0.0, 0.0)), bm.verts.new((5.0, 0.0, 0.0)), bm.verts.new((2.5, 0.00001, 0.0))
+        bm.faces.new([a, b, c])
+        d = bm.verts.new((0.0, 2.0, 0.0))
+        bm.faces.new([a, d, b])
+        mesh = bpy.data.meshes.new("sliver")
+        bm.to_mesh(mesh)
+        bm.free()
+        self.assertEqual(topology.slivers_of(mesh), 1)
+
+    # A point of one face that sits on the open edge of the face beside it is found; a closed mesh has none.
+    def test_finds_points_on_open_edges(self):
+        bm = bmesh.new()
+        p = [bm.verts.new(co) for co in ((0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0), (1, 0, 0), (1, -1, 0),
+                                          (0, -1, 0), (2, -1, 0))]
+        bm.faces.new([p[0], p[1], p[2], p[3]])
+        bm.faces.new([p[6], p[5], p[4], p[0]])
+        bm.faces.new([p[5], p[7], p[1], p[4]])
+        mesh = bpy.data.meshes.new("crack")
+        bm.to_mesh(mesh)
+        bm.free()
+        self.assertEqual(topology.t_vertices_of(mesh), 1)
+        cube = bpy.data.meshes.new("cube")
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=1.0)
+        bm.to_mesh(cube)
+        bm.free()
+        self.assertEqual(topology.t_vertices_of(cube), 0)

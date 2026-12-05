@@ -254,7 +254,8 @@ def heal_t_junctions(obj, tolerance=1e-5):
 
 
 # Makes a mesh safe for every viewer that reads the FBX: removes points and edges that belong to no face, and
-# splits each face with more than four corners into triangles. A part of a mesh made only of such large faces is
+# splits each face with more than four corners into triangles chosen for their shape. A part of a mesh made only of
+# such large faces is
 # otherwise refused by the 3D view, which reads it as a shape that is not made of triangles. Returns how many
 # faces were split.
 def make_viewer_safe(mesh):
@@ -268,7 +269,7 @@ def make_viewer_safe(mesh):
         bmesh.ops.delete(bm, geom=loose_verts, context="VERTS")
     big = [face for face in bm.faces if len(face.verts) > 4]
     if big:
-        bmesh.ops.triangulate(bm, faces=big, quad_method="BEAUTY", ngon_method="EAR_CLIP")
+        bmesh.ops.triangulate(bm, faces=big, quad_method="BEAUTY", ngon_method="BEAUTY")
     if loose_edges or loose_verts or big:
         bm.to_mesh(mesh)
         mesh.update()

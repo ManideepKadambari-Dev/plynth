@@ -2,7 +2,7 @@ import math
 
 import bmesh
 
-from . import Step, count, report, slot_name
+from . import Step, clean_faces, count, report, slot_name
 from .. import meshes
 from ..registry import BUILD_STEPS
 
@@ -228,6 +228,7 @@ def make_slab(ctx, floor, slab):
         bm.free()
         raise
     meshes.add_slots(obj, used)
+    clean_faces.clean_object(obj)
     count(ctx, "slabs", floor=floor["id"])
 
 

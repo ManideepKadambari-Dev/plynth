@@ -4,7 +4,7 @@ import bmesh
 import bpy
 from mathutils import Vector
 
-from . import Step, report, slot_name
+from . import Step, clean_faces, report, slot_name
 from . import bevel as bevel_step
 from .. import meshes, surfaces, sweep_mesh
 from ..registry import BUILD_STEPS
@@ -72,6 +72,7 @@ def build_part(ctx, part, collection, floor_id, made):
             part.get("plynth_kind", "part"), part.get("object", ""), error), floor_id, part.get("plynth_id"))
         return
     made[part["object"]] = obj
+    clean_faces.clean_object(obj, triangulate=False)
     round_edges(ctx, obj, part, floor_id)
     meshes.make_viewer_safe(obj.data)
 

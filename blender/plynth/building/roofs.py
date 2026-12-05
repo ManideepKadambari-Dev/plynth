@@ -1,7 +1,7 @@
 import bmesh
 from mathutils import Vector
 
-from . import Step, count, report, slot_name
+from . import Step, clean_faces, count, report, slot_name
 from .. import meshes
 from ..registry import BUILD_STEPS
 
@@ -164,6 +164,7 @@ def make_roof(ctx, floor, roof, collection):
     obj["plynth_roof_index"] = roof["index"]
     obj["plynth_roof_section"] = roof["section"] or ""
     meshes.add_slots(obj, names)
+    clean_faces.clean_object(obj)
     count(ctx, "roofs", floor=floor["id"])
 
 
