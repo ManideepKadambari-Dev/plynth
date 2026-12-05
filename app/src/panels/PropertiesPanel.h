@@ -65,6 +65,7 @@ class FoundationGroup;
 class StairCoreGroup;
 class BelowGroundGroup;
 class RuinGroup;
+class RoofShapeGroup;
 class LightingGroup;
 class LookGroup;
 class SiteGroup;
@@ -443,6 +444,8 @@ private:
     StairCoreGroup* stairCoreGroup_ = nullptr;
     BelowGroundGroup* belowGroundGroup_ = nullptr;
     RuinGroup* ruinGroup_ = nullptr;
+    RoofShapeGroup* roofShapeDefault_ = nullptr;
+    RoofShapeGroup* roofShapeSection_ = nullptr;
     FlatsGroup* flatsGroup_ = nullptr;
     LightingGroup* lightingGroup_ = nullptr;
     LookGroup* lookGroup_ = nullptr;

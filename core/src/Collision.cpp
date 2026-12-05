@@ -386,6 +386,23 @@ void roofFaceCollision(CollisionShape& shape, const RoofFace& face, double parap
     }
 }
 
+// The covering face an underside face lies under: raised kRoofThickness, every ring turned back. A roof with a
+// covering such as thatch (RoofCoverings.h) has no covering faces of its own, so its collision comes from these.
+RoofFace coveringOver(const RoofFace& underside)
+{
+    RoofFace face;
+    face.part = RoofPart::Covering;
+    for (auto it = underside.outline.rbegin(); it != underside.outline.rend(); ++it) {
+        face.outline.push_back({it->x, it->y, it->z + kRoofThickness});
+    }
+    for (const std::vector<Vec3>& hole : underside.holes) {
+        std::vector<Vec3> ring;
+        for (auto it = hole.rbegin(); it != hole.rend(); ++it) ring.push_back({it->x, it->y, it->z + kRoofThickness});
+        face.holes.push_back(std::move(ring));
+    }
+    return face;
+}
+
 // The lowest Z of the parapet faces of a roof, or a large number when it has none.
 double lowestParapet(const RoofBuild& roof)
 {
@@ -629,7 +646,16 @@ std::vector<CollisionShape> floorCollision(const Floor& floor, const FloorBuild&
         roof.id = floor.id;
         roof.index = built.index;
         const double parapetBottom = lowestParapet(built);
-        for (const RoofFace& face : built.faces) roofFaceCollision(roof, face, parapetBottom);
+        const bool covered = !built.covering.empty() &&
+                             std::none_of(built.faces.begin(), built.faces.end(),
+                                          [](const RoofFace& f) { return f.part == RoofPart::Covering; });
+        for (const RoofFace& face : built.faces) {
+            if (covered && face.part == RoofPart::Underside) {
+                roofFaceCollision(roof, coveringOver(face), parapetBottom);
+            } else {
+                roofFaceCollision(roof, face, parapetBottom);
+            }
+        }
         if (!roof.pieces.empty() || !roof.hulls.empty()) shapes.push_back(std::move(roof));
     }
     return shapes;

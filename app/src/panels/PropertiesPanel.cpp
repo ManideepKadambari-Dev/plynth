@@ -37,6 +37,7 @@
 #include "panels/SiteGroup.h"
 #include "panels/CurtainWallGroup.h"
 #include "panels/FloorVoidGroup.h"
+#include "panels/RoofShapeGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
 #include "theme/PaneFit.h"
@@ -116,6 +117,17 @@
 namespace plynth::app {
 
 namespace {
+
+// The roof settings the plain roof rows give, with the covering, eave lift and rafters of the settings shown kept,
+// since the roof shape group edits those.
+plynth::RoofSettings keepRoofShape(plynth::RoofSettings values, const plynth::RoofSettings& shown)
+{
+    values.eaveLift = shown.eaveLift;
+    values.eaveCurve = shown.eaveCurve;
+    values.covering = shown.covering;
+    values.rafters = shown.rafters;
+    return values;
+}
 
 // A stack that is as big as the page it shows, not as the biggest page, so a short page leaves nothing to scroll.
 class CurrentPageStack : public QStackedWidget {
@@ -428,6 +440,9 @@ void PropertiesPanel::buildNothingPage()
 
     addMaterialSection(grid, tr("Roof default"));
     buildRoofEditor(grid, roofDefault_, false);
+    roofShapeDefault_ = new RoofShapeGroup(document_, controller_, grid, materialHooks(), {}, this);
+    for (QWidget* editor : roofShapeDefault_->editors())
+        editors_.push_back(editor);
     unusedRoofBox_ = new QWidget(grid->parentWidget());
     auto* unusedLayout = new QVBoxLayout(unusedRoofBox_);
     unusedLayout->setContentsMargins(0, 0, 0, 0);
@@ -1073,7 +1088,9 @@ void PropertiesPanel::editRoofEditor(const RoofEditor& editor)
         return;
     }
     const plynth::RoofSettings values = readRoofEditor(editor);
-    editRoofSection([values](plynth::RoofSettings& settings, std::optional<std::string>&) { settings = values; });
+    editRoofSection([values](plynth::RoofSettings& settings, std::optional<std::string>&) {
+        settings = keepRoofShape(values, settings);
+    });
 }
 
 // Applies the type picked in a group. A saltbox or butterfly roof with no ridge offset would be a plain gable
@@ -1158,7 +1175,7 @@ void PropertiesPanel::editRoofDefault()
 {
     if (refreshing_)
         return;
-    const plynth::RoofSettings values = readRoofEditor(roofDefault_);
+    const plynth::RoofSettings values = keepRoofShape(readRoofEditor(roofDefault_), document_.plan().roof);
     if (values == document_.plan().roof)
         return;
     if (!controller_.run(std::make_unique<plynth::SetRoofDefaultCommand>(values)).ok())
@@ -1228,6 +1245,10 @@ void PropertiesPanel::buildRoofPage()
     roofFallback_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
     roofFallback_->setToolTip(tr("Why the build cannot use the chosen type on this section, and the type it builds instead"));
     grid->addWidget(roofFallback_, grid->rowCount(), 0, 1, 2);
+    roofShapeSection_ = new RoofShapeGroup(document_, controller_, grid, materialHooks(),
+                                           [this]() { return selectedRoof(); }, this);
+    for (QWidget* editor : roofShapeSection_->editors())
+        editors_.push_back(editor);
 
     addMaterialSection(grid, tr("Materials"));
     plynth::MaterialTarget covering;
@@ -1260,6 +1281,7 @@ void PropertiesPanel::refreshRoof()
     roofArea_->setText(QStringLiteral("%1 m²").arg(plynth::planAreaSize(area->area), 0, 'f', 2));
     roofEntry_->setText(area->section.empty() ? tr("Roof default") : fromCore(area->section));
     fillRoofEditor(roofSection_, area->settings);
+    roofShapeSection_->refresh();
     const QString fallback = roofFallbackMessage(*area);
     roofFallback_->setText(fallback);
     roofFallback_->setVisible(!fallback.isEmpty());
@@ -2444,6 +2466,7 @@ void PropertiesPanel::refreshNothing()
     wallCount_->setText(QString::number(floor ? floor->walls.size() : 0));
     roomCount_->setText(QString::number(floor ? floor->rooms.size() : 0));
     fillRoofEditor(roofDefault_, document_.plan().roof);
+    roofShapeDefault_->refresh();
     refreshUnusedRoofEntries();
     trimGroup_->refresh();
     variationGroup_->refresh();

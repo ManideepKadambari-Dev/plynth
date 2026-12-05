@@ -1627,6 +1627,11 @@ TEST_CASE("edge cases round towers with dome roofs", "[core][edges][tower]")
     checkTowers("dome");
 }
 
+TEST_CASE("edge cases round towers with cone roofs", "[core][edges][tower][cone]")
+{
+    checkTowers("cone");
+}
+
 TEST_CASE("edge cases two pieces nearer than the merge distance join", "[core][edges]")
 {
     Report r;
