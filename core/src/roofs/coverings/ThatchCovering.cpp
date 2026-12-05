@@ -400,7 +400,7 @@ public:
         const double thickness = covering.thickness;
         if (!(thickness > 0.0)) return {};
         const double rounding = std::clamp(covering.rounding, 0.0, thickness);
-        const std::string slot = partSlot("Thatch", "Roof", covering.material).slot;
+        const std::string slot = partSlot("Thatch", "Thatch", covering.material).slot;
 
         const ThatchSurface surface = surfaceOf(faces, thickness);
         if (surface.faces.empty()) return {};

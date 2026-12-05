@@ -29,6 +29,7 @@ PART_LOOKS = {
     "Paving": ((0.62, 0.61, 0.58), 0.85, 0.0, 1.0),
     "Fence": ((0.50, 0.40, 0.30), 0.8, 0.0, 1.0),
     "Boundary_Wall": ((0.66, 0.64, 0.60), 0.9, 0.0, 1.0),
+    "Thatch": ((0.72, 0.60, 0.36), 0.95, 0.0, 1.0),
 }
 for _surface, _look in PART_LOOKS.items():
     surfaces.LOOKS.setdefault(_surface, _look)
