@@ -53,6 +53,34 @@ Project house(const std::string& type, bool rafters = true, double lift = 0.0)
     return p;
 }
 
+// An L shaped house of one room with a hip roof, pitch 30, overhang 0.5 and rafters at their defaults: a 10 by 4
+// metre wing along plan x and a 4 by 4 metre wing on top of its left end, so the inward corner is at plan (4, 4).
+Project ell()
+{
+    Project p = makeNewProject();
+    Floor& f = p.plan.floors[0];
+    f.points = {{"p1", 0.0, 0.0, 0.0},  {"p2", 10.0, 0.0, 0.0}, {"p3", 10.0, 4.0, 0.0},
+                {"p4", 4.0, 4.0, 0.0},  {"p5", 4.0, 8.0, 0.0},  {"p6", 0.0, 8.0, 0.0}};
+    const char* ends[6][2] = {{"p1", "p2"}, {"p2", "p3"}, {"p3", "p4"}, {"p4", "p5"}, {"p5", "p6"}, {"p6", "p1"}};
+    Room room;
+    room.id = "r1";
+    for (int i = 0; i < 6; ++i) {
+        Wall wall;
+        wall.id = "w" + std::to_string(i + 1);
+        wall.from = ends[i][0];
+        wall.to = ends[i][1];
+        wall.thickness = 0.2;
+        f.walls.push_back(wall);
+        room.walls.push_back(wall.id);
+    }
+    f.rooms = {room};
+    p.plan.roof.type = "hip";
+    p.plan.roof.pitch = 30.0;
+    p.plan.roof.overhang = 0.5;
+    p.plan.roof.rafters = ExposedRafters{};
+    return p;
+}
+
 // A canopy 4 metres wide against the wall at plan y = 8, reaching 1.9 metres out, 2.4 metres up, with rafters.
 Canopy porch()
 {
@@ -229,8 +257,11 @@ TEST_CASE("a gable roof gets rafters along its two eaves, square to them, fallin
     CHECK(north == 17);
 }
 
-TEST_CASE("a hip roof leaves out rafters that would cross its hip lines", "[core][rafters]")
+TEST_CASE("a hip roof keeps every rafter along its four walls, clear of its hip lines", "[core][rafters]")
 {
+    // Over the overhang a hip line only crosses the square between a wall corner and its eaves corner, and every
+    // rafter stands within its own wall's length, so none reaches a hip and each wall keeps all that fit: 17 along
+    // each 10.2 m wall, as on the gable, and 14 along each 8.2 m end.
     const std::vector<Seen> gable = rafters(*raftersOf(makeBuildPlan(house("gable"), {}), "roof"));
     const BuildPlan plan = makeBuildPlan(house("hip"), {});
     const BuildPart* part = raftersOf(plan, "roof");
@@ -239,11 +270,46 @@ TEST_CASE("a hip roof leaves out rafters that would cross its hip lines", "[core
     std::size_t alongX = 0;
     std::size_t alongY = 0;
     for (const Seen& r : hip) (std::fabs(r.run.x) < 1e-9 ? alongX : alongY) += 1;
-    CHECK(alongX > 0);
-    CHECK(alongY > 0);
-    CHECK(alongX < gable.size());
+    CHECK(alongX == gable.size());
+    CHECK(alongY == 28);
+    for (const Seen& r : hip) {
+        for (const Vec2& c : r.corners) {
+            const bool pastX = c.x < -0.1 - 1e-6 || c.x > 10.1 + 1e-6;
+            const bool pastY = c.y < -8.1 - 1e-6 || c.y > 0.1 + 1e-6;
+            CHECK_FALSE((pastX && pastY));
+        }
+    }
     for (std::size_t i = 0; i < hip.size(); ++i) {
         for (std::size_t j = i + 1; j < hip.size(); ++j) CHECK_FALSE(overlap(hip[i], hip[j]));
+    }
+}
+
+TEST_CASE("a hip roof leaves out rafters that would cross its valley line", "[core][rafters]")
+{
+    // The valley runs out from the inward corner of the walls, plan (4.1, 4.1), to the eaves corner 0.5 m further
+    // out on the diagonal. A rafter nearer the corner than the overhang, plus half its width, would run under both
+    // faces. Plan y is world -y.
+    const BuildPlan plan = makeBuildPlan(ell(), {});
+    const BuildPart* part = raftersOf(plan, "roof");
+    REQUIRE(part != nullptr);
+    const std::vector<Seen> all = rafters(*part);
+    std::size_t onLong = 0;
+    std::size_t onShort = 0;
+    for (const Seen& r : all) {
+        if (std::fabs(r.run.x) < 1e-9 && r.middle.x > 4.1 && r.middle.y < -4.1 && r.middle.y > -4.7) {
+            ++onLong;
+            CHECK(r.middle.x - 4.1 > 0.5);
+        }
+        if (std::fabs(r.run.y) < 1e-9 && r.middle.y < -4.1 && r.middle.x > 4.1 && r.middle.x < 4.7) {
+            ++onShort;
+            CHECK(-r.middle.y - 4.1 > 0.5);
+        }
+    }
+    // Ten fit along the 6 m wall and seven along the 4 m wall; the one nearest the corner on each is left out.
+    CHECK(onLong == 9);
+    CHECK(onShort == 6);
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        for (std::size_t j = i + 1; j < all.size(); ++j) CHECK_FALSE(overlap(all[i], all[j]));
     }
 }
 

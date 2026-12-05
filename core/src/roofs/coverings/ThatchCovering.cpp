@@ -287,13 +287,18 @@ Vec3 mitreOf(Vec3 in, Vec3 out)
 }
 
 // Says whether one front edge runs straight on into the next on the same face, so the point between them is only a
-// stop on one straight edge and needs no section of its own.
+// stop on one straight edge and needs no section of its own. A point less than kScrapFront off the line past it
+// counts as a stop too: the eaves keep such points, but a roof type drops them from the outline it builds on (the
+// ring of a cone), so no face turns there.
 bool runsStraightOn(const ThatchSurface& surface, const EdgeUse& before, const EdgeUse& after)
 {
     if (before.face != after.face) return false;
     const Vec3 a = unit(minus(surface.points[before.to], surface.points[before.from]));
     const Vec3 b = unit(minus(surface.points[after.to], surface.points[after.from]));
-    return dot(a, b) > 0.0 && lengthOf(cross(a, b)) < kStraightOn;
+    if (!(dot(a, b) > 0.0)) return false;
+    if (lengthOf(cross(a, b)) < kStraightOn) return true;
+    return distanceToSegment(surface.points[after.from], surface.points[before.from], surface.points[after.to]) <
+           kScrapFront;
 }
 
 // Says whether a front edge is so short it is only a scrap left where the faces were cut, like the tenth of a
