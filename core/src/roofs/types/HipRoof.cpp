@@ -399,6 +399,7 @@ public:
     bool usesDirection() const override { return false; }
     bool usesOverhang() const override { return true; }
     bool usesParapet() const override { return false; }
+    bool usesEaveLift() const override { return true; }
     std::string_view fallback() const override { return kGableRoofId; }
 
     Status fits(const RoofInput& input) const override

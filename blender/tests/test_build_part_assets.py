@@ -124,6 +124,25 @@ class PartAssetTests(BuildTest):
             entry["materials"] = [{"slot": "Wood", "material": None, "build_slot": "Furniture"}]
         self.assertEqual(validate(entries, load_schema("blender-job-part-assets")), [])
 
+    # A copy with rotation_x is tilted about its own x before it is turned, as an exposed rafter falls with its roof,
+    # and its hull is tilted the same way.
+    def test_rotation_x_tilts_before_the_turn(self):
+        entry = {"part": "roof", "kind": "rafter", "role": "rafter", "object": "f1_roof_Rafter_01", "asset": "pillar",
+                 "location": [7.5, -1.5, 2.0], "rotation_x": 0.5, "rotation_z": 1.0, "scale": [1.0, 1.0, 1.0],
+                 "materials": [], "hidden_parts": []}
+        result = self.run_build(self.params(entries=[entry]))
+        self.assertEqual(result["output"]["problems"], [])
+        bpy.ops.wm.open_mainfile(filepath=self.path("build", "building.blend"))
+        bpy.context.view_layer.update()
+        obj = bpy.data.objects[entry["object"]]
+        turn = Matrix.Rotation(entry["rotation_z"], 3, "Z") @ Matrix.Rotation(entry["rotation_x"], 3, "X")
+        wanted = Matrix.LocRotScale(Vector(entry["location"]), turn, Vector(entry["scale"]))
+        hull = bpy.data.objects[entry["object"] + "_Collision_00"]
+        for row in range(4):
+            for column in range(4):
+                self.assertAlmostEqual(obj.matrix_world[row][column], wanted[row][column], delta=1e-6)
+                self.assertAlmostEqual(hull.matrix_world[row][column], wanted[row][column], delta=1e-6)
+
 
 if __name__ == "__main__":
     unittest.main()

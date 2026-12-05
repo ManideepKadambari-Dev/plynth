@@ -444,12 +444,16 @@ private:
     StairCoreGroup* stairCoreGroup_ = nullptr;
     BelowGroundGroup* belowGroundGroup_ = nullptr;
     RuinGroup* ruinGroup_ = nullptr;
-    RoofShapeGroup* roofShapeDefault_ = nullptr;
-    RoofShapeGroup* roofShapeSection_ = nullptr;
     FlatsGroup* flatsGroup_ = nullptr;
     LightingGroup* lightingGroup_ = nullptr;
     LookGroup* lookGroup_ = nullptr;
     SiteGroup* siteGroup_ = nullptr;
+    RoofShapeGroup* roofShapeDefault_ = nullptr;
+    PartAssetGroup* defaultRafterAssets_ = nullptr;
+    RoofShapeGroup* roofShapeSection_ = nullptr;
+    PartAssetGroup* rafterAssets_ = nullptr;
+    RoofShapeGroup* canopyShape_ = nullptr;
+    PartAssetGroup* canopyRafterAssets_ = nullptr;
 
     QLabel* lightId_ = nullptr;
     QLabel* lightRoom_ = nullptr;

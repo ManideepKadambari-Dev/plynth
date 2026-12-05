@@ -79,6 +79,8 @@
 #include <plynth/core/commands/OpeningCommands.h>
 #include <plynth/core/commands/PointCommands.h>
 #include <plynth/core/commands/RoofCommands.h>
+#include <plynth/core/commands/CanopyCommands.h>
+#include <plynth/core/commands/RoofEaveCommands.h>
 #include <plynth/core/commands/RoomCommands.h>
 #include <plynth/core/commands/StackCommands.h>
 #include <plynth/core/commands/StairCommands.h>
@@ -440,14 +442,25 @@ void PropertiesPanel::buildNothingPage()
 
     addMaterialSection(grid, tr("Roof default"));
     buildRoofEditor(grid, roofDefault_, false);
-    roofShapeDefault_ = new RoofShapeGroup(document_, controller_, grid, materialHooks(), {}, this);
-    for (QWidget* editor : roofShapeDefault_->editors())
-        editors_.push_back(editor);
     unusedRoofBox_ = new QWidget(grid->parentWidget());
     auto* unusedLayout = new QVBoxLayout(unusedRoofBox_);
     unusedLayout->setContentsMargins(0, 0, 0, 0);
     unusedLayout->setSpacing(Theme::instance().unit() * 2);
     grid->addWidget(unusedRoofBox_, grid->rowCount(), 0, 1, 2);
+    roofShapeDefault_ = new RoofShapeGroup(
+        grid, [this]() { return std::optional<plynth::RoofSettings>(document_.plan().roof); },
+        [this](const std::function<void(plynth::RoofSettings&)>& change) {
+            plynth::RoofSettings settings = document_.plan().roof;
+            change(settings);
+            if (settings == document_.plan().roof)
+                return true;
+            return controller_.run(std::make_unique<plynth::SetRoofDefaultCommand>(settings)).ok();
+        },
+        materialHooks(), this);
+    for (QWidget* editor : roofShapeDefault_->editors())
+        editors_.push_back(editor);
+    defaultRafterAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                              []() { return plynth::Id(plynth::kRoofDefaultPartId); }, this);
 
     trimGroup_ = new TrimGroup(document_, controller_, grid, this);
     variationGroup_ = new VariationGroup(document_, controller_, grid, this);
@@ -1245,10 +1258,28 @@ void PropertiesPanel::buildRoofPage()
     roofFallback_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
     roofFallback_->setToolTip(tr("Why the build cannot use the chosen type on this section, and the type it builds instead"));
     grid->addWidget(roofFallback_, grid->rowCount(), 0, 1, 2);
-    roofShapeSection_ = new RoofShapeGroup(document_, controller_, grid, materialHooks(),
-                                           [this]() { return selectedRoof(); }, this);
+    roofShapeSection_ = new RoofShapeGroup(
+        grid,
+        [this]() -> std::optional<plynth::RoofSettings> {
+            const std::optional<plynth::RoofArea> area = selectedRoof();
+            if (!area)
+                return std::nullopt;
+            return area->settings;
+        },
+        [this](const std::function<void(plynth::RoofSettings&)>& change) {
+            editRoofSection([&change](plynth::RoofSettings& settings, std::optional<std::string>&) { change(settings); });
+            return true;
+        },
+        materialHooks(), this);
     for (QWidget* editor : roofShapeSection_->editors())
         editors_.push_back(editor);
+    // A section without settings of its own shows the default's rafters, so their asset is the default's.
+    rafterAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() -> plynth::Id {
+        const std::optional<plynth::RoofArea> area = selectedRoof();
+        if (!area)
+            return {};
+        return area->section.empty() ? plynth::Id(plynth::kRoofDefaultPartId) : area->section;
+    }, this);
 
     addMaterialSection(grid, tr("Materials"));
     plynth::MaterialTarget covering;
@@ -1281,11 +1312,12 @@ void PropertiesPanel::refreshRoof()
     roofArea_->setText(QStringLiteral("%1 m²").arg(plynth::planAreaSize(area->area), 0, 'f', 2));
     roofEntry_->setText(area->section.empty() ? tr("Roof default") : fromCore(area->section));
     fillRoofEditor(roofSection_, area->settings);
-    roofShapeSection_->refresh();
     const QString fallback = roofFallbackMessage(*area);
     roofFallback_->setText(fallback);
     roofFallback_->setVisible(!fallback.isEmpty());
     roofUseDefault_->setEnabled(!area->section.empty() && !document_.isReadOnly());
+    roofShapeSection_->refresh();
+    rafterAssets_->refresh();
     refreshMaterialRows(kRoofPage);
 }
 
@@ -2257,6 +2289,8 @@ void PropertiesPanel::refresh()
     case SelectionKind::Canopy:
         page = kCanopyPage;
         canopyGroup_->refresh();
+        canopyShape_->refresh();
+        canopyRafterAssets_->refresh();
         break;
     case SelectionKind::LightStrip:
         page = kLightStripPage;
@@ -2466,7 +2500,6 @@ void PropertiesPanel::refreshNothing()
     wallCount_->setText(QString::number(floor ? floor->walls.size() : 0));
     roomCount_->setText(QString::number(floor ? floor->rooms.size() : 0));
     fillRoofEditor(roofDefault_, document_.plan().roof);
-    roofShapeDefault_->refresh();
     refreshUnusedRoofEntries();
     trimGroup_->refresh();
     variationGroup_->refresh();
@@ -2478,6 +2511,8 @@ void PropertiesPanel::refreshNothing()
     lightWellAssets_->refresh();
     ruinGroup_->refresh();
     flatsGroup_->refresh();
+    roofShapeDefault_->refresh();
+    defaultRafterAssets_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;
     newWallSpin_->setVisible(wallTool);
@@ -2993,6 +3028,35 @@ void PropertiesPanel::buildCanopyPage()
     canopyGroup_ = new CanopyGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : canopyGroup_->editors())
         editors_.push_back(editor);
+    const auto selectedCanopy = [this]() -> const plynth::Canopy* {
+        const plynth::Floor* floor = controller_.floor();
+        if (floor == nullptr || selection_.kind() != SelectionKind::Canopy)
+            return nullptr;
+        return plynth::findCanopy(*floor, selection_.id().toStdString());
+    };
+    canopyShape_ = new RoofShapeGroup(
+        grid,
+        [selectedCanopy]() -> std::optional<plynth::RoofSettings> {
+            const plynth::Canopy* canopy = selectedCanopy();
+            if (canopy == nullptr)
+                return std::nullopt;
+            return canopy->roof;
+        },
+        [this, selectedCanopy](const std::function<void(plynth::RoofSettings&)>& change) {
+            const plynth::Canopy* canopy = selectedCanopy();
+            if (canopy == nullptr)
+                return true;
+            plynth::Canopy values = *canopy;
+            change(values.roof);
+            if (values == *canopy)
+                return true;
+            return controller_.run(std::make_unique<plynth::SetCanopyCommand>(canopy->id, values)).ok();
+        },
+        materialHooks(), this, false);
+    for (QWidget* editor : canopyShape_->editors())
+        editors_.push_back(editor);
+    canopyRafterAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                             [this]() { return selectedPartId(SelectionKind::Canopy); }, this);
 }
 
 // Runs MoveLightCommand for a new place, or SetLightCommand for a new kind or height. A new kind takes the start
