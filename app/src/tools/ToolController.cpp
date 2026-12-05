@@ -30,6 +30,7 @@
 #include "tools/WallTool.h"
 #include "tools/BayWindowTool.h"
 #include "tools/CornerWindowTool.h"
+#include "tools/FloorVoidTool.h"
 
 #include <plynth/core/Generators.h>
 #include <plynth/core/Items.h>
@@ -142,6 +143,7 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
     tools_[static_cast<size_t>(ToolId::Site)] = std::make_unique<SiteTool>(*this);
     tools_[static_cast<size_t>(ToolId::BayWindow)] = std::make_unique<BayWindowTool>(*this);
     tools_[static_cast<size_t>(ToolId::CornerWindow)] = std::make_unique<CornerWindowTool>(*this);
+    tools_[static_cast<size_t>(ToolId::FloorVoid)] = std::make_unique<FloorVoidTool>(*this);
     detection_ = new DetectionSession(*this, this);
     tools_[static_cast<size_t>(ToolId::Detect)] = std::make_unique<DetectTool>(*this);
     connect(detection_, &DetectionSession::changed, this, [this]() {
@@ -225,6 +227,12 @@ QString ToolController::unavailableReason(ToolId id) const
         const plynth::Floor* current = floor();
         if (current == nullptr || plynth::floorAbove(document_.plan(), current->id) == nullptr)
             return tr("Add a floor above first.");
+    }
+    if (id == ToolId::FloorVoid) {
+        const plynth::Floor* current = floor();
+        const std::optional<std::size_t> index = current ? plynth::floorIndex(document_.plan(), current->id) : std::nullopt;
+        if (!index.has_value() || *index == 0)
+            return tr("Show an upper floor first. A void opens that floor into the one below.");
     }
     if (id == ToolId::Site) {
         const plynth::Floor* current = floor();

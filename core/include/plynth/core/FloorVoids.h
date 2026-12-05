@@ -20,6 +20,15 @@ namespace plynth {
 // The commands are AddFloorVoidCommand and SetFloorVoidCommand (commands/FloorVoidCommands.h) and
 // RemoveFloorVoidCommand (commands/RemoveObjectCommands.h); a delete removes a void named in its list, and copying
 // a floor copies its voids with new ids and this floor only.
+//
+// The rail runs along every stretch of the void's outline that lies no nearer than 0.02 m to a wall of that floor
+// (openDeckEdges, Railings.h), pushed out 0.05 m onto the floor.
+//
+// Problems (object the void, on the floor it is drawn on):
+//   void_outline_invalid (error: the outline crosses itself or its values are bad; it is left out),
+//   void_on_lowest_floor (warning: nothing below it to open into; it is left out),
+//   void_floor_missing (warning: toFloor is gone or not above; it opens its own floor only),
+//   void_railing_style_unknown (warning: glass rails are built).
 
 // Checks the values of a void as plain sentences, with where starting at path (empty: no where). These are the rules
 // of plan.json.

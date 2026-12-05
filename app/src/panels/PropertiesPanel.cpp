@@ -36,6 +36,7 @@
 #include "panels/PartAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "panels/CurtainWallGroup.h"
+#include "panels/FloorVoidGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
 #include "theme/PaneFit.h"
@@ -168,6 +169,7 @@ constexpr int kAwningPage = 20;
 constexpr int kBandPage = 21;
 constexpr int kPergolaPage = 22;
 constexpr int kBayWindowPage = 23;
+constexpr int kFloorVoidPage = 24;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -212,6 +214,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildBandPage();
     buildPergolaPage();
     buildBayWindowPage();
+    buildFloorVoidPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -2273,6 +2276,11 @@ void PropertiesPanel::refresh()
         page = kBayWindowPage;
         bayWindowGroup_->refresh();
         break;
+    case SelectionKind::FloorVoid:
+        page = kFloorVoidPage;
+        floorVoidGroup_->refresh();
+        floorVoidAssets_->refresh();
+        break;
     case SelectionKind::Dormer:
         page = kDormerPage;
         refreshDormer();
@@ -3219,6 +3227,19 @@ void PropertiesPanel::buildBayWindowPage()
     bayWindowGroup_ = new BayWindowGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : bayWindowGroup_->editors())
         editors_.push_back(editor);
+}
+
+// The page for a selected floor void: the Floor void group with its floors and guard rail, and the rail's post and
+// panel assets.
+void PropertiesPanel::buildFloorVoidPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    floorVoidGroup_ = new FloorVoidGroup(document_, controller_, selection_, grid, this);
+    for (QWidget* editor : floorVoidGroup_->editors())
+        editors_.push_back(editor);
+    floorVoidAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                          [this]() { return selectedPartId(SelectionKind::FloorVoid); }, this);
 }
 
 // The page for a selected band or cornice: the Facade trim group with the list of bands and the fields of the picked one.
