@@ -36,6 +36,7 @@
 #include "panels/PartAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "panels/CurtainWallGroup.h"
+#include "panels/WallFinishGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
 #include "theme/PaneFit.h"
@@ -1429,10 +1430,12 @@ void PropertiesPanel::buildWallPage()
     wallOpenings_ = addLabelRow(grid, tr("Openings"));
     wallKind_ = addComboRow(grid, tr("Kind"),
                             tr("A solid wall is built. An open wall bounds rooms and carries the slab and roof but is not built, "
-                               "for a porch or a car park held up by columns. A curtain wall is a glass grid with mullions."));
+                               "for a porch or a car park held up by columns. A curtain wall is a glass grid with mullions. "
+                               "A log wall is stacked logs that cross at the corners."));
     wallKind_->addItem(tr("Solid"), QStringLiteral("solid"));
     wallKind_->addItem(tr("Open"), QStringLiteral("open"));
     wallKind_->addItem(tr("Curtain"), QStringLiteral("curtain"));
+    wallKind_->addItem(tr("Log"), QStringLiteral("log"));
     connect(wallKind_, &QComboBox::activated, this, [this](int index) {
         if (refreshing_ || selection_.kind() != SelectionKind::Wall)
             return;
@@ -1441,6 +1444,8 @@ void PropertiesPanel::buildWallPage()
         plynth::WallKind kind = open ? plynth::WallKind::Open : plynth::WallKind::Solid;
         if (name == QLatin1String("curtain"))
             kind = plynth::WallKind::Curtain;
+        if (name == QLatin1String("log"))
+            kind = plynth::WallKind::Log;
         std::optional<double> beam;
         if (open && wallBeam_->value() >= plynth::kMinBeamDepth)
             beam = wallBeam_->value();
@@ -1483,6 +1488,9 @@ void PropertiesPanel::buildWallPage()
 
     curtainWallGroup_ = new CurtainWallGroup(document_, controller_, selection_, grid, this);
     editors_.insert(editors_.end(), curtainWallGroup_->editors().begin(), curtainWallGroup_->editors().end());
+
+    wallFinishGroup_ = new WallFinishGroup(document_, controller_, selection_, grid, materialHooks(), this);
+    editors_.insert(editors_.end(), wallFinishGroup_->editors().begin(), wallFinishGroup_->editors().end());
 
     wallUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Wall, this);
     editors_.insert(editors_.end(), wallUvGroup_->editors().begin(), wallUvGroup_->editors().end());
@@ -2203,6 +2211,7 @@ void PropertiesPanel::refresh()
         wallBandsGroup_->refresh();
         frameAssets_->refresh();
         curtainWallGroup_->refresh();
+        wallFinishGroup_->refresh();
         wallUvGroup_->refresh();
         break;
     case SelectionKind::Room:

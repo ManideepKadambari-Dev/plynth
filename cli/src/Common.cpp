@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "commands/WallFinishOptions.h"
 
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/BuildParts.h>
@@ -288,6 +289,7 @@ Json wallEntry(const Floor& floor, const Wall& wall) {
         curtain["panel_asset"] = grid.panelAsset ? Json(grid.panelAsset->id) : Json(nullptr);
         entry["curtain"] = std::move(curtain);
     }
+    addWallFinishEntry(wall, entry);
     entry["rooms"] = std::move(rooms);
     entry["openings"] = std::move(onWall);
     return entry;

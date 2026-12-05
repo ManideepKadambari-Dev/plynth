@@ -4,6 +4,7 @@
 #include "plynth/core/Columns.h"
 #include "plynth/core/CurtainWalls.h"
 #include "plynth/core/Items.h"
+#include "plynth/core/LogWalls.h"
 #include "plynth/core/WallGeometry.h"
 #include "plynth/core/Openings.h"
 
@@ -976,8 +977,9 @@ bool SetWallBulgeCommand::mergeWith(const Command& next)
 
 namespace plynth {
 
-SetWallKindCommand::SetWallKindCommand(Id wallId, WallKind kind, std::optional<double> beam, std::optional<CurtainGrid> curtain)
-    : wallId_(std::move(wallId)), kind_(kind), beam_(beam), curtain_(std::move(curtain))
+SetWallKindCommand::SetWallKindCommand(Id wallId, WallKind kind, std::optional<double> beam, std::optional<CurtainGrid> curtain,
+                                       std::optional<LogWall> log)
+    : wallId_(std::move(wallId)), kind_(kind), beam_(beam), curtain_(std::move(curtain)), log_(std::move(log))
 {
 }
 
@@ -986,7 +988,7 @@ std::string SetWallKindCommand::name() const
     return "Set wall kind";
 }
 
-// Sets the kind, beam and curtain grid of the wall unless they are refused.
+// Sets the kind, beam, curtain grid and log settings of the wall unless they are refused.
 Status SetWallKindCommand::apply(Project& project)
 {
     Floor* floor = detail::floorOfWall(project.plan, wallId_);
@@ -1006,13 +1008,24 @@ Status SetWallKindCommand::apply(Project& project)
             if (const Status s = checkPartAssetValues(*curtain_->panelAsset, std::string()); !s.ok()) return s;
         }
     }
+    if (log_) {
+        if (kind_ != WallKind::Log) return fail(ErrorCode::InvalidValue, "Log settings can only be set on a log wall.");
+        if (const Status s = checkLogWallValues(*log_, std::string()); !s.ok()) return s;
+        if (log_->cornerAsset) {
+            if (const Status s = checkPartAssetValues(*log_->cornerAsset, std::string()); !s.ok()) return s;
+        }
+    }
     floorId_ = floor->id;
     previousKind_ = wall->kind;
     previousBeam_ = wall->beam;
     previousCurtain_ = wall->curtain;
+    previousLog_ = wall->log;
+    previousThickness_ = wall->thickness;
     wall->kind = kind_;
     wall->beam = beam_;
     wall->curtain = kind_ == WallKind::Curtain ? std::optional<CurtainGrid>(curtain_.value_or(CurtainGrid{})) : std::nullopt;
+    wall->log = kind_ == WallKind::Log ? std::optional<LogWall>(log_.value_or(LogWall{})) : std::nullopt;
+    if (wall->log) wall->thickness = wall->log->size;
     return {};
 }
 
@@ -1025,6 +1038,8 @@ void SetWallKindCommand::undo(Project& project)
         wall->kind = previousKind_;
         wall->beam = previousBeam_;
         wall->curtain = previousCurtain_;
+        wall->log = previousLog_;
+        wall->thickness = previousThickness_;
     }
 }
 
