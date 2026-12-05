@@ -285,7 +285,8 @@ struct BuildSettings {
 // (warning, the same).
 // False ceilings (FalseCeilings.h): false_ceiling_room_open (warning, the false ceiling is left out) and
 // false_ceiling_style_unknown (warning, it is built flat), object the room. Ceiling fixtures (CeilingFixtures.h):
-// fixture_kind_unknown and fixture_room_missing (warnings, the set is left out), object the set.
+// fixture_kind_unknown and fixture_room_missing (warnings, the set is left out) and fixture_places_capped (warning,
+// only the first kMaxFixturePlaces are built), object the set.
 // Generator items (GeneratorBuild.h): found by core missing_generator, generator_broken (errors),
 // generator_unavailable, generator_changed (warnings); found by the worker generator_failed (error),
 // generator_unavailable, generator_size (warnings). object is the item. generator_unavailable from runBuild,

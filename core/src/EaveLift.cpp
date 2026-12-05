@@ -48,7 +48,10 @@ EaveField::EaveField(const RoofInput& input, const std::vector<RoofFace>& faces)
 {
     const RoofSettings& settings = input.settings;
     if (!(settings.eaveLift > 1e-9)) return;
+    // The type the section is built with: floorRoofs builds the fallback when the chosen type does not fit, and a
+    // section that falls back to a type without the lift keeps its eaves.
     const RoofType* type = findRoofType(settings.type);
+    if (type && !type->fits(input).ok()) type = findRoofType(type->fallback());
     if (!type || !type->usesEaveLift()) return;
     lift_ = settings.eaveLift;
     fade_ = std::max(0.0, settings.overhang) + kFadeBeyondOverhang;

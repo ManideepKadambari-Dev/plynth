@@ -1,6 +1,7 @@
 #include "InteriorGroup.h"
 
 #include "document/Selection.h"
+#include "materials/MaterialRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -19,6 +20,7 @@
 #include <QLabel>
 #include <QLayoutItem>
 #include <QLineEdit>
+#include <QPixmap>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -27,6 +29,7 @@
 #include <cmath>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace plynth::app {
 
@@ -75,6 +78,16 @@ QLabel* addValue(QGridLayout* grid, const QString& text, const QString& tip)
     value->setToolTip(tip);
     grid->addWidget(value, row, 1, Qt::AlignTop);
     return value;
+}
+
+// Adds a row with a material that opens the material picker when clicked.
+MaterialRow* addMaterial(QGridLayout* grid, const QString& text, const QString& tip)
+{
+    const int row = addName(grid, text, tip);
+    auto* material = new MaterialRow(grid->parentWidget());
+    material->setToolTip(tip);
+    grid->addWidget(material, row, 1);
+    return material;
 }
 
 // Adds a row with a spin box that sends its value only when an edit is finished.
@@ -148,8 +161,9 @@ void showRow(QWidget* widget, bool shown)
 
 // Adds the rows of the room or fixture set part and connects each one to its command.
 InteriorGroup::InteriorGroup(plynth::Document& document, ToolController& controller, Selection& selection,
-                             QGridLayout* grid, Part part, QObject* parent)
-    : QObject(parent), document_(document), controller_(controller), selection_(selection), part_(part)
+                             QGridLayout* grid, Part part, MaterialHooks materials, QObject* parent)
+    : QObject(parent), document_(document), controller_(controller), selection_(selection), part_(part),
+      materials_(std::move(materials))
 {
     if (part_ == Part::Room)
         buildRoomRows(grid);
@@ -171,6 +185,9 @@ void InteriorGroup::buildRoomRows(QGridLayout* grid)
     coveLight_ = addCheck(grid, tr("Cove light"), tr("A hidden light strip in the cove that lights the raised middle"));
     cofferSize_ = addSpin(grid, tr("Coffer size"), 0.3, 10.0, tr("The size of each square recess"));
     underside_ = addValue(grid, tr("Underside"), tr("The height of the false ceiling's underside above the floor"));
+    ceilingMaterial_ = addMaterial(grid, tr("Material"),
+                                   tr("The material of the false ceiling. Click to choose one from the library. Without "
+                                      "one, the room's ceiling material shows"));
 
     addTitle(grid, tr("Ceiling fixtures"));
     sets_ = addCombo(grid, tr("Sets"), tr("The fixture sets on this room's ceiling"));
@@ -184,7 +201,8 @@ void InteriorGroup::buildRoomRows(QGridLayout* grid)
     addSet_->setToolTip(tr("Add a grid of fixtures of this kind to the room's ceiling"));
     grid->addWidget(addSet_, grid->rowCount(), 1);
 
-    editors_ = {ceilingOn_, style_, drop_, border_, step_, coveLight_, cofferSize_, newKind_, addSet_};
+    editors_ = {ceilingOn_, style_, drop_, border_, step_, coveLight_, cofferSize_, ceilingMaterial_, newKind_, addSet_};
+    connect(ceilingMaterial_, &QAbstractButton::clicked, this, &InteriorGroup::pickCeilingMaterial);
     for (QDoubleSpinBox* spin : {drop_, border_, step_, cofferSize_})
         watch(spin);
 
@@ -257,6 +275,9 @@ void InteriorGroup::buildFixtureRows(QGridLayout* grid)
     rotation_ = addSpin(grid, tr("Rotation"), -360.0, 360.0, tr("The turn of each fixture, clockwise on the plan"), QObject::tr(" deg"));
     ownPower_ = addCheck(grid, tr("Own power"), tr("Give each downlight its own power instead of the kind's"));
     power_ = addSpin(grid, tr("Power"), 0.0, 500.0, tr("The watts of each downlight"), QObject::tr(" W"));
+    setMaterial_ = addMaterial(grid, tr("Material"),
+                               tr("The material of the fixtures. Click to choose one from the library. Without one, a "
+                                  "neutral look shows"));
     placed_ = addValue(grid, tr("Fixtures"), tr("How many fixtures the layout places in the room"));
     problems_ = new QLabel(grid->parentWidget());
     problems_->setTextFormat(Qt::PlainText);
@@ -266,7 +287,8 @@ void InteriorGroup::buildFixtureRows(QGridLayout* grid)
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
 
     // power_ is left out: refreshSet turns it on only for a set with its own power.
-    editors_ = {kind_, layout_, spacing_, count_, edgeOffset_, rotation_, ownPower_};
+    editors_ = {kind_, layout_, spacing_, count_, edgeOffset_, rotation_, ownPower_, setMaterial_};
+    connect(setMaterial_, &QAbstractButton::clicked, this, &InteriorGroup::pickSetMaterial);
     for (QDoubleSpinBox* spin : {spacing_, edgeOffset_, rotation_, power_})
         watch(spin);
     count_->installEventFilter(this);
@@ -371,6 +393,36 @@ void InteriorGroup::editSet(const std::function<void(plynth::FixtureSet&)>& chan
         refresh();
 }
 
+// Opens the material picker for the false ceiling and sets the chosen material, or none, with SetFalseCeilingCommand.
+void InteriorGroup::pickCeilingMaterial()
+{
+    const plynth::Room* room = selectedRoom();
+    if (refreshing_ || !materials_.pick || room == nullptr || !room->falseCeiling)
+        return;
+    const plynth::Id id = room->id;
+    materials_.pick(ceilingMaterial_, room->falseCeiling->material, [this, id](const std::optional<std::string>& chosen) {
+        const plynth::Room* now = selectedRoom();
+        if (now == nullptr || now->id != id)
+            return;
+        editCeiling([chosen](plynth::FalseCeiling& c) { c.material = chosen; }, false);
+    });
+}
+
+// Opens the material picker for the fixture set and sets the chosen material, or none, with SetFixtureSetCommand.
+void InteriorGroup::pickSetMaterial()
+{
+    const plynth::FixtureSet* set = selectedSet();
+    if (refreshing_ || !materials_.pick || set == nullptr)
+        return;
+    const plynth::Id id = set->id;
+    materials_.pick(setMaterial_, set->material, [this, id](const std::optional<std::string>& chosen) {
+        const plynth::FixtureSet* now = selectedSet();
+        if (now == nullptr || now->id != id)
+            return;
+        editSet([chosen](plynth::FixtureSet& s) { s.material = chosen; }, false);
+    });
+}
+
 // Fills the rows from the selection.
 void InteriorGroup::refresh()
 {
@@ -414,6 +466,11 @@ void InteriorGroup::refreshRoom()
     showRow(step_, on && style && style->usesStep());
     coveLight_->setVisible(on && style && style->usesCoveLight());
     showRow(cofferSize_, on && style && style->usesCofferSize());
+    if (values.material && materials_.show)
+        materials_.show(ceilingMaterial_, values.material, plynth::Surface::Ceiling);
+    else
+        ceilingMaterial_->setContent(QPixmap(), tr("Room ceiling"), tr("follows the room"), QString());
+    showRow(ceilingMaterial_, on);
     underside_->setText(tr("%1 m").arg(plynth::roomCeilingUnderside(*floor, *room), 0, 'f', 3));
 
     const QSignalBlocker blocker(sets_);
@@ -475,6 +532,10 @@ void InteriorGroup::refreshSet()
     ownPower_->setVisible(lights);
     showRow(power_, lights);
     power_->setEnabled(set->power.has_value() && !document_.isReadOnly());
+    if (set->material && materials_.show)
+        materials_.show(setMaterial_, set->material, plynth::Surface::Ceiling);
+    else
+        setMaterial_->setContent(QPixmap(), tr("Neutral"), tr("built in"), QString());
 
     const int count = static_cast<int>(plynth::fixturePositions(*floor, *set).size());
     placed_->setText(QString::number(count));
@@ -485,6 +546,9 @@ void InteriorGroup::refreshSet()
         problem = tr("Plynth does not know the kind %1, so no fixtures are built.").arg(fromCore(set->kind));
     else if (count == 0)
         problem = tr("The layout places no fixtures in the room.");
+    else if (plynth::fixturePositionsCapped(*floor, *set))
+        problem = tr("The layout gives more than %1 places, so only the first %1 are built. Use a wider spacing.")
+                      .arg(plynth::kMaxFixturePlaces);
     problems_->setText(problem);
     problems_->setVisible(!problem.isEmpty());
 }
