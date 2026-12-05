@@ -46,6 +46,55 @@ def run(ctx):
         return
     for floor_id, walls in ctx.state.get("walls_objects", {}).items():
         bevel(ctx, floor_id, walls, width, segments, own_width=own)
+        mend_cap_corners(walls)
+
+
+# Gives the walls' top and bottom faces back the corner pieces the bevel adds to them. Where several top or bottom
+# faces meet at a rounded corner, the bevel fills the corner with a new flat face that takes the values, slot and
+# UVs of the side face beside it: the top or bottom gets a piece of the outside slot that wears like a corner, and
+# the rounded faces get a u there that differs from the slab's. Each such piece takes the values and slot of the top
+# or bottom face beside it in its plane and UVs in world X and Y, and each upright face's corner on it takes the u of
+# the point straight above or below. Returns how many pieces were mended.
+def mend_cap_corners(walls):
+    bm = bmesh.new()
+    bm.from_mesh(walls.data)
+    sides = bm.faces.layers.int.get("plynth_side")
+    uv = bm.loops.layers.uv.get(meshes.UV_NAME)
+    if sides is None or uv is None:
+        bm.free()
+        return 0
+    layers = list(bm.faces.layers.int.values()) + list(bm.faces.layers.float.values())
+    pieces = 0
+    mended = set()
+    for face in bm.faces:
+        if face[sides] == TOP_SIDE or abs(face.normal.z) < 1.0 - 1e-6:
+            continue
+        cap = next((other for edge in face.edges for other in edge.link_faces if other is not face
+                    and other[sides] == TOP_SIDE and other.normal.dot(face.normal) > 1.0 - 1e-6), None)
+        if cap is None:
+            continue
+        for layer in layers:
+            face[layer] = cap[layer]
+        face.material_index = cap.material_index
+        for loop in face.loops:
+            loop[uv].uv = (loop.vert.co.x, loop.vert.co.y)
+        mended.update(face.verts)
+        pieces += 1
+    if pieces:
+        for face in bm.faces:
+            if face[sides] == TOP_SIDE or abs(face.normal.z) > 1e-3:
+                continue
+            for loop in face.loops:
+                if loop.vert not in mended:
+                    continue
+                partner = next((other for other in face.loops if other.vert not in mended
+                                and (other.vert.co.xy - loop.vert.co.xy).length <= LEVEL_TOLERANCE), None)
+                if partner is not None:
+                    loop[uv].uv = (partner[uv].uv.x, loop[uv].uv.y)
+        bm.to_mesh(walls.data)
+        walls.data.update()
+    bm.free()
+    return pieces
 
 
 # Returns True when an edge has a neighbour at either end shorter than limit, so a bevel of half that width
