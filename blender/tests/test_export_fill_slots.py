@@ -146,7 +146,8 @@ class FillSlotExportTests(ExportTest):
         self.addCleanup(registry.EXPORT_STEPS._entries.pop, "fault_slots", None)
 
     # An empty slot that faces of the walls use gets the neutral Wall_Inside look with its own textures, and the
-    # materials check names the slot and the walls instead of reporting faces on an empty slot.
+    # materials check names the slot and the walls instead of reporting faces on an empty slot. The neutral look
+    # fails the materials check, so the export is forced to write the files and list the textures.
     def test_empty_slot_filled(self):
         emptied = []
 
@@ -157,8 +158,9 @@ class FillSlotExportTests(ExportTest):
                     emptied.append(obj.name)
 
         self.inject(fault)
-        result = self.export(clean=True)
+        result = self.export(clean=True, force=True)
         self.assertTrue(result["ok"], result["error"])
+        self.assertTrue(result["output"]["written"])
         self.assertEqual(len(emptied), 1)
         checks = {c["id"]: c for c in result["output"]["checks"]}
         materials = checks["materials"]
