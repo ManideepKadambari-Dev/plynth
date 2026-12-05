@@ -15,6 +15,8 @@ MAX_SIDES = 4
 # sliver, as in plynth.quality.topology.
 SLIVER_RATIO = 50.0
 SLIVER_AREA = 1e-4
+# Edges shorter than this have no length. Far below the thinnest ledge a slab may have (1e-7 m).
+DEGENERATE_LENGTH = 1e-9
 # How many times the slivers are looked for again after an edge was turned.
 MAX_PASSES = 8
 # How far the tip of a sliver may lie from the plane of the triangle beside it for the two to count as one plane.
@@ -60,8 +62,11 @@ def same_shape(before, after):
 # Merges the faces of one plane that may become one face: same material, UVs that run on across their shared edge
 # and the same value in every face attribute (wall, room, side, opening, roof face and the rest), so faces of
 # different walls, sides, rooms or roof faces never merge. Then the points left on a straight edge are dropped.
-# Edges between faces that must stay apart are marked as seams for the merge and the marks taken off after.
+# Edges between faces that must stay apart are marked as seams for the merge and the marks taken off after. Edges
+# with no length, which a cut can leave between two points at one place, are collapsed first: a face that keeps one
+# is split later into a triangle with no area whose long edge four faces share.
 def merge_faces(bm):
+    bmesh.ops.dissolve_degenerate(bm, dist=DEGENERATE_LENGTH, edges=bm.edges[:])
     layers = list(bm.faces.layers.int.values()) + list(bm.faces.layers.float.values())
     marked = []
     for edge in bm.edges:

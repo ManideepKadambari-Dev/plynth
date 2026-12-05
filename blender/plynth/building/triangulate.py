@@ -2,7 +2,7 @@ import math
 
 import bmesh
 
-from . import Step
+from . import Step, clean_faces
 from .. import meshes
 from ..registry import BUILD_STEPS
 
@@ -18,10 +18,10 @@ SIDE_FACES = (0, 1)
 
 
 # Splits every wall face with more than four corners into triangles chosen for their shape, so no long thin
-# triangle runs across a flat wall. The cuts leave large faces with a bridged hole, and the viewers that read the
-# FBX cannot fill those correctly, so a wall face can vanish there. Then the faces of curved walls are shaded
-# smooth, and every face whose UVs are flat gets new ones: a rounded corner piece can have usable UVs as a whole
-# and still leave one of its triangles flat.
+# triangle runs across a flat wall, and unfolds the sliver triangles a point kept on a straight edge leaves. The
+# cuts leave large faces with a bridged hole, and the viewers that read the FBX cannot fill those correctly, so a
+# wall face can vanish there. Then the faces of curved walls are shaded smooth, and every face whose UVs are flat
+# gets new ones: a rounded corner piece can have usable UVs as a whole and still leave one of its triangles flat.
 def run(ctx):
     curved = curved_walls(ctx)
     for floor_id, walls in ctx.state.get("walls_objects", {}).items():
@@ -31,6 +31,8 @@ def run(ctx):
         big = [face for face in bm.faces if len(face.verts) > MAX_SIDES]
         if big:
             bmesh.ops.triangulate(bm, faces=big, quad_method="BEAUTY", ngon_method="BEAUTY")
+            bm.normal_update()
+            clean_faces.unfold_slivers(bm)
             changed = True
         if smooth_curves(bm, list(walls.get("plynth_walls", [])), curved.get(floor_id, set())):
             changed = True
