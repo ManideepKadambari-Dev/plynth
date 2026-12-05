@@ -158,7 +158,10 @@ TEST_CASE("a plan without voids cuts no void holes", "[core][void][contract433]"
 {
     const Project p = test::squareProjectWithWalls();
     CHECK(floorVoidHoles(p.plan, 0, floorElevations(p.plan)) == FloorVoidHoles{});
-    CHECK(checkFloorVoidValues(FloorVoid{}, "").ok());
+    FloorVoid square;
+    square.outline = {{1.0, 1.0}, {3.0, 1.0}, {3.0, 3.0}, {1.0, 3.0}};
+    CHECK(checkFloorVoidValues(square, "").ok());
+    CHECK_FALSE(checkFloorVoidValues(FloorVoid{}, "").ok());
 }
 
 TEST_CASE("a plan without voids builds what it built before", "[core][void][build]")
