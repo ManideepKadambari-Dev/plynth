@@ -845,6 +845,7 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
             section.input = makeInput(area, *type, base, above);
             section.faces = type->build(section.input);
             section.faces = applyEaveLift(section.input, std::move(section.faces));
+            build.eavesLifted = type->usesEaveLift() && section.input.settings.eaveLift > 1e-9;
             if (section.input.settings.covering) build.covering = section.input.settings.covering->type;
         }
         sections.push_back(std::move(section));

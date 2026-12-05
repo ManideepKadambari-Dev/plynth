@@ -366,6 +366,7 @@ struct RoofBuild {
     std::string type;   // the type built (the fallback when the chosen one did not fit)
     std::vector<RoofFace> faces;
     std::string covering; // the roof covering type (RoofCoverings.h); empty for the type's plain covering
+    bool eavesLifted = false; // the eave lift (EaveLift.h) applies, so its small pieces share collision hulls
 
     bool operator==(const RoofBuild&) const = default;
 };

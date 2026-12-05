@@ -303,10 +303,11 @@ std::vector<RafterPlace> canopyLayout(const Plan& plan, std::size_t floorIndex, 
     return out;
 }
 
-// The rafters of one roof (the default, a section or a canopy) on one floor.
+// The rafters of one roof (the default, a section or a canopy) on one floor. The values are a copy, since the roof
+// areas they come from are gone by the time the parts are made.
 struct RoofRafters {
     Id id;
-    const ExposedRafters* rafters = nullptr;
+    ExposedRafters rafters;
     std::vector<RafterPlace> places;
 };
 
@@ -346,7 +347,7 @@ public:
         const Floor& floor = *input.floor;
         const std::vector<double>& levels = *input.levels;
         std::vector<RoofRafters> roofs;
-        const auto entry = [&roofs](const Id& roofId, const ExposedRafters* values) -> RoofRafters& {
+        const auto entry = [&roofs](const Id& roofId, const ExposedRafters& values) -> RoofRafters& {
             for (RoofRafters& r : roofs) {
                 if (r.id == roofId) return r;
             }
@@ -371,7 +372,7 @@ public:
                 if (!type) continue;
                 const RoofInput roofInput = inputOf(area, *type, base, above);
                 const Id roofId = area.section.empty() ? Id(kRoofDefaultPartId) : area.section;
-                RoofRafters& r = entry(roofId, &*area.settings.rafters);
+                RoofRafters& r = entry(roofId, *area.settings.rafters);
                 for (const RafterPlace& place : rafterLayout(roofInput, roof->faces, *area.settings.rafters)) {
                     r.places.push_back(place);
                 }
@@ -379,13 +380,13 @@ public:
         }
         for (const Canopy& canopy : floor.canopies) {
             if (!canopy.roof.rafters) continue;
-            RoofRafters& r = entry(canopy.id, &*canopy.roof.rafters);
+            RoofRafters& r = entry(canopy.id, *canopy.roof.rafters);
             r.places = canopyLayout(plan, input.floorIndex, levels, canopy, *canopy.roof.rafters);
         }
 
         for (const RoofRafters& r : roofs) {
             if (r.places.empty()) continue;
-            const ExposedRafters& rafters = *r.rafters;
+            const ExposedRafters& rafters = r.rafters;
             std::vector<RafterFrame> frames;
             for (const RafterPlace& place : r.places) {
                 if (std::optional<RafterFrame> f = frameOf(place)) frames.push_back(*f);
