@@ -95,6 +95,7 @@ A strip of buttons sits at the left edge of the plan. The active tool is the one
 | Tower | N | Draw a round tower |
 | Bay window | I | Put a bay window on a wall |
 | Corner window | X | Put a window round a corner |
+| Floor void | Q | Cut a hole through a floor for a double height room or an atrium |
 | Site | Y | Draw the ground, paths, fences, boundary walls and gates round the building |
 | Furniture | P | Place furniture from the library |
 | Detect | D | Find walls, openings and rooms in the plan image for you |
@@ -484,6 +485,24 @@ You can also type the **Image offset X** and **Image offset Y**, in metres, in t
 
 Detection takes the offset into account, so walls found in an offset image land where the picture shows them.
 
+## Floor voids
+
+A floor void is a hole through a floor, for a double height room, a gallery or an atrium. You draw it on the upper floor. It opens that floor and the ceiling and slab below it, so the room below rises through both storeys.
+
+1. Show the upper floor and pick the **Floor void** tool (key **Q**). On the lowest floor the tool says to show an upper floor first, since there is nothing below to open into.
+2. Click each corner of the hole. Corners snap like wall ends unless you hold **Ctrl**, and **Shift** keeps an edge straight.
+3. Click the first corner again, or press **Enter**, to add the void. **Backspace** takes back the last corner and **Esc** stops.
+
+The hole must lie inside the rooms and walls of the floor. While the tool is on, the voids of the shown floor are drawn on the plan, and a click inside one selects it. The **Floor void** group in the Properties panel then shows:
+
+- **Id** and **Area** of the hole.
+- **Runs up to**: **This floor only** for a double height room, or a floor above for an atrium that opens every floor up to that one.
+- **Guard rail**: **Rail** on or off, the **Style** of the rail, its **Height**, and the rail and glass materials. The rail stands along the free edges of the hole on every floor it opens, never along a wall. Without materials of its own it uses the project's railing and glass materials.
+
+Press Delete to remove a selected void. The floors it opened are whole again.
+
+The hole is part of the floor itself. The rail's posts and panels each have an **Asset** row that swaps them for assets of your library, with Plynth's rail as the fallback. See "Swapping a part for your own asset". On the command line it is `plynth void add`, `void set`, `void remove` and `void list`.
+
 ## Stairs
 
 A stair is marked once, on the lower floor. It climbs to the next floor up in the plan, and Plynth works out the steps from the floor heights.
@@ -578,7 +597,7 @@ Turn on **View > Roof sections** (Alt+R) to see the roof sections of the shown f
 
 With nothing selected, the **Roof default** group in the Properties panel sets the default. With a section selected, the same fields set that section. Only the fields the type uses are shown.
 
-There are twenty types. The table says which settings each one uses and what it builds.
+There are twenty-one types. The table says which settings each one uses and what it builds.
 
 | Type | Settings it uses | Shape |
 |---|---|---|
@@ -602,6 +621,7 @@ There are twenty types. The table says which settings each one uses and what it 
 | Barrel | direction, overhang, rise | A vault along the direction. |
 | Dome | overhang, rise | A dome over the section. |
 | Bow | direction, overhang, rise | A curved shed. |
+| Cone | pitch, overhang | One face for each edge rising to a point above the middle. On a round room or tower it follows every curve segment, so the cone is smooth. |
 
 - **Pitch** is the slope in degrees above level. A pitched roof needs at least 5 and at most 75.
 - **Direction** is in degrees, measured clockwise on the plan from the right. Tick **Automatic direction** to let Plynth run the ridge along the longer side of the section. A shed with automatic direction falls toward the bottom of the plan when the long side runs left to right.
@@ -612,7 +632,7 @@ There are twenty types. The table says which settings each one uses and what it 
 
 Roofs are 15 cm thick. A pitched roof that rises against a taller storey can cover its windows, because the slope does not turn away from the wall. For a low wing, choose a flat roof, or a shed that falls away from the wall.
 
-**Some types need a plain section.** A pyramid, clerestory, A-frame and dome need a section with no inward corners and no holes. When a section does not fit its type, Plynth builds a fallback type instead: a pyramid becomes a hip, a mansard a gambrel, a bonnet a gable, a clerestory a shed, an A-frame a gable, and a barrel, dome or bow a flat roof. The Build report window says which one was built and why.
+**Some types need a plain section.** A pyramid, clerestory, A-frame and dome need a section with no inward corners and no holes. A cone needs a section with no holes whose middle can see the whole outline. When a section does not fit its type, Plynth builds a fallback type instead: a pyramid or a cone becomes a hip, a mansard a gambrel, a bonnet a gable, a clerestory a shed, an A-frame a gable, and a barrel, dome or bow a flat roof. The Build report window says which one was built and why.
 
 ### Settings of one section
 
@@ -623,6 +643,35 @@ If you later change the walls so that the point is no longer in that section, th
 ### Materials
 
 Pitched roofs use the project default **Roofs** (clay tiles to start with), flat roofs use **Flat roofs** (concrete) and stairs use **Stairs** (oak planks). They are three more rows in the default materials, and `roof_tiles` and `concrete` come with the sample materials. Undersides use the ceiling default, roof edges the wall top default, and gables, parapets and slab bands the outside wall default.
+
+### Cone roofs
+
+Pick **Cone** as the type of a section to roof a round tower, a turret or a round hut. Every edge of the outline rises to one point above the middle. The **Pitch** sets how steep it is: the point is as high as the pitch reaches from the nearest edge, so on a round room every face has that pitch. A cone also fits an outline with inward corners, as long as the whole outline can be seen from its middle. Other sections get a hip roof instead, and the Build report window says why. On the command line it is `plynth roof set --type cone`.
+
+### Thatch
+
+The roof groups have a **Covering** row. **Plain** is the usual covering. **Thatch** replaces the covering and the fascia with a thick layer that has rounded eaves, verges and ridges, on any roof type, a cone included.
+
+- **Thickness** is how thick the thatch is, measured square to the roof, 0.05 to 1 m.
+- **Rounding** is the radius of the rounded edges, at most the thickness.
+- **Covering material** is the thatch material. Without one, the section's covering material shows.
+
+The thatch is part of the roof itself, so it has no asset swap. On the command line it is `plynth roof covering` and `plynth roof coverings`.
+
+### Lifted eaves
+
+For a gable, hip or dutch gable roof the roof groups show an **Eaves** title with two rows. **Eave lift** raises the eaves at the corners, up to 1.5 m, so they sweep up as on many Chinese and Japanese roofs. Zero keeps them straight. **Eave curve** says how much of each eave edge the lift curves over, from 0.1 to 0.5 of its length. The lift fades out up the slope, and the covering, underside and edges follow it in narrow flat strips, so the curve is smooth. The lift is part of the roof, so it has no asset swap. On the command line it is `plynth roof eaves`.
+
+### Exposed rafters
+
+Tick **Rafters under the overhang** under the **Exposed rafters** title to show timber rafter ends under the roof's overhang, as on many tropical and modern houses. The rafters run square to each eave edge from the outside wall out to the eaves, tilted with the roof, and they follow lifted eaves.
+
+- **Spacing** is rafter centre to centre, 0.2 to 3 m.
+- **Width** is how wide each rafter is, less than the spacing.
+- **Depth** is how deep each rafter hangs below the roof.
+- **Tail** is how far the rafters reach past the eaves, up to 1 m.
+
+The rows are in the Roof default group, in the group of a selected roof section and in the Canopy group, so a canopy can have rafters too. The **Asset** row below them swaps every rafter for an asset of your library, with Plynth's rafters as the fallback. See "Swapping a part for your own asset". On the command line it is `plynth roof rafters`.
 
 
 ## Canopies and overhangs
@@ -863,6 +912,29 @@ A curtain wall is a wall of glass held by a grid of mullions. Select a wall and 
 
 The mullions and the glass can each be swapped for a library asset. See "Swapping a part for your own asset". On the command line it is `plynth wall set --kind curtain`.
 
+## Half-timber and log walls
+
+**Half-timber.** Select a solid wall. Under the **Half-timber** title, pick a **Framing** pattern to put timber posts, rails and braces on one face of the wall, as on a Tudor house:
+
+- **Square panels**: posts and rails only.
+- **Braced**: one diagonal brace in each bay, leaning one way and then the other along the wall.
+- **Close studding**: upright studs close together between the posts.
+- **Cross**: both diagonals in each bay.
+
+Posts stand at the ends of the wall, at the sides of every door and window, and at most the **Post spacing** apart. Rails run along the bottom, the top and the sill and head lines, and the members stop round every opening. **Face** is the side the framing is on: **Outside** is the face that looks into no room. **Member width** is how wide the timbers look from the front, and **Depth** is how far they stand out from the wall, 0 for flush. **Timber** shows the material of the members; without one, a neutral dark timber look is used. Pick **None** to remove the framing.
+
+**Log walls.** Select a wall and pick **Log** as its kind. The wall is built from stacked logs that cross at the corners, as on a log cabin. Under the **Log wall** title:
+
+- **Logs** is the section of the logs: **Round**, **Square** or **D-shaped** (flat inside, round outside).
+- **Corners** is how the logs meet: **Saddle** (they cross and stick out), **Dovetail** (they lock and end flush) or **Butt** (one wall runs through, the other stops against it).
+- **Log size** is the log diameter or side. It is also the wall's thickness.
+- **Overhang** is how far the logs stick out past a corner where they cross.
+- **Wood** shows the material of the logs; without one, a neutral wood look is used.
+
+Doors and windows are cut through the logs course by course and go in as on any wall.
+
+The timber of each bay and the log crossing at each corner can be swapped for an asset of your library in the **Asset** row of the wall, with Plynth's own as the fallback. The log wall itself is part of the shell. The materials are set with `plynth wall set --timber-material` and `--log-material`. On the command line it is `plynth wall set --half-timber`, `plynth wall set --kind log` and `plynth wall finishes`.
+
 ## Stair cores
 
 A stair core is the walls round a stair, running up through several floors. You give it a rectangle and the lowest and highest floor. On every floor of that range the build adds walls along the rectangle with a door in one side, and cuts one shaft through every slab between those floors, so a stair can rise through the whole core. The stairs inside are ordinary stairs: draw them with the Stair tool as usual.
@@ -933,7 +1005,7 @@ On the command line they are `plynth bay` and `plynth opening corner add`.
 
 ## Swapping a part for your own asset
 
-Every part Plynth adds, other than the shell of walls, floors, slabs, ceilings and roofs, can be built from an asset of your library instead. It works the same for columns, pergolas and their posts, awnings, bands, frames, opening surrounds, light well gratings, bay windows, curtain wall mullions and glass, lifts, corner posts and the rubble of a ruin.
+Every part Plynth adds, other than the shell of walls, floors, slabs, ceilings and roofs, can be built from an asset of your library instead. It works the same for columns, pergolas and their posts, awnings, bands, frames, opening surrounds, light well gratings, bay windows, curtain wall mullions and glass, lifts, corner posts, the rubble of a ruin, the guard rail posts and panels of a floor void, exposed rafters, the bays of half-timber framing, the corner crossings of log walls, false ceilings and ceiling fixtures.
 
 1. Select the part. Its group in the Properties panel has an **Asset** row.
 2. Press the row and pick an asset. The list shows the assets of the matching category first. **Show all assets** lists the rest.
@@ -1700,6 +1772,46 @@ Open **Edit > Style...**. The list shows the built in styles and yours. Choose o
 - **Remove** deletes a style of your own. Built in styles cannot be removed. Projects that used the style keep their look.
 
 From the command line the same things are `plynth style list`, `show`, `apply`, `save` and `remove`.
+
+## False ceilings and ceiling fixtures
+
+**False ceilings.** Select a room. Under the **False ceiling** title, tick **False ceiling** to hang one below the room's ceiling, then pick a **Style**:
+
+- **Flat drop**: one flat board from wall to wall.
+- **Stepped edge**: a lower band along the walls and a middle that steps up.
+- **Cove**: a stepped edge with a hidden light strip behind it that lights the raised middle. **Cove light** turns the strip on or off.
+- **Coffered**: a stepped edge with the raised middle split into square recesses. **Coffer size** sets their size.
+
+**Drop** is how far it hangs below the ceiling, up to 2 m, and it must leave at least 1.8 m above the floor. **Border** is the width of the lower band and **Step** how much higher the middle is. **Underside** shows the height of the false ceiling above the floor. The false ceiling uses the room's ceiling material unless it has its own (`plynth ceiling set --material`). A room whose walls do not close gets no false ceiling, and the Build report window says so.
+
+**Ceiling fixtures.** Under the **Ceiling fixtures** title of the room, pick a kind in **New set** and press **Add fixtures**. The kinds are **Downlight**, **Supply vent**, **Return vent**, **Linear diffuser**, **Sprinkler head**, **Smoke detector** and **Access panel**. **Sets** lists the sets of the room. Pick one and press **Open set** to change it:
+
+- **Kind** is what each fixture is.
+- **Layout** is **Grid** (spacing apart, kept in from the walls), **Along the walls**, **By count** (the count spread evenly) or **One in the middle**.
+- **Spacing**, **Count** and **Edge offset** set the layout. **Rotation** turns each fixture.
+- **Own power** gives each downlight its own **Power** in watts instead of the kind's.
+- **Fixtures** shows how many the layout places.
+
+The fixtures hang from the false ceiling when the room has one, and downlights, vents, diffusers and access panels cut their hole in it. Downlights light the room. Press Delete with a set open to remove it. Deleting a room removes its fixture sets too.
+
+The false ceiling and each fixture set have an **Asset** row that swaps them for assets of your library, with Plynth's own as the fallback. A false ceiling asset fits only a rectangular room. See "Swapping a part for your own asset". On the command line it is `plynth ceiling set`, `ceiling show`, `ceiling styles` and `plynth fixture add`, `set`, `remove`, `list` and `kinds`.
+
+## Interior styles
+
+An interior style sets the inside look of one room, or of every room and the building, with one choice. Four come with Plynth:
+
+- **Luxury**: stone tiles, wood panelled walls, a cove ceiling with a hidden light, downlights, tall skirting and a deep crown moulding.
+- **Plain**: painted plaster walls and ceiling, oak floors, simple square skirting and no cornice.
+- **Poor**: bare plaster, worn and stained concrete floors, no skirting or cornice, and one bare bulb in each room.
+- **Post-apocalyptic shack**: walls of mixed boards, a bare concrete floor, a boarded soffit, boarded up windows, rubble, heavy weathering and one makeshift light in each room.
+
+**One room.** Select the room. In its **Interior style** group, pick a style and press **Apply to this room**. The room gets the style's floor, wall and ceiling materials, its false ceiling and its ceiling fixtures.
+
+**The whole building.** With nothing selected, use the **Interior style** group of the building and press **Apply to the building**. Every room gets the style, and the building also gets its trim, weathering, ruin amount and window fill. The shack style boards up every window.
+
+Either way it is one undo step. The note under the picker says what the chosen style does and which style is in use. Everything the style sets is an ordinary value afterwards: change a material, the false ceiling or a fixture set as you like. When you furnish or dress a room afterwards, Plynth prefers library assets tagged with the style's name, such as `luxury` or `shack`.
+
+Your own styles live in the `styles/interiors` folder of your library and show in the picker with **(yours)** after the name. Save one from the command line with `plynth interior save`. The other commands are `plynth interior styles`, `show` and `apply`.
 
 ## Furnishing a room
 
