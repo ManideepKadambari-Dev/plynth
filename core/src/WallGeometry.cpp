@@ -128,9 +128,10 @@ void applyMitre(const Floor& floor, const Wall& wall, const Point& point, bool a
     const double otherHalf = other->thickness / 2.0;
     const Vec2 corner = positionOf(point);
 
-    // A curved wall that runs on in line into the other (the arcs of a round room) is cut square at the point, so
-    // the two meet face to face. A plain end would stand out of the curve as a small square post at every join.
-    if (std::fabs(u1.x * u2.y - u1.y * u2.x) < kInLine && (curve.curved || otherCurve.curved)) {
+    // Two curved walls that run on in line (the arcs of a round room) are cut square at the point, so they meet face
+    // to face. A plain end would stand out of the curve as a small square post at every join. A curved wall that runs
+    // on into a straight one keeps its plain end, as the build has always made it.
+    if (std::fabs(u1.x * u2.y - u1.y * u2.x) < kInLine && curve.curved && otherCurve.curved) {
         const Vec2 wallWay = atStart ? u1 : Vec2{-u1.x, -u1.y};
         end.mitred = true;
         end.right = plus(corner, rightOf(wallWay), half);
