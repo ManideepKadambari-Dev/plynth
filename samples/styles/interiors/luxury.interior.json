@@ -1,0 +1,54 @@
+{
+  "format": "plynth-interior",
+  "version": 1,
+  "id": "luxury",
+  "name": "Luxury",
+  "description": "Polished stone tiles underfoot, wood panelled walls, a cove ceiling with a hidden light strip, recessed downlights, tall skirting and a deep crown moulding.",
+  "materials": {
+    "floor": "grey_tile",
+    "wall": "painted_wood",
+    "ceiling": "white_paint"
+  },
+  "false_ceiling": {
+    "style": "cove",
+    "drop": 0.3,
+    "border": 0.6,
+    "step": 0.1,
+    "cove_light": true,
+    "coffer_size": 1.2
+  },
+  "fixtures": [
+    {
+      "kind": "downlight",
+      "layout": "grid",
+      "spacing": 1.2
+    }
+  ],
+  "trim": {
+    "skirting": {
+      "enabled": true,
+      "profile": "classic",
+      "height": 0.16,
+      "depth": 0.02
+    },
+    "cornice": {
+      "enabled": true,
+      "profile": "cove",
+      "height": 0.14,
+      "depth": 0.12
+    },
+    "casing": {
+      "enabled": true,
+      "profile": "bevel",
+      "height": 0.09,
+      "depth": 0.02
+    }
+  },
+  "light_level": 1.2,
+  "weathering": 0.0,
+  "ruin": 0.0,
+  "window_fill": null,
+  "dressing_tags": [
+    "luxury"
+  ]
+}

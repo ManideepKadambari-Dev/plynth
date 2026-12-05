@@ -9,6 +9,7 @@ Everything here was drawn or written for Plynth, except the eleven scanned textu
 | `materials/` | Texture sets for the materials catalog |
 | `shapes/` | A custom opening outline |
 | `styles/` | Three style presets, `modern`, `cottage` and `industrial`, each one file that changes the materials, trim, roof type, railing style and window frames of a whole house |
+| `styles/interiors/` | Four interior styles, `luxury`, `plain`, `poor` and `shack`, each one file that sets the floor, wall and ceiling materials, false ceiling, ceiling fixtures and trim inside, and for the shack boarded windows, weathering and rubble |
 | `generators/` | Generator scripts for the build |
 | `projects/` | Three finished sample projects, `apartment`, `house` and `modern-villa` |
 | `tools/` | The scripts that draw the plans and build the sample projects |

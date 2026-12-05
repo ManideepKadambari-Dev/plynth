@@ -72,6 +72,7 @@ class LookGroup;
 class SiteGroup;
 class SurfaceUvGroup;
 class InteriorGroup;
+class InteriorStyleGroup;
 struct MaterialHooks;
 class TrimGroup;
 class VariationGroup;
@@ -505,6 +506,8 @@ private:
     PartAssetGroup* frameAssets_ = nullptr;
     PartAssetGroup* lightWellAssets_ = nullptr;
     FurnishGroup* furnishGroup_ = nullptr;
+    InteriorStyleGroup* roomInteriorStyle_ = nullptr;
+    InteriorStyleGroup* buildingInteriorStyle_ = nullptr;
     QLabel* dormerId_ = nullptr;
     QLabel* dormerRoof_ = nullptr;
     QComboBox* dormerType_ = nullptr;

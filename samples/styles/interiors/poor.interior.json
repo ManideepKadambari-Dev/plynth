@@ -1,0 +1,35 @@
+{
+  "format": "plynth-interior",
+  "version": 1,
+  "id": "poor",
+  "name": "Poor",
+  "description": "Bare plaster walls and ceiling, worn concrete floors with stains, no skirting or cornice and a single bare bulb in the middle of each room.",
+  "materials": {
+    "floor": "concrete",
+    "wall": "light_render",
+    "ceiling": "light_render"
+  },
+  "fixtures": [
+    {
+      "kind": "downlight",
+      "layout": "point",
+      "spacing": 1.2
+    }
+  ],
+  "trim": {
+    "skirting": {
+      "enabled": false
+    },
+    "cornice": {
+      "enabled": false
+    }
+  },
+  "light_level": 0.5,
+  "weathering": 0.4,
+  "ruin": 0.0,
+  "window_fill": null,
+  "dressing_tags": [
+    "poor",
+    "worn"
+  ]
+}

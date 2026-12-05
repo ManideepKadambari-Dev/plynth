@@ -1,0 +1,30 @@
+{
+  "format": "plynth-interior",
+  "version": 1,
+  "id": "plain",
+  "name": "Plain",
+  "description": "Painted plaster walls and a flat painted ceiling, oak floors, simple square skirting and no cornice.",
+  "materials": {
+    "floor": "oak_planks",
+    "wall": "white_paint",
+    "ceiling": "white_paint"
+  },
+  "trim": {
+    "skirting": {
+      "enabled": true,
+      "profile": "square",
+      "height": 0.08,
+      "depth": 0.012
+    },
+    "cornice": {
+      "enabled": false
+    }
+  },
+  "light_level": 1.0,
+  "weathering": 0.0,
+  "ruin": 0.0,
+  "window_fill": null,
+  "dressing_tags": [
+    "plain"
+  ]
+}

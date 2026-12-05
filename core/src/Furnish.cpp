@@ -1,6 +1,7 @@
 #include "plynth/core/Furnish.h"
 
 #include "dressing/RuleSupport.h"
+#include "plynth/core/InteriorStyles.h"
 #include "plynth/core/Items.h"
 #include "plynth/core/Rooms.h"
 #include "plynth/core/SeededChoice.h"
@@ -420,6 +421,9 @@ FurnishPlan planFurnishing(const Floor& floor, const Room& room, const FurnishPr
     }
     std::vector<AssetChoice> assets = assetsIn;
     std::sort(assets.begin(), assets.end(), [](const AssetChoice& a, const AssetChoice& b) { return a.id < b.id; });
+    // Assets tagged with the room's interior style come first, so a slot takes one of them when any fits.
+    const std::string style = room.interiorStyle.value_or(std::string());
+    assets = assetsForStyle(assets, style);
 
     Context c{floor, room, *area, {}, {}, floor, {}, {}, {}, {}, 0};
     for (const Opening& o : floor.openings) {
@@ -467,11 +471,16 @@ FurnishPlan planFurnishing(const Floor& floor, const Room& room, const FurnishPr
         }
         for (int k = 0; k < std::max(1, slot.count); ++k) {
             std::vector<const AssetChoice*> order = fitting;
+            // Another seed picks among the style's own assets when the slot has some, so they stay first.
+            const auto styled = std::count_if(order.begin(), order.end(), [&](const AssetChoice* a) {
+                return !style.empty() && dressing::holds(a->tags, style);
+            });
+            const auto turnEnd = styled > 0 ? order.begin() + styled : order.end();
             if (seed != 0) {
                 std::vector<std::string> ids;
-                for (const AssetChoice* a : order) ids.push_back(a->id);
+                for (auto it = order.begin(); it != turnEnd; ++it) ids.push_back((*it)->id);
                 const auto start = seededChoice(seed, room.id + "/" + slot.id + "/" + std::to_string(k), ids);
-                if (start) std::rotate(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(*start), order.end());
+                if (start) std::rotate(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(*start), turnEnd);
             }
             std::vector<Item>& placed = placedBySlot[slot.id];
             if (!placed.empty()) {

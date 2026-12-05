@@ -1,11 +1,13 @@
 #include "plynth/core/Dressing.h"
 
 #include "dressing/RuleSupport.h"
+#include "plynth/core/InteriorStyles.h"
 #include "plynth/core/Items.h"
 #include "plynth/core/Rooms.h"
 
 #include <algorithm>
 #include <mutex>
+#include <set>
 
 namespace plynth {
 
@@ -22,6 +24,27 @@ Registry& registry()
 {
     static Registry instance;
     return instance;
+}
+
+// The assets a room with an interior style is dressed from: the ones tagged with the style, and of the rest only those
+// that share no tag with a style tagged asset, so every rule takes the style's own props where there are some.
+std::vector<AssetChoice> styledAssets(const std::vector<AssetChoice>& assets, const std::string& styleId)
+{
+    const auto styled = [&](const AssetChoice& a) { return dressing::holds(a.tags, styleId); };
+    std::set<std::string> covered;
+    for (const AssetChoice& a : assets) {
+        if (!styled(a)) continue;
+        for (const std::string& tag : a.tags) {
+            if (tag != styleId) covered.insert(tag);
+        }
+    }
+    std::vector<AssetChoice> out;
+    for (const AssetChoice& a : assetsForStyle(assets, styleId)) {
+        const bool replaced = !styled(a) && std::any_of(a.tags.begin(), a.tags.end(),
+                                                        [&](const std::string& tag) { return covered.count(tag) > 0; });
+        if (!replaced) out.push_back(a);
+    }
+    return out;
 }
 
 // Says whether text is a well formed rule id: lower case letters, digits and "_", starting with a letter.
@@ -96,7 +119,7 @@ std::vector<DressingPlacement> dressRoom(const Floor& floor, const Room& room, c
 {
     std::vector<DressingPlacement> placed;
     if (!roomShape(floor, room).closed) return placed;
-    std::vector<AssetChoice> sorted = assets;
+    std::vector<AssetChoice> sorted = room.interiorStyle ? styledAssets(assets, *room.interiorStyle) : assets;
     std::sort(sorted.begin(), sorted.end(), [](const AssetChoice& a, const AssetChoice& b) { return a.id < b.id; });
     for (const DressingRule* rule : allDressingRules()) {
         if (placed.size() >= kMaxDressingPerRoom) break;

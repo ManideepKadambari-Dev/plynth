@@ -40,6 +40,7 @@
 #include "panels/RoofShapeGroup.h"
 #include "panels/WallFinishGroup.h"
 #include "panels/InteriorGroup.h"
+#include "panels/InteriorStyleGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
 #include "theme/PaneFit.h"
@@ -442,6 +443,10 @@ void PropertiesPanel::buildNothingPage()
 
     ruinGroup_ = new RuinGroup(document_, controller_, grid, this);
     for (QWidget* editor : ruinGroup_->editors())
+        editors_.push_back(editor);
+
+    buildingInteriorStyle_ = new InteriorStyleGroup(controller_, selection_, grid, InteriorStyleGroup::Target::Building, this);
+    for (QWidget* editor : buildingInteriorStyle_->editors())
         editors_.push_back(editor);
 
     addMaterialSection(grid, tr("Roof default"));
@@ -1651,6 +1656,8 @@ void PropertiesPanel::buildRoomPage()
     editors_.insert(editors_.end(), interiorGroup_->editors().begin(), interiorGroup_->editors().end());
     falseCeilingAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
                                              [this]() { return selectedPartId(SelectionKind::Room); }, this);
+    roomInteriorStyle_ = new InteriorStyleGroup(controller_, selection_, grid, InteriorStyleGroup::Target::Room, this);
+    editors_.insert(editors_.end(), roomInteriorStyle_->editors().begin(), roomInteriorStyle_->editors().end());
 }
 
 // Adds a row with a slider: its name and value on one line, the slider under them.
@@ -1876,6 +1883,7 @@ void PropertiesPanel::refreshRoom()
     flatsGroup_->refreshRoom(*floor, *room);
     refreshMaterialRows(kRoomPage);
     furnishGroup_->refresh();
+    roomInteriorStyle_->refresh();
 }
 
 // Adds a muted title that spans the page, above a group of material rows.
@@ -2534,6 +2542,7 @@ void PropertiesPanel::refreshNothing()
     belowGroundGroup_->refresh();
     lightWellAssets_->refresh();
     ruinGroup_->refresh();
+    buildingInteriorStyle_->refresh();
     flatsGroup_->refresh();
     roofShapeDefault_->refresh();
     defaultRafterAssets_->refresh();
