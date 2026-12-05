@@ -221,6 +221,7 @@ add_library(plynth_core STATIC
     src/commands/CeilingFixtureCommands.cpp
     src/InteriorStyles.cpp
     src/commands/InteriorStyleCommands.cpp
+    src/commands/RoofCoveringCommands.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)
@@ -511,4 +512,14 @@ if(PLYNTH_FURNISH_PRESET_SOURCES)
     target_compile_features(plynth_furnish_presets PUBLIC cxx_std_20)
     target_link_libraries(plynth_furnish_presets PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_furnish_presets>)
+endif()
+
+# Roof coverings (RoofCoverings.h) register themselves the same way: one file each in src/roofs/coverings/.
+file(GLOB PLYNTH_ROOF_COVERING_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/roofs/coverings/*.cpp)
+if(PLYNTH_ROOF_COVERING_SOURCES)
+    add_library(plynth_roof_coverings OBJECT ${PLYNTH_ROOF_COVERING_SOURCES})
+    target_include_directories(plynth_roof_coverings PRIVATE include src)
+    target_compile_features(plynth_roof_coverings PUBLIC cxx_std_20)
+    target_link_libraries(plynth_roof_coverings PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_roof_coverings>)
 endif()

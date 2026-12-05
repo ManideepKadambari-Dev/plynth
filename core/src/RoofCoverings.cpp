@@ -1,18 +1,30 @@
 #include "plynth/core/RoofCoverings.h"
 
 #include "NamedRegistry.h"
+#include "commands/CommandSupport.h"
 
+#include <cmath>
 #include <utility>
 
 namespace plynth {
 
 namespace {
 
+// The thickness a covering may have, in metres.
+constexpr double kMinCoveringThickness = 0.05;
+constexpr double kMaxCoveringThickness = 1.0;
+
 // The one registry of roof coverings.
 detail::NamedRegistry<RoofCoveringType>& coveringRegistry()
 {
     static detail::NamedRegistry<RoofCoveringType> instance;
     return instance;
+}
+
+// Says whether a number is finite and from low to high, allowing for rounding.
+bool inRange(double v, double low, double high)
+{
+    return std::isfinite(v) && v >= low - 1e-9 && v <= high + 1e-9;
 }
 
 }
@@ -40,19 +52,34 @@ std::vector<const RoofCoveringType*> allRoofCoveringTypes()
     return coveringRegistry().all();
 }
 
-// Checks a covering's own values. Filled in with the coverings themselves.
+// Checks a covering's own values: a well formed type, the thickness, a rounding no more than the thickness, and
+// the material's name. An unknown type is allowed here, so a plan from a newer Plynth still opens; the build then
+// keeps the plain covering.
 Status checkRoofCoveringValues(const RoofCovering& covering, const std::string& path)
 {
-    (void)covering;
-    (void)path;
+    const auto bad = [&](const std::string& message, const char* field) {
+        return fail(ErrorCode::InvalidValue, message, path.empty() ? std::string() : path + "/" + field);
+    };
+    if (!detail::isRegistryId(covering.type)) return bad("The roof covering type must be a lower case name.", "type");
+    if (!inRange(covering.thickness, kMinCoveringThickness, kMaxCoveringThickness)) {
+        return bad("The roof covering thickness must be from 0.05 to 1 metre.", "thickness");
+    }
+    if (!inRange(covering.rounding, 0.0, covering.thickness)) {
+        return bad("The roof covering rounding must be from 0 up to its thickness.", "rounding");
+    }
+    if (covering.material && !detail::isMaterialName(*covering.material)) {
+        return bad("The material \"" + *covering.material + "\" is not a valid name.", "material");
+    }
     return {};
 }
 
-// Gives the faces back as they are until coverings are built.
+// Lets the section's covering take over its faces. An unknown covering leaves them as the type built them.
 std::vector<RoofFace> applyRoofCovering(const RoofInput& input, std::vector<RoofFace> faces)
 {
-    (void)input;
-    return faces;
+    if (!input.settings.covering) return faces;
+    const RoofCoveringType* type = findRoofCoveringType(input.settings.covering->type);
+    if (!type) return faces;
+    return type->covering(input, faces);
 }
 
 }

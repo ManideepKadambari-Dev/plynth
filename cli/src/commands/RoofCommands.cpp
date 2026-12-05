@@ -97,8 +97,8 @@ Json pointJson(const Vec2& point) {
     return json;
 }
 
-// Roof settings as {type, pitch, overhang, parapet, direction, second_pitch, break_ratio, ridge_offset, rise};
-// direction is null for automatic.
+// Roof settings as {type, pitch, overhang, parapet, direction, second_pitch, break_ratio, ridge_offset, rise}, with
+// covering only when there is one; direction is null for automatic.
 Json settingsJson(const RoofSettings& settings) {
     Json json = Json::object();
     json["type"] = settings.type;
@@ -114,6 +114,14 @@ Json settingsJson(const RoofSettings& settings) {
     json["break_ratio"] = settings.breakRatio;
     json["ridge_offset"] = settings.ridgeOffset;
     json["rise"] = settings.rise;
+    if (settings.covering) {
+        Json covering = Json::object();
+        covering["type"] = settings.covering->type;
+        covering["thickness"] = settings.covering->thickness;
+        covering["rounding"] = settings.covering->rounding;
+        covering["material"] = settings.covering->material ? Json(*settings.covering->material) : Json(nullptr);
+        json["covering"] = covering;
+    }
     return json;
 }
 
