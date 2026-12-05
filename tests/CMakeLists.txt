@@ -248,6 +248,7 @@ add_executable(plynth_core_tests
     core/CornerWindowTests.cpp
     core/LookSettingsTests.cpp
     core/SurfaceUvTests.cpp
+    core/SurfaceJoinTests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core

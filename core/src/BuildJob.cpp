@@ -265,6 +265,153 @@ Json roomJson(const RoomBuild& r, const RoomMaterialIds& ids)
     return json;
 }
 
+// How far apart two faces may lie across their line, how far their directions may differ, and how short an edge may
+// be and still count as standing on a line, when faces of walls and slabs are matched.
+constexpr double kSurfaceLineTolerance = 1e-4;
+constexpr double kSurfaceTurnTolerance = 1e-5;
+constexpr double kSurfaceShortEdge = 1e-4;
+
+// How one side face of a slab meets the walls: the slot of a wall face that lies in its plane right below it (a wall
+// of the slab's floor whose top is the slab's bottom) or right above it (a wall of the floor that stands on the slab).
+// slot is empty when no wall face meets it.
+struct SlabFaceJoin {
+    std::string slot;
+    bool flushBottom = false;
+    bool flushTop = false;
+};
+
+// The joins of every ring edge of one slab polygon, in the order of SlabPolygonSides.
+struct SlabPolygonJoins {
+    std::vector<SlabFaceJoin> outline;
+    std::vector<std::vector<SlabFaceJoin>> holes;
+};
+
+// The unit direction from a to b, or nothing when they are closer than kSurfaceShortEdge.
+std::optional<Vec2> edgeDirection(Vec2 a, Vec2 b)
+{
+    const double length = distance(a, b);
+    if (length < kSurfaceShortEdge) return std::nullopt;
+    return Vec2{(b.x - a.x) / length, (b.y - a.y) / length};
+}
+
+// The wall face of a floor that lies in the plane of the edge a to b, looks the same way and holds the edge's middle,
+// on a solid whose top (top true) or bottom is at z. End faces across a wall do not count. Null when there is none.
+const WallEdge* flushWallEdge(const FloorBuild& floor, Vec2 a, Vec2 b, double z, bool top)
+{
+    const std::optional<Vec2> along = edgeDirection(a, b);
+    if (!along) return nullptr;
+    const Vec2 middle{(a.x + b.x) / 2.0, (a.y + b.y) / 2.0};
+    const auto onRing = [&](const WallRing& ring) -> const WallEdge* {
+        const std::size_t n = std::min(ring.points.size(), ring.edges.size());
+        for (std::size_t i = 0; i < n; ++i) {
+            if (!ring.edges[i].side) continue;
+            const Vec2 p = ring.points[i];
+            const Vec2 q = ring.points[(i + 1) % ring.points.size()];
+            const std::optional<Vec2> dir = edgeDirection(p, q);
+            if (!dir || std::hypot(dir->x - along->x, dir->y - along->y) > kSurfaceTurnTolerance) continue;
+            const double across = (middle.x - p.x) * dir->y - (middle.y - p.y) * dir->x;
+            const double t = (middle.x - p.x) * dir->x + (middle.y - p.y) * dir->y;
+            if (std::fabs(across) > kSurfaceLineTolerance) continue;
+            if (t < -kSurfaceLineTolerance || t > distance(p, q) + kSurfaceLineTolerance) continue;
+            return &ring.edges[i];
+        }
+        return nullptr;
+    };
+    for (const WallSolid& solid : floor.wallSolids) {
+        const double level = top ? floor.elevation + solid.height : floor.elevation;
+        if (std::fabs(level - z) > kSurfaceLineTolerance) continue;
+        if (const WallEdge* found = onRing(solid.outline)) return found;
+        for (const WallRing& hole : solid.holes) {
+            if (const WallEdge* found = onRing(hole)) return found;
+        }
+    }
+    return nullptr;
+}
+
+// The materials of a floor of the plan, or null.
+const FloorMaterials* materialsOf(const BuildPlan& plan, const Id& floor)
+{
+    const auto it = std::find_if(plan.floorMaterials.begin(), plan.floorMaterials.end(),
+                                 [&floor](const FloorMaterials& m) { return m.floor == floor; });
+    return it == plan.floorMaterials.end() ? nullptr : &*it;
+}
+
+// Works out how the side faces of the slab above floor index meet the walls below and above it. An edge face that
+// lies in the plane of a wall face takes that wall's slot, the wall below first, so the outside reads as one wall
+// across the floor line and the build leaves that join unrounded.
+std::vector<SlabPolygonJoins> slabJoins(const BuildPlan& plan, std::size_t index)
+{
+    const FloorBuild& floor = plan.floors[index];
+    const SlabBuild& slab = floor.slab;
+    const FloorBuild* above = nullptr;
+    for (const FloorBuild& other : plan.floors) {
+        if (&other != &floor && std::fabs(other.elevation - slab.top) <= kSurfaceLineTolerance) {
+            above = &other;
+            break;
+        }
+    }
+    const FloorMaterials* belowMaterials = materialsOf(plan, floor.id);
+    const FloorMaterials* aboveMaterials = above ? materialsOf(plan, above->id) : nullptr;
+    const auto ringJoins = [&](const std::vector<Vec2>& ring, const std::vector<SlabSide>& sides) {
+        std::vector<SlabFaceJoin> out(ring.size());
+        for (std::size_t i = 0; i < ring.size() && i < sides.size(); ++i) {
+            if (sides[i] != SlabSide::Edge) continue;
+            const Vec2 a = ring[i];
+            const Vec2 b = ring[(i + 1) % ring.size()];
+            if (const WallEdge* wall = flushWallEdge(floor, a, b, slab.bottom, true)) {
+                out[i].flushBottom = true;
+                out[i].slot = edgeSlot(*wall, belowMaterials);
+            }
+            if (above) {
+                if (const WallEdge* wall = flushWallEdge(*above, a, b, slab.top, false)) {
+                    out[i].flushTop = true;
+                    if (out[i].slot.empty()) out[i].slot = edgeSlot(*wall, aboveMaterials);
+                }
+            }
+        }
+        return out;
+    };
+    std::vector<SlabPolygonJoins> out;
+    for (std::size_t p = 0; p < slab.polygons.size() && p < slab.sides.size(); ++p) {
+        const WorldPolygon& polygon = slab.polygons[p];
+        const SlabPolygonSides& sides = slab.sides[p];
+        SlabPolygonJoins joins;
+        joins.outline = ringJoins(polygon.outline, sides.outline);
+        for (std::size_t h = 0; h < polygon.holes.size(); ++h) {
+            joins.holes.push_back(ringJoins(polygon.holes[h], h < sides.holes.size() ? sides.holes[h] : std::vector<SlabSide>{}));
+        }
+        out.push_back(std::move(joins));
+    }
+    return out;
+}
+
+// The joins of a slab as the worker reads them: for each ring edge the wall slot (null when no wall face meets it)
+// and whether a wall face meets its bottom and its top.
+Json slabJoinsJson(const std::vector<SlabPolygonJoins>& list)
+{
+    const auto ring = [](const std::vector<SlabFaceJoin>& joins) {
+        Json out = Json::array();
+        for (const SlabFaceJoin& join : joins) {
+            Json face = Json::object();
+            face["slot"] = textOrNull(join.slot);
+            face["flush_bottom"] = join.flushBottom;
+            face["flush_top"] = join.flushTop;
+            out.push_back(std::move(face));
+        }
+        return out;
+    };
+    Json out = Json::array();
+    for (const SlabPolygonJoins& joins : list) {
+        Json holes = Json::array();
+        for (const std::vector<SlabFaceJoin>& h : joins.holes) holes.push_back(ring(h));
+        Json entry = Json::object();
+        entry["outline"] = ring(joins.outline);
+        entry["holes"] = std::move(holes);
+        out.push_back(std::move(entry));
+    }
+    return out;
+}
+
 // The side names of the rings of every slab polygon.
 Json slabSidesJson(const std::vector<SlabPolygonSides>& list)
 {
@@ -285,8 +432,8 @@ Json slabSidesJson(const std::vector<SlabPolygonSides>& list)
     return out;
 }
 
-// A slab as the worker reads it.
-Json slabJson(const SlabBuild& s, const SlabMaterialIds& ids)
+// A slab as the worker reads it, with the joins of its side faces when they were worked out.
+Json slabJson(const SlabBuild& s, const SlabMaterialIds& ids, const std::vector<SlabPolygonJoins>* joins)
 {
     Json materials = Json::object();
     materials["edge"] = textOrNull(ids.edge);
@@ -302,6 +449,7 @@ Json slabJson(const SlabBuild& s, const SlabMaterialIds& ids)
     json["polygons"] = polygonsJson(s.polygons);
     json["undersides"] = polygonsJson(s.undersides);
     json["sides"] = slabSidesJson(s.sides);
+    if (joins) json["side_faces"] = slabJoinsJson(*joins);
     json["tops"] = polygonsJson(s.tops);
     json["materials"] = std::move(materials);
     json["slots"] = std::move(slots);
@@ -573,7 +721,7 @@ Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::
                const GeneratorFloorBuild* generators, const MaterialUsable& usable, const FloorFinish* finish,
                const std::vector<BuildPart>* parts, const std::vector<StripLight>* lights,
                const std::vector<RailingAssetPlacement>* railingAssets, const std::vector<PartAssetPlacement>* partAssets,
-               const std::vector<WallBreak>* wallBreaks)
+               const std::vector<WallBreak>* wallBreaks, const std::vector<SlabPolygonJoins>* slabFaceJoins)
 {
     Json solids = Json::array();
     for (const WallSolid& s : f.wallSolids) {
@@ -629,7 +777,7 @@ Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::
     json["openings"] = std::move(openings);
     json["rooms"] = std::move(rooms);
     json["items"] = std::move(items);
-    json["slab"] = slabJson(f.slab, materials ? materials->slab : SlabMaterialIds{});
+    json["slab"] = slabJson(f.slab, materials ? materials->slab : SlabMaterialIds{}, slabFaceJoins);
     Json stairs = Json::array();
     for (std::size_t i = 0; i < f.stairs.size(); ++i) {
         stairs.push_back(stairJson(f.stairs[i], materials && i < materials->stairs.size() ? &materials->stairs[i] : nullptr));
@@ -2295,6 +2443,7 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
         const auto generators = std::find_if(plan.generators.floors.begin(), plan.generators.floors.end(),
                                              [&f](const GeneratorFloorBuild& g) { return g.floor == f.id; });
         const auto finish = std::find_if(plan.finish.begin(), plan.finish.end(), [&f](const FloorFinish& x) { return x.floor == f.id; });
+        const std::vector<SlabPolygonJoins> joins = slabJoins(plan, index);
         floors.push_back(floorJson(f, it == plan.floorMaterials.end() ? nullptr : &*it, collision,
                                    generators == plan.generators.floors.end() ? nullptr : &*generators, usable,
                                    finish == plan.finish.end() ? nullptr : &*finish,
@@ -2302,7 +2451,7 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
                                    index < plan.stripLights.size() ? &plan.stripLights[index] : nullptr,
                                    index < plan.railingAssets.size() ? &plan.railingAssets[index] : nullptr,
                                    index < plan.partAssets.size() ? &plan.partAssets[index] : nullptr,
-                                   index < plan.wallBreaks.size() ? &plan.wallBreaks[index] : nullptr));
+                                   index < plan.wallBreaks.size() ? &plan.wallBreaks[index] : nullptr, &joins));
     }
     params["floors"] = std::move(floors);
     if (!plan.siteParts.empty()) {
