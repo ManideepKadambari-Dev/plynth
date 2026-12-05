@@ -20,6 +20,8 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kTiny = 1e-9;
 constexpr int kClipperPrecision = 8;
+// Two wall directions whose cross product is smaller than this run on in one line.
+constexpr double kInLine = 1e-6;
 
 // Says whether two positions are the same place for practical purposes.
 bool samePlace(Vec2 a, Vec2 b)
@@ -125,6 +127,16 @@ void applyMitre(const Floor& floor, const Wall& wall, const Point& point, bool a
     if (dot(u1, u2) > std::cos(25.0 * kPi / 180.0)) return;
     const double otherHalf = other->thickness / 2.0;
     const Vec2 corner = positionOf(point);
+
+    // A curved wall that runs on in line into the other (the arcs of a round room) is cut square at the point, so
+    // the two meet face to face. A plain end would stand out of the curve as a small square post at every join.
+    if (std::fabs(u1.x * u2.y - u1.y * u2.x) < kInLine && (curve.curved || otherCurve.curved)) {
+        const Vec2 wallWay = atStart ? u1 : Vec2{-u1.x, -u1.y};
+        end.mitred = true;
+        end.right = plus(corner, rightOf(wallWay), half);
+        end.left = plus(corner, rightOf(wallWay), -half);
+        return;
+    }
 
     // Seen along a path that comes in along this wall and leaves along the other.
     const Vec2 in{-u1.x, -u1.y};

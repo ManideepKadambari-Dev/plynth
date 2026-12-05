@@ -17,6 +17,10 @@ MIN_LENGTH = 1e-6
 SAME_POINT = 1e-9
 # A face whose normal is within 45 degrees of straight up or down counts as flat for the along UVs.
 FLAT_LIMIT = math.sqrt(0.5)
+# Part kinds whose sweeps are round (the rounded fronts and rolls of thatch): their faces are shaded smooth where
+# they meet at less than ROUND_ANGLE, so a front reads as one rounded surface round the whole roof.
+ROUND_KINDS = {"roof_thatch"}
+ROUND_ANGLE = math.radians(30.0)
 
 # The neutral looks of the surfaces parts use (base color, roughness, metallic, alpha), added to the build's
 # neutral looks when the step is loaded, so a slot without a material shows its own look instead of a wall's.
@@ -110,6 +114,8 @@ def make_part(ctx, part, collection):
         if not plain and not swept:
             raise ValueError("it has no faces")
         bm.normal_update()
+        if part.get("plynth_kind") in ROUND_KINDS:
+            smooth_round(swept)
         if part["uv"] == "along":
             direction = along_direction(part)
             for face in plain:
@@ -216,6 +222,19 @@ def add_sweep(bm, sweep, slot, uv):
             loop[uv].uv = (u, v)
         faces.append(made)
     return faces
+
+
+# Shades swept faces smooth: an edge between two of them that meet at less than ROUND_ANGLE stays soft, every other
+# edge of theirs stays hard, so the ends and the bottom of a front keep their corners.
+def smooth_round(faces):
+    own = set(faces)
+    for face in faces:
+        face.smooth = True
+    for face in faces:
+        for edge in face.edges:
+            linked = edge.link_faces
+            edge.smooth = (len(linked) == 2 and linked[0] in own and linked[1] in own
+                           and linked[0].normal.angle(linked[1].normal, math.pi) < ROUND_ANGLE)
 
 
 # Returns the level unit direction the along UVs run in: that of the longest prism side, else of the longest

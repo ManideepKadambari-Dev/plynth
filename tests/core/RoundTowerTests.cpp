@@ -8,6 +8,7 @@
 #include <plynth/core/Geometry.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/RoundTowers.h>
+#include <plynth/core/Storeys.h>
 #include <plynth/core/Trim.h>
 #include <plynth/core/WallGeometry.h>
 
@@ -15,6 +16,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -67,6 +69,20 @@ std::vector<const Wall*> towerWalls(const Floor& floor, const RoundTowerFloorIds
     return out;
 }
 
+
+// Says whether a ring turns one way only, with no inward step, whichever way it runs.
+bool convex(const std::vector<Vec2>& ring)
+{
+    const double sign = signedArea(ring) > 0.0 ? 1.0 : -1.0;
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+        const Vec2 a = ring[i];
+        const Vec2 b = ring[(i + 1) % ring.size()];
+        const Vec2 c = ring[(i + 2) % ring.size()];
+        const double turn = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+        if (sign * turn < -1e-9) return false;
+    }
+    return true;
+}
 }
 
 TEST_CASE("a round tower is refused for numbers or floors out of range", "[core][tower]")
@@ -377,4 +393,64 @@ TEST_CASE("a three storey round tower with windows, cladding and a dome builds c
         }
     }
     CHECK(clad);
+}
+
+TEST_CASE("the arcs of a round tower meet face to face, with no post standing out at a join", "[core][tower][curve]")
+{
+    for (const int arcs : {2, 3, 4, 8, 16}) {
+        for (const double radius : {0.8, 3.0}) {
+            INFO(arcs << " arcs, radius " << radius);
+            Project p = towerProject(1);
+            AddRoundTowerCommand add(towerOver(p, 0, radius, arcs));
+            test::requireOk(add.apply(p));
+            const Floor& floor = p.plan.floors[0];
+
+            const std::vector<PlanArea> footprint = floorFootprint(floor);
+            REQUIRE(footprint.size() == 1);
+            CHECK(convex(footprint[0].outline));
+            REQUIRE(footprint[0].holes.size() == 1);
+            CHECK(convex(footprint[0].holes[0]));
+            for (const Vec2& q : footprint[0].outline) {
+                CHECK(std::hypot(q.x - 5.0, q.y - 4.0) >= radius + 0.15 - 1e-9);
+            }
+
+            const std::vector<WallSolid> solids = wallSolids(floor);
+            REQUIRE(solids.size() == 1);
+            CHECK(convex(solids[0].outline.points));
+            for (const WallRing& hole : solids[0].holes) CHECK(convex(hole.points));
+
+            // Each arc's own outline ends square across the wall at its two points.
+            for (const Wall& wall : floor.walls) {
+                const std::vector<std::vector<Vec2>> bands = wallOutline(floor, wall);
+                REQUIRE(bands.size() == 1);
+                for (const Vec2& q : bands[0]) {
+                    const double r = std::hypot(q.x - 5.0, q.y - 4.0);
+                    CHECK(r >= radius - 0.15 - 1e-9);
+                    CHECK(r <= (radius + 0.15) / std::cos(kArcMaxSegmentAngle / 2.0) + 1e-9);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("straight walls that run on in line keep their plain ends", "[core][tower][curve]")
+{
+    Project p = makeNewProject();
+    Floor& floor = p.plan.floors[0];
+    floor.points.push_back(Point{"a", 0.0, 0.0});
+    floor.points.push_back(Point{"b", 3.0, 0.0});
+    floor.points.push_back(Point{"c", 6.0, 0.0});
+    Wall first;
+    first.id = "w1";
+    first.from = "a";
+    first.to = "b";
+    first.thickness = 0.2;
+    Wall second = first;
+    second.id = "w2";
+    second.from = "b";
+    second.to = "c";
+    floor.walls = {first, second};
+    double reach = -1e9;
+    for (const Vec2& q : wallOutline(floor, floor.walls[0]).front()) reach = std::max(reach, q.x);
+    CHECK(reach == Approx(3.1).margin(1e-9));
 }

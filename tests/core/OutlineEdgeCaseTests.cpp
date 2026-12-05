@@ -2480,14 +2480,29 @@ struct SeedBuilding {
     std::string label;
 };
 
-// Makes one building of a family from its seed, not yet turned. index is its place in the sweep.
-SeedBuilding seedBuilding(Kind kind, std::uint32_t own, int i)
+// The roof types added after 0.4.2. The seeded sweeps turn through the others only, in their order, so every seed
+// keeps the type it had in 0.4.2; the types added since have a sweep of their own.
+const std::vector<std::string> kLaterRoofTypes{"cone"};
+
+// The roof types the seeded sweeps turn through: the registered types less kLaterRoofTypes.
+std::vector<std::string> seedRoofTypes()
+{
+    std::vector<std::string> out;
+    for (const std::string& id : roofTypeIds()) {
+        if (std::find(kLaterRoofTypes.begin(), kLaterRoofTypes.end(), id) == kLaterRoofTypes.end()) out.push_back(id);
+    }
+    return out;
+}
+
+// Makes one building of a family from its seed, not yet turned. index is its place in the sweep. The roof type is
+// the seed's own from seedRoofTypes, or only when it is given.
+SeedBuilding seedBuilding(Kind kind, std::uint32_t own, int i, const std::string& only = {})
 {
     static constexpr double kPitches[] = {5.0, 20.0, 30.0, 30.0, 45.0, 75.0};
     static constexpr double kOverhangs[] = {0.0, 0.3, 0.3, 0.6};
     static constexpr double kSlabs[] = {0.05, 0.1, 0.2, 0.3};
     static constexpr int kAngles[] = {0, 5, 20, 30, 45, 50, 80, 90, 180, 270};
-    const std::vector<std::string> types = roofTypeIds();
+    const std::vector<std::string> types = seedRoofTypes();
     Dice dice(own);
     const double d = dice.offset();
     Plan plan = randomShape(kind, dice, d);
@@ -2498,7 +2513,7 @@ SeedBuilding seedBuilding(Kind kind, std::uint32_t own, int i)
             for (Wall& wall : floor.walls) wall.bulge = -wall.bulge;
         }
     }
-    const std::string& type = types[static_cast<std::size_t>(i) % types.size()];
+    const std::string type = only.empty() ? types[static_cast<std::size_t>(i) % types.size()] : only;
     plan.roof.type = type;
     plan.roof.pitch = kPitches[dice.below(6)];
     plan.roof.overhang = kOverhangs[dice.below(4)];
@@ -2528,9 +2543,9 @@ SeedBuilding seedBuilding(Kind kind, std::uint32_t own, int i)
 }
 
 // Builds one building of a family from its seed and judges it by the rules. index is its place in the sweep.
-void checkSeed(Report& r, Kind kind, std::uint32_t own, int i)
+void checkSeed(Report& r, Kind kind, std::uint32_t own, int i, const std::string& only = {})
 {
-    SeedBuilding building = seedBuilding(kind, own, i);
+    SeedBuilding building = seedBuilding(kind, own, i, only);
     turn(building.plan, building.angle, building.place);
     r.begin(building.label);
     audit(r, building.plan, kind != Kind::Corners);
@@ -2562,6 +2577,21 @@ void checkNamedSeeds(const std::vector<std::uint32_t>& seeds)
     }
 }
 
+}
+
+TEST_CASE("edge cases seeded sweep of the roof types added after 0.4.2", "[core][edges][cone]")
+{
+    // The first buildings of every family again, each with every later type in place of its own.
+    REQUIRE_FALSE(kLaterRoofTypes.empty());
+    for (const std::string& type : kLaterRoofTypes) {
+        REQUIRE(findRoofType(type) != nullptr);
+        Report r;
+        for (int k = 0; k <= static_cast<int>(Kind::Corners); ++k) {
+            const std::uint32_t first = 11000 + 1000 * static_cast<std::uint32_t>(k);
+            for (int i = 0; i < 40; ++i) checkSeed(r, static_cast<Kind>(k), first + static_cast<std::uint32_t>(i), i, type);
+        }
+        requireNone(r);
+    }
 }
 
 TEST_CASE("edge cases seeded sweep of setbacks", "[core][edges]")

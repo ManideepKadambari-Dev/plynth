@@ -80,6 +80,36 @@ class CleanFacesTests(BuildTest):
                 self.assertGreaterEqual(len(obj.data.polygons), 2)
                 self.assertAlmostEqual(area_of(obj), 12.0, places=6)
 
+    # A triangle with no area, its tip on the long edge of the triangle beside it, is unfolded by turning that edge:
+    # both triangles then have area and the total is the same.
+    def test_unfolds_a_flat_triangle(self):
+        bm = bmesh.new()
+        try:
+            a, b, v, c = (bm.verts.new(p) for p in ((0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (2.0, 0.0, 0.0), (2.0, 3.0, 0.0)))
+            bm.faces.new([b, a, v])
+            bm.faces.new([a, b, c])
+            bm.normal_update()
+            self.assertEqual(clean_faces.unfold_slivers(bm), 1)
+            for face in bm.faces:
+                self.assertGreater(face.calc_area(), 1.0)
+                points = [vert.co for vert in face.verts]
+                self.assertLessEqual(clean_faces.thinness(*points), clean_faces.SLIVER_RATIO)
+            self.assertAlmostEqual(sum(face.calc_area() for face in bm.faces), 6.0, places=9)
+        finally:
+            bm.free()
+
+    # A sliver whose neighbour has another material is left as it is.
+    def test_keeps_a_sliver_across_materials(self):
+        bm = bmesh.new()
+        try:
+            a, b, v, c = (bm.verts.new(p) for p in ((0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (2.0, 0.0, 0.0), (2.0, 3.0, 0.0)))
+            bm.faces.new([b, a, v]).material_index = 1
+            bm.faces.new([a, b, c])
+            bm.normal_update()
+            self.assertEqual(clean_faces.unfold_slivers(bm), 0)
+        finally:
+            bm.free()
+
     # A face bent by one degree is a shape and stays as it was.
     def test_keeps_a_bend(self):
         obj = flat_object("bent", bend=1.0)

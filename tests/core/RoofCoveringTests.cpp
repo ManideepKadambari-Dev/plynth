@@ -2,8 +2,11 @@
 
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/BuildParts.h>
+#include <plynth/core/Geometry.h>
 #include <plynth/core/RoofCoverings.h>
 #include <plynth/core/Roofs.h>
+#include <plynth/core/RoundTowers.h>
+#include <plynth/core/Storeys.h>
 #include <plynth/core/commands/RoofCommands.h>
 #include <plynth/core/commands/RoofCoveringCommands.h>
 
@@ -61,6 +64,27 @@ Project roundHut(bool thatched)
     project.plan.roof.pitch = 45.0;
     project.plan.roof.overhang = 0.5;
     if (thatched) project.plan.roof.covering = thatch();
+    return project;
+}
+
+// A project of one round tower of curved walls, radius 3 m and 0.3 m thick round (4, 4), with a thatched cone of
+// pitch 45 and overhang 0.3, as the round hut of the 0.4.3 pictures.
+Project thatchedTower(int arcs)
+{
+    Project project = makeNewProject();
+    RoundTower tower;
+    tower.centre = {4.0, 4.0};
+    tower.radius = 3.0;
+    tower.thickness = 0.3;
+    tower.arcs = arcs;
+    tower.fromFloor = project.plan.floors.front().id;
+    tower.toFloor = project.plan.floors.front().id;
+    AddRoundTowerCommand add(tower);
+    REQUIRE(add.apply(project).ok());
+    project.plan.roof.type = "cone";
+    project.plan.roof.pitch = 45.0;
+    project.plan.roof.overhang = 0.3;
+    project.plan.roof.covering = thatch(0.4, 0.15);
     return project;
 }
 
@@ -408,4 +432,56 @@ TEST_CASE("the roof covering command sets and clears the covering with undo", "[
     CHECK_FALSE(findRoofSection(project.plan, entry)->settings.covering.has_value());
     clear.undo(project);
     CHECK(findRoofSection(project.plan, entry)->settings.covering.has_value());
+}
+
+TEST_CASE("a thatched cone on a round tower rises to its pitch with no rolls between its segments", "[core][thatch][cone]")
+{
+    for (const int arcs : {2, 3, 4, 8, 16}) {
+        INFO(arcs << " arcs");
+        const Project project = thatchedTower(arcs);
+        const FloorRoofs roofs = floorRoofs(project.plan, 0, kOneLevel);
+        REQUIRE(roofs.roofs.size() == 1);
+        CHECK(roofs.roofs[0].type == "cone");
+        CHECK(roofs.problems.empty());
+
+        // The cone stands as high above its base as the pitch reaches over the outer face, about 3.15 m at 45
+        // degrees: no less than over the nearest straight segment of that face.
+        Project plain = project;
+        plain.plan.roof.covering.reset();
+        const std::vector<RoofFace> covering = facesOf(floorRoofs(plain.plan, 0, kOneLevel).roofs, RoofPart::Covering);
+        REQUIRE(covering.size() >= 16);
+        const double base = floorRise(project.plan.floors[0]);
+        CHECK(topOf(covering) <= base + 3.15 + 1e-6);
+        CHECK(topOf(covering) >= base + 3.0 * std::cos(kArcMaxSegmentAngle / 2.0) + 0.15 - 1e-6);
+
+        // One smooth rounded front round the eaves, one section for each segment, and no ridge or hip roll: the
+        // segments meet far below the roll angle.
+        const PartOutput out = coveringParts(project);
+        REQUIRE(out.parts.size() == 1);
+        const BuildPart& part = out.parts[0];
+        CHECK(part.faces.size() == covering.size());
+        REQUIRE(part.sweeps.size() == 1);
+        CHECK(part.sweeps[0].sweep.closed);
+        CHECK(part.sweeps[0].sweep.sections.size() == covering.size());
+        checkSweeps(part);
+    }
+}
+
+TEST_CASE("a point in the middle of a straight eave gets no section of the front", "[core][thatch]")
+{
+    // The 24 sided hut's eaves come with one extra point on a straight edge; the front still has one section for
+    // each corner.
+    const Project project = roundHut(true);
+    const PartOutput out = coveringParts(project);
+    REQUIRE(out.parts.size() == 1);
+    REQUIRE(out.parts[0].sweeps.size() == 1);
+    const std::vector<std::vector<Vec3>>& sections = out.parts[0].sweeps[0].sweep.sections;
+    CHECK(sections.size() == 24);
+    for (std::size_t i = 0; i < sections.size(); ++i) {
+        const Vec3 a = sections[(i + sections.size() - 1) % sections.size()].front();
+        const Vec3 b = sections[i].front();
+        const Vec3 c = sections[(i + 1) % sections.size()].front();
+        const double turn = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+        CHECK(std::fabs(turn) > 1e-4);
+    }
 }
