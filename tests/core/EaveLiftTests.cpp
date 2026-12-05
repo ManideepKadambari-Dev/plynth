@@ -444,9 +444,9 @@ TEST_CASE("every eave corner of a hip roof lifts by the same height", "[core][ea
         const std::optional<double> corner = coveringAt(lifted, x, y);
         REQUIRE(corner);
         CHECK(*corner == Approx(low + 0.8).margin(1e-6));
-        const std::optional<double> near = inward(x, y);
-        REQUIRE(near);
-        CHECK(*near == Approx(*first).margin(5e-3));
+        const std::optional<double> nearCorner = inward(x, y);
+        REQUIRE(nearCorner);
+        CHECK(*nearCorner == Approx(*first).margin(5e-3));
     }
 }
 
