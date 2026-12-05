@@ -398,7 +398,16 @@ TEST_CASE("a boarded window takes a library window through its frame and keeps i
         window.frame = id;
         plan = makeBuildPlan(p, source);
         CHECK(plan.finish[0].openingAssets.empty());
-        CHECK(problemsWith(plan, "missing_asset").size() + problemsWith(plan, "asset_broken").size() == 1);
+        // The fixture's sofas, chair and lamp item have no working asset in this library either, so only the
+        // problems about the window count here.
+        std::vector<BuildProblem> own;
+        for (const char* code : {"missing_asset", "asset_broken"}) {
+            for (const BuildProblem& problem : problemsWith(plan, code)) {
+                if (problem.object == window.id) own.push_back(problem);
+            }
+        }
+        REQUIRE(own.size() == 1);
+        CHECK(own[0].code == (std::string(id) == "lamp" ? "asset_broken" : "missing_asset"));
         opening = checkedJob(p, plan)["params"]["floors"][0]["openings"][1];
         CHECK_FALSE(opening.contains("asset"));
         CHECK(opening["fill"] == "boarded");

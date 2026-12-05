@@ -232,7 +232,8 @@ TEST_CASE("a gable roof gets rafters along its two eaves, square to them, fallin
 TEST_CASE("a hip roof leaves out rafters that would cross its hip lines", "[core][rafters]")
 {
     const std::vector<Seen> gable = rafters(*raftersOf(makeBuildPlan(house("gable"), {}), "roof"));
-    const BuildPart* part = raftersOf(makeBuildPlan(house("hip"), {}), "roof");
+    const BuildPlan plan = makeBuildPlan(house("hip"), {});
+    const BuildPart* part = raftersOf(plan, "roof");
     REQUIRE(part != nullptr);
     const std::vector<Seen> hip = rafters(*part);
     std::size_t alongX = 0;
@@ -249,7 +250,8 @@ TEST_CASE("a hip roof leaves out rafters that would cross its hip lines", "[core
 TEST_CASE("rafters follow lifted eaves up at the corners", "[core][rafters][eaves]")
 {
     const std::vector<Seen> plain = rafters(*raftersOf(makeBuildPlan(house("hip"), {}), "roof"));
-    const BuildPart* part = raftersOf(makeBuildPlan(house("hip", true, 0.8), {}), "roof");
+    const BuildPlan plan = makeBuildPlan(house("hip", true, 0.8), {});
+    const BuildPart* part = raftersOf(plan, "roof");
     REQUIRE(part != nullptr);
     const std::vector<Seen> lifted = rafters(*part);
     CHECK(lifted.size() == plain.size());
