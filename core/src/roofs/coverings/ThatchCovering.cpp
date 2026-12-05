@@ -31,6 +31,8 @@ constexpr double kRollSink = 0.4;
 constexpr double kMaxMitre = 3.0;
 // Two front edges whose directions differ by less than this (the sine of the angle) run straight on.
 constexpr double kStraightOn = 1e-5;
+// A front edge shorter than this, in metres, is a scrap left where the faces were cut and gets no section of its own.
+constexpr double kScrapFront = 1e-3;
 
 Vec3 plus(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 Vec3 minus(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
@@ -294,6 +296,13 @@ bool runsStraightOn(const ThatchSurface& surface, const EdgeUse& before, const E
     return dot(a, b) > 0.0 && lengthOf(cross(a, b)) < kStraightOn;
 }
 
+// Says whether a front edge is so short it is only a scrap left where the faces were cut, like the tenth of a
+// millimetre of eaves a cone face takes from its neighbour where a round tower's arcs meet.
+bool scrapFront(const ThatchSurface& surface, const EdgeUse& edge)
+{
+    return lengthOf(minus(surface.points[edge.to], surface.points[edge.from])) < kScrapFront;
+}
+
 // The rounded fronts along the eaves and verges: one sweep along each run of edges that have a fascia under them,
 // closed where a run goes all the way round.
 std::vector<PartSweep> frontSweeps(const ThatchSurface& surface, const std::vector<EdgeUse>& fronts, double round,
@@ -328,26 +337,28 @@ std::vector<PartSweep> frontSweeps(const ThatchSurface& surface, const std::vect
             e = next[e];
         }
         const bool closed = e == first && edges.size() >= 3;
+        // Scraps are left out, so the edges on either side of one meet in a single mitred section. An open run
+        // keeps its first edge, where its front starts.
+        std::vector<int> kept;
+        for (std::size_t k = 0; k < edges.size(); ++k) {
+            if ((k > 0 || closed) && scrapFront(surface, fronts[edges[k]])) continue;
+            kept.push_back(edges[k]);
+        }
         PartSweep sweep;
         sweep.slot = slot;
         sweep.sweep.closed = closed;
-        for (std::size_t k = 0; k < edges.size(); ++k) {
-            const EdgeUse& edge = fronts[edges[k]];
-            if ((k > 0 || closed) && runsStraightOn(surface, fronts[edges[k > 0 ? k - 1 : edges.size() - 1]], edge)) {
-                continue;
-            }
+        for (std::size_t k = 0; k < kept.size(); ++k) {
+            const EdgeUse& edge = fronts[kept[k]];
+            const EdgeUse* before = k > 0 ? &fronts[kept[k - 1]] : closed ? &fronts[kept.back()] : nullptr;
+            if (before && runsStraightOn(surface, *before, edge)) continue;
             const Vec3 out = outwardOf(surface, edge);
-            Vec3 at = out;
-            if (k > 0) {
-                at = mitreOf(outwardOf(surface, fronts[edges[k - 1]]), out);
-            } else if (closed) {
-                at = mitreOf(outwardOf(surface, fronts[edges.back()]), out);
-            }
+            const Vec3 at = before ? mitreOf(outwardOf(surface, *before), out) : out;
             sweep.sweep.sections.push_back(frontSection(surface, edge.from, at, round));
         }
-        if (!closed && !edges.empty()) {
+        if (!closed && !kept.empty()) {
             const EdgeUse& last = fronts[edges.back()];
-            sweep.sweep.sections.push_back(frontSection(surface, last.to, outwardOf(surface, last), round));
+            const Vec3 out = outwardOf(surface, fronts[kept.back()]);
+            sweep.sweep.sections.push_back(frontSection(surface, last.to, out, round));
         }
         if (sweep.sweep.sections.size() >= 2) sweeps.push_back(std::move(sweep));
     };

@@ -405,27 +405,33 @@ TEST_CASE("the arcs of a round tower meet face to face, with no post standing ou
             test::requireOk(add.apply(p));
             const Floor& floor = p.plan.floors[0];
 
+            // The footprint holds the tower's room as well, so it is one disc with no hole. The 1e-6 allows for the
+            // rounding of the polygon clipping.
             const std::vector<PlanArea> footprint = floorFootprint(floor);
             REQUIRE(footprint.size() == 1);
             CHECK(convex(footprint[0].outline));
-            REQUIRE(footprint[0].holes.size() == 1);
-            CHECK(convex(footprint[0].holes[0]));
+            CHECK(footprint[0].holes.empty());
             for (const Vec2& q : footprint[0].outline) {
-                CHECK(std::hypot(q.x - 5.0, q.y - 4.0) >= radius + 0.15 - 1e-9);
+                CHECK(std::hypot(q.x - 5.0, q.y - 4.0) >= radius + 0.15 - 1e-6);
             }
 
+            // The walls alone are a ring whose inner face turns one way only too.
             const std::vector<WallSolid> solids = wallSolids(floor);
             REQUIRE(solids.size() == 1);
             CHECK(convex(solids[0].outline.points));
-            for (const WallRing& hole : solids[0].holes) CHECK(convex(hole.points));
+            REQUIRE(solids[0].holes.size() == 1);
+            CHECK(convex(solids[0].holes[0].points));
 
-            // Each arc's own outline ends square across the wall at its two points.
+            // Each arc's own outline ends square across the wall at its two points. Between them the faces are
+            // straight segments, so a face corner lies at most half the wall over the cosine of half a segment
+            // from the centre line.
+            const double slack = 0.15 / std::cos(kArcMaxSegmentAngle / 2.0);
             for (const Wall& wall : floor.walls) {
                 const std::vector<std::vector<Vec2>> bands = wallOutline(floor, wall);
                 REQUIRE(bands.size() == 1);
                 for (const Vec2& q : bands[0]) {
                     const double r = std::hypot(q.x - 5.0, q.y - 4.0);
-                    CHECK(r >= radius - 0.15 - 1e-9);
+                    CHECK(r >= radius - slack - 1e-6);
                     CHECK(r <= (radius + 0.15) / std::cos(kArcMaxSegmentAngle / 2.0) + 1e-9);
                 }
             }
@@ -450,7 +456,35 @@ TEST_CASE("straight walls that run on in line keep their plain ends", "[core][to
     second.from = "b";
     second.to = "c";
     floor.walls = {first, second};
+    const std::vector<std::vector<Vec2>> bands = wallOutline(floor, floor.walls[0]);
+    REQUIRE(bands.size() == 1);
     double reach = -1e9;
-    for (const Vec2& q : wallOutline(floor, floor.walls[0]).front()) reach = std::max(reach, q.x);
+    for (const Vec2& q : bands[0]) reach = std::max(reach, q.x);
+    CHECK(reach == Approx(3.1).margin(1e-9));
+}
+
+TEST_CASE("a straight wall that runs on in line into a curved wall keeps its plain end", "[core][tower][curve]")
+{
+    Project p = makeNewProject();
+    Floor& floor = p.plan.floors[0];
+    floor.points = {Point{"a", 0.0, 0.0}, Point{"b", 3.0, 0.0}, Point{"c", 3.0, 4.0}};
+    Wall straight;
+    straight.id = "w1";
+    straight.from = "a";
+    straight.to = "b";
+    straight.thickness = 0.2;
+    Wall bent = straight;
+    bent.id = "w2";
+    bent.from = "b";
+    bent.to = "c";
+    // A half circle that leaves b along the straight wall, whichever side the sign of the bulge puts it on.
+    bent.bulge = tangentAlong(curveBetween({3.0, 0.0}, {3.0, 4.0}, 2.0), 0.0).x > 0.0 ? 2.0 : -2.0;
+    floor.walls = {straight, bent};
+    REQUIRE(tangentAlong(wallCurve(floor, floor.walls[1]), 0.0).x == Approx(1.0).margin(1e-9));
+
+    const std::vector<std::vector<Vec2>> bands = wallOutline(floor, floor.walls[0]);
+    REQUIRE(bands.size() == 1);
+    double reach = -1e9;
+    for (const Vec2& q : bands[0]) reach = std::max(reach, q.x);
     CHECK(reach == Approx(3.1).margin(1e-9));
 }
