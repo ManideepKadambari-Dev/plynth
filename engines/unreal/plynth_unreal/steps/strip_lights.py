@@ -47,9 +47,8 @@ def three(value):
     return [float(n) for n in value]
 
 
-# Reads the strip pieces of the gameplay data file: the lights with kind "strip". A piece with missing or broken
-# values is left out with a warning. Raises import_failed when the file cannot be read.
-def read_strips(path):
+# Returns the lights listed in the gameplay data file. Raises import_failed when the file cannot be read.
+def read_lights(path):
     try:
         with open(path, "r", encoding="utf-8") as handle:
             data = json.load(handle)
@@ -57,8 +56,14 @@ def read_strips(path):
         raise LinkError("import_failed", "The gameplay data file %s could not be read: %s" % (path, error))
     if not isinstance(data, dict) or data.get("format") != GAMEPLAY_FORMAT or not isinstance(data.get("lights"), list):
         raise LinkError("import_failed", "The gameplay data file %s is not a Plynth gameplay file." % path)
+    return data["lights"]
+
+
+# Reads the strip pieces of the gameplay data file: the lights with kind "strip". A piece with missing or broken
+# values is left out with a warning. Raises import_failed when the file cannot be read.
+def read_strips(path):
     strips = []
-    for light in data["lights"]:
+    for light in read_lights(path):
         if not isinstance(light, dict) or light.get("kind") != "strip":
             continue
         start, end, facing = three(light.get("start")), three(light.get("end")), three(light.get("facing"))
@@ -195,9 +200,10 @@ def run(ctx):
             ctx.result.actor(label, "", action)
 
 
-# Spawns a rect light with the label, the lights tag and the building's outliner folder.
-def spawn_light(ctx, label, tag, location, rotation):
-    actor = ue.actors().spawn_actor_from_class(unreal.RectLight, location, rotation)
+# Spawns a light, a rect light unless another class is given, with the label, the tag and the building's
+# outliner folder.
+def spawn_light(ctx, label, tag, location, rotation, light_class=None):
+    actor = ue.actors().spawn_actor_from_class(light_class or unreal.RectLight, location, rotation)
     if actor is None:
         raise LinkError("level_failed", "Unreal Engine could not place the light %s in the level." % label)
     actor.set_actor_label(label)

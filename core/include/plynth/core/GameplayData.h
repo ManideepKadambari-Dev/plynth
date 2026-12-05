@@ -39,8 +39,19 @@ struct GameplayStrip {
     bool operator==(const GameplayStrip&) const = default;
 };
 
+// A spot light the build made (BuildParts.h SpotLight), such as a downlight of a ceiling fixture: shining the unit
+// direction facing, angle the full cone in degrees, power in watts, colour as red, green and blue from 0 to 1.
+struct GameplaySpot {
+    Vec3 facing;
+    double angle = 0.0;
+    double power = 0.0;
+    Vec3 colour;
+
+    bool operator==(const GameplaySpot&) const = default;
+};
+
 // A light marker, or with strip set a piece of a light strip: kind "strip" in the file, position the middle of
-// the piece, and kind is then not used.
+// the piece, and kind is then not used. With spot set it is a spot light: kind "spot", position where the lamp is.
 struct GameplayLight {
     Id id;
     Id floor;
@@ -48,6 +59,7 @@ struct GameplayLight {
     LightKind kind = LightKind::Ceiling;
     Vec3 position;
     std::optional<GameplayStrip> strip;
+    std::optional<GameplaySpot> spot;
 
     bool operator==(const GameplayLight&) const = default;
 };
@@ -130,6 +142,10 @@ std::vector<GameplayLight> planLights(const Plan& plan);
 // The strip lights the build made (BuildPlan::stripLights, one list per floor in plan order) as gameplay lights,
 // one per piece, with the room that holds the middle of the piece on the plan, or none.
 std::vector<GameplayLight> planStripLights(const Plan& plan, const std::vector<std::vector<StripLight>>& lights);
+
+// The spot lights the build made (BuildPlan::spotLights, one list per floor in plan order) as gameplay lights, one
+// per lamp, with the room under the lamp on the plan, or none.
+std::vector<GameplayLight> planSpotLights(const Plan& plan, const std::vector<std::vector<SpotLight>>& lights);
 
 // The data as the gameplay file's JSON.
 Json gameplayToJson(const GameplayData& data);

@@ -5326,7 +5326,7 @@ plynth export kit off
 
 ### export gameplay
 
-Shows or changes the gameplay data switch. The gameplay data belongs to the Unreal Engine link, so the switch is saved as `links.unreal.gameplay` in `export-options.json`, and plain export does not write the file. With it on, the Unreal Engine link sends `<Name>_gameplay.json` with the room volumes, the door positions and the light positions of the last build, for game logic in Unreal. Plynth writes it from the built plan, with no extra Blender step.
+Shows or changes the gameplay data switch. The gameplay data belongs to the Unreal Engine link, so the switch is saved as `links.unreal.gameplay` in `export-options.json`, and plain export does not write the file. With it on, the Unreal Engine link sends `<Name>_gameplay.json` with the room volumes, the door positions and the light positions of the last build, for game logic in Unreal. Every downlight of a ceiling fixture set is listed as a light of kind `spot` with its facing, cone angle, power and colour, and the Unreal Engine link places one spot light for each. Plynth writes it from the built plan, with no extra Blender step.
 
 ```
 plynth export gameplay
