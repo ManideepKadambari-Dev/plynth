@@ -1045,6 +1045,7 @@
         "asset": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
         "location": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
         "rotation_z": { "type": "number" },
+        "rotation_x": { "description": "Radians about the asset's own x, applied before rotation_z. Left out when 0.", "type": "number" },
         "scale": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0 } },
         "materials": {
           "type": "array",
@@ -1234,6 +1235,19 @@
         }
       },
       "description": "A build part (core/include/plynth/core/BuildParts.h, schema/blender-job-parts.schema.json): one object made from its prisms, faces and sweeps, each face in the material of its slot, with collision meshes <object>_Collision_<NN> from its pieces and hulls."
+    },
+    "spotLight": {
+      "type": "object",
+      "required": ["id", "position", "facing", "power", "angle", "colour"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
+        "position": { "$ref": "#/definitions/xyz" },
+        "facing": { "$ref": "#/definitions/xyz" },
+        "power": { "description": "Watts.", "type": "number", "minimum": 0 },
+        "angle": { "description": "Degrees, the full cone.", "type": "number", "exclusiveMinimum": 0, "maximum": 180 },
+        "colour": { "$ref": "#/definitions/xyz" }
+      }
     },
     "stripLight": {
       "type": "object",
@@ -1432,6 +1446,7 @@
               "index": { "type": "integer", "minimum": 0 },
               "section": { "description": "The roof section entry that applies, or null for the plan's default.", "oneOf": [{ "$ref": "#/definitions/planId" }, { "type": "null" }] },
               "type": { "description": "The roof type built.", "type": "string", "minLength": 1 },
+              "covering": { "description": "The roof covering type (core/include/plynth/core/RoofCoverings.h) that replaces the plain covering and fascia. Left out for the type's plain covering.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
               "faces": {
                 "type": "array",
                 "items": {
@@ -1501,6 +1516,7 @@
         "lights": { "description": "Point lights at the light markers. Missing when there is none.", "type": "array", "items": { "$ref": "#/definitions/finishLight" } },
         "parts": { "description": "The floor's build parts. Missing when there is none.", "type": "array", "items": { "$ref": "#/definitions/buildPart" } },
         "strip_lights": { "description": "The floor's strip lights. Missing when there is none.", "type": "array", "items": { "$ref": "#/definitions/stripLight" } },
+        "spot_lights": { "description": "The floor's spot lights, such as the downlights of ceiling fixtures (BuildParts.h SpotLight). Missing when there is none.", "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/spotLight" } },
         "part_assets": { "description": "Catalog assets that replace parts or roles of parts (core/include/plynth/core/PartAssets.h, schema/blender-job-part-assets.schema.json). Each asset is in the job's assets list. Missing when there is none.", "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/partAssetPlacement" } },
         "wall_breaks": {
           "description": "Cutters of a ruin's broken walls (core/include/plynth/core/Ruins.h), shaped like an opening cutter and cut from the walls the same way. Missing when there is none.",

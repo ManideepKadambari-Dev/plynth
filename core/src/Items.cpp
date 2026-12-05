@@ -660,4 +660,10 @@ std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& loo
     return all;
 }
 
+// The floor's ceiling height, less the false ceiling's drop.
+double roomCeilingUnderside(const Floor& floor, const Room& room)
+{
+    return floor.ceilingHeight - (room.falseCeiling ? room.falseCeiling->drop : 0.0);
+}
+
 }

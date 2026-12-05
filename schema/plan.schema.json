@@ -51,7 +51,8 @@
       "type": "array",
       "items": { "$ref": "#/definitions/surfaceUv" },
       "default": []
-    }
+    },
+    "interior_style": { "description": "Optional. The id of the interior style last applied to the whole building (an <id>.interior.json file). Written only when set.", "$ref": "#/definitions/name" }
   },
   "definitions": {
     "id": {
@@ -135,7 +136,115 @@
         "awnings": { "description": "Awnings on walls of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/awning" }, "default": [] },
         "bands": { "description": "Bands and cornices along the outside faces of this floor's walls. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/band" }, "default": [] },
         "light_wells": { "description": "Light wells beside this floor, for a floor below ground. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/lightWell" }, "default": [] },
-        "bay_windows": { "description": "Bay windows standing out from walls of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/bayWindow" }, "default": [] }
+        "bay_windows": { "description": "Bay windows standing out from walls of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/bayWindow" }, "default": [] },
+        "voids": { "description": "Floor voids drawn on this floor: holes through its floor and up through every floor to to_floor, for double height rooms and atria. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/floorVoid" }, "default": [] },
+        "ceiling_fixtures": { "description": "Sets of ceiling fixtures in rooms of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/fixtureSet" }, "default": [] }
+      }
+    },
+    "floorVoid": {
+      "description": "A hole through the floor of this floor and the slab and ceiling below, up through every floor to to_floor (null: this floor only). A guard rail in railing_style stands on every floor it opens, along the free edges.",
+      "type": "object",
+      "required": ["id", "outline"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "outline": { "$ref": "#/definitions/outline" },
+        "to_floor": { "oneOf": [{ "$ref": "#/definitions/id" }, { "type": "null" }], "default": null },
+        "railing": { "type": "boolean", "default": true },
+        "railing_style": { "description": "A railing style.", "$ref": "#/definitions/name", "default": "glass" },
+        "railing_height": { "$ref": "#/definitions/positiveMetres", "default": 1.0 },
+        "railing_material": { "$ref": "#/definitions/optionalName", "default": null },
+        "glass_material": { "$ref": "#/definitions/optionalName", "default": null },
+        "post_asset": { "description": "Optional. Stands at every post place, role post.", "$ref": "#/definitions/partAsset" },
+        "panel_asset": { "description": "Optional. Fills each gap between posts, role panel.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "fixtureSet": {
+      "description": "A set of ceiling fixtures in one room. kind is an entry of the fixture kind registry (downlight, supply_vent, return_vent, linear_diffuser, sprinkler, smoke_detector, access_panel). layout: grid (spacing apart, edge_offset from the walls), edge (along the walls edge_offset in, spacing apart), count (count spread evenly), point (one at at).",
+      "type": "object",
+      "required": ["id", "room"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "room": { "$ref": "#/definitions/id" },
+        "kind": { "$ref": "#/definitions/name", "default": "downlight" },
+        "layout": { "enum": ["grid", "edge", "count", "point"], "default": "grid" },
+        "spacing": { "$ref": "#/definitions/positiveMetres", "default": 1.2 },
+        "count": { "type": "integer", "minimum": 0, "default": 4 },
+        "edge_offset": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.6 },
+        "at": { "oneOf": [{ "$ref": "#/definitions/xy" }, { "type": "null" }], "default": null },
+        "rotation": { "description": "Degrees.", "type": "number", "default": 0 },
+        "power": { "description": "Downlights: watts each. null: the kind's default.", "oneOf": [{ "type": "number", "minimum": 0 }, { "type": "null" }], "default": null },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. Stands at every fixture, role fixture.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "halfTimber": {
+      "description": "Timber framing on one face of a wall. side null: the face that looks into no room. pattern is an entry of the half-timber pattern registry (panels, braced, close_studding, cross). depth 0 is flush. top null: the wall's top.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "side": { "oneOf": [{ "enum": ["left", "right"] }, { "type": "null" }], "default": null },
+        "pattern": { "$ref": "#/definitions/name", "default": "braced" },
+        "spacing": { "$ref": "#/definitions/positiveMetres", "default": 1.2 },
+        "member_width": { "$ref": "#/definitions/positiveMetres", "default": 0.2 },
+        "depth": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.03 },
+        "bottom": { "$ref": "#/definitions/nonNegativeMetres", "default": 0 },
+        "top": { "oneOf": [{ "type": "number" }, { "type": "null" }], "default": null },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. Replaces every member, role bay, one per bay.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "logWall": {
+      "description": "The logs of a log wall. profile is round, square or d_shaped, notch saddle, dovetail or butt (registries). size is the log diameter or side and the wall's band, overhang how far logs stick out past a corner.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "profile": { "$ref": "#/definitions/name", "default": "round" },
+        "size": { "$ref": "#/definitions/positiveMetres", "default": 0.25 },
+        "overhang": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.3 },
+        "notch": { "$ref": "#/definitions/name", "default": "saddle" },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "corner_asset": { "description": "Optional. Covers each corner crossing, role corner.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "falseCeiling": {
+      "description": "A false ceiling drop metres below the room's ceiling. style is an entry of the false ceiling style registry (flat, stepped, cove, coffered). border is the width of the stepped or cove band, step how much higher the middle is, cove_light a hidden light strip in a cove, coffer_size the coffer size.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "style": { "$ref": "#/definitions/name", "default": "flat" },
+        "drop": { "$ref": "#/definitions/positiveMetres", "default": 0.3 },
+        "border": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.6 },
+        "step": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.1 },
+        "cove_light": { "type": "boolean", "default": true },
+        "coffer_size": { "$ref": "#/definitions/positiveMetres", "default": 1.2 },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. Replaces the false ceiling, role false_ceiling, rectangular rooms only.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "roofCovering": {
+      "description": "A roof covering other than the type's plain one. type is an entry of the covering registry (thatch). rounding is the radius of the rounded eaves, verges and ridge.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "$ref": "#/definitions/name", "default": "thatch" },
+        "thickness": { "$ref": "#/definitions/positiveMetres", "default": 0.35 },
+        "rounding": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.15 },
+        "material": { "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "exposedRafters": {
+      "description": "Rafter ends seen under a roof's overhang, spacing apart, width by depth, reaching tail past the fascia line.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "spacing": { "$ref": "#/definitions/positiveMetres", "default": 0.6 },
+        "width": { "$ref": "#/definitions/positiveMetres", "default": 0.075 },
+        "depth": { "$ref": "#/definitions/positiveMetres", "default": 0.2 },
+        "tail": { "$ref": "#/definitions/nonNegativeMetres", "default": 0 },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. Replaces each rafter, role rafter.", "$ref": "#/definitions/partAsset" }
       }
     },
     "partAsset": {
@@ -733,6 +842,10 @@
         "break_ratio": { "description": "The share of the run the lower slope covers on two pitch types.", "type": "number", "minimum": 0.1, "maximum": 0.9, "default": 0.5 },
         "ridge_offset": { "description": "Moves the ridge of a saltbox or the valley of a butterfly across the section, as a share of its width. 0 is the middle.", "type": "number", "minimum": -0.45, "maximum": 0.45, "default": 0 },
         "rise": { "description": "Metres. The height of a barrel, dome or bow roof, and of the glazed band of a clerestory.", "type": "number", "minimum": 0.1, "maximum": 10, "default": 1 },
+        "eave_lift": { "description": "Optional. Metres the eaves rise at the corners (gable, hip, dutch_gable). Written only when not 0.", "type": "number", "minimum": 0, "maximum": 1.5, "default": 0 },
+        "eave_curve": { "description": "Optional. The share of each eave edge the lift curves over. Written only with eave_lift.", "type": "number", "minimum": 0.1, "maximum": 0.5, "default": 0.3 },
+        "covering": { "description": "Optional. A covering that replaces the type's plain covering and fascia. Written only when set.", "$ref": "#/definitions/roofCovering" },
+        "rafters": { "description": "Optional. Rafter ends under the overhang. Written only when set.", "$ref": "#/definitions/exposedRafters" },
         "pitch": { "description": "Degrees above horizontal. Used by pitched types.", "type": "number", "minimum": 0, "maximum": 75, "default": 30 },
         "overhang": { "description": "How far the roof reaches past the outer wall faces. A flat roof with a parapet has none.", "type": "number", "minimum": 0, "maximum": 2, "default": 0.3 },
         "parapet": { "description": "Height of the low wall round a flat roof. 0 for none.", "type": "number", "minimum": 0, "maximum": 3, "default": 0.6 },
@@ -805,9 +918,11 @@
           "default": null
         },
         "cladding": { "type": "array", "items": { "$ref": "#/definitions/cladding" }, "default": [] },
-        "kind": { "description": "Optional. solid (the default, left out), open (an open wall bounds rooms and carries the slab and roof but no wall is built) or curtain (a glass grid with mullions, see curtain).", "enum": ["solid", "open", "curtain"], "default": "solid" },
+        "kind": { "description": "Optional. solid (the default, left out), open (an open wall bounds rooms and carries the slab and roof but no wall is built), curtain (a glass grid with mullions, see curtain) or log (stacked logs that cross at the corners, see log).", "enum": ["solid", "open", "curtain", "log"], "default": "solid" },
         "beam": { "description": "Optional, open walls only. Depth of a beam under the ceiling along the wall.", "$ref": "#/definitions/positiveMetres" },
-        "curtain": { "description": "Optional, curtain walls only. The grid; left out for the defaults.", "$ref": "#/definitions/curtainGrid" }
+        "curtain": { "description": "Optional, curtain walls only. The grid; left out for the defaults.", "$ref": "#/definitions/curtainGrid" },
+        "half_timber": { "description": "Optional. Timber framing on one face. Written only when set.", "$ref": "#/definitions/halfTimber" },
+        "log": { "description": "Optional, log walls only. The logs; left out for the defaults.", "$ref": "#/definitions/logWall" }
       }
     },
     "room": {
@@ -841,7 +956,9 @@
           "$ref": "#/definitions/optionalName",
           "default": null
         },
-        "dressing": { "description": "Set dressing rules add small props to the room.", "type": "boolean", "default": true }
+        "dressing": { "description": "Set dressing rules add small props to the room.", "type": "boolean", "default": true },
+        "false_ceiling": { "description": "Optional. A false ceiling below the room's ceiling. Written only when set.", "$ref": "#/definitions/falseCeiling" },
+        "interior_style": { "description": "Optional. The id of the interior style last applied to this room. Written only when set.", "$ref": "#/definitions/name" }
       }
     },
     "opening": {

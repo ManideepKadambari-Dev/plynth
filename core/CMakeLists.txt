@@ -209,6 +209,18 @@ add_library(plynth_core STATIC
     src/commands/LookSettingsCommands.cpp
     src/SurfaceUvs.cpp
     src/commands/BayWindowCommands.cpp
+    src/FloorVoids.cpp
+    src/commands/FloorVoidCommands.cpp
+    src/RoofCoverings.cpp
+    src/EaveLift.cpp
+    src/Rafters.cpp
+    src/HalfTimber.cpp
+    src/LogWalls.cpp
+    src/FalseCeilings.cpp
+    src/CeilingFixtures.cpp
+    src/commands/CeilingFixtureCommands.cpp
+    src/InteriorStyles.cpp
+    src/commands/InteriorStyleCommands.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)

@@ -31,6 +31,7 @@
 #include <set>
 #include <variant>
 #include "plynth/core/Columns.h"
+#include "plynth/core/FloorVoids.h"
 
 namespace plynth {
 
@@ -420,6 +421,7 @@ Json roofJson(const RoofBuild& r, const RoofMaterialIds* ids)
     json["section"] = textOrNull(r.section);
     json["type"] = r.type;
     json["faces"] = std::move(faces);
+    if (!r.covering.empty()) json["covering"] = r.covering;
     return json;
 }
 
@@ -1550,6 +1552,7 @@ Json partAssetsJson(const std::vector<PartAssetPlacement>& placements)
         entry["asset"] = p.build.asset;
         entry["location"] = xyz(p.build.location);
         entry["rotation_z"] = p.build.rotationZ;
+        if (p.rotationX != 0.0) entry["rotation_x"] = p.rotationX;
         entry["scale"] = xyz(p.build.scale);
         Json materials = Json::array();
         for (const ItemMaterialBuild& m : p.materials) {
@@ -1774,10 +1777,13 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         for (const StairBuild& own : build.stairs) {
             if (!own.toFloor.empty()) ceilingHoles.push_back(own.hole);
         }
+        FloorVoidHoles voidHoles = floorVoidHoles(project.plan, index, levels);
+        floorHoles.insert(floorHoles.end(), voidHoles.floorHoles.begin(), voidHoles.floorHoles.end());
+        ceilingHoles.insert(ceilingHoles.end(), voidHoles.ceilingHoles.begin(), voidHoles.ceilingHoles.end());
 
         for (const Opening& opening : floor.openings) {
             const Wall* host = findWall(floor, opening.wall);
-            const bool curtain = host && host->kind == WallKind::Curtain;
+            const bool curtain = host && wallBuildsOwnOpenings(*host);
             if (host && !isSolidWall(*host) && !curtain) continue;
             OpeningBuildResult made = openingBuild(floor, opening, level);
             if (!made.status.ok()) {

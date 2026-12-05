@@ -1,0 +1,238 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:interior-style:1",
+  "title": "Plynth interior style, version 1",
+  "description": "An interior style that sets the inside look of a room or of the whole building: floor, wall and ceiling materials, a false ceiling, ceiling fixture sets, the trim, the light level, look extras for the whole building (weathering, ruin amount, window fill) and the asset tags dressing prefers. A file is <id>.interior.json. The presets that ship with Plynth are in samples/styles/interiors/, the ones a user saves are in the styles/interiors folder of the library. Applied to a room, the trim and the building extras are not used.",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "id",
+    "name"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "const": "plynth-interior"
+    },
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "description": "Lower case letters, digits and _, starting with a letter. The file is named <id>.interior.json.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "maxLength": 64
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 400,
+      "default": ""
+    },
+    "materials": {
+      "description": "The materials put on the floor, walls and ceiling of each room. A surface left out stays as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "floor": {
+          "$ref": "#/definitions/materialId"
+        },
+        "wall": {
+          "$ref": "#/definitions/materialId"
+        },
+        "ceiling": {
+          "$ref": "#/definitions/materialId"
+        }
+      }
+    },
+    "false_ceiling": {
+      "description": "A false ceiling drop metres below the room's ceiling. style is an entry of the false ceiling style registry (flat, stepped, cove, coffered). border is the width of the stepped or cove band, step how much higher the middle is, cove_light a hidden light strip in a cove, coffer_size the coffer size.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "style": {
+          "$ref": "#/definitions/registryName",
+          "default": "flat"
+        },
+        "drop": {
+          "$ref": "#/definitions/positiveMetres",
+          "default": 0.3
+        },
+        "border": {
+          "$ref": "#/definitions/nonNegativeMetres",
+          "default": 0.6
+        },
+        "step": {
+          "$ref": "#/definitions/nonNegativeMetres",
+          "default": 0.1
+        },
+        "cove_light": {
+          "type": "boolean",
+          "default": true
+        },
+        "coffer_size": {
+          "$ref": "#/definitions/positiveMetres",
+          "default": 1.2
+        },
+        "material": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/materialId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      }
+    },
+    "fixtures": {
+      "description": "Ceiling fixture sets put in each room.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "layout": {
+            "enum": [
+              "grid",
+              "edge",
+              "count",
+              "point"
+            ],
+            "default": "grid"
+          },
+          "spacing": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 1.2
+          }
+        }
+      },
+      "default": []
+    },
+    "trim": {
+      "description": "What the style changes about each kind of trim. A field left out stays as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "skirting": {
+          "$ref": "#/definitions/trimKind"
+        },
+        "cornice": {
+          "$ref": "#/definitions/trimKind"
+        },
+        "casing": {
+          "$ref": "#/definitions/trimKind"
+        },
+        "sill": {
+          "$ref": "#/definitions/trimKind"
+        },
+        "railing": {
+          "$ref": "#/definitions/trimKind"
+        }
+      }
+    },
+    "light_level": {
+      "description": "A share of the usual light, 1 is as it is.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 4
+    },
+    "weathering": {
+      "description": "Whole building only. The look's weathering amount.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "ruin": {
+      "description": "Whole building only. The ruin amount, 0 for none.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "window_fill": {
+      "description": "Whole building only. An opening fill put on every window, for example boarded.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "dressing_tags": {
+      "description": "Asset tags dressing prefers besides the style's id.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "default": []
+    }
+  },
+  "definitions": {
+    "materialId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "maxLength": 128
+    },
+    "trimKind": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "profile": {
+          "description": "A trim profile id, built in or from the library.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "maxLength": 64
+        },
+        "height": {
+          "description": "Metres.",
+          "type": "number",
+          "minimum": 0.005,
+          "maximum": 0.5
+        },
+        "depth": {
+          "description": "Metres.",
+          "type": "number",
+          "minimum": 0.005,
+          "maximum": 0.5
+        }
+      }
+    },
+    "registryName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "maxLength": 64
+    },
+    "positiveMetres": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "nonNegativeMetres": {
+      "type": "number",
+      "minimum": 0
+    }
+  }
+}

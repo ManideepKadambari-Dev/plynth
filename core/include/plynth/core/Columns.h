@@ -100,6 +100,11 @@ Status checkOpenWall(const Wall& wall, const Floor& floor);
 // Whether a wall is built as a wall with faces, trim, collision and openings. False for an open wall.
 bool isSolidWall(const Wall& wall);
 
+// Whether a wall builds the openings on it itself, instead of the build's opening loop cutting them: true for a
+// curtain wall (its grid) and a log wall (course by course). Their openings are built uncut and never warned about as
+// on an open wall.
+bool wallBuildsOwnOpenings(const Wall& wall);
+
 // Whether a floor has a wall that is built as a wall.
 bool anySolidWall(const Floor& floor);
 
