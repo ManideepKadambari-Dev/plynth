@@ -122,4 +122,23 @@ Status saveUserInteriorStyle(const std::filesystem::path& userFolder, const std:
 // rest. All of them, in their order, when none is tagged with it or the style id is empty.
 std::vector<AssetChoice> assetsForStyle(const std::vector<AssetChoice>& choices, std::string_view styleId);
 
+// Puts a style on one room, or on every room and the building when room is empty, as one whole: either everything is
+// changed or the project is left as it was. Each room gets the materials the style sets, its false ceiling (none when
+// the style has none) and new fixture sets from its templates in place of the room's own; an asset swapped onto the
+// room's false ceiling or onto a set of the same kind is kept. Room::interiorStyle becomes the style id. For the
+// building also: the trim, the weathering and ruin amounts (0 takes them off), the window fill on every window it fits
+// (an empty window fill takes the style only fills off) and Plan::interiorStyle. NotFound for an unknown room or trim
+// profile, InvalidValue from checkInteriorStyle and the checks of the result.
+Status applyInteriorStyle(Project& project, const InteriorStyle& style, const std::optional<Id>& room);
+
+// A style made from what a room uses now: its materials, false ceiling and fixture sets. With no room, the first room
+// of the plan that has any of these, and the building's trim, weathering, ruin amount and the fill shared by every
+// window. The id, name and description are given by the caller and checked by checkInteriorStyle.
+InteriorStyle interiorStyleFromProject(const Project& project, const std::optional<Id>& room, std::string id,
+                                       std::string name, std::string description);
+
+// The interior styles that ship with Plynth: the files in sampleInteriorStylesFolder(sampleStylesFolder()). Empty when
+// the samples cannot be found.
+InteriorStyleList sampleInteriorStyles();
+
 }

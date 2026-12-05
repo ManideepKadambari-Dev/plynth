@@ -1,0 +1,39 @@
+{
+  "format": "plynth-interior",
+  "version": 1,
+  "id": "shack",
+  "name": "Post-apocalyptic shack",
+  "description": "Walls patched with mixed boards, a bare concrete floor, a boarded soffit for a ceiling, boarded windows, rubble and heavy weathering, and one makeshift light in each room.",
+  "materials": {
+    "floor": "concrete",
+    "wall": "timber_cladding",
+    "ceiling": "wood_soffit"
+  },
+  "fixtures": [
+    {
+      "kind": "downlight",
+      "layout": "point",
+      "spacing": 1.2
+    }
+  ],
+  "trim": {
+    "skirting": {
+      "enabled": false
+    },
+    "cornice": {
+      "enabled": false
+    },
+    "casing": {
+      "enabled": false
+    }
+  },
+  "light_level": 0.4,
+  "weathering": 0.9,
+  "ruin": 0.2,
+  "window_fill": "boarded",
+  "dressing_tags": [
+    "shack",
+    "scavenged",
+    "debris"
+  ]
+}

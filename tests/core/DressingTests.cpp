@@ -320,3 +320,26 @@ TEST_CASE("Dressing rules are registry entries and a test rule is one file", "[d
     open.rooms[0].walls = {"w1", "w2"};
     CHECK(dressRoom(open, open.rooms[0], library(), 0).empty());
 }
+
+TEST_CASE("A room with an interior style is dressed with the props tagged with it where there are some", "[dressing][interiorstyle]")
+{
+    Floor f = dressedFloor();
+    f.items = {itemOf("i1", "table", 2.0, 2.0, {1.2, 0.8, 0.75}, 90.0)};
+    std::vector<AssetChoice> assets = library();
+    assets.push_back(asset("gold_vase", {"decor"}, {"tabletop", "luxury"}, {0.15, 0.15, 0.3}));
+
+    const std::vector<DressingPlacement> before = dressRoom(f, f.rooms[0], library(), 3);
+    REQUIRE_FALSE(byRule(before, "tabletop").empty());
+
+    f.rooms[0].interiorStyle = "luxury";
+    for (std::uint32_t seed = 0; seed < 12; ++seed) {
+        INFO("seed " << seed);
+        const std::vector<DressingPlacement> props = byRule(dressRoom(f, f.rooms[0], assets, seed), "tabletop");
+        REQUIRE_FALSE(props.empty());
+        for (const DressingPlacement& p : props) CHECK(p.asset == "gold_vase");
+    }
+
+    // A style with no tagged asset dresses the room as before.
+    f.rooms[0].interiorStyle = "shack";
+    CHECK(dressRoom(f, f.rooms[0], library(), 3) == before);
+}
