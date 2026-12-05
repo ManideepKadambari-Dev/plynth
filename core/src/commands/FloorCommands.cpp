@@ -557,7 +557,8 @@ bool hasContent(const Floor& f)
 {
     return !(f.points.empty() && f.walls.empty() && f.rooms.empty() && f.openings.empty() && f.items.empty() &&
              f.stairs.empty() && f.lights.empty() && f.decks.empty() && f.railings.empty() && f.canopies.empty() &&
-             f.dormers.empty() && f.lightStrips.empty() && f.slatScreens.empty() && f.flats.empty());
+             f.dormers.empty() && f.lightStrips.empty() && f.slatScreens.empty() && f.flats.empty() &&
+             f.voids.empty() && f.fixtures.empty());
 }
 
 // Fills the empty floor at index with a copy of src, giving every object a fresh id. Each object goes into the plan

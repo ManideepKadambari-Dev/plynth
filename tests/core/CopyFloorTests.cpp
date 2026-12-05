@@ -257,6 +257,29 @@ TEST_CASE("Copying onto an existing floor with things on it needs replace", "[fl
     REQUIRE(p == before);
 }
 
+TEST_CASE("A floor with only a void or a fixture set on it counts as having things on it", "[floor][copy]")
+{
+    Project withVoid = buildingProject();
+    FloorVoid v;
+    v.id = "vd9";
+    v.outline = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    withVoid.plan.floors[1].voids = {v};
+    const Project voidBefore = withVoid;
+    CopyFloorCommand ontoVoid("f1", 0, {"f2"});
+    CHECK(ontoVoid.apply(withVoid).code == ErrorCode::InvalidValue);
+    CHECK(withVoid == voidBefore);
+
+    Project withFixtures = buildingProject();
+    FixtureSet set;
+    set.id = "cf9";
+    set.room = "r1";
+    withFixtures.plan.floors[1].fixtures = {set};
+    const Project fixturesBefore = withFixtures;
+    CopyFloorCommand ontoFixtures("f1", 0, {"f2"});
+    CHECK(ontoFixtures.apply(withFixtures).code == ErrorCode::InvalidValue);
+    CHECK(withFixtures == fixturesBefore);
+}
+
 TEST_CASE("Copying onto existing floors keeps their ids and names", "[floor][copy]")
 {
     Project p = buildingProject();
