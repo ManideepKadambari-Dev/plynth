@@ -79,8 +79,10 @@ using Json = nlohmann::ordered_json;
 //   opening asset: {"id", "location": [x, y, z], "rotation_z", "scale": [x, y, z]}
 //   ring: {"points": [[x, y], ...],
 //          "edges": [{"wall": "w1", "side": "right", "room": "r1", "material": "white_paint",
-//                     "slot": "Living_Wall"}, ...]}
-//         side is "left", "right" or null (an end face); room is null outside.
+//                     "slot": "Living_Wall", "u": 4.2}, ...]}
+//         side is "left", "right" or null (an end face); room is null outside. u (optional, metres) is the
+//         texture u at the edge's first point; faces on one straight line share it across joins, corners and
+//         storeys. Without it the u runs along the ring from its first point.
 //   opening: {"id", "wall", "type", "shape", "width", "height", "sill", "hinge", "swing", "frame",
 //             "centre": [x, y], "tangent": [x, y], "right": [x, y], "thickness", "curved",
 //             "outline": [[u, v], ...], "inner_outline": [[u, v], ...],
@@ -115,9 +117,15 @@ using Json = nlohmann::ordered_json;
 //   slab: {"bottom", "top", "polygons": [polygon, ...], "undersides": [polygon, ...],
 //          "sides": [{"outline": ["edge", "well", ...], "holes": [["edge", ...], ...]}, ...],
 //          "tops": [polygon, ...], "materials": {"edge", "well", "underside"},
-//          "slots": {"edge", "well", "underside"}}
+//          "slots": {"edge", "well", "underside"},
+//          "side_faces": [{"outline": [face, ...], "holes": [[face, ...], ...]}, ...]}
 //         sides has one entry per polygon and one name per ring edge (SlabPolygonSides); tops are the ledges,
-//         faces at top with the edge material and the edge slot.
+//         faces at top with the edge material and the edge slot. side_faces (optional, the shape of sides) says
+//         how each side face meets the walls; face is {"flush_top", "flush_bottom", "slot", "u"}: flush_bottom
+//         and flush_top are true when a wall face meets its bottom or top edge in one plane (that join is never
+//         rounded and gets no edge wear), slot is the slot of that wall face or null (the face keeps the slot of
+//         its kind), u (optional) the texture u at the face's start like a ring edge's. Without side_faces every
+//         face takes the slot of its kind.
 //   stair: {"id", "type", "to_floor", "rise", "riser_count", "riser", "material", "slot",
 //           "steps": [{"part": "step", "outline": [[x, y], ...], "bottom", "top"}], "hole": polygon,
 //           "asset": stair asset}

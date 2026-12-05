@@ -3,6 +3,7 @@ import unittest
 import bpy
 
 from build_helpers import BuildTest, load_params
+from plynth.building import weathering_rules
 from surface_join_helpers import add_slab_joins, add_wall_u
 
 FIXTURE = "two_floors_stair"
@@ -10,6 +11,8 @@ BEVEL = 0.02
 NEAR_LINE = 0.1
 SLANTED = (0.05, 0.95)
 OTHER_EDGE_SLOT = "Slab_Edge_Test"
+# Edge wear only: no dirt or streaks, so every cut a weathered build adds comes from the wear bands.
+WEAR_ONLY = {"amount": 1.0, "dirt_height": 0.0, "streaks": False, "edge_wear": True, "seed": 3}
 
 
 # Returns the floor lines of a job: the bottom and top of every slab that has polygons.
@@ -73,9 +76,9 @@ def outside_uvs():
 class FloorLineTests(BuildTest):
     # Builds the two storey fixture with the project's own bevel and opens building.blend. joins adds the slab's
     # side_faces as core writes them since 0.4.3. The slab's own edge slot is renamed, so a face that keeps it shows.
-    def build_open(self, joins):
+    def build_open(self, joins, look=None):
         params = load_params(FIXTURE)
-        params["look"] = {"bevel": BEVEL}
+        params["look"] = look or {"bevel": BEVEL}
         params["floors"][0]["slab"]["slots"]["edge"] = OTHER_EDGE_SLOT
         if joins:
             add_wall_u(params)
@@ -122,6 +125,27 @@ class FloorLineTests(BuildTest):
     def test_old_jobs_keep_the_slab_edge_slot(self):
         self.build_open(False)
         self.assertIn(OTHER_EDGE_SLOT, slab_side_materials())
+
+    # Edge wear leaves the floor line alone: no wear band is cut a band's width above or below it on the walls or
+    # the slab, while the real outside corners of the walls still wear.
+    def test_no_edge_wear_along_the_floor_line(self):
+        params = self.build_open(True, {"weathering": WEAR_ONLY})
+        band = weathering_rules.EDGE_BAND
+        lines = floor_lines(params)
+        self.assertTrue(lines)
+        bands = [z + step for z in lines for step in (-band, band)]
+        wear = 0.0
+        for obj in bpy.data.objects:
+            if obj.type != "MESH" or obj.get("plynth_kind") not in ("walls", "slab"):
+                continue
+            world = obj.matrix_world
+            for vert in obj.data.vertices:
+                z = (world @ vert.co).z
+                self.assertFalse(any(abs(z - level) < 1e-4 for level in bands), "%s at %.4f" % (obj.name, z))
+            layer = obj.data.color_attributes.get(weathering_rules.LAYER)
+            if obj.get("plynth_kind") == "walls" and layer is not None:
+                wear = max([wear] + [item.color_srgb[2] for item in layer.data])
+        self.assertGreater(wear, 0.1)
 
 
 if __name__ == "__main__":
