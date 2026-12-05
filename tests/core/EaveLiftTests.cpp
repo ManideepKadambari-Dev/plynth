@@ -1,6 +1,8 @@
 #include "TestSupport.h"
 
 #include <plynth/core/BuildGeometry.h>
+#include <plynth/core/BuildJob.h>
+#include <plynth/core/Collision.h>
 #include <plynth/core/EaveLift.h>
 #include <plynth/core/Project.h>
 #include <plynth/core/ProjectJson.h>
@@ -179,6 +181,71 @@ std::pair<double, double> eavesCorner(const std::vector<RoofFace>& faces)
     return {x, y};
 }
 
+// The four corners of the eaves: from the lowest covering points, the smallest and largest x and y.
+std::vector<std::pair<double, double>> eavesCorners(const std::vector<RoofFace>& faces)
+{
+    const double low = lowestCovering(faces);
+    double x0 = 1e300, x1 = -1e300, y0 = 1e300, y1 = -1e300;
+    for (const RoofFace& face : faces) {
+        if (face.part != RoofPart::Covering) continue;
+        for (const Vec3& p : face.outline) {
+            if (std::fabs(p.z - low) > 1e-6) continue;
+            x0 = std::min(x0, p.x);
+            x1 = std::max(x1, p.x);
+            y0 = std::min(y0, p.y);
+            y1 = std::max(y1, p.y);
+        }
+    }
+    return {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+}
+
+// The roof hulls of the first floor's collision.
+std::vector<std::vector<Vec3>> roofHulls(const Project& p)
+{
+    std::vector<std::vector<Vec3>> out;
+    const BuildPlan plan = makeBuildPlan(p, {});
+    REQUIRE_FALSE(plan.collision.empty());
+    for (const CollisionShape& shape : plan.collision[0]) {
+        if (shape.kind == CollisionTargetKind::Roof) out.insert(out.end(), shape.hulls.begin(), shape.hulls.end());
+    }
+    return out;
+}
+
+// The outline seen from above of a set of points, anticlockwise.
+std::vector<Vec2> outlineSeen(const std::vector<Vec3>& points)
+{
+    std::vector<Vec2> pts;
+    for (const Vec3& p : points) pts.push_back({p.x, p.y});
+    std::sort(pts.begin(), pts.end(), [](const Vec2& a, const Vec2& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    const auto turn = [](const Vec2& o, const Vec2& a, const Vec2& b) {
+        return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    };
+    std::vector<Vec2> hull(2 * pts.size());
+    std::size_t k = 0;
+    for (const Vec2& q : pts) {
+        while (k >= 2 && turn(hull[k - 2], hull[k - 1], q) <= 0.0) --k;
+        hull[k++] = q;
+    }
+    const std::size_t lower = k + 1;
+    for (std::size_t i = pts.size() - 1; i-- > 0;) {
+        while (k >= lower && turn(hull[k - 2], hull[k - 1], pts[i]) <= 0.0) --k;
+        hull[k++] = pts[i];
+    }
+    hull.resize(k - 1);
+    return hull;
+}
+
+// Says whether a point lies inside or on an anticlockwise convex outline, give or take a hair.
+bool insideConvex(const std::vector<Vec2>& outline, Vec2 p)
+{
+    for (std::size_t i = 0; i < outline.size(); ++i) {
+        const Vec2& a = outline[i];
+        const Vec2& b = outline[(i + 1) % outline.size()];
+        if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) < -1e-9) return false;
+    }
+    return true;
+}
+
 }
 
 TEST_CASE("roof settings without a lift keep their faces", "[core][eaves][contract433]")
@@ -355,4 +422,79 @@ TEST_CASE("an eave lift survives a save and a read", "[core][eaves][json]")
     CHECK(back.plan.roof.eaveLift == 0.7);
     CHECK(back.plan.roof.eaveCurve == 0.25);
     CHECK(back.plan == p.plan);
+}
+
+TEST_CASE("every eave corner of a hip roof lifts by the same height", "[core][eaves]")
+{
+    const std::vector<RoofFace> plain = roofFaces(house("hip", 0.0));
+    const std::vector<RoofFace> lifted = roofFaces(house("hip", 0.8));
+    const double low = lowestCovering(plain);
+    const std::vector<std::pair<double, double>> corners = eavesCorners(plain);
+    const double cx = (corners[0].first + corners[2].first) / 2.0;
+    const double cy = (corners[0].second + corners[2].second) / 2.0;
+    // A point 0.3 m in along x and 0.1 m in along y from a corner rises the same at every corner, give or take the
+    // grid the pieces are cut on.
+    const auto inward = [&](double x, double y) {
+        return heightOn(lifted, RoofPart::Covering, x + (x < cx ? 0.3 : -0.3), y + (y < cy ? 0.1 : -0.1));
+    };
+    const std::optional<double> first = inward(corners[0].first, corners[0].second);
+    REQUIRE(first);
+    for (const auto& [x, y] : corners) {
+        INFO("corner " << x << ", " << y);
+        const std::optional<double> corner = coveringAt(lifted, x, y);
+        REQUIRE(corner);
+        CHECK(*corner == Approx(low + 0.8).margin(1e-6));
+        const std::optional<double> near = inward(x, y);
+        REQUIRE(near);
+        CHECK(*near == Approx(*first).margin(5e-3));
+    }
+}
+
+TEST_CASE("the small pieces of lifted eaves share collision hulls that still cover them", "[core][eaves][collision]")
+{
+    const Project p = house("hip", 0.8);
+    const std::vector<RoofFace> faces = roofFaces(p);
+    std::size_t pieces = 0;
+    for (const RoofFace& face : faces) {
+        if (face.part == RoofPart::Covering && face.outline.size() == 3) ++pieces;
+    }
+    REQUIRE(pieces > 400);
+    const std::vector<std::vector<Vec3>> hulls = roofHulls(p);
+    INFO(hulls.size() << " hulls for " << pieces << " pieces");
+    CHECK(hulls.size() * 4 < pieces);
+
+    std::vector<std::vector<Vec2>> seen;
+    for (const std::vector<Vec3>& hull : hulls) {
+        REQUIRE(hull.size() >= 6);
+        seen.push_back(outlineSeen(hull));
+    }
+    for (const RoofFace& face : faces) {
+        if (face.part != RoofPart::Covering) continue;
+        Vec2 middle{0.0, 0.0};
+        for (const Vec3& q : face.outline) {
+            middle.x += q.x / static_cast<double>(face.outline.size());
+            middle.y += q.y / static_cast<double>(face.outline.size());
+        }
+        if (face.outline.size() != 3) continue;
+        const bool covered = std::any_of(seen.begin(), seen.end(), [&](const std::vector<Vec2>& o) { return insideConvex(o, middle); });
+        CHECK(covered);
+    }
+
+    for (const std::vector<Vec3>& hull : hulls) {
+        const std::size_t half = hull.size() / 2;
+        for (std::size_t i = 0; i < half; ++i) {
+            CHECK(hull[half + i].x == hull[i].x);
+            CHECK(hull[half + i].z == Approx(hull[i].z - kRoofThickness).margin(1e-9));
+        }
+    }
+}
+
+TEST_CASE("a roof without a lift keeps one collision hull for each covering piece", "[core][eaves][collision]")
+{
+    const Project p = house("hip", 0.0);
+    std::size_t covering = 0;
+    for (const RoofFace& face : roofFaces(p)) {
+        if (face.part == RoofPart::Covering) ++covering;
+    }
+    CHECK(roofHulls(p).size() >= covering);
 }
