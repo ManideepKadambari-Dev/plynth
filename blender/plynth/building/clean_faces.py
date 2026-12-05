@@ -11,6 +11,14 @@ ANGLE = math.radians(0.02)
 # How much the area, the open edge length or the volume may move before a clean counts as a change of shape.
 SHAPE_TOLERANCE = 1e-6
 MAX_SIDES = 4
+# A triangle whose longest edge is more than this many times its height and whose area is below SLIVER_AREA is a
+# sliver, as in plynth.quality.topology.
+SLIVER_RATIO = 50.0
+SLIVER_AREA = 1e-4
+# How many times the slivers are looked for again after an edge was turned.
+MAX_PASSES = 8
+# How far the tip of a sliver may lie from the plane of the triangle beside it for the two to count as one plane.
+PLANE_DISTANCE = 1e-6
 
 
 # Cleans the faces of every walls object before the bevel: faces of one plane with the same material, UVs and
@@ -78,9 +86,87 @@ def triangulate_big(bm):
         bmesh.ops.triangulate(bm, faces=big, quad_method="BEAUTY", ngon_method="BEAUTY")
 
 
-# Cleans one object's mesh in place with merge_faces and, when triangulate is true, triangulate_big. The result is
-# kept only when the shape is the same (shape_of); otherwise the mesh stays as it was. A mesh other objects share is
-# left alone. Returns True when the mesh changed.
+# Returns how many times longer the longest edge of a triangle of three points is than its height: infinite for a
+# triangle with no area.
+def thinness(a, b, c):
+    longest = max((b - a).length, (c - b).length, (a - c).length)
+    twice_area = (b - a).cross(c - a).length
+    if longest <= 0.0:
+        return 0.0
+    if twice_area <= 0.0:
+        return math.inf
+    return longest * longest / twice_area
+
+
+# Says whether the segment from v to c meets the segment from a to b inside it, in the plane with normal n. v may lie
+# on the segment from a to b itself, as the tip of a triangle with no area does.
+def crosses_inside(a, b, v, c, n):
+    d1 = b - a
+    d2 = c - v
+    det = d1.cross(d2).dot(n)
+    if abs(det) <= 1e-18:
+        return False
+    t = (v - a).cross(d2).dot(n) / det
+    s = (v - a).cross(d1).dot(n) / det
+    return 0.0 < t < 1.0 and -1e-9 <= s < 1.0
+
+
+# Turns the long edge of every sliver triangle to the other diagonal of the two triangles beside it, when both are
+# one plane with the same material and face values and the turn leaves them less thin. A quad beside it is split in
+# two first. A point left on a straight edge, kept because a face beside it needs it, can otherwise end as the tip
+# of a triangle with no area along that edge. Returns how many edges were turned or quads split.
+def unfold_slivers(bm):
+    layers = list(bm.faces.layers.int.values()) + list(bm.faces.layers.float.values())
+    turned = 0
+    for _ in range(MAX_PASSES):
+        changed = False
+        for face in list(bm.faces):
+            if not face.is_valid or len(face.verts) != 3:
+                continue
+            a, b, c = (vert.co for vert in face.verts)
+            if thinness(a, b, c) <= SLIVER_RATIO or face.calc_area() >= SLIVER_AREA:
+                continue
+            edge = max(face.edges, key=lambda e: e.calc_length())
+            if len(edge.link_faces) != 2:
+                continue
+            other = edge.link_faces[1] if edge.link_faces[0] == face else edge.link_faces[0]
+            if len(other.verts) not in (3, 4) or other.material_index != face.material_index:
+                continue
+            if any(face[layer] != other[layer] for layer in layers):
+                continue
+            normal = other.normal
+            if normal.length == 0.0:
+                continue
+            p, q = (vert.co.copy() for vert in edge.verts)
+            tip = next(vert.co.copy() for vert in face.verts if vert not in edge.verts)
+            if abs((tip - p).dot(normal)) > PLANE_DISTANCE:
+                continue
+            if len(other.verts) == 4:
+                if any(abs((vert.co - p).dot(normal)) > PLANE_DISTANCE for vert in other.verts):
+                    continue
+                bmesh.ops.triangulate(bm, faces=[other], quad_method="BEAUTY", ngon_method="BEAUTY")
+                bm.normal_update()
+                turned += 1
+                changed = True
+                continue
+            far = next(vert.co.copy() for vert in other.verts if vert not in edge.verts)
+            if not crosses_inside(p, q, tip, far, normal):
+                continue
+            before = max(thinness(p, q, tip), thinness(p, q, far))
+            after = max(thinness(p, tip, far), thinness(tip, q, far))
+            if after >= before:
+                continue
+            if bmesh.ops.rotate_edges(bm, edges=[edge], use_ccw=False)["edges"]:
+                turned += 1
+                changed = True
+        if not changed:
+            break
+    return turned
+
+
+# Cleans one object's mesh in place with merge_faces and, when triangulate is true, triangulate_big and
+# unfold_slivers. The result is kept only when the shape is the same (shape_of); otherwise the mesh stays as it was.
+# A mesh other objects share is left alone. Returns True when the mesh changed.
 def clean_object(obj, triangulate=True):
     mesh = obj.data
     if mesh.users > 1 or not mesh.polygons:
@@ -91,10 +177,13 @@ def clean_object(obj, triangulate=True):
         counts = (len(bm.faces), len(bm.verts))
         before = shape_of(bm)
         merge_faces(bm)
+        turned = 0
         if triangulate:
             triangulate_big(bm)
+            bm.normal_update()
+            turned = unfold_slivers(bm)
         bm.normal_update()
-        if (len(bm.faces), len(bm.verts)) == counts:
+        if (len(bm.faces), len(bm.verts)) == counts and not turned:
             return False
         if not same_shape(before, shape_of(bm)):
             return False
