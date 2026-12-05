@@ -14,6 +14,7 @@
 #include <cmath>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -151,6 +152,24 @@ std::vector<Vec2> logPath(const WallCurve& curve, double a, double b)
     return out;
 }
 
+// How far the logs at one end of a wall reach past it: full for a log that crosses the corner, flush when it stops
+// at the outside of the crossing wall, half for the half logs at the foot and top of a wall that starts half a
+// course up. Negative values stop the logs short of the end.
+struct EndReach {
+    double full = 0.0;
+    double flush = 0.0;
+    double half = 0.0;
+};
+
+// One course of a wall: from bottom to top, built from the slice of the log profile between y0 and y1.
+struct Course {
+    double bottom = 0.0;
+    double top = 0.0;
+    double y0 = 0.0;
+    double y1 = 0.0;
+    bool half = false;
+};
+
 // What a log wall is built from, resolved for one wall.
 struct LogWallInfo {
     const Wall* wall = nullptr;
@@ -160,8 +179,9 @@ struct LogWallInfo {
     const LogProfile* profile = nullptr;
     const LogNotch* notch = nullptr;
     double height = 0.0;
-    double startReach = 0.0; // how far the logs reach past the wall's from end; negative stops them short
-    double endReach = 0.0;
+    bool shifted = false; // its courses start half a course up
+    EndReach start;       // past the wall's from end
+    EndReach end;         // past the wall's to end
 };
 
 // Two log walls meeting round a corner at a point.
@@ -175,24 +195,110 @@ struct LogCorner {
     double half = 0.0;     // half the side of the box the crossing fills
 };
 
-// The courses of a wall from bottom to top. Walls running more along y than x start half a course up, with a half
-// log at the foot and the top, so their logs lie between the logs of the walls they cross.
-std::vector<std::pair<double, double>> coursesOf(const LogWallInfo& info)
+// How many courses a wall has.
+int courseCount(const LogWallInfo& info)
+{
+    return std::max(1, static_cast<int>(std::ceil(info.height / info.log.size - 1e-9)));
+}
+
+// Whether a wall's courses start half a course up: walls running more along y than x do.
+bool startsHalfUp(const LogWallInfo& info)
+{
+    const Vec2 chord = unitFrom(info.curve.from, info.curve.to);
+    return std::fabs(chord.y) > std::fabs(chord.x) + 1e-9 && courseCount(info) > 1;
+}
+
+// The courses of a wall from bottom to top. A wall that starts half a course up has a sawn half log at the foot (the
+// top half of a log, flat side down) and at the top (the bottom half, flat side up), so its logs lie between the logs
+// of the walls they cross.
+std::vector<Course> coursesOf(const LogWallInfo& info)
 {
     const double size = info.log.size;
-    const int count = std::max(1, static_cast<int>(std::ceil(info.height / size - 1e-9)));
+    const int count = courseCount(info);
     const double step = info.height / count;
-    const Vec2 chord = unitFrom(info.curve.from, info.curve.to);
-    const bool shifted = std::fabs(chord.y) > std::fabs(chord.x) + 1e-9 && count > 1;
-    std::vector<std::pair<double, double>> out;
-    if (!shifted) {
-        for (int k = 0; k < count; ++k) out.emplace_back(step * k, step * (k + 1));
+    std::vector<Course> out;
+    if (!info.shifted) {
+        for (int k = 0; k < count; ++k) out.push_back({step * k, step * (k + 1), 0.0, size, false});
         return out;
     }
-    out.emplace_back(0.0, step / 2.0);
-    for (int k = 0; k + 1 < count; ++k) out.emplace_back(step / 2.0 + step * k, step / 2.0 + step * (k + 1));
-    out.emplace_back(info.height - step / 2.0, info.height);
+    out.push_back({0.0, step / 2.0, size / 2.0, size, true});
+    for (int k = 0; k + 1 < count; ++k) out.push_back({step / 2.0 + step * k, step / 2.0 + step * (k + 1), 0.0, size, false});
+    out.push_back({info.height - step / 2.0, info.height, 0.0, size / 2.0, true});
     return out;
+}
+
+// The part of a log profile between heights y0 and y1, as a ring running the same way. Empty when too little is left.
+std::vector<Vec2> profileSlice(const std::vector<Vec2>& profile, double y0, double y1)
+{
+    const auto clip = [](const std::vector<Vec2>& ring, double y, bool keepAbove) {
+        const auto inside = [&](Vec2 p) { return keepAbove ? p.y >= y - 1e-12 : p.y <= y + 1e-12; };
+        std::vector<Vec2> out;
+        for (std::size_t i = 0; i < ring.size(); ++i) {
+            const Vec2 a = ring[i];
+            const Vec2 b = ring[(i + 1) % ring.size()];
+            if (inside(a)) out.push_back(a);
+            if (inside(a) != inside(b)) {
+                const double t = (y - a.y) / (b.y - a.y);
+                out.push_back({a.x + (b.x - a.x) * t, y});
+            }
+        }
+        return out;
+    };
+    std::vector<Vec2> ring = clip(clip(profile, y0, true), y1, false);
+    std::vector<Vec2> out;
+    for (const Vec2& p : ring) {
+        if (out.empty() || distance(out.back(), p) > 1e-9) out.push_back(p);
+    }
+    while (out.size() > 1 && distance(out.front(), out.back()) <= 1e-9) out.pop_back();
+    if (out.size() < 3 || std::fabs(signedArea(out)) < 1e-10) return {};
+    return out;
+}
+
+// The lowest roof face of the floor above a world point. Empty when no roof face is over it.
+std::optional<double> roofAbove(const FloorBuild& build, Vec2 p)
+{
+    std::optional<double> lowest;
+    for (const RoofBuild& roof : build.roofs) {
+        for (const RoofFace& face : roof.faces) {
+            if (face.part != RoofPart::Underside && face.part != RoofPart::Covering) continue;
+            if (face.outline.size() < 3) continue;
+            const Vec3 n = ringNormal(face.outline);
+            const double length = std::sqrt(dot3(n, n));
+            if (!(length > 0.0) || std::fabs(n.z) < 1e-6 * length) continue;
+            std::vector<Vec2> flat;
+            for (const Vec3& q : face.outline) flat.push_back({q.x, q.y});
+            if (!insidePolygon(p, flat)) continue;
+            bool inHole = false;
+            for (const std::vector<Vec3>& hole : face.holes) {
+                std::vector<Vec2> ring;
+                for (const Vec3& q : hole) ring.push_back({q.x, q.y});
+                inHole = inHole || insidePolygon(p, ring);
+            }
+            if (inHole) continue;
+            const Vec3& o = face.outline.front();
+            const double z = o.z - (n.x * (p.x - o.x) + n.y * (p.y - o.y)) / n.z;
+            if (!lowest || z < *lowest) lowest = z;
+        }
+    }
+    return lowest;
+}
+
+// Whether the logs of a course would reach into the roof where they stick out past the crossing wall: the stretch
+// from flush to reach past the wall end, across the whole log, is checked against the roof faces above it.
+bool logEndHitsRoof(const FloorBuild& build, const WallCurve& curve, bool atStart, double flush, double reach,
+                    double size, double topZ)
+{
+    for (const double r : {(flush + reach) / 2.0, reach}) {
+        const double u = atStart ? -r : curve.length + r;
+        const double at = std::clamp(u, 0.0, curve.length);
+        const Vec2 centre = alongWall(curve, u);
+        const Vec2 across = rightOf(tangentAlong(curve, at));
+        for (const double side : {-0.5, 0.0, 0.5}) {
+            const std::optional<double> roof = roofAbove(build, planToWorld(plus(centre, across, side * size)));
+            if (roof && topZ > *roof + 1e-6) return true;
+        }
+    }
+    return false;
 }
 
 // The outlines of the openings of a wall that fit it, in face coordinates.
@@ -372,6 +478,7 @@ public:
             }
             if (!info.profile) continue;
             info.height = wallHeight(floor, wall);
+            info.shifted = startsHalfUp(info);
             walls[i] = info;
         }
         if (walls.empty()) return out;
@@ -381,15 +488,27 @@ public:
         for (const LogCorner& c : corners) {
             LogWallInfo& owner = walls.at(c.owner);
             LogWallInfo& other = walls.at(c.other);
-            double ownerReach = -c.half;
-            double otherReach = -c.half;
+            EndReach ownerReach{-c.half, -c.half, -c.half};
+            EndReach otherReach{-c.half, -c.half, -c.half};
             if (!c.swapped) {
                 const bool crosses = !owner.notch || owner.notch->crosses();
-                ownerReach = other.log.size / 2.0 + (crosses ? owner.log.overhang : 0.0);
-                otherReach = crosses ? owner.log.size / 2.0 + other.log.overhang : -owner.log.size / 2.0;
+                if (crosses) {
+                    // A half log stops against the full log of the crossing wall, unless that wall has half logs too.
+                    ownerReach.full = other.log.size / 2.0 + owner.log.overhang;
+                    ownerReach.flush = other.log.size / 2.0;
+                    ownerReach.half = other.shifted ? ownerReach.full : -other.log.size / 2.0;
+                    otherReach.full = owner.log.size / 2.0 + other.log.overhang;
+                    otherReach.flush = owner.log.size / 2.0;
+                    otherReach.half = owner.shifted ? otherReach.full : -owner.log.size / 2.0;
+                } else {
+                    const double through = other.log.size / 2.0;
+                    const double against = -owner.log.size / 2.0;
+                    ownerReach = {through, through, through};
+                    otherReach = {against, against, against};
+                }
             }
-            (c.ownerAtStart ? owner.startReach : owner.endReach) = ownerReach;
-            (c.otherAtStart ? other.startReach : other.endReach) = otherReach;
+            (c.ownerAtStart ? owner.start : owner.end) = ownerReach;
+            (c.otherAtStart ? other.start : other.end) = otherReach;
         }
         for (const auto& [index, info] : walls) makeWall(input, floor, build, info, out);
         return out;
@@ -491,40 +610,86 @@ private:
         part.bevel = false; // logs cross and meet in many places a bevel cannot follow
         part.uv = PartUv::Along;
 
-        const double from = -info.startReach;
-        const double to = curve.length + info.endReach;
-        for (const auto& [bottom, top] : coursesOf(info)) {
-            const double rise = (top - bottom) / size;
-            const std::vector<CourseCut> cuts = courseCuts(openings, bottom, top);
-            for (const auto& [a, b] : logPieces(from, to, cuts)) {
+        for (const Course& course : coursesOf(info)) {
+            const double bottom = course.bottom;
+            const double top = course.top;
+            const double scale = (top - bottom) / (course.y1 - course.y0);
+            // Sweeps the slice of the profile from y0 to y1 along the wall from a to b, mapped as the course maps it.
+            const auto sweepLog = [&](double a, double b, double y0, double y1) {
+                const std::vector<Vec2> section =
+                    y0 <= course.y0 && y1 >= course.y1 && !course.half ? profile : profileSlice(profile, y0, y1);
                 const std::vector<Vec2> path = logPath(curve, a, b);
-                if (path.size() < 2) continue;
+                if (section.empty() || path.size() < 2) return;
                 PartSweep sweep;
                 sweep.slot = slot;
                 for (std::size_t i = 0; i < path.size(); ++i) {
                     const Vec2 t = unitFrom(path[i == 0 ? 0 : i - 1], path[i + 1 == path.size() ? i : i + 1]);
                     const Vec2 across = rightOf(t);
-                    std::vector<Vec3> section;
-                    for (const Vec2& s : profile) {
+                    std::vector<Vec3> ring;
+                    for (const Vec2& s : section) {
                         const Vec2 at = planToWorld(plus(path[i], across, outside * s.x));
-                        section.push_back({at.x, at.y, base + bottom + s.y * rise});
+                        ring.push_back({at.x, at.y, base + bottom + (s.y - course.y0) * scale});
                     }
-                    sweep.sweep.sections.push_back(std::move(section));
+                    sweep.sweep.sections.push_back(std::move(ring));
                 }
                 part.sweeps.push_back(std::move(sweep));
+                const double low = base + bottom + (y0 - course.y0) * scale;
+                const double high = base + bottom + (y1 - course.y0) * scale;
                 for (std::size_t i = 0; i + 1 < path.size(); ++i) {
-                    part.collision.push_back({boxRing(path[i], path[i + 1], size / 2.0), base + bottom, base + top});
+                    part.collision.push_back({boxRing(path[i], path[i + 1], size / 2.0), low, high});
                 }
-            }
+            };
+            // How far this course reaches past one end: logs that would run into the roof stop flush.
+            const auto reachAt = [&](const EndReach& r, bool atStart) {
+                const double wanted = course.half ? r.half : r.full;
+                if (wanted > r.flush + 1e-9 && logEndHitsRoof(build, curve, atStart, r.flush, wanted, size, base + top)) {
+                    return r.flush;
+                }
+                return wanted;
+            };
+            const double from = -reachAt(info.start, true);
+            const double to = curve.length + reachAt(info.end, false);
 
-            // Sawn blocks close the rest of the course round each opening that cuts it.
+            const std::vector<CourseCut> cuts = courseCuts(openings, bottom, top);
+            for (const auto& [a, b] : logPieces(from, to, cuts)) sweepLog(a, b, course.y0, course.y1);
+
+            // The rest of the course round each opening that cuts it: sawn logs above and below a straight edged
+            // opening, flat sawn blocks round any other shape.
             for (const CourseCut& cut : cuts) {
                 const Clipper2Lib::PathsD block =
                     clipped(Clipper2Lib::ClipType::Difference, {faceBox(cut.u0, bottom, cut.u1, top)}, {openings[cut.opening]});
                 if (std::fabs(pg::areaOf(block)) < 1e-6) continue;
+                const std::vector<WorldPolygon> pieces = pg::polygonsOf(block);
+                const bool square = std::all_of(pieces.begin(), pieces.end(), [](const WorldPolygon& piece) {
+                    if (!piece.holes.empty()) return false;
+                    double u0 = 1e9;
+                    double u1 = -1e9;
+                    double v0 = 1e9;
+                    double v1 = -1e9;
+                    for (const Vec2& p : piece.outline) {
+                        u0 = std::min(u0, p.x);
+                        u1 = std::max(u1, p.x);
+                        v0 = std::min(v0, p.y);
+                        v1 = std::max(v1, p.y);
+                    }
+                    return std::fabs(std::fabs(signedArea(piece.outline)) - (u1 - u0) * (v1 - v0)) < 1e-7;
+                });
+                if (square) {
+                    for (const WorldPolygon& piece : pieces) {
+                        double v0 = 1e9;
+                        double v1 = -1e9;
+                        for (const Vec2& p : piece.outline) {
+                            v0 = std::min(v0, p.y);
+                            v1 = std::max(v1, p.y);
+                        }
+                        if (v1 - v0 < 1e-6) continue;
+                        sweepLog(cut.u0, cut.u1, course.y0 + (v0 - bottom) / scale, course.y0 + (v1 - bottom) / scale);
+                    }
+                    continue;
+                }
                 const double half = size * kFillerDepth / 2.0;
                 addBlock(curve, outside, base, block, cut.u0, cut.u1, -half, half, slot, part);
-                for (const WorldPolygon& piece : pg::polygonsOf(block)) {
+                for (const WorldPolygon& piece : pieces) {
                     double u0 = 1e9;
                     double u1 = -1e9;
                     double v0 = 1e9;
