@@ -1784,7 +1784,7 @@ From the command line the same things are `plynth style list`, `show`, `apply`, 
 
 **Drop** is how far it hangs below the ceiling, up to 2 m, and it must leave at least 1.8 m above the floor. **Border** is the width of the lower band and **Step** how much higher the middle is. **Underside** shows the height of the false ceiling above the floor. The false ceiling uses the room's ceiling material unless it has its own (`plynth ceiling set --material`). A room whose walls do not close gets no false ceiling, and the Build report window says so.
 
-**Ceiling fixtures.** Under the **Ceiling fixtures** title of the room, pick a kind in **New set** and press **Add fixtures**. The kinds are **Downlight**, **Supply vent**, **Return vent**, **Linear diffuser**, **Sprinkler head**, **Smoke detector** and **Access panel**. **Sets** lists the sets of the room. Pick one and press **Open set** to change it:
+**Ceiling fixtures.** Under the **Ceiling fixtures** title of the room, pick a kind in **New set** and press **Add fixtures**. The kinds are **Downlight**, **Bare bulb**, **Supply vent**, **Return vent**, **Linear diffuser**, **Sprinkler head**, **Smoke detector** and **Access panel**. **Sets** lists the sets of the room. Pick one and press **Open set** to change it:
 
 - **Kind** is what each fixture is.
 - **Layout** is **Grid** (spacing apart, kept in from the walls), **Along the walls**, **By count** (the count spread evenly) or **One in the middle**.
@@ -1792,7 +1792,7 @@ From the command line the same things are `plynth style list`, `show`, `apply`, 
 - **Own power** gives each downlight its own **Power** in watts instead of the kind's.
 - **Fixtures** shows how many the layout places.
 
-The fixtures hang from the false ceiling when the room has one, and downlights, vents, diffusers and access panels cut their hole in it. Downlights light the room. Press Delete with a set open to remove it. Deleting a room removes its fixture sets too.
+The fixtures hang from the false ceiling when the room has one, and downlights, vents, diffusers and access panels cut their hole in it. Downlights and bare bulbs light the room. Press Delete with a set open to remove it. Deleting a room removes its fixture sets too.
 
 The false ceiling and each fixture set have an **Asset** row that swaps them for assets of your library, with Plynth's own as the fallback. A false ceiling asset fits only a rectangular room. See "Swapping a part for your own asset". On the command line it is `plynth ceiling set`, `ceiling show`, `ceiling styles` and `plynth fixture add`, `set`, `remove`, `list` and `kinds`.
 
@@ -1803,7 +1803,7 @@ An interior style sets the inside look of one room, or of every room and the bui
 - **Luxury**: stone tiles, wood panelled walls, a cove ceiling with a hidden light, downlights, tall skirting and a deep crown moulding.
 - **Plain**: painted plaster walls and ceiling, oak floors, simple square skirting and no cornice.
 - **Poor**: bare plaster, worn and stained concrete floors, no skirting or cornice, and one bare bulb in each room.
-- **Post-apocalyptic shack**: walls of mixed boards, a bare concrete floor, a boarded soffit, boarded up windows, rubble, heavy weathering and one makeshift light in each room.
+- **Post-apocalyptic shack**: walls of mixed boards, a bare concrete floor, rough wood boards on the ceiling, boarded up windows, rubble, heavy weathering and one bare bulb in each room.
 
 **One room.** Select the room. In its **Interior style** group, pick a style and press **Apply to this room**. The room gets the style's floor, wall and ceiling materials, its false ceiling and its ceiling fixtures.
 

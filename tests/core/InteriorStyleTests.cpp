@@ -246,7 +246,8 @@ TEST_CASE("the poor style puts one bulb in the middle of each room and weathers 
     CHECK(sets[0].at->x < 4.9);
     CHECK(sets[0].at->y > 0.1);
     CHECK(sets[0].at->y < 3.9);
-    CHECK(sets[0].power == expectedPower("downlight", 0.5));
+    CHECK(sets[0].kind == "bare_bulb");
+    CHECK(sets[0].power == expectedPower("bare_bulb", 0.5));
     REQUIRE(p.settings.look.weathering.has_value());
     CHECK_THAT(p.settings.look.weathering->amount, WithinAbs(0.4, 1e-9));
     CHECK_FALSE(p.settings.trim.skirting.enabled);
@@ -272,6 +273,10 @@ TEST_CASE("the shack style boards the windows, ruins and weathers the building, 
     CHECK_THAT(p.settings.look.weathering->amount, WithinAbs(0.9, 1e-9));
     CHECK(findRoom(f, "r2")->wallMaterial == "timber_cladding");
     CHECK(p.plan.interiorStyle == "shack");
+    // The makeshift light is a bare bulb, not the downlight of the finished styles.
+    const std::vector<FixtureSet> lights = setsOf(f, "r1");
+    REQUIRE(lights.size() == 1);
+    CHECK(lights[0].kind == "bare_bulb");
 
     requireOk(applyInteriorStyle(p, sample("plain"), std::nullopt));
     requirePlanValid(p.plan);

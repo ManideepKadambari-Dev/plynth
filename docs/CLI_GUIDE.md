@@ -3301,7 +3301,7 @@ A plan from another machine can hold a type id that is not in this list. It stil
 
 ### False ceilings and ceiling fixtures
 
-A false ceiling hangs below a room's ceiling: a flat drop, a stepped edge, a cove with a hidden light strip, or coffers. Ceiling fixtures are sets of downlights, vents, diffusers, sprinklers, smoke detectors or access panels laid out on a room's ceiling. They hang from the false ceiling when the room has one, and the fixtures that need it cut a hole in it. Downlights light the room. The false ceiling and the fixtures can each be swapped for a library asset (roles `false_ceiling` and `fixture` in `part roles`), with Plynth's own as the fallback.
+A false ceiling hangs below a room's ceiling: a flat drop, a stepped edge, a cove with a hidden light strip, or coffers. Ceiling fixtures are sets of downlights, bare bulbs, vents, diffusers, sprinklers, smoke detectors or access panels laid out on a room's ceiling. They hang from the false ceiling when the room has one, and the fixtures that need it cut a hole in it. Downlights and bare bulbs light the room: a downlight shines down in a 60 degree cone, a bare bulb almost all round. The false ceiling and the fixtures can each be swapped for a library asset (roles `false_ceiling` and `fixture` in `part roles`), with Plynth's own as the fallback.
 
 ### ceiling set
 
@@ -3379,7 +3379,7 @@ Adds a set of ceiling fixtures to a room. Options you leave out take the default
 | Option | Meaning |
 |---|---|
 | `--room <id>` | Required. The room whose ceiling holds the fixtures. |
-| `--kind <id>` | `downlight`, `supply_vent`, `return_vent`, `linear_diffuser`, `sprinkler`, `smoke_detector` or `access_panel`. See `fixture kinds`. Default `downlight`. |
+| `--kind <id>` | `downlight`, `bare_bulb`, `supply_vent`, `return_vent`, `linear_diffuser`, `sprinkler`, `smoke_detector` or `access_panel`. See `fixture kinds`. Default `downlight`. |
 | `--layout <grid, edge, count or point>` | `grid`: spacing apart, keeping the edge offset from the walls. `edge`: along the walls. `count`: the count spread evenly. `point`: one fixture at `--at`. Default `grid`. |
 | `--spacing <metres>` | Distance between fixtures, 0.1 to 20. Default 1.2. |
 | `--count <n>` | Number of fixtures for the count layout, 0 to 500. Default 4. |
@@ -3465,7 +3465,7 @@ plynth fixture kinds
 ```
 
 ```json
-{"ok":true,"command":"fixture kinds","result":{"kinds":[{"id":"downlight","name":"Downlight","size":{"width":0.1,"depth":0.1,"height":0.02},"lights":true,"default_power":8.0,"cuts_false_ceiling":true},{"id":"supply_vent","name":"Supply vent","size":{"width":0.6,"depth":0.6,"height":0.03},"lights":false,"default_power":0.0,"cuts_false_ceiling":true},{"id":"return_vent","name":"Return vent","size":{"width":0.6,"depth":0.6,"height":0.03},"lights":false,"default_power":0.0,"cuts_false_ceiling":true},{"id":"linear_diffuser","name":"Linear diffuser","size":{"width":1.2,"depth":0.15,"height":0.03},"lights":false,"default_power":0.0,"cuts_false_ceiling":true},{"id":"sprinkler","name":"Sprinkler head","size":{"width":0.06,"depth":0.06,"height":0.05},"lights":false,"default_power":0.0,"cuts_false_ceiling":false},{"id":"smoke_detector","name":"Smoke detector","size":{"width":0.12,"depth":0.12,"height":0.05},"lights":false,"default_power":0.0,"cuts_false_ceiling":false},{"id":"access_panel","name":"Access panel","size":{"width":0.6,"depth":0.6,"height":0.01},"lights":false,"default_power":0.0,"cuts_false_ceiling":true}]}}
+{"ok":true,"command":"fixture kinds","result":{"kinds":[{"id":"downlight","name":"Downlight","size":{"width":0.1,"depth":0.1,"height":0.02},"lights":true,"default_power":8.0,"cuts_false_ceiling":true},{"id":"bare_bulb","name":"Bare bulb","size":{"width":0.07,"depth":0.07,"height":0.2},"lights":true,"default_power":10.0,"cuts_false_ceiling":false},{"id":"supply_vent","name":"Supply vent","size":{"width":0.6,"depth":0.6,"height":0.03},"lights":false,"default_power":0.0,"cuts_false_ceiling":true},{"id":"return_vent","name":"Return vent","size":{"width":0.6,"depth":0.6,"height":0.03},"lights":false,"default_power":0.0,"cuts_false_ceiling":true},{"id":"linear_diffuser","name":"Linear diffuser","size":{"width":1.2,"depth":0.15,"height":0.03},"lights":false,"default_power":0.0,"cuts_false_ceiling":true},{"id":"sprinkler","name":"Sprinkler head","size":{"width":0.06,"depth":0.06,"height":0.05},"lights":false,"default_power":0.0,"cuts_false_ceiling":false},{"id":"smoke_detector","name":"Smoke detector","size":{"width":0.12,"depth":0.12,"height":0.05},"lights":false,"default_power":0.0,"cuts_false_ceiling":false},{"id":"access_panel","name":"Access panel","size":{"width":0.6,"depth":0.6,"height":0.01},"lights":false,"default_power":0.0,"cuts_false_ceiling":true}]}}
 ```
 
 ### Light markers
@@ -4590,7 +4590,7 @@ An interior style sets the inside look of one room, or of every room and the bui
 | `luxury` | Stone tiles, wood panelled walls, a cove ceiling with a hidden light strip, downlights, tall skirting and a deep crown moulding. |
 | `plain` | Painted plaster walls and ceiling, oak floors, simple square skirting and no cornice. |
 | `poor` | Bare plaster, worn and stained concrete floors, no skirting or cornice, and one bare bulb in the middle of each room. |
-| `shack` | Walls of mixed boards, a bare concrete floor, a boarded soffit, boarded up windows, rubble, heavy weathering and one makeshift light in each room. |
+| `shack` | Walls of mixed boards, a bare concrete floor, rough wood boards on the ceiling, boarded up windows, rubble, heavy weathering and one bare bulb in each room. |
 
 A style is one file, `<id>.interior.json`, described by `schema/interior-style.schema.json`. Your own are saved in the library's `styles/interiors/` folder. The style writes plain values into the plan, so every material, false ceiling and fixture set it makes can be changed afterwards like any other, and the false ceilings and fixtures keep their asset swap.
 

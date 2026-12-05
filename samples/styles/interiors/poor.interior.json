@@ -11,7 +11,7 @@
   },
   "fixtures": [
     {
-      "kind": "downlight",
+      "kind": "bare_bulb",
       "layout": "point",
       "spacing": 1.2
     }

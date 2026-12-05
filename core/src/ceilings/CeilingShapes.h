@@ -35,7 +35,6 @@ inline constexpr double kRibWidth = 0.1;             // the ribs between coffers
 inline constexpr double kFixtureRecess = 0.05;       // how far a fixture that cuts a false ceiling reaches up into it
 inline constexpr double kRoundFixtureLimit = 0.3;    // a square fixture smaller than this is round
 inline constexpr int kRoundFixtureSides = 24;
-inline constexpr double kDownlightAngle = 60.0;
 inline constexpr double kLightBelow = 0.01;          // a downlight's light just below its trim
 
 // What a false ceiling builds, read from its style's flags so a new style needs no code here: a band along the

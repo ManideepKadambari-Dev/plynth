@@ -160,7 +160,7 @@
       }
     },
     "fixtureSet": {
-      "description": "A set of ceiling fixtures in one room. kind is an entry of the fixture kind registry (downlight, supply_vent, return_vent, linear_diffuser, sprinkler, smoke_detector, access_panel). layout: grid (spacing apart, edge_offset from the walls), edge (along the walls edge_offset in, spacing apart), count (count spread evenly), point (one at at).",
+      "description": "A set of ceiling fixtures in one room. kind is an entry of the fixture kind registry (downlight, bare_bulb, supply_vent, return_vent, linear_diffuser, sprinkler, smoke_detector, access_panel). layout: grid (spacing apart, edge_offset from the walls), edge (along the walls edge_offset in, spacing apart), count (count spread evenly), point (one at at).",
       "type": "object",
       "required": ["id", "room"],
       "additionalProperties": false,

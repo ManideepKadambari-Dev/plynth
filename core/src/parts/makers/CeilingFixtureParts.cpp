@@ -147,7 +147,7 @@ private:
         return part;
     }
 
-    // A spot light just under each fixture, shining straight down.
+    // A spot light just under each fixture, shining straight down as wide as its kind spreads light.
     static void addSpots(const FixtureSet& set, const FixtureKind& kind, const std::vector<Placed>& places, PartOutput& out)
     {
         const double power = set.power.value_or(kind.defaultPower());
@@ -159,7 +159,7 @@ private:
             spot.position = {c.x, c.y, place.underside - drop};
             spot.facing = {0.0, 0.0, -1.0};
             spot.power = power;
-            spot.angle = ceilings::kDownlightAngle;
+            spot.angle = kind.lightAngle();
             out.spots.push_back(spot);
         }
     }
