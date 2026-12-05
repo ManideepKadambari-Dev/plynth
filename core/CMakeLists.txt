@@ -221,6 +221,7 @@ add_library(plynth_core STATIC
     src/commands/CeilingFixtureCommands.cpp
     src/InteriorStyles.cpp
     src/commands/InteriorStyleCommands.cpp
+    src/commands/RoofEaveCommands.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)

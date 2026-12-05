@@ -71,6 +71,7 @@ class SurfaceUvGroup;
 struct MaterialHooks;
 class TrimGroup;
 class VariationGroup;
+class RoofShapeGroup;
 class Selection;
 enum class SelectionKind;
 class ToolController;
@@ -445,6 +446,12 @@ private:
     LightingGroup* lightingGroup_ = nullptr;
     LookGroup* lookGroup_ = nullptr;
     SiteGroup* siteGroup_ = nullptr;
+    RoofShapeGroup* roofShapeDefault_ = nullptr;
+    PartAssetGroup* defaultRafterAssets_ = nullptr;
+    RoofShapeGroup* roofShapeSection_ = nullptr;
+    PartAssetGroup* rafterAssets_ = nullptr;
+    RoofShapeGroup* canopyShape_ = nullptr;
+    PartAssetGroup* canopyRafterAssets_ = nullptr;
 
     QLabel* lightId_ = nullptr;
     QLabel* lightRoom_ = nullptr;

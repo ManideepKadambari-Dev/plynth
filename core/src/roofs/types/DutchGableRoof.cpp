@@ -170,6 +170,7 @@ public:
     bool usesDirection() const override { return false; }
     bool usesOverhang() const override { return true; }
     bool usesParapet() const override { return false; }
+    bool usesEaveLift() const override { return true; }
     bool usesBreakRatio() const override { return true; }
 
     Status fits(const RoofInput& input) const override
