@@ -143,6 +143,10 @@ class QualityTests(ExportTest):
         self.assertEqual(checks["materials"]["status"], "fail")
         named = {f["object"] for f in checks["materials"]["findings"]}
         self.assertTrue({"Living_Floor", "Exterior_Wall", "Wall_Top"} <= named, named)
+        wall_top = [f for f in checks["materials"]["findings"] if f["object"] == "Wall_Top"][0]
+        self.assertIn("SM_f1_Walls", wall_top["message"])
+        self.assertIn("Objects: ", checks["materials"]["message"])
+        self.assertIn("SM_f1_Walls", checks["materials"]["message"])
         self.assertFalse(self.output["written"])
         self.assertEqual(checks["fbx_scale"]["status"], "skipped")
         for check_id in ("build_current", "build_complete", "scale", "transforms", "naming", "triangles",
@@ -244,6 +248,20 @@ class QualityTests(ExportTest):
         checks = self.checks(no_uvs)
         self.assert_only(checks, "uvs", "fail")
         self.assertEqual(checks["uvs"]["findings"][0]["object"], "SM_f1_Walls")
+        self.assertIn("SM_f1_Walls", checks["uvs"]["message"])
+
+        def two_without(ctx):
+            for name in ("SM_f1_Walls", "SM_f1_Thresholds"):
+                mesh = self.obj(ctx, name).data
+                while mesh.uv_layers:
+                    mesh.uv_layers.remove(mesh.uv_layers[0])
+            for material in self.obj(ctx, "SM_f1_Thresholds").data.materials:
+                material.node_tree.links.clear()
+
+        checks = self.checks(two_without)
+        self.assertEqual(checks["uvs"]["status"], "fail")
+        self.assertEqual(sorted(f["object"] for f in checks["uvs"]["findings"]), ["SM_f1_Thresholds", "SM_f1_Walls"])
+        self.assertIn("SM_f1_Thresholds, SM_f1_Walls", checks["uvs"]["message"])
 
         def flat_face(ctx):
             mesh = self.obj(ctx, "SM_f1_Thresholds").data
@@ -315,6 +333,7 @@ class QualityTests(ExportTest):
         checks = self.checks(empty_slot)
         self.assertEqual(checks["materials"]["status"], "fail")
         self.assertTrue(any("empty material slot" in f["message"] for f in checks["materials"]["findings"]))
+        self.assertIn("SM_f1_Walls", checks["materials"]["message"])
 
         def deleted(ctx):
             node = base_color_node(ctx.state["materials"]["Living_Wall"]["material"])
