@@ -2420,6 +2420,8 @@ void MainWindow::selectById(const QString& id)
             kind = SelectionKind::Cladding;
         if (plynth::findFloorVoid(floor, key) != nullptr)
             kind = SelectionKind::FloorVoid;
+        if (plynth::findFixtureSet(floor, key) != nullptr)
+            kind = SelectionKind::FixtureSet;
         if (!kind.has_value())
             continue;
         focus_->setFloorId(QString::fromStdString(floor.id));

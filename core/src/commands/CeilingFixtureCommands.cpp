@@ -24,11 +24,17 @@ Located locate(Project& project, const Id& setId)
     return {};
 }
 
-// Checks a fixture set against the floor it goes on.
+// Checks a fixture set against the floor it goes on, and that its kind is known.
 Status checkSet(const FixtureSet& set, const Floor& floor)
 {
     if (!findRoom(floor, set.room)) return fail(ErrorCode::NotFound, "There is no room " + set.room + " on this floor.");
-    return checkFixtureSetValues(set, std::string());
+    if (const Status s = checkFixtureSetValues(set, std::string()); !s.ok()) return s;
+    if (!findFixtureKind(set.kind)) {
+        std::string names;
+        for (const FixtureKind* kind : allFixtureKinds()) names += (names.empty() ? "" : ", ") + std::string(kind->id());
+        return fail(ErrorCode::InvalidValue, "There is no ceiling fixture kind " + set.kind + ". The kinds are " + names + ".");
+    }
+    return {};
 }
 
 }

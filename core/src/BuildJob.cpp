@@ -822,13 +822,15 @@ Json finishLightsJson(const FloorFinish& finish)
 Json railingAssetsJson(const std::vector<RailingAssetPlacement>& placements);
 Json partAssetsJson(const std::vector<PartAssetPlacement>& placements);
 Json wallBreaksJson(const std::vector<WallBreak>& breaks);
+Json spotLightsJson(const std::vector<SpotLight>& spots);
 
 // One floor as the worker reads it.
 Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::vector<CollisionShape>* collision,
                const GeneratorFloorBuild* generators, const MaterialUsable& usable, const FloorFinish* finish,
                const std::vector<BuildPart>* parts, const std::vector<StripLight>* lights,
                const std::vector<RailingAssetPlacement>* railingAssets, const std::vector<PartAssetPlacement>* partAssets,
-               const std::vector<WallBreak>* wallBreaks, const std::vector<SlabPolygonJoins>* slabFaceJoins)
+               const std::vector<WallBreak>* wallBreaks, const std::vector<SlabPolygonJoins>* slabFaceJoins,
+               const std::vector<SpotLight>* spots)
 {
     Json solids = Json::array();
     for (const WallSolid& s : f.wallSolids) {
@@ -913,6 +915,7 @@ Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::
     if (railingAssets && !railingAssets->empty()) json["railing_assets"] = railingAssetsJson(*railingAssets);
     if (partAssets && !partAssets->empty()) json["part_assets"] = partAssetsJson(*partAssets);
     if (wallBreaks && !wallBreaks->empty()) json["wall_breaks"] = wallBreaksJson(*wallBreaks);
+    if (spots && !spots->empty()) json["spot_lights"] = spotLightsJson(*spots);
     return json;
 }
 
@@ -1460,12 +1463,26 @@ std::string lightFault(StripLight& light)
     return {};
 }
 
+// Why a spot light cannot be built, or empty when it can. Its facing is made one metre long.
+std::string spotFault(SpotLight& spot)
+{
+    if (!isValidId(spot.id)) return "its id is not a valid id";
+    if (!finite(std::vector<Vec3>{spot.position, spot.facing, spot.colour})) return "a value is not a number";
+    if (!std::isfinite(spot.power) || spot.power < 0.0) return "its power is below 0";
+    if (!std::isfinite(spot.angle) || spot.angle <= 0.0 || spot.angle > 180.0) return "its angle is not above 0 and at most 180";
+    const double length = std::sqrt(spot.facing.x * spot.facing.x + spot.facing.y * spot.facing.y + spot.facing.z * spot.facing.z);
+    if (length < 1e-9) return "it faces no way";
+    spot.facing = {spot.facing.x / length, spot.facing.y / length, spot.facing.z / length};
+    return {};
+}
+
 // Where the build parts of a floor or the site go while the plan is made.
 struct PartSink {
     std::vector<BuildPart>* parts = nullptr;
     std::vector<StripLight>* lights = nullptr; // null when there is no floor to take them
     Id floor;                                  // empty for the site
     std::vector<PartAssetPlacement>* assets = nullptr; // null when there is no floor to take them
+    std::vector<SpotLight>* spots = nullptr;   // null when there is no floor to take them
 };
 
 // Keeps the parts and lights of one maker call that keep the job's rules, puts the others and the maker's own
@@ -1518,6 +1535,16 @@ std::vector<RoofCut> takeMakerOutput(PartOutput made, const PartMaker& maker, co
         }
         objects.insert(asset.object);
         sink.assets->push_back(std::move(asset));
+    }
+    for (SpotLight& spot : made.spots) {
+        const std::string fault = spotFault(spot);
+        if (!fault.empty()) {
+            problems.push_back(checkProblem("part_invalid", BuildSeverity::Error,
+                                            "A spot light from " + from + " is left out: " + fault + ".", sink.floor,
+                                            isValidId(spot.id) ? spot.id : Id()));
+            continue;
+        }
+        if (sink.spots) sink.spots->push_back(std::move(spot));
     }
     return std::move(made.roofCuts);
 }
@@ -1835,6 +1862,23 @@ Json wallBreaksJson(const std::vector<WallBreak>& breaks)
         entry["left"] = xyzList(b.left);
         if (!b.outline.empty()) entry["outline"] = xyList(b.outline);
         if (b.thickness > 0.0) entry["thickness"] = b.thickness;
+        list.push_back(std::move(entry));
+    }
+    return list;
+}
+
+// The "spot_lights" of a floor in the job.
+Json spotLightsJson(const std::vector<SpotLight>& spots)
+{
+    Json list = Json::array();
+    for (const SpotLight& spot : spots) {
+        Json entry = Json::object();
+        entry["id"] = spot.id;
+        entry["position"] = xyz(spot.position);
+        entry["facing"] = xyz(spot.facing);
+        entry["power"] = spot.power;
+        entry["angle"] = spot.angle;
+        entry["colour"] = xyz(spot.colour);
         list.push_back(std::move(entry));
     }
     return list;
@@ -2162,6 +2206,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         plan.floorParts.emplace_back();
         plan.stripLights.emplace_back();
         plan.partAssets.emplace_back();
+        plan.spotLights.emplace_back();
         applyRoofCuts(current, plan.roofCuts);
         {
             std::vector<std::size_t> recut;
@@ -2173,7 +2218,8 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                 input.levels = &levels;
                 input.floors = &plan.floors;
                 input.asset = partAssetLookup(assets);
-                const PartSink sink{&plan.floorParts.back(), &plan.stripLights.back(), floor.id, &plan.partAssets.back()};
+                const PartSink sink{&plan.floorParts.back(), &plan.stripLights.back(), floor.id, &plan.partAssets.back(),
+                                    &plan.spotLights.back()};
                 for (RoofCut& cut : takeMakerOutput(maker->floorParts(input), *maker, sink, partObjects, plan.problems)) {
                     for (std::size_t k = 0; k < plan.floors.size(); ++k) {
                         if (plan.floors[k].id == cut.floor && applyRoofCuts(plan.floors[k], {cut}) && k < index) recut.push_back(k);
@@ -2298,7 +2344,8 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         input.floors = &plan.floors;
         input.asset = partAssetLookup(assets);
         const PartSink sink{&plan.siteParts, plan.stripLights.empty() ? nullptr : &plan.stripLights.front(), Id(),
-                            plan.partAssets.empty() ? nullptr : &plan.partAssets.front()};
+                            plan.partAssets.empty() ? nullptr : &plan.partAssets.front(),
+                            plan.spotLights.empty() ? nullptr : &plan.spotLights.front()};
         for (RoofCut& cut : takeMakerOutput(maker->siteParts(input), *maker, sink, partObjects, plan.problems)) {
             for (std::size_t k = 0; k < plan.floors.size(); ++k) {
                 if (plan.floors[k].id == cut.floor && applyRoofCuts(plan.floors[k], {cut})) {
@@ -2566,7 +2613,8 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
                                    index < plan.stripLights.size() ? &plan.stripLights[index] : nullptr,
                                    index < plan.railingAssets.size() ? &plan.railingAssets[index] : nullptr,
                                    index < plan.partAssets.size() ? &plan.partAssets[index] : nullptr,
-                                   index < plan.wallBreaks.size() ? &plan.wallBreaks[index] : nullptr, &joins));
+                                   index < plan.wallBreaks.size() ? &plan.wallBreaks[index] : nullptr, &joins,
+                                   index < plan.spotLights.size() ? &plan.spotLights[index] : nullptr));
     }
     params["floors"] = std::move(floors);
     if (!plan.siteParts.empty()) {
