@@ -9,7 +9,7 @@ from export_helpers import ExportTest
 from plynth import quality, registry
 
 CHECK_IDS = ["build_current", "build_complete", "scale", "transforms", "naming", "uvs", "texel_density",
-             "triangles", "part_slots", "materials", "collision", "groups", "fbx_scale", "kit_file", "instances_file"]
+             "triangles", "topology", "part_slots", "materials", "collision", "groups", "fbx_scale", "kit_file", "instances_file"]
 PLAIN_CHECK_IDS = [c for c in CHECK_IDS if c not in ("collision", "kit_file", "instances_file")]
 
 

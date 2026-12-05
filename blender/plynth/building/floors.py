@@ -1,6 +1,6 @@
 import bmesh
 
-from . import Step, count, slot_name
+from . import Step, clean_faces, count, slot_name
 from .. import meshes
 from ..registry import BUILD_STEPS
 
@@ -32,6 +32,7 @@ def make_surface(ctx, room, floor, collection, kind, z, up):
     obj = meshes.make_object("%s_%s_%s" % (floor["id"], room["id"], kind), bm, collection, room["id"],
                              kind.lower())
     meshes.add_slots(obj, [name])
+    clean_faces.clean_object(obj)
     return obj
 
 

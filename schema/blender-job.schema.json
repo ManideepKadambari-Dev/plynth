@@ -962,6 +962,21 @@
       }
     },
     "slabSides": { "type": "array", "minItems": 3, "items": { "enum": ["edge", "well"] } },
+    "slabSideFaces": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["slot", "flush_bottom", "flush_top"],
+        "additionalProperties": false,
+        "properties": {
+          "u": { "description": "The texture u at the face's start, in metres, on the line of the wall faces it lies on. Missing: u runs round the ring from its first point.", "type": "number" },
+          "slot": { "oneOf": [{ "$ref": "#/definitions/slotRef" }, { "type": "null" }] },
+          "flush_bottom": { "type": "boolean" },
+          "flush_top": { "type": "boolean" }
+        }
+      }
+    },
     "wallRing": {
       "description": "A ring of a wall solid. edges[i] is the side face standing on the edge from points[i] to points[i + 1], the last back to the first. The solid is to the left of each edge seen from above.",
       "type": "object",
@@ -982,6 +997,7 @@
               "room": { "description": "The room the face looks into, or null when it looks into no room.", "oneOf": [{ "$ref": "#/definitions/planId" }, { "type": "null" }] },
               "material": { "description": "The material of the face: the wall's inside material for its room, or its outside one when room is null.", "$ref": "#/definitions/materialRef" },
               "slot": { "description": "<Room label>_Wall when room is set, Exterior_Wall otherwise (or the same with the material added, see MaterialSlots.h).", "$ref": "#/definitions/slotRef" },
+              "u": { "description": "The texture u at the edge's start, in metres. Faces on one straight line share one origin on it on every floor, and a ring's faces carry u on round its corners. Missing (kit pieces, jobs before 0.4.3): u runs round the ring from its first point.", "type": "number" },
               "kit_cut": { "description": "Kit pieces only: the face lies on a cut between two pieces; side and room are null and its edges are not bevelled. Missing means false.", "type": "boolean" }
             }
           }
@@ -1364,6 +1380,19 @@
                 "properties": {
                   "outline": { "$ref": "#/definitions/slabSides" },
                   "holes": { "type": "array", "items": { "$ref": "#/definitions/slabSides" } }
+                }
+              }
+            },
+            "side_faces": {
+              "description": "How each side face meets the walls, in the shape of sides. slot: the slot of the wall face that lies in the face's plane right below it (a wall of this floor whose top is the slab's bottom) or, when there is none, right above it (a wall of the floor standing on the slab); null when no wall face meets it, and the face takes the slot of its kind. flush_bottom and flush_top: a wall face meets the face's bottom or top edge there, so that join is never rounded. Missing in jobs before 0.4.3: every face takes the slot of its kind.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["outline", "holes"],
+                "additionalProperties": false,
+                "properties": {
+                  "outline": { "$ref": "#/definitions/slabSideFaces" },
+                  "holes": { "type": "array", "items": { "$ref": "#/definitions/slabSideFaces" } }
                 }
               }
             },

@@ -33,8 +33,9 @@ def index_of(items, value):
     return items.index(value)
 
 
-# Returns, for every ring edge counted over the outline and then each hole, the distance along its ring from
-# the ring's first point to the start of the edge, and the edge length.
+# Returns, for every ring edge counted over the outline and then each hole, the u at the start of the edge and the
+# edge length. The u is the edge's own "u" from core, which faces on one line share across joins, corners and
+# storeys; a job without it (kit pieces, jobs before 0.4.3) gets the distance along the ring from its first point.
 def ring_distances(rings):
     result = []
     for ring in rings:
@@ -43,7 +44,8 @@ def ring_distances(rings):
         for i, p in enumerate(points):
             q = points[(i + 1) % len(points)]
             length = math.hypot(q[0] - p[0], q[1] - p[1])
-            result.append((along, length))
+            given = ring["edges"][i].get("u") if i < len(ring["edges"]) else None
+            result.append((along if given is None else float(given), length))
             along += length
     return result
 

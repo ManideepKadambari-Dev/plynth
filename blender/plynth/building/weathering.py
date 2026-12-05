@@ -5,6 +5,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 from . import Step, slot_table
+from . import bevel
 from . import materials as materials_step
 from . import weathering_rules as rules
 from .. import partial
@@ -56,10 +57,19 @@ class Work:
             self.bm.transform(obj.matrix_world)
         self.slots = {i for i, mat in enumerate(obj.data.materials)
                       if mat is not None and rules.weathers(surfaces.get(mat.name))}
+        self.sides = self.bm.faces.layers.int.get("plynth_side")
+        self.flush = self.bm.faces.layers.int.get(bevel.FLUSH)
 
     # Returns True when a face weathers.
     def weathers(self, face):
         return face.material_index in self.slots
+
+    # Returns True when the edge lies along a floor line: the edge of a wall's top or bottom face, or a slab edge a
+    # wall face meets in one plane. A slab, a floor or the wall above covers it, so it is no corner that wears.
+    def covered(self, edge):
+        if self.sides is not None and any(face[self.sides] == bevel.TOP_SIDE for face in edge.link_faces):
+            return True
+        return self.flush is not None and bevel.flush_edge(edge, self.flush)
 
     # Returns the faces that weather.
     def faces(self):
@@ -153,10 +163,12 @@ def cut_streak(work, opening, ground):
 
 
 # Returns True when the edge is an outside corner with a weathered face on it: the faces meet at a sharp angle
-# and the second falls away behind the first.
+# and the second falls away behind the first. Edges along a floor line are not corners.
 def is_outside_corner(edge, work):
     faces = edge.link_faces
     if len(faces) != 2 or not (work.weathers(faces[0]) or work.weathers(faces[1])):
+        return False
+    if work.covered(edge):
         return False
     if math.degrees(edge.calc_face_angle(0.0)) < rules.CORNER_ANGLE:
         return False

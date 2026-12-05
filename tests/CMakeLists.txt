@@ -258,6 +258,7 @@ add_executable(plynth_core_tests
     core/FalseCeilingTests.cpp
     core/CeilingFixtureTests.cpp
     core/InteriorStyleTests.cpp
+    core/SurfaceJoinTests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core

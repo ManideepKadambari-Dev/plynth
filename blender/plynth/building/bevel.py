@@ -18,6 +18,9 @@ VOLUME_TOLERANCE = 0.02
 TOP_SIDE = 3
 WEIGHT = "bevel_weight_edge"
 SKIPPED = "plynth_bevel_skipped"
+# The face attribute slabs.py gives a side face a wall face meets in one plane: 1 at its bottom edge, 2 at its top.
+FLUSH = "plynth_flush"
+LEVEL_TOLERANCE = 1e-5
 # Weighted normals: how strongly large faces win, and the angle above which an edge stays hard.
 NORMAL_WEIGHT = 50
 SHARP_ANGLE = math.radians(30.0)
@@ -55,14 +58,34 @@ def short_neighbour(edge, limit):
     return False
 
 
+# Returns True when the edge is level and is the bottom edge of a face marked FLUSH 1 or the top edge of a face marked
+# FLUSH 2: a wall face meets the face there in one plane, so rounding it would cut a groove along the floor line.
+def flush_edge(edge, flush):
+    a, b = edge.verts
+    if abs(a.co.z - b.co.z) > LEVEL_TOLERANCE:
+        return False
+    for face in edge.link_faces:
+        marks = face[flush]
+        if not marks:
+            continue
+        heights = [vert.co.z for vert in face.verts]
+        if marks & 1 and abs(a.co.z - min(heights)) <= LEVEL_TOLERANCE:
+            return True
+        if marks & 2 and abs(a.co.z - max(heights)) <= LEVEL_TOLERANCE:
+            return True
+    return False
+
+
 # Marks the sharp edges of the walls for the bevel, leaving out the edges of the top and bottom faces: a slab,
-# a floor or the ground covers those, and a rounded edge there shows as a groove along the outside wall. With
+# a floor or the ground covers those, and a rounded edge there shows as a groove along the outside wall. The
+# edges of a slab face where a wall face meets it in one plane (FLUSH) stay sharp for the same reason. With
 # min_neighbour above 0, an edge next to an edge shorter than that stays sharp, so a bevel without the overlap
 # clamp cannot overlap; those edges get the SKIPPED mark so a second pass can round them.
 def mark_edges(walls, min_neighbour=0.0):
     bm = bmesh.new()
     bm.from_mesh(walls.data)
     sides = bm.faces.layers.int.get("plynth_side")
+    flush = bm.faces.layers.int.get(FLUSH)
     weights = bm.edges.layers.float.get(WEIGHT) or bm.edges.layers.float.new(WEIGHT)
     skipped = bm.edges.layers.int.get(SKIPPED) or bm.edges.layers.int.new(SKIPPED) if min_neighbour > 0.0 else None
     for edge in bm.edges:
@@ -70,6 +93,8 @@ def mark_edges(walls, min_neighbour=0.0):
         if len(faces) != 2 or edge.calc_face_angle(0.0) < ANGLE:
             continue
         if sides is not None and any(face[sides] == TOP_SIDE for face in faces):
+            continue
+        if flush is not None and flush_edge(edge, flush):
             continue
         if min_neighbour > 0.0 and short_neighbour(edge, min_neighbour):
             edge[skipped] = 1
