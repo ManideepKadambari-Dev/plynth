@@ -287,7 +287,8 @@ Item {
     property bool applied: false
 
     Component { id: textureComponent; Texture { } }
-    Component { id: materialComponent; PrincipledMaterial { } }
+    // Vertex colours are off: the build paints its weathering mask into them, which is not a colour to show.
+    Component { id: materialComponent; PrincipledMaterial { vertexColorsEnabled: false } }
 
     // The key that ties a loaded material to an entry of materials.json: the base color image path in lower
     // case with forward slashes, because the FBX loader keeps no material names.
@@ -370,9 +371,10 @@ Item {
                 root.applied = true
                 destroyMade()
                 var list = scene.builtMaterials
-                if (list.length > 0) {
-                    for (var j = 0; j < count; j++)
+                for (var j = 0; j < count; j++) {
+                    if (list.length > 0)
                         replaceIn(partLoaders.objectAt(j), list)
+                    plainColours(partLoaders.objectAt(j))
                 }
                 applyShowOnly()
             }
@@ -424,6 +426,20 @@ Item {
         }
         for (var j = 0; j < node.children.length; j++)
             replaceIn(node.children[j], list)
+    }
+
+    // Turns vertex colours off on every material the FBX loader made. The FBX carries the weathering mask in the
+    // vertex colours for game engines, and the loader would multiply the base colour by it.
+    function plainColours(node) {
+        if (node instanceof Model) {
+            for (var k = 0; k < node.materials.length; k++) {
+                var m = node.materials[k]
+                if (m && m.vertexColorsEnabled !== undefined)
+                    m.vertexColorsEnabled = false
+            }
+        }
+        for (var j = 0; j < node.children.length; j++)
+            plainColours(node.children[j])
     }
 
     onWidthChanged: if (!root.userMoved) Qt.callLater(fit)

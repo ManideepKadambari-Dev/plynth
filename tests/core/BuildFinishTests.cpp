@@ -365,6 +365,8 @@ TEST_CASE("a boarded window takes a library window through its frame and keeps i
     Project p = test::buildProject();
     Opening& window = p.plan.floors[0].openings[1];
     REQUIRE(window.type == OpeningType::Window);
+    // The fixture window reaches past its wall and is left out of the build, so it is moved to fit.
+    window.offset = 2.0;
     window.fill = "boarded";
     const BuildAssetSource source = [](std::string_view id) -> std::optional<BuildAssetState> {
         const std::string path = "D:/Library/assets/items/" + std::string(id) + "/asset.blend";
@@ -375,6 +377,7 @@ TEST_CASE("a boarded window takes a library window through its frame and keeps i
 
     // The Plynth version: the boards, and no catalog window picked for it.
     BuildPlan plan = makeBuildPlan(p, source);
+    REQUIRE(checkedJob(p, plan)["params"]["floors"][0]["openings"].size() == 2);
     Json opening = checkedJob(p, plan)["params"]["floors"][0]["openings"][1];
     CHECK(opening["fill"] == "boarded");
     CHECK_FALSE(opening.contains("asset"));

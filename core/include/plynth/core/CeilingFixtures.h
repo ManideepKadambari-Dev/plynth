@@ -41,6 +41,8 @@ public:
     virtual double defaultPower() const { return 0.0; }
     // Whether it gives light (a SpotLight for each fixture).
     virtual bool lights() const { return false; }
+    // How wide its light spreads, the full cone in degrees from 0 to 180, for a kind that lights.
+    virtual double lightAngle() const { return 60.0; }
     // Whether it cuts a hole in a false ceiling.
     virtual bool cutsFalseCeiling() const { return false; }
 };

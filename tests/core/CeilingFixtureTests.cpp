@@ -119,13 +119,21 @@ TEST_CASE("the built in fixture kinds are registered with their size, power and 
 {
     std::vector<std::string> ids;
     for (const FixtureKind* kind : allFixtureKinds()) ids.emplace_back(kind->id());
-    CHECK(ids == std::vector<std::string>{"downlight", "supply_vent", "return_vent", "linear_diffuser", "sprinkler",
+    CHECK(ids == std::vector<std::string>{"downlight", "bare_bulb", "supply_vent", "return_vent", "linear_diffuser", "sprinkler",
                                           "smoke_detector", "access_panel"});
     const FixtureKind* downlight = findFixtureKind("downlight");
     REQUIRE(downlight);
     CHECK(downlight->lights());
     CHECK(downlight->defaultPower() > 0.0);
     CHECK(downlight->cutsFalseCeiling());
+    CHECK(downlight->lightAngle() == 60.0);
+    const FixtureKind* bulb = findFixtureKind("bare_bulb");
+    REQUIRE(bulb);
+    CHECK(bulb->lights());
+    CHECK(bulb->defaultPower() > 0.0);
+    CHECK_FALSE(bulb->cutsFalseCeiling());
+    CHECK(bulb->lightAngle() > 150.0);
+    CHECK(bulb->lightAngle() <= 180.0);
     const FixtureKind* sprinkler = findFixtureKind("sprinkler");
     REQUIRE(sprinkler);
     CHECK_FALSE(sprinkler->lights());
@@ -259,6 +267,26 @@ TEST_CASE("the fixture commands refuse an unknown kind", "[core][fixtures][comma
     CHECK(SetFixtureSetCommand(good.newFixtureSetId(), changed).apply(p).code == ErrorCode::InvalidValue);
     changed.kind = "return_vent";
     test::requireOk(SetFixtureSetCommand(good.newFixtureSetId(), changed).apply(p));
+}
+
+TEST_CASE("a bare bulb hangs below the ceiling and lights almost all round", "[core][fixtures][build]")
+{
+    Project p = office();
+    FixtureSet set = setOf("cf1", "bare_bulb", "point");
+    set.at = PlanXY{2.0, 2.0};
+    p.plan.floors[0].fixtures.push_back(set);
+    BuildPlan plan = makeBuildPlan(p, {});
+    const BuildPart* part = partOf(plan, "cf1");
+    REQUIRE(part);
+    REQUIRE(part->prisms.size() == 1);
+    CHECK(part->prisms[0].bottom == Approx(2.8));
+    CHECK(part->prisms[0].top == Approx(3.0));
+    REQUIRE(plan.spotLights[0].size() == 1);
+    const SpotLight& spot = plan.spotLights[0][0];
+    CHECK(spot.power == findFixtureKind("bare_bulb")->defaultPower());
+    CHECK(spot.angle == findFixtureKind("bare_bulb")->lightAngle());
+    CHECK(spot.position.z == Approx(2.79));
+    CHECK(spot.facing == Vec3{0.0, 0.0, -1.0});
 }
 
 TEST_CASE("downlights hang from the ceiling and give a spot light each", "[core][fixtures][build]")
