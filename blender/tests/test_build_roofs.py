@@ -11,6 +11,7 @@ import roof_helpers as roofs
 from build_helpers import BuildTest, load_params
 from material_helpers import SAMPLES, MaterialTest
 from plynth import meshes, shading
+from plynth.building import clean_faces
 from plynth.materials import read_pixels, read_size
 from slot_fixtures import upgrade
 
@@ -123,13 +124,14 @@ class FlatRoofTests(RoofBuildTest):
         low = min(v.co.z for v in obj.data.vertices)
         self.assertAlmostEqual(low, BASE, delta=1e-5)
 
-    # The parapet top is a face with a hole, tessellated: its area is the ring and no triangle covers the hole.
+    # The parapet top is a face with a hole, split into faces of at most four corners: its area is the ring and no
+    # face covers the hole.
     def test_parapet_ring(self):
         self.build_open("roof_flat")
         obj = bpy.data.objects["f1_Roof_00"]
         top = max(v.co.z for v in obj.data.vertices)
         ring = [p for p in obj.data.polygons if abs(p.center.z - top) < 1e-6]
-        self.assertTrue(all(len(p.vertices) == 3 for p in ring))
+        self.assertTrue(all(len(p.vertices) <= clean_faces.MAX_SIDES for p in ring))
         area = sum(p.area for p in ring)
         self.assertAlmostEqual(area, 6.0 * 4.0 - 5.6 * 3.6, delta=1e-4)
         for polygon in ring:
@@ -165,12 +167,12 @@ class FlatRoofTests(RoofBuildTest):
 
 
 class GableRoofTests(RoofBuildTest):
-    # The covering is two planes of 30 degrees that meet at the ridge.
+    # The covering is two planes of 30 degrees that meet at the ridge, one face each once the clean merged them.
     def test_slopes(self):
         self.build_open("roof_gable")
         obj = bpy.data.objects["f1_Roof_00"]
         covering = polygons_of(obj, "Roof")
-        self.assertEqual(len(covering), 4)
+        self.assertEqual(len(covering), 2)
         for polygon in covering:
             angle = math.degrees(math.acos(polygon.normal.z))
             self.assertAlmostEqual(angle, 30.0, delta=1e-3)
@@ -239,7 +241,7 @@ class GableRoofTests(RoofBuildTest):
         self.build_open("roof_gable", params)
         obj = bpy.data.objects["f1_Roof_00"]
         covering = polygons_of(obj, "Roof")
-        self.assertEqual(len(covering), 4)
+        self.assertEqual(len(covering), 2)
         vertices = obj.data.vertices
         for polygon in covering:
             corners = [vertices[i].co for i in polygon.vertices]
