@@ -12,7 +12,10 @@
 
 #include <QComboBox>
 #include <QGridLayout>
+#include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
 
@@ -21,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace plynth::app {
 
@@ -45,9 +49,32 @@ int addName(QGridLayout* grid, const QString& text, const QString& tip)
     return row;
 }
 
+// A style id made from a name: lower case letters and digits, with "_" for anything else, starting with a letter and
+// at most 64 characters.
+std::string idFromName(const QString& name)
+{
+    std::string id;
+    for (const QChar c : name.toLower()) {
+        const char16_t u = c.unicode();
+        if ((u >= 'a' && u <= 'z') || (u >= '0' && u <= '9'))
+            id.push_back(static_cast<char>(u));
+        else if (!id.empty() && id.back() != '_')
+            id.push_back('_');
+    }
+    while (!id.empty() && id.back() == '_')
+        id.pop_back();
+    if (id.empty() || id.front() < 'a' || id.front() > 'z')
+        id.insert(0, "style_");
+    if (id.size() > 64)
+        id.resize(64);
+    while (!id.empty() && id.back() == '_')
+        id.pop_back();
+    return id;
 }
 
-// Adds the title, the style picker, the apply button and the note.
+}
+
+// Adds the title, the style picker, the apply and save buttons and the note.
 InteriorStyleGroup::InteriorStyleGroup(ToolController& controller, Selection& selection, QGridLayout* grid, Target target,
                                        QObject* parent)
     : QObject(parent), controller_(controller), selection_(selection), target_(target)
@@ -82,6 +109,14 @@ InteriorStyleGroup::InteriorStyleGroup(ToolController& controller, Selection& se
     grid->addWidget(apply_, grid->rowCount(), 0, 1, 2);
     editors_.push_back(apply_);
 
+    save_ = new QPushButton(tr("Save as a style"), grid->parentWidget());
+    save_->setToolTip(target_ == Target::Room
+                          ? tr("Save the materials, false ceiling and ceiling fixtures of this room as a new interior "
+                               "style of your library")
+                          : tr("Save the inside of the first styled room and the building's trim and look as a new "
+                               "interior style of your library"));
+    grid->addWidget(save_, grid->rowCount(), 0, 1, 2);
+
     note_ = new QLabel(grid->parentWidget());
     note_->setWordWrap(true);
     note_->setFont(t.uiFont(t.sizeSmall()));
@@ -93,6 +128,7 @@ InteriorStyleGroup::InteriorStyleGroup(ToolController& controller, Selection& se
             showNote();
     });
     connect(apply_, &QPushButton::clicked, this, &InteriorStyleGroup::apply);
+    connect(save_, &QPushButton::clicked, this, &InteriorStyleGroup::save);
 }
 
 // The style chosen in the box, or null.
@@ -115,6 +151,57 @@ void InteriorStyleGroup::apply()
     }
     controller_.run(std::make_unique<plynth::ApplyInteriorStyleCommand>(room, *style));
     refresh();
+}
+
+// Asks for a name, then saves the inside look of the selected room, or of the building, as a style in the library's
+// interior styles folder. A style of the same id that the user saved before is replaced only after asking.
+void InteriorStyleGroup::save()
+{
+    const LibraryHost* library = controller_.library();
+    if (library == nullptr || !library->hasLibrary()) {
+        controller_.showMessage(tr("There is no library to save the style in. Open the setup check to choose one."));
+        return;
+    }
+    std::optional<plynth::Id> room;
+    if (target_ == Target::Room) {
+        if (selection_.kind() != SelectionKind::Room)
+            return;
+        room = selection_.id().toStdString();
+    }
+    bool ok = false;
+    const QString name = QInputDialog::getText(save_->window(), tr("Save interior style"), tr("Name of the new style"),
+                                               QLineEdit::Normal, QString(), &ok)
+                             .trimmed();
+    if (!ok || name.isEmpty())
+        return;
+    const std::filesystem::path styles = plynth::sampleStylesFolder();
+    const std::filesystem::path samples = styles.empty() ? std::filesystem::path() : plynth::sampleInteriorStylesFolder(styles);
+    const std::filesystem::path user = plynth::libraryInteriorStylesFolder(library->paths().root);
+    const plynth::InteriorStyle style =
+        plynth::interiorStyleFromProject(controller_.document().project(), room, idFromName(name), name.toStdString(), {});
+    plynth::Status saved = plynth::saveUserInteriorStyle(user, samples, style, false);
+    std::error_code ec;
+    if (saved.code == plynth::ErrorCode::AlreadyExists &&
+        std::filesystem::exists(user / plynth::interiorStyleFileName(style.id), ec)) {
+        const auto answer = QMessageBox::question(save_->window(), tr("Save interior style"),
+                                                  tr("You already saved a style named %1. Replace it?").arg(name));
+        if (answer != QMessageBox::Yes)
+            return;
+        saved = plynth::saveUserInteriorStyle(user, samples, style, true);
+    }
+    if (!saved.ok()) {
+        controller_.showMessage(fromCore(saved.message));
+        return;
+    }
+    refresh();
+    {
+        const QSignalBlocker blocker(style_);
+        const int index = style_->findData(fromCore(style.id));
+        if (index >= 0)
+            style_->setCurrentIndex(index);
+    }
+    showNote();
+    controller_.showNotice(tr("Saved the interior style %1.").arg(name));
 }
 
 // Fills the picker from the style files and picks the style in use, if any.
@@ -154,6 +241,7 @@ void InteriorStyleGroup::refresh()
     }
     const bool haveTarget = target_ == Target::Building || selection_.kind() == SelectionKind::Room;
     apply_->setEnabled(haveTarget && !list_.styles.empty() && !controller_.document().isReadOnly());
+    save_->setEnabled(haveTarget && library != nullptr && library->hasLibrary());
     refreshing_ = false;
     showNote();
 }

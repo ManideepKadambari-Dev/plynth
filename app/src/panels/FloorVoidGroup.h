@@ -1,5 +1,7 @@
 #pragma once
 
+#include "panels/SiteGroup.h"
+
 #include <plynth/core/Plan.h>
 
 #include <QObject>
@@ -19,17 +21,18 @@ class Document;
 
 namespace plynth::app {
 
+class MaterialRow;
 class Selection;
 class ToolController;
 
 // The Floor void group of Properties for a selected void: the floor it runs up to, and its guard rail's style, height
-// and materials. The rail's post and panel assets are the shared asset group below it. Every edit runs
-// SetFloorVoidCommand.
+// and materials. The rail's post and panel assets are the shared asset group below it. Every edit, the materials
+// included, runs SetFloorVoidCommand.
 class FloorVoidGroup : public QObject {
     Q_OBJECT
 public:
     FloorVoidGroup(plynth::Document& document, ToolController& controller, Selection& selection, QGridLayout* grid,
-                   QObject* parent = nullptr);
+                   MaterialHooks materials, QObject* parent = nullptr);
 
     // Shows the selected void.
     void refresh();
@@ -42,11 +45,13 @@ protected:
 private:
     const plynth::FloorVoid* selected() const;
     void edit(const std::function<void(plynth::FloorVoid&)>& change, bool merge);
+    void pickMaterial(bool glass);
     void fillFloors(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::FloorVoid& floorVoid);
 
     plynth::Document& document_;
     ToolController& controller_;
     Selection& selection_;
+    MaterialHooks materials_;
     bool refreshing_ = false;
     int key_ = 0;
     std::vector<QWidget*> editors_;
@@ -57,8 +62,8 @@ private:
     QComboBox* railing_ = nullptr;
     QComboBox* style_ = nullptr;
     QDoubleSpinBox* height_ = nullptr;
-    QLabel* railingMaterial_ = nullptr;
-    QLabel* glassMaterial_ = nullptr;
+    MaterialRow* railingMaterial_ = nullptr;
+    MaterialRow* glassMaterial_ = nullptr;
     QLabel* problems_ = nullptr;
 };
 

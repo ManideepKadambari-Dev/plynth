@@ -207,7 +207,7 @@ private:
     void buildRoofPage();
     void refreshRoof();
     void editRoofDefault();
-    void editRoofSection(const std::function<void(plynth::RoofSettings&, std::optional<std::string>&)>& change);
+    bool editRoofSection(const std::function<void(plynth::RoofSettings&, std::optional<std::string>&)>& change);
     std::optional<plynth::RoofArea> selectedRoof() const;
     plynth::ResolvedMaterial resolveMaterial(const plynth::MaterialTarget& target) const;
     void editImageOffset(bool xChanged);

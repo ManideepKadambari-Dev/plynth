@@ -3417,6 +3417,7 @@ Refusals, with nothing changed: `invalid_value` for an unknown kind (the message
 |---|---|---|
 | `fixture_kind_unknown` | warning | The kind is not registered, so the set is left out. |
 | `fixture_room_missing` | warning | The room is not on the set's floor, so the set is left out. |
+| `fixture_places_capped` | warning | A grid or edge layout reached 500 places, so the set stops there. |
 
 ### fixture set
 

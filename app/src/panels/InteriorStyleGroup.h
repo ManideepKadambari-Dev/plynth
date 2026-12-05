@@ -20,7 +20,8 @@ class ToolController;
 // The Interior style rows of Properties: a picker of the interior styles (the samples and the library's own) and a
 // button that applies the chosen one to the selected room, or to every room and the building on the project page,
 // as one undo step through ApplyInteriorStyleCommand. The picker starts at the style in use, and a note says what the
-// chosen style does.
+// chosen style does. A second button saves the inside look of the room, or of the building, as a style of the
+// library, as plynth interior save does.
 class InteriorStyleGroup : public QObject {
     Q_OBJECT
 public:
@@ -36,6 +37,7 @@ public:
 
 private:
     void apply();
+    void save();
     void showNote();
     const plynth::InteriorStyle* chosen() const;
 
@@ -48,6 +50,7 @@ private:
 
     QComboBox* style_ = nullptr;
     QPushButton* apply_ = nullptr;
+    QPushButton* save_ = nullptr;
     QLabel* note_ = nullptr;
 };
 

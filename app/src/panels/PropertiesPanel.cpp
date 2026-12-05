@@ -1223,27 +1223,30 @@ std::optional<plynth::RoofArea> PropertiesPanel::selectedRoof() const
     return areas[static_cast<std::size_t>(index)];
 }
 
-// Changes the selected roof section. A section that follows the default gets an entry at its label point.
-void PropertiesPanel::editRoofSection(const std::function<void(plynth::RoofSettings&, std::optional<std::string>&)>& change)
+// Changes the selected roof section. A section that follows the default gets an entry at its label point. False
+// when the change is refused.
+bool PropertiesPanel::editRoofSection(const std::function<void(plynth::RoofSettings&, std::optional<std::string>&)>& change)
 {
     if (refreshing_)
-        return;
+        return true;
     const std::optional<plynth::RoofArea> area = selectedRoof();
     if (!area)
-        return;
+        return false;
     plynth::RoofSettings settings = area->settings;
     std::optional<std::string> material = area->material;
     change(settings, material);
     if (settings == area->settings && material == area->material)
-        return;
+        return true;
     std::unique_ptr<plynth::Command> command;
     if (area->section.empty())
         command = std::make_unique<plynth::AddRoofSectionCommand>(area->floor, area->labelPoint.x, area->labelPoint.y,
                                                                  settings, material);
     else
         command = std::make_unique<plynth::SetRoofSectionCommand>(area->section, settings, material);
-    if (!controller_.run(std::move(command)).ok())
-        refresh();
+    if (controller_.run(std::move(command)).ok())
+        return true;
+    refresh();
+    return false;
 }
 
 // The page for a selected roof section: its floor and area, the settings its type uses, the covering and
@@ -1276,8 +1279,7 @@ void PropertiesPanel::buildRoofPage()
             return area->settings;
         },
         [this](const std::function<void(plynth::RoofSettings&)>& change) {
-            editRoofSection([&change](plynth::RoofSettings& settings, std::optional<std::string>&) { change(settings); });
-            return true;
+            return editRoofSection([&change](plynth::RoofSettings& settings, std::optional<std::string>&) { change(settings); });
         },
         materialHooks(), this);
     for (QWidget* editor : roofShapeSection_->editors())
@@ -1514,7 +1516,19 @@ void PropertiesPanel::buildWallPage()
         std::optional<double> beam;
         if (open && wallBeam_->value() >= plynth::kMinBeamDepth)
             beam = wallBeam_->value();
-        if (!controller_.run(std::make_unique<plynth::SetWallKindCommand>(selection_.id().toStdString(), kind, beam)).ok())
+        // Picking the kind the wall already has keeps its curtain grid or its logs.
+        std::optional<plynth::CurtainGrid> curtain;
+        std::optional<plynth::LogWall> logs;
+        const std::string id = selection_.id().toStdString();
+        if (const plynth::Floor* floor = plynth::findFloorContaining(document_.plan(), id)) {
+            if (const plynth::Wall* wall = plynth::findWall(*floor, id); wall != nullptr && wall->kind == kind) {
+                if (kind == plynth::WallKind::Curtain)
+                    curtain = wall->curtain;
+                if (kind == plynth::WallKind::Log)
+                    logs = wall->log;
+            }
+        }
+        if (!controller_.run(std::make_unique<plynth::SetWallKindCommand>(id, kind, beam, curtain, logs)).ok())
             refresh();
     });
     wallBeam_ = addKeyedSpinRow(grid, tr("Beam"), 0.0, plynth::kMaxBeamDepth, 0.05,
@@ -1652,7 +1666,7 @@ void PropertiesPanel::buildRoomPage()
     roomUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Room, this);
     editors_.insert(editors_.end(), roomUvGroup_->editors().begin(), roomUvGroup_->editors().end());
 
-    interiorGroup_ = new InteriorGroup(document_, controller_, selection_, grid, InteriorGroup::Part::Room, this);
+    interiorGroup_ = new InteriorGroup(document_, controller_, selection_, grid, InteriorGroup::Part::Room, materialHooks(), this);
     editors_.insert(editors_.end(), interiorGroup_->editors().begin(), interiorGroup_->editors().end());
     falseCeilingAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
                                              [this]() { return selectedPartId(SelectionKind::Room); }, this);
@@ -3355,7 +3369,7 @@ void PropertiesPanel::buildFloorVoidPage()
 {
     QGridLayout* grid = nullptr;
     makePage(&grid);
-    floorVoidGroup_ = new FloorVoidGroup(document_, controller_, selection_, grid, this);
+    floorVoidGroup_ = new FloorVoidGroup(document_, controller_, selection_, grid, materialHooks(), this);
     for (QWidget* editor : floorVoidGroup_->editors())
         editors_.push_back(editor);
     floorVoidAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
@@ -3368,7 +3382,7 @@ void PropertiesPanel::buildFixtureSetPage()
 {
     QGridLayout* grid = nullptr;
     makePage(&grid);
-    fixtureSetGroup_ = new InteriorGroup(document_, controller_, selection_, grid, InteriorGroup::Part::FixtureSet, this);
+    fixtureSetGroup_ = new InteriorGroup(document_, controller_, selection_, grid, InteriorGroup::Part::FixtureSet, materialHooks(), this);
     for (QWidget* editor : fixtureSetGroup_->editors())
         editors_.push_back(editor);
     fixtureAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),

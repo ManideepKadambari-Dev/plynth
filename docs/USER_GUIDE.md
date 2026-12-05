@@ -933,7 +933,7 @@ Posts stand at the ends of the wall, at the sides of every door and window, and 
 
 Doors and windows are cut through the logs course by course and go in as on any wall.
 
-The timber of each bay and the log crossing at each corner can be swapped for an asset of your library in the **Asset** row of the wall, with Plynth's own as the fallback. The log wall itself is part of the shell. The materials are set with `plynth wall set --timber-material` and `--log-material`. On the command line it is `plynth wall set --half-timber`, `plynth wall set --kind log` and `plynth wall finishes`.
+The timber of each bay and the log crossing at each corner can be swapped for an asset of your library in the **Asset** row of the wall, with Plynth's own as the fallback. The log wall itself is part of the shell. The timber and log materials are picked in the **Timber** and **Wood** rows of the wall, or with `plynth wall set --timber-material` and `--log-material`. On the command line it is `plynth wall set --half-timber`, `plynth wall set --kind log` and `plynth wall finishes`.
 
 ## Stair cores
 
@@ -1811,7 +1811,7 @@ An interior style sets the inside look of one room, or of every room and the bui
 
 Either way it is one undo step. The note under the picker says what the chosen style does and which style is in use. Everything the style sets is an ordinary value afterwards: change a material, the false ceiling or a fixture set as you like. When you furnish or dress a room afterwards, Plynth prefers library assets tagged with the style's name, such as `luxury` or `shack`.
 
-Your own styles live in the `styles/interiors` folder of your library and show in the picker with **(yours)** after the name. Save one from the command line with `plynth interior save`. The other commands are `plynth interior styles`, `show` and `apply`.
+Your own styles live in the `styles/interiors` folder of your library and show in the picker with **(yours)** after the name. Save one with **Save as a style** under the style picker, or with `plynth interior save`. The other commands are `plynth interior styles`, `show` and `apply`.
 
 ## Furnishing a room
 

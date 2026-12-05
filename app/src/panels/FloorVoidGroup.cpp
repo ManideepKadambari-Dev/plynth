@@ -1,6 +1,7 @@
 #include "FloorVoidGroup.h"
 
 #include "document/Selection.h"
+#include "materials/MaterialRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -24,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace plynth::app {
 
@@ -74,6 +76,16 @@ QLabel* addValue(QGridLayout* grid, const QString& text, const QString& tip, boo
     return value;
 }
 
+// Adds a row with a material that opens the material picker when clicked.
+MaterialRow* addMaterial(QGridLayout* grid, const QString& text, const QString& tip)
+{
+    const int row = addName(grid, text, tip);
+    auto* material = new MaterialRow(grid->parentWidget());
+    material->setToolTip(tip);
+    grid->addWidget(material, row, 1);
+    return material;
+}
+
 // Adds a row with a spin box in metres that sends its value only when an edit is finished.
 QDoubleSpinBox* addSpin(QGridLayout* grid, const QString& text, double min, double max, const QString& tip)
 {
@@ -118,8 +130,9 @@ void setSpin(QDoubleSpinBox* spin, double value)
 
 // Adds the rows of the group and connects each one to an edit of the selected void.
 FloorVoidGroup::FloorVoidGroup(plynth::Document& document, ToolController& controller, Selection& selection,
-                               QGridLayout* grid, QObject* parent)
-    : QObject(parent), document_(document), controller_(controller), selection_(selection)
+                               QGridLayout* grid, MaterialHooks materials, QObject* parent)
+    : QObject(parent), document_(document), controller_(controller), selection_(selection),
+      materials_(std::move(materials))
 {
     const Theme& t = Theme::instance();
     addTitle(grid, tr("Floor void"));
@@ -138,10 +151,12 @@ FloorVoidGroup::FloorVoidGroup(plynth::Document& document, ToolController& contr
         style_->addItem(fromCore(std::string(style->name())), fromCore(std::string(style->id())));
     height_ = addSpin(grid, tr("Height"), plynth::kMinDrawnRailingHeight, plynth::kMaxDrawnRailingHeight,
                       tr("The height of the guard rail above the floor."));
-    railingMaterial_ = addValue(grid, tr("Rail material"),
-                                tr("The material of the posts, rails and shoe. Without one, the project's railing material shows."), false);
-    glassMaterial_ = addValue(grid, tr("Glass material"),
-                              tr("The material of glass panels. Without one, the project's glass material shows."), false);
+    railingMaterial_ = addMaterial(grid, tr("Rail material"),
+                                   tr("The material of the posts, rails and shoe. Click to choose one from the library. "
+                                      "Without one, the project's railing material shows."));
+    glassMaterial_ = addMaterial(grid, tr("Glass material"),
+                                 tr("The material of glass panels. Click to choose one from the library. Without one, the "
+                                    "project's glass material shows."));
 
     problems_ = new QLabel(grid->parentWidget());
     problems_->setTextFormat(Qt::PlainText);
@@ -150,7 +165,9 @@ FloorVoidGroup::FloorVoidGroup(plynth::Document& document, ToolController& contr
     problems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
 
-    editors_ = {toFloor_, railing_, style_, height_};
+    editors_ = {toFloor_, railing_, style_, height_, railingMaterial_, glassMaterial_};
+    connect(railingMaterial_, &QAbstractButton::clicked, this, [this]() { pickMaterial(false); });
+    connect(glassMaterial_, &QAbstractButton::clicked, this, [this]() { pickMaterial(true); });
     height_->installEventFilter(this);
     if (auto* text = height_->findChild<QLineEdit*>())
         text->installEventFilter(this);
@@ -215,6 +232,30 @@ void FloorVoidGroup::edit(const std::function<void(plynth::FloorVoid&)>& change,
         refresh();
 }
 
+// Opens the material picker for the rail or its glass and sets the chosen material, or none, on the selected void.
+void FloorVoidGroup::pickMaterial(bool glass)
+{
+    const plynth::FloorVoid* current = selected();
+    if (refreshing_ || !materials_.pick || current == nullptr)
+        return;
+    const plynth::Id id = current->id;
+    MaterialRow* row = glass ? glassMaterial_ : railingMaterial_;
+    materials_.pick(row, glass ? current->glassMaterial : current->railingMaterial,
+                    [this, id, glass](const std::optional<std::string>& chosen) {
+                        const plynth::FloorVoid* now = selected();
+                        if (now == nullptr || now->id != id)
+                            return;
+                        edit(
+                            [glass, chosen](plynth::FloorVoid& v) {
+                                if (glass)
+                                    v.glassMaterial = chosen;
+                                else
+                                    v.railingMaterial = chosen;
+                            },
+                            false);
+                    });
+}
+
 // Lists "This floor only" and every floor above this one, keeping a stored floor that is not among them.
 void FloorVoidGroup::fillFloors(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::FloorVoid& floorVoid)
 {
@@ -265,8 +306,12 @@ void FloorVoidGroup::refresh()
     setSpin(height_, current->railingHeight);
     style_->setEnabled(current->railing && !document_.isReadOnly());
     height_->setEnabled(current->railing && !document_.isReadOnly());
-    railingMaterial_->setText(current->railingMaterial ? fromCore(*current->railingMaterial) : tr("Project default"));
-    glassMaterial_->setText(current->glassMaterial ? fromCore(*current->glassMaterial) : tr("Project default"));
+    if (materials_.show) {
+        materials_.show(railingMaterial_, current->railingMaterial, plynth::Surface::Railing);
+        materials_.show(glassMaterial_, current->glassMaterial, plynth::Surface::Glass);
+    }
+    railingMaterial_->setEnabled(current->railing && !document_.isReadOnly());
+    glassMaterial_->setEnabled(current->railing && !document_.isReadOnly());
 
     QStringList lines;
     const plynth::Status valid = plynth::checkFloorVoid(*current, plan, *floor);

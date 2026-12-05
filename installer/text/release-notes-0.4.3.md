@@ -13,7 +13,7 @@ This is the ninth early preview. It is free and open source. An installed 0.4.2 
 - Log walls: walls of stacked round, square or D-shaped logs that cross at the corners with a saddle, dovetail or butt joint (`wall set --kind log`, `plynth wall finishes`).
 - False ceilings: a flat drop, a stepped edge, a cove with a hidden light strip, or coffers, below a room's ceiling (`plynth ceiling`, the False ceiling rows of a room).
 - Ceiling fixtures: downlights, supply and return vents, linear diffusers, sprinkler heads, smoke detectors and access panels in a grid, along the walls, by count or at one point. They hang from a false ceiling and cut their hole in it, and downlights light the room (`plynth fixture`, the Ceiling fixtures rows of a room).
-- Interior styles: luxury, plain, poor and post-apocalyptic shack set the inside of one room or the whole building in one step: materials, false ceiling, fixtures, trim, weathering and, for the shack, boarded up windows (`plynth interior`, the Interior style groups). Furnishing and set dressing then prefer assets tagged with the style. Save your own with `plynth interior save`.
+- Interior styles: luxury, plain, poor and post-apocalyptic shack set the inside of one room or the whole building in one step: materials, false ceiling, fixtures, trim, weathering and, for the shack, boarded up windows (`plynth interior`, the Interior style groups). Furnishing and set dressing then prefer assets tagged with the style. Save your own with `plynth interior save` or the Save as a style button.
 - Swap for an asset: the guard rail posts and panels of a void, exposed rafters, half-timber bays, log corner crossings, false ceilings and ceiling fixtures can each be built from a library asset, with Plynth's own part as the fallback (`plynth part asset`, the Asset rows).
 
 ## Fixes
@@ -29,6 +29,7 @@ This is the ninth early preview. It is free and open source. An installed 0.4.2 
 - Every plan with walls builds differently: each wall edge in the build job now carries its place along the wall, so wall texture mapping changes, and textures line up where they used to jump.
 - Triangle counts drop for walls, slabs, floors, ceilings, roofs and parts. The shapes stay the same.
 - In every plan with more than one floor, the outside walls and the slab edge change at the floor line: the edges there have no bevel when the faces meet in one plane with one material.
+- Weathering edge wear no longer paints the top and bottom edges of walls, so the floor line stays clean. Weathered walls look different at their top and bottom.
 - Exports of projects that hold assets without texture mapping or with empty slots now have mapping and materials on every mesh.
 - Existing projects look different after the update, and better. There is no option to keep the old texture mapping.
 
@@ -82,8 +83,6 @@ Plynth's own source code is the tag `v0.4.3` of this repository.
 - The door fills (garage door, roller shutter, bifold door, shop front) arrive in Unreal closed and static. They have no opening motion.
 - The app's panels for curtain walls, bay windows, lifts and ruin rubble have their own asset pickers instead of the shared one used by the other parts. They work the same way.
 - Weathering does not show in the app's 3D preview. It is in the vertex colours of the build and the export.
-- The materials of half-timber framing, log walls, void guard rails, false ceilings and ceiling fixtures are set from the command line only (`wall set --timber-material` and `--log-material`, `void set`, `ceiling set`, `fixture set`). The app shows the ones it has rows for.
-- Saving your own interior style is on the command line only (`plynth interior save`). The app lists and applies it.
 
 ## Notes
 

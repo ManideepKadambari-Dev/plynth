@@ -1,6 +1,7 @@
 #include "WallFinishGroup.h"
 
 #include "document/Selection.h"
+#include "materials/MaterialRow.h"
 #include "panels/PartAssetGroup.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
@@ -15,6 +16,7 @@
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QLabel>
+#include <QPixmap>
 #include <QSignalBlocker>
 
 #include <algorithm>
@@ -61,19 +63,15 @@ int addName(QGridLayout* grid, const QString& text, const QString& tip, std::vec
     return row;
 }
 
-// Adds a row with a text value.
-QLabel* addValue(QGridLayout* grid, const QString& text, const QString& tip, std::vector<QWidget*>& rows)
+// Adds a row with a material that opens the material picker when clicked.
+MaterialRow* addMaterial(QGridLayout* grid, const QString& text, const QString& tip, std::vector<QWidget*>& rows)
 {
-    const Theme& t = Theme::instance();
     const int row = addName(grid, text, tip, rows);
-    auto* value = new QLabel(grid->parentWidget());
-    value->setTextFormat(Qt::PlainText);
-    value->setFont(t.uiFont(t.sizeNormal()));
-    value->setWordWrap(true);
-    value->setToolTip(tip);
-    grid->addWidget(value, row, 1, Qt::AlignTop);
-    rows.push_back(value);
-    return value;
+    auto* material = new MaterialRow(grid->parentWidget());
+    material->setToolTip(tip);
+    grid->addWidget(material, row, 1);
+    rows.push_back(material);
+    return material;
 }
 
 // Adds a row with a drop down list.
@@ -131,7 +129,7 @@ void setCombo(QComboBox* combo, const QString& data)
 // Adds the rows of the group and connects each one to an edit of the selected wall.
 WallFinishGroup::WallFinishGroup(plynth::Document& document, ToolController& controller, Selection& selection,
                                  QGridLayout* grid, MaterialHooks materials, QObject* parent)
-    : QObject(parent), document_(document), controller_(controller), selection_(selection)
+    : QObject(parent), document_(document), controller_(controller), selection_(selection), materials_(materials)
 {
     timberTitleRows_.push_back(addTitle(grid, tr("Half-timber")));
     pattern_ = addCombo(grid, tr("Framing"),
@@ -153,10 +151,10 @@ WallFinishGroup::WallFinishGroup(plynth::Document& document, ToolController& con
                            timberRows_);
     depth_ = addSpin(grid, tr("Depth"), 0.0, 0.2, 0.01, tr("How far the members stand out from the wall face. 0 is flush."),
                      timberRows_);
-    timberMaterial_ = addValue(grid, tr("Timber"),
-                               tr("The material of the members. Without one, a neutral dark timber look shows. Set it with "
-                                  "plynth wall set --timber-material."),
-                               timberRows_);
+    timberMaterial_ = addMaterial(grid, tr("Timber"),
+                                  tr("The material of the members. Click to choose one from the library. Without one, a "
+                                     "neutral dark timber look shows."),
+                                  timberRows_);
 
     logRows_.push_back(addTitle(grid, tr("Log wall")));
     profile_ = addCombo(grid, tr("Logs"), tr("The section of the logs."), logRows_);
@@ -169,14 +167,17 @@ WallFinishGroup::WallFinishGroup(plynth::Document& document, ToolController& con
                        logRows_);
     overhang_ = addSpin(grid, tr("Overhang"), 0.0, 1.0, 0.05, tr("How far the logs stick out past a corner where they cross."),
                         logRows_);
-    logMaterial_ = addValue(grid, tr("Wood"),
-                            tr("The material of the logs. Without one, a neutral wood look shows. Set it with plynth wall set "
-                               "--log-material."),
-                            logRows_);
+    logMaterial_ = addMaterial(grid, tr("Wood"),
+                               tr("The material of the logs. Click to choose one from the library. Without one, a neutral "
+                                  "wood look shows."),
+                               logRows_);
 
     assets_ = new PartAssetGroup(document_, controller_, grid, std::move(materials), [this]() { return assetPart(); }, this);
 
-    editors_ = {pattern_, side_, spacing_, memberWidth_, depth_, profile_, notch_, logSize_, overhang_};
+    editors_ = {pattern_, side_, spacing_, memberWidth_, depth_, timberMaterial_, profile_, notch_, logSize_, overhang_,
+                logMaterial_};
+    connect(timberMaterial_, &QAbstractButton::clicked, this, &WallFinishGroup::pickTimberMaterial);
+    connect(logMaterial_, &QAbstractButton::clicked, this, &WallFinishGroup::pickLogMaterial);
 
     connect(pattern_, &QComboBox::activated, this, [this](int index) {
         if (refreshing_)
@@ -280,6 +281,47 @@ void WallFinishGroup::editLog(const std::function<void(plynth::LogWall&)>& chang
         refresh();
 }
 
+// Shows a material set on the wall, or the built in neutral look when there is none.
+void WallFinishGroup::showMaterial(MaterialRow* row, const std::optional<std::string>& material, const QString& neutral)
+{
+    if (material.has_value() && materials_.show) {
+        materials_.show(row, material, plynth::Surface::WallOutside);
+        return;
+    }
+    row->setContent(QPixmap(), neutral, tr("built in"), QString());
+}
+
+// Opens the material picker for the framing and sets the chosen material, or none, with SetWallHalfTimberCommand.
+void WallFinishGroup::pickTimberMaterial()
+{
+    const plynth::Wall* wall = selected();
+    if (refreshing_ || !materials_.pick || wall == nullptr || !wall->halfTimber)
+        return;
+    const std::string id = wall->id;
+    materials_.pick(timberMaterial_, wall->halfTimber->material, [this, id](const std::optional<std::string>& chosen) {
+        const plynth::Wall* current = selected();
+        if (current == nullptr || current->id != id)
+            return;
+        editTimber([chosen](plynth::HalfTimber& t) { t.material = chosen; });
+    });
+}
+
+// Opens the material picker for the logs and sets the chosen material, or none, with SetWallKindCommand.
+void WallFinishGroup::pickLogMaterial()
+{
+    const plynth::Wall* wall = selected();
+    if (refreshing_ || !materials_.pick || wall == nullptr || wall->kind != plynth::WallKind::Log)
+        return;
+    const std::string id = wall->id;
+    const std::optional<std::string> current = wall->log ? wall->log->material : std::nullopt;
+    materials_.pick(logMaterial_, current, [this, id](const std::optional<std::string>& chosen) {
+        const plynth::Wall* now = selected();
+        if (now == nullptr || now->id != id)
+            return;
+        editLog([chosen](plynth::LogWall& l) { l.material = chosen; });
+    });
+}
+
 // Fills the rows from the selected wall.
 void WallFinishGroup::refresh()
 {
@@ -305,7 +347,7 @@ void WallFinishGroup::refresh()
         setSpin(spacing_, t.spacing);
         setSpin(memberWidth_, t.memberWidth);
         setSpin(depth_, t.depth);
-        timberMaterial_->setText(t.material ? fromCore(*t.material) : tr("Neutral timber"));
+        showMaterial(timberMaterial_, t.material, tr("Neutral timber"));
     }
     if (log) {
         const plynth::LogWall l = wall->log.value_or(plynth::LogWall{});
@@ -313,7 +355,7 @@ void WallFinishGroup::refresh()
         setCombo(notch_, fromCore(l.notch));
         setSpin(logSize_, l.size);
         setSpin(overhang_, l.overhang);
-        logMaterial_->setText(l.material ? fromCore(*l.material) : tr("Neutral wood"));
+        showMaterial(logMaterial_, l.material, tr("Neutral wood"));
     }
     refreshing_ = false;
     assets_->refresh();
