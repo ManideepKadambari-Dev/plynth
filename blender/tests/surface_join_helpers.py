@@ -39,6 +39,24 @@ def wall_edge_on(floor, a, b, z, top):
     return None
 
 
+# Returns the u at a point of the line an edge a to b stands on: how far the point lies along the line's direction.
+# Every face on one line shares it, as core's u does; core also carries u round corners, which this stand-in skips.
+def line_u(a, b, point):
+    along = direction(a, b)
+    return 0.0 if along is None else point[0] * along[0] + point[1] * along[1]
+
+
+# Gives every wall edge of a job the "u" core writes since 0.4.3, by line_u.
+def add_wall_u(params):
+    for floor in params["floors"]:
+        for solid in floor["wall_solids"]:
+            for ring in [solid["outline"]] + list(solid["holes"]):
+                points = ring["points"]
+                for i, edge in enumerate(ring["edges"]):
+                    edge["u"] = line_u(points[i], points[(i + 1) % len(points)], points[i])
+    return params
+
+
 # Gives every slab of a job the side_faces core writes since 0.4.3, for fixtures made before it: each edge face that
 # lies in the plane of a wall face below or above takes that wall's slot and is flush there.
 def add_slab_joins(params):
@@ -50,9 +68,9 @@ def add_slab_joins(params):
         def ring_joins(ring, kinds):
             out = []
             for i, kind in enumerate(kinds):
-                join = {"slot": None, "flush_bottom": False, "flush_top": False}
+                a, b = ring[i], ring[(i + 1) % len(ring)]
+                join = {"u": line_u(a, b, a), "slot": None, "flush_bottom": False, "flush_top": False}
                 if kind == "edge":
-                    a, b = ring[i], ring[(i + 1) % len(ring)]
                     below = wall_edge_on(floor, a, b, slab["bottom"], True)
                     if below is not None:
                         join["flush_bottom"] = True

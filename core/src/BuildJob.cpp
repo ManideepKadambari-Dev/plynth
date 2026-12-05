@@ -147,6 +147,7 @@ Json ringJson(const WallRing& ring, const FloorMaterials* materials)
         edge["room"] = textOrNull(e.room);
         edge["material"] = textOrNull(edgeMaterial(e, materials));
         edge["slot"] = edgeSlot(e, materials);
+        edge["u"] = e.u;
         edges.push_back(std::move(edge));
     }
     Json json = Json::object();
@@ -275,6 +276,7 @@ constexpr double kSurfaceShortEdge = 1e-4;
 // of the slab's floor whose top is the slab's bottom) or right above it (a wall of the floor that stands on the slab).
 // slot is empty when no wall face meets it.
 struct SlabFaceJoin {
+    double u = 0.0; // the texture u at the face's start (issue 159), as WallEdge::u
     std::string slot;
     bool flushBottom = false;
     bool flushTop = false;
@@ -292,6 +294,105 @@ std::optional<Vec2> edgeDirection(Vec2 a, Vec2 b)
     const double length = distance(a, b);
     if (length < kSurfaceShortEdge) return std::nullopt;
     return Vec2{(b.x - a.x) / length, (b.y - a.y) / length};
+}
+
+// The straight lines wall and slab faces stand on, each facing one way, with the offset that gives the texture u of
+// its points: u = along . p + offset (issue 159). Faces on one line share their u wherever they stand, on any floor.
+class SurfaceLines {
+public:
+    // Returns the u at the start of every edge of a closed ring. An edge on a line that already has its offset takes
+    // it; an edge on a new line, or too short for one, carries on the u of the edge before it, so u runs on round
+    // corners. The walk starts at the first edge whose line is known, or at the ring's first point with u 0.
+    std::vector<double> ringU(const std::vector<Vec2>& points)
+    {
+        const std::size_t n = points.size();
+        std::vector<double> u(n, 0.0);
+        std::vector<std::optional<std::size_t>> on(n);
+        std::size_t start = n;
+        for (std::size_t i = 0; i < n; ++i) {
+            on[i] = lineOf(points[i], points[(i + 1) % n]);
+            if (start == n && on[i] && lines_[*on[i]].known) start = i;
+        }
+        if (start == n) start = 0;
+        double end = 0.0;
+        for (std::size_t k = 0; k < n; ++k) {
+            const std::size_t i = (start + k) % n;
+            const Vec2 a = points[i];
+            if (on[i]) {
+                Line& line = lines_[*on[i]];
+                const double along = line.along.x * a.x + line.along.y * a.y;
+                if (!line.known) {
+                    line.offset = end - along;
+                    line.known = true;
+                }
+                u[i] = along + line.offset;
+            } else {
+                u[i] = end;
+            }
+            end = u[i] + distance(a, points[(i + 1) % n]);
+        }
+        return u;
+    }
+
+private:
+    struct Line {
+        Vec2 along;
+        double across = 0.0;
+        double offset = 0.0;
+        bool known = false;
+    };
+
+    // The index of the line the edge a to b stands on, added when new, or nothing for an edge too short for one.
+    std::optional<std::size_t> lineOf(Vec2 a, Vec2 b)
+    {
+        const std::optional<Vec2> along = edgeDirection(a, b);
+        if (!along) return std::nullopt;
+        const double across = along->y * a.x - along->x * a.y;
+        for (std::size_t i = 0; i < lines_.size(); ++i) {
+            const Line& line = lines_[i];
+            if (std::hypot(line.along.x - along->x, line.along.y - along->y) <= kSurfaceTurnTolerance &&
+                std::fabs(line.across - across) <= kSurfaceLineTolerance) {
+                return i;
+            }
+        }
+        lines_.push_back(Line{*along, across, 0.0, false});
+        return lines_.size() - 1;
+    }
+
+    std::vector<Line> lines_;
+};
+
+// Walks every wall ring of the floors through lines in plan order (floors, solids, outline then holes) and returns
+// the u of each ring's edges in that order.
+std::vector<std::vector<double>> wallRingsU(SurfaceLines& lines, const std::vector<FloorBuild>& floors)
+{
+    std::vector<std::vector<double>> out;
+    for (const FloorBuild& floor : floors) {
+        for (const WallSolid& solid : floor.wallSolids) {
+            out.push_back(lines.ringU(solid.outline.points));
+            for (const WallRing& hole : solid.holes) out.push_back(lines.ringU(hole.points));
+        }
+    }
+    return out;
+}
+
+// Gives every wall face of the floors its u (WallEdge::u), so faces on one line share it on every floor and a ring's
+// faces carry it on round corners.
+void assignWallU(std::vector<FloorBuild>& floors)
+{
+    SurfaceLines lines;
+    const std::vector<std::vector<double>> found = wallRingsU(lines, floors);
+    std::size_t next = 0;
+    const auto set = [&](WallRing& ring) {
+        const std::vector<double>& u = found[next++];
+        for (std::size_t i = 0; i < ring.edges.size() && i < u.size(); ++i) ring.edges[i].u = u[i];
+    };
+    for (FloorBuild& floor : floors) {
+        for (WallSolid& solid : floor.wallSolids) {
+            set(solid.outline);
+            for (WallRing& hole : solid.holes) set(hole);
+        }
+    }
 }
 
 // The wall face of a floor that lies in the plane of the edge a to b, looks the same way and holds the edge's middle,
@@ -336,10 +437,11 @@ const FloorMaterials* materialsOf(const BuildPlan& plan, const Id& floor)
     return it == plan.floorMaterials.end() ? nullptr : &*it;
 }
 
-// Works out how the side faces of the slab above floor index meet the walls below and above it. An edge face that
+// Works out how the side faces of the slab above floor index meet the walls below and above it. Every face gets its u
+// from lines, which already holds every wall's, so a face on a wall's line runs on from that wall. An edge face that
 // lies in the plane of a wall face takes that wall's slot, the wall below first, so the outside reads as one wall
 // across the floor line and the build leaves that join unrounded.
-std::vector<SlabPolygonJoins> slabJoins(const BuildPlan& plan, std::size_t index)
+std::vector<SlabPolygonJoins> slabJoins(const BuildPlan& plan, std::size_t index, SurfaceLines& lines)
 {
     const FloorBuild& floor = plan.floors[index];
     const SlabBuild& slab = floor.slab;
@@ -354,6 +456,8 @@ std::vector<SlabPolygonJoins> slabJoins(const BuildPlan& plan, std::size_t index
     const FloorMaterials* aboveMaterials = above ? materialsOf(plan, above->id) : nullptr;
     const auto ringJoins = [&](const std::vector<Vec2>& ring, const std::vector<SlabSide>& sides) {
         std::vector<SlabFaceJoin> out(ring.size());
+        const std::vector<double> u = lines.ringU(ring);
+        for (std::size_t i = 0; i < ring.size(); ++i) out[i].u = u[i];
         for (std::size_t i = 0; i < ring.size() && i < sides.size(); ++i) {
             if (sides[i] != SlabSide::Edge) continue;
             const Vec2 a = ring[i];
@@ -385,7 +489,7 @@ std::vector<SlabPolygonJoins> slabJoins(const BuildPlan& plan, std::size_t index
     return out;
 }
 
-// The joins of a slab as the worker reads them: for each ring edge the wall slot (null when no wall face meets it)
+// The joins of a slab as the worker reads them: for each ring edge its u, the wall slot (null when no wall face meets it)
 // and whether a wall face meets its bottom and its top.
 Json slabJoinsJson(const std::vector<SlabPolygonJoins>& list)
 {
@@ -393,6 +497,7 @@ Json slabJoinsJson(const std::vector<SlabPolygonJoins>& list)
         Json out = Json::array();
         for (const SlabFaceJoin& join : joins) {
             Json face = Json::object();
+            face["u"] = join.u;
             face["slot"] = textOrNull(join.slot);
             face["flush_bottom"] = join.flushBottom;
             face["flush_top"] = join.flushTop;
@@ -2177,6 +2282,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         }
     }
     while (nextProblem < made.problems.size()) plan.problems.push_back(made.problems[nextProblem++]);
+    assignWallU(plan.floors);
 
     // The site's parts come once every floor is made.
     for (const PartMaker* maker : makers) {
@@ -2435,6 +2541,9 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
     for (const BuildMaterial& m : plan.materials) listed.insert(m.id);
     const MaterialUsable usable = [&listed](std::string_view id) { return listed.count(std::string(id)) != 0; };
     Json floors = Json::array();
+    // The slabs' u runs on from the walls' lines, so every wall ring is walked first, as makeBuildPlan did.
+    SurfaceLines lines;
+    wallRingsU(lines, plan.floors);
     for (std::size_t index = 0; index < plan.floors.size(); ++index) {
         const FloorBuild& f = plan.floors[index];
         const auto it = std::find_if(plan.floorMaterials.begin(), plan.floorMaterials.end(),
@@ -2443,7 +2552,7 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
         const auto generators = std::find_if(plan.generators.floors.begin(), plan.generators.floors.end(),
                                              [&f](const GeneratorFloorBuild& g) { return g.floor == f.id; });
         const auto finish = std::find_if(plan.finish.begin(), plan.finish.end(), [&f](const FloorFinish& x) { return x.floor == f.id; });
-        const std::vector<SlabPolygonJoins> joins = slabJoins(plan, index);
+        const std::vector<SlabPolygonJoins> joins = slabJoins(plan, index, lines);
         floors.push_back(floorJson(f, it == plan.floorMaterials.end() ? nullptr : &*it, collision,
                                    generators == plan.generators.floors.end() ? nullptr : &*generators, usable,
                                    finish == plan.finish.end() ? nullptr : &*finish,

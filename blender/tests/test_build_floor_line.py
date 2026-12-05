@@ -3,7 +3,7 @@ import unittest
 import bpy
 
 from build_helpers import BuildTest, load_params
-from surface_join_helpers import add_slab_joins
+from surface_join_helpers import add_slab_joins, add_wall_u
 
 FIXTURE = "two_floors_stair"
 BEVEL = 0.02
@@ -49,6 +49,27 @@ def slab_side_materials():
     return names
 
 
+# Returns the UV of every corner of the upright outside faces of the walls and slabs, by world point and facing, as
+# {key: [(object, uv)]}. The key rounds the point to 0.1 mm.
+def outside_uvs():
+    found = {}
+    for obj in bpy.data.objects:
+        if obj.type != "MESH" or obj.get("plynth_kind") not in ("walls", "slab"):
+            continue
+        mesh = obj.data
+        layer = mesh.uv_layers.active
+        world = obj.matrix_world
+        for polygon in mesh.polygons:
+            normal = (world.to_3x3() @ polygon.normal).normalized()
+            if abs(normal.z) > 1e-3:
+                continue
+            for loop_index in polygon.loop_indices:
+                co = world @ mesh.vertices[mesh.loops[loop_index].vertex_index].co
+                key = (round(co.x, 4), round(co.y, 4), round(co.z, 4), round(normal.x, 3), round(normal.y, 3))
+                found.setdefault(key, []).append((obj.name, tuple(layer.data[loop_index].uv)))
+    return found
+
+
 class FloorLineTests(BuildTest):
     # Builds the two storey fixture with the project's own bevel and opens building.blend. joins adds the slab's
     # side_faces as core writes them since 0.4.3. The slab's own edge slot is renamed, so a face that keeps it shows.
@@ -57,6 +78,7 @@ class FloorLineTests(BuildTest):
         params["look"] = {"bevel": BEVEL}
         params["floors"][0]["slab"]["slots"]["edge"] = OTHER_EDGE_SLOT
         if joins:
+            add_wall_u(params)
             add_slab_joins(params)
         result = self.build(params)
         self.assertTrue(result["ok"], result["error"])
@@ -76,6 +98,25 @@ class FloorLineTests(BuildTest):
         names = slab_side_materials()
         self.assertIn(wall_slot, names)
         self.assertNotIn(OTHER_EDGE_SLOT, names)
+
+    # Where the ground floor walls, the slab edge and the upper walls meet, their UVs are the same, so the texture
+    # runs on across the floor line with no seam.
+    def test_uvs_run_on_across_the_floor_line(self):
+        params = self.build_open(True)
+        lines = floor_lines(params)
+        shared = 0
+        for key, entries in outside_uvs().items():
+            if not any(abs(key[2] - z) < 1e-4 for z in lines):
+                continue
+            objects = {name for name, _ in entries}
+            if len(objects) < 2:
+                continue
+            shared += 1
+            first = entries[0][1]
+            for name, uv in entries[1:]:
+                self.assertAlmostEqual(uv[0], first[0], places=4, msg="%s at %s" % (name, key))
+                self.assertAlmostEqual(uv[1], first[1], places=4, msg="%s at %s" % (name, key))
+        self.assertGreater(shared, 0)
 
     # A job without side_faces builds as before: the slab's edge faces keep the slab's edge slot.
     def test_old_jobs_keep_the_slab_edge_slot(self):

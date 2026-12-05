@@ -970,6 +970,7 @@
         "required": ["slot", "flush_bottom", "flush_top"],
         "additionalProperties": false,
         "properties": {
+          "u": { "description": "The texture u at the face's start, in metres, on the line of the wall faces it lies on. Missing: u runs round the ring from its first point.", "type": "number" },
           "slot": { "oneOf": [{ "$ref": "#/definitions/slotRef" }, { "type": "null" }] },
           "flush_bottom": { "type": "boolean" },
           "flush_top": { "type": "boolean" }
@@ -996,6 +997,7 @@
               "room": { "description": "The room the face looks into, or null when it looks into no room.", "oneOf": [{ "$ref": "#/definitions/planId" }, { "type": "null" }] },
               "material": { "description": "The material of the face: the wall's inside material for its room, or its outside one when room is null.", "$ref": "#/definitions/materialRef" },
               "slot": { "description": "<Room label>_Wall when room is set, Exterior_Wall otherwise (or the same with the material added, see MaterialSlots.h).", "$ref": "#/definitions/slotRef" },
+              "u": { "description": "The texture u at the edge's start, in metres. Faces on one straight line share one origin on it on every floor, and a ring's faces carry u on round its corners. Missing (kit pieces, jobs before 0.4.3): u runs round the ring from its first point.", "type": "number" },
               "kit_cut": { "description": "Kit pieces only: the face lies on a cut between two pieces; side and room are null and its edges are not bevelled. Missing means false.", "type": "boolean" }
             }
           }

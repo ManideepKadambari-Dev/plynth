@@ -60,6 +60,10 @@ struct WallEdge {
     Id wall;                      // the wall whose band holds the edge; for an end face, the nearest wall
     std::optional<WallSide> side; // the wall face the edge belongs to; empty for an end face across a band
     Id room;                      // the room the face looks into; empty when it looks into no room (outside)
+    // The texture u at the edge's start, in metres (issue 159). Faces on one straight line share one origin on it, on
+    // every floor, and a ring's faces carry u on round its corners, so textures run on across joins and storeys.
+    // Set by makeBuildPlan; 0 from wallSolids alone.
+    double u = 0.0;
 
     bool operator==(const WallEdge&) const = default;
 };
