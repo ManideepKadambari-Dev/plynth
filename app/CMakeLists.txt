@@ -243,6 +243,8 @@ add_executable(plynth WIN32
     src/tools/BayWindowTool.cpp
     src/tools/CornerWindowTool.h
     src/tools/CornerWindowTool.cpp
+    src/tools/FloorVoidTool.h
+    src/tools/FloorVoidTool.cpp
     src/tools/Tool.h
     src/tools/ToolController.h
     src/tools/ToolController.cpp

@@ -390,20 +390,28 @@ TEST_CASE("floor voids and fixture sets have ids, go with a delete and are copie
 TEST_CASE("the floor void and fixture set commands add, change and undo", "[core][plan][commands][contract433]")
 {
     Project p = projectWithEverything();
+    // A void needs a floor below it, so the commands work on a copy of the floor put above it.
+    CopyFloorCommand copy("f1", 1, {}, false);
+    test::requireOk(copy.apply(p));
+    REQUIRE(p.plan.floors.size() == 2);
+    const Id upper = p.plan.floors[1].id;
+    REQUIRE(p.plan.floors[1].voids.size() == 1);
+    const Id copied = p.plan.floors[1].voids[0].id;
     FloorVoid v = p.plan.floors[0].voids[0];
-    AddFloorVoidCommand add("f1", v);
+    v.toFloor.reset();
+    AddFloorVoidCommand add(upper, v);
     test::requireOk(add.apply(p));
     CHECK(add.newFloorVoidId().rfind("vd", 0) == 0);
-    CHECK(p.plan.floors[0].voids.size() == 2);
+    CHECK(p.plan.floors[1].voids.size() == 2);
     add.undo(p);
-    CHECK(p.plan.floors[0].voids.size() == 1);
+    CHECK(p.plan.floors[1].voids.size() == 1);
 
     v.railingHeight = 1.1;
-    SetFloorVoidCommand set("vd1", v);
+    SetFloorVoidCommand set(copied, v);
     test::requireOk(set.apply(p));
-    CHECK(p.plan.floors[0].voids[0].railingHeight == 1.1);
+    CHECK(p.plan.floors[1].voids[0].railingHeight == 1.1);
     set.undo(p);
-    CHECK(p.plan.floors[0].voids[0].railingHeight == 1.0);
+    CHECK(p.plan.floors[1].voids[0].railingHeight == 1.0);
 
     FixtureSet fixtures = p.plan.floors[0].fixtures[0];
     AddFixtureSetCommand addSet("f1", fixtures);

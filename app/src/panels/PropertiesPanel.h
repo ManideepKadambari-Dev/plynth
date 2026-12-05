@@ -60,6 +60,7 @@ class FacadeTrimGroup;
 class SymbolGroup;
 class FurnishGroup;
 class FlatsGroup;
+class FloorVoidGroup;
 class FoundationGroup;
 class StairCoreGroup;
 class BelowGroundGroup;
@@ -154,6 +155,7 @@ private:
     void buildAwningPage();
     plynth::Id selectedPartId(SelectionKind kind) const;
     void buildBayWindowPage();
+    void buildFloorVoidPage();
     void buildBandPage();
     void buildDormerPage();
     void refreshDormer();
@@ -521,6 +523,8 @@ private:
     QPushButton* acceptButton_ = nullptr;
     QPushButton* resetButton_ = nullptr;
     SymbolGroup* symbolGroup_ = nullptr;
+    FloorVoidGroup* floorVoidGroup_ = nullptr;
+    PartAssetGroup* floorVoidAssets_ = nullptr;
 };
 
 }
