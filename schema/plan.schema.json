@@ -239,10 +239,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "spacing": { "$ref": "#/definitions/positiveMetres", "default": 0.6 },
-        "width": { "$ref": "#/definitions/positiveMetres", "default": 0.075 },
-        "depth": { "$ref": "#/definitions/positiveMetres", "default": 0.2 },
-        "tail": { "$ref": "#/definitions/nonNegativeMetres", "default": 0 },
+        "spacing": { "type": "number", "minimum": 0.2, "maximum": 3, "default": 0.6 },
+        "width": { "type": "number", "minimum": 0.02, "maximum": 0.5, "default": 0.075 },
+        "depth": { "type": "number", "minimum": 0.02, "maximum": 1, "default": 0.2 },
+        "tail": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
         "material": { "$ref": "#/definitions/optionalName", "default": null },
         "asset": { "description": "Optional. Replaces each rafter, role rafter.", "$ref": "#/definitions/partAsset" }
       }
