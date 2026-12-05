@@ -6,6 +6,7 @@
 #include <plynth/core/BuildParts.h>
 #include <plynth/core/CeilingFixtures.h>
 #include <plynth/core/FalseCeilings.h>
+#include <plynth/core/GameplayData.h>
 #include <plynth/core/PartAssets.h>
 #include <plynth/core/commands/CeilingFixtureCommands.h>
 #include <plynth/core/commands/PartAssetCommands.h>
@@ -82,6 +83,17 @@ bool planHas(const BuildPlan& plan, const std::string& code, const Id& object)
 {
     return std::any_of(plan.problems.begin(), plan.problems.end(),
                        [&](const BuildProblem& p) { return p.code == code && p.object == object; });
+}
+
+// The gameplay file's JSON of a project the way the export puts its lights together.
+Json gameplayJsonOf(const Project& p, const BuildPlan& plan, bool withSpots)
+{
+    std::vector<GameplayLight> lights = planLights(p.plan);
+    for (GameplayLight& strip : planStripLights(p.plan, plan.stripLights)) lights.push_back(std::move(strip));
+    if (withSpots) {
+        for (GameplayLight& spot : planSpotLights(p.plan, plan.spotLights)) lights.push_back(std::move(spot));
+    }
+    return gameplayToJson(gameplayData("Office", p.plan, plan.floors, lights));
 }
 
 // The placements of one fixture set on the first floor.
@@ -328,4 +340,86 @@ TEST_CASE("a fixture set falls back to Plynth's fixtures when its asset is missi
     CHECK(placementsOf(fallen, "cf1").empty());
     REQUIRE(partOf(fallen, "cf1"));
     CHECK(*partOf(fallen, "cf1") == *plain);
+}
+
+TEST_CASE("downlights go into the gameplay data as spot lights with their room", "[core][fixtures][gameplay]")
+{
+    Project p = office();
+    FixtureSet set = setOf("cf1", "downlight", "grid");
+    set.power = 6.0;
+    p.plan.floors[0].fixtures.push_back(set);
+    LightMarker marker;
+    marker.id = "l1";
+    marker.x = 2.0;
+    marker.y = 2.0;
+    marker.z = 2.5;
+    p.plan.floors[0].lights = {marker};
+    const BuildPlan plan = makeBuildPlan(p, {});
+    REQUIRE(plan.spotLights[0].size() == 9);
+    const SpotLight& first = plan.spotLights[0][0];
+
+    const std::vector<GameplayLight> spots = planSpotLights(p.plan, plan.spotLights);
+    REQUIRE(spots.size() == 9);
+    CHECK(spots[0].id == "cf1");
+    CHECK(spots[0].floor == "f1");
+    CHECK(spots[0].room == std::optional<Id>("r1"));
+    CHECK(spots[0].position == first.position);
+    CHECK_FALSE(spots[0].strip.has_value());
+    REQUIRE(spots[0].spot.has_value());
+    CHECK(*spots[0].spot == GameplaySpot{first.facing, first.angle, first.power, first.colour});
+
+    const Json json = gameplayJsonOf(p, plan, true);
+    REQUIRE(json["lights"].size() == 10);
+    CHECK(json["lights"][0]["kind"] == "ceiling");
+    CHECK_FALSE(json["lights"][0].contains("angle"));
+    const Json& light = json["lights"][1];
+    CHECK(light["kind"] == "spot");
+    CHECK(light["id"] == "cf1");
+    CHECK(light["room"] == "r1");
+    CHECK(light["position"][0].get<double>() == Approx(0.8));
+    CHECK(light["position"][1].get<double>() == Approx(-0.8));
+    CHECK(light["position"][2].get<double>() == Approx(2.97));
+    CHECK(light["facing"] == Json::array({0.0, 0.0, -1.0}));
+    CHECK(light["angle"].get<double>() == first.angle);
+    CHECK(light["power"].get<double>() == 6.0);
+    CHECK(light["colour"][1].get<double>() == first.colour.y);
+    CHECK_FALSE(light.contains("start"));
+    CHECK_FALSE(light.contains("width"));
+    const std::string problem = test::schemaProblem("gameplay.schema.json", nlohmann::json::parse(json.dump()));
+    INFO(problem);
+    CHECK(problem.empty());
+
+    // A spot without its cone, a spot with strip ends, or a marker with a cone is refused.
+    Json noAngle = json;
+    noAngle["lights"][1].erase("angle");
+    CHECK(test::schemaProblem("gameplay.schema.json", nlohmann::json::parse(noAngle.dump())) != "");
+    Json withEnds = json;
+    withEnds["lights"][1]["start"] = Json::array({0.0, 0.0, 0.0});
+    CHECK(test::schemaProblem("gameplay.schema.json", nlohmann::json::parse(withEnds.dump())) != "");
+    Json markerWithCone = json;
+    markerWithCone["lights"][0]["angle"] = 60.0;
+    CHECK(test::schemaProblem("gameplay.schema.json", nlohmann::json::parse(markerWithCone.dump())) != "");
+}
+
+TEST_CASE("a plan without lighting fixtures gives the same gameplay data as before", "[core][fixtures][gameplay]")
+{
+    Project p = office();
+    LightMarker marker;
+    marker.id = "l1";
+    marker.x = 2.0;
+    marker.y = 2.0;
+    marker.z = 2.5;
+    p.plan.floors[0].lights = {marker};
+    BuildPlan plan = makeBuildPlan(p, {});
+    CHECK(planSpotLights(p.plan, plan.spotLights).empty());
+    CHECK(gameplayJsonOf(p, plan, true).dump() == gameplayJsonOf(p, plan, false).dump());
+
+    // Vents and sprinklers give no light either.
+    p.plan.floors[0].fixtures = {setOf("cf1", "supply_vent", "grid"), setOf("cf2", "sprinkler", "grid")};
+    plan = makeBuildPlan(p, {});
+    CHECK(planSpotLights(p.plan, plan.spotLights).empty());
+    const Json json = gameplayJsonOf(p, plan, true);
+    CHECK(json.dump() == gameplayJsonOf(p, plan, false).dump());
+    REQUIRE(json["lights"].size() == 1);
+    CHECK(json["lights"][0]["kind"] == "ceiling");
 }
