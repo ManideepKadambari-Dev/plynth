@@ -57,8 +57,7 @@ TEST_CASE("wall set refuses half-timber options that do not fit", "[cli][halftim
 }
 
 TEST_CASE("wall finishes lists the patterns, profiles and notches", "[cli][halftimber][logwall]") {
-    Sample sample("wall-finishes");
-    const auto listed = sample.run({"wall", "finishes"});
+    const auto listed = plynth::cli::testing::runChecked({"wall", "finishes"});
     REQUIRE(listed.exitCode == kExitOk);
     const auto& result = listed.answer.at("result");
     CHECK(result.at("half_timber_patterns").size() >= 4);

@@ -2,6 +2,7 @@
 #include "SquareFixtures.h"
 #include "TestSupport.h"
 
+#include <plynth/core/BuildGeometry.h>
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/BuildParts.h>
 #include <plynth/core/Columns.h>
@@ -17,6 +18,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -103,6 +105,53 @@ std::pair<double, double> sweepXRange(const BuildPart& part)
         }
     }
     return {low, high};
+}
+
+// The lowest and highest z of a sweep.
+std::pair<double, double> sweepZRange(const PartSweep& sweep)
+{
+    double low = std::numeric_limits<double>::infinity();
+    double high = -low;
+    for (const std::vector<Vec3>& section : sweep.sweep.sections) {
+        for (const Vec3& p : section) {
+            low = std::min(low, p.z);
+            high = std::max(high, p.z);
+        }
+    }
+    return {low, high};
+}
+
+// How many points of a section lie at height z.
+int pointsAt(const std::vector<Vec3>& section, double z)
+{
+    return static_cast<int>(std::count_if(section.begin(), section.end(), [z](const Vec3& p) { return std::fabs(p.z - z) < 1e-9; }));
+}
+
+// The height of the lowest roof covering or underside face above a world point. Empty when there is none.
+std::optional<double> roofHeightAt(const BuildPlan& plan, double x, double y)
+{
+    std::optional<double> lowest;
+    for (const RoofBuild& roof : plan.floors.at(0).roofs) {
+        for (const RoofFace& face : roof.faces) {
+            if (face.part != RoofPart::Underside && face.part != RoofPart::Covering) continue;
+            std::vector<Vec2> flat;
+            for (const Vec3& q : face.outline) flat.push_back({q.x, q.y});
+            if (!insidePolygon({x, y}, flat)) continue;
+            Vec3 n;
+            for (std::size_t i = 0; i < face.outline.size(); ++i) {
+                const Vec3& p = face.outline[i];
+                const Vec3& q = face.outline[(i + 1) % face.outline.size()];
+                n.x += (p.y - q.y) * (p.z + q.z);
+                n.y += (p.z - q.z) * (p.x + q.x);
+                n.z += (p.x - q.x) * (p.y + q.y);
+            }
+            if (std::fabs(n.z) < 1e-9) continue;
+            const Vec3& a = face.outline[0];
+            const double z = a.z - (n.x * (x - a.x) + n.y * (y - a.y)) / n.z;
+            if (!lowest || z < *lowest) lowest = z;
+        }
+    }
+    return lowest;
 }
 
 // A library with a corner post that fills the crossing of two default logs, and one far too big.
@@ -240,10 +289,10 @@ TEST_CASE("a log cabin builds logs course by course, cut at its door and window"
         for (const PartSweep& sweep : part->sweeps) CHECK(sweep.slot.rfind("Logs", 0) == 0);
     }
 
-    // w1 has 12 courses of 0.25; the door 2.1 high cuts the lowest 9 in two.
+    // w1 has 12 courses of 0.25; the door 2.1 high cuts the lowest 9 in two, and a sawn log fills the ninth over it.
     const BuildPart* front = partOf(plan, "w1", "log_wall");
-    CHECK(front->sweeps.size() == 21);
-    CHECK_FALSE(front->faces.empty());
+    CHECK(front->sweeps.size() == 22);
+    CHECK(front->faces.empty());
     for (const PartSweep& sweep : front->sweeps) {
         for (const std::vector<Vec3>& section : sweep.sweep.sections) {
             for (const Vec3& point : section) {
@@ -257,9 +306,10 @@ TEST_CASE("a log cabin builds logs course by course, cut at its door and window"
     CHECK(low == Approx(-0.425));
     CHECK(high == Approx(4.425));
 
-    // w2 runs along y, so its courses start half a log up: 13 of them, 5 cut by the window.
+    // w2 runs along y, so its courses start half a log up: 13 of them, 5 cut by the window, with a sawn log under
+    // its sill and one over its head.
     const BuildPart* side = partOf(plan, "w2", "log_wall");
-    CHECK(side->sweeps.size() == 18);
+    CHECK(side->sweeps.size() == 20);
     double lowest = std::numeric_limits<double>::infinity();
     for (const PartSweep& sweep : side->sweeps) {
         for (const Vec3& point : sweep.sweep.sections.front()) lowest = std::min(lowest, point.z);
@@ -300,7 +350,8 @@ TEST_CASE("a curved log wall is followed by its logs", "[core][logwall]")
     Project p = squareWithRoom();
     p.plan.floors[0].walls[0].bulge = -0.5;
     test::requireOk(SetWallKindCommand("w1", WallKind::Log).apply(p));
-    const BuildPart* part = partOf(makeBuildPlan(p, {}), "w1", "log_wall");
+    const BuildPlan plan = makeBuildPlan(p, {});
+    const BuildPart* part = partOf(plan, "w1", "log_wall");
     REQUIRE(part);
     REQUIRE_FALSE(part->sweeps.empty());
     CHECK(part->sweeps.front().sweep.sections.size() > 2);
@@ -374,4 +425,112 @@ TEST_CASE("the log corners fall back to Plynth's crossing when the asset is miss
     }
     *partAssetField(p.plan, "w1", "corner") = kit("corner_kit");
     CHECK(makeBuildPlan(p, {}).floorParts == bare.floorParts);
+}
+
+TEST_CASE("the course over a door and under a window sill is a sawn log, not a flat block", "[core][logwall]")
+{
+    const Project p = logCabin();
+    const BuildPlan plan = makeBuildPlan(p, {});
+    const BuildPart* front = partOf(plan, "w1", "log_wall");
+    REQUIRE(front);
+    CHECK(front->faces.empty());
+    // The door runs from x 1.55 to 2.45 and is 2.1 high; the course over it runs from 2.0 to 2.25.
+    int overDoor = 0;
+    for (const PartSweep& sweep : front->sweeps) {
+        const auto [low, high] = sweepZRange(sweep);
+        if (low < 2.1 - 1e-6 || low > 2.1 + 1e-6) continue;
+        ++overDoor;
+        CHECK(high == Approx(2.25));
+        CHECK(sweep.sweep.sections.front().size() > 4);
+        CHECK(pointsAt(sweep.sweep.sections.front(), low) >= 2);
+        BuildPart alone;
+        alone.sweeps.push_back(sweep);
+        const auto [xLow, xHigh] = sweepXRange(alone);
+        CHECK(xLow == Approx(1.55).margin(1e-6));
+        CHECK(xHigh == Approx(2.45).margin(1e-6));
+    }
+    CHECK(overDoor == 1);
+
+    // The window on w2 has its sill at 0.9 and its head at 2.1, inside the courses 0.875 to 1.125 and 1.875 to 2.125.
+    const BuildPart* side = partOf(plan, "w2", "log_wall");
+    REQUIRE(side);
+    CHECK(side->faces.empty());
+    bool underSill = false;
+    bool overHead = false;
+    for (const PartSweep& sweep : side->sweeps) {
+        const auto [low, high] = sweepZRange(sweep);
+        if (std::fabs(low - 0.875) < 1e-6 && std::fabs(high - 0.9) < 1e-6) underSill = pointsAt(sweep.sweep.sections.front(), high) >= 2;
+        if (std::fabs(low - 2.1) < 1e-6 && std::fabs(high - 2.125) < 1e-6) overHead = pointsAt(sweep.sweep.sections.front(), low) >= 2;
+    }
+    CHECK(underSill);
+    CHECK(overHead);
+}
+
+TEST_CASE("the half logs at the foot and top of a wall sit flat and stop against the crossing logs", "[core][logwall]")
+{
+    const Project p = logCabin();
+    const BuildPlan plan = makeBuildPlan(p, {});
+    const BuildPart* side = partOf(plan, "w2", "log_wall");
+    REQUIRE(side);
+    int foot = 0;
+    int top = 0;
+    for (const PartSweep& sweep : side->sweeps) {
+        const auto [low, high] = sweepZRange(sweep);
+        const bool atFoot = std::fabs(low) < 1e-9 && std::fabs(high - 0.125) < 1e-9;
+        const bool atTop = std::fabs(low - 2.875) < 1e-9 && std::fabs(high - 3.0) < 1e-9;
+        if (!atFoot && !atTop) continue;
+        (atFoot ? foot : top) += 1;
+        for (const std::vector<Vec3>& section : sweep.sweep.sections) {
+            CHECK(pointsAt(section, atFoot ? 0.0 : 3.0) >= 2);
+            for (const Vec3& point : section) {
+                // w2 runs from (4, 0) to (4, 4); the logs of w1 and w3 it crosses are 0.25 thick.
+                const Vec2 at = worldToPlan({point.x, point.y});
+                CHECK(at.y >= 0.125 - 1e-6);
+                CHECK(at.y <= 3.875 + 1e-6);
+            }
+        }
+    }
+    CHECK(foot == 1);
+    CHECK(top == 1);
+    // The full logs of w1 still cross the corners at the foot.
+    const auto [low, high] = sweepXRange(*partOf(plan, "w1", "log_wall"));
+    CHECK(low == Approx(-0.425));
+    CHECK(high == Approx(4.425));
+}
+
+TEST_CASE("log ends under a pitched roof stop flush where they would run into its eaves", "[core][logwall]")
+{
+    Project p = logCabin();
+    p.plan.roof.type = "gable";
+    p.plan.roof.pitch = 40.0;
+    p.plan.roof.overhang = 0.6;
+    const BuildPlan plan = makeBuildPlan(p, {});
+    bool underside = false;
+    for (const RoofBuild& roof : plan.floors.at(0).roofs) {
+        for (const RoofFace& face : roof.faces) underside = underside || face.part == RoofPart::Underside;
+    }
+    REQUIRE(underside);
+    int outsideWalls = 0;
+    for (const char* wall : {"w1", "w2", "w3", "w4"}) {
+        INFO(wall);
+        const BuildPart* part = partOf(plan, wall, "log_wall");
+        REQUIRE(part);
+        for (const PartSweep& sweep : part->sweeps) {
+            for (const std::vector<Vec3>& section : sweep.sweep.sections) {
+                for (const Vec3& point : section) {
+                    const Vec2 at = worldToPlan({point.x, point.y});
+                    const bool outside = at.x < -0.125 - 1e-6 || at.x > 4.125 + 1e-6 || at.y < -0.125 - 1e-6 || at.y > 4.125 + 1e-6;
+                    if (!outside) continue;
+                    ++outsideWalls;
+                    const std::optional<double> roof = roofHeightAt(plan, point.x, point.y);
+                    if (roof) CHECK(point.z <= *roof + 1e-6);
+                }
+            }
+        }
+    }
+    // The lower courses still stick out at the corners.
+    CHECK(outsideWalls > 0);
+    const auto [low, high] = sweepXRange(*partOf(plan, "w1", "log_wall"));
+    CHECK(low == Approx(-0.425));
+    CHECK(high == Approx(4.425));
 }
