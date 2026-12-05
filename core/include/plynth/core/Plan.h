@@ -52,7 +52,7 @@ inline constexpr std::string_view kLightWellIdPrefix = "lw";
 inline constexpr std::string_view kFrameIdPrefix = "fr";
 // Plan format 12.
 inline constexpr std::string_view kBayWindowIdPrefix = "bw";
-// Plan 0.4.3, optional keys of format 12.
+// Plan format 13 (0.4.3), optional keys.
 inline constexpr std::string_view kFloorVoidIdPrefix = "vd";
 inline constexpr std::string_view kFixtureSetIdPrefix = "cf";
 

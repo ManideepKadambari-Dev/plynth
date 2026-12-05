@@ -149,7 +149,7 @@ TEST_CASE("plan 0.4.3 objects round trip through the plan file and fit the schem
     const Project p = projectWithEverything();
     test::requireOk(checkPlan(p.plan));
     const Json json = planToJson(p.plan);
-    CHECK(json["version"] == 12);
+    CHECK(json["version"] == 13);
     CHECK(json["floors"][0]["walls"][1]["kind"] == "log");
     CHECK(json["floors"][0]["walls"][1]["log"].contains("corner_asset"));
     CHECK(json["floors"][0]["walls"][0]["half_timber"]["side"] == "right");
@@ -250,13 +250,24 @@ TEST_CASE("every sample plan and project round trips byte for byte with no plan 
     CHECK(seen >= 3);
 }
 
-TEST_CASE("the plan 12 file saved by 0.4.2 is written again byte for byte", "[core][plan][json][contract433]")
+TEST_CASE("a plan 12 file saved by 0.4.2 opens as plan 13 and saves with only its version changed", "[core][plan][json][contract433]")
 {
     const std::string text = test::readTextFile(std::filesystem::path(PLYNTH_FORMATS_DIR) / "plan.v12.json");
-    const PlanRead read = planFromJson(Json::parse(text));
+    const Json file = Json::parse(text);
+    REQUIRE_FALSE(file["floors"][1]["bay_windows"].empty());
+    REQUIRE(file.contains("ruin"));
+    const PlanRead read = planFromJson(file);
     test::requireOk(read.status);
-    CHECK_FALSE(read.migrated);
-    CHECK(savedText(planToJson(read.plan)) == text);
+    CHECK(read.migrated);
+    CHECK(read.fileVersion == 12);
+    test::requireOk(checkPlan(read.plan));
+
+    const std::string oldVersion = "\"version\": 12,";
+    const std::size_t at = text.find(oldVersion);
+    REQUIRE(at != std::string::npos);
+    std::string expected = text;
+    expected.replace(at, oldVersion.size(), "\"version\": 13,");
+    CHECK(savedText(planToJson(read.plan)) == expected);
 }
 
 TEST_CASE("the build job of every sample is untouched by the plan 0.4.3 hooks", "[core][build][json][contract433]")

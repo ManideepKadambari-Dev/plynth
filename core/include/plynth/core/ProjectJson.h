@@ -38,12 +38,15 @@ using Json = nlohmann::ordered_json;
 // "surface_uvs"), all written only when used; the step from 11 adds nothing. Version 9 of the project adds the optional
 // "quality_target" and "look", and the step from 8 turns a budget with the old automatic caps, texture_size 2048 and
 // small_item_texture_size 1024, into full size (both null); any other caps are kept as the user's choice.
-// The plan is written as version 12 and the project as version 9 once the steps below are in; every older version
+// Version 13 of the plan adds optional keys (floor voids, ceiling fixture sets, false ceilings, half-timber, log walls,
+// roof coverings, eave lift, exposed rafters and interior styles), all written only when used; the step from 12 adds
+// nothing. The project stays at version 9.
+// The plan is written as version 13 and the project as version 9 once the steps below are in; every older version
 // stays readable for ever (docs/COMPATIBILITY.md), with a saved file of each kept under tests/data/formats/.
 // The schema for the current version is schema/plan.schema.json and schema/project.schema.json; older
 // versions stay as schema/plan.vN.schema.json and schema/project.vN.schema.json.
 inline constexpr std::string_view kPlanFormatName = "plynth-plan";
-inline constexpr int kPlanFormatVersion = 12;
+inline constexpr int kPlanFormatVersion = 13;
 inline constexpr std::string_view kProjectFormatName = "plynth-project";
 inline constexpr int kProjectFormatVersion = 9;
 
