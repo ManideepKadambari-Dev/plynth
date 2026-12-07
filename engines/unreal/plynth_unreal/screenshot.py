@@ -95,11 +95,7 @@ def read_strip(ours, stem):
             reading["aim"] = "strip piece" if views else "actor bounds"
             reading.update(best_strip_view(strips[0], views or actor_views(strips[0]), stem + "-strip.png"))
         else:
-            ue.warn("no light strip material on any of %d actors: %s" % (len(ours), "; ".join(
-                "%s [%s]" % (actor.get_actor_label(), ", ".join(
-                    material.get_name() if material is not None else "none"
-                    for component in actor.get_components_by_class(unreal.StaticMeshComponent)
-                    for material in component.get_materials())) for actor in ours[:12])))
+            ue.warn("no light strip on any of %d actors: %s" % (len(ours), "; ".join(describe(actor) for actor in ours)))
     except Exception as error:
         ue.warn("the light strip could not be read: %s" % error)
         reading["error"] = str(error)
@@ -108,12 +104,29 @@ def read_strip(ours, stem):
     ue.log("light strip reading: %s" % json.dumps(reading))
 
 
+# Returns an actor's label with the distinct material and slot names of its meshes, for the message when no strip is found.
+def describe(actor):
+    names = set()
+    for component in actor.get_components_by_class(unreal.StaticMeshComponent):
+        names.update(material.get_name() if material is not None else "none" for material in component.get_materials())
+        mesh = component.get_editor_property("static_mesh")
+        if mesh is not None:
+            names.update("slot " + str(slot.get_editor_property("material_slot_name"))
+                         for slot in mesh.get_editor_property("static_materials") if STRIP_NAME.search(
+                             str(slot.get_editor_property("material_slot_name"))))
+    return "%s [%s]" % (actor.get_actor_label(), ", ".join(sorted(names)))
+
+
 # Returns the actors of the building that show a light strip material, sorted by label so the choice is stable.
 def strip_actors(ours):
     found = []
     for actor in ours:
         for component in actor.get_components_by_class(unreal.StaticMeshComponent):
             names = [material.get_name() for material in component.get_materials() if material is not None]
+            mesh = component.get_editor_property("static_mesh")
+            if mesh is not None:
+                names += [str(slot.get_editor_property("material_slot_name"))
+                          for slot in mesh.get_editor_property("static_materials")]
             if any(STRIP_NAME.search(name) for name in names):
                 found.append(actor)
                 break
