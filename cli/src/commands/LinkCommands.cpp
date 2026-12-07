@@ -27,6 +27,7 @@ struct LinkArgs {
     std::string editor;
     std::string screenshot;
     std::string swapProbe;
+    std::string part = "all";
     bool force = false;
     bool selfCheck = false;
     bool quiet = false;
@@ -217,6 +218,10 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
     if (!args.swapProbe.empty() && !args.selfCheck) {
         return badArguments(command, "bad_arguments", "--swap-probe needs --self-check.");
     }
+    const std::optional<EngineSendPart> part = engineSendPartFromName(args.part);
+    if (!part) {
+        return badArguments(command, "bad_arguments", "--part must be shell, parts or all.");
+    }
     Answer failed;
     if (refuseEmptyBlender(command, args.blender, failed)) {
         return failed;
@@ -247,6 +252,7 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
     request.editor = args.editor;
     request.selfCheck = args.selfCheck;
     request.swapProbe = args.swapProbe;
+    request.part = *part;
     if (!args.screenshot.empty()) {
         request.screenshot = userPath(context, args.screenshot);
     }
@@ -418,6 +424,10 @@ void addSendOptions(CLI::App& sub, LinkArgs& args) {
                    "With --self-check: put the engine's own material on this slot first and check that the import "
                    "keeps it. For tests.")
         ->type_name("slot");
+    sub.add_option("--part", args.part,
+                   "What to send: shell (walls, floors, slabs, ceilings and roofs), parts (everything else: items, "
+                   "dressing, doors, windows, stairs, railings and the rest) or all. Default: all.")
+        ->type_name("shell|parts|all");
     sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
 }
 

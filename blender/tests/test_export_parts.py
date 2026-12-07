@@ -1,0 +1,83 @@
+import math
+import types
+import unittest
+
+import bpy
+from mathutils import Matrix
+
+import helpers
+import shape_helpers as sh
+from plynth.exporting import parts
+
+ONE_GROUP = [{"id": "building", "file": "Square.fbx", "kinds": [], "ids": []}]
+
+
+# Returns the rows of a placement's 16 numbers as a matrix.
+def matrix_of(flat):
+    return Matrix([flat[0:4], flat[4:8], flat[8:12], flat[12:16]])
+
+
+class PartsStepTests(helpers.TempFolderTest):
+    # Runs the step with parts_apart on or off and returns its context.
+    def run_step(self, apart=True):
+        words = {"parts_apart": True, "parts_file": "Square_parts.json"} if apart else {}
+        params = {"groups": ONE_GROUP, "shaping": sh.shaping(**words), "texture_budget": dict(sh.TEXTURE_BUDGET),
+                  "output_folder": self.folder, "write": True, "force": False}
+        ctx = types.SimpleNamespace(params=params, state={})
+        parts.run(ctx)
+        return ctx
+
+    # Makes a scene with one chair, one door asset, one dressing chair and a column part asset.
+    def make(self):
+        sh.start_scene()
+        sh.add_asset("chair")
+        sh.add_asset("door_a")
+        sh.add_asset("post")
+        sh.place("chair_i1", "chair", "item", "i1", (1.0, 2.0, 0.0))
+        sh.place("door_o1", "door_a", "door", "o1", (0.0, 1.0, 0.0), math.radians(90))
+        sh.place("chair_d1", "chair", "dressing", "r1", (2.0, 2.0, 0.0))
+        sh.place("column_p1", "post", "column", "p1", (-1.0, -1.0, 0.0))
+        bpy.context.view_layer.update()
+
+    # Every placement is taken out also when its asset is used once, and each is a slot of the asset's mesh.
+    def test_every_library_placement_is_a_slot(self):
+        self.make()
+        ctx = self.run_step()
+        records = ctx.state["part_records"]
+        self.assertEqual(sum(len(r["placements"]) for r in records), 4)
+        self.assertEqual({r["kind"] for r in records}, {"item", "door", "dressing", "part"})
+        for record in records:
+            self.assertEqual(record["library"]["asset"], record["asset"])
+            self.assertEqual(record["library"]["variant"], "")
+        self.assertEqual([o for o in bpy.data.objects if o.type == "EMPTY"], [])
+
+    # Without the switch nothing is taken out.
+    def test_off_leaves_the_scene(self):
+        self.make()
+        ctx = self.run_step(apart=False)
+        self.assertEqual(ctx.state["part_records"], [])
+        self.assertEqual(len([o for o in bpy.data.objects if o.type == "EMPTY"]), 4)
+
+    # A placement that turns the asset inside out keeps its matrix and the one shared mesh.
+    def test_mirrored_placement_keeps_its_matrix(self):
+        sh.start_scene()
+        sh.add_asset("chair")
+        sh.place("chair_i1", "chair", "item", "i1", (1.0, 1.0, 0.0), 0.0, (-1.0, 1.0, 1.0))
+        sh.place("chair_i2", "chair", "item", "i2", (2.0, 1.0, 0.0))
+        bpy.context.view_layer.update()
+        records = self.run_step().state["part_records"]
+        self.assertEqual(len(records), 1)
+        self.assertFalse(records[0]["mirrored"])
+        self.assertEqual(records[0]["mesh"], "Chair")
+        signs = sorted(matrix_of(p["matrix"]).determinant() < 0.0 for p in records[0]["placements"])
+        self.assertEqual(signs, [False, True])
+
+    # The shell objects stay where they are.
+    def test_shell_stays(self):
+        self.make()
+        self.run_step()
+        self.assertIsNotNone(bpy.data.objects.get("f1_Slab"))
+
+
+if __name__ == "__main__":
+    unittest.main()

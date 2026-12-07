@@ -368,10 +368,30 @@ struct ExportFileOutput {
     long long objects = 0;
     long long triangles = 0;
     std::string name; // the group's name; filled by core from its groups, never read from the result
+    std::string role; // "parts" for a group's file of Plynth-made parts (issue 169); empty for the shell's file
     int slotCount = 0;                    // material slots over the file's meshes; 0 when the result has none
     std::vector<ExportMeshOutput> meshes; // each mesh of the file in file order; empty when the result has none
 
     bool operator==(const ExportFileOutput&) const = default;
+};
+
+// One library asset (and variant) the parts file places (issue 169): what the engine needs to make its slots.
+struct ExportPartsAsset {
+    std::string asset;
+    std::string variant; // empty for the plain asset
+    std::vector<std::string> hiddenParts;
+    std::map<std::string, std::string> materials; // slot material name to library material id
+
+    bool operator==(const ExportPartsAsset&) const = default;
+};
+
+// The parts file the worker wrote (issue 169): <Stem>_parts.json, every library asset placement.
+struct ExportPartsOutput {
+    std::string file; // the file name inside the staging folder
+    long long placements = 0;
+    std::vector<ExportPartsAsset> assets;
+
+    bool operator==(const ExportPartsOutput&) const = default;
 };
 
 // The kit file the worker wrote.
@@ -420,6 +440,7 @@ struct ExportWorkerOutput {
     std::vector<ExportTextureOutput> textureFiles; // the pictures written, with sizes; empty when none
     std::vector<ExportItemOutput> items;           // every asset and generator item, one placement's triangles
     std::optional<ExportInstancesOutput> instances; // empty unless an instances file was written
+    std::optional<ExportPartsOutput> parts;         // empty unless the job had parts_apart (issue 169)
     long long hiddenFacesRemoved = 0;
     std::optional<ExportOpeningsOutput> openings; // empty unless the moving pieces were written
 };

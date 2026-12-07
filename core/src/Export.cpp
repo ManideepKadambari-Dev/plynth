@@ -366,6 +366,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.materialsFile = previous.report.materialsFile;
                 report.instancesFile = previous.report.instancesFile;
                 report.instancesData = previous.report.instancesData;
+                report.partsData = previous.report.partsData;
+                report.partsPlacements = previous.report.partsPlacements;
+                report.partsAssets = previous.report.partsAssets;
             }
         }
         if (const Status written = writeReport(exportDir, report); !written.ok() && report.status.ok()) report.status = written;
@@ -574,6 +577,16 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
 
+    // The worker writes the parts file itself, since it knows each placement's matrix.
+    if (out.parts) {
+        if (!fs::is_regular_file(staging / pathFromUtf8(out.parts->file), ec)) {
+            report.status = fail(ErrorCode::BlenderFailed, "Blender did not write " + out.parts->file + ".
+The log is in " + pathToUtf8(report.logFile));
+            finish(true);
+            return report;
+        }
+    }
+
     // The door leaves and window sashes that swing come in a file and a data file of their own.
     if (out.openings) {
         for (const std::string& name : {out.openings->file, out.openings->data}) {
@@ -593,7 +606,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
         for (const fs::path& old : {previous.report.kit.file, previous.report.kit.layoutFile, previous.report.materialsFile,
-                                    previous.report.instancesFile, previous.report.instancesData}) {
+                                    previous.report.instancesFile, previous.report.instancesData, previous.report.partsData}) {
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
     }
@@ -626,6 +639,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     std::vector<std::string> engineFiles;
     if (instancesWritten) engineFiles.insert(engineFiles.end(), {out.instances->file, instancesDataName});
     if (out.openings) engineFiles.insert(engineFiles.end(), {out.openings->file, out.openings->data});
+    if (out.parts) engineFiles.push_back(out.parts->file);
     if (!engineFiles.empty()) {
         for (const std::string& name : engineFiles) {
             const fs::path target = exportDir / pathFromUtf8(name);
@@ -653,6 +667,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.materialsFile = materialsTarget;
     report.instancesFile = instancesWritten ? exportDir / pathFromUtf8(out.instances->file) : fs::path();
     report.instancesData = instancesWritten ? exportDir / pathFromUtf8(instancesDataName) : fs::path();
+    report.partsData = out.parts ? exportDir / pathFromUtf8(out.parts->file) : fs::path();
+    report.partsPlacements = out.parts ? out.parts->placements : 0;
+    report.partsAssets = out.parts ? out.parts->assets : std::vector<ExportPartsAsset>();
     report.kit.written = kitWritten;
     report.kit.file = kitWritten ? exportDir / pathFromUtf8(out.kit->file) : fs::path();
     report.kit.layoutFile = kitWritten ? exportDir / pathFromUtf8(layoutName) : fs::path();
@@ -768,6 +785,7 @@ Json exportReportToJson(const ExportReport& report)
         entry["objects"] = f.objects;
         entry["triangles"] = f.triangles;
         if (f.slotCount > 0) entry["slots"] = f.slotCount;
+        if (!f.role.empty()) entry["role"] = f.role;
         if (!f.meshes.empty()) {
             Json meshes = Json::array();
             for (const ExportMeshOutput& mesh : f.meshes) {
@@ -852,6 +870,15 @@ Json exportReportToJson(const ExportReport& report)
     json["budget"] = exportBudgetToJson(report.budget);
     json["instances_file"] = pathOrNull(report.instancesFile);
     json["instances_data"] = pathOrNull(report.instancesData);
+    if (!report.partsData.empty()) {
+        Json assets = Json::array();
+        for (const ExportPartsAsset& a : report.partsAssets) {
+            Json materials = Json::object();
+            for (const auto& [slot, id] : a.materials) materials[slot] = id;
+            assets.push_back(Json{{"asset", a.asset}, {"variant", a.variant}, {"hidden_parts", a.hiddenParts}, {"materials", std::move(materials)}});
+        }
+        json["parts"] = Json{{"file", pathToUtf8(report.partsData)}, {"placements", report.partsPlacements}, {"assets", std::move(assets)}};
+    }
     if (report.kept) json["kept"] = true;
 
     Json steps = Json::array();
@@ -970,6 +997,7 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
             f.objects = whole(files[i], "objects", where);
             f.triangles = whole(files[i], "triangles", where);
             if (files[i].contains("slots")) f.slotCount = static_cast<int>(whole(files[i], "slots", where));
+            if (files[i].contains("role")) f.role = text(files[i], "role", where);
             if (files[i].contains("meshes")) {
                 const Json& meshes = array(files[i], "meshes", where);
                 for (std::size_t k = 0; k < meshes.size(); ++k) {
@@ -1102,6 +1130,27 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
         if (json.contains("instances_data")) {
             const std::string path = optionalText(json, "instances_data", "");
             if (!path.empty()) report.instancesData = pathFromUtf8(path);
+        }
+        if (json.contains("parts") && json["parts"].is_object()) {
+            const Json& parts = json["parts"];
+            const std::string path = text(parts, "file", "/parts");
+            if (!path.empty()) report.partsData = pathFromUtf8(path);
+            report.partsPlacements = whole(parts, "placements", "/parts");
+            for (const Json& a : array(parts, "assets", "/parts")) {
+                ExportPartsAsset asset;
+                asset.asset = text(a, "asset", "/parts/assets");
+                asset.variant = optionalText(a, "variant", "/parts/assets");
+                for (const Json& hidden : array(a, "hidden_parts", "/parts/assets")) {
+                    if (!hidden.is_string()) throw std::string("/parts/assets");
+                    asset.hiddenParts.push_back(hidden.get<std::string>());
+                }
+                if (a.contains("materials") && a["materials"].is_object()) {
+                    for (const auto& [slot, id] : a["materials"].items()) {
+                        if (id.is_string()) asset.materials[slot] = id.get<std::string>();
+                    }
+                }
+                report.partsAssets.push_back(std::move(asset));
+            }
         }
         if (json.contains("kept")) report.kept = flag(json, "kept", "");
         const Json& steps = array(json, "steps", "");
