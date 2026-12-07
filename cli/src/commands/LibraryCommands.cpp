@@ -1,11 +1,14 @@
 #include "../CatalogCommon.h"
 #include "../Common.h"
+#include "../LinkCommon.h"
 
+#include <plynth/core/EngineLink.h>
 #include <plynth/core/Generators.h>
 #include <plynth/core/OpeningShapes.h>
 #include <plynth/core/ProjectFiles.h>
 
 #include <memory>
+#include <optional>
 
 namespace plynth::cli {
 
@@ -23,6 +26,12 @@ struct InfoOptions {
 struct SampleShapesOptions {
     std::string library;
     std::string from;
+};
+
+struct CacheCleanOptions {
+    std::string library;
+    std::string project;
+    bool dryRun = false;
 };
 
 struct RescanOptions {
@@ -166,6 +175,36 @@ Answer libraryAddSampleShapes(const RunContext& context, const SampleShapesOptio
     return success(command, std::move(result));
 }
 
+// Removes the cached exports of library items that nothing can use any more. Never runs by itself; a send never
+// removes from the cache.
+Answer libraryCacheClean(const RunContext& context, const CacheCleanOptions& options) {
+    const std::string command = "library cache clean";
+    Answer failed;
+    std::optional<LibraryPaths> library;
+    if (!linkLibrary(command, context, options.library, library, failed)) {
+        return failed;
+    }
+    if (!library) {
+        return failure(command, fail(ErrorCode::NoLibrary, "No library folder is set. Use --library or set one in the settings."));
+    }
+    const std::filesystem::path folder = resolveProjectFolder(context, options.project);
+    Document document;
+    if (!openProject(command, folder, document, failed, true)) {
+        return failed;
+    }
+    const LibraryCacheClean cleaned = cleanEngineLibraryCache(*library, document.project(), options.dryRun);
+    if (!cleaned.status.ok()) {
+        return failure(command, cleaned.status);
+    }
+    Json result = Json::object();
+    result["dry_run"] = options.dryRun;
+    result["removed"] = cleaned.removed;
+    result["kept"] = cleaned.kept;
+    result["bytes"] = cleaned.bytes;
+    result["folders"] = cleaned.folders;
+    return success(command, std::move(result));
+}
+
 }
 
 std::vector<CommandSpec> libraryCommands() {
@@ -210,7 +249,20 @@ std::vector<CommandSpec> libraryCommands() {
         return [options](const RunContext& context) { return libraryAddSampleShapes(context, *options); };
     };
 
-    return {init, info, rescan, sampleShapes};
+    CommandSpec cacheClean;
+    cacheClean.words = {"library", "cache", "clean"};
+    cacheClean.description =
+        "Remove the cached exports of library items that are gone or have changed. They are made again when a building "
+        "needs them. Only this command removes from the cache.";
+    cacheClean.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<CacheCleanOptions>();
+        addLibraryOption(sub, options->library);
+        addProjectOption(sub, options->project);
+        sub.add_flag("--dry-run", options->dryRun, "Say what would be removed and remove nothing.");
+        return [options](const RunContext& context) { return libraryCacheClean(context, *options); };
+    };
+
+    return {init, info, rescan, sampleShapes, cacheClean};
 }
 
 }

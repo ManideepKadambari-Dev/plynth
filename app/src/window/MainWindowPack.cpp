@@ -4,9 +4,11 @@
 #include "catalog/LibraryHost.h"
 #include "dialogs/PackDialog.h"
 
+#include <plynth/core/EngineLink.h>
 #include <plynth/core/Pack.h>
 
 #include <QApplication>
+#include <QLocale>
 #include <QMessageBox>
 
 namespace plynth::app {
@@ -116,6 +118,44 @@ void MainWindow::unpackProjectDialog()
                                             : tr("Unpacked %1 items. Some are still to get or missing; see the list.")
                                                   .arg(report.added),
                             false);
+}
+
+// File > Clean library cache: says what the cleaning would remove, and on Clean removes it through the same
+// cleanEngineLibraryCache as "plynth library cache clean". It never runs by itself.
+void MainWindow::cleanLibraryCacheDialog()
+{
+    if (!host_->hasLibrary()) {
+        statusBar_->showMessage(tr("Set a library folder first."));
+        return;
+    }
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const plynth::LibraryCacheClean plan = plynth::cleanEngineLibraryCache(host_->paths(), doc_.project(), true);
+    QApplication::restoreOverrideCursor();
+    if (!plan.status.ok()) {
+        showError(tr("Clean library cache"), fromCore(plan.status.message));
+        return;
+    }
+    if (plan.removed == 0) {
+        QMessageBox::information(dialogParent(), tr("Clean library cache"),
+                                 tr("Nothing to remove. %1 cached exports are in use.").arg(plan.kept));
+        return;
+    }
+    const QString size = QLocale().formattedDataSize(plan.bytes);
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        dialogParent(), tr("Clean library cache"),
+        tr("Remove %1 cached exports (%2)? They are made again when a building needs them. %3 are kept.")
+            .arg(plan.removed).arg(size).arg(plan.kept),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (answer != QMessageBox::Yes)
+        return;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const plynth::LibraryCacheClean done = plynth::cleanEngineLibraryCache(host_->paths(), doc_.project(), false);
+    QApplication::restoreOverrideCursor();
+    if (!done.status.ok()) {
+        showError(tr("Clean library cache"), fromCore(done.status.message));
+        return;
+    }
+    statusBar_->showMessage(tr("Removed %1 cached exports (%2).").arg(done.removed).arg(QLocale().formattedDataSize(done.bytes)), false);
 }
 
 }

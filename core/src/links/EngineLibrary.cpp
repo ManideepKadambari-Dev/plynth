@@ -885,6 +885,13 @@ LibrarySendOutcome sendLibrary(const LibrarySendRequest& request, const std::fun
 // Removes the cached exports nothing can use any more.
 LibraryCacheClean cleanLibraryCache(const LibraryPaths& library, const ExportShaping& shaping, const ExportBudget& budget, bool dryRun)
 {
+    return cleanLibraryCache(library, std::vector<ExportShaping>{shaping}, budget, dryRun);
+}
+
+// Removes the cached exports that fit none of the shapings.
+LibraryCacheClean cleanLibraryCache(const LibraryPaths& library, const std::vector<ExportShaping>& shapings, const ExportBudget& budget,
+                                    bool dryRun)
+{
     LibraryCacheClean out;
     FileHashes hashes(library);
     std::error_code ec;
@@ -900,8 +907,14 @@ LibraryCacheClean cleanLibraryCache(const LibraryPaths& library, const ExportSha
                         if (!done.is_object()) {
                             stale = true;
                         } else {
-                            const LibraryKey key = keyWith(hashes, library, kind, pathToUtf8(item.filename()), variantOfDone(done), shaping, budget);
-                            stale = !key.status.ok() || key.key != name;
+                            stale = true;
+                            for (const ExportShaping& shaping : shapings) {
+                                const LibraryKey key = keyWith(hashes, library, kind, pathToUtf8(item.filename()), variantOfDone(done), shaping, budget);
+                                if (key.status.ok() && key.key == name) {
+                                    stale = false;
+                                    break;
+                                }
+                            }
                         }
                     }
                     if (!stale) {

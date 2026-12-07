@@ -111,3 +111,46 @@ TEST_CASE("help lists library add-sample-shapes", "[cli][help]") {
     }
     CHECK(std::ranges::find(commands, "library add-sample-shapes") != commands.end());
 }
+
+TEST_CASE("library cache clean removes only what nothing can use and a dry run removes nothing", "[cli][library]") {
+    SettingsReset reset;
+    TempFolder temp("library-cache-clean");
+    const auto library = temp.path() / "Library";
+    const auto project = temp.path() / "House";
+    REQUIRE(runChecked({"library", "init", utf8(library)}).exitCode == kExitOk);
+    REQUIRE(runChecked({"project", "new", "--project", utf8(project), "--no-agent-guide"}).exitCode == kExitOk);
+
+    // An export of an item the library does not have, as a cache left by a removed asset.
+    const auto stale = library / "cache" / "unreal" / "assets" / "gone_chair" / "ffffffffffffffff";
+    std::filesystem::create_directories(stale);
+    std::ofstream(stale / "SM_GoneChair.fbx") << "fbx";
+    std::ofstream(stale / "export.json") << "{}";
+
+    const auto dry = runChecked({"library", "cache", "clean", "--library", utf8(library), "--project", utf8(project),
+                                 "--dry-run"});
+    REQUIRE(dry.exitCode == kExitOk);
+    CHECK(dry.answer.at("result").at("dry_run").get<bool>());
+    CHECK(dry.answer.at("result").at("removed").get<int>() == 1);
+    CHECK(std::filesystem::exists(stale));
+
+    const auto real = runChecked({"library", "cache", "clean", "--library", utf8(library), "--project", utf8(project)});
+    REQUIRE(real.exitCode == kExitOk);
+    CHECK_FALSE(real.answer.at("result").at("dry_run").get<bool>());
+    CHECK(real.answer.at("result").at("removed").get<int>() == 1);
+    CHECK(real.answer.at("result").at("bytes").get<long long>() > 0);
+    CHECK_FALSE(std::filesystem::exists(stale));
+    CHECK(std::filesystem::exists(library / "assets" / "items"));
+
+    const auto again = runChecked({"library", "cache", "clean", "--library", utf8(library), "--project", utf8(project)});
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(again.answer.at("result").at("removed").get<int>() == 0);
+}
+
+TEST_CASE("library cache clean without a library is refused", "[cli][library]") {
+    SettingsReset reset;
+    TempFolder temp("library-cache-clean-none");
+    const auto project = temp.path() / "House";
+    REQUIRE(runChecked({"project", "new", "--project", utf8(project), "--no-agent-guide"}).exitCode == kExitOk);
+    const auto outcome = runChecked({"library", "cache", "clean", "--project", utf8(project)});
+    CHECK(errorCode(outcome) == "no_library");
+}

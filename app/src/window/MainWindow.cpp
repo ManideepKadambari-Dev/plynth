@@ -831,6 +831,9 @@ void MainWindow::buildMenus()
                                           tr("Copy the items of the project's pack into this machine's library"),
                                           {});
     connect(unpackAction, &QAction::triggered, this, &MainWindow::unpackProjectDialog);
+    QAction* cleanCacheAction = addMenuAction(file, tr("Clean library &cache..."),
+                                              tr("Remove the cached exports of library items that are gone or changed"), {});
+    connect(cleanCacheAction, &QAction::triggered, this, &MainWindow::cleanLibraryCacheDialog);
     file->addSeparator();
     QAction* settingsAction = addMenuAction(file, tr("Se&ttings..."),
                                             tr("Open the settings, such as setting up your coding assistant"), {});

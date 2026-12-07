@@ -6226,6 +6226,19 @@ plynth library rescan --no-blender
 
 That answer is from a library whose `assets.db` was deleted by hand: all four assets came back from their folders. The room types you added and the categories you made yourself are kept only in `assets.db`, so they went back to the built-in lists (plus any category an `info.json` names).
 
+### library cache clean
+
+Removes the cached exports of library items that are gone or have changed, from `cache\` in the library. A send to a game engine makes one cached export for each library asset and material a building uses, and never removes one. This command is the only thing that does. A removed export is made again the next time a building needs it. An export is kept when it fits the settings of any engine link and the project's texture budget.
+
+```
+plynth library cache clean --dry-run
+plynth library cache clean
+```
+
+Options: `--library <folder>`, `--project <folder>` (the project whose texture budget is used, default the project in the current folder) and `--dry-run` (say what would be removed and remove nothing).
+
+The answer has `dry_run`, `removed` (the number of cached exports removed, or that would be), `kept`, `bytes` (their size) and `folders` (the removed folders).
+
 ### assets import
 
 Imports a model file, a zip or a folder into the library. Blender runs in the background, cleans the model, saves it as `asset.blend`, measures it and renders a thumbnail. This takes a few seconds.

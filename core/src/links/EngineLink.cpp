@@ -284,6 +284,15 @@ std::vector<const EngineLink*> allEngineLinks()
     return out;
 }
 
+// Removes the cached library exports no link can use.
+LibraryCacheClean cleanEngineLibraryCache(const LibraryPaths& library, const Project& project, bool dryRun)
+{
+    std::vector<ExportShaping> shapings;
+    for (const EngineLink* link : allEngineLinks()) shapings.push_back(link->shaping());
+    if (shapings.empty()) shapings.push_back({});
+    return cleanLibraryCache(library, shapings, project.settings.budget, dryRun);
+}
+
 namespace {
 
 // The report's parts list for a run that sent this part.

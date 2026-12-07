@@ -2,6 +2,7 @@
 
 #include "Blender.h"
 #include "EditSession.h"
+#include "EngineLibrarySend.h"
 #include "Export.h"
 #include "ExportGroups.h"
 #include "Library.h"
@@ -270,6 +271,11 @@ std::vector<EngineLinkReport> syncEngineLinks(const EngineLinkRequest& base,
 // Forgets a link's target ("Unlink"), so later builds no longer update that editor. The assets already in the
 // editor are left as they are. Ok when there was none.
 Status unlinkEngine(const std::filesystem::path& projectFolder, std::string_view linkId);
+
+// Issue 168. Removes the cached library exports (in <library>/cache) that no link can use any more: the library item is
+// gone, or its content key fits neither the shaping of any engine link nor the project's texture budget. With dryRun
+// nothing is removed and the result says what would be. Only this call ever removes from the cache; no send does.
+LibraryCacheClean cleanEngineLibraryCache(const LibraryPaths& library, const Project& project, bool dryRun);
 
 // The report in the form of schema/link-report.schema.json. Paths are absolute, UTF-8, forward slashes.
 Json engineLinkReportToJson(const EngineLinkReport& report);

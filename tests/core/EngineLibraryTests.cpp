@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 
 #include <plynth/core/EngineLibrary.h>
+#include <plynth/core/EngineLink.h>
 #include <plynth/core/EngineLibrarySend.h>
 #include <plynth/core/ProjectFiles.h>
 
@@ -10,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 using namespace plynth;
 using namespace plynth::test;
@@ -265,4 +267,46 @@ TEST_CASE("the clean step removes only exports nothing can use", "[core][enginel
     CHECK_FALSE(fs::exists(stale));
     CHECK(fs::exists(current));
     CHECK(fs::exists(f.library.assetItems / "chair_oak" / "asset.blend"));
+}
+
+TEST_CASE("an export that fits the shaping of any engine is kept", "[core][enginelibrary]")
+{
+    Fixture f("lib-clean-any");
+    const fs::path current = makeCached(f, f.assetKey());
+    const fs::path stale = makeCached(f, "ffffffffffffffff");
+    ExportShaping other;
+    ExportShaping packed;
+    packed.packOrm = true;
+
+    const LibraryCacheClean only = cleanLibraryCache(f.library, std::vector<ExportShaping>{other}, {}, true);
+    CHECK(only.removed == 2);
+
+    const LibraryCacheClean both = cleanLibraryCache(f.library, std::vector<ExportShaping>{other, packed}, {}, false);
+    CHECK(both.removed == 1);
+    CHECK(both.kept == 1);
+    CHECK_FALSE(fs::exists(stale));
+    CHECK(fs::exists(current));
+}
+
+TEST_CASE("the engine clean step leaves a dry run alone and keeps what a link can use", "[core][enginelibrary]")
+{
+    Fixture f("lib-clean-engine");
+    const fs::path current = makeCached(f, f.assetKey());
+    const fs::path stale = makeCached(f, "ffffffffffffffff");
+    const Project project;
+
+    const LibraryCacheClean dry = cleanEngineLibraryCache(f.library, project, true);
+    CHECK(dry.removed == 1);
+    CHECK(dry.kept == 1);
+    CHECK(dry.bytes > 0);
+    CHECK(fs::exists(stale));
+
+    const LibraryCacheClean real = cleanEngineLibraryCache(f.library, project, false);
+    CHECK(real.removed == 1);
+    CHECK_FALSE(fs::exists(stale));
+    CHECK(fs::exists(current));
+
+    const LibraryCacheClean again = cleanEngineLibraryCache(f.library, project, false);
+    CHECK(again.removed == 0);
+    CHECK(again.kept == 1);
 }

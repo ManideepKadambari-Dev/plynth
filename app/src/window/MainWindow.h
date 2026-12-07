@@ -458,6 +458,7 @@ private:
     plynth::RenderOptions currentRenderOptions() const;
     void packProjectDialog();
     void unpackProjectDialog();
+    void cleanLibraryCacheDialog();
     bool buildBlocked(QString* reason) const;
     QString exportNotice(bool* offerBuild) const;
     void exportFinished(const plynth::ExportReport& report);

@@ -57,4 +57,8 @@ struct LibraryCacheClean {
 LibraryCacheClean cleanLibraryCache(const LibraryPaths& library, const ExportShaping& shaping, const ExportBudget& budget,
                                     bool dryRun);
 
+// The same for a library that several engines share: an export is kept when it fits the shaping of any one of them.
+LibraryCacheClean cleanLibraryCache(const LibraryPaths& library, const std::vector<ExportShaping>& shapings,
+                                    const ExportBudget& budget, bool dryRun);
+
 }
