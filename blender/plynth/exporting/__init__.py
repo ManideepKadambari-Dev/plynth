@@ -1,8 +1,9 @@
+import os
 import re
 import traceback
 from collections import namedtuple
 
-from .. import quality
+from .. import cache, quality
 
 # What each export module registers: where it runs in the order, the sentence shown as progress, and a
 # function run(ctx).
@@ -43,9 +44,35 @@ def unique_name(name, taken):
     return candidate
 
 
-# Runs one registered quality check and returns its entry for the result. A check that raises fails with a
-# plain sentence, so it never passes by accident.
+# Returns what a scene check's answer depends on, or None when the job keeps no cache or the check reads files that
+# change at every export: the code, the job, building.blend and the build folder beside it, the pictures the
+# textures step planned and wrote, and the Blender version.
+def check_parts(ctx, check_id, check):
+    if check.phase != "scene" or cache.folder_of(ctx) is None:
+        return None
+    try:
+        import bpy
+        params = ctx.params
+        sources = []
+        for entry in ctx.state.get("texture_plan", []):
+            for path in ([entry["source"]] if entry.get("source") else []) + list((entry.get("sources") or {}).values()):
+                sources.append(cache.file_part(path))
+        return [check_id, bpy.app.version_string, cache.package_part(), params, cache.file_part(params["blend_file"]),
+                cache.folder_part(os.path.dirname(params["blend_file"])), sources,
+                ctx.state.get("texture_files", []), sorted(ctx.state.get("texture_missing", []))]
+    except Exception:
+        return None
+
+
+# Runs one registered quality check and returns its entry for the result. A scene check whose inputs are the same as
+# in an earlier export gives the answer kept then. A check that raises fails with a plain sentence, so it never
+# passes by accident, and such an answer is never kept.
 def run_check(ctx, check_id, check):
+    parts = check_parts(ctx, check_id, check)
+    if parts is not None:
+        stored = cache.lookup(ctx, "check", parts)
+        if isinstance(stored, dict) and stored.get("id") == check_id:
+            return stored
     try:
         answer = check.run(ctx)
         status = answer["status"]
@@ -53,12 +80,17 @@ def run_check(ctx, check_id, check):
             raise ValueError("unknown status %r" % status)
         message = answer.get("message") or "Done."
         findings = list(answer.get("findings") or [])
+        failed = False
     except Exception as error:
         traceback.print_exc()
         status, message, findings = "fail", "The check could not run: %s" % error, []
+        failed = True
     answer = quality.result(status, message, findings)
-    return {"id": check_id, "name": check.name, "phase": check.phase, "status": answer["status"],
-            "message": answer["message"], "findings": answer["findings"]}
+    entry = {"id": check_id, "name": check.name, "phase": check.phase, "status": answer["status"],
+             "message": answer["message"], "findings": answer["findings"]}
+    if parts is not None and not failed:
+        cache.store(ctx, "check", parts, entry)
+    return entry
 
 
 # Returns the registered checks of one phase that run for the profile, as (id, check) pairs, in order.

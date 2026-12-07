@@ -129,7 +129,7 @@ def collect_textures(ctx, names):
         os.makedirs(folder, exist_ok=True)
         for entry in plan:
             size, source = textures.entry_sizes(entry, budget)
-            files.append(textures.write_entry(entry, folder, size, source))
+            files.append(textures.write_entry(entry, folder, size, source, ctx))
     except OSError as error:
         raise WorkerError("export_failed", "The textures could not be copied: %s" % error)
     ctx.state["textures"] = list(ctx.state.get("textures", [])) + [entry["name"] for entry in plan]

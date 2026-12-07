@@ -5,11 +5,13 @@ import bpy
 
 from . import CHANNEL_WORDS, Step, pascal, sanitize, unique_name
 from . import texture_budget
-from .. import pathfit
+from .. import cache, pathfit
 from ..jobs import WorkerError
 from ..registry import EXPORT_STEPS
 
 ORDER = 40
+# Raised when the way a picture is resized, converted or packed changes, so kept pictures of the old way go unused.
+CACHE_VERSION = 1
 EXTENSIONS = (".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".exr")
 PACKED_LABELS = ("roughness", "metallic")
 
@@ -173,21 +175,45 @@ def entry_sizes(entry, budget):
     return size, size
 
 
+# Returns the parts a written picture depends on, or None for a plain copy, which needs no key: the files it is made
+# from, the size and the format it is written in, and the versions of the code and of Blender that write it.
+def cache_parts(entry, size, source, target):
+    kind = "texture"
+    extension = os.path.splitext(target)[1].lower()
+    if entry.get("orm"):
+        sources = [[channel, cache.file_part(entry["sources"][channel])] for channel in texture_budget.ORM_CHANNELS
+                   if entry["sources"].get(channel)]
+        return kind, ["orm", CACHE_VERSION, bpy.app.version_string, sources, sorted(entry["constants"].items()),
+                      list(size), extension]
+    if entry["convert"] or (size != source and size[0] and size[1]):
+        return kind, ["resize", CACHE_VERSION, bpy.app.version_string, cache.file_part(entry["source"]), list(size),
+                      list(source), extension]
+    return None
+
+
 # Writes one plan entry into the textures folder: an ORM image is packed without loss, a picture above its cap
 # or off a power of two (only with a cap) is resized, a file the engine does not take becomes a PNG, and any other is copied byte for
-# byte. The image datablocks of the entry then point at the written file, loaded again when it is not the
-# source. Returns the entry of texture_files.
-def write_entry(entry, folder, size, source):
+# byte. A resized, converted or packed picture is kept in the build cache, and a later export with the same source
+# files, size and format copies the kept file instead of making it again. The image datablocks of the entry then
+# point at the written file, loaded again when it is not the source. Returns the entry of texture_files.
+def write_entry(entry, folder, size, source, ctx=None):
     target = os.path.join(folder, entry["name"])
     packed = ()
+    key = cache_parts(entry, size, source, target) if ctx is not None else None
+    kept = key is not None and cache.lookup_file(ctx, key[0], key[1], target)
     if entry.get("orm"):
+        packed = texture_budget.ORM_CHANNELS
+    if kept:
+        pass
+    elif entry.get("orm"):
         texture_budget.write_orm(target, {c: entry["sources"].get(c) for c in texture_budget.ORM_CHANNELS},
                                  entry["constants"], size[0], size[1])
-        packed = texture_budget.ORM_CHANNELS
     elif entry["convert"] or (size != source and size[0] and size[1]):
         texture_budget.write_resized(entry["source"], target, size[0] or source[0], size[1] or source[1])
     elif not (os.path.exists(target) and os.path.samefile(entry["source"], target)):
         shutil.copyfile(entry["source"], target)
+    if key is not None and not kept:
+        cache.store_file(ctx, key[0], key[1], target)
     entry["target"] = target
     changed = bool(entry.get("orm")) or size != source
     for image in entry["images"]:
@@ -243,7 +269,7 @@ def run(ctx):
         os.makedirs(folder, exist_ok=True)
         for entry in plan:
             size, source = entry_sizes(entry, budget)
-            files.append(write_entry(entry, folder, size, source))
+            files.append(write_entry(entry, folder, size, source, ctx))
     except OSError as error:
         raise WorkerError("export_failed", "The textures could not be copied: %s" % error)
     ctx.state["textures"] = [entry["name"] for entry in plan]

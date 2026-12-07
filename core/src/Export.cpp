@@ -452,9 +452,14 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     settings.budget = request.project.settings.budget;
     applyProjectQualityTarget(settings.shaping, request.project.settings);
     const std::vector<std::string> translucentSlots = translucentSlotNames(builtMaterials, parts, request.library);
-    const Json job = makeExportJob(boundsSource, groups, builtMaterials, buildState, settings, request.projectFolder, staging,
-                                   report.jobId, work / pathFromUtf8(kResultFileName), kitInJob ? &kit : nullptr,
-                                   catalog ? &tileSizes : nullptr, &parts, &translucentSlots);
+    Json job = makeExportJob(boundsSource, groups, builtMaterials, buildState, settings, request.projectFolder, staging,
+                             report.jobId, work / pathFromUtf8(kResultFileName), kitInJob ? &kit : nullptr,
+                             catalog ? &tileSizes : nullptr, &parts, &translucentSlots);
+    // The worker keeps resized pictures and scene check answers here, so an export with the same inputs does not
+    // make them again.
+    if (request.reuse && request.settings.write) {
+        job["params"]["cache"] = Json{{"folder", pathToUtf8(build / pathFromUtf8("cache"))}, {"version", 1}};
+    }
     report.steps.push_back({"prepare", since(prepareStart)});
 
     // Issue 170: the same job, the same building.blend and the same files as the last export keep it, with no
