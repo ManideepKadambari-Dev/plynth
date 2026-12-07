@@ -6,6 +6,7 @@ from .. import ChannelPlan, Loaded, SourceEntry
 from ...importers import zip as zip_importer
 from ...jobs import WorkerError
 from ...registry import MATERIAL_SOURCES
+from ... import shading
 from ...stores import fab_materials, fab_names
 
 PACKED_CHANNELS = (("occlusion", 0), ("roughness", 1), ("metallic", 2))
@@ -84,6 +85,33 @@ def read_metadata(path):
     return name, ({"width": size[0], "height": size[1]} if size else None)
 
 
+# Returns the words of the metadata that say what the material is (its name, tags and categories), lower case, for
+# deciding what a translucency map means. Empty when the file has none.
+def metadata_hint(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return ""
+    found = []
+
+    # Collects the text of a value that is a string or a list or dictionary of them.
+    def collect(value):
+        if isinstance(value, str):
+            found.append(value)
+        elif isinstance(value, list):
+            for item in value:
+                collect(item)
+        elif isinstance(value, dict):
+            for item in value.values():
+                collect(item)
+
+    if isinstance(data, dict):
+        for key in ("semanticTags", "tags", "categories", "name"):
+            collect(data.get(key))
+    return " ".join(found).lower()
+
+
 # Picks the set that makes the material: the one with the most channels, then the later name.
 def pick_set(sets):
     usable = {key: entry for key, entry in sets.items() if fab_materials.has_maps(entry)}
@@ -111,8 +139,10 @@ def load(ctx, source):
         return os.path.join(folder, *entry.split("/"))
 
     name, tile = (None, None)
+    hint = ""
     if data["metadata"]:
         name, tile = read_metadata(local(data["metadata"]))
+        hint = metadata_hint(local(data["metadata"]))
 
     picks = {}
     for channel, entry in data["maps"].get("*", {}).items():
@@ -128,6 +158,7 @@ def load(ctx, source):
     files = [local(entry) for entry in data["textures"]
              if not fab_names.is_preview(entry) and os.path.isfile(local(entry))]
     chosen = pick_set(fab_materials.make_sets(files)) or {"channels": {}, "gloss": [], "packed": [], "ignored": []}
+    chosen = fab_materials.resolve_translucency(chosen, hint)
     used = set(picks.values())
     plans = {}
     normal_option = source.get("normal", "auto")
@@ -149,6 +180,22 @@ def load(ctx, source):
             convention = normal_option if normal_option != "auto" else (fab_names.classify(path)[1] or "opengl")
             kind = "directx" if convention == "directx" else "file"
         plans[channel] = ChannelPlan(channel, kind, path, None, None)
+
+    for channel in shading.EXTRA_CHANNELS:
+        if channel in picks:
+            path = picks[channel]
+        elif channel in values:
+            plans[channel] = ChannelPlan(channel, "value", None, values[channel], None)
+            continue
+        elif channel in chosen["channels"]:
+            path = fab_materials.best_file(ctx, channel, chosen["channels"][channel], used)
+        else:
+            continue
+        kind = "file"
+        if channel == "coat_normal":
+            convention = normal_option if normal_option != "auto" else (fab_names.classify(path)[1] or "opengl")
+            kind = "directx" if convention == "directx" else "file"
+        plans[channel] = ChannelPlan(channel, kind, path, None, fab_materials.surface_node(channel, path, values))
 
     if "roughness" not in plans and chosen["gloss"]:
         path = fab_materials.best_file(ctx, "roughness", chosen["gloss"], used)
