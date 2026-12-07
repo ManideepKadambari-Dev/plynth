@@ -31,16 +31,40 @@ def look_spec(ctx):
     return {"size": LOOK_SIZE, "background": background}
 
 
+# Puts every see-through material in blended mode for the look picture and returns the function that puts them
+# back. A dithered material renders as noise, which the rebuilt material (always blended) does not have, and
+# the noise alone would raise the warning.
+def blend_see_through():
+    changed = []
+    for material in bpy.data.materials:
+        if (not material.use_nodes or getattr(material, "surface_render_method", "BLENDED") == "BLENDED"
+                or material.node_tree is None):
+            continue
+        for node in material.node_tree.nodes:
+            alpha = node.inputs.get("Alpha") if node.type == "BSDF_PRINCIPLED" else None
+            if alpha is not None and (alpha.is_linked or alpha.default_value < 0.999):
+                changed.append((material, material.surface_render_method))
+                material.surface_render_method = "BLENDED"
+                break
+
+    def restore():
+        for material, method in changed:
+            material.surface_render_method = method
+    return restore
+
+
 # Renders the asset as the thumbnail does, at LOOK_SIZE, and returns its pixels (height, width, 3) as floats, top row
 # first. The rig, the world and the render settings it changed are put back.
 def render_look(ctx):
     from .material_maps import remember_scene
     path = os.path.join(ctx.work_folder, TEMPORARY)
     restore = remember_scene()
+    restore_blend = blend_see_through()
     try:
         thumbnail.render_thumbnail(path, look_spec(ctx))
         return read_pixels(path)[:, :, :3]
     finally:
+        restore_blend()
         if os.path.exists(path):
             os.remove(path)
         thumbnail.remove_old_rig()

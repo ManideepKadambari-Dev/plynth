@@ -182,7 +182,7 @@ class ApproximationTests(MapTest):
         result = self.clean_scene()
         self.assertTrue(result["ok"], result["error"])
         self.assert_result_valid(result)
-        self.assertEqual(self.codes(result), ["material_approximated"])
+        self.assertEqual(self.codes(result), ["look_changed", "material_approximated"])
         self.assertEqual(self.entry(result, "Rock")["maps"]["base_color"]["from"], "baked")
 
     # A noise texture over UV coordinates is not approximated.

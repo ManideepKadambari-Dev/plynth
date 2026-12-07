@@ -139,7 +139,7 @@ class CleanupOptionTests(CleanupTest):
         self.assertEqual(result["output"]["textures"], sorted(
             "textures/maps/%s/%s.png" % (key, channel) for key in ("fabric", "wood")
             for channel in ("base_color", "metallic", "normal", "roughness")))
-        self.assertEqual(result["output"]["material_maps"][1]["maps"]["base_color"]["from"], "value")
+        self.assertEqual(result["output"]["material_maps"][1]["maps"]["base_color"]["from"], "baked")
         self.assert_result_valid(result)
 
     # A picture that lives in another folder than the one the model names is found by its file name.
