@@ -14,7 +14,7 @@ def run(ctx):
         return "pass", "Pack with materials is off and the building has no texture assets."
     problems = []
     for texture in ctx.texture_list:
-        asset = ue.load(ctx.textures_folder + "/" + texture["asset"])
+        asset = ue.load(ctx.texture_folder + "/" + texture["asset"])
         if not texture_settings.is_texture(asset):
             problems.append("%s is missing" % texture["asset"])
             continue

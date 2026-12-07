@@ -444,6 +444,10 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     delivery.screenshot = request.screenshot;
     delivery.swapProbe = request.swapProbe;
     delivery.part = request.part;
+    delivery.library = request.library;
+    delivery.blender = request.blender;
+    delivery.run = request.run;
+    delivery.reuse = request.reuse;
     report.jobId = delivery.jobId;
     progress(EngineLinkStage::Delivering, "Sending the building to " + name + ".");
     const Status delivered = link->deliver(delivery, report, [&](const EngineLinkProgress& p) {

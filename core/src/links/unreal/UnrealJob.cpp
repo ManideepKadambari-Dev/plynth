@@ -1,5 +1,6 @@
 #include "plynth/core/UnrealLink.h"
 
+#include "plynth/core/EngineLibrary.h"
 #include "plynth/core/Exporter.h"
 #include "plynth/core/Kit.h"
 #include "plynth/core/ProjectFiles.h"
@@ -171,9 +172,14 @@ std::string unrealBuildingName(std::string_view projectName)
 namespace {
 
 // The job's "library" section (issue 168): null until the building uses shared library items.
-Json libraryJob(const EngineDelivery&)
+Json libraryJob(const EngineDelivery& delivery)
 {
-    return nullptr;
+    const std::string name = unrealBuildingName(delivery.project.settings.name) + std::string(kLibraryManifestSuffix);
+    std::error_code ec;
+    if (!isPlainFileName(name) || !fs::is_regular_file(delivery.workFolder / pathFromUtf8(kLinkOutputFolder) / pathFromUtf8(name), ec)) {
+        return nullptr;
+    }
+    return Json{{"content_path", std::string(kUnrealLibraryContentPath)}, {"manifest_file", name}};
 }
 
 // The job's "parts" section (issue 169): null until the export separates the parts.
