@@ -241,8 +241,10 @@ def has_capture(item):
 
 
 class AssetSampleTests(CleanupTest):
-    # Cleans one asset sample and checks that its channels are kept and nothing is flagged as changed.
-    def check_asset(self, source, fmt):
+    # Cleans one asset sample and checks that its channels are kept and nothing is flagged as changed. A sample with
+    # glass has its transmission carried as an opacity map (see material_maps.GLASS_OPACITY), which renders darker
+    # than refraction, so the look check flags exactly that and nothing else.
+    def check_asset(self, source, fmt, glass=False):
         result = self.cleanup(samples()[source], fmt)
         self.assertTrue(result["ok"], result["error"])
         items = result["output"]["material_maps"]
@@ -253,7 +255,10 @@ class AssetSampleTests(CleanupTest):
             self.assertTrue(any((item["maps"].get(channel) or {}).get("file") for item in items),
                             "%s lost %s" % (source, channel))
         codes = self.codes(result)
-        self.assertNotIn("look_changed", codes)
+        if glass:
+            self.assertEqual(codes, ["look_changed"])
+        else:
+            self.assertNotIn("look_changed", codes)
         self.assertNotIn("image_missing", codes)
 
     def test_gltf(self):
@@ -263,13 +268,13 @@ class AssetSampleTests(CleanupTest):
         self.check_asset("fbx", "fbx")
 
     def test_obj(self):
-        self.check_asset("obj", "obj")
+        self.check_asset("obj", "obj", glass=True)
 
     def test_own_blend(self):
         self.check_asset("blend", "blend")
 
     def test_blenderkit_blend(self):
-        self.check_asset("blenderkit", "blend")
+        self.check_asset("blenderkit", "blend", glass=True)
 
 
 class FabSampleTests(fab_helpers.FabTest):

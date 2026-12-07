@@ -112,12 +112,14 @@ def apply_entry(ctx, material, entry, folders):
         inputs["Emission Color"].default_value = (*entry["ke"], 1.0)
     if "ks" not in entry and not inputs["Specular IOR Level"].is_linked:
         inputs["Specular IOR Level"].default_value = DEFAULT_SPECULAR
+    # Blender 5.2 scales Pc down to a quarter and sets full transmission for d below 1 on its own, so the file's
+    # values replace both.
     for key, name, default in (("ps", "Sheen Weight", 0.0), ("pc", "Coat Weight", 0.0), ("pcr", "Coat Roughness", 0.03)):
-        if key in entry and free(name, default):
+        if key in entry and (free(name, default) or (key == "pc" and not inputs[name].is_linked)):
             inputs[name].default_value = min(max(entry[key], 0.0), 1.0)
     if entry.get("aniso", 0.0) > 0.0:
         hints.note_not_exact(ctx, material.name, "anisotropy")
-    if "tf" in entry and entry.get("d", 1.0) < 1.0 and free("Transmission Weight", 0.0):
+    if "tf" in entry and entry.get("d", 1.0) < 1.0 and not inputs["Transmission Weight"].is_linked:
         passes = sum(c * w for c, w in zip(entry["tf"], LUMINANCE))
         weight = min(max(passes * (1.0 - entry["d"]), 0.0), 1.0)
         if weight > 0.0:
