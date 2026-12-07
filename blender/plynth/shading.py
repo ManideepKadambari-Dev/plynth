@@ -80,18 +80,56 @@ def image_node(tree, image, label, x, y):
     return node
 
 
+# The extra channels of issue 167 (core MaterialMaps.h) and the Principled input each one feeds. Colour maps are
+# sRGB, the others Non Color; coat_normal and height go through their own nodes.
+EXTRA_CHANNELS = ("emission", "height", "specular", "specular_tint", "transmission", "subsurface",
+                  "subsurface_radius", "sheen", "sheen_tint", "sheen_roughness", "coat", "coat_roughness",
+                  "coat_normal")
+SRGB_CHANNELS = ("base_color", "emission", "specular_tint", "sheen_tint")
+EXTRA_SOCKETS = {
+    "emission": "Emission Color", "specular": "Specular IOR Level", "specular_tint": "Specular Tint",
+    "transmission": "Transmission Weight", "subsurface": "Subsurface Weight", "subsurface_radius": "Subsurface Radius",
+    "sheen": "Sheen Weight", "sheen_tint": "Sheen Tint", "sheen_roughness": "Sheen Roughness", "coat": "Coat Weight",
+    "coat_roughness": "Coat Roughness",
+}
+DISPLACEMENT_METHODS = {"bump": "BUMP", "displacement": "DISPLACEMENT", "both": "BOTH"}
+
+
+# Sets the numbers of issue 167's surface (the keys of core MaterialSurface in files) on the shader and material.
+def apply_surface(mat, shader, surface, images):
+    surface = surface or {}
+    if "emission" in images and "emission_strength" in surface:
+        shader.inputs["Emission Strength"].default_value = surface["emission_strength"]
+    if ("transmission" in images or "specular" in images) and "ior" in surface:
+        shader.inputs["IOR"].default_value = surface["ior"]
+    if "subsurface_radius" in images and "subsurface_scale" in surface:
+        shader.inputs["Subsurface Scale"].default_value = surface["subsurface_scale"]
+    if "coat" in images and "coat_ior" in surface:
+        shader.inputs["Coat IOR"].default_value = surface["coat_ior"]
+    if "height" in images:
+        method = DISPLACEMENT_METHODS.get(surface.get("displacement", "bump"), "BUMP")
+        if hasattr(mat, "displacement_method"):
+            mat.displacement_method = method
+
+
 # Turns a material into a Principled material fed by the image files in maps (channel to path or None).
 # base_color is sRGB, the other maps are Non Color; grey maps feed their socket through the Color output; the
 # normal map goes through a Normal Map node; opacity feeds Alpha and puts the material in blended mode;
-# occlusion stays as a loose labelled node because Principled has no input for it. Every image is loaded
+# occlusion stays as a loose labelled node because Principled has no input for it. The extra channels of issue 167
+# (EXTRA_CHANNELS) each feed their own Principled input through their own image node: emission, specular,
+# transmission, subsurface, sheen and coat, with the colour maps (emission, specular_tint, sheen_tint) sRGB;
+# coat_normal goes through its own Normal Map node into Coat Normal; height goes through a Displacement node into
+# the Material Output's Displacement. surface holds the numbers that go with them, with the keys core writes
+# ("emission_strength", "height_scale", "height_midlevel", "displacement", "ior", "subsurface_scale", "coat_ior");
+# with no extra maps and no surface the node tree is exactly the one made before issue 167. Every image is loaded
 # before the material is touched, so a map that fails leaves it unchanged. uv_map names the UV map the images are
 # laid out in; None reads the first one. Raises MapError.
-def apply_maps(mat, maps, uv_map=None):
+def apply_maps(mat, maps, uv_map=None, surface=None):
     images = {}
-    for channel in CHANNELS:
+    for channel in CHANNELS + EXTRA_CHANNELS:
         path = maps.get(channel)
         if path:
-            images[channel] = load_image(path, "sRGB" if channel == "base_color" else "Non-Color")
+            images[channel] = load_image(path, "sRGB" if channel in SRGB_CHANNELS else "Non-Color")
     if "base_color" not in images:
         raise MapError("the material has no base color image.")
     try:
@@ -106,6 +144,7 @@ def apply_maps(mat, maps, uv_map=None):
     shader.location = (300, 0)
     tree.links.new(shader.outputs["BSDF"], output.inputs["Surface"])
     sockets = {"base_color": "Base Color", "roughness": "Roughness", "metallic": "Metallic", "opacity": "Alpha"}
+    sockets.update(EXTRA_SOCKETS)
     y = 300
     coordinates = None
     if uv_map:
@@ -119,11 +158,19 @@ def apply_maps(mat, maps, uv_map=None):
         y -= 280
         if channel in sockets:
             tree.links.new(node.outputs["Color"], shader.inputs[sockets[channel]])
-        elif channel == "normal":
+        elif channel in ("normal", "coat_normal"):
             normal = tree.nodes.new("ShaderNodeNormalMap")
             normal.location = (0, node.location.y)
             tree.links.new(node.outputs["Color"], normal.inputs["Color"])
-            tree.links.new(normal.outputs["Normal"], shader.inputs["Normal"])
+            tree.links.new(normal.outputs["Normal"], shader.inputs["Normal" if channel == "normal" else "Coat Normal"])
+        elif channel == "height":
+            displacement = tree.nodes.new("ShaderNodeDisplacement")
+            displacement.location = (300, node.location.y)
+            displacement.inputs["Scale"].default_value = (surface or {}).get("height_scale", 0.0)
+            displacement.inputs["Midlevel"].default_value = (surface or {}).get("height_midlevel", 0.5)
+            tree.links.new(node.outputs["Color"], displacement.inputs["Height"])
+            tree.links.new(displacement.outputs["Displacement"], output.inputs["Displacement"])
+    apply_surface(mat, shader, surface, images)
     set_blend(mat, "opacity" in images)
     return images
 

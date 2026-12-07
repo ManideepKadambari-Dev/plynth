@@ -525,7 +525,7 @@ TEST_CASE("a send names the materials file in its job and report", "[core][link]
 
     const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
-    CHECK(job["version"] == 2);
+    CHECK(job["version"] == 3);
     CHECK(job["materials_file"] == "Square_materials.json");
     CHECK(job["checks"].is_null());
     CHECK(fs::is_regular_file(f.work() / "out" / "Square_materials.json"));

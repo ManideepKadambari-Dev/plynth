@@ -97,6 +97,14 @@ struct EngineSlotResult {
 };
 
 // What the link's deliver step is given.
+// Issue 169. What a link run sends: the shell (walls, floors, slabs, ceilings and roofs), the parts (everything
+// else, in its Plynth version or its swapped asset), or both.
+enum class EngineSendPart { All, Shell, Parts }; // "all", "shell", "parts"
+
+// "all", "shell" or "parts", and back. Empty for an unknown value.
+std::string_view engineSendPartName(EngineSendPart part);
+std::optional<EngineSendPart> engineSendPartFromName(std::string_view name);
+
 struct EngineDelivery {
     std::filesystem::path projectFolder;
     Project project;
@@ -109,6 +117,7 @@ struct EngineDelivery {
     bool selfCheck = false;                 // from the request
     std::filesystem::path screenshot;
     std::string swapProbe;                  // from the request, UnrealJobChecks::swapProbe
+    EngineSendPart part = EngineSendPart::All; // from the request (issue 169)
 };
 
 // One check the editor side ran after a self check delivery. status "pass", "warning" or "fail".
@@ -159,6 +168,10 @@ struct EngineLinkReport {
     std::filesystem::path screenshot;      // only after a self check that asked for one
     std::filesystem::path reportFile; // build/links/<id>/link_report.json, absolute
     std::filesystem::path logFile;    // the editor's output of this run, build/links/<id>/editor.log
+    // Issues 168 and 169.
+    std::vector<std::string> parts;   // what this run delivered: "shell", "parts"; link_report.json "parts"
+    int libraryMade = 0;              // cached library exports made by this run; "library_made"
+    int libraryReused = 0;            // "library_reused"
 };
 
 class EngineLink {
@@ -222,6 +235,8 @@ struct EngineLinkRequest {
     bool selfCheck = false;
     std::filesystem::path screenshot;
     std::string swapProbe; // headless test only, UnrealJobChecks::swapProbe
+    EngineSendPart part = EngineSendPart::All; // issue 169; a sync sends the parts of the last report
+    bool reuse = true;                         // issue 170; false exports everything again
 };
 
 // Runs one link as the header says. Blocks; the app runs it on a worker thread and passes stop for Cancel.

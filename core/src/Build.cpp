@@ -4,6 +4,7 @@
 #include "BlenderPaths.h"
 #include "BuildLockFiles.h"
 #include "FileIo.h"
+#include "catalog/MapExtras.h"
 
 #include "plynth/core/Addons.h"
 #include "plynth/core/BuildPartial.h"
@@ -309,6 +310,11 @@ std::vector<BuildAssetMaterial> assetMaterialsOf(const fs::path& folder)
         material.metallic = file(m.maps.metallic);
         material.opacity = file(m.maps.opacity);
         material.occlusion = file(m.maps.occlusion);
+        for (const MapChannel channel : extraMapChannels()) {
+            const MaterialMap& map = materialMap(m.maps, channel);
+            if (map.origin != MapOrigin::None && !map.file.empty()) material.extraMaps[channel] = file(map);
+        }
+        if (!material.extraMaps.empty()) material.surface = m.maps.surface;
         out.push_back(std::move(material));
     }
     return out;
@@ -383,8 +389,15 @@ BuildMaterialSource buildMaterialSourceFor(const MaterialCatalog& catalog)
                     state.material.metallic = absolute(read.info.maps.metallic);
                     state.material.opacity = absolute(read.info.maps.opacity);
                     state.material.occlusion = absolute(read.info.maps.occlusion);
+                    for (const MapChannel channel : extraMapChannels()) {
+                        const MaterialMap& map = materialMap(read.info.maps, channel);
+                        if (map.origin != MapOrigin::None && !map.file.empty()) state.material.extraMaps[channel] = absolute(map);
+                    }
+                    if (!state.material.extraMaps.empty()) state.material.surface = read.info.maps.surface;
                     std::error_code ec;
-                    for (const MapChannel channel : allMapChannels()) {
+                    std::vector<MapChannel> listed(allMapChannels().begin(), allMapChannels().end());
+                    listed.insert(listed.end(), extraMapChannels().begin(), extraMapChannels().end());
+                    for (const MapChannel channel : listed) {
                         const MaterialMap& map = materialMap(read.info.maps, channel);
                         if (!map.file.empty() && !fs::is_regular_file(record->folder / pathFromUtf8(map.file), ec)) {
                             state.broken = true;
@@ -833,6 +846,8 @@ Json buildReportToJson(const BuildReport& report)
     for (const BuildProblem& p : report.problems) problems.push_back(buildProblemToJson(p));
     json["problems"] = std::move(problems);
     if (!report.rebuiltFloors.empty()) json["rebuilt_floors"] = report.rebuiltFloors;
+    if (report.kept) json["kept"] = true;
+    if (report.reusedResults > 0) json["reused_results"] = report.reusedResults;
     json["error_count"] = report.errorCount();
     json["warning_count"] = report.warningCount();
     return json;
@@ -932,6 +947,11 @@ BuildReportRead readBuildReport(const fs::path& projectFolder)
                 report.rebuiltFloors.push_back(floor.get<std::string>());
             }
         }
+        if (json.contains("kept")) {
+            if (!json["kept"].is_boolean()) throw std::string("/kept");
+            report.kept = json["kept"].get<bool>();
+        }
+        if (json.contains("reused_results")) report.reusedResults = static_cast<int>(whole(json, "reused_results", ""));
         if (!json.contains("steps") || !json["steps"].is_array()) throw std::string("/steps");
         for (std::size_t i = 0; i < json["steps"].size(); ++i) {
             const std::string where = "/steps/" + std::to_string(i);
@@ -1019,6 +1039,18 @@ BuiltMaterialsRead readBuiltMaterials(const fs::path& projectFolder)
             built.metallic = pathFromUtf8(text(maps, "metallic", mapsWhere));
             built.opacity = pathFromUtf8(optionalText(maps, "opacity", mapsWhere));
             built.occlusion = pathFromUtf8(optionalText(maps, "occlusion", mapsWhere));
+            for (const MapChannel channel : extraMapChannels()) {
+                const std::string key(mapChannelName(channel));
+                if (maps.contains(key) && !maps[key].is_null()) built.extraMaps[channel] = pathFromUtf8(text(maps, key.c_str(), mapsWhere));
+            }
+            if (m.contains("surface_values")) {
+                MaterialMaps holder;
+                for (const auto& entry : built.extraMaps) materialMap(holder, entry.first).origin = MapOrigin::File;
+                if (const auto problem = mapextras::surfaceFromJson(m["surface_values"], where + "/surface_values", holder)) {
+                    throw problem->where;
+                }
+                built.surface = holder.surface;
+            }
             if (m.contains("asset")) built.asset = optionalText(m, "asset", where);
             const std::string mode = text(m, "alpha_mode", where);
             if (mode == "opaque") built.alphaMode = AlphaMode::Opaque;

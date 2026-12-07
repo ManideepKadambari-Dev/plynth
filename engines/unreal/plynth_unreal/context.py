@@ -8,6 +8,10 @@ from . import ue
 MAKER_VERSION = "plynth-unreal-1"
 
 
+# The shared library of the project, one for every building (core EngineLibrary.h, issue 168).
+LIBRARY_PATH = "/Game/Plynth/Library"
+
+
 # The engine switches of the full quality target, which a job without "quality" keeps.
 FULL_QUALITY = {"target": "full", "nanite": True, "lod_count": 3, "collision": "simple", "extras": []}
 
@@ -34,6 +38,10 @@ class Context:
         self.openings_folder = self.content_path + "/Openings"
         self.blueprints_folder = self.content_path + "/Blueprints"
         self.levels_folder = self.content_path + "/Levels"
+        self.library_path = LIBRARY_PATH
+        self.library_assets_folder = self.library_path + "/Assets"
+        self.library_textures_folder = self.library_path + "/Textures"
+        self.master_folder = self.library_path + "/Master"
         self.pack = job["pack_materials"]
         self.quality = quality_of(job)  # the quality target's engine switches, the full target's when missing
         self.expected = set()      # package paths of every asset this job keeps
@@ -56,6 +64,19 @@ class Context:
         self.piece_blueprint = None  # the Blueprint class the moving pieces are placed with, when it was made
         self.strip_lights = []     # the planned light of every light strip piece, from the gameplay data file
         self.spot_lights = []      # the planned light of every spot light, such as a downlight, from the same file
+
+    # Returns what the job sends: "all", "shell" or "parts". A job without the key sends everything.
+    def send(self):
+        return self.job.get("send", "all")
+
+    # True when this run does the shell steps: the meshes, the kit, the level and the slot actors.
+    def send_shell(self):
+        return self.send() in ("all", "shell")
+
+    # True when this run does the parts steps: the library, the Plynth-made parts meshes, the openings pieces and
+    # the slot filling.
+    def send_parts(self):
+        return self.send() in ("all", "parts")
 
     # Returns the materials file key a slot name shows. A part slot the file does not list, such as Glass_o3, shows
     # what its shorter base name (Glass) shows.

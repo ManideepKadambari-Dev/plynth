@@ -103,6 +103,8 @@ struct MaterialCleanupJob {
     std::optional<TileSize> tileSize;
     int bakeSize = kDefaultBakeSize;     // a power of two from kMinBakeSize to kMaxBakeSize
     ThumbnailSpec thumbnail;
+    // Issue 167, as CleanupJob::allowMissingImages: param "missing_images": "neutral", written only when true.
+    bool allowMissingImages = false;
 };
 
 Json makeMaterialCleanupJob(const MaterialCleanupJob& job, std::string_view jobId,
@@ -125,6 +127,7 @@ struct MaterialSourceInfo {
 struct MaterialJobOutput {
     BlenderResultHeader header;
     MaterialMaps maps;
+    std::vector<std::string> notExact; // issue 167: output "not_exact", empty when the worker wrote none
     TextureSize textureSize;
     TileSize tileSize;
     std::string pickedMaterial;

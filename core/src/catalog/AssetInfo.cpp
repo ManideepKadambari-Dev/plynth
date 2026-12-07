@@ -1,6 +1,7 @@
 #include "plynth/core/catalog/AssetInfo.h"
 
 #include "../FileIo.h"
+#include "MapExtras.h"
 
 #include "plynth/core/ProjectFiles.h"
 
@@ -148,7 +149,7 @@ MaterialMap assetMapAt(const Json& maps, MapChannel channel, const std::string& 
     map.detail = textAt(json, "detail", where);
     const Json& file = json.at("file");
     if (map.origin == MapOrigin::None) {
-        const bool required = channel != MapChannel::Opacity && channel != MapChannel::Occlusion;
+        const bool required = isBaseMapChannel(channel) && channel != MapChannel::Opacity && channel != MapChannel::Occlusion;
         if (required) throw ReadProblem{where + "/from", "The " + name + " map must have a file."};
         if (!file.is_null()) throw ReadProblem{where + "/file", "A map with origin none has no file."};
         return map;
@@ -164,9 +165,14 @@ MaterialMap assetMapAt(const Json& maps, MapChannel channel, const std::string& 
 // Reads the six maps of one set.
 MaterialMaps assetMapsAt(const Json& json, const std::string& base)
 {
-    objectAt(json, base, {"base_color", "normal", "roughness", "metallic", "opacity", "occlusion"});
+    objectAt(json, base, {"base_color", "normal", "roughness", "metallic", "opacity", "occlusion"},
+             {"emission", "height", "specular", "specular_tint", "transmission", "subsurface", "subsurface_radius",
+              "sheen", "sheen_tint", "sheen_roughness", "coat", "coat_roughness", "coat_normal"});
     MaterialMaps maps;
     for (const MapChannel channel : allMapChannels()) materialMap(maps, channel) = assetMapAt(json, channel, base);
+    for (const MapChannel channel : extraMapChannels()) {
+        if (json.contains(std::string(mapChannelName(channel)))) materialMap(maps, channel) = assetMapAt(json, channel, base);
+    }
     return maps;
 }
 
@@ -183,6 +189,10 @@ Json assetMapsToJson(const MaterialMaps& maps)
 {
     Json json = Json::object();
     for (const MapChannel channel : allMapChannels()) json[std::string(mapChannelName(channel))] = assetMapToJson(materialMap(maps, channel));
+    for (const MapChannel channel : extraMapChannels()) {
+        const MaterialMap& map = materialMap(maps, channel);
+        if (map.origin != MapOrigin::None) json[std::string(mapChannelName(channel))] = assetMapToJson(map);
+    }
     return json;
 }
 
@@ -252,13 +262,23 @@ AssetInfo parseInfo(const Json& json, std::string_view folderName)
         if (!list.is_array()) throw ReadProblem{"/material_maps", "Must be a list."};
         for (std::size_t i = 0; i < list.size(); ++i) {
             const std::string where = "/material_maps/" + std::to_string(i);
-            const Json& entry = objectAt(list[i], where, {"name", "maps", "preview_maps"}, {"uv_map"});
+            const Json& entry = objectAt(list[i], where, {"name", "maps", "preview_maps"}, {"uv_map", "surface", "not_exact"});
             AssetMaterial material;
             material.name = textAt(entry, "name", where);
             if (material.name.empty()) throw ReadProblem{where + "/name", "The name is empty."};
             material.maps = assetMapsAt(entry.at("maps"), where + "/maps");
             material.previewMaps = assetMapsAt(entry.at("preview_maps"), where + "/preview_maps");
             if (entry.contains("uv_map") && !entry.at("uv_map").is_null()) material.uvMap = textAt(entry, "uv_map", where);
+            if (entry.contains("surface")) {
+                if (const auto problem = mapextras::surfaceFromJson(entry.at("surface"), where + "/surface", material.maps)) {
+                    throw ReadProblem{problem->where, problem->message};
+                }
+            }
+            if (entry.contains("not_exact")) {
+                if (const auto problem = mapextras::notExactFromJson(entry.at("not_exact"), where + "/not_exact", material.notExact)) {
+                    throw ReadProblem{problem->where, problem->message};
+                }
+            }
             info.materialMaps.push_back(std::move(material));
         }
     }
@@ -413,6 +433,8 @@ Status writeAssetInfo(const fs::path& file, const AssetInfo& info)
     for (const AssetMaterial& m : info.materialMaps) {
         Json entry = Json{{"name", m.name}, {"maps", assetMapsToJson(m.maps)}, {"preview_maps", assetMapsToJson(m.previewMaps)}};
         if (!m.uvMap.empty()) entry["uv_map"] = m.uvMap;
+        if (Json surface = mapextras::surfaceToJson(m.maps); !surface.is_null()) entry["surface"] = std::move(surface);
+        if (!m.notExact.empty()) entry["not_exact"] = m.notExact;
         materialMaps.push_back(std::move(entry));
     }
     json["material_maps"] = std::move(materialMaps);

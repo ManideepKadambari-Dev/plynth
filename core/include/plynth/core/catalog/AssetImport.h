@@ -78,6 +78,9 @@ struct ImportOutcome {
     std::filesystem::path movedTo;
     // The plan's details, also when the plan refused (Importer::plan).
     Json details = Json::object();
+    // Issue 167.
+    std::vector<std::string> missingImages; // file names: why it stopped, or what was made neutral
+    std::filesystem::path comparePicture;   // items/<id>/compare.png when the look check flagged a difference
 };
 
 // Imports one file, folder or address with the steps above. Blocks; the app runs it on a worker thread

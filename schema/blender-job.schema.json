@@ -90,6 +90,7 @@
               "triangle_warning": { "type": "integer", "minimum": 1 },
               "bake_size": { "description": "Pixels across a material map rendered with Eevee over the material's UV square (catalog/AssetJobs.h, step material_maps). 0 follows the largest image of each material, at least 2048 for a procedural one.", "enum": [0, 256, 512, 1024, 2048, 4096, 8192] },
               "surface_bake": { "description": "Bake materials that use object or generated coordinates over the model's own surface (UV map PlynthBake) instead of its UV square.", "type": "boolean" },
+              "missing_images": { "description": "Issue 167. Only neutral is written: an image a material uses that cannot be found gets a neutral value for its channel (warning image_missing). Missing: such an image stops the job with images_missing.", "const": "neutral" },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
             }
           }
@@ -142,6 +143,16 @@
               "preview_folder": { "description": "The folder in output_folder for the preview parts: one FBX per floor, one for the slab above it and one for its roofs, and parts.json (schema/build-preview.schema.json). null exactly when fbx_file is null.", "enum": ["preview", null] },
               "preview_textures_folder": { "description": "The folder in output_folder for scaled copies of images larger than preview_texture_size, which building.fbx and materials.json use instead. building.blend keeps the full size images.", "const": "preview_textures" },
               "preview_texture_size": { "description": "The longest side of an image the 3D preview loads.", "const": 1024 },
+              "cache": {
+                "description": "Issue 170. Where the worker keeps and finds cached step results (blender/plynth/cache.py). Written only when reuse is on and the job has items or catalog assets; missing means no cache.",
+                "type": "object",
+                "required": ["folder", "version"],
+                "additionalProperties": false,
+                "properties": {
+                  "folder": { "type": "string", "minLength": 1 },
+                  "version": { "const": 1 }
+                }
+              },
               "plan": { "description": "plan.json as saved, schema/plan.schema.json.", "type": "object" },
               "settings": {
                 "type": "object",
@@ -173,7 +184,8 @@
                         "additionalProperties": false,
                         "properties": {
                           "name": { "description": "The material's name in asset.blend.", "type": "string", "minLength": 1 },
-                          "maps": { "$ref": "#/definitions/absoluteMaps" }
+                          "maps": { "$ref": "#/definitions/absoluteMaps" },
+                          "surface": { "$ref": "#/definitions/surface" }
                         }
                       }
                     }
@@ -203,9 +215,23 @@
                         "roughness": { "type": "string", "minLength": 1 },
                         "metallic": { "type": "string", "minLength": 1 },
                         "opacity": { "description": "null for an opaque material.", "type": ["string", "null"], "minLength": 1 },
-                        "occlusion": { "type": ["string", "null"], "minLength": 1 }
+                        "occlusion": { "type": ["string", "null"], "minLength": 1 },
+                        "emission": { "type": "string", "minLength": 1 },
+                        "height": { "type": "string", "minLength": 1 },
+                        "specular": { "type": "string", "minLength": 1 },
+                        "specular_tint": { "type": "string", "minLength": 1 },
+                        "transmission": { "type": "string", "minLength": 1 },
+                        "subsurface": { "type": "string", "minLength": 1 },
+                        "subsurface_radius": { "type": "string", "minLength": 1 },
+                        "sheen": { "type": "string", "minLength": 1 },
+                        "sheen_tint": { "type": "string", "minLength": 1 },
+                        "sheen_roughness": { "type": "string", "minLength": 1 },
+                        "coat": { "type": "string", "minLength": 1 },
+                        "coat_roughness": { "type": "string", "minLength": 1 },
+                        "coat_normal": { "type": "string", "minLength": 1 }
                       }
-                    }
+                    },
+                    "surface": { "$ref": "#/definitions/surface" }
                   }
                 }
               },
@@ -470,6 +496,9 @@
                   "lod_count": { "description": "From the quality target. Missing means 3: the most distance versions a mesh gets.", "type": "integer", "minimum": 0, "maximum": 7 },
                   "collision": { "description": "From the quality target. Missing means simple.", "enum": ["simple", "detailed"] },
                   "extras": { "description": "From the quality target: further switches for the engine. Missing means none.", "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9_]+$" } },
+                  "parts_apart": { "description": "Issue 169. Every part (everything but walls, floors, slabs, ceilings and roofs) leaves the shell's group files. Written only when true.", "const": true },
+                  "parts_file": { "description": "Issue 169. <Stem>_parts.json, the placements of library asset parts in the form of export-instances.schema.json. Written with parts_apart.", "type": "string", "pattern": "^[A-Za-z0-9_.-]+_parts\\.json$" },
+                  "library_materials": { "description": "Issue 168. Library material ids whose files are not copied into the export. Written only when not empty.", "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/catalogId" } },
                   "instances_file": { "description": "<Stem>_Instances.fbx when instances is on, else null.", "oneOf": [{ "type": "string", "pattern": "^[A-Za-z0-9_.-]+_Instances\\.fbx$" }, { "type": "null" }] },
                   "floors": {
                     "description": "The plan's floors in plan order: bottom the elevation, top the elevation plus the ceiling height.",
@@ -533,7 +562,20 @@
                       "roughness": { "type": "string", "minLength": 1 },
                       "metallic": { "type": "string", "minLength": 1 },
                       "opacity": { "type": "string", "minLength": 1 },
-                      "occlusion": { "type": "string", "minLength": 1 }
+                      "occlusion": { "type": "string", "minLength": 1 },
+                      "emission": { "type": "string", "minLength": 1 },
+                      "height": { "type": "string", "minLength": 1 },
+                      "specular": { "type": "string", "minLength": 1 },
+                      "specular_tint": { "type": "string", "minLength": 1 },
+                      "transmission": { "type": "string", "minLength": 1 },
+                      "subsurface": { "type": "string", "minLength": 1 },
+                      "subsurface_radius": { "type": "string", "minLength": 1 },
+                      "sheen": { "type": "string", "minLength": 1 },
+                      "sheen_tint": { "type": "string", "minLength": 1 },
+                      "sheen_roughness": { "type": "string", "minLength": 1 },
+                      "coat": { "type": "string", "minLength": 1 },
+                      "coat_roughness": { "type": "string", "minLength": 1 },
+                      "coat_normal": { "type": "string", "minLength": 1 }
                     }
                   },
                   "values": {
@@ -553,14 +595,34 @@
               "output_folder": { "description": "An empty folder. The worker writes textures/<channel>.<ext> and thumb.png into it.", "type": "string", "minLength": 1 },
               "tile_size": { "description": "null: material.json's, otherwise 1 m square.", "oneOf": [{ "$ref": "#/definitions/tileSize" }, { "type": "null" }] },
               "bake_size": { "description": "Pixels across a channel rendered with Eevee. 0 follows the largest image the material reads, at least 2048 for a procedural one.", "enum": [0, 256, 512, 1024, 2048, 4096, 8192] },
+              "missing_images": { "description": "Issue 167, as in cleanup_asset.", "const": "neutral" },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
             }
           }
         }
       }
     }
+    ,
+    {
+      "if": { "properties": { "task": { "const": "export_library" } } },
+      "then": { "properties": { "params": { "$ref": "urn:plynth:schema:blender-job-library:1" } } }
+    }
   ],
   "definitions": {
+    "surface": {
+      "description": "Issue 167: the numbers that go with the extra maps, each written only when its map is there. emission_strength is Blender's Emission Strength, height_scale the metres between black and white of the height map, displacement how the source used it, ior goes with a transmission or specular map, subsurface_scale is the metres of the radius map's 1.0.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "emission_strength": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "height_scale": { "type": "number", "minimum": 0, "maximum": 100 },
+        "height_midlevel": { "type": "number", "minimum": 0, "maximum": 1 },
+        "displacement": { "enum": ["bump", "displacement", "both"] },
+        "ior": { "type": "number", "minimum": 1, "maximum": 100 },
+        "subsurface_scale": { "type": "number", "minimum": 0, "maximum": 100 },
+        "coat_ior": { "type": "number", "minimum": 1, "maximum": 100 }
+      }
+    },
     "finishVec3": {
       "type": "array",
       "minItems": 3,
@@ -818,7 +880,20 @@
         "roughness": { "type": "string", "minLength": 1 },
         "metallic": { "type": "string", "minLength": 1 },
         "opacity": { "description": "null for an opaque material.", "type": ["string", "null"], "minLength": 1 },
-        "occlusion": { "type": ["string", "null"], "minLength": 1 }
+        "occlusion": { "type": ["string", "null"], "minLength": 1 },
+        "emission": { "type": "string", "minLength": 1 },
+        "height": { "type": "string", "minLength": 1 },
+        "specular": { "type": "string", "minLength": 1 },
+        "specular_tint": { "type": "string", "minLength": 1 },
+        "transmission": { "type": "string", "minLength": 1 },
+        "subsurface": { "type": "string", "minLength": 1 },
+        "subsurface_radius": { "type": "string", "minLength": 1 },
+        "sheen": { "type": "string", "minLength": 1 },
+        "sheen_tint": { "type": "string", "minLength": 1 },
+        "sheen_roughness": { "type": "string", "minLength": 1 },
+        "coat": { "type": "string", "minLength": 1 },
+        "coat_roughness": { "type": "string", "minLength": 1 },
+        "coat_normal": { "type": "string", "minLength": 1 }
       }
     },
     "slotName": {

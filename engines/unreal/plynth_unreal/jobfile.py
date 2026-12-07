@@ -5,7 +5,7 @@ import re
 from .errors import LinkError
 
 JOB_FORMAT = "plynth-unreal-job"
-JOB_VERSION = 2
+JOB_VERSION = 3
 
 ASSET_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 JOB_ID = re.compile(r"^link-[0-9a-f]{8}$")
@@ -19,10 +19,15 @@ MATERIALS_FILE = re.compile(r"^[A-Za-z0-9_.-]+_materials\.json$")
 SLOT_NAME = re.compile(r"^[A-Za-z0-9_]+$")
 DATA_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
 LEVEL_TAG = re.compile(r"^Plynth:[A-Za-z0-9_-]+$")
+LIBRARY_PATH = "/Game/Plynth/Library"
+LIBRARY_FILE = re.compile(r"^[A-Za-z0-9_.-]+_library\.json$")
+PARTS_FILE = re.compile(r"^[A-Za-z0-9_.-]+_parts\.json$")
+PARTS_MESH_FILE = re.compile(r"^[A-Za-z0-9_-]+_Parts\.fbx$")
+SEND_VALUES = ("all", "shell", "parts")
 
 TOP_KEYS = ("format", "version", "job_id", "plynth_version", "building", "project_folder", "content_path",
-            "source_folder", "pack_materials", "grouped", "meshes", "instances", "kit", "materials_file", "data_files",
-            "level", "checks", "result_file")
+            "source_folder", "pack_materials", "grouped", "send", "meshes", "instances", "library", "parts", "kit",
+            "materials_file", "data_files", "level", "checks", "result_file")
 QUALITY_KEYS = ("target", "nanite", "lod_count", "collision", "extras")
 TARGET = re.compile(r"^[a-z][a-z0-9_]*$")
 MAX_LOD_COUNT = 7
@@ -139,8 +144,12 @@ def validate(job):
     text(job["source_folder"], "source_folder", min_length=1)
     boolean(job["pack_materials"], "pack_materials")
     boolean(job["grouped"], "grouped")
+    if job["send"] not in SEND_VALUES:
+        fail("send", "is not all, shell or parts")
     validate_meshes(job["meshes"])
     validate_instances(job["instances"])
+    validate_library(job["library"])
+    validate_parts(job["parts"])
     validate_kit(job["kit"])
     validate_materials_file(job["materials_file"], job["pack_materials"])
     if not isinstance(job["data_files"], list):
@@ -216,6 +225,41 @@ def validate_instances(instances):
     text(instances["file"], "instances.file", INSTANCES_FILE)
     text(instances["placements_file"], "instances.placements_file", PLACEMENTS_FILE, 1, 200)
     plain_file(instances["placements_file"], "instances.placements_file")
+
+
+# Checks the library entry, which is null or the shared library's content path and its manifest file.
+def validate_library(library):
+    if library is None:
+        return
+    keys(library, "library", ("content_path", "manifest_file"))
+    if library["content_path"] != LIBRARY_PATH:
+        fail("library.content_path", "is not %s" % LIBRARY_PATH)
+    text(library["manifest_file"], "library.manifest_file", LIBRARY_FILE, 1, 200)
+    plain_file(library["manifest_file"], "library.manifest_file")
+
+
+# Checks the parts entry, which is null or the placements file and the group files of Plynth-made parts.
+def validate_parts(parts):
+    if parts is None:
+        return
+    keys(parts, "parts", ("placements_file", "meshes"))
+    text(parts["placements_file"], "parts.placements_file", PARTS_FILE, 1, 200)
+    plain_file(parts["placements_file"], "parts.placements_file")
+    if not isinstance(parts["meshes"], list):
+        fail("parts.meshes", "is not a list")
+    for index, mesh in enumerate(parts["meshes"]):
+        where = "parts.meshes[%d]" % index
+        keys(mesh, where, ("group", "file", "actor", "assets"))
+        text(mesh["group"], where + ".group", GROUP)
+        text(mesh["file"], where + ".file", PARTS_MESH_FILE)
+        asset_name(mesh["actor"], where + ".actor")
+        if not isinstance(mesh["assets"], list) or not mesh["assets"]:
+            fail(where + ".assets", "is not a list with at least one mesh")
+        for number, asset in enumerate(mesh["assets"]):
+            inner = "%s.assets[%d]" % (where, number)
+            keys(asset, inner, ("asset", "translucent"))
+            asset_name(asset["asset"], inner + ".asset")
+            boolean(asset["translucent"], inner + ".translucent")
 
 
 # Checks the kit, which is null or a file with its pieces.

@@ -230,6 +230,7 @@
     },
     "instances_file": { "description": "export/<Stem>_Instances.fbx, or null unless written.", "type": ["string", "null"] },
     "instances_data": { "description": "export/<Stem>_instances.json, or null unless written.", "type": ["string", "null"] },
+    "kept": { "description": "Issue 170: the last export's files were kept and Blender did not run. Written only when true.", "const": true },
     "materials_file": { "description": "export/<Stem>_materials.json, or null unless written. May be missing in older reports.", "type": ["string", "null"] },
     "gameplay": {
       "description": "The gameplay data file (gameplay.schema.json). May be missing in older reports.",

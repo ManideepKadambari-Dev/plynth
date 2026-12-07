@@ -154,7 +154,9 @@ Measured measureFolder(const fs::path& folder, const MaterialInfo& info)
 {
     Measured m;
     std::error_code ec;
-    for (const MapChannel channel : allMapChannels()) {
+    std::vector<MapChannel> channels(allMapChannels().begin(), allMapChannels().end());
+    channels.insert(channels.end(), extraMapChannels().begin(), extraMapChannels().end());
+    for (const MapChannel channel : channels) {
         const MaterialMap& map = materialMap(info.maps, channel);
         if (map.file.empty()) continue;
         if (!fs::is_regular_file(folder / pathFromUtf8(map.file), ec)) {

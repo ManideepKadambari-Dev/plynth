@@ -71,6 +71,7 @@ struct MaterialImportRequest {
     // only, checked by the importer's integration.
     std::string importer;
     Json importerOptions = Json::object();
+    bool allowMissingImages = false; // issue 167, as in ImportRequest
 };
 
 struct MaterialImportOutcome {
@@ -84,6 +85,7 @@ struct MaterialImportOutcome {
     std::filesystem::path keptWorkFolder;
     std::filesystem::path movedTo; // as in ImportOutcome
     Json details = Json::object(); // as in ImportOutcome
+    std::vector<std::string> missingImages; // issue 167, as in ImportOutcome
 };
 
 // Imports one folder, file, zip or address with the steps above. Blocks; the app runs it on a worker thread with its own

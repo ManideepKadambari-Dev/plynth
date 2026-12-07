@@ -852,6 +852,7 @@ Json exportReportToJson(const ExportReport& report)
     json["budget"] = exportBudgetToJson(report.budget);
     json["instances_file"] = pathOrNull(report.instancesFile);
     json["instances_data"] = pathOrNull(report.instancesData);
+    if (report.kept) json["kept"] = true;
 
     Json steps = Json::array();
     for (const BuildStepTime& s : report.steps) steps.push_back(Json{{"step", s.step}, {"ms", s.ms}});
@@ -1102,6 +1103,7 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
             const std::string path = optionalText(json, "instances_data", "");
             if (!path.empty()) report.instancesData = pathFromUtf8(path);
         }
+        if (json.contains("kept")) report.kept = flag(json, "kept", "");
         const Json& steps = array(json, "steps", "");
         for (std::size_t i = 0; i < steps.size(); ++i) {
             const std::string where = "/steps/" + std::to_string(i);

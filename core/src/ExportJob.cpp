@@ -449,6 +449,11 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
     if (shaping.lodCount != plainShaping.lodCount) params["shaping"]["lod_count"] = shaping.lodCount;
     if (shaping.collision != plainShaping.collision) params["shaping"]["collision"] = shaping.collision;
     if (!shaping.extras.empty()) params["shaping"]["extras"] = shaping.extras;
+    if (shaping.partsApart) {
+        params["shaping"]["parts_apart"] = true;
+        params["shaping"]["parts_file"] = exportFileStem(project.settings.name) + std::string(kPartsDataSuffix);
+    }
+    if (!shaping.libraryMaterials.empty()) params["shaping"]["library_materials"] = shaping.libraryMaterials;
     const auto cap = [](const std::optional<int>& size) { return size ? Json(*size) : Json(nullptr); };
     params["texture_budget"] = Json{{"max_size", cap(settings.budget.textureSize)},
                                     {"small_item_max_size", cap(settings.budget.smallItemTextureSize)},

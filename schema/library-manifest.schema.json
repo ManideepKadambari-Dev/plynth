@@ -1,0 +1,80 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:library-manifest:1",
+  "title": "Plynth library manifest, version 1",
+  "description": "<Stem>_library.json, written by core next to a link's job (core/include/plynth/core/EngineLibrary.h). It lists every library asset and library material a building uses, as cached on this machine, and every texture once by content hash. Engine neutral: an engine link maps it onto its own shared library. Folders and files are absolute, UTF-8, forward slashes.",
+  "type": "object",
+  "required": ["format", "version", "assets", "materials", "textures"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "plynth-library-manifest" },
+    "version": { "const": 1 },
+    "assets": {
+      "description": "One entry per asset and variant, in the order of the exports.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "key", "variant", "folder", "mesh_file", "meshes", "materials_file"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/definitions/catalogId" },
+          "key": { "$ref": "#/definitions/key" },
+          "variant": { "description": "Empty for the plain asset; otherwise 6 hex digits of the variant's content.", "type": "string", "pattern": "^([0-9a-f]{6})?$" },
+          "folder": { "type": "string", "minLength": 1 },
+          "mesh_file": { "description": "Inside folder.", "type": "string", "pattern": "^[A-Za-z0-9_.-]+\\.fbx$" },
+          "meshes": {
+            "description": "The meshes of mesh_file, first the asset, then its glass part.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "translucent", "triangles"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "translucent": { "type": "boolean" },
+                "triangles": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "materials_file": { "description": "An export-materials.schema.json file inside folder; its textures are in folder/Textures.", "type": "string", "pattern": "^[A-Za-z0-9_.-]+_materials\\.json$" }
+        }
+      }
+    },
+    "materials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "key", "folder", "materials_file"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/definitions/catalogId" },
+          "key": { "$ref": "#/definitions/key" },
+          "folder": { "type": "string", "minLength": 1 },
+          "materials_file": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+_materials\\.json$" }
+        }
+      }
+    },
+    "textures": {
+      "description": "Every texture of every export above and of the building, once by content hash.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["hash", "file", "role", "colour_space", "bits", "width", "height"],
+        "additionalProperties": false,
+        "properties": {
+          "hash": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+          "file": { "type": "string", "minLength": 1 },
+          "role": { "description": "The channel name: base_color, normal, roughness, metallic, opacity, occlusion, orm or an extra channel.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+          "colour_space": { "enum": ["srgb", "linear"] },
+          "bits": { "enum": [8, 16] },
+          "width": { "type": "integer", "minimum": 0 },
+          "height": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "catalogId": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+    "key": { "description": "The content key, 16 hex digits.", "type": "string", "pattern": "^[0-9a-f]{16}$" }
+  }
+}

@@ -8,6 +8,7 @@
 
 #include <array>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,6 +36,14 @@ inline constexpr std::string_view kFormatZip = "zip";
 // "Standard" view transform so that color is exact, square PNG, 8 bit RGB, rendered with Eevee.
 inline constexpr int kThumbnailSize = 512;
 inline constexpr std::array<double, 3> kThumbnailBackground{0.0549, 0.0667, 0.0863}; // #0E1116, sRGB 0 to 1
+
+// Issue 167. The look check (cleanup step "compare_look", order 95) renders the asset with its original materials
+// and with the rebuilt ones and flags a clear difference: the mean Delta E 2000 over the asset's pixels above
+// kLookDifferenceLimit, or the worst 5 percent region above twice that. The first value is a placeholder until the
+// sample set fixes it; the warning is look_changed and the picture items/<id>/compare.png (original left, result
+// right) is kept only when the check flagged a difference.
+inline constexpr double kLookDifferenceLimit = 0.0;
+inline constexpr std::string_view kComparePictureName = "compare.png";
 
 // Margin in pixels round each island of the PlynthBake UV map, at bake_size.
 inline constexpr int kBakeMarginPixels = 4;
@@ -95,6 +104,10 @@ struct CleanupJob {
     ThumbnailSpec thumbnail;
     int bakeSize = 1024; // pixels across a baked material map; the same limits as kDefaultBakeSize in MaterialJobs.h
     bool surfaceBake = true;
+    // Issue 167. False: an image a material uses that cannot be found stops the job with images_missing, naming
+    // every missing image. True: the job goes on, each missing image's channel gets a neutral value and the warning
+    // image_missing names it; written as the param "missing_images": "neutral", absent when false.
+    bool allowMissingImages = false;
 };
 
 // render_thumbnail: open an existing asset.blend without changing it, measure it when asked, render
@@ -119,6 +132,14 @@ struct ThumbnailJob {
 Json makeCleanupJob(const CleanupJob& job, std::string_view jobId, const std::filesystem::path& resultFile);
 Json makeThumbnailJob(const ThumbnailJob& job, std::string_view jobId, const std::filesystem::path& resultFile);
 
+// The look check's result, output key "look" of cleanup_asset (written when the step ran).
+struct AssetLookResult {
+    double difference = 0.0;
+    bool flagged = false;
+
+    bool operator==(const AssetLookResult&) const = default;
+};
+
 // What the asset tasks report, read and checked. BadFile when a field is missing or a size is negative or
 // not finite.
 struct AssetJobOutput {
@@ -139,6 +160,7 @@ struct AssetJobOutput {
     // are not a valid list
     std::optional<std::vector<AssetSupport>> supports;
     std::vector<AssetPart> parts; // cleanup only: empty when the worker wrote none (an older worker)
+    std::optional<AssetLookResult> look; // cleanup only: the look check's result, empty when it did not run
     bool thumbnailRendered = false;
     std::string thumbnailEngine;
     std::string thumbnailError;

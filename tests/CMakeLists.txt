@@ -260,6 +260,7 @@ add_executable(plynth_core_tests
     core/InteriorStyleTests.cpp
     core/SurfaceJoinTests.cpp
     core/ConeRoofTests.cpp
+    core/Contract444Tests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core

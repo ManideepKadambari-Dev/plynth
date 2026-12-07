@@ -1,5 +1,7 @@
 #include "plynth/core/catalog/AssetJobs.h"
 
+#include "MapExtras.h"
+
 #include "plynth/core/ProjectFiles.h"
 
 #include <nlohmann/json.hpp>
@@ -100,7 +102,7 @@ MaterialMap readMap(const Json& maps, MapChannel channel, const std::string& bas
     const auto origin = mapOriginFromName(from.get<std::string>());
     if (!origin) throw Problem{where + "/from", "Must be file, value, baked or none."};
     if (!detail.is_string()) throw Problem{where + "/detail", "Must be text."};
-    const bool required = channel != MapChannel::Opacity && channel != MapChannel::Occlusion;
+    const bool required = isBaseMapChannel(channel) && channel != MapChannel::Opacity && channel != MapChannel::Occlusion;
 
     MaterialMap map;
     map.origin = *origin;
@@ -134,6 +136,21 @@ std::vector<AssetMaterial> readMaterialMaps(const Json& list)
         for (const MapChannel channel : allMapChannels()) {
             materialMap(material.maps, channel) = readMap(maps, channel, where + "/maps");
             materialMap(material.previewMaps, channel) = readMap(preview, channel, where + "/preview_maps");
+        }
+        for (const MapChannel channel : extraMapChannels()) {
+            const std::string key(mapChannelName(channel));
+            if (maps.contains(key)) materialMap(material.maps, channel) = readMap(maps, channel, where + "/maps");
+            if (preview.contains(key)) materialMap(material.previewMaps, channel) = readMap(preview, channel, where + "/preview_maps");
+        }
+        if (entry.contains("surface")) {
+            if (const auto problem = mapextras::surfaceFromJson(entry["surface"], where + "/surface", material.maps)) {
+                throw Problem{problem->where, problem->message};
+            }
+        }
+        if (entry.contains("not_exact")) {
+            if (const auto problem = mapextras::notExactFromJson(entry["not_exact"], where + "/not_exact", material.notExact)) {
+                throw Problem{problem->where, problem->message};
+            }
         }
         const Json& uv = entry.contains("uv_map") ? entry["uv_map"] : Json(nullptr);
         if (!uv.is_null() && !uv.is_string()) throw Problem{where + "/uv_map", "Must be text or null."};
@@ -215,6 +232,7 @@ Json makeCleanupJob(const CleanupJob& job, std::string_view jobId, const std::fi
     params["triangle_warning"] = job.triangleWarning;
     params["bake_size"] = job.bakeSize;
     params["surface_bake"] = job.surfaceBake;
+    if (job.allowMissingImages) params["missing_images"] = "neutral";
     params["thumbnail"] = thumbnailJson(job.thumbnail);
     return makeBlenderJob(kCleanupAssetTask, jobId, resultFile, std::move(params));
 }
@@ -255,6 +273,16 @@ AssetJobOutput readCleanupResult(const Json& result, std::string_view jobId)
             if (!out.supports) throw Problem{"/output/supports", "Must be a list of supports."};
         }
         if (output.contains("parts")) out.parts = readParts(output["parts"]);
+        if (output.contains("look")) {
+            const Json& look = output["look"];
+            const Json& difference = field(look, "difference", "/output/look");
+            const Json& flagged = field(look, "flagged", "/output/look");
+            if (!difference.is_number() || !std::isfinite(difference.get<double>()) || difference.get<double>() < 0.0) {
+                throw Problem{"/output/look/difference", "Must be a number of at least 0."};
+            }
+            if (!flagged.is_boolean()) throw Problem{"/output/look/flagged", "Must be true or false."};
+            out.look = AssetLookResult{difference.get<double>(), flagged.get<bool>()};
+        }
         readThumbnailPart(output, out);
     } catch (const Problem& p) {
         out.header.status = fail(ErrorCode::BadFile, "The Blender result is not valid: " + p.message, p.where);

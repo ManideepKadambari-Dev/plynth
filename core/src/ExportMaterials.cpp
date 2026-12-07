@@ -1,5 +1,9 @@
 #include "plynth/core/ExportMaterials.h"
 
+#include "catalog/MapExtras.h"
+
+#include "plynth/core/MaterialDescription.h"
+
 #include "plynth/core/ExportJob.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/catalog/MaterialCatalog.h"
@@ -410,6 +414,10 @@ Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view buildi
         Json textures = Json::object();
         for (std::size_t i = 0; i < kChannelCount; ++i) textures[kChannels[i].name] = textOrNull(m.textures[i]);
         textures["orm"] = textOrNull(m.ormTexture);
+        for (const MapChannel channel : extraMapChannels()) {
+            const auto found = m.extraTextures.find(channel);
+            if (found != m.extraTextures.end() && !found->second.empty()) textures[std::string(mapChannelName(channel))] = found->second;
+        }
         Json values = Json::object();
         values["base_color"] = triple(m.baseColour);
         values["roughness"] = m.roughness;
@@ -444,6 +452,24 @@ Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view buildi
         entry["textures"] = std::move(textures);
         entry["values"] = std::move(values);
         entry["settings"] = std::move(settings);
+        if (!m.extraTextures.empty()) {
+            if (m.surfaceValues) {
+                Json numbers = mapextras::surfaceToJson(*m.surfaceValues, [&](MapChannel channel) {
+                    const auto found = m.extraTextures.find(channel);
+                    return found != m.extraTextures.end() && !found->second.empty();
+                });
+                if (!numbers.is_null()) entry["surface_values"] = std::move(numbers);
+            }
+            entry["description"] = materialDescriptionToJson(describeMaterial(m));
+        }
+        if (m.library) {
+            entry["library"] = Json{{"kind", std::string(libraryEntryKindName(m.library->kind))}, {"id", m.library->id}, {"key", m.library->key}};
+        }
+        if (!m.textureHashes.empty()) {
+            Json hashes = Json::object();
+            for (const auto& [channel, hash] : m.textureHashes) hashes[channel] = hash;
+            entry["texture_hashes"] = std::move(hashes);
+        }
         materials.push_back(std::move(entry));
     }
     json["materials"] = std::move(materials);

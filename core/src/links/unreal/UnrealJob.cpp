@@ -168,6 +168,22 @@ std::string unrealBuildingName(std::string_view projectName)
     return exportFileStem(projectName);
 }
 
+namespace {
+
+// The job's "library" section (issue 168): null until the building uses shared library items.
+Json libraryJob(const EngineDelivery&)
+{
+    return nullptr;
+}
+
+// The job's "parts" section (issue 169): null until the export separates the parts.
+Json partsJob(const EngineDelivery&)
+{
+    return nullptr;
+}
+
+}
+
 // Makes the job file the script in the editor reads.
 Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks, const fs::path& resultFile)
 {
@@ -188,6 +204,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     job["source_folder"] = folderText(source);
     job["pack_materials"] = pack;
     job["grouped"] = delivery.grouped;
+    job["send"] = std::string(engineSendPartName(delivery.part));
 
     Json meshes = Json::array();
     std::set<std::string> takenAssets;
@@ -220,6 +237,8 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
         if (!file.empty() && !placements.empty()) instances = Json{{"file", file}, {"placements_file", placements}};
     }
     job["instances"] = std::move(instances);
+    job["library"] = libraryJob(delivery);
+    job["parts"] = partsJob(delivery);
 
     Json kit = nullptr;
     if (exported.kit.written) {

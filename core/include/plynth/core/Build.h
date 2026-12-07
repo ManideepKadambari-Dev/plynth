@@ -16,6 +16,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -119,6 +120,10 @@ struct BuildRequest {
     // True builds everything, even when only some floors changed ("plynth build --full", the app's "Build
     // everything"). False lets runBuild rebuild only the changed floors when it can do so safely (BuildPartial.h).
     bool full = false;
+    // Issue 170. True: a build whose prints, settings and input files equal the last build's keeps it (no Blender
+    // run), and the worker reuses cached step results in build/cache/. False ("plynth build --no-reuse", the app's
+    // "Build everything from scratch") makes everything again and writes no cache.
+    bool reuse = true;
 };
 
 enum class BuildStage {
@@ -161,6 +166,9 @@ struct BuildReport {
     // build of everything, which says why in fullBuildReason (empty when the report was read from a file).
     std::vector<std::string> rebuiltFloors;
     std::string fullBuildReason;
+    // Issue 170.
+    bool kept = false;      // nothing changed, the last build was kept; build.json "kept", written only when true
+    int reusedResults = 0;  // cached step results the worker used; "reused_results", written only when above 0
 
     int errorCount() const;
     int warningCount() const;
@@ -229,6 +237,10 @@ struct BuiltMaterial {
     // The glow of the light strip look, linear colour and Blender emission strength; empty for others.
     std::optional<std::array<double, 3>> emissionColour;
     double emissionStrength = 0.0;
+    // Issue 167: the extra channels of the material (MaterialMaps.h), absolute, from "maps" of the file, and the
+    // numbers that go with them from the entry's "surface_values" ("surface" there is the neutral surface name). Empty when it has none.
+    std::map<MapChannel, std::filesystem::path> extraMaps;
+    MaterialSurface surface;
 
     bool operator==(const BuiltMaterial&) const = default;
 };

@@ -1,14 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:plynth:schema:unreal-job:2",
-  "title": "Plynth Unreal job, version 2",
+  "$id": "urn:plynth:schema:unreal-job:3",
+  "title": "Plynth Unreal job, version 3",
   "description": "The file the Unreal Engine link writes for its script inside the editor (core/include/plynth/core/UnrealLink.h). The script imports what it lists into content_path, places one actor per mesh in the open level and writes result_file (unreal-result.schema.json). Paths are absolute, UTF-8, forward slashes; file entries are relative to source_folder.",
   "type": "object",
-  "required": ["format", "version", "job_id", "plynth_version", "building", "project_folder", "content_path", "source_folder", "pack_materials", "grouped", "meshes", "instances", "kit", "materials_file", "data_files", "level", "checks", "result_file"],
+  "required": ["format", "version", "job_id", "plynth_version", "building", "project_folder", "content_path", "source_folder", "pack_materials", "grouped", "send", "meshes", "instances", "library", "parts", "kit", "materials_file", "data_files", "level", "checks", "result_file"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "plynth-unreal-job" },
-    "version": { "const": 2 },
+    "version": { "const": 3 },
     "job_id": { "type": "string", "pattern": "^link-[0-9a-f]{8}$" },
     "plynth_version": { "type": "string" },
     "building": { "description": "The folder name under Content/Plynth.", "$ref": "#/definitions/assetName" },
@@ -17,6 +17,7 @@
     "source_folder": { "type": "string", "minLength": 1 },
     "pack_materials": { "type": "boolean" },
     "grouped": { "type": "boolean" },
+    "send": { "description": "Issue 169. What this run delivers: the shell steps run for all and shell; the library steps, the Plynth-made parts meshes, the openings pieces and the slot filling run for all and parts. A part that is not sent still claims its existing assets as unchanged.", "enum": ["all", "shell", "parts"] },
     "quality": {
       "description": "Optional, only when the project's quality target is not full: the target's engine switches. Missing: Nanite on for every opaque mesh, at most 3 distance versions, simple collision.",
       "type": "object",
@@ -69,6 +70,61 @@
           "properties": {
             "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Instances\\.fbx$" },
             "placements_file": { "description": "export-instances.schema.json", "type": "string", "pattern": "^[A-Za-z0-9_.-]+_instances\\.json$" }
+          }
+        }
+      ]
+    },
+    "library": {
+      "description": "Issue 168. The shared library items the building uses (core/include/plynth/core/EngineLibrary.h); null when it uses none. The manifest is engine neutral: library assets and materials and every texture by content hash, folders absolute.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["content_path", "manifest_file"],
+          "additionalProperties": false,
+          "properties": {
+            "content_path": { "const": "/Game/Plynth/Library" },
+            "manifest_file": { "description": "library-manifest.schema.json, inside source_folder.", "type": "string", "pattern": "^[A-Za-z0-9_.-]+_library\\.json$" }
+          }
+        }
+      ]
+    },
+    "parts": {
+      "description": "Issue 169. The parts the export separated from the shell: the placements of library assets (export-instances.schema.json form) and the group files of Plynth-made parts; null when the export did not separate them.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["placements_file", "meshes"],
+          "additionalProperties": false,
+          "properties": {
+            "placements_file": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+_parts\\.json$" },
+            "meshes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["group", "file", "actor", "assets"],
+                "additionalProperties": false,
+                "properties": {
+                  "group": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+                  "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Parts\\.fbx$" },
+                  "actor": { "$ref": "#/definitions/assetName" },
+                  "assets": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": ["asset", "translucent"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "asset": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "maxLength": 128 },
+                        "translucent": { "type": "boolean" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       ]
