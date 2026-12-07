@@ -14,17 +14,22 @@ MAP_PARAMETERS = {
 VALUE_PARAMETERS = {"base_color": "BaseColor", "roughness": "Roughness", "metallic": "Metallic",
                     "opacity": "Opacity"}
 
-# The parent material for each blend.
-PARENTS = {"opaque": "M_Plynth_Opaque", "masked": "M_Plynth_Masked", "translucent": "M_Plynth_Translucent"}
+# The one master material every Plynth material is an instance of (made once per project, in Library/Master).
+MASTER_NAME = "M_Plynth_Master"
 
-# The channels each parent reads; opaque has no opacity.
+# The old per blend parents and the class instances of 0.4.3 and earlier, which the next send removes.
+OLD_PARENTS = ("M_Plynth_Opaque", "M_Plynth_Masked", "M_Plynth_Translucent")
+OLD_CLASS_PREFIX = "MI_Class_"
+OLD_DEFAULT_PREFIX = "T_Plynth_Default_"
+
+# The channels an instance sets for each blend; an opaque material has no opacity map.
 PARENT_CHANNELS = {
     "opaque": ("base_color", "normal", "roughness", "metallic", "occlusion"),
     "masked": CHANNELS,
     "translucent": CHANNELS,
 }
 
-# The textures the parents' samplers show until an instance sets its own: name, color, channel, sRGB.
+# The textures the master's samplers show until an instance sets its own: name, color, channel, sRGB.
 DEFAULT_TEXTURES = {
     "color": ("T_Plynth_Default_Color", (255, 255, 255), "base_color", True),
     "normal": ("T_Plynth_Default_Normal", (128, 128, 255), "normal", False),
@@ -32,6 +37,7 @@ DEFAULT_TEXTURES = {
     "height": ("T_Plynth_Default_Height", (128, 128, 128), "roughness", False),
     "emissive": ("T_Plynth_Default_Emissive", (0, 0, 0), "base_color", True),
     "orm": ("T_Plynth_Default_ORM", (255, 128, 0), "roughness", False),
+    "color_linear": ("T_Plynth_Default_ColorLinear", (255, 255, 255), "base_color", False),
 }
 
 # The one default texture that is not a flat color: a small grey noise for macro variation. The size is the
@@ -96,16 +102,22 @@ SETTINGS = Feature(None, [
     Param("OcclusionStrength", "scalar", 1.0),
 ])
 
-# The #72 features, each behind one static switch that is off by default.
+# The features, each behind one static switch that is off by default. Texture parameters name the default texture
+# role they start with and the channel they are read as.
 FEATURES = {
     "height": Feature("UseHeight", [
-        Param("HeightMap", "texture", None, "height", "roughness"),
+        Param("HeightMap", "texture", None, "height", "height"),
         Param("HeightScale", "scalar", 0.05),
         Param("ParallaxSteps", "scalar", 16.0),
+        Param("HeightMidlevel", "scalar", 0.5),
+    ]),
+    "displacement": Feature("UseDisplacement", [
+        Param("DisplacementMagnitude", "scalar", 5.0),
+        Param("DisplacementCenter", "scalar", 0.5),
     ]),
     "emissive": Feature("UseEmissive", [
         Param("UseEmissiveMap", "switch", False),
-        Param("EmissiveMap", "texture", None, "emissive", "base_color"),
+        Param("EmissiveMap", "texture", None, "emissive", "emission"),
         Param("EmissiveColor", "vector", (1.0, 1.0, 1.0, 1.0)),
         Param("EmissiveStrength", "scalar", 1.0),
     ]),
@@ -122,19 +134,45 @@ FEATURES = {
         Param("MacroWorldSize", "scalar", 400.0),
     ]),
     "packed_orm": Feature("UsePackedORM", [
-        Param("ORMMap", "texture", None, "orm", "roughness"),
+        Param("ORMMap", "texture", None, "orm", "orm"),
+    ]),
+    "transmission": Feature("UseTransmission", [
+        Param("UseTransmissionMap", "switch", False),
+        Param("TransmissionMap", "texture", None, "mask", "transmission"),
+        Param("Transmission", "scalar", 1.0),
+        Param("RefractionIOR", "scalar", 1.5),
     ]),
     "subsurface": Feature("UseSubsurface", [
         Param("SubsurfaceColor", "vector", (1.0, 0.4, 0.3, 1.0)),
         Param("SubsurfaceOpacity", "scalar", 0.5),
-    ], blends=("opaque", "masked")),
+        Param("UseSubsurfaceMap", "switch", False),
+        Param("SubsurfaceMap", "texture", None, "mask", "subsurface"),
+        Param("SubsurfaceRadiusMap", "texture", None, "color_linear", "subsurface_radius"),
+        Param("SubsurfaceScale", "scalar", 1.0),
+    ]),
+    "sheen": Feature("UseSheen", [
+        Param("UseSheenMap", "switch", False),
+        Param("SheenMap", "texture", None, "mask", "sheen"),
+        Param("SheenTintMap", "texture", None, "color", "sheen_tint"),
+        Param("SheenRoughnessMap", "texture", None, "mask", "sheen_roughness"),
+        Param("Sheen", "scalar", 1.0),
+        Param("SheenTint", "vector", (1.0, 1.0, 1.0, 1.0)),
+        Param("SheenRoughness", "scalar", 0.5),
+    ]),
     "clear_coat": Feature("UseClearCoat", [
         Param("ClearCoat", "scalar", 1.0),
         Param("ClearCoatRoughness", "scalar", 0.1),
-    ], blends=("opaque", "masked")),
-    "refraction": Feature("UseRefraction", [
-        Param("RefractionIOR", "scalar", 1.5),
-    ], blends=("translucent",)),
+        Param("UseClearCoatMap", "switch", False),
+        Param("ClearCoatMap", "texture", None, "mask", "coat"),
+        Param("ClearCoatRoughnessMap", "texture", None, "mask", "coat_roughness"),
+        Param("UseClearCoatNormal", "switch", False),
+        Param("ClearCoatNormalMap", "texture", None, "normal", "coat_normal"),
+    ]),
+    "specular": Feature("UseSpecular", [
+        Param("UseSpecularMap", "switch", False),
+        Param("SpecularMap", "texture", None, "mask", "specular"),
+        Param("Specular", "scalar", 0.5),
+    ]),
     # #116: the build's Plynth_Weathering vertex colours, red dirt, green streaks, blue worn edges.
     "weathering": Feature("UseWeathering", [
         Param("DirtColor", "vector", (0.16, 0.12, 0.08, 1.0)),
@@ -143,15 +181,52 @@ FEATURES = {
         Param("StreakStrength", "scalar", 0.7),
         Param("WearColor", "vector", (0.78, 0.76, 0.72, 1.0)),
         Param("WearStrength", "scalar", 0.6),
-    ], blends=("opaque", "masked")),
+    ]),
 }
 
+# The blends that take the building's weathering.
+WEATHERING_BLENDS = ("opaque", "masked")
 
-# Returns every parameter a parent of this blend must have, as a dict of name to kind. Each name must be
-# made by exactly one node in the graph.
-def expected_parameters(blend):
+# The extra channel names of the materials file (core MapChannel), the switch that turns each one's map on (None when
+# the map is always read and its default texture is neutral) and the texture parameter it sets. specular_tint has
+# no parameter: the master has no tint for specular, so it is reported as not exact.
+EXTRA_MAPS = {
+    "emission": ("UseEmissiveMap", "EmissiveMap"),
+    "height": (None, "HeightMap"),
+    "specular": ("UseSpecularMap", "SpecularMap"),
+    "transmission": ("UseTransmissionMap", "TransmissionMap"),
+    "subsurface": ("UseSubsurfaceMap", "SubsurfaceMap"),
+    "subsurface_radius": (None, "SubsurfaceRadiusMap"),
+    "sheen": ("UseSheenMap", "SheenMap"),
+    "sheen_tint": (None, "SheenTintMap"),
+    "sheen_roughness": (None, "SheenRoughnessMap"),
+    "coat": ("UseClearCoatMap", "ClearCoatMap"),
+    "coat_roughness": (None, "ClearCoatRoughnessMap"),
+    "coat_normal": ("UseClearCoatNormal", "ClearCoatNormalMap"),
+}
+UNMAPPED_CHANNELS = ("specular_tint",)
+EXTRA_CHANNELS = tuple(EXTRA_MAPS) + UNMAPPED_CHANNELS
+
+# Colour channels whose texture is sRGB; every other extra channel is linear data.
+SRGB_CHANNELS = ("base_color", "emission", "specular_tint", "sheen_tint")
+
+# The sampler type each extra channel is read with, by name of the engine's MaterialSamplerType value.
+EXTRA_SAMPLERS = {
+    "emission": "SAMPLERTYPE_COLOR", "specular_tint": "SAMPLERTYPE_COLOR", "sheen_tint": "SAMPLERTYPE_COLOR",
+    "coat_normal": "SAMPLERTYPE_NORMAL", "height": "SAMPLERTYPE_LINEAR_GRAYSCALE",
+    "subsurface_radius": "SAMPLERTYPE_LINEAR_COLOR",
+}
+
+# The engine's shading model for each neutral model name.
+SHADING_MODELS = {"standard": "MSM_DEFAULT_LIT", "subsurface": "MSM_SUBSURFACE", "clear_coat": "MSM_CLEAR_COAT",
+                  "sheen": "MSM_CLOTH"}
+BLEND_MODES = {"opaque": "BLEND_OPAQUE", "masked": "BLEND_MASKED", "translucent": "BLEND_TRANSLUCENT"}
+
+# Returns every parameter the master must have, as a dict of name to kind. Each name must be made by exactly
+# one node in the graph.
+def expected_parameters():
     found = {}
-    for channel in PARENT_CHANNELS[blend]:
+    for channel in CHANNELS:
         switch_name, map_name, _ = MAP_PARAMETERS[channel]
         found[switch_name] = "switch"
         found[map_name] = "texture"
@@ -160,16 +235,15 @@ def expected_parameters(blend):
     for param in SETTINGS.params:
         found[param.name] = param.kind
     for feature in FEATURES.values():
-        if blend in feature.blends:
-            found[feature.switch] = "switch"
-            for param in feature.params:
-                found[param.name] = param.kind
+        found[feature.switch] = "switch"
+        for param in feature.params:
+            found[param.name] = param.kind
     return found
 
 
-# Returns the switches of the features a blend has, by feature name.
-def feature_switches(blend):
-    return dict((name, feature.switch) for name, feature in FEATURES.items() if blend in feature.blends)
+# Returns the switches of the features, by feature name.
+def feature_switches():
+    return dict((name, feature.switch) for name, feature in FEATURES.items())
 
 
 # Returns the default value of a parameter by name, searching the settings and the features.
@@ -183,7 +257,7 @@ def default_of(name):
     return None
 
 
-# Returns the default texture roles the parents need, so every role has a default texture.
+# Returns the default texture roles the master needs, so every role has a default texture.
 def roles_used():
     roles = set(default_for(channel) for channel in CHANNELS)
     for feature in FEATURES.values():
@@ -217,6 +291,7 @@ def detail_normal_values(size, seed, strength):
 POM_FUNCTION = {
     "path": "/Engine/Functions/Engine_MaterialFunctions01/Texturing/ParallaxOcclusionMapping.ParallaxOcclusionMapping",
     "uvs": "UVs",
+    "reference": "Reference Plane",
     "height_map": "Heightmap Texture",
     "channel": "Heightmap Channel",
     "ratio": "Height Ratio",

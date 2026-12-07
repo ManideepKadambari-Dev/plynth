@@ -2,6 +2,7 @@ import json
 import re
 
 from .errors import LinkError
+from .parameters import EXTRA_CHANNELS, SRGB_CHANNELS
 
 FORMAT = "plynth-export-materials"
 VERSION = 1
@@ -11,6 +12,8 @@ CLASSES = ("metal", "wood", "stone", "brick", "concrete", "plaster", "ceramic", 
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
 # The packed image: occlusion in R, roughness in G, metallic in B, linear. Optional in a material's textures.
 PACKED_CHANNEL = "orm"
+FEATURES = ("emission", "transmission", "subsurface", "sheen", "clear_coat", "height", "specular")
+MODELS = ("standard", "subsurface", "clear_coat", "sheen")
 
 KEY = re.compile(r"^[A-Za-z0-9_]+$")
 TEXTURE_FILE = re.compile(r"^Textures/[A-Za-z0-9_.-]+$")
@@ -110,6 +113,12 @@ def validate_material(entry, where):
     if packed is not None and (not isinstance(packed, str) or not TEXTURE_FILE.match(packed)
                                or packed.split("/")[-1].replace(".", "") == ""):
         fail(where + ".textures.orm", "is not a file in Textures/")
+    for channel in EXTRA_CHANNELS:
+        extra = entry["textures"].get(channel)
+        if extra is not None and (not isinstance(extra, str) or not TEXTURE_FILE.match(extra)
+                                  or extra.split("/")[-1].replace(".", "") == ""):
+            fail("%s.textures.%s" % (where, channel), "is not a file in Textures/")
+    validate_description(entry.get("description"), where + ".description")
     need(entry["values"], where + ".values", ("base_color", "roughness", "metallic", "opacity"))
     numbers(entry["values"]["base_color"], where + ".values.base_color", 3)
     for name in ("roughness", "metallic", "opacity"):
@@ -137,6 +146,33 @@ def validate_material(entry, where):
         number(breakup["detail_normal"], where + ".settings.breakup.detail_normal")
 
 
+# Checks the optional engine neutral description of a material entry.
+def validate_description(found, where):
+    if found is None:
+        return
+    need(found, where, ("features", "depth_off", "overrides", "not_carried"))
+    for name in ("features", "depth_off", "not_carried"):
+        if not isinstance(found[name], list) or any(item not in FEATURES for item in found[name]):
+            fail("%s.%s" % (where, name), "is not a list of known features")
+    need(found["overrides"], where + ".overrides", ("blend", "model", "two_sided"))
+    if found["overrides"]["blend"] not in BLENDS:
+        fail(where + ".overrides.blend", "is not opaque, masked or translucent")
+    if found["overrides"]["model"] not in MODELS:
+        fail(where + ".overrides.model", "is not a known surface model")
+    if not isinstance(found["overrides"]["two_sided"], bool):
+        fail(where + ".overrides.two_sided", "is not true or false")
+
+
+# Returns a material's description. An entry without one gets the 0.4.3 meaning: no features, its own blend and
+# two sided setting and the standard model.
+def description_of(entry):
+    found = entry.get("description")
+    if found is not None:
+        return found
+    return {"features": [], "depth_off": [], "not_carried": [],
+            "overrides": {"blend": entry["blend"], "model": "standard", "two_sided": bool(entry["two_sided"])}}
+
+
 # Returns the asset name for a texture file, for example Textures/OakPlanks_BaseColor.jpg becomes
 # T_OakPlanks_BaseColor.
 def texture_asset_name(file):
@@ -151,7 +187,7 @@ def texture_list(doc):
     found = {}
     names = set()
     for entry in doc["materials"]:
-        for channel in CHANNELS + (PACKED_CHANNEL,):
+        for channel in CHANNELS + (PACKED_CHANNEL,) + EXTRA_CHANNELS:
             file = entry["textures"].get(channel)
             if file is None or file in found:
                 continue
@@ -162,7 +198,7 @@ def texture_list(doc):
                 count += 1
                 name = "%s_%d" % (base, count)
             names.add(name.lower())
-            found[file] = {"file": file, "asset": name, "channel": channel, "srgb": channel == "base_color"}
+            found[file] = {"file": file, "asset": name, "channel": channel, "srgb": channel in SRGB_CHANNELS}
     return list(found.values())
 
 

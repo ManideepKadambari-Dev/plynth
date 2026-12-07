@@ -2,7 +2,7 @@ import unreal
 
 from . import ue
 from .context import value_hash
-from .parameters import PARENTS, expected_parameters
+from .parameters import OLD_CLASS_PREFIX, expected_parameters
 
 # The tag that holds the fingerprint of what Plynth last wrote to an instance.
 TAG_VALUES = "PlynthValues"
@@ -12,14 +12,9 @@ TAG_VALUES = "PlynthValues"
 UNKNOWN = "unknown"
 
 
-# Returns the names of every static switch a parent has.
+# Returns the names of every static switch the master has.
 def switch_names():
-    names = set()
-    for blend in PARENTS:
-        for name, kind in expected_parameters(blend).items():
-            if kind == "switch":
-                names.add(name)
-    return sorted(names)
+    return sorted(name for name, kind in expected_parameters().items() if kind == "switch")
 
 
 # Returns the name an override entry stands for.
@@ -82,6 +77,10 @@ def snapshot(instance):
         sides = ue.try_get(instance, "base_property_overrides")
         state["two_sided"] = [bool(ue.try_get(sides, "override_two_sided", False)),
                               bool(ue.try_get(sides, "two_sided", False))]
+        state["blend"] = [bool(ue.try_get(sides, "override_blend_mode", False)),
+                          str(ue.try_get(sides, "blend_mode", ""))]
+        state["model"] = [bool(ue.try_get(sides, "override_shading_model", False)),
+                          str(ue.try_get(sides, "shading_model", ""))]
         return state
     except Exception as error:
         ue.warn("could not read the parameters of %s: %s" % (instance.get_name(), error))
@@ -92,6 +91,17 @@ def snapshot(instance):
 def fingerprint(instance):
     state = snapshot(instance)
     return UNKNOWN if state is None else value_hash("values", state)
+
+
+# Returns the fingerprint an instance of 0.4.3 or earlier would have had, without the property override keys that
+# came with the master, so an old instance Plynth made can still be told from one the user changed.
+def legacy_fingerprint(instance):
+    state = snapshot(instance)
+    if state is None:
+        return UNKNOWN
+    state.pop("blend", None)
+    state.pop("model", None)
+    return value_hash("values", state)
 
 
 # Notes on an instance what Plynth wrote to it, so a later change by the user can be seen.
@@ -110,5 +120,9 @@ def user_edited(ctx, instance):
         return False
     if not isinstance(instance, unreal.MaterialInstanceConstant):
         return True
-    current = fingerprint(instance)
+    parent = ue.try_get(instance, "parent")
+    if parent is not None and parent.get_name().startswith(OLD_CLASS_PREFIX):
+        current = legacy_fingerprint(instance)
+    else:
+        current = fingerprint(instance)
     return current == UNKNOWN or current != stored
