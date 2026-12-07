@@ -156,6 +156,7 @@ public:
         report.userSlots = result.userSlots;
         report.checks.clear();
         for (const UnrealCheck& c : result.checks) report.checks.push_back({c.id, c.status, c.message});
+        report.materialNotExact = result.materialNotExact;
         report.screenshot = result.screenshot;
         if (!result.ok) {
             return fail(ErrorCode::EngineFailed, result.errorMessage.empty() ? "The import in Unreal Engine failed." : result.errorMessage);

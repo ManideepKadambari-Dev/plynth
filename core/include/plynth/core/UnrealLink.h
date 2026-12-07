@@ -171,6 +171,7 @@ struct UnrealResult {
     std::vector<EngineSlotResult> userSlots;
     int instances = 0; // instances placed
     std::vector<UnrealCheck> checks;
+    std::vector<EngineNotExact> materialNotExact; // "material_not_exact" (optional, missing reads as none)
     std::filesystem::path screenshot;
     long long ms = 0;
 };

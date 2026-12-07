@@ -367,6 +367,19 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
             if (check.status != "pass" && check.status != "warning" && check.status != "fail") throw std::string(where + "/status");
             result.checks.push_back(std::move(check));
         }
+        if (json.contains("material_not_exact")) {
+            const Json& list = array(json, "material_not_exact", "");
+            for (std::size_t i = 0; i < list.size(); ++i) {
+                const std::string where = "/material_not_exact/" + std::to_string(i);
+                EngineNotExact entry;
+                entry.material = text(list[i], "material", where);
+                for (const Json& f : array(list[i], "features", where)) {
+                    if (!f.is_string()) throw std::string(where + "/features");
+                    entry.features.push_back(f.get<std::string>());
+                }
+                result.materialNotExact.push_back(std::move(entry));
+            }
+        }
         const Json& screenshot = member(json, "screenshot", "");
         if (screenshot.is_string()) result.screenshot = pathFromUtf8(screenshot.get<std::string>());
         else if (!screenshot.is_null()) throw std::string("/screenshot");

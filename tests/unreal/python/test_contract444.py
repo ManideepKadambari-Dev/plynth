@@ -43,5 +43,15 @@ class SharedLibraryContextTests(unittest.TestCase):
         self.assertFalse(virtual_textures.enabled())
 
 
+class NotExactResultTests(unittest.TestCase):
+    def test_the_list_is_written_only_when_there_is_one(self):
+        result = Result("link-3f9a07c1")
+        self.assertNotIn("material_not_exact", result.to_json())
+        result.not_exact("MI_Velvet", ["sheen"])
+        result.not_exact("MI_Velvet", ["sheen", "clear_coat"])
+        self.assertEqual(result.to_json()["material_not_exact"],
+                         [{"material": "MI_Velvet", "features": ["sheen", "clear_coat"]}])
+
+
 if __name__ == "__main__":
     unittest.main()
