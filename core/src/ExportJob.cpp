@@ -485,6 +485,10 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             file.objects = count(files[i], "objects", where);
             file.triangles = count(files[i], "triangles", where);
             if (files[i].contains("slots")) file.slotCount = static_cast<int>(count(files[i], "slots", where));
+            if (files[i].contains("role")) {
+                file.role = text(files[i], "role", where);
+                if (file.role != "parts") throw Problem{where + "/role", "Must be parts."};
+            }
             if (files[i].contains("meshes")) {
                 const Json& meshes = list(files[i], "meshes", where);
                 for (std::size_t k = 0; k < meshes.size(); ++k) file.meshes.push_back(readMesh(meshes[k], where + "/meshes/" + std::to_string(k)));
@@ -592,6 +596,32 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 instances.meshes.push_back(std::move(mesh));
             }
             out.instances = std::move(instances);
+        }
+        if (output.contains("parts") && !output["parts"].is_null()) {
+            const Json& found = output["parts"];
+            if (!found.is_object()) throw Problem{"/output/parts", "Must be an object or null."};
+            ExportPartsOutput parts;
+            parts.file = fileName(found, "file", "/output/parts");
+            parts.placements = count(found, "placements", "/output/parts");
+            const Json& assets = list(found, "assets", "/output/parts");
+            for (std::size_t i = 0; i < assets.size(); ++i) {
+                const std::string where = "/output/parts/assets/" + std::to_string(i);
+                ExportPartsAsset asset;
+                asset.asset = text(assets[i], "asset", where);
+                asset.variant = optionalText(assets[i], "variant", where);
+                for (const Json& hidden : list(assets[i], "hidden_parts", where)) {
+                    if (!hidden.is_string()) throw Problem{where + "/hidden_parts", "Must be a list of text."};
+                    asset.hiddenParts.push_back(hidden.get<std::string>());
+                }
+                const Json& materials = field(assets[i], "materials", where);
+                if (!materials.is_object()) throw Problem{where + "/materials", "Must be an object."};
+                for (const auto& [slot, id] : materials.items()) {
+                    if (!id.is_string()) throw Problem{where + "/materials", "Must map names to text."};
+                    asset.materials[slot] = id.get<std::string>();
+                }
+                parts.assets.push_back(std::move(asset));
+            }
+            out.parts = std::move(parts);
         }
         if (output.contains("hidden_faces_removed")) out.hiddenFacesRemoved = count(output, "hidden_faces_removed", "/output");
         if (output.contains("openings") && !output["openings"].is_null()) {

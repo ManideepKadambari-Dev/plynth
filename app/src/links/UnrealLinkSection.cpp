@@ -266,6 +266,8 @@ void UnrealLinkSection::clear()
     switches_.clear();
     progressLabel_ = nullptr;
     sendButton_ = nullptr;
+    sendShellButton_ = nullptr;
+    sendPartsButton_ = nullptr;
     anywayButton_ = nullptr;
     unlinkButton_ = nullptr;
     stopButton_ = nullptr;
@@ -479,7 +481,7 @@ QPushButton* UnrealLinkSection::makeButton(QWidget* row, const QString& text, co
     return button;
 }
 
-// Adds Send to Unreal, Send anyway after a blocked send, Unlink, Look again and Stop while a send runs.
+// Adds Send to Unreal, Send shell, Send parts, Send anyway after a blocked send, Unlink, Look again and Stop while a send runs.
 void UnrealLinkSection::addButtons()
 {
     const Theme& t = Theme::instance();
@@ -495,6 +497,18 @@ void UnrealLinkSection::addButtons()
                                    : tr("Put the building into the open Unreal project. Open Unreal first");
     sendButton_ = makeButton(row, tr("Send to Unreal"), sendTip, true);
     connect(sendButton_, &QPushButton::clicked, this, [this]() { send(false); }, Qt::QueuedConnection);
+    sendShellButton_ = makeButton(row, tr("Send shell"),
+                                  tr("Send only the walls, floors, slabs, ceilings and roofs, with empty slots for the "
+                                     "parts"),
+                                  false);
+    connect(sendShellButton_, &QPushButton::clicked, this, [this]() { send(false, plynth::EngineSendPart::Shell); },
+            Qt::QueuedConnection);
+    sendPartsButton_ = makeButton(row, tr("Send parts"),
+                                  tr("Send everything else: items, set dressing, doors, windows, stairs, railings and "
+                                     "the other parts, each in its Plynth version or its swapped asset"),
+                                  false);
+    connect(sendPartsButton_, &QPushButton::clicked, this, [this]() { send(false, plynth::EngineSendPart::Parts); },
+            Qt::QueuedConnection);
     if (report_ && report_->status.code == plynth::ErrorCode::QualityFailed) {
         anywayButton_ = makeButton(row, tr("Send anyway..."),
                                    tr("Send with the failed checks left as they are. Asks first"), false);
@@ -535,6 +549,12 @@ void UnrealLinkSection::addLastSend()
                tr("%1, version %2").arg(projectOf(*r.target), fromCore(r.target->engineVersion)), false);
     if (!r.contentPath.empty())
         addRow(grid, tr("Folder"), fromCore(r.contentPath), true);
+    if (!r.parts.empty()) {
+        QStringList delivered;
+        for (const std::string& name : r.parts)
+            delivered.append(name == "shell" ? tr("shell") : tr("parts"));
+        addRow(grid, tr("Sent parts"), delivered.join(QStringLiteral(", ")), false);
+    }
     if (!r.exported.materialsFile.empty())
         addRow(grid, tr("Materials file"), nativePath(r.exported.materialsFile), true);
     addRow(grid, tr("Choices"),
@@ -703,6 +723,10 @@ void UnrealLinkSection::updateEnabled()
     const bool canSend = usable && !running && !state_.running && state_.notice.isEmpty() && chosenEditor().has_value();
     if (sendButton_)
         sendButton_->setEnabled(canSend);
+    if (sendShellButton_)
+        sendShellButton_->setEnabled(canSend);
+    if (sendPartsButton_)
+        sendPartsButton_->setEnabled(canSend);
     if (anywayButton_)
         anywayButton_->setEnabled(canSend);
     if (unlinkButton_)
@@ -790,7 +814,7 @@ void UnrealLinkSection::unlink()
 }
 
 // Starts a send of the project as it is in memory.
-void UnrealLinkSection::send(bool force)
+void UnrealLinkSection::send(bool force, plynth::EngineSendPart part)
 {
     if (!context_ || runner_->running())
         return;
@@ -809,6 +833,7 @@ void UnrealLinkSection::send(bool force)
     request.library = context.library;
     request.settings.write = true;
     request.settings.force = force;
+    request.part = part;
     if (needsPicker())
         if (const std::optional<plynth::EngineEditor> chosen = chosenEditor())
             request.editor = chosen->id;

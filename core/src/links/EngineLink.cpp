@@ -284,6 +284,33 @@ std::vector<const EngineLink*> allEngineLinks()
     return out;
 }
 
+namespace {
+
+// The report's parts list for a run that sent this part.
+std::vector<std::string> deliveredParts(EngineSendPart part)
+{
+    switch (part) {
+    case EngineSendPart::Shell: return {"shell"};
+    case EngineSendPart::Parts: return {"parts"};
+    case EngineSendPart::All: break;
+    }
+    return {"shell", "parts"};
+}
+
+// What a sync sends: what the last report delivered, everything when there is no such report.
+EngineSendPart partOfLastReport(const EngineLinkReportRead& last)
+{
+    const auto has = [&](const char* name) {
+        return std::find(last.report.parts.begin(), last.report.parts.end(), name) != last.report.parts.end();
+    };
+    if (!last.status.ok() || last.report.parts.empty()) return EngineSendPart::All;
+    if (has("shell") && !has("parts")) return EngineSendPart::Shell;
+    if (has("parts") && !has("shell")) return EngineSendPart::Parts;
+    return EngineSendPart::All;
+}
+
+}
+
 // Finds the editor, prepares the files with the link's export profile, hands them over and records the run.
 EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::function<void(const EngineLinkProgress&)>& onProgress,
                                std::stop_token stop)
@@ -457,6 +484,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         report.status = delivered;
         return record();
     }
+    report.parts = deliveredParts(request.part);
     report.status = storeTarget(request.projectFolder, request.link, chosen->target);
     return record();
 }
@@ -476,6 +504,7 @@ std::vector<EngineLinkReport> syncEngineLinks(const EngineLinkRequest& base, con
         request.link = std::string(link->id());
         request.editor.clear();
         request.sync = true;
+        request.part = partOfLastReport(readEngineLinkReport(base.projectFolder, link->id()));
         out.push_back(runEngineLink(request, onProgress, stop));
     }
     return out;

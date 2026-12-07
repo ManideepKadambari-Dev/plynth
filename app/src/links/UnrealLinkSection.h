@@ -98,7 +98,7 @@ private:
     void searched(const plynth::EngineEditorSearch& search);
     void sent(const plynth::EngineLinkReport& report);
     void synced(const std::vector<plynth::EngineLinkReport>& reports);
-    void send(bool force);
+    void send(bool force, plynth::EngineSendPart part = plynth::EngineSendPart::All);
     void sendAnyway();
     void unlink();
     void saveChoice(bool packMaterials, bool on);
@@ -131,6 +131,8 @@ private:
     QPointer<QLabel> progressLabel_;
     QList<QPointer<QWidget>> switches_;
     QPointer<QPushButton> sendButton_;
+    QPointer<QPushButton> sendShellButton_;
+    QPointer<QPushButton> sendPartsButton_;
     QPointer<QPushButton> anywayButton_;
     QPointer<QPushButton> unlinkButton_;
     QPointer<QPushButton> stopButton_;

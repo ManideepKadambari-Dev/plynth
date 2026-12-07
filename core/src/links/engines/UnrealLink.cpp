@@ -54,6 +54,7 @@ public:
         shaping.translucentApart = true;
         shaping.maxMeshSlots = kUnrealMaxMeshSlots;
         shaping.packOrm = true;
+        shaping.partsApart = true;
         return shaping;
     }
 

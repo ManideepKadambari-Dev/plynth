@@ -193,6 +193,9 @@ def remove_placements(empties):
 # is. A stair is never taken. Fills ctx.state["instance_records"] (object, asset, kind, mirrored, placements) and ["item_output"].
 def run(ctx):
     ctx.state["instance_records"] = []
+    if shaping_of(ctx).get("parts_apart"):
+        ctx.state.setdefault("item_output", [])
+        return
     bpy.context.view_layer.update()
     groups = ctx.params["groups"]
     empties = placing_empties()

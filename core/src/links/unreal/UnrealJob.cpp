@@ -182,10 +182,40 @@ Json libraryJob(const EngineDelivery& delivery)
     return Json{{"content_path", std::string(kUnrealLibraryContentPath)}, {"manifest_file", name}};
 }
 
-// The job's "parts" section (issue 169): null until the export separates the parts.
-Json partsJob(const EngineDelivery&)
+// The job's mesh entries of the export's group files: the shell's files, or the files of Plynth-made parts.
+Json meshList(const ExportReport& exported, const fs::path&, bool parts, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
 {
-    return nullptr;
+    Json meshes = Json::array();
+    for (const ExportFileOutput& file : exported.fileOutputs) {
+        if ((file.role == "parts") != parts) continue;
+        const fs::path name = pathFromUtf8(file.file);
+        const std::string stem = pathToUtf8(name.stem());
+        if (lowered(pathToUtf8(name.extension())) != ".fbx" || !isAssetName(stem)) continue;
+        if (!takenActors.insert(lowered(stem)).second) continue;
+        Json assets = Json::array();
+        for (const ExportMeshOutput& mesh : file.meshes) {
+            if (!isAssetName(mesh.name)) continue;
+            const std::string asset = assetName(mesh.name);
+            if (!takenAssets.insert(lowered(asset)).second) continue;
+            assets.push_back(Json{{"asset", asset}, {"translucent", mesh.translucent}});
+        }
+        if (assets.empty()) {
+            const std::string asset = assetName("SM_" + sanitized(stem));
+            if (!takenAssets.insert(lowered(asset)).second) continue;
+            assets.push_back(Json{{"asset", asset}, {"translucent", false}});
+        }
+        meshes.push_back(Json{{"group", jobGroupId(file.group)}, {"file", file.file}, {"actor", assetName(stem)}, {"assets", std::move(assets)}});
+    }
+    return meshes;
+}
+
+// The job's "parts" section (issue 169): null until the export separates the parts.
+Json partsJob(const EngineDelivery& delivery, const fs::path& source, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
+{
+    if (!delivery.exported) return nullptr;
+    const std::string placements = fileInside(delivery.exported->partsData, source);
+    if (placements.empty()) return nullptr;
+    return Json{{"placements_file", placements}, {"meshes", meshList(*delivery.exported, source, true, takenAssets, takenActors)}};
 }
 
 }
@@ -212,29 +242,9 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     job["grouped"] = delivery.grouped;
     job["send"] = std::string(engineSendPartName(delivery.part));
 
-    Json meshes = Json::array();
     std::set<std::string> takenAssets;
     std::set<std::string> takenActors;
-    for (const ExportFileOutput& file : exported.fileOutputs) {
-        const fs::path name = pathFromUtf8(file.file);
-        const std::string stem = pathToUtf8(name.stem());
-        if (lowered(pathToUtf8(name.extension())) != ".fbx" || !isAssetName(stem)) continue;
-        if (!takenActors.insert(lowered(stem)).second) continue;
-        Json assets = Json::array();
-        for (const ExportMeshOutput& mesh : file.meshes) {
-            if (!isAssetName(mesh.name)) continue;
-            const std::string asset = assetName(mesh.name);
-            if (!takenAssets.insert(lowered(asset)).second) continue;
-            assets.push_back(Json{{"asset", asset}, {"translucent", mesh.translucent}});
-        }
-        if (assets.empty()) {
-            const std::string asset = assetName("SM_" + sanitized(stem));
-            if (!takenAssets.insert(lowered(asset)).second) continue;
-            assets.push_back(Json{{"asset", asset}, {"translucent", false}});
-        }
-        meshes.push_back(Json{{"group", jobGroupId(file.group)}, {"file", file.file}, {"actor", assetName(stem)}, {"assets", std::move(assets)}});
-    }
-    job["meshes"] = std::move(meshes);
+    job["meshes"] = meshList(exported, source, false, takenAssets, takenActors);
 
     Json instances = nullptr;
     {
@@ -244,7 +254,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     }
     job["instances"] = std::move(instances);
     job["library"] = libraryJob(delivery);
-    job["parts"] = partsJob(delivery);
+    job["parts"] = partsJob(delivery, source, takenAssets, takenActors);
 
     Json kit = nullptr;
     if (exported.kit.written) {

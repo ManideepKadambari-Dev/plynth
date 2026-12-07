@@ -80,6 +80,7 @@ def run(ctx):
         "kit": ctx.state.get("kit_output"),
         "items": ctx.state.get("item_output", []),
         "instances": ctx.state.get("instances_output"),
+        "parts": ctx.state.get("parts_output"),
         "openings": ctx.state.get("openings_output"),
         "checks": ctx.state.get("check_results", []),
         "steps": timings,
@@ -90,8 +91,11 @@ def run(ctx):
 # its meshes and each mesh with its own slots and triangles.
 def file_output(entry, translucent):
     slots, meshes = split_meshes.file_summary(entry["objects"], translucent)
-    return {"group": entry["group"], "file": entry["file"], "objects": len(entry["objects"]),
-            "triangles": entry["triangles"], "slots": slots, "meshes": meshes}
+    found = {"group": entry["group"], "file": entry["file"], "objects": len(entry["objects"]),
+             "triangles": entry["triangles"], "slots": slots, "meshes": meshes}
+    if entry.get("role"):
+        found["role"] = entry["role"]
+    return found
 
 
 # Counts the triangles of one mesh object.
