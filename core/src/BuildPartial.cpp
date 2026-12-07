@@ -2,6 +2,7 @@
 
 #include "FileIo.h"
 
+#include "plynth/core/EngineLibrary.h"
 #include "plynth/core/ProjectFiles.h"
 
 #include <algorithm>
@@ -481,6 +482,21 @@ void removeExportPrints(const fs::path& folder)
     fs::remove(folder / pathFromUtf8(kExportPrintsFileName), ec);
 }
 
+// Takes the present stamp of one file into the export prints.
+bool refreshExportPrintFile(const fs::path& folder, const std::string& name)
+{
+    std::optional<ExportPrints> prints = readExportPrints(folder);
+    if (!prints) return false;
+    const auto now = stampOf(folder / pathFromUtf8(name), name);
+    if (!now) return false;
+    for (FileStamp& stamp : prints->files) {
+        if (stamp.name != name) continue;
+        stamp = *now;
+        return writeExportPrints(folder, *prints);
+    }
+    return false;
+}
+
 // The prints of what an export just left.
 ExportPrints exportPrintsNow(std::string job, const fs::path& blendFile, const fs::path& folder)
 {
@@ -498,6 +514,11 @@ ExportPrints exportPrintsNow(std::string job, const fs::path& blendFile, const f
         std::string name = pathToUtf8(fs::relative(entry.path(), folder, ec));
         std::replace(name.begin(), name.end(), '\\', '/');
         if (name == kExportPrintsFileName || name == "export_report.json" || name.rfind(".staging", 0) == 0) continue;
+        // A send writes the library manifest after the export, so a manifest left by the last send is not part of it.
+        if (name.size() >= kLibraryManifestSuffix.size() &&
+            name.compare(name.size() - kLibraryManifestSuffix.size(), kLibraryManifestSuffix.size(), kLibraryManifestSuffix) == 0) {
+            continue;
+        }
         names.push_back(std::move(name));
     }
     prints.files = stampFiles(folder, names, {});

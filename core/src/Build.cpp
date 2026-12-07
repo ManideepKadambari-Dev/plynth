@@ -712,7 +712,8 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     PartialDecision decision = decidePartialBuild(job, prints, before, partialStartFilesExist(folder, request.settings.writeFbx), request.full);
 
     // Issue 170: the same inputs and the same files as the last build keep it, with no Blender run.
-    const std::string inputs = request.reuse ? jobInputsPrint(job["params"]) : std::string();
+    // The record is written after a build with reuse off as well, so the next build can keep what this one made.
+    const std::string inputs = jobInputsPrint(job["params"]);
     BuildReport lastReport;
     bool keep = false;
     if (request.reuse && !request.full && canKeepBuild(prints, before, inputs, readBuildFiles(folder), folder)) {
@@ -840,7 +841,7 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     }
     // The next build compares itself with these. A build that cannot write them only loses the shortcut.
     writeBuildPrints(folder, prints);
-    if (request.reuse) {
+    {
         std::vector<std::string> names{std::string(kBuildBlendFileName), std::string(kPartialStateFileName)};
         if (!out.fbxFile.empty()) names.push_back(out.fbxFile);
         if (!out.materialsFile.empty()) names.push_back(out.materialsFile);

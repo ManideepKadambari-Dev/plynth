@@ -7,6 +7,7 @@
 
 #include "plynth/core/BlenderDownload.h"
 #include "plynth/core/BlenderJob.h"
+#include "plynth/core/BuildPartial.h"
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/catalog/AssetInfo.h"
@@ -870,6 +871,10 @@ LibrarySendOutcome sendLibrary(const LibrarySendRequest& request, const std::fun
                 hashes.save();
                 return outcome;
             }
+            // The export recorded this file before the references went in. Without its new stamp in the prints, the
+            // next send would find the file changed and export the building again.
+            const fs::path name = request.materialsFile.lexically_relative(request.sourceFolder);
+            if (!name.empty() && *name.begin() != fs::path("..")) refreshExportPrintFile(request.sourceFolder, name.generic_string());
         }
         addTexturesOf(request.materialsFile, hashes, seen, outcome.textures);
     }

@@ -181,6 +181,21 @@ TEST_CASE("a build with reuse off runs Blender again and is not kept", "[core][r
     REQUIRE_FALSE(Json::parse(readTextFile(f.buildFolder() / "build.json")).contains("kept"));
 }
 
+TEST_CASE("a build made with reuse off is kept by the next build with reuse on", "[core][reuse][build]") {
+    BuildReuseFixture f("reuse-build-after-off");
+    f.request.reuse = false;
+    const BuildReport first = runBuild(f.request);
+    requireOk(first.status);
+    REQUIRE_FALSE(first.kept);
+    REQUIRE(readBuildFiles(f.buildFolder()));
+
+    f.request.reuse = true;
+    const BuildReport second = runBuild(f.request);
+    requireOk(second.status);
+    REQUIRE(second.kept);
+    REQUIRE(f.jobs() == 1);
+}
+
 TEST_CASE("the full option builds again even when nothing changed", "[core][reuse][build]") {
     BuildReuseFixture f("reuse-build-full");
     requireOk(runBuild(f.request).status);
@@ -383,6 +398,31 @@ TEST_CASE("file stamps hold until a file changes", "[core][reuse]") {
     REQUIRE_FALSE(stampsHold(tmp.path(), {}));
     std::ofstream(tmp.path() / "a.txt") << "longer";
     REQUIRE_FALSE(stampsHold(tmp.path(), stamps));
+}
+
+TEST_CASE("a file a send rewrites keeps the export when its stamp is refreshed", "[core][reuse][export]") {
+    TempDir tmp("reuse-refresh");
+    std::ofstream(tmp.path() / "Square_materials.json") << "one";
+    std::ofstream(tmp.path() / "Square.fbx") << "fbx";
+    ExportPrints prints;
+    prints.job = "0123456789abcdef";
+    prints.files = stampFiles(tmp.path(), {"Square_materials.json", "Square.fbx"}, {});
+    REQUIRE(writeExportPrints(tmp.path(), prints));
+
+    std::ofstream(tmp.path() / "Square_materials.json") << "longer, with references";
+    REQUIRE_FALSE(stampsHold(tmp.path(), readExportPrints(tmp.path())->files));
+    REQUIRE(refreshExportPrintFile(tmp.path(), "Square_materials.json"));
+    REQUIRE(stampsHold(tmp.path(), readExportPrints(tmp.path())->files));
+    REQUIRE(readExportPrints(tmp.path())->job == prints.job);
+
+    std::ofstream(tmp.path() / "Square_library.json") << "manifest of the last send";
+    const ExportPrints now = exportPrintsNow("0123456789abcdef", tmp.path() / "missing.blend", tmp.path());
+    REQUIRE(now.files.size() == 2);
+    for (const FileStamp& stamp : now.files) REQUIRE(stamp.name != "Square_library.json");
+
+    REQUIRE_FALSE(refreshExportPrintFile(tmp.path(), "Other.json"));
+    std::ofstream(tmp.path() / "Square.fbx") << "changed fbx";
+    REQUIRE_FALSE(stampsHold(tmp.path(), readExportPrints(tmp.path())->files));
 }
 
 TEST_CASE("the content print follows the content", "[core][reuse]") {
