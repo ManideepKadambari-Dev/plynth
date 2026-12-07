@@ -4,6 +4,14 @@ to bmesh.
 """
 import math
 
+# A triangle whose longest edge is more than SLIVER_RATIO times its height and whose area is below SLIVER_AREA is a
+# sliver, as in plynth.quality.topology. A side face that would split into slivers is cut along the path into pieces
+# no longer than FAIR_RATIO times its width, at most MAX_PIECES of them.
+SLIVER_RATIO = 50.0
+SLIVER_AREA = 1e-4
+FAIR_RATIO = 40.0
+MAX_PIECES = 64
+
 
 # The difference of two points.
 def _sub(a, b):
@@ -83,11 +91,56 @@ def _cap_uvs(ring):
     return [(_dot(_sub(p, c), a), _dot(_sub(p, c), b)) for p in ring]
 
 
+# Says whether the triangle of three points is a sliver.
+def _sliver(a, b, c):
+    longest = max(_length(_sub(b, a)), _length(_sub(c, b)), _length(_sub(a, c)))
+    twice_area = _length(_cross(_sub(b, a), _sub(c, a)))
+    if longest <= 0.0:
+        return False
+    return twice_area * 0.5 < SLIVER_AREA and longest * longest > SLIVER_RATIO * twice_area
+
+
+# How many pieces the stretch between two rings is cut into, so no side face of it splits into slivers: 1 when
+# none would.
+def _pieces(first, second):
+    count = len(first)
+    need = 1
+    for j in range(count):
+        j1 = (j + 1) % count
+        a, b, c, d = first[j], first[j1], second[j1], second[j]
+        if not (_sliver(a, b, c) or _sliver(a, c, d) or _sliver(a, b, d) or _sliver(b, c, d)):
+            continue
+        width = 0.5 * (_length(_sub(b, a)) + _length(_sub(c, d)))
+        length = 0.5 * (_length(_sub(d, a)) + _length(_sub(c, b)))
+        if width <= 1e-12 or length <= width * FAIR_RATIO:
+            continue
+        need = max(need, min(MAX_PIECES, int(math.ceil(length / (FAIR_RATIO * width)))))
+    return need
+
+
+# Returns the rings with rings added on the straight line between two rings wherever _pieces asks for them. A
+# closed sweep may get rings after its last one, on the way back to its first.
+def _fair_rings(rings, closed):
+    out = []
+    total = len(rings)
+    for k in range(total):
+        out.append(rings[k])
+        if k == total - 1 and not closed:
+            break
+        first, second = rings[k], rings[(k + 1) % total]
+        pieces = _pieces(first, second)
+        for step in range(1, pieces):
+            t = step / float(pieces)
+            out.append([tuple(p[i] + (q[i] - p[i]) * t for i in range(3)) for p, q in zip(first, second)])
+    return out
+
+
 # Makes the mesh of a sweep. Returns a dict with "vertices" (point tuples), "faces" (index lists, every face
 # pointing outward) and "uvs" (one list of (u, v) per face, one pair per corner). u runs along the path and v
-# round the profile, both in metres. An open sweep gets a cap at each end.
+# round the profile, both in metres. An open sweep gets a cap at each end. A stretch whose side faces would split
+# into slivers is cut into shorter pieces along the path, which keeps the shape.
 def sweep_mesh(sections, closed):
-    rings = check_sections(sections)
+    rings = _fair_rings(check_sections(sections), closed)
     count = len(rings[0])
     total = len(rings)
     vertices = [p for ring in rings for p in ring]
