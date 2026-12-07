@@ -148,6 +148,7 @@ def handle(ctx, materials):
     if not names:
         return []
     if ctx.params.get("missing_images") != "neutral":
-        raise WorkerError("images_missing", "The model uses %d image%s that could not be found: %s." % (
-            len(names), "" if len(names) == 1 else "s", ", ".join(names)), {"images": names})
+        owners = sorted({m.name for m in materials if broken_nodes(m)})
+        raise WorkerError("images_missing", "The model uses %d image%s that could not be found: %s (used by %s)." % (
+            len(names), "" if len(names) == 1 else "s", ", ".join(names), ", ".join(owners)), {"images": names})
     return make_neutral(ctx, materials)

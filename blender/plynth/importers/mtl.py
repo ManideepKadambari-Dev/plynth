@@ -7,12 +7,15 @@ from . import hints
 
 LUMINANCE = (0.2126, 0.7152, 0.0722)
 DEFAULT_HEIGHT_SCALE = 0.02
+# Blender's OBJ import gives a material with no Ks a specular level of 0, which no file asked for. Principled's own
+# default stands in for it.
+DEFAULT_SPECULAR = 0.5
 # How many values each texture option takes, so the file name is what is left.
 OPTION_ARGS = {"-blendu": 1, "-blendv": 1, "-cc": 1, "-clamp": 1, "-imfchan": 1, "-mm": 2, "-o": 3, "-s": 3, "-t": 3,
                "-texres": 1, "-bm": 1, "-type": 1}
 SRGB_MAPS = ("map_ke",)
 SCALARS = {"ni": 1, "d": 1, "tr": 1, "ps": 1, "pc": 1, "pcr": 1, "aniso": 1}
-VECTORS = ("ke", "tf")
+VECTORS = ("ke", "tf", "ks")
 MAPS = ("map_ke", "map_pr", "map_pm", "map_ps", "map_pc", "map_pcr", "disp", "map_disp")
 
 
@@ -104,8 +107,11 @@ def apply_entry(ctx, material, entry, folders):
 
     if "ni" in entry and 1.0 <= entry["ni"] <= 3.0:
         inputs["IOR"].default_value = entry["ni"]
-    if "ke" in entry and any(c > 0 for c in entry["ke"]) and not inputs["Emission Color"].is_linked:
+    lit = "ke" in entry and any(c > 0 for c in entry["ke"]) and not inputs["Emission Color"].is_linked
+    if lit:
         inputs["Emission Color"].default_value = (*entry["ke"], 1.0)
+    if "ks" not in entry and not inputs["Specular IOR Level"].is_linked:
+        inputs["Specular IOR Level"].default_value = DEFAULT_SPECULAR
     for key, name, default in (("ps", "Sheen Weight", 0.0), ("pc", "Coat Weight", 0.0), ("pcr", "Coat Roughness", 0.03)):
         if key in entry and free(name, default):
             inputs[name].default_value = min(max(entry[key], 0.0), 1.0)
@@ -136,7 +142,7 @@ def apply_entry(ctx, material, entry, folders):
             tree.links.new(displacement.outputs["Displacement"], output.inputs["Displacement"])
             if hasattr(material, "displacement_method"):
                 material.displacement_method = "BOTH"
-    hints.fix_emission_strength(material)
+    hints.fix_emission_strength(material, lit)
 
 
 # Reads every MTL file of an OBJ and applies each entry to the material of the same name.

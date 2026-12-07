@@ -119,13 +119,22 @@ class CleanupOptionTests(CleanupTest):
         self.assertTrue(result["ok"])
         self.assertIn("high_polycount", self.codes(result))
 
-    # A model without its picture gives one missing_texture warning and a list of the missing names.
-    def test_missing_texture(self):
+    # A model without its picture stops with images_missing and names the picture.
+    def test_missing_texture_stops(self):
         chair = self.copy_chair()
         os.remove(os.path.join(chair, "chair_wood.png"))
         result = self.cleanup(os.path.join(chair, "chair.obj"), "obj")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["code"], "images_missing")
+        self.assertEqual(result["error"]["details"]["images"], ["chair_wood.png"])
+
+    # Going on with neutral values gives one missing_texture warning and a list of the missing names.
+    def test_missing_texture(self):
+        chair = self.copy_chair()
+        os.remove(os.path.join(chair, "chair_wood.png"))
+        result = self.cleanup(os.path.join(chair, "chair.obj"), "obj", missing_images="neutral")
         self.assertTrue(result["ok"], result["error"])
-        self.assertEqual(self.codes(result), ["missing_texture"])
+        self.assertEqual(self.codes(result), ["image_missing", "missing_texture"])
         self.assertEqual(result["output"]["missing_textures"], ["chair_wood.png"])
         self.assertEqual(result["output"]["textures"], sorted(
             "textures/maps/%s/%s.png" % (key, channel) for key in ("fabric", "wood")

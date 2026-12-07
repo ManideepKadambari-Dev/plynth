@@ -50,13 +50,16 @@ def image_behind(socket):
 
 # Gives a material that glows an Emission Strength above zero, since the importers of some formats leave
 # Blender's own default (0) beside an emission color or map. A material that does not glow is left as it is.
-def fix_emission_strength(material):
+# Blender's default color is white, so a white color counts as a glow only when the caller knows the file set it.
+def fix_emission_strength(material, color_set=False):
     shader = principled(material)
     if shader is None:
         return
     color = shader.inputs["Emission Color"]
     strength = shader.inputs["Emission Strength"]
-    glows = color.is_linked or any(channel > 0.0 for channel in color.default_value[:3])
+    values = [float(channel) for channel in color.default_value[:3]]
+    glows = (color.is_linked or color_set
+             or (any(channel > 0.0 for channel in values) and any(abs(channel - 1.0) > 1e-4 for channel in values)))
     if glows and not strength.is_linked and strength.default_value <= 0.0:
         strength.default_value = EMISSION_STRENGTH_DEFAULT
 
