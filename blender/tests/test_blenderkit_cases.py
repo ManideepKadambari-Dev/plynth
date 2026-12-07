@@ -121,7 +121,7 @@ class PackedImageTests(CleanupTest):
         os.remove(self.path("in", "tex", "gone.png"))
         result = self.cleanup(source, "blend")
         self.assertFalse(result["ok"])
-        self.assertEqual(result["error"]["code"], "import_failed")
+        self.assertEqual(result["error"]["code"], "images_missing")
         self.assertIn("gone.png", result["error"]["message"])
         self.assertIn("Lost", result["error"]["message"])
         for root, _dirs, files in os.walk(self.path("item")):

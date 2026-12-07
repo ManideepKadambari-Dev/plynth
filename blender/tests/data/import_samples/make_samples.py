@@ -96,9 +96,9 @@ def make_material(name, maps, emission_strength=2.0, ior=1.45, height_scale=0.02
     return material
 
 
-# Clears the scene and puts one plane with the material in it, 1 m wide, standing in a frame of 2 cm.
+# Puts one plane with the material in the current scene, 1 m wide. The caller clears the scene first, so the
+# material it made stays alive.
 def scene_with(material, name="Sample"):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.mesh.primitive_plane_add(size=1.0)
     plane = bpy.context.active_object
     plane.name = name

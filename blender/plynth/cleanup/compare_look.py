@@ -47,6 +47,7 @@ def render_look(ctx):
         world = bpy.data.worlds.get("plynth_thumb_world")
         if world is not None:
             bpy.data.worlds.remove(world)
+        bpy.context.view_layer.update()
         restore()
 
 

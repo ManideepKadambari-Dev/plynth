@@ -54,7 +54,7 @@ class ApplyMapsExtraChannels(unittest.TestCase):
                 node = self.node_of(material, channel)
                 linked = self.shader(material).inputs[socket].links
                 self.assertEqual(len(linked), 1)
-                self.assertIs(linked[0].from_node, node)
+                self.assertEqual(linked[0].from_node, node)
 
     def test_colour_maps_are_srgb_and_the_rest_linear(self):
         for channel in shading.EXTRA_CHANNELS:
@@ -67,9 +67,9 @@ class ApplyMapsExtraChannels(unittest.TestCase):
         material = self.material(self.maps("coat_normal"))
         coat = self.shader(material).inputs["Coat Normal"].links[0].from_node
         self.assertEqual(coat.type, "NORMAL_MAP")
-        self.assertIs(coat.inputs["Color"].links[0].from_node, self.node_of(material, "coat_normal"))
+        self.assertEqual(coat.inputs["Color"].links[0].from_node, self.node_of(material, "coat_normal"))
         main = self.shader(material).inputs["Normal"].links[0].from_node
-        self.assertIsNot(main, coat)
+        self.assertNotEqual(main, coat)
 
     def test_height_feeds_a_displacement_node_into_the_output(self):
         surface = {"height_scale": 0.02, "height_midlevel": 0.4, "displacement": "both"}
@@ -79,7 +79,7 @@ class ApplyMapsExtraChannels(unittest.TestCase):
         self.assertEqual(node.type, "DISPLACEMENT")
         self.assertAlmostEqual(node.inputs["Scale"].default_value, 0.02)
         self.assertAlmostEqual(node.inputs["Midlevel"].default_value, 0.4)
-        self.assertIs(node.inputs["Height"].links[0].from_node, self.node_of(material, "height"))
+        self.assertEqual(node.inputs["Height"].links[0].from_node, self.node_of(material, "height"))
         if hasattr(material, "displacement_method"):
             self.assertEqual(material.displacement_method, "BOTH")
 

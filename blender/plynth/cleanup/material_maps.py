@@ -367,7 +367,8 @@ def remember_scene():
         target = getattr(scene, holder)
         saved.extend((target, name, getattr(target, name)) for name in names)
     saved.append((scene.eevee, "taa_render_samples", getattr(scene.eevee, "taa_render_samples", None)))
-    world, camera = scene.world, scene.camera
+    world = scene.world.name if scene.world is not None else None
+    camera = scene.camera.name if scene.camera is not None else None
 
     def restore():
         for target, name, value in saved:
@@ -376,8 +377,8 @@ def remember_scene():
                     setattr(target, name, value)
             except (AttributeError, TypeError, RuntimeError):
                 pass
-        scene.world = world if world is not None and world.name in bpy.data.worlds else None
-        scene.camera = camera if camera is not None and camera.name in bpy.data.objects else None
+        scene.world = bpy.data.worlds.get(world) if world is not None else None
+        scene.camera = bpy.data.objects.get(camera) if camera is not None else None
     return restore
 
 
