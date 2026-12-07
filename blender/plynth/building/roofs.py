@@ -127,7 +127,8 @@ def flush_wall_slot(lines, source, normal):
     return slots.pop()
 
 
-# Builds the object of one roof section.
+# Builds the object of one roof section. Where a corner of one face lies on the open edge of another, the edge is
+# split there and joined to it, so no crack shows between them.
 def make_roof(ctx, floor, roof, collection):
     if not roof["faces"]:
         raise ValueError("the section has no faces")
@@ -164,6 +165,7 @@ def make_roof(ctx, floor, roof, collection):
     obj["plynth_roof_index"] = roof["index"]
     obj["plynth_roof_section"] = roof["section"] or ""
     meshes.add_slots(obj, names)
+    meshes.heal_t_junctions(obj)
     clean_faces.clean_object(obj)
     count(ctx, "roofs", floor=floor["id"])
 

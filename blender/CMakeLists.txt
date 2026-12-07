@@ -26,12 +26,12 @@ if(PLYNTH_BLENDER AND EXISTS "${PLYNTH_BLENDER}")
     # names. It fails when that folder is missing or lacks one of the known add-ons, and when any test skips.
     add_test(
         NAME blender_python
-        COMMAND "${PLYNTH_BLENDER}" --background --factory-startup -noaudio -t 6 --offline-mode
+        COMMAND "${PLYNTH_BLENDER}" --background --factory-startup -noaudio -t 4 --offline-mode
                 --python-exit-code 3 --python "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_tests.py"
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(
         NAME blender_addons
-        COMMAND "${PLYNTH_BLENDER}" --background --factory-startup -noaudio -t 6 --offline-mode
+        COMMAND "${PLYNTH_BLENDER}" --background --factory-startup -noaudio -t 4 --offline-mode
                 --python-exit-code 3 --python "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_tests.py" -- --addons
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     # Factory startup does not protect the user's folders, so each variable that names one points inside the

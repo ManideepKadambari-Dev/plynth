@@ -130,8 +130,8 @@ def option_problems(args):
     if "--online-mode" in early:
         problems.append("--online-mode is given")
     counts = [early[index + 1:index + 2] for index, part in enumerate(early) if part in ("-t", "--threads")]
-    if not counts or any(count != ["6"] for count in counts):
-        problems.append("no -t 6 before --python")
+    if not counts or any(count != ["4"] for count in counts):
+        problems.append("no -t 4 before --python")
     if "-b" not in early and "--background" not in early:
         problems.append("not in the background")
     return problems
@@ -450,7 +450,7 @@ class SuiteChildTests(Sandbox):
     def test_worker_child_folders(self):
         self.check_folders(self.worker_children)
 
-    # The worker child is offline and limited to six threads.
+    # The worker child is offline and limited to four threads.
     def test_worker_child_options(self):
         self.check_options(self.worker_children)
 
@@ -458,7 +458,7 @@ class SuiteChildTests(Sandbox):
     def test_fixture_child_folders(self):
         self.check_folders(self.fixture_children)
 
-    # The fixture child is offline and limited to six threads.
+    # The fixture child is offline and limited to four threads.
     def test_fixture_child_options(self):
         self.check_options(self.fixture_children)
 
@@ -498,7 +498,7 @@ class StoreChildTests(StoreSandbox):
     def test_config_child_folders(self):
         self.check_folders(self.config_children)
 
-    # The child that saves a fake config is offline and limited to six threads.
+    # The child that saves a fake config is offline and limited to four threads.
     def test_config_child_options(self):
         self.check_options(self.config_children)
 
@@ -746,7 +746,7 @@ class EdgeChildTests(StoreSandbox):
     def test_edge_child_folders(self):
         self.check_folders(self.edge_children)
 
-    # The scenario children are offline and limited to six threads.
+    # The scenario children are offline and limited to four threads.
     def test_edge_child_options(self):
         self.check_options(self.edge_children)
 
@@ -870,7 +870,7 @@ class PlainAndScratchChildTests(Sandbox):
     def test_stand_in_child_folders(self):
         self.check_folders(self.stand_in_children)
 
-    # The stand-in children are offline and limited to six threads, as a Blender child.
+    # The stand-in children are offline and limited to four threads, as a Blender child.
     def test_stand_in_child_options(self):
         self.check_stand_in_options(self.stand_in_children)
 
@@ -886,7 +886,7 @@ class PlainAndScratchChildTests(Sandbox):
     def test_scratch_child_folders(self):
         self.check_folders(self.scratch_children)
 
-    # The Blender children of the S-R runs are offline and limited to six threads.
+    # The Blender children of the S-R runs are offline and limited to four threads.
     def test_scratch_child_options(self):
         self.check_options(self.scratch_children)
 
@@ -948,7 +948,7 @@ class RestartChildTests(Sandbox):
     def test_restart_child_folders(self):
         self.check_folders(self.restart_children)
 
-    # The restarted suite is offline and limited to six threads.
+    # The restarted suite is offline and limited to four threads.
     def test_restart_child_options(self):
         self.check_options(self.restart_children)
 
@@ -993,7 +993,7 @@ class RestartChildTests(Sandbox):
             self.skipTest("this branch has no add-on gate tests")
         self.check_folders(self.gate_children)
 
-    # The children of the add-on gate tests are offline and limited to six threads.
+    # The children of the add-on gate tests are offline and limited to four threads.
     def test_gate_child_options(self):
         if not HAS_GATE:
             self.skipTest("this branch has no add-on gate tests")
@@ -1129,7 +1129,7 @@ class SuiteRegistrationTests(unittest.TestCase):
                 made += args[3:]
         return made
 
-    # The Blender of the suite is offline and limited to six threads.
+    # The Blender of the suite is offline and limited to four threads.
     def test_suite_options(self):
         self.assertIn("blender_python", self.blender_tests)
         for name, args in self.blender_tests.items():

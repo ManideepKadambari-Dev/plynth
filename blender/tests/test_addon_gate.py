@@ -116,10 +116,10 @@ class ChildCase(helpers.TempFolderTest):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    # Runs real Blender with six threads, offline. Returns its exit code and output.
+    # Runs real Blender with four threads, offline. Returns its exit code and output.
     def blender(self, script, after=(), **changes):
         env = dict(self.env, **changes)
-        command = [bpy.app.binary_path, "-t", "6", "--offline-mode", "--background", "--factory-startup", "-noaudio",
+        command = [bpy.app.binary_path, "-t", "4", "--offline-mode", "--background", "--factory-startup", "-noaudio",
                    "--python-exit-code", "3", "--python", script] + list(after)
         done = subprocess.run(command, env=env, cwd=self.folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               timeout=180)
@@ -175,14 +175,14 @@ class GateTests(ChildCase):
         self.assertIn("Add-on tests: 2 run, 0 skipped", text)
         self.assertEqual(fingerprint(source), before)
 
-    # The child gets six threads, offline mode and a prepared folder in the temporary folder.
+    # The child gets four threads, offline mode and a prepared folder in the temporary folder.
     def test_child(self):
         code, text = self.gate(self.five())
         self.assertEqual(code, 0, text[-3000:])
         with open(self.record, "r", encoding="utf-8") as handle:
             child = json.load(handle)
         before = child["argv"][:child["argv"].index("--python")]
-        self.assertEqual(before[before.index("-t") + 1] if "-t" in before else None, "6", before)
+        self.assertEqual(before[before.index("-t") + 1] if "-t" in before else None, "4", before)
         self.assertIn("--offline-mode", before)
         self.assertIn("--factory-startup", before)
         self.assertTrue(child["prepared"])
@@ -372,12 +372,12 @@ class GateRegistrationTests(helpers.TempFolderTest):
         self.assertIsNotNone(found, "%s is not registered" % name)
         return found.group(1)
 
-    # Both Blender suites start with six threads, offline, before the script.
+    # Both Blender suites start with four threads, offline, before the script.
     def test_commands(self):
         for name in ("blender_python", "blender_addons"):
             with self.subTest(test=name):
                 before = self.command(name).split("--python ")[0]
-                self.assertRegex(before, r"(^|\s)-t\s+6(\s|$)")
+                self.assertRegex(before, r"(^|\s)-t\s+4(\s|$)")
                 self.assertIn("--offline-mode", before)
 
     # The add-on suite has both labels, the private folders and no way to skip.

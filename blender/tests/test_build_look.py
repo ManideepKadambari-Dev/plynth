@@ -131,10 +131,14 @@ class BevelAndNormalsTests(BuildTest):
         bpy.ops.wm.open_mainfile(filepath=self.path("build", "building.blend"))
         return {o.name: len(o.data.polygons) for o in built_meshes()}, result
 
-    # The project's bevel rounds walls, slabs and frames with more faces, keeps the walls closed with the same
-    # volume and reports no bevel failure on the walls.
+    # The project's bevel rounds walls, slabs and frames with more faces than a build without any bevel, keeps the
+    # walls closed with the same volume and reports no bevel failure on the walls. The build's own clamped bevel of
+    # the same width is no measure: it rounds the same wall edges, and the welds that keep the walls free of slivers
+    # can leave either a few faces ahead.
     def test_own_bevel_adds_detail(self):
-        plain, _ = self.face_counts(copy.deepcopy(load_params("from_core_house")))
+        sharp = copy.deepcopy(load_params("from_core_house"))
+        sharp["settings"]["bevel_width"] = 0.0
+        plain, _ = self.face_counts(sharp)
         own, result = self.face_counts(with_look("from_core_house", bevel=0.01))
         walls = bpy.data.objects["f1_Walls"]
         self.assertTrue(meshes.is_manifold(walls))

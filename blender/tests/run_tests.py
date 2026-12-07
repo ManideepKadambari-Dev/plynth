@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CHILD_ENV_NAME = "PLYNTH_TESTS_CHILD"
 ADDONS_OPTION = "--addons"
 ADDON_MODULES = ("test_bridges.py", "test_addon_generators.py")
-THREADS = "6"
+THREADS = "4"
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 

@@ -1,8 +1,10 @@
 import math
 
 import bmesh
+import mathutils
 
 from . import Step
+from .. import fair_triangles
 from ..registry import BUILD_STEPS
 
 ORDER = 22
@@ -21,6 +23,14 @@ DEGENERATE_LENGTH = 1e-9
 MAX_PASSES = 8
 # How far the tip of a sliver may lie from the plane of the triangle beside it for the two to count as one plane.
 PLANE_DISTANCE = 1e-6
+# Points nearer than this are welded into one before the split: the bevel can leave such pairs where several faces
+# meet a rounded corner, and no triangle that has the tiny edge between them can be anything but a sliver.
+WELD_DISTANCE = 2e-5
+# A point nearer than this to another point is moved onto it when that keeps the shape: the bevel leaves such points
+# where a flat edge leaves a rounded corner at a small angle to the rounded edge, often on the tops and bottoms. Up to
+# WELD_PASSES passes, the welds of one pass touching no face twice.
+FLAT_WELD_LENGTH = 1e-3
+WELD_PASSES = 4
 
 
 # Cleans the faces of every walls object before the bevel: faces of one plane with the same material, UVs and
@@ -84,11 +94,37 @@ def merge_faces(bm):
 
 
 # Splits every face with more than four corners into triangles chosen for their shape, so no long thin triangle
-# runs across a flat face.
+# runs across a flat face: the split whose thinnest triangle is fattest (plynth.fair_triangles), or Blender's own
+# for a face that split cannot take.
 def triangulate_big(bm):
     big = [face for face in bm.faces if len(face.verts) > MAX_SIDES]
     if big:
-        bmesh.ops.triangulate(bm, faces=big, quad_method="BEAUTY", ngon_method="BEAUTY")
+        triangulate_fair(bm, big)
+
+
+# Splits the faces into triangles with plynth.fair_triangles, each triangle keeping its face's values, material,
+# shading and corner data. Faces it cannot split go to Blender's own triangulation. Returns the new triangles.
+def triangulate_fair(bm, faces):
+    rest = []
+    made = []
+    old = []
+    for face in faces:
+        loops = list(face.loops)
+        tris = fair_triangles.triangles([loop.vert.co.copy() for loop in loops])
+        if tris is None or any(bm.faces.get([loops[i].vert for i in tri]) is not None for tri in tris):
+            rest.append(face)
+            continue
+        for tri in tris:
+            new = bm.faces.new([loops[i].vert for i in tri], face)
+            for loop, i in zip(new.loops, tri):
+                loop.copy_from(loops[i])
+            made.append(new)
+        old.append(face)
+    if old:
+        bmesh.ops.delete(bm, geom=old, context="FACES_ONLY")
+    if rest:
+        made.extend(bmesh.ops.triangulate(bm, faces=rest, quad_method="BEAUTY", ngon_method="BEAUTY")["faces"])
+    return made
 
 
 # Returns how many times longer the longest edge of a triangle of three points is than its height: infinite for a
@@ -199,6 +235,133 @@ def clean_object(obj, triangulate=True):
         return False
     finally:
         bm.free()
+
+
+# Returns the mesh as a bmesh with the points nearer than WELD_DISTANCE welded and the other near pairs joined
+# (weld_close_pairs), or None when no point was welded or the welds would change the shape
+# (same_shape).
+def welded(mesh):
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    before = shape_of(bm)
+    count = len(bm.verts)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=WELD_DISTANCE)
+    weld_close_pairs(bm)
+    if len(bm.verts) == count or not same_shape(before, shape_of(bm)):
+        bm.free()
+        return None
+    bm.normal_update()
+    return bm
+
+
+# The area of a flat face of points and its share of the volume a closed mesh holds.
+def face_measure(points):
+    normal = mathutils.Vector((0.0, 0.0, 0.0))
+    volume = 0.0
+    for i in range(1, len(points) - 1):
+        cross = (points[i] - points[0]).cross(points[i + 1] - points[0])
+        normal += cross
+        volume += points[0].dot(points[i].cross(points[i + 1]))
+    return normal.length * 0.5, volume / 6.0
+
+
+# Returns how moving vert onto target changes the area of each material and the volume, or None when it may not be
+# moved: an edge at vert has not two faces, or a face at vert that does not hold target would turn over. A face that
+# holds both just loses vert.
+def weld_change(vert, target):
+    if any(len(edge.link_faces) != 2 for edge in vert.link_edges):
+        return None
+    areas = {}
+    volume = 0.0
+    for face in vert.link_faces:
+        before = [v.co for v in face.verts]
+        after = [target.co if v is vert else v.co for v in face.verts]
+        if target not in face.verts:
+            normal = mathutils.geometry.normal(after)
+            if normal.length == 0.0 or normal.dot(face.normal) <= 0.0:
+                return None
+        area_before, volume_before = face_measure(before)
+        area_after, volume_after = face_measure(after)
+        areas[face.material_index] = areas.get(face.material_index, 0.0) + area_after - area_before
+        volume += volume_after - volume_before
+    return areas, volume
+
+
+# Moves points that have a point nearer than FLAT_WELD_LENGTH onto that point, as long as the area of each material
+# and the volume stay within half of what same_shape allows. Each pass moves at most one point of a face.
+# Returns how many points were moved.
+def weld_close_pairs(bm):
+    areas, _open_length, volume = shape_of(bm)
+    area_limit = 0.5 * SHAPE_TOLERANCE * max(1.0, sum(areas.values()))
+    volume_limit = 0.5 * SHAPE_TOLERANCE * max(1.0, abs(volume or 0.0))
+    moved_areas = {}
+    moved_volume = 0.0
+    moved = 0
+    for _ in range(WELD_PASSES):
+        bm.normal_update()
+        targets = {}
+        touched = set()
+        for edge in bm.edges:
+            if edge.calc_length() >= FLAT_WELD_LENGTH:
+                continue
+            a, b = edge.verts
+            if any(face in touched for v in (a, b) for face in v.link_faces):
+                continue
+            options = []
+            for keep, move in ((a, b), (b, a)):
+                change = weld_change(move, keep)
+                if change is None:
+                    continue
+                total = {k: moved_areas.get(k, 0.0) + change[0].get(k, 0.0) for k in set(moved_areas) | set(change[0])}
+                if any(abs(v) > area_limit for v in total.values()) or abs(moved_volume + change[1]) > volume_limit:
+                    continue
+                size = max([abs(v) for v in change[0].values()] + [abs(change[1])])
+                options.append((size, keep, move, total, change[1]))
+            if not options:
+                continue
+            _size, keep, move, moved_areas, volume_change = min(options, key=lambda option: option[0])
+            moved_volume += volume_change
+            targets[move] = keep
+            touched.update(a.link_faces)
+            touched.update(b.link_faces)
+        if not targets:
+            break
+        bmesh.ops.weld_verts(bm, targetmap=targets)
+        moved += len(targets)
+    bm.normal_update()
+    return moved
+
+
+# Tidies a mesh the bevel has rounded: welds the near point pairs it leaves (welded), splits the faces with more than
+# four corners and the four cornered faces that would split into slivers into triangles chosen for their shape, and
+# unfolds the slivers left. The shape stays the same. A mesh other objects share is left alone.
+def tidy_bevelled(obj):
+    mesh = obj.data
+    if mesh.users > 1 or not mesh.polygons:
+        return
+    bm = welded(mesh)
+    if bm is None:
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+    bm.normal_update()
+    faces = [face for face in bm.faces if len(face.verts) > MAX_SIDES or (len(face.verts) == 4 and thin_quad(face))]
+    if faces:
+        triangulate_fair(bm, faces)
+        bm.normal_update()
+    unfold_slivers(bm)
+    bm.to_mesh(mesh)
+    mesh.update()
+    bm.free()
+
+
+# Says whether a face of four corners would split into a sliver along either of its diagonals.
+def thin_quad(face):
+    a, b, c, d = (vert.co for vert in face.verts)
+    for tri in ((a, b, c), (a, c, d), (a, b, d), (b, c, d)):
+        area = (tri[1] - tri[0]).cross(tri[2] - tri[0]).length * 0.5
+        if area < SLIVER_AREA and thinness(*tri) > SLIVER_RATIO:
+            return True
+    return False
 
 
 BUILD_STEPS.register("clean_faces", Step(ORDER, "Cleaning flat faces", run))
