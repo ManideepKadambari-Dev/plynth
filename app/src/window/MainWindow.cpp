@@ -436,6 +436,18 @@ MainWindow::MainWindow(QWidget* parent)
                 if (!ok)
                     statusBar_->showMessage(tr("The material render failed. %1").arg(message));
             });
+    connect(materialRefresher_, &MaterialRefresher::stoppedForImages, this,
+            [this](const QString& id, const QStringList& images) {
+                QMessageBox box(dialogParent());
+                box.setIcon(QMessageBox::Warning);
+                box.setText(tr("These images could not be found: %1").arg(images.join(QStringLiteral(", "))));
+                auto* anyway = box.addButton(tr("Import anyway"), QMessageBox::AcceptRole);
+                anyway->setToolTip(tr("Go on with a neutral value for the missing images"));
+                box.addButton(QMessageBox::Close);
+                box.exec();
+                if (box.clickedButton() == anyway)
+                    materialRefresher_->enqueueAnyway(id);
+            });
     connect(materials_, &MaterialsPanel::retryRequested, materialRefresher_, &MaterialRefresher::enqueue);
     connect(materials_, &MaterialsPanel::rescanRequested, libraryWatcher_, &LibraryWatcher::rescanMaterialsNow);
     connect(materials_, &MaterialsPanel::setupRequested, this, &MainWindow::openSetupCheck);
