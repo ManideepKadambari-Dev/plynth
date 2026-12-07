@@ -1,6 +1,7 @@
 #include "plynth/core/catalog/AssetImport.h"
 
 #include "ImporterChoice.h"
+#include "MissingImages.h"
 #include "Staging.h"
 
 #include "plynth/core/Process.h"
@@ -239,7 +240,7 @@ Status swapItemFiles(const fs::path& item, const fs::path& fresh, const fs::path
 // Name, categories, tags, license and source stay.
 ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, AssetInfo info,
                            const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop,
-                           int rotateX = 0, int rotateY = 0, int rotateZ = 0)
+                           int rotateX = 0, int rotateY = 0, int rotateZ = 0, bool allowMissingImages = false)
 {
     ImportOutcome outcome;
     outcome.assetId = info.id;
@@ -271,6 +272,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     cleanup.rotateX = rotateX;
     cleanup.rotateY = rotateY;
     cleanup.rotateZ = rotateZ;
+    cleanup.allowMissingImages = allowMissingImages;
     cleanup.triangleWarning = context.settings.triangleWarning;
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
 
@@ -278,6 +280,10 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     const BlenderJobRun run = runBlenderJob(
         context.blender.executable, job, work.path(), assetRunOptions(context),
         [&](const BlenderProgress& p) { report(ImportStage::Blender, p); }, stop);
+    if (missingimages::stoppedForImages(run, outcome.missingImages)) {
+        outcome.status = fail(ErrorCode::BlenderFailed, missingimages::stopMessage(run.status.message));
+        return outcome;
+    }
     if (!run.status.ok()) {
         const bool blenderProblem = run.status.code == ErrorCode::BlenderFailed;
         if (blenderProblem) {
@@ -329,6 +335,10 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     if (outcome.status = writeAssetInfo(folder / pathFromUtf8(kAssetInfoFileName), info); !outcome.status.ok()) return outcome;
     if (outcome.status = catalog.indexAsset(info); !outcome.status.ok()) return outcome;
     outcome.warnings = info.warnings;
+    outcome.missingImages = missingimages::madeNeutral(info.warnings);
+    if (out.look && out.look->flagged && fs::is_regular_file(folder / pathFromUtf8(kComparePictureName), ec)) {
+        outcome.comparePicture = folder / pathFromUtf8(kComparePictureName);
+    }
     outcome.thumbnailFailed = !rendered;
     report(ImportStage::Done);
     return outcome;
@@ -460,6 +470,7 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     cleanup.rotateY = request.rotateY;
     cleanup.bakeSize = request.bakeSize;
     cleanup.surfaceBake = request.surfaceBake;
+    cleanup.allowMissingImages = request.allowMissingImages;
     cleanup.triangleWarning = context.settings.triangleWarning;
     cleanup.thumbnail = ThumbnailSpec{};
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
@@ -468,6 +479,10 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     const BlenderJobRun run = runBlenderJob(
         context.blender.executable, job, work.path(), assetRunOptions(context),
         [&](const BlenderProgress& p) { report(ImportStage::Blender, p); }, stop);
+    if (missingimages::stoppedForImages(run, outcome.missingImages)) {
+        outcome.status = fail(ErrorCode::BlenderFailed, missingimages::stopMessage(run.status.message));
+        return outcome;
+    }
     if (!run.status.ok()) {
         const bool blenderProblem = run.status.code == ErrorCode::BlenderFailed;
         if (blenderProblem) work.keep(sourceText);
@@ -547,6 +562,10 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     staging::removeKept(library.assetStaging, sourceText);
     outcome.assetId = id;
     outcome.warnings = info.warnings;
+    outcome.missingImages = missingimages::madeNeutral(info.warnings);
+    if (out.look && out.look->flagged && fs::is_regular_file(target / pathFromUtf8(kComparePictureName), ec)) {
+        outcome.comparePicture = target / pathFromUtf8(kComparePictureName);
+    }
     outcome.thumbnailFailed = !rendered;
     const bool keepOriginal = request.keepOriginal.value_or(context.settings.keepImportedZips);
     if (plan.originalIsZip && !keepOriginal && !request.source.file.empty()) {
@@ -616,7 +635,8 @@ ImportOutcome importInboxEntry(AssetCatalog& catalog, const ImportContext& conte
 
 // Measures an asset again and renders its thumbnail.
 ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
-                           const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop)
+                           const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop,
+                           bool allowMissingImages)
 {
     ImportOutcome outcome;
     outcome.assetId = std::string(assetId);
@@ -647,7 +667,7 @@ ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, 
         return outcome;
     }
     AssetInfo info = std::move(read.info);
-    if (!hasMaterialMaps(info) || !info.parts) return recleanAsset(catalog, context, std::move(info), onProgress, stop);
+    if (!hasMaterialMaps(info) || !info.parts) return recleanAsset(catalog, context, std::move(info), onProgress, stop, 0, 0, 0, allowMissingImages);
 
     const std::string jobId = newJobId(std::string(assetId));
     WorkFolder work(catalog.paths().assetStaging / pathFromUtf8(jobId));

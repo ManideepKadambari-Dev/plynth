@@ -11,7 +11,11 @@
 
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/catalog/AssetInfo.h>
+#include <plynth/core/catalog/AssetJobs.h>
 #include <plynth/core/ProjectFiles.h>
+
+#include <filesystem>
+#include <system_error>
 
 #include <QComboBox>
 #include <QDesktopServices>
@@ -488,12 +492,21 @@ void AssetsPanel::buildDetails()
         if (current_)
             QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(current_->folder.wstring())));
     });
+    compare_ = new QPushButton(tr("Compare"), body);
+    compare_->setToolTip(tr("Show the original look next to the imported one"));
+    compare_->setVisible(false);
+    connect(compare_, &QPushButton::clicked, this, [this]() {
+        if (current_)
+            QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(
+                (current_->folder / plynth::pathFromUtf8(plynth::kComparePictureName)).wstring())));
+    });
     remove_ = new QPushButton(tr("Remove"), body);
     remove_->setToolTip(tr("Delete the asset and its folder from the library. This cannot be undone"));
     connect(remove_, &QPushButton::clicked, this, &AssetsPanel::removeSelected);
     buttons->addWidget(retry_);
     buttons->addWidget(turnUpright_);
     buttons->addWidget(openFolder_);
+    buttons->addWidget(compare_);
     buttons->addWidget(remove_);
     box->addLayout(buttons);
     box->addStretch(1);
@@ -755,6 +768,9 @@ void AssetsPanel::showDetails()
             problems << fromCore(warning.message);
     problems_->setText(breakable(problems.join(QLatin1Char('\n'))));
     problems_->setVisible(!problems.isEmpty());
+    std::error_code compareError;
+    compare_->setVisible(std::filesystem::is_regular_file(
+        record.folder / plynth::pathFromUtf8(plynth::kComparePictureName), compareError));
     fillMaterials(record, info.status.ok() ? info.info.materials : std::vector<std::string>());
 
     const bool busy = busy_.contains(fromCore(record.id));

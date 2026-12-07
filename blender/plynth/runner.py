@@ -32,13 +32,18 @@ def load_task(task):
 # Builds the result dictionary of the result schema.
 def make_result(task, job_id, started, ctx=None, error=None):
     ok = error is None
+    failure = None
+    if not ok:
+        failure = {"code": error.code, "message": error.message or "The task failed."}
+        if getattr(error, "details", None):
+            failure["details"] = error.details
     return {
         "format": RESULT_FORMAT,
         "version": VERSION,
         "task": task,
         "job_id": job_id,
         "ok": ok,
-        "error": None if ok else {"code": error.code, "message": error.message or "The task failed."},
+        "error": failure,
         "blender_version": blender_version(),
         "warnings": list(ctx.warnings) if ctx is not None else [],
         "elapsed_ms": int((time.monotonic() - started) * 1000),

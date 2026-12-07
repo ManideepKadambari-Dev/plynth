@@ -10,6 +10,15 @@ import numpy as np
 from ..jobs import WorkerError
 
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
+# The extra channels of issue 167, in the order core lists them. Colour maps are written as RGB (sRGB for base color,
+# emission, specular_tint and sheen_tint, linear for subsurface_radius) and the normal maps as tangent space
+# vectors; every other map is grey.
+EXTRA_CHANNELS = ("emission", "height", "specular", "specular_tint", "transmission", "subsurface",
+                  "subsurface_radius", "sheen", "sheen_tint", "sheen_roughness", "coat", "coat_roughness",
+                  "coat_normal")
+SRGB_CHANNELS = ("base_color", "emission", "specular_tint", "sheen_tint")
+RGB_CHANNELS = SRGB_CHANNELS + ("subsurface_radius",)
+NORMAL_CHANNELS = ("normal", "coat_normal")
 REQUIRED_CHANNELS = ("base_color", "normal", "roughness", "metallic")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".exr")
 KEEP_SUFFIXES = (".png", ".jpg", ".jpeg")
@@ -151,6 +160,13 @@ def file_is_magenta(path):
         return False
 
 
+# Says whether a file image points at a file that is not there, as the placeholder an OBJ material leaves does.
+def file_is_gone(image):
+    if image.source != "FILE" or image.packed_file is not None or not image.filepath:
+        return False
+    return not os.path.isfile(bpy.path.abspath(image.filepath))
+
+
 # Returns the names of the images that feed a node and have no pixels, looking inside node groups. An image
 # node without an image counts too, by its node name.
 def unloadable_images(node):
@@ -166,7 +182,8 @@ def unloadable_images(node):
             image = current.image
             if image is None:
                 names.add(current.name)
-            elif image.source in ("FILE", "SEQUENCE", "TILED") and (image.size[0] == 0 or not image.has_data):
+            elif image.source in ("FILE", "SEQUENCE", "TILED") and (
+                    image.size[0] == 0 or not image.has_data or file_is_gone(image)):
                 names.add(image.name)
         if current.bl_idname == "ShaderNodeGroup" and current.node_tree is not None:
             pending.extend(current.node_tree.nodes)

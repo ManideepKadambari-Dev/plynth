@@ -118,6 +118,6 @@ MaterialImportOutcome importMaterialInboxEntry(MaterialCatalog& catalog, const I
 MaterialImportOutcome refreshMaterial(MaterialCatalog& catalog, const ImportContext& context,
                                       std::string_view materialId,
                                       const std::function<void(const ImportProgress&)>& onProgress = {},
-                                      std::stop_token stop = {});
+                                      std::stop_token stop = {}, bool allowMissingImages = false);
 
 }

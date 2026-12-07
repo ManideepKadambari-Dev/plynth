@@ -9,7 +9,18 @@ from ...registry import MATERIAL_SOURCES
 
 SOCKETS = {"base_color": "Base Color", "roughness": "Roughness", "metallic": "Metallic", "opacity": "Alpha",
            "normal": "Normal"}
-COLOR_SPACE = {"base_color": "sRGB", "roughness": "Non-Color", "metallic": "Non-Color", "opacity": "Non-Color"}
+COLOR_SPACE = {"base_color": "sRGB", "roughness": "Non-Color", "metallic": "Non-Color", "opacity": "Non-Color",
+               "emission": "sRGB", "specular": "Non-Color", "specular_tint": "sRGB", "transmission": "Non-Color",
+               "subsurface": "Non-Color", "subsurface_radius": "Non-Color", "sheen": "Non-Color",
+               "sheen_tint": "sRGB", "sheen_roughness": "Non-Color", "coat": "Non-Color",
+               "coat_roughness": "Non-Color", "height": "Non-Color"}
+# The Principled inputs of issue 167's extra channels and settings a made Principled BSDF takes over too, the
+# colour ones among them, and the ones that are copied instead of mixed.
+EXTRA_NAMES = ("Emission Color", "Emission Strength", "Specular IOR Level", "Specular Tint", "Subsurface Weight",
+               "Subsurface Radius", "Subsurface Scale", "Sheen Weight", "Sheen Tint", "Sheen Roughness",
+               "Coat Weight", "Coat Roughness", "Coat IOR", "Coat Normal")
+COLOR_NAMES = ("Base Color", "Emission Color", "Specular Tint", "Sheen Tint")
+COPIED_NAMES = ("Normal", "IOR", "Coat Normal", "Coat IOR", "Subsurface Radius", "Subsurface Scale")
 SHADER_MIXERS = ("ShaderNodeMixShader", "ShaderNodeAddShader")
 # Other shaders read as a Principled BSDF: the shader input behind each Principled input, and fixed values.
 OTHER_SHADERS = {
@@ -27,7 +38,9 @@ GLASS_SHADERS = ("ShaderNodeBsdfGlass", "ShaderNodeBsdfRefraction")
 TRANSPARENT_SHADER = "ShaderNodeBsdfTransparent"
 # The name of the Principled transmission input: Blender 4 and later, then older versions.
 TRANSMISSION_NAMES = ("Transmission Weight", "Transmission")
-GROUP_SOCKET_TYPES = {"Base Color": "NodeSocketColor", "Normal": "NodeSocketVector"}
+GROUP_SOCKET_TYPES = {"Base Color": "NodeSocketColor", "Normal": "NodeSocketVector", "Emission Color": "NodeSocketColor",
+                      "Specular Tint": "NodeSocketColor", "Sheen Tint": "NodeSocketColor",
+                      "Subsurface Radius": "NodeSocketVector", "Coat Normal": "NodeSocketVector"}
 READ_NODE = "Plynth read shader"
 MADE_LABEL = "plynth_made"
 MAX_DEPTH = 8
@@ -59,6 +72,7 @@ def read_names(node):
         names.append(weight.name)
     if "IOR" in node.inputs:
         names.append("IOR")
+    names.extend(name for name in EXTRA_NAMES if name in node.inputs)
     return names
 
 
@@ -241,12 +255,12 @@ def mixed_principled(tree, factor, first, second):
     for name in read_names(made):
         a, b, target = first.inputs[name], second.inputs[name], made.inputs[name]
         same = not a.is_linked and not b.is_linked and as_list(a) == as_list(b)
-        if name in ("Normal", "IOR") or same:
+        if name in COPIED_NAMES or same:
             copy_input(tree, a if a.is_linked or not b.is_linked else b, target)
             continue
         mix = tree.nodes.new("ShaderNodeMix")
-        mix.data_type = "RGBA" if name == "Base Color" else "FLOAT"
-        kind = "Color" if name == "Base Color" else "Float"
+        mix.data_type = "RGBA" if name in COLOR_NAMES else "FLOAT"
+        kind = "Color" if name in COLOR_NAMES else "Float"
         copy_input(tree, factor, by_identifier(mix.inputs, "Factor_Float"))
         copy_input(tree, a, by_identifier(mix.inputs, "A_" + kind))
         copy_input(tree, b, by_identifier(mix.inputs, "B_" + kind))
@@ -263,6 +277,9 @@ def converted_principled(tree, node):
             copy_input(tree, node.inputs[source], made.inputs[name])
     for name, value in values.items():
         made.inputs[name].default_value = value
+    if node.bl_idname == "ShaderNodeEmission":
+        copy_input(tree, node.inputs["Color"], made.inputs["Emission Color"])
+        copy_input(tree, node.inputs["Strength"], made.inputs["Emission Strength"])
     weight = transmission_input(made)
     if node.bl_idname in GLASS_SHADERS and weight is not None:
         weight.default_value = 1.0
@@ -379,9 +396,9 @@ def plain_texture(ctx, node, colorspace, blend_folder):
 
 # Returns the plan for an input that is not linked, or whose link cannot be followed: its own value.
 def value_plan(channel, socket):
-    if channel == "base_color":
+    if channel in ("base_color", "emission", "specular_tint", "sheen_tint"):
         return ChannelPlan(channel, "color", None, [to_srgb(c) for c in socket.default_value[:3]], None)
-    if channel == "normal":
+    if channel in ("normal", "coat_normal"):
         return ChannelPlan(channel, "value", None, "flat", None)
     return ChannelPlan(channel, "value", None, float(socket.default_value), None)
 
@@ -409,7 +426,7 @@ def plan_for(ctx, channel, socket, material_name, blend_folder):
     node, out = found
     path = None
     kind = "file"
-    if channel == "normal":
+    if channel in ("normal", "coat_normal"):
         path = direct_normal(ctx, node, blend_folder)
     elif out.name == "Alpha" and channel == "opacity":
         path = plain_texture(ctx, node, None, blend_folder)
@@ -470,6 +487,8 @@ def load(ctx, source):
     material = append_material(path, wanted)
     images = [i for i in bpy.data.images if i not in before]
     ctx.state.setdefault("cleanups", []).append(lambda: forget(material, images))
+    from .. import extras, missing
+    missing.handle(ctx, [material])
     principled = readable_principled(material.node_tree)
     if principled is None:
         raise WorkerError("no_base_color", "The material %s has no Principled BSDF or other shader Plynth can read, "
@@ -477,6 +496,12 @@ def load(ctx, source):
     blend_folder = os.path.dirname(os.path.abspath(path))
     plans = {channel: plan_for(ctx, channel, principled.inputs[name], material.name, blend_folder)
              for channel, name in SOCKETS.items()}
+    found, _sockets, surface, not_exact = extras.capture(ctx, material, principled, blend_folder)
+    plans.update(found)
+    ctx.state["surface"] = surface
+    ctx.state["not_exact"] = not_exact
+    if not_exact:
+        ctx.warn("material_not_exact", "%s is not exact as maps: %s." % (wanted, ", ".join(not_exact)))
     return Loaded(plans, wanted, None, None)
 
 

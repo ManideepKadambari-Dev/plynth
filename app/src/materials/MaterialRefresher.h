@@ -23,6 +23,8 @@ public:
 
     // Adds a material to refresh. Does nothing when it is already waiting or running.
     void enqueue(const QString& materialId);
+    // The same, going on with a neutral value for images that cannot be found.
+    void enqueueAnyway(const QString& materialId);
     // Ids waiting or running.
     QStringList busyIds() const;
     bool busy() const { return !waiting_.isEmpty() || running_; }
@@ -31,12 +33,15 @@ signals:
     void busyChanged();
     // One refresh ended. message is the failure in plain words, empty when it worked.
     void finished(const QString& materialId, bool ok, const QString& message);
+    // A refresh stopped because these images could not be found. Import anyway repeats it with enqueueAnyway.
+    void stoppedForImages(const QString& materialId, const QStringList& images);
 
 private:
     void startNext();
 
     LibraryHost& host_;
     QStringList waiting_;
+    QStringList anyway_; // ids whose next run goes on with neutral values
     QString current_;
     bool running_ = false;
     std::jthread worker_;
