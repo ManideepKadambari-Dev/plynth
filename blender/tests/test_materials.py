@@ -37,7 +37,7 @@ class NameTests(unittest.TestCase):
             "tile_gloss.png": ("gloss", None), "steel_metalness.png": ("metallic", None),
             "leaf_opacity.png": ("opacity", None), "tile_AmbientOcclusion.png": ("occlusion", None),
             "rock_ao.png": ("occlusion", None), "rock_ARM.png": ("packed", None), "rock_orm.png": ("packed", None),
-            "rock_height.png": ("ignored", None), "thumb.png": ("ignored", None), "notes.png": (None, None),
+            "rock_height.png": ("height", None), "thumb.png": ("ignored", None), "notes.png": (None, None),
         }
         for name, expected in cases.items():
             self.assertEqual(names.classify(name), expected, name)

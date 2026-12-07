@@ -2,9 +2,11 @@ import os
 import shutil
 
 from .. import (IMAGE_SUFFIXES, ChannelPlan, Loaded, SourceEntry, names, read_size, sidecar)
+from ... import shading
 from ...importers import zip as zip_importer
 from ...jobs import WorkerError
 from ...registry import MATERIAL_SOURCES
+from ...stores import fab_materials
 
 SIDECAR_NAME = "material.json"
 ALPHA_SUFFIXES = (".png", ".tga", ".tif", ".tiff", ".exr")
@@ -98,9 +100,11 @@ def load(ctx, source):
     request_maps = {c: require_file(p, "map") for c, p in source.get("maps", {}).items()}
     request_values = dict(source.get("values", {}))
     side_maps = {c: require_file(os.path.join(side_folder, p), "map") for c, p in (side or {}).get("maps", {}).items()
-                 if c in sidecar.MAP_CHANNELS}
+                 if c in sidecar.MAP_CHANNELS + shading.EXTRA_CHANNELS}
     side_values = dict((side or {}).get("values", {}))
     groups = names.group(images)
+    hint = " ".join([str((side or {}).get("class", "")), str((side or {}).get("name", ""))])
+    groups = fab_materials.resolve_translucency(groups, hint)
     used = set()
     plans = {}
 
@@ -136,6 +140,22 @@ def load(ctx, source):
         if channel == "normal" and normal_convention(source, side, path) == "directx":
             kind = "directx"
         plans[channel] = file_plan(channel, path, kind)
+
+    all_values = dict(side_values)
+    all_values.update(request_values)
+    for channel in shading.EXTRA_CHANNELS:
+        path = request_maps.get(channel) or side_maps.get(channel)
+        if path is None and channel in all_values:
+            plans[channel] = value_plan(channel, all_values[channel])
+            continue
+        if path is None and channel in groups["channels"]:
+            path = pick(channel, groups["channels"][channel])
+        if path is None:
+            continue
+        kind = "file"
+        if channel == "coat_normal" and normal_convention(source, side, path) == "directx":
+            kind = "directx"
+        plans[channel] = file_plan(channel, path, kind, fab_materials.surface_node(channel, path, all_values))
 
     if "roughness" not in plans and groups["gloss"]:
         plans["roughness"] = file_plan("roughness", pick("roughness", groups["gloss"]), "gloss")

@@ -7,7 +7,11 @@ from .. import shading
 from ..materials import read_pixels, read_size, to_bytes, write_grey, write_png
 
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
+ALL_CHANNELS = CHANNELS + shading.EXTRA_CHANNELS
 PACKED_CHANNELS = (("occlusion", 0), ("roughness", 1), ("metallic", 2))
+GLASS_WORDS = ("glass", "window", "bottle", "lens", "crystal")
+DEFAULT_HEIGHT_SCALE = 0.02
+DEFAULT_GLASS_IOR = 1.45
 
 
 # Returns the materials that objects of the scene use, by name.
@@ -38,7 +42,7 @@ def maps_are_valid(maps, files):
         if not isinstance(picks, dict):
             return False
         for channel, entry in picks.items():
-            if channel not in CHANNELS or not isinstance(entry, str) or entry not in listed:
+            if channel not in ALL_CHANNELS or not isinstance(entry, str) or entry not in listed:
                 return False
     return True
 
@@ -107,6 +111,60 @@ def write_roughness(path, folder, stem):
     return target
 
 
+# Says what a Megascans translucency map means for a material, by the words of its name and class: glass lets
+# light through (transmission), everything else, plants above all, scatters it (subsurface).
+def translucency_channel(hint):
+    text = (hint or "").lower()
+    return "transmission" if any(word in text for word in GLASS_WORDS) else "subsurface"
+
+
+# Returns the set with its translucency maps moved to subsurface or transmission, unless the set already has
+# a map for that channel. The set is not changed.
+def resolve_translucency(entry, hint):
+    found = entry["channels"].get("translucency")
+    if not found:
+        return entry
+    channels = {k: list(v) for k, v in entry["channels"].items() if k != "translucency"}
+    target = translucency_channel(hint)
+    channels.setdefault(target, list(found))
+    return dict(entry, channels=channels)
+
+
+# Returns the numbers that go with the extra maps of a material (the keys of core MaterialSurface in files):
+# emission at full strength, a height map with a default scale and the method its file name says, glass IOR
+# with a transmission map, and a subsurface scale with a radius map. Empty when there are no extra maps.
+def surface_for(maps):
+    surface = {}
+    if maps.get("emission"):
+        surface["emission_strength"] = 1.0
+    if maps.get("height"):
+        surface["height_scale"] = DEFAULT_HEIGHT_SCALE
+        surface["height_midlevel"] = 0.5
+        surface["displacement"] = "bump" if "bump" in fab_names.words(maps["height"]) else "both"
+    if maps.get("transmission"):
+        surface["ior"] = DEFAULT_GLASS_IOR
+    if maps.get("subsurface_radius"):
+        surface["subsurface_scale"] = 0.01
+    return surface
+
+
+SURFACE_KEYS = {
+    "emission": ("emission_strength",), "height": ("height_scale", "height_midlevel", "displacement"),
+    "transmission": ("ior",), "subsurface_radius": ("subsurface_scale",), "coat": ("coat_ior",)}
+SURFACE_NUMBERS = ("emission_strength", "height_scale", "height_midlevel", "ior", "subsurface_scale", "coat_ior")
+
+
+# Returns the surface numbers that belong to one extra channel: the defaults of surface_for for the map, with
+# any number the user gave in values on top. Empty when the channel has none.
+def surface_node(channel, path, values=None):
+    numbers = surface_for({channel: path})
+    for key in SURFACE_NUMBERS:
+        if values and key in values:
+            numbers[key] = values[key]
+    found = {key: numbers[key] for key in SURFACE_KEYS.get(channel, ()) if key in numbers}
+    return found or None
+
+
 # Writes a DirectX normal map with its green flipped, so it reads as OpenGL, and returns its path.
 def write_flipped_normal(path, folder, stem):
     rgb = to_bytes(read_pixels(path)[:, :, :3])
@@ -124,10 +182,12 @@ def write_packed_channel(path, folder, stem, channel, index):
 
 
 # Chooses the map file of each channel for one material from its set. Returns {channel: path}; maps made
-# by a conversion are written into the folder.
-def maps_from_set(ctx, entry, folder, stem, used):
+# by a conversion are written into the folder. hint is text about the material (its name, its class) that
+# decides what a translucency map means.
+def maps_from_set(ctx, entry, folder, stem, used, hint=""):
     chosen = {}
-    for channel in CHANNELS:
+    entry = resolve_translucency(entry, hint)
+    for channel in ALL_CHANNELS:
         if channel in entry["channels"]:
             chosen[channel] = best_file(ctx, channel, entry["channels"][channel], used)
     if "roughness" not in chosen and entry["gloss"]:
@@ -143,14 +203,16 @@ def maps_from_set(ctx, entry, folder, stem, used):
     return chosen
 
 
-# Turns the normal map of a material's maps into OpenGL when the normal option, or with auto the map's own
-# name, says it is DirectX. Picked maps go through this too.
+# Turns the normal maps of a material's maps (normal and coat_normal) into OpenGL when the normal option, or
+# with auto the map's own name, says it is DirectX. Picked maps go through this too.
 def convert_normal(maps, normal_option, folder, stem):
-    if "normal" not in maps:
-        return
-    convention = normal_option if normal_option != "auto" else (fab_names.classify(maps["normal"])[1] or "opengl")
-    if convention == "directx":
-        maps["normal"] = write_flipped_normal(maps["normal"], folder, stem)
+    for channel in ("normal", "coat_normal"):
+        if channel not in maps:
+            continue
+        convention = normal_option if normal_option != "auto" else (fab_names.classify(maps[channel])[1] or "opengl")
+        if convention == "directx":
+            flipped = write_flipped_normal(maps[channel], folder, stem + ("" if channel == "normal" else "_coat"))
+            maps[channel] = flipped
 
 
 # Returns the maps the user picked for a material, as {channel: path}. A picked file that is not there is
@@ -188,7 +250,7 @@ def apply(ctx, source, root):
         entry = set_for(material, sets)
         os.makedirs(folder, exist_ok=True)
         stem = fab_names.map_stem(index, material.name)
-        maps = maps_from_set(ctx, entry, folder, stem, used) if entry else {}
+        maps = maps_from_set(ctx, entry, folder, stem, used, material.name) if entry else {}
         maps.update(picks)
         used.update(picks.values())
         if "base_color" not in maps:
@@ -197,7 +259,7 @@ def apply(ctx, source, root):
             continue
         convert_normal(maps, source["normal"], folder, stem)
         try:
-            shading.apply_maps(material, maps)
+            shading.apply_maps(material, maps, surface=surface_for(maps) or None)
         except shading.MapError as error:
             ctx.warn("missing_texture", "The material %s could not use its textures: %s" % (material.name, error))
             report.append({"material": material.name, "source": "none", "channels": []})
