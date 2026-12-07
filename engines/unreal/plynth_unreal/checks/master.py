@@ -46,8 +46,6 @@ def run(ctx):
     if problems:
         return "fail", "%d master problems: %s." % (len(problems), "; ".join(problems[:10]))
     notes = list(limits)
-    for name, names in sorted(getattr(ctx, "not_exact", {}).items()):
-        notes.append("material_not_exact: %s does not show %s" % (name, ", ".join(names)))
     if notes:
         return "warning", "%s." % "; ".join(notes[:10])
     return "pass", "The master has every parameter, each feature switch compiles on its own (shading model by %s)." % (

@@ -1,4 +1,5 @@
 
+from . import library_manifest
 from .materials_file import description_of
 from .parameters import (DEFAULT_DETAIL_NORMAL, EXTRA_MAPS, MAP_PARAMETERS, PARENT_CHANNELS, UNMAPPED_CHANNELS,
                          VALUE_PARAMETERS, WEATHERING_BLENDS, default_of)
@@ -29,6 +30,22 @@ CHANNEL_FEATURES = {
 # Returns the asset name of a material's instance.
 def instance_name(entry):
     return INSTANCE_PREFIX + entry["key"]
+
+
+# Returns the library reference of an entry that stands for a library material, or None. Such a material has one
+# shared instance in Library/Materials, whatever the buildings that use it.
+def shared_reference(entry):
+    reference = entry.get("library")
+    if isinstance(reference, dict) and reference.get("kind") == "material" and reference.get("id") and reference.get("key"):
+        return reference
+    return None
+
+
+# Returns the asset name of a library material's shared instance: MI_<name>_<6 hex of what it holds>. The content
+# covers the library key and every value the instance sets, so two buildings that show the material the same way
+# share one instance and a building that shows it differently gets its own.
+def shared_name(reference, content):
+    return "%s%s_%s" % (INSTANCE_PREFIX, library_manifest.pascal(reference["id"]), content[:6])
 
 
 # Returns True when two numbers are the same to the precision the file keeps.

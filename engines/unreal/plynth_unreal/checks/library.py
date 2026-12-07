@@ -1,10 +1,10 @@
-from .. import ue
+from .. import instance_plan, ue
 from ..registry import check
 from ..steps.library_meshes import asset_folder
 
 
-# Checks every library asset and texture the manifest lists is in the project, and that no texture is there twice
-# by content.
+# Checks every library asset and texture the manifest lists is in the project, that a library material shows the shared
+# instance in Library/Materials, and that no texture is there twice by content.
 @check("library", 45)
 def run(ctx):
     if ctx.library is None:
@@ -14,6 +14,11 @@ def run(ctx):
         for mesh in item["meshes"]:
             if ue.load(asset_folder(ctx, item) + "/" + mesh["name"]) is None:
                 problems.append("%s is missing" % mesh["name"])
+    for entry in (ctx.doc or {}).get("materials", []):
+        reference = instance_plan.shared_reference(entry)
+        instance = ctx.instances.get(entry["key"])
+        if reference is not None and instance is not None and                 not ue.package_path(instance.get_path_name()).startswith(ctx.library_materials_folder + "/"):
+            problems.append("%s is not the shared instance of %s" % (entry["key"], reference["id"]))
     seen = {}
     for texture in ctx.texture_list:
         asset = ue.load(ctx.library_textures_folder + "/" + texture["asset"])

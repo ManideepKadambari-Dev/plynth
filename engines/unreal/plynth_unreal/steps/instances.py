@@ -9,8 +9,9 @@ from ..registry import step
 
 
 # Makes or updates one material instance for each material of the materials file, MI_<key>, with the master as
-# parent. An instance the user changed is left as it is and listed in ctx.edited. What a material shows that the
-# master cannot carry is listed in ctx.not_exact by instance name.
+# parent. A library material has one shared instance in Library/Materials instead, which every building that shows it
+# the same way uses. An instance the user changed is left as it is and listed in ctx.edited. What a material shows that
+# the master cannot carry is recorded in the result and in ctx.not_exact by instance name.
 @step("instances", 70, "material_failed", applies=lambda ctx: ctx.pack)
 def run(ctx):
     weathering = ctx.doc.get("weathering") is not None
@@ -18,39 +19,57 @@ def run(ctx):
     mode = ue.get_tag(parent, TAG_SHADING_MODE)
     ctx.not_exact = {}
     for entry in ctx.doc["materials"]:
-        path = ctx.materials_folder + "/" + instance_plan.instance_name(entry)
         wanted = instance_plan.plan(entry, ctx.texture_assets, weathering)
-        source_hash = value_hash("instance", wanted, GRAPH_VERSION, mode, texture_stamps(ctx, wanted))
-        if wanted["not_exact"]:
-            ctx.not_exact[instance_plan.instance_name(entry)] = wanted["not_exact"]
-            ue.warn("material_not_exact: %s does not show %s" % (instance_plan.instance_name(entry),
-                                                                 ", ".join(wanted["not_exact"])))
-        instance = ue.load(path)
-        if instance is not None:
-            if instance_state.user_edited(ctx, instance):
-                ue.warn("%s was changed after Plynth made it, so it is left as it is" % path)
+        ctx.instances[entry["key"]] = build(ctx, entry, wanted, parent, mode)
+
+
+# Makes or updates the instance of one material entry where it belongs and returns it. owner is None for a building's
+# own material and (folder, tag) for an instance a library asset keeps in its own folder; a library material
+# always goes to the shared folder.
+def build(ctx, entry, wanted, parent, mode, owner=None):
+    reference = instance_plan.shared_reference(entry) if ctx.library is not None else None
+    source_hash = value_hash("instance", wanted, GRAPH_VERSION, mode, texture_stamps(ctx, wanted))
+    if reference is not None:
+        content = value_hash("shared", reference["key"], wanted, GRAPH_VERSION, mode)
+        name = instance_plan.shared_name(reference, content)
+        folder, tag = ctx.library_materials_folder, "material:" + reference["id"]
+    elif owner:
+        name = instance_plan.instance_name(entry)
+        folder, tag = owner[0], owner[1]
+    else:
+        name = instance_plan.instance_name(entry)
+        folder, tag = ctx.materials_folder, None
+    path = folder + "/" + name
+    if wanted["not_exact"]:
+        ctx.not_exact[name] = wanted["not_exact"]
+        ctx.result.not_exact(name, wanted["not_exact"])
+    claim = ctx.claim if tag is None else (lambda asset, where, action, stamp=None:
+                                           ctx.claim_shared(asset, where, action, tag, stamp))
+    instance = ue.load(path)
+    if instance is not None:
+        if instance_state.user_edited(ctx, instance, tag is not None):
+            ue.warn("%s was changed after Plynth made it, so it is left as it is" % path)
+            if path not in ctx.edited:
                 ctx.edited.append(path)
-                ctx.claim(instance, path, "unchanged")
-                ctx.instances[entry["key"]] = instance
-                continue
-            if ctx.unchanged(instance, source_hash) and isinstance(instance, unreal.MaterialInstanceConstant):
-                ctx.claim(instance, path, "unchanged")
-                ctx.instances[entry["key"]] = instance
-                continue
-        action = "created" if instance is None else "updated"
-        if instance is None:
-            instance = make(ctx, entry)
-        fill(ctx, instance, wanted, parent, mode)
-        ctx.claim(instance, path, action, source_hash)
-        instance_state.record(instance)
-        ctx.instances[entry["key"]] = instance
+            claim(instance, path, "unchanged")
+            return instance
+        if ctx.unchanged(instance, source_hash) and isinstance(instance, unreal.MaterialInstanceConstant):
+            claim(instance, path, "unchanged")
+            return instance
+    action = "created" if instance is None else "updated"
+    if instance is None:
+        ue.make_folder(folder)
+        instance = make(entry, name, folder)
+    fill(ctx, instance, wanted, parent, mode)
+    claim(instance, path, action, source_hash)
+    instance_state.record(instance)
+    return instance
 
 
-# Makes an empty material instance for a material entry.
-def make(ctx, entry):
+# Makes an empty material instance of a name in a folder.
+def make(entry, name, folder):
     tools = unreal.AssetToolsHelpers.get_asset_tools()
-    instance = tools.create_asset(instance_plan.instance_name(entry), ctx.materials_folder,
-                                  unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    instance = tools.create_asset(name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     if not isinstance(instance, unreal.MaterialInstanceConstant):
         raise LinkError("material_failed", "Unreal Engine could not make the material %s." % entry["key"])
     return instance

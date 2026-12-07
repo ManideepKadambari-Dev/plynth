@@ -2,7 +2,7 @@ import hashlib
 import json
 import os
 
-from . import ue
+from . import library_manifest, ue
 
 # Changes when the way assets are made changes, so every asset is made again once after an update.
 MAKER_VERSION = "plynth-unreal-1"
@@ -43,6 +43,7 @@ class Context:
         self.library_assets_folder = self.library_path + "/Assets"
         self.library_textures_folder = self.library_path + "/Textures"
         self.master_folder = self.library_path + "/Master"
+        self.library_materials_folder = self.library_path + "/Materials"
         self.pack = job["pack_materials"]
         self.quality = quality_of(job)  # the quality target's engine switches, the full target's when missing
         self.expected = set()      # package paths of every asset this job keeps
@@ -126,6 +127,16 @@ class Context:
         if action in ("created", "updated"):
             ue.set_tag(asset, ue.TAG_BUILDING, self.building)
             ue.set_tag(asset, ue.TAG_PROJECT, self.job["project_folder"])
+            ue.set_tag(asset, ue.TAG_JOB, self.job["job_id"])
+            if source_hash is not None:
+                ue.set_tag(asset, ue.TAG_SOURCE, source_hash)
+        self.result.asset(path, ue.kind_of(asset), action)
+
+    # Marks a shared library asset as one this job keeps and tags it as a library asset, not as one building's.
+    def claim_shared(self, asset, path, action, tag, source_hash=None):
+        self.expected.add(path)
+        if action in ("created", "updated"):
+            ue.set_tag(asset, library_manifest.TAG_LIBRARY, tag)
             ue.set_tag(asset, ue.TAG_JOB, self.job["job_id"])
             if source_hash is not None:
                 ue.set_tag(asset, ue.TAG_SOURCE, source_hash)

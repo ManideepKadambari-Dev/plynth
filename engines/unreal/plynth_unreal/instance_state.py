@@ -1,6 +1,6 @@
 import unreal
 
-from . import ue
+from . import library_manifest, ue
 from .context import value_hash
 from .parameters import OLD_CLASS_PREFIX, expected_parameters
 
@@ -111,9 +111,12 @@ def record(instance):
 
 # Returns True when an asset at a Plynth instance's path is the user's: it is not this building's, or its
 # parameters differ from what Plynth last wrote. An instance from before Plynth wrote the note counts as
-# Plynth's, so it is made again once.
-def user_edited(ctx, instance):
-    if ue.get_tag(instance, ue.TAG_BUILDING) != ctx.building:
+# Plynth's, so it is made again once. A shared instance is Plynth's when it carries the library tag.
+def user_edited(ctx, instance, shared=False):
+    if shared:
+        if not ue.get_tag(instance, library_manifest.TAG_LIBRARY):
+            return True
+    elif ue.get_tag(instance, ue.TAG_BUILDING) != ctx.building:
         return True
     stored = ue.get_tag(instance, TAG_VALUES)
     if not stored:
