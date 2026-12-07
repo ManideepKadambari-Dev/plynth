@@ -8,6 +8,7 @@
 
 #include "plynth/core/Addons.h"
 #include "plynth/core/BuildPartial.h"
+#include "plynth/core/BuildPreview.h"
 #include "plynth/core/BuildResolve.h"
 #include "plynth/core/BlenderJob.h"
 #include "plynth/core/GeneratorBuild.h"
