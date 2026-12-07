@@ -76,11 +76,13 @@ def run(ctx):
         entry = library.get(slot["material"]) if slot["material"] else None
         maps = None
         surface = None
+        values = None
         tile = NEUTRAL_TILE
         if entry is not None:
             try:
                 maps = {k: (v.replace("\\", "/") if v else None) for k, v in entry["maps"].items()}
-                shading.apply_maps(mat, maps)
+                values = entry.get("surface")
+                shading.apply_maps(mat, maps, None, values)
                 tile = (entry["tile_size"]["width"], entry["tile_size"]["height"])
             except shading.MapError as error:
                 report(ctx, "material_failed", "warning", "The material %s could not be loaded: %s" % (
@@ -93,6 +95,7 @@ def run(ctx):
         if maps is None:
             surface = slot["surface"] if slot["surface"] in surfaces.LOOKS else "Wall_Inside"
             maps = shading.apply_neutral(mat, surface, folder)
+            values = None
         tiles[name] = tile
         if surface is None and glow is None:
             note_placement(placements, name, entry)
@@ -108,6 +111,7 @@ def run(ctx):
             add_placement(entry_out, placements.get(name))
         if glow is not None:
             entry_out["emission"] = emission_of(glow)
+        add_extra_values(entry_out, maps, values)
         built.append(entry_out)
         count(ctx, "materials")
     scale_uvs(objects, tiles, placements, surface_entries(ctx))
@@ -141,11 +145,13 @@ def finish_late_objects(ctx, objects):
             entry = library.get(slot["material"]) if slot["material"] else None
             maps = None
             surface = None
+            values = None
             tile = NEUTRAL_TILE
             if entry is not None:
                 try:
                     maps = {k: (v.replace("\\", "/") if v else None) for k, v in entry["maps"].items()}
-                    shading.apply_maps(mat, maps)
+                    values = entry.get("surface")
+                    shading.apply_maps(mat, maps, None, values)
                     tile = (entry["tile_size"]["width"], entry["tile_size"]["height"])
                 except shading.MapError as error:
                     report(ctx, "material_failed", "warning", "The material %s could not be loaded: %s" % (
@@ -158,6 +164,7 @@ def finish_late_objects(ctx, objects):
             if maps is None:
                 surface = slot["surface"] if slot["surface"] in surfaces.LOOKS else "Wall_Inside"
                 maps = shading.apply_neutral(mat, surface, folder)
+                values = None
             tiles[mat.name] = tile
             if surface is None and glow is None:
                 note_placement(placements, mat.name, entry)
@@ -172,6 +179,7 @@ def finish_late_objects(ctx, objects):
                 add_placement(late, placements.get(mat.name))
             if glow is not None:
                 late["emission"] = emission_of(glow)
+            add_extra_values(late, maps, values)
             ctx.state["built_materials"].append(late)
             count(ctx, "materials")
     scale_uvs(objects, tiles, placements, surface_entries(ctx))
@@ -197,16 +205,19 @@ def item_slot_material(ctx, asset_id, entry):
         return None
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     maps = {k: (v.replace("\\", "/") if v else None) for k, v in library["maps"].items()}
+    values = library.get("surface")
     try:
-        shading.apply_maps(mat, maps, uv_map)
+        shading.apply_maps(mat, maps, uv_map, values)
     except shading.MapError as error:
         report(ctx, "material_failed", "warning", "The material %s could not be loaded: %s" % (
             entry["material"], error), None, None)
         bpy.data.materials.remove(mat)
         return None
-    ctx.state.setdefault("asset_materials", []).append({
+    listed = {
         "name": mat.name, "material": entry["material"], "surface": None, "asset": asset_id, "maps": maps,
-        "alpha_mode": "blend" if maps.get("opacity") else "opaque", "tile_size": library["tile_size"]})
+        "alpha_mode": "blend" if maps.get("opacity") else "opaque", "tile_size": library["tile_size"]}
+    add_extra_values(listed, maps, values)
+    ctx.state.setdefault("asset_materials", []).append(listed)
     made[name] = mat
     return mat
 
@@ -233,6 +244,18 @@ def strip_glow(ctx):
 def emission_of(glow):
     colour, strength = glow
     return {"colour": [float(c) for c in colour], "strength": float(strength)}
+
+
+# Adds to a materials.json entry the numbers that go with its extra maps ("surface_values") and, for an emission
+# map, the glow ("emission": white at the emission strength). Nothing is added for a material without extra maps.
+def add_extra_values(entry, maps, values):
+    if not any(maps.get(channel) for channel in shading.EXTRA_CHANNELS):
+        return
+    if values:
+        entry["surface_values"] = dict(values)
+    if maps.get("emission"):
+        strength = float((values or {}).get("emission_strength", 1.0))
+        entry["emission"] = {"colour": [1.0, 1.0, 1.0], "strength": strength}
 
 
 # Returns the entry of a slot the table does not list: no material and the Wall_Inside look, or the Generated

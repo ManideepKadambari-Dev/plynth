@@ -4,7 +4,9 @@ import bpy
 
 from .. import pathfit
 
-CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
+CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion", "emission", "height", "specular",
+            "specular_tint", "transmission", "subsurface", "subsurface_radius", "sheen", "sheen_tint",
+            "sheen_roughness", "coat", "coat_roughness", "coat_normal")
 PNG_EXTENSIONS = (".png",)
 JPEG_EXTENSIONS = (".jpg", ".jpeg")
 PNG_SIGNATURE = bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
