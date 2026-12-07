@@ -4846,6 +4846,7 @@ The `build` word is a command, so a project folder named `build` has to be given
 | `--quiet` | Write no progress lines to standard error. |
 | `--check` | List the problems without running Blender and without writing anything. |
 | `--full` | Build everything. Without it, a build after an edit on some floors makes only those floors again and keeps the others from the last build (see "Rebuilding only what changed"). |
+| `--no-reuse` | Make everything again: keep no earlier build and use no kept step results. The result is the same as without the flag, only slower. The app's Build menu has the same as **Build everything from scratch**. |
 | `--no-sync` | Do not update the linked game engine editors after the build (see "Sync after the build"). |
 
 **Progress.** Unless you give `--quiet` or `--check`, `build` writes one JSON line to standard error for each stage and each Blender step, and then one answer on standard output as for every command. A script can read standard error line by line to show a progress bar, and read standard output once at the end.
@@ -4994,6 +4995,7 @@ plynth export budget set --materials 12 --texture-size 1024
 | `--library <folder>` | The library the Unreal Engine link's kit takes its material slot names from. Default: the library in the settings. A plain export does not use it. A folder you name here must be a library with a materials catalog, or the export is refused and `export\` is not changed. |
 | `--check` | Run the quality checks and write no FBX and no textures. The report is still written. |
 | `--force` | Write the files even when a check failed. The report records it. |
+| `--no-reuse` | Export everything again, even when nothing changed since the last export. Without it, an export of an unchanged building and unchanged settings reuses the files it wrote and gives the same result. |
 | `--quiet` | Write no progress lines to standard error. |
 | `--pack-orm` | Pack each material's occlusion, roughness and metallic maps into one ORM image, without loss, for this export. See "export --pack-orm". |
 
@@ -5420,7 +5422,7 @@ The example is written by hand from the code and the tests. It was not run.
 
 ### link unreal send
 
-Sends the last build to the project open in Unreal Engine. It finds the editor, runs the export with the Unreal profile into `build\links\unreal\out\` (with `SM_` meshes, `UCX_` collision, `T_` textures, and the kit and gameplay data when they are on), then runs the Plynth script inside the editor, which imports everything under `Content/Plynth/<Name>/` and places the building in the open level. The first send links the building to that project, so later builds update it (see "Sync after the build" under `build`). A second send imports over the same assets, so actors you moved in Unreal stay where they are. It never builds and never changes the plan, the project settings or `building.blend`. It runs while the app has the project open, with no edit session.
+Sends the last build to the project open in Unreal Engine. It finds the editor, runs the export with the Unreal profile into `build\links\unreal\out\` (with `SM_` meshes, `UCX_` collision, `T_` textures, and the kit and gameplay data when they are on), then runs the Plynth script inside the editor, which imports the building under `Content/Plynth/<Name>/` and places it in the open level. Everything shared goes once into `Content/Plynth/Library/` (see "The shared library in Unreal" in the [User guide](USER_GUIDE.md)): one master material, the materials, every library asset a building places and every texture. A second building of the same project finds them there and sends only what is new. The first send links the building to that project, so later builds update it (see "Sync after the build" under `build`). `--part shell` sends the house alone, with an empty slot where every part goes, and `--part parts` then fills the slots, so a big building can arrive in two steps. A send reuses what did not change: an unchanged export is not made again, and a library asset or material already in Unreal is not sent again. A second send imports over the same assets, so actors you moved in Unreal stay where they are. It never builds and never changes the plan, the project settings or `building.blend`. It runs while the app has the project open, with no edit session.
 
 ```
 plynth link unreal send
@@ -5435,6 +5437,8 @@ plynth link unreal send --self-check --screenshot D:\Shots\flat.png
 | `--project <folder>` | The project. Default: the current folder. |
 | `--editor <id>` | The editor to send to, by the `id` that `link unreal status` lists. Default: the editor with the linked project open, or the only editor open. |
 | `--force` | Send even when a check of the link's export failed. |
+| `--part shell\|parts\|all` | What to send. `shell`: walls, floors, slabs, ceilings and roofs, with an empty slot for every part. `parts`: everything else (items, set dressing, doors, windows, stairs, railings and the other parts) into those slots. `all`: both, one after the other. Default: `all`. Anything else is `bad_arguments`. |
+| `--no-reuse` | Export the building again, even when nothing changed since the last send. |
 | `--self-check` | Let the editor check the import afterwards and add `checks` to the report. Made for tests. |
 | `--screenshot <file>` | With `--self-check`: the editor saves a picture of the level to this file. Without `--self-check` it is `bad_arguments`. |
 | `--blender <exe>` | Use this Blender for the export instead of the one the setup check chooses. |
@@ -6262,6 +6266,7 @@ Options:
 - `--rotate-x <0|90|180|270>`, `--rotate-y <0|90|180|270>`: turn the model about the X axis and then the Y axis, before `--rotate`. Use them for a model that lies on its back or its side, such as one made with Y up. Default: 0. `assets orient` does the same for an asset already in the library.
 - `--bake-size <pixels>`: the width of a material map that Blender makes by baking, 0 or a power of two from 256 to 8192. Default: 0, which makes each baked map as large as the largest image the material reads (4K stays 4K, 8K stays 8K), and at least 2048 for a material with no image. Only a new import changes an item already in the library.
 - `--no-surface-bake`: a material whose nodes use object or generated coordinates is normally baked over the model's own surface, so the maps look like the material did on the model. With this flag it is baked over the material's own UV square instead, which can look different and gives the warning `material_approximated`.
+- `--allow-missing-images`: go on when an image a material uses cannot be found. The missing image's channel gets a neutral value (mid grey base color, a flat normal, the shader's own value for every other channel) and the warning `image_missing` names the image and the material. Without it the import stops, nothing is added to the library, and the error lists every missing image, so you can find the files and import again. A model is never left with pink surfaces. The app's **Import anyway** button does the same.
 - `--keep-original`: keep a zip after the import. Without it, an imported zip goes to the Windows Recycle Bin. Files and folders you point at are never touched, only zips.
 - `--importer <id>`: use this importer instead of the best match. `assets importers` lists the ids. An unknown id is `not_found`.
 - `--option <key=value>`: an option for the importer. Repeat for several. A dotted key makes nested options, so `maps.*.base_color=<entry>` sets one texture. A value that is valid JSON is read as JSON (`max_texture_size=2048`, `formats=["gltf","fbx"]`), anything else is text. A value without `=` is `invalid_value`. Options you do not give come from the saved ones (see `library integration set`). A material name with a dot in it needs the JSON form (see "Fab zips" below).
@@ -6279,7 +6284,11 @@ Problems with the model are warnings in the top level `warnings` list. The impor
 "warnings":[{"code":"scale_suspicious","message":"The largest side is 0.0090 m, which is very small. The file may use other units. Import with a scale (for example --scale 100)."}]
 ```
 
-Cleanup warning codes: `high_polycount` (more triangles than the limit in the settings), `scale_suspicious` (largest side above 30 m or below 0.02 m), `missing_texture` (a texture file could not be found), `removed_objects` (cameras, lights or empties were removed), `unsupported_object`, `fbx_failed` (`asset.fbx`, which the app uses for the live 3D preview of the asset, could not be written; the asset itself is fine).
+**Everything the source has is kept.** Cleanup reads each material of the model, whatever the source is (BlenderKit, Fab or Megascans, glTF, FBX, OBJ with its MTL, or a `.blend`), and keeps these channels as maps in `asset.blend`, at the size of the source: base color, normal, roughness, metallic, opacity, occlusion, and also glow (`emission`), `height`, `specular` and `specular_tint`, `transmission` (glass), `subsurface` and `subsurface_radius`, `sheen`, `sheen_tint` and `sheen_roughness`, and clear coat (`coat`, `coat_roughness` and `coat_normal`). A channel is listed only when the source sets it to something other than the plain default. The numbers that go with them (glow strength, depth of the height map, index of refraction, subsurface scale) are kept too. The build and the export carry them on to Blender's own material and to the engines. A piece that had no material gets one called `Default`, the plain grey surface Blender itself would show, so it looks as it did in the source.
+
+**Look check.** After the rebuild, Blender renders the model with its original materials and again with the rebuilt ones, with the camera and light of the thumbnail. When they differ clearly, the warning `look_changed` names the materials that differ and the import saves `compare.png` in the asset's folder, the original on the left and the result on the right. The app shows it with the **Compare** button in the Assets window. A model whose look matches has no such file. Anything the maps cannot carry exactly, for example anisotropy, thin film or volume, gives the warning `material_not_exact` with the names. Neither warning stops the import.
+
+Cleanup warning codes: `high_polycount` (more triangles than the limit in the settings), `scale_suspicious` (largest side above 30 m or below 0.02 m), `missing_texture` (a texture file could not be found), `image_missing` (with `--allow-missing-images`: the image a neutral value stands in for), `material_not_exact` (something the maps cannot carry exactly), `look_changed` (the rebuilt look differs from the original, see `compare.png`), `removed_objects` (cameras, lights or empties were removed), `unsupported_object`, `fbx_failed` (`asset.fbx`, which the app uses for the live 3D preview of the asset, could not be written; the asset itself is fine).
 
 Refusals: an ending no importer reads is `invalid_value` and names the endings. Text that is neither a file nor a BlenderKit address is `invalid_value` too. A rotation that is not 0, 90, 180 or 270 is `invalid_value`, and so is a `--bake-size` that is not 0 or a power of two from 256 to 8192. A file that Blender cannot turn into a model is `blender_failed` with the reason. No Blender is `blender_not_found`. No library is `no_library`. Nothing is left in the library after a failed import.
 
@@ -6570,6 +6579,8 @@ Measures an asset again and renders a new thumbnail. Use it when a render failed
 plynth assets thumbnail chair
 ```
 
+It takes `--allow-missing-images` like `assets import`: without it, a refresh that finds a missing image stops and lists the images.
+
 The answer is the asset entry after the refresh.
 
 ### assets rooms
@@ -6728,10 +6739,11 @@ Options:
 - `--class <name>`: what the material is made of, one of the names in "Material classes" below. Default: the `class` of `material.json`, otherwise guessed from the name, tags and groups. An unknown name is `invalid_value` and nothing is imported.
 - `--tile <WxH>`: the real size of one tile in metres, `1.2x0.6`, or one number for a square. From 0.01 to 100. Anything else, such as `0x1`, is `invalid_value`.
 - `--material <name>`: which material to take from a `.blend`. Needed when it holds several.
-- `--map <channel=file>`: use this image for a channel. Repeat. The channels are `base_color`, `normal`, `roughness`, `metallic`, `opacity` and `occlusion`. It beats the file names and `material.json`.
+- `--map <channel=file>`: use this image for a channel. Repeat. The channels are `base_color`, `normal`, `roughness`, `metallic`, `opacity`, `occlusion`, and the extra ones `emission`, `height`, `specular`, `specular_tint`, `transmission`, `subsurface`, `subsurface_radius`, `sheen`, `sheen_tint`, `sheen_roughness`, `coat`, `coat_roughness` and `coat_normal`. It beats the file names and `material.json`.
 - `--value <channel=number>`: use a number from 0 to 1 for roughness, metallic, opacity or occlusion. Repeat. It beats `material.json`.
 - `--normal <auto|opengl|directx>`: the convention of the normal map. `auto` reads `gl` or `dx` from the file name and takes OpenGL when neither is there. DirectX maps get their green channel flipped. Maps are always stored as OpenGL.
 - `--bake-size <pixels>`: the size of images drawn from a `.blend` material that is not plain image textures. Default 0, which follows the largest image the material reads (at least 2048 when it reads none). Otherwise a power of two from 256 to 8192.
+- `--allow-missing-images`: go on when an image the material uses cannot be found, giving that channel a neutral value and a warning. Without it the import stops and the error names the images.
 - `--keep`: keep a zip after the import. Without it the imported zip goes to the Windows Recycle Bin. Files and folders you point at are never touched.
 - `--skip-existing`: when the material's id is taken, skip it instead of making a new id.
 - `--importer <id>`, `--option <key=value>` and `--dry-run`: as for `assets import`. With `--dry-run` and one path the answer is the preview. With several paths it is `{"previews":[...]}` and each preview names its `source`.
@@ -6895,7 +6907,7 @@ With `--no-refresh` no Blender runs: the changed materials are only listed in `n
 
 ### materials thumbnail
 
-Cleans a material again and renders a new thumbnail. Use it after `materials set --tile`, when a render failed, or after you changed an image in the material's folder. It keeps the name, groups and tags. The answer is the material entry. Options: `--blender`, `--quiet`.
+Cleans a material again and renders a new thumbnail. Use it after `materials set --tile`, when a render failed, or after you changed an image in the material's folder. It keeps the name, groups and tags. The answer is the material entry. Options: `--allow-missing-images` (as for `assets import`), `--blender`, `--quiet`.
 
 ```
 plynth materials thumbnail red_brick

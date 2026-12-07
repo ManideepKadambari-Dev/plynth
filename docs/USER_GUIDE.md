@@ -1459,9 +1459,21 @@ Models from different places differ in size, orientation and where their middle 
 - **Transforms are applied.** Every object has its scale and rotation baked in, so nothing is hidden.
 - **One collection, tidy names.** All objects sit in one collection named after the asset id, named in order, such as `chair_01`, `chair_02`.
 - **Cameras, lights and empties are removed.** Objects that hang from them stay where they were.
-- **Textures are copied.** Every picture a model uses is copied into the asset's own `textures` folder and linked by a relative path, so the asset folder is complete on its own. Pictures packed inside a `.blend` are unpacked there. A texture that cannot be found is a warning.
+- **Textures are copied.** Every picture a model uses is copied into the asset's own `textures` folder and linked by a relative path, so the asset folder is complete on its own. Pictures packed inside a `.blend` are unpacked there. A texture that cannot be found stops the import (see "Missing images" below).
+- **Every channel is kept.** Besides base color, normal, roughness, metallic, opacity and occlusion, the model's glow, height, specular, glass (transmission), subsurface, sheen and clear coat are kept as maps, at the size of the source, whether the model came from BlenderKit, Fab or Megascans, glTF, FBX, OBJ or a `.blend`. A TV keeps its glowing screen. A channel is only kept when the source sets it to something other than the plain default.
+- **Every piece has a material.** A piece that had none gets a material called `Default`, the plain grey surface Blender itself would show. It looks as it did in the source.
 
 Your original file is not changed. The cleaned model is saved as `asset.blend` in `Library\assets\items\<id>\`, with `asset.fbx` for the live preview, `thumb.png` and an `info.json` that holds the name, categories, tags and license.
+
+### Missing images
+
+When a model uses a picture that cannot be found, Plynth does not guess. The import stops, nothing is added to the library, and the row in the import list names every missing picture. Find the files, put them beside the model and import again.
+
+If you want the model anyway, press **Import anyway** on the row (or in the box that says which images are missing). The missing picture's channel gets a plain neutral value, a mid grey base color for example, and the asset's details show a warning that names the picture and the material. A model is never left with pink surfaces. The same goes for refreshing a thumbnail. On the command line the flag is `--allow-missing-images`. Imports from the inbox folder always stop.
+
+### The look check and Compare
+
+After the cleanup, Blender renders the model twice, with its original materials and with the ones Plynth rebuilt, from the same side and in the same light. If they look clearly different, the asset gets the warning "The look of the asset changed" with the names of the materials that differ. A **Compare** button then appears in the asset's details. It opens a picture with the original on the left and the imported model on the right, so you can judge it yourself. A model whose look matches has no picture. Anything Plynth cannot carry exactly, for example a thin film or a volume, gets its own warning that names the material. The model is still imported.
 
 ### Import options and Turn upright
 
@@ -1549,7 +1561,7 @@ A count under the controls says how many materials match. Each tile shows the th
 
 ### Material classes
 
-Every material has a class that says what it is made of: metal, wood, stone, brick, concrete, plaster, ceramic, glass, fabric, plastic, ground, light or other. A group says where a material goes, a class says what it is. Engine links make one parent material for each class, so a change to that parent in the engine reaches every material of the class. In the Materials window, pick the class in the **Class** list of the details, and use the class list under the group filter to show one class. In the import screen, **Class** starts on Guess, which takes the class from material.json, else from the name, tags and groups. Materials made before classes existed get a guessed class until you change it.
+Every material has a class that says what it is made of: metal, wood, stone, brick, concrete, plaster, ceramic, glass, fabric, plastic, ground, light or other. A group says where a material goes, a class says what it is. Engine links use the class to tell what a material is made of. In the Materials window, pick the class in the **Class** list of the details, and use the class list under the group filter to show one class. In the import screen, **Class** starts on Guess, which takes the class from material.json, else from the name, tags and groups. Materials made before classes existed get a guessed class until you change it.
 
 ### The thumbnail
 
@@ -1625,9 +1637,16 @@ Plynth matches pictures to maps by their names. It splits a name at `_`, `-`, sp
 | Opacity | opacity, alpha, mask |
 | Occlusion | ao, ambientocclusion, occlusion, ambient |
 | Packed (split into occlusion, roughness and metallic) | arm, orm |
-| Ignored | height, displacement, disp, bump, specular, spec, emission, emissive, emit, preview, thumb, thumbnail |
+| Glow (emission) | emission, emissive, emit, glow |
+| Height | height, displacement, disp, bump |
+| Specular | specular, spec (with `tint`: specular tint) |
+| Glass (transmission) | transmission |
+| Subsurface | subsurface, sss (with `radius`: subsurface radius) |
+| Sheen | sheen (with `tint` or `roughness`: those maps) |
+| Clear coat | coat, clearcoat (with `roughness` or `normal`: those maps) |
+| Ignored | preview, thumb, thumbnail |
 
-`brick_nor_gl.png`, `oak_Roughness.png` and `wood_painted_rgh.png` all match. Height and displacement images are left out, because the build does not use them. A normal map named with `dx` or `directx` is DirectX and gets its green channel flipped. One with `gl` or `opengl` is OpenGL. With neither word it is taken as OpenGL, and bumps that look inverted mean it was DirectX: import again with "DirectX" or `--normal directx`. A material needs a base color, as an image or as a color in `material.json`, or the import fails with "no base color".
+`brick_nor_gl.png`, `oak_Roughness.png` and `wood_painted_rgh.png` all match. Glow, height, specular, glass, subsurface, sheen and clear coat images are kept as maps too, and the build and the engine links use them. A normal map named with `dx` or `directx` is DirectX and gets its green channel flipped. One with `gl` or `opengl` is OpenGL. With neither word it is taken as OpenGL, and bumps that look inverted mean it was DirectX: import again with "DirectX" or `--normal directx`. A material needs a base color, as an image or as a color in `material.json`, or the import fails with "no base color".
 
 Plynth warns, and still imports, when:
 
@@ -2088,7 +2107,34 @@ Build first. The link sends the last build, like Export does. Plynth runs the qu
 
 The building lands in your Unreal project under `Content/Plynth/<building name>/`. Plynth makes the `Plynth` folder when it is not there. A project called "My Flat" gives `Content/Plynth/My_Flat/`. Inside are folders for the meshes, textures, materials and data files. Everything of the building stays in its own folder, so you can find it and delete it as one.
 
-The meshes are named `SM_<building name>`, with collision shapes Unreal reads. The building is also placed in the open level, at the origin. Plynth does not save your level. Unreal marks it as changed, so save it when you are happy.
+The meshes are named `SM_<building name>`, with collision shapes Unreal reads. What several buildings share goes into `Content/Plynth/Library/` instead (see "The shared library in Unreal"). The building is also placed in the open level, at the origin. Plynth does not save your level. Unreal marks it as changed, so save it when you are happy.
+
+### Shell first, then parts
+
+A big building can arrive in two steps. **Send shell** sends only the walls, floors, slabs, ceilings and roofs. Every part (items, set dressing, doors, windows, stairs, railings and the rest) gets an empty slot in the level, an actor with no mesh, named `<building>_<id>`. **Send parts** then fills the slots. A part you swapped for a 3D asset from the library arrives as that asset. A part Plynth made arrives as Plynth's version, which is also what every part falls back to when no asset is set or it cannot fit. **Send to Unreal** does both in one go. The command line is `plynth link unreal send --part shell|parts|all`.
+
+A slot you moved in Unreal stays where you put it. A slot whose part is gone from the plan is removed. When a mesh is placed more than once, for example ten of the same chair, the slots are instances of one mesh, so ten chairs cost one.
+
+### The shared library in Unreal
+
+Everything a building shares with other buildings goes once into `Content/Plynth/Library/`:
+
+| Folder | What is in it |
+|---|---|
+| `Master` | `M_Plynth_Master`, the one master material, and its default textures |
+| `Materials` | One material instance for each library material a building uses, shared by every building |
+| `Assets` | Each library asset a building places, with its collision and its own materials, made once |
+| `Textures` | Every picture, once. Two materials that use the same picture point at the same texture |
+
+A second building that places the same sofa finds it there and sends nothing for it. Plynth recognises an asset or a picture by its content, so changing a library asset sends the new version and leaves the others alone. Your building's own materials stay in its own folder, as instances of the same master. The first send after the update removes the old per building parent materials, class instances and `Textures` folder of a building.
+
+The meshes use **Nanite** at full detail, with nothing reduced, so a heavy library asset costs little to draw. When your project has virtual textures on, every picture of 4096 pixels or more is a virtual texture. Pictures are never made smaller. Each texture gets the settings its job needs: colors are sRGB, normal maps are normal maps, and roughness, metallic, occlusion and the other grey maps are plain data.
+
+The library takes space. **File > Clean library cache...** (or `plynth library cache clean`, with `--dry-run` to only look) removes the exports kept on this computer for library items that are gone or changed. It asks first, and they are made again when a building needs them.
+
+### Reusing what did not change
+
+A build, an export and a send reuse the work that did not change, and give the same result as doing it all again. An export of an unchanged building takes seconds. To make everything again, use **Build > Build everything from scratch** or add `--no-reuse` to `build`, `export` or `link unreal send`.
 
 ### The two choices
 
@@ -2257,23 +2303,23 @@ Some slot names depend on counts that can change. If you add a roof section, the
 
 ## Materials in Unreal Engine
 
-The Unreal Engine link makes real, adjustable materials, not flat copies. Everything below is made inside your Unreal project, under `Content/Plynth/<building name>/Materials/`. Switch **Pack with materials** off and none of it is made.
+The Unreal Engine link makes real, adjustable materials, not flat copies. Everything below is made inside your Unreal project, under `Content/Plynth/<building name>/Materials/` and `Content/Plynth/Library/`. Switch **Pack with materials** off and none of it is made.
 
 ### The materials file
 
 Every export, plain or for a link, writes `export\<Name>_materials.json` beside the FBX files. It lists each Plynth material of the building once, with its class (see "Material classes"), its texture files, whether it is opaque, cut out (masked) or see-through (translucent), whether it shows both sides, and the settings below. It also lists every material slot of the meshes and the material each one shows. It does not belong to Unreal: any engine or script can read it, and a link for another engine makes its materials from the same file. `plynth export slots` prints it. Plynth never reads it back.
 
-### Parents and class instances
+### The master material
 
-Unreal gets three parent materials, `M_Plynth_Opaque`, `M_Plynth_Masked` and `M_Plynth_Translucent`, with every setting and feature below. On top of them, Plynth makes one **class instance** for each class the building uses, for example `MI_Class_Wood`, and one **material instance** for each Plynth material, for example `MI_OakPlanks`, whose parent is its class instance. A material used both on one side and on both sides gets two instances.
+Unreal gets one master material, `M_Plynth_Master`, in `Content/Plynth/Library/Master/`. Every Plynth material is a **material instance** of it, for example `MI_OakPlanks`, in the building's `Materials` folder, or in `Library/Materials` for a material from the library. There are no separate parents for opaque, cut out and see-through materials any more. Whether a material is opaque, cut out or see-through, whether it shows both sides, and its shading (plain, subsurface, clear coat or cloth) are set on the instance itself.
 
-- Plynth sets on a material instance only its textures, its plain values, its size in the world and the glow of light strips. Every other setting is left unset, so the class instance decides.
-- A class instance is made when it is missing and is never changed again. Change it to change every material of that class at once. Delete it and Plynth makes it again with its defaults at the next send.
+- Plynth sets on a material instance its textures, its plain values, its size in the world and the glow of light strips.
 - A material instance you changed is yours. Plynth leaves it as it is, warns that it did, and does not delete it, even when the material is no longer in the building. Change a Plynth value in Plynth and the instance you did not touch is updated.
+- The first send after the update moves a building to the master and removes its old parents and class instances.
 
 ### Settings
 
-Each material has these settings, all at their neutral value from Plynth. Change them in Unreal on the material instance or on its class instance.
+Each material has these settings, all at their neutral value from Plynth. Change them in Unreal on the material instance.
 
 | Setting | What it does |
 |---|---|
@@ -2285,20 +2331,22 @@ Each material has these settings, all at their neutral value from Plynth. Change
 
 ### Feature switches
 
-These are switched off. Turn one on in a material instance, or in a class instance for all its materials, and give it the pictures it needs. Plynth has no picture for them yet, except the glow of light strips.
+Each switch is off until a material needs it. Plynth turns on, by itself, the ones a material's maps ask for, and fills the pictures. You can also turn one on in a material instance and give it the pictures.
 
 | Switch | Parameters it adds |
 |---|---|
-| `UseHeight` | `HeightMap`, `HeightScale`, `ParallaxSteps`: depth in the surface (parallax occlusion). |
-| `UseEmissive` | `UseEmissiveMap`, `EmissiveMap`, `EmissiveColor`, `EmissiveStrength`: a glow. Plynth turns this on by itself for light strips. |
+| `UseHeight`, `UseDisplacement` | `HeightMap`, `HeightScale`, `HeightMidlevel`, `ParallaxSteps` (depth by parallax), and `DisplacementMagnitude`, `DisplacementCenter` (Nanite displacement). Plynth sets the pictures and numbers but leaves both switches off, because depth costs speed. Turn it on for the materials you want. Plynth keeps your choice on later sends. |
+| `UseEmissive` | `UseEmissiveMap`, `EmissiveMap`, `EmissiveColor`, `EmissiveStrength`: a glow, for a TV screen or a light strip. |
+| `UseTransmission` | `UseTransmissionMap`, `TransmissionMap`, `Transmission`, `RefractionIOR` (1.5 for glass): glass that bends what is seen through it. |
+| `UseSubsurface` | `SubsurfaceColor`, `SubsurfaceOpacity`, `SubsurfaceMap`, `SubsurfaceRadiusMap`, `SubsurfaceScale`: light passing into a surface such as leaves, skin or wax. |
+| `UseSheen` | `SheenMap`, `SheenTintMap`, `SheenRoughnessMap`, `Sheen`, `SheenTint`, `SheenRoughness`: the soft edge glow of cloth. |
+| `UseClearCoat` | `ClearCoat`, `ClearCoatRoughness`, `ClearCoatMap`, `ClearCoatRoughnessMap`, `ClearCoatNormalMap`: a glossy layer, for varnish or car paint. |
+| `UseSpecular` | `SpecularMap`, `Specular`: how strong the highlights are. |
 | `UseDetailNormal` | `DetailNormalMap`, `DetailTiling`, `DetailNormalStrength`: a fine normal map laid over the first. |
 | `UseMacroVariation` | `MacroVariationMap`, `MacroScale`, `MacroStrength`: a large soft pattern that breaks up repeats. It has a noise picture ready. |
 | `UsePackedORM` | `ORMMap`: one picture with occlusion in red, roughness in green and metallic in blue, in place of the three. |
-| `UseSubsurface` | `SubsurfaceColor`, `SubsurfaceOpacity`: light passing into a surface such as leaves or wax. |
-| `UseClearCoat` | `ClearCoat`, `ClearCoatRoughness`: a glossy layer, for varnish or car paint. |
-| `UseRefraction` | `RefractionIOR` (1.5 for glass): bends what is seen through glass. Translucent parent only. |
 
-Open a material instance, tick the switch and fill the parameters that appear. Subsurface and clear coat change the material's shading model inside the parent, so they work on the parent that holds them without a second material.
+Open a material instance, tick the switch and fill the parameters that appear. Something a material has that the master cannot show exactly is listed as a warning when you import it, so nothing is lost without a word.
 
 ### Swapping a slot
 
