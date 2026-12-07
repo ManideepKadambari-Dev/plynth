@@ -144,6 +144,14 @@ struct EngineLinkProgress {
     std::string message; // one plain sentence
 };
 
+// One material the engine could not show exactly, with the neutral feature names it left out.
+struct EngineNotExact {
+    std::string material;
+    std::vector<std::string> features;
+
+    bool operator==(const EngineNotExact&) const = default;
+};
+
 // The report of one link run. Also the CLI's result and link_report.json (engineLinkReportToJson).
 struct EngineLinkReport {
     // Ok when delivered, or when skipped. NotFound for no build ("Build the project first."), InUse when a build or
@@ -175,14 +183,6 @@ struct EngineLinkReport {
     // Issue 167: the features a material's one surface model could not show, by instance name; "material_not_exact",
     // written only when not empty.
     std::vector<EngineNotExact> materialNotExact;
-};
-
-// One material the engine could not show exactly, with the neutral feature names it left out.
-struct EngineNotExact {
-    std::string material;
-    std::vector<std::string> features;
-
-    bool operator==(const EngineNotExact&) const = default;
 };
 
 class EngineLink {
