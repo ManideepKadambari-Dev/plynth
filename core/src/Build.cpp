@@ -1049,7 +1049,7 @@ BuiltMaterialsRead readBuiltMaterials(const fs::path& projectFolder)
                 if (const auto problem = mapextras::surfaceFromJson(m["surface_values"], where + "/surface_values", holder)) {
                     throw problem->where;
                 }
-                built.surface = holder.surface;
+                built.surfaceValues = holder.surface;
             }
             if (m.contains("asset")) built.asset = optionalText(m, "asset", where);
             const std::string mode = text(m, "alpha_mode", where);

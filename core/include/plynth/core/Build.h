@@ -240,7 +240,7 @@ struct BuiltMaterial {
     // Issue 167: the extra channels of the material (MaterialMaps.h), absolute, from "maps" of the file, and the
     // numbers that go with them from the entry's "surface_values" ("surface" there is the neutral surface name). Empty when it has none.
     std::map<MapChannel, std::filesystem::path> extraMaps;
-    MaterialSurface surface;
+    MaterialSurface surfaceValues; // not "surface": that is the neutral surface name above
 
     bool operator==(const BuiltMaterial&) const = default;
 };

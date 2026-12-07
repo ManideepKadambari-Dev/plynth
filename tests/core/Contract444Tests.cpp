@@ -486,12 +486,12 @@ TEST_CASE("build materials with extra maps are read and a plain file reads as be
     requireOk(read.status);
     REQUIRE(read.materials.size() == 2);
     CHECK(read.materials[0].extraMaps.empty());
-    CHECK(read.materials[0].surface == MaterialSurface{});
+    CHECK(read.materials[0].surfaceValues == MaterialSurface{});
     CHECK(read.materials[1].extraMaps.size() == 2);
     CHECK(read.materials[1].extraMaps.at(MapChannel::Emission) == pathFromUtf8("C:/t/e.png"));
-    CHECK(read.materials[1].surface.emissionStrength == 6.0);
-    CHECK(read.materials[1].surface.heightScale == 0.03);
-    CHECK(read.materials[1].surface.displacement == "both");
+    CHECK(read.materials[1].surfaceValues.emissionStrength == 6.0);
+    CHECK(read.materials[1].surfaceValues.heightScale == 0.03);
+    CHECK(read.materials[1].surfaceValues.displacement == "both");
     REQUIRE(read.materials[1].emissionColour.has_value());
 }
 
