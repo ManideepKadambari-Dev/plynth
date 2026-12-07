@@ -1,6 +1,6 @@
 """S-R 5 check, run in the one start without factory startup, after Blender loaded its own scripts, the guard
 and the add-ons of the scratch user. Prints what the test compares.
-    blender -b -t 6 --offline-mode --disable-autoexec --python sr5_check.py
+    blender -b -t 4 --offline-mode --disable-autoexec --python sr5_check.py
 """
 import sys
 

@@ -2,7 +2,7 @@
 each way the fetch closes an operator holds in Blender 5.2, and whether the seal of the fetch guard
 (blender/guard/startup/plynth_fetch_guard.py) proves itself. Prints one "SR3B <name>: <answer>" line for each
 answer. Nothing here reaches another computer.
-    blender -b -t 6 --offline-mode --factory-startup --python sr3b_operator_closes.py --
+    blender -b -t 4 --offline-mode --factory-startup --python sr3b_operator_closes.py --
         <work> <fake add-ons> <guard file>
 PLYNTH_FETCH_PRIVATE names the work folder, where every marker is written, so the guard allows them.
 SR3B_PROBE_MARKER is written by the test add-on sr3b_probe_addon when it registers. FAKE_BK_EVENTS names a file

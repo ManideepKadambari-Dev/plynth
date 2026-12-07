@@ -112,7 +112,7 @@ def make_config(folder, signed_out=False, disabled=False, missing=False, blender
     if not exe:
         raise RuntimeError("Blender was not found. Pass --blender or set PLYNTH_BLENDER.")
     options = {"signed_out": signed_out, "disabled": disabled or missing, "download": os.path.join(folder, "download")}
-    command = [exe, "-b", "-t", "6", "--offline-mode", "--python", os.path.abspath(__file__), "--", "--apply",
+    command = [exe, "-b", "-t", "4", "--offline-mode", "--python", os.path.abspath(__file__), "--", "--apply",
                json.dumps(options)]
     env = child_env(folder)
     done = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

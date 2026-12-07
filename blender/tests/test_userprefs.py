@@ -183,7 +183,7 @@ class Fixture:
         env = private_env(self.root)
         env.update({"PLYNTH_FIXTURE": json.dumps(spec), MARKER_VARIABLE: self.marker})
         done = subprocess.run(
-            [bpy.app.binary_path, "-t", "6", "--offline-mode", "--background", "--factory-startup", "-noaudio",
+            [bpy.app.binary_path, "-t", "4", "--offline-mode", "--background", "--factory-startup", "-noaudio",
              "--python-exit-code", "3", "--python", script],
             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
         text = done.stdout.decode("utf-8", "replace")

@@ -200,7 +200,7 @@ def _run_low(command, env, cwd, timeout):
 
 # Starts the stand-in Blender with the fixed safe options of Blender first. low starts it at low integrity.
 def run_child(env, arguments, cwd, timeout, low=False):
-    command = [sys.executable, "-I", "-X", "utf8", STAND_IN, "-b", "-t", "6", "--offline-mode"] + arguments
+    command = [sys.executable, "-I", "-X", "utf8", STAND_IN, "-b", "-t", "4", "--offline-mode"] + arguments
     if low:
         return _run_low(command, env, cwd, timeout)
     return subprocess.run(command, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,

@@ -1,6 +1,6 @@
 """S-R 1 to 4, 8 and 9, run by test_blender_background_rules in a scratch background Blender. Prints one
 "SR<n> <name>: <answer>" line for each behavior. Nothing here reaches another computer.
-    blender -b -t 6 --offline-mode --factory-startup --python sr_rules.py -- <scratch folder>
+    blender -b -t 4 --offline-mode --factory-startup --python sr_rules.py -- <scratch folder>
 """
 import os
 import sys

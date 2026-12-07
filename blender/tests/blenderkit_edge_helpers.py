@@ -1,7 +1,7 @@
 """Fetches in real child Blenders with the fake add-on, the fake helper and the fetch guard, for the few
 BlenderKit tests that need real Blender. They run on the owner's PC only, one file at a time:
     blender -b --factory-startup --python tests/run_tests.py -- <test file>
-Every child gets child_env, six threads and no online access. run_blender is the one place that starts a
+Every child gets child_env, four threads and no online access. run_blender is the one place that starts a
 child. The rig of the plain tests (tests/plain/fetch_rig.py) gives the items, the low label and the helper.
 """
 import concurrent.futures
@@ -31,7 +31,7 @@ MATERIAL = fetch_rig.MATERIAL
 # Runs Blender in a scratch environment with the fixed safe options before any script. low starts it at low
 # integrity, as core does for a fetch.
 def run_blender(env, arguments, timeout=200, low=False):
-    command = [bpy.app.binary_path, "-b", "-t", "6", "--offline-mode"] + arguments
+    command = [bpy.app.binary_path, "-b", "-t", "4", "--offline-mode"] + arguments
     if low:
         return fetch_rig._run_low(command, env, env["USERPROFILE"], timeout)
     return subprocess.run(command, env=env, cwd=env["USERPROFILE"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
