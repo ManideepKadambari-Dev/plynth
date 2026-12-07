@@ -617,8 +617,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // The worker writes the parts file itself, since it knows each placement's matrix.
     if (out.parts) {
         if (!fs::is_regular_file(staging / pathFromUtf8(out.parts->file), ec)) {
-            report.status = fail(ErrorCode::BlenderFailed, "Blender did not write " + out.parts->file + ".
-The log is in " + pathToUtf8(report.logFile));
+            report.status = fail(ErrorCode::BlenderFailed, "Blender did not write " + out.parts->file + ".\nThe log is in " + pathToUtf8(report.logFile));
             finish(true);
             return report;
         }
