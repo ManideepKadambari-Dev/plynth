@@ -1,3 +1,4 @@
+import json
 import os
 import re
 
@@ -204,6 +205,9 @@ def copy_asset(ctx, floor, asset_id, collection, name, hidden_parts, entries):
         joined.data.name = name
         ctx.state.setdefault("item_objects", []).append(
             {"name": joined.name, "slots": [m.name if m else "" for m in joined.data.materials]})
+        joined["plynth_variant_hidden"] = json.dumps(sorted(hidden_parts))
+        joined["plynth_variant_materials"] = json.dumps(
+            sorted([entry["slot"], entry["material"]] for entry in entries if entry.get("material")))
     return joined
 
 

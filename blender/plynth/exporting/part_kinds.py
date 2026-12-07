@@ -21,3 +21,24 @@ def is_part(kind):
 # Returns the kind the parts file writes for a part's kind.
 def parts_file_kind(kind):
     return kind if kind in NAMED_PART_KINDS else "part"
+
+
+FNV_START = 14695981039346656037
+FNV_STEP = 1099511628211
+VARIANT_DIGITS = 6
+
+
+# Returns the name core gives a variant (EngineLibrary.h libraryVariantName): empty for the plain asset, else 6 hex
+# digits of the FNV-1a hash of its hidden parts and its slot materials. hidden is a list of part names, materials a
+# list of (slot material name, library material id) pairs.
+def variant_name(hidden, materials):
+    hidden = sorted(hidden)
+    materials = sorted(materials)
+    if not hidden and not materials:
+        return ""
+    text = "hidden" + "".join("|" + part for part in hidden) + "|materials"
+    text += "".join("|%s=%s" % (slot, material) for slot, material in materials)
+    value = FNV_START
+    for byte in text.encode("utf-8"):
+        value = ((value ^ byte) * FNV_STEP) & 0xFFFFFFFFFFFFFFFF
+    return ("%016x" % value)[:VARIANT_DIGITS]

@@ -36,53 +36,97 @@ def slot_count(meshes):
     return len(names)
 
 
+# Counts the triangles of the meshes of an asset.
+def triangle_count(meshes):
+    total = 0
+    for source in meshes:
+        source.data.calc_loop_triangles()
+        total += len(source.data.loop_triangles)
+    return total
+
+
+# Returns the variant of a real copy of an asset from the properties the build left on it: (hidden part names,
+# [(slot material name, library material id)]).
+def copy_variant(obj):
+    hidden = json.loads(obj.get("plynth_variant_hidden") or "[]")
+    materials = [tuple(pair) for pair in json.loads(obj.get("plynth_variant_materials") or "[]")]
+    return hidden, materials
+
+
+# Returns every library placement of the scene as a dictionary: the object that placed it (an empty that
+# instances the asset's collection, or the real copy the build made for an asset with its own look, a stair
+# asset or a part asset), its asset, kind, group, hidden parts, slot materials, mesh count of slots and triangles.
+# The real copies carry their variant in properties the build set (assets.copy_asset).
+def library_placements(ctx, empties):
+    groups = ctx.params["groups"]
+    found = []
+    for empty in empties:
+        kind = empty.get("plynth_kind")
+        if not part_kinds.is_part(kind) or kind == "stair":
+            continue
+        group = group_of(groups, kind, empty.get("plynth_id") or None)
+        if group is None:
+            continue
+        meshes = asset_meshes(empty.instance_collection)
+        found.append({"object": empty, "asset": empty.get("plynth_asset") or empty.instance_collection.name,
+                      "kind": kind, "group": group, "hidden": [], "materials": [], "slots": slot_count(meshes),
+                      "triangles": triangle_count(meshes)})
+    for obj in bpy.data.objects:
+        if obj.type != "MESH" or not obj.get("plynth_asset") or obj.get("plynth_generator"):
+            continue
+        kind = obj.get("plynth_kind")
+        if obj.get("plynth_variant_hidden") is None or not part_kinds.is_part(kind):
+            continue
+        group = group_of(groups, kind, obj.get("plynth_id") or None)
+        if group is None:
+            continue
+        hidden, materials = copy_variant(obj)
+        obj.data.calc_loop_triangles()
+        found.append({"object": obj, "asset": obj["plynth_asset"], "kind": kind, "group": group, "hidden": hidden,
+                      "materials": materials, "slots": slot_count([obj]), "triangles": len(obj.data.loop_triangles)})
+    return found
+
+
 # Takes every placement of a library asset out of the scene, with shaping.parts_apart on: items, set dressing,
-# door and window assets, railing assets and part assets, each also when its asset is placed only once. The
+# door and window assets, railing assets, stair assets and part assets, each also when its asset is placed only
+# once and each also when it is a real copy with its own look. A copy's variant (its hidden parts and slot
+# materials) names its own library entry: asset plus the variant name core makes from the same words. The
 # placements are kept in ctx.state["part_records"] for the parts file, every one a slot of the asset's shared
 # mesh. A placement that turns the asset inside out keeps its matrix, so the engine places the same shared mesh
-# with a negative scale and the library needs no mirrored mesh. The placing empties and their world collision go;
-# the engine's library supplies the mesh and its hulls. A copy of an asset with its own look, a stair or any other real mesh stays a Plynth-made part.
+# with a negative scale and the library needs no mirrored mesh. The placing objects and their world collision go;
+# the engine's library supplies the mesh and its hulls. What has no asset stays a Plynth-made part.
 def run(ctx):
     ctx.state["part_records"] = []
     ctx.state["parts_output"] = None
     if not parts_apart(ctx):
         return
     bpy.context.view_layer.update()
-    groups = ctx.params["groups"]
     empties = placing_empties()
     ctx.state["item_output"] = list_items(ctx, empties, set())
-    usable = {}
-    for empty in empties:
-        kind = empty.get("plynth_kind")
-        if kind == "stair" or not part_kinds.is_part(kind):
-            continue
-        group = group_of(groups, kind, empty.get("plynth_id") or None)
-        if group is None:
-            continue
-        asset = empty.get("plynth_asset") or empty.instance_collection.name
-        usable.setdefault(asset, []).append((empty, kind, group))
+    placed = library_placements(ctx, empties)
     records = {}
-    for asset in sorted(usable):
-        found = usable[asset]
-        meshes = asset_meshes(found[0][0].instance_collection)
-        triangles = 0
-        for source in meshes:
-            source.data.calc_loop_triangles()
-            triangles += len(source.data.loop_triangles)
-        base = pascal(asset) or sanitize(asset) or "Asset"
-        for empty, kind, group in found:
-            written_kind = part_kinds.parts_file_kind(kind)
-            key = (asset, written_kind)
-            if key not in records:
-                records[key] = {"mesh": base, "asset": asset, "kind": written_kind,
-                                "library": {"asset": asset, "variant": ""}, "mirrored": False,
-                                "slots": slot_count(meshes), "triangles": triangles, "placements": []}
-            records[key]["placements"].append({"id": placement_id(empty, kind), "group": group,
-                                               "matrix": rules.flatten(matrix_rows(empty))})
-    remove_placements([empty for found in usable.values() for empty, _, _ in found])
-    for entry in records.values():
-        entry["placements"].sort(key=lambda p: (p["id"] or "", p["matrix"]))
+    variants = {}
+    for entry in placed:
+        variant = part_kinds.variant_name(entry["hidden"], entry["materials"])
+        base = pascal(entry["asset"]) or sanitize(entry["asset"]) or "Asset"
+        written_kind = part_kinds.parts_file_kind(entry["kind"])
+        key = (entry["asset"], variant, written_kind)
+        variants[(entry["asset"], variant)] = entry
+        if key not in records:
+            records[key] = {"mesh": base + ("_" + variant if variant else ""), "asset": entry["asset"],
+                            "kind": written_kind, "library": {"asset": entry["asset"], "variant": variant},
+                            "mirrored": False, "slots": entry["slots"], "triangles": entry["triangles"],
+                            "placements": []}
+        obj = entry["object"]
+        records[key]["placements"].append({"id": placement_id(obj, entry["kind"]), "group": entry["group"],
+                                           "matrix": rules.flatten(matrix_rows(obj))})
+    remove_placements([entry["object"] for entry in placed])
+    for record in records.values():
+        record["placements"].sort(key=lambda p: (p["id"] or "", p["matrix"]))
     ctx.state["part_records"] = [records[key] for key in sorted(records)]
+    ctx.state["part_variants"] = {key: {"hidden_parts": sorted(entry["hidden"]),
+                                        "materials": dict(entry["materials"])}
+                                  for key, entry in variants.items()}
 
 
 # Writes the parts file beside the group files, when the job asks for parts apart and the files were written:
@@ -104,9 +148,12 @@ def write(ctx):
     with open(target, "w", encoding="utf-8") as handle:
         json.dump(document, handle, indent=2)
         handle.write("\n")
+    variants = ctx.state.get("part_variants", {})
     seen = sorted({(r["asset"], r["library"]["variant"]) for r in records})
     ctx.state["parts_output"] = {"file": file_name, "placements": sum(len(r["placements"]) for r in records),
-                                 "assets": [{"asset": a, "variant": v, "hidden_parts": [], "materials": {}}
+                                 "assets": [{"asset": a, "variant": v,
+                                             "hidden_parts": variants.get((a, v), {}).get("hidden_parts", []),
+                                             "materials": variants.get((a, v), {}).get("materials", {})}
                                             for a, v in seen]}
 
 

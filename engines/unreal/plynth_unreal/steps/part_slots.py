@@ -25,7 +25,8 @@ def short_name(mesh, library):
 # Returns the package path of the shared mesh of a library asset: SM_<AssetPascal>[_<variant>] in the asset's
 # folder of the shared library (core EngineLibrary.h).
 def library_mesh_path(ctx, mesh, library):
-    base = mesh
+    variant = library["variant"]
+    base = mesh[:-len(variant) - 1] if variant and mesh.endswith("_" + variant) else mesh
     name = "SM_" + base + ("_" + library["variant"] if library["variant"] else "")
     return "%s/%s/%s" % (ctx.library_assets_folder, base, name)
 

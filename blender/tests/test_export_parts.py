@@ -72,6 +72,29 @@ class PartsStepTests(helpers.TempFolderTest):
         signs = sorted(matrix_of(p["matrix"]).determinant() < 0.0 for p in records[0]["placements"])
         self.assertEqual(signs, [False, True])
 
+    # A real copy with its own look becomes a slot of its own library entry, named by its variant, and a stair
+    # asset copy and a part asset copy are slots too.
+    def test_copies_with_a_look_are_variant_slots(self):
+        sh.start_scene()
+        sh.add_asset("chair")
+        for name, kind, plan_id in (("chair_i1", "item", "i1"), ("chair_s1", "stair", "s1")):
+            sh.place(name, "chair", kind, plan_id)
+        bpy.context.view_layer.update()
+        copy = bpy.data.objects.new("chair_i9", bpy.data.objects["chair_seat"].data.copy())
+        bpy.context.scene.collection.objects.link(copy)
+        copy["plynth_asset"] = "chair"
+        copy["plynth_kind"] = "item"
+        copy["plynth_id"] = "i9"
+        copy["plynth_variant_hidden"] = '["chair_leg"]'
+        copy["plynth_variant_materials"] = '[["Fabric", "oak_planks"]]'
+        records = self.run_step().state["part_records"]
+        variants = {r["library"]["variant"] for r in records}
+        self.assertEqual(len(variants), 2)
+        self.assertIn("", variants)
+        named = [r for r in records if r["library"]["variant"]][0]
+        self.assertEqual(named["mesh"], "Chair_" + named["library"]["variant"])
+        self.assertIsNone(bpy.data.objects.get("chair_i9"))
+
     # The shell objects stay where they are.
     def test_shell_stays(self):
         self.make()

@@ -42,6 +42,19 @@ class PartKindTests(unittest.TestCase):
         self.assertEqual(kinds.parts_file_kind("door"), "door")
         self.assertEqual(kinds.parts_file_kind("column"), "part")
 
+    # The variant name is empty for the plain asset and 6 hex digits of the FNV-1a hash of the words core uses.
+    def test_variant_name(self):
+        self.assertEqual(kinds.variant_name([], []), "")
+        name = kinds.variant_name(["sofa_02"], [("Fabric", "oak_planks")])
+        self.assertEqual(len(name), 6)
+        self.assertEqual(name, kinds.variant_name(["sofa_02"], [("Fabric", "oak_planks")]))
+        self.assertNotEqual(name, kinds.variant_name([], [("Fabric", "oak_planks")]))
+        value = 14695981039346656037
+        for byte in b"hidden|sofa_02|materials|Fabric=oak_planks":
+            value = ((value ^ byte) * 1099511628211) % (1 << 64)
+        self.assertEqual(name, ("%016x" % value)[:6])
+        self.assertEqual(kinds.variant_name(["b", "a"], []), kinds.variant_name(["a", "b"], []))
+
 
 if __name__ == "__main__":
     unittest.main()
