@@ -57,11 +57,43 @@ void MainWindow::packProjectDialog()
 // written; unpack only plans.
 void MainWindow::showPackDialogForCheck(const QString& kind)
 {
+    delete checkPackDialog_.data();
+    if (kind == QStringLiteral("missing-images")) {
+        auto* box = new QMessageBox(this);
+        fillMissingImagesBox(*box, {QStringLiteral("wood_color.png"), QStringLiteral("wood_normal.png")});
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        checkPackDialog_ = box;
+        box->show();
+        return;
+    }
     if (!doc_.hasFolder() || !host_->hasLibrary()) {
         statusBar_->showMessage(tr("Open a saved project and set a library folder first."));
         return;
     }
-    delete checkPackDialog_.data();
+    if (kind == QStringLiteral("clean-cache")) {
+        const plynth::LibraryCacheClean plan = plynth::cleanEngineLibraryCache(host_->paths(), doc_.project(), true);
+        if (!plan.status.ok()) {
+            statusBar_->showMessage(fromCore(plan.status.message));
+            return;
+        }
+        auto* box = new QMessageBox(this);
+        box->setWindowTitle(tr("Clean library cache"));
+        if (plan.removed == 0) {
+            box->setIcon(QMessageBox::Information);
+            box->setText(tr("Nothing to remove. %1 cached exports are in use.").arg(plan.kept));
+            box->setStandardButtons(QMessageBox::Ok);
+        } else {
+            box->setIcon(QMessageBox::Question);
+            box->setText(tr("Remove %1 cached exports (%2)? They are made again when a building needs them. %3 are kept.")
+                             .arg(plan.removed).arg(QLocale().formattedDataSize(plan.bytes)).arg(plan.kept));
+            box->setStandardButtons(QMessageBox::Yes | QMessageBox::Cancel);
+            box->setDefaultButton(QMessageBox::Cancel);
+        }
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        checkPackDialog_ = box;
+        box->show();
+        return;
+    }
     if (kind == QStringLiteral("unpack")) {
         const plynth::UnpackPlan plan = plynth::planUnpack(doc_.folder(), host_->paths());
         if (!plan.status.ok()) {
