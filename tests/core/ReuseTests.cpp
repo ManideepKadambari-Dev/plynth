@@ -45,8 +45,16 @@ Json withoutTimes(Json json)
     return json;
 }
 
-// Every regular file under a folder, by relative name, with its content, except the named files.
-std::map<std::string, std::string> contentsOf(const fs::path& folder, const std::vector<std::string>& skip)
+// Replaces every copy of a text inside another text.
+void replaceAll(std::string& text, const std::string& from, const std::string& to)
+{
+    if (from.empty()) return;
+    for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) text.replace(at, from.size(), to);
+}
+
+// Every regular file under a folder, by relative name, with its content, except the named files. The test folder's own path is
+// written as a mark in the content, because a fake Blender file may hold absolute paths and two runs use two folders.
+std::map<std::string, std::string> contentsOf(const fs::path& folder, const fs::path& testFolder, const std::vector<std::string>& skip)
 {
     std::map<std::string, std::string> out;
     std::error_code ec;
@@ -58,7 +66,11 @@ std::map<std::string, std::string> contentsOf(const fs::path& folder, const std:
         }
         bool skipped = false;
         for (const std::string& s : skip) skipped = skipped || name == s || name.rfind(s + "/", 0) == 0;
-        if (!skipped) out[name] = readTextFile(entry.path());
+        if (skipped) continue;
+        std::string content = readTextFile(entry.path());
+        const std::u8string generic = testFolder.generic_u8string();
+        replaceAll(content, std::string(generic.begin(), generic.end()), "<test>");
+        out[name] = std::move(content);
     }
     return out;
 }
@@ -84,7 +96,7 @@ struct BuildReuseFixture {
     // The files of the build folder that a build leaves, without the files that hold times and ids.
     std::map<std::string, std::string> outputs() const
     {
-        return contentsOf(buildFolder(), {"build.json", "job.json", "result.json", "progress.json", "blender.log", "build-prints.json",
+        return contentsOf(buildFolder(), tmp.path(), {"build.json", "job.json", "result.json", "progress.json", "blender.log", "build-prints.json",
                                            "build-files.json", "cache"});
     }
 
@@ -115,7 +127,7 @@ struct ExportReuseFixture {
     int jobs() const { return jobsSeen(blenderFolder); }
 
     // Everything in the export folder except the report and the prints.
-    std::map<std::string, std::string> outputs() const { return contentsOf(exportDir(), {"export_report.json", "export-prints.json"}); }
+    std::map<std::string, std::string> outputs() const { return contentsOf(exportDir(), tmp.path(), {"export_report.json", "export-prints.json"}); }
 
     Json report() const { return withoutTimes(Json::parse(readTextFile(exportDir() / "export_report.json"))); }
 
@@ -340,6 +352,7 @@ TEST_CASE("a kept export gives the same output as an export made again", "[core]
     const auto strip = [](Json report) {
         report.erase("log_file");
         report.erase("report_file");
+        report.erase("materials_file");
         report.erase("outputs");
         return report;
     };

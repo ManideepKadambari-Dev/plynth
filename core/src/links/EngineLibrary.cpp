@@ -248,7 +248,7 @@ ImageFacts imageFacts(const fs::path& file)
     unsigned char head[26] = {};
     in.read(reinterpret_cast<char*>(head), sizeof head);
     const auto big = [&](int at) { return (head[at] << 24) | (head[at + 1] << 16) | (head[at + 2] << 8) | head[at + 3]; };
-    if (in.gcount() >= 26 && head[0] == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G') {
+    if (in.gcount() >= 25 && head[0] == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G') {
         facts.width = big(16);
         facts.height = big(20);
         facts.bits = head[24] == 16 ? 16 : 8;
