@@ -17,20 +17,23 @@ SMOOTH_ANGLE = math.radians(20.0)
 SIDE_FACES = (0, 1)
 
 
-# Splits every wall face with more than four corners into triangles chosen for their shape, so no long thin
-# triangle runs across a flat wall, and unfolds the sliver triangles a point kept on a straight edge leaves. The
-# cuts leave large faces with a bridged hole, and the viewers that read the FBX cannot fill those correctly, so a
-# wall face can vanish there. Then the faces of curved walls are shaded smooth, and every face whose UVs are flat
-# gets new ones: a rounded corner piece can have usable UVs as a whole and still leave one of its triangles flat.
+# Welds the near point pairs the bevel leaves (clean_faces.welded), then splits every wall face with more than four
+# corners into triangles chosen for their shape, so no long thin triangle runs across a flat wall, and unfolds the
+# sliver triangles a point kept on a straight edge leaves. The cuts leave large faces with a bridged hole, and the
+# viewers that read the FBX cannot fill those correctly, so a wall face can vanish there. Then the faces of curved walls
+# are shaded smooth, and every face whose UVs are flat gets new ones: a rounded corner piece can have usable UVs as a
+# whole and still leave one of its triangles flat.
 def run(ctx):
     curved = curved_walls(ctx)
     for floor_id, walls in ctx.state.get("walls_objects", {}).items():
-        bm = bmesh.new()
-        bm.from_mesh(walls.data)
-        changed = False
+        bm = clean_faces.welded(walls.data)
+        changed = bm is not None
+        if bm is None:
+            bm = bmesh.new()
+            bm.from_mesh(walls.data)
         big = [face for face in bm.faces if len(face.verts) > MAX_SIDES]
         if big:
-            bmesh.ops.triangulate(bm, faces=big, quad_method="BEAUTY", ngon_method="BEAUTY")
+            clean_faces.triangulate_fair(bm, big)
             bm.normal_update()
             clean_faces.unfold_slivers(bm)
             changed = True
