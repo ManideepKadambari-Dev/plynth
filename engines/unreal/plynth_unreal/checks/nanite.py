@@ -1,10 +1,12 @@
 from .. import mesh_settings, ue
+from ..check_cache import settings_of
 from ..registry import check
 
 
 # Checks every mesh of the job without a translucent slot has Nanite on (off for all when the quality target
 # turns it off) and none has more slots than Nanite takes.
-@check("nanite", 35)
+@check("nanite", 35, inputs=lambda ctx: (ctx.job_mesh_paths(), [settings_of(ctx), [
+    [asset["asset"], asset["translucent"]] for _, asset in ctx.group_assets()]]))
 def run(ctx):
     flagged = set(ctx.mesh_path(asset["asset"]) for _, asset in ctx.group_assets() if asset["translucent"])
     problems = []

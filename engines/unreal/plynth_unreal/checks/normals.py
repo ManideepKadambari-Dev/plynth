@@ -3,6 +3,7 @@ import math
 import unreal
 
 from .. import ue
+from ..check_cache import settings_of
 from ..registry import check
 
 # The most triangles read in all, so a big building keeps the check quick.
@@ -12,7 +13,7 @@ DEGENERATE_AREA = 1.0e-6
 
 
 # Checks no mesh lacks triangles or normals, and counts degenerate triangles in the imported mesh data.
-@check("normals", 20)
+@check("normals", 20, inputs=lambda ctx: (ctx.all_mesh_paths(), settings_of(ctx)))
 def run(ctx):
     failures = []
     warnings = []

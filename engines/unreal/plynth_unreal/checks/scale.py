@@ -1,4 +1,5 @@
 from .. import ue
+from ..check_cache import settings_of
 from ..registry import check
 
 TOLERANCE_CM = 0.5
@@ -13,7 +14,8 @@ SITE_REACH = 2.0
 
 
 # Checks the imported meshes have the size and place the walls' expected bounds give, in centimetres.
-@check("scale", 10)
+@check("scale", 10, inputs=lambda ctx: ([ctx.mesh_path(asset["asset"]) for _, asset in ctx.group_assets()], [
+    settings_of(ctx), ctx.job["checks"]["expected_bounds"], [mesh["group"] for mesh, _ in ctx.group_assets()]]))
 def run(ctx):
     bounds = ctx.job["checks"]["expected_bounds"]
     if bounds is None:

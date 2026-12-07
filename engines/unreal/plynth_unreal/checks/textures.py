@@ -1,10 +1,13 @@
 from .. import texture_settings, ue
+from ..check_cache import settings_of
 from ..registry import check
 
 
 # Checks every texture of the materials file exists with its channel's compression and sRGB, and that a send
 # without Pack with materials left no texture asset in the building folder.
-@check("textures", 40)
+@check("textures", 40, inputs=lambda ctx: None if not ctx.pack else (
+    [ctx.texture_folder + "/" + texture["asset"] for texture in ctx.texture_list],
+    [settings_of(ctx), ctx.texture_list]))
 def run(ctx):
     if not ctx.pack:
         left = [path for path in ue.list_folder(ctx.content_path) if texture_settings.is_texture(ue.load(path))]

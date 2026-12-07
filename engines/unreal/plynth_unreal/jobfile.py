@@ -128,7 +128,7 @@ def plain_file(name, where):
 
 # Checks the whole job.
 def validate(job):
-    optional = ("quality",) if isinstance(job, dict) and "quality" in job else ()
+    optional = tuple(name for name in ("quality", "reuse") if isinstance(job, dict) and name in job)
     keys(job, "the job", TOP_KEYS + optional)
     if job["format"] != JOB_FORMAT:
         fail("format", "is not %s" % JOB_FORMAT)
@@ -158,8 +158,10 @@ def validate(job):
         text(name, "data_files[%d]" % index, DATA_FILE)
         plain_file(name, "data_files[%d]" % index)
     validate_level(job["level"])
-    if optional:
+    if "quality" in optional:
         validate_quality(job["quality"])
+    if "reuse" in optional:
+        boolean(job["reuse"], "reuse")
     validate_checks(job["checks"])
     text(job["result_file"], "result_file", min_length=1)
     if not os.path.isdir(job["source_folder"]):
