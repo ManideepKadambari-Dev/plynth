@@ -257,6 +257,9 @@ TEST_CASE("the version 1 job schema is kept for older fixtures", "[core][link][u
     JobFixture f;
     nlohmann::json old = f.job();
     old["version"] = 1;
+    old.erase("send");
+    old.erase("library");
+    old.erase("parts");
     old.erase("materials_file");
     old.erase("instances");
     old["level"].erase("starter_level");
