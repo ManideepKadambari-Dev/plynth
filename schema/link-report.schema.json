@@ -46,6 +46,7 @@
     "parts": { "description": "Issue 169: what this run delivered, shell and parts. Written only when something was.", "type": "array", "minItems": 1, "items": { "enum": ["shell", "parts"] } },
     "library_made": { "description": "Issue 168: cached library exports made by this run. Written only when above 0.", "type": "integer", "minimum": 1 },
     "library_reused": { "description": "Issue 168: cached library exports taken from the cache. Written only when above 0.", "type": "integer", "minimum": 1 },
+    "material_not_exact": { "description": "Issue 167: materials the engine could not show exactly, with the neutral feature names left out. Written only when there are some.", "type": "array", "minItems": 1, "items": { "type": "object", "required": ["material", "features"], "additionalProperties": false, "properties": { "material": { "type": "string" }, "features": { "type": "array", "items": { "type": "string" } } } } },
     "export": { "description": "The prepare step's report, in the form of export-report.schema.json, or null when it did not run.", "oneOf": [ { "type": "object" }, { "type": "null" } ] },
     "assets": { "type": "array", "items": { "type": "object", "required": ["path", "kind", "action"], "properties": { "path": { "type": "string" }, "kind": { "type": "string" }, "action": { "type": "string" } } } },
     "actors": { "type": "array", "items": { "type": "object", "required": ["label", "asset", "action"], "properties": { "label": { "type": "string" }, "asset": { "type": "string" }, "action": { "type": "string" } } } },

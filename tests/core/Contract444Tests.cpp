@@ -658,6 +658,27 @@ TEST_CASE("the link report writes parts and library counts only when there are s
     CHECK(read.report.libraryReused == 0);
 }
 
+TEST_CASE("the link report lists the materials the engine could not show exactly only when there are some", "[core][contract444][json][materialdescription]")
+{
+    EngineLinkReport report;
+    report.link = "unreal";
+    report.jobId = "link-3f9a07c1";
+    CHECK_FALSE(engineLinkReportToJson(report).contains("material_not_exact"));
+
+    report.materialNotExact = {{"MI_Velvet", {"sheen", "clear_coat"}}};
+    const Json json = engineLinkReportToJson(report);
+    CHECK(json["material_not_exact"][0]["material"] == "MI_Velvet");
+    CHECK(json["material_not_exact"][0]["features"] == Json::array({"sheen", "clear_coat"}));
+    CHECK(schemaProblem("link-report.schema.json", json).empty());
+
+    plynth::test::TempDir tmp("contract444-not-exact");
+    const fs::path file = linkFolder(tmp.path(), "unreal") / pathFromUtf8(kLinkReportFileName);
+    writeText(file, json.dump(2));
+    const EngineLinkReportRead read = readEngineLinkReport(tmp.path(), "unreal");
+    requireOk(read.status);
+    CHECK(read.report.materialNotExact == report.materialNotExact);
+}
+
 TEST_CASE("the build and export reports keep the last result only when they say so", "[core][contract444][json]")
 {
     BuildReport build;

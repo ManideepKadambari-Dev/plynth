@@ -172,6 +172,17 @@ struct EngineLinkReport {
     std::vector<std::string> parts;   // what this run delivered: "shell", "parts"; link_report.json "parts"
     int libraryMade = 0;              // cached library exports made by this run; "library_made"
     int libraryReused = 0;            // "library_reused"
+    // Issue 167: the features a material's one surface model could not show, by instance name; "material_not_exact",
+    // written only when not empty.
+    std::vector<EngineNotExact> materialNotExact;
+};
+
+// One material the engine could not show exactly, with the neutral feature names it left out.
+struct EngineNotExact {
+    std::string material;
+    std::vector<std::string> features;
+
+    bool operator==(const EngineNotExact&) const = default;
 };
 
 class EngineLink {

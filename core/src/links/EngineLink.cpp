@@ -515,6 +515,11 @@ Json engineLinkReportToJson(const EngineLinkReport& report)
     if (!report.parts.empty()) json["parts"] = report.parts;
     if (report.libraryMade > 0) json["library_made"] = report.libraryMade;
     if (report.libraryReused > 0) json["library_reused"] = report.libraryReused;
+    if (!report.materialNotExact.empty()) {
+        Json list = Json::array();
+        for (const EngineNotExact& n : report.materialNotExact) list.push_back(Json{{"material", n.material}, {"features", n.features}});
+        json["material_not_exact"] = std::move(list);
+    }
     json["export"] = report.exported.jobId.empty() && report.exported.status.ok() ? Json(nullptr) : exportReportToJson(report.exported);
     Json assets = Json::array();
     for (const EngineAssetResult& a : report.assets) assets.push_back(Json{{"path", a.path}, {"kind", a.kind}, {"action", a.action}});
@@ -631,6 +636,19 @@ EngineLinkReportRead readEngineLinkReport(const fs::path& projectFolder, std::st
             if (!json.contains(key)) continue;
             if (!json[key].is_number_integer() || json[key].get<long long>() < 0) throw std::string("/") + key;
             *field = static_cast<int>(json[key].get<long long>());
+        }
+        if (json.contains("material_not_exact")) {
+            const Json& list = array(json, "material_not_exact");
+            for (std::size_t i = 0; i < list.size(); ++i) {
+                const std::string where = "/material_not_exact/" + std::to_string(i);
+                EngineNotExact n;
+                n.material = text(list[i], "material", where);
+                for (const Json& f : array(list[i], "features")) {
+                    if (!f.is_string()) throw std::string(where + "/features");
+                    n.features.push_back(f.get<std::string>());
+                }
+                report.materialNotExact.push_back(std::move(n));
+            }
         }
         const Json& exported = member(json, "export", "");
         if (!exported.is_null() && !exported.is_object()) throw std::string("/export");
