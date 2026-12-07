@@ -118,6 +118,11 @@ struct EngineDelivery {
     std::filesystem::path screenshot;
     std::string swapProbe;                  // from the request, UnrealJobChecks::swapProbe
     EngineSendPart part = EngineSendPart::All; // from the request (issue 169)
+    // Issue 168: what the link needs to export the library items the building uses, from the request.
+    std::optional<LibraryPaths> library;
+    BlenderInstall blender;
+    BlenderRunOptions run{true, kBuildTimeout, {}};
+    bool reuse = true;
 };
 
 // One check the editor side ran after a self check delivery. status "pass", "warning" or "fail".

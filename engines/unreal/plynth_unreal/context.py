@@ -33,6 +33,7 @@ class Context:
         self.meshes_folder = self.content_path + "/Meshes"
         self.kit_folder = self.content_path + "/Kit"
         self.textures_folder = self.content_path + "/Textures"
+        self.texture_folder = self.textures_folder  # where material instances find their textures; the library step moves it
         self.materials_folder = self.content_path + "/Materials"
         self.data_folder = self.content_path + "/Data"
         self.openings_folder = self.content_path + "/Openings"
@@ -52,6 +53,9 @@ class Context:
         self.doc = None            # the materials file, read when Pack with materials is on
         self.texture_list = []     # the textures to import, from the materials file
         self.texture_assets = {}   # texture file in the materials file to its asset name
+        self.library = None        # the library manifest, read when the job has a library
+        self.library_docs = []     # the library items with their materials file and texture assets
+        self.library_meshes = {}   # (asset id, variant, mesh name) to the package path of its library mesh
         self.slot_keys = {}        # slot name, lower case, to the materials file key it shows
         self.remembered = []       # the user's own slot materials noted before a mesh is imported again
         self.force_meshes = set()  # mesh paths imported again whatever their fingerprint says

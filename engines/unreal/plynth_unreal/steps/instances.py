@@ -60,7 +60,7 @@ def make(ctx, entry):
 def texture_stamps(ctx, wanted):
     stamps = {}
     for parameter, asset_name in wanted["textures"].items():
-        texture = ue.load(ctx.textures_folder + "/" + asset_name)
+        texture = ue.load(ctx.texture_folder + "/" + asset_name)
         stamps[parameter] = ue.get_tag(texture, ue.TAG_SOURCE) if texture is not None else ""
     return stamps
 
@@ -73,7 +73,7 @@ def fill(ctx, instance, wanted, parent, mode=None):
     for name, state in wanted["switches"].items():
         library.set_material_instance_static_switch_parameter_value(instance, name, state)
     for parameter, asset_name in wanted["textures"].items():
-        texture = ue.load(ctx.textures_folder + "/" + asset_name)
+        texture = ue.load(ctx.texture_folder + "/" + asset_name)
         if texture is None:
             raise LinkError("material_failed", "The material %s uses the texture %s, which was not imported."
                             % (instance.get_name(), asset_name))
