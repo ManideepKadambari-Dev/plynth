@@ -485,3 +485,19 @@ TEST_CASE("the Unreal scripts folder and editor programs are found", "[core][lin
     CHECK(install.editorCmd == root / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe");
     CHECK(install.editor == root / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe");
 }
+
+TEST_CASE("the Unreal result reads the materials the master could not show exactly", "[core][link][unreal][materialdescription]")
+{
+    nlohmann::json good = goodResult();
+    CHECK(readUnrealResult(Json::parse(good.dump()), "link-3f9a07c1").materialNotExact.empty());
+    good["material_not_exact"] = nlohmann::json::array({{{"material", "MI_Velvet"}, {"features", {"sheen", "clear_coat"}}}});
+    INFO(schemaProblem("unreal-result.schema.json", good));
+    REQUIRE(schemaProblem("unreal-result.schema.json", good).empty());
+    const UnrealResult read = readUnrealResult(Json::parse(good.dump()), "link-3f9a07c1");
+    requireOk(read.status);
+    REQUIRE(read.materialNotExact.size() == 1);
+    CHECK(read.materialNotExact[0].material == "MI_Velvet");
+    CHECK(read.materialNotExact[0].features == std::vector<std::string>{"sheen", "clear_coat"});
+    good["material_not_exact"][0]["features"] = "sheen";
+    CHECK(readUnrealResult(Json::parse(good.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
+}

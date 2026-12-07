@@ -64,14 +64,17 @@ def prepare_materials(ctx, asset, collection):
         maps = {k: (v.replace("\\", "/") if v else None) for k, v in wanted[name].items() if k != "uv_map"}
         uv_map = wanted[name].get("uv_map") or by_name[name].get("uv_map") or None
         ctx.state["asset_uv_maps"][(asset["id"], name)] = uv_map
+        values = by_name[name].get("surface")
         try:
-            shading.apply_maps(mat, maps, uv_map)
+            shading.apply_maps(mat, maps, uv_map, values)
         except shading.MapError as error:
             report(ctx, "material_failed", "warning", "The material %s of asset %s could not be loaded: %s" % (
                 name, asset["id"], error), None, None)
             continue
-        entries.append({"name": mat.name, "material": None, "surface": None, "asset": asset["id"], "maps": maps,
-                        "alpha_mode": "blend" if maps.get("opacity") else "opaque"})
+        listed = {"name": mat.name, "material": None, "surface": None, "asset": asset["id"], "maps": maps,
+                  "alpha_mode": "blend" if maps.get("opacity") else "opaque"}
+        materials.add_extra_values(listed, maps, values)
+        entries.append(listed)
     return entries
 
 

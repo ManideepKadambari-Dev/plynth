@@ -17,6 +17,7 @@ class Result:
         self.actors = []
         self.user_slots = []
         self.checks = []
+        self.material_not_exact = []
         self.screenshot = None
         self.instances = 0
         self.ms = 0
@@ -55,13 +56,23 @@ class Result:
     def check(self, check_id, status, message):
         self.checks.append({"id": check_id, "status": status, "message": message})
 
+    # Records the neutral feature names a material instance could not show. A later record of the same material
+    # replaces the earlier one.
+    def not_exact(self, material, features):
+        entry = {"material": material, "features": list(features)}
+        for index, old in enumerate(self.material_not_exact):
+            if old["material"] == material:
+                self.material_not_exact[index] = entry
+                return
+        self.material_not_exact.append(entry)
+
     # Records the error that ended the job.
     def fail(self, code, message):
         self.error = {"code": code, "message": message}
 
     # Returns the result in the form of schema/unreal-result.schema.json.
     def to_json(self):
-        return {
+        data = {
             "format": RESULT_FORMAT,
             "version": RESULT_VERSION,
             "job_id": self.job_id,
@@ -78,6 +89,9 @@ class Result:
             "instances": self.instances,
             "ms": max(0, int(self.ms)),
         }
+        if self.material_not_exact:
+            data["material_not_exact"] = self.material_not_exact
+        return data
 
     # Writes the result file through a temporary file, so a reader never sees half of it.
     def write(self, path):

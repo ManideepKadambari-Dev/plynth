@@ -11,6 +11,9 @@ Step = namedtuple("Step", "order message run")
 COLLISION_KIND = "collision"
 CHANNEL_WORDS = {"base_color": "BaseColor", "normal": "Normal", "roughness": "Roughness",
                  "metallic": "Metallic", "opacity": "Opacity", "occlusion": "Occlusion"}
+for _channel in ("emission", "height", "specular", "specular_tint", "transmission", "subsurface", "subsurface_radius",
+                 "sheen", "sheen_tint", "sheen_roughness", "coat", "coat_roughness", "coat_normal"):
+    CHANNEL_WORDS[_channel] = "".join(part.capitalize() for part in _channel.split("_"))
 
 
 # Returns the text with every character other than a letter, digit or "_" replaced by "_".
