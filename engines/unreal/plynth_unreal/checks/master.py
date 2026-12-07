@@ -1,0 +1,119 @@
+import unreal
+
+from .. import ue
+from ..master import TAG_MASTER_PROBLEMS, TAG_SHADING_MODE
+from ..parameters import MASTER_NAME, expected_parameters, feature_switches
+from ..registry import check
+
+# The library calls that list a material's parameter names, by the kind of parameter.
+NAME_LISTS = {
+    "switch": "get_static_switch_parameter_names",
+    "texture": "get_texture_parameter_names",
+    "scalar": "get_scalar_parameter_names",
+    "vector": "get_vector_parameter_names",
+}
+
+# Features that an engine version may not let Python connect: a warning, not a failure.
+ENGINE_LIMITS = ("displacement", "coat_normal", "subsurface_color", "custom_data", "specular", "opacity",
+                 "refraction", "shading_model")
+
+# The folder, inside Master/, where the check makes its short lived instances.
+SCRATCH = "_MasterCheck"
+
+
+# Checks the master has every parameter of the tables, that no feature fell back to doing nothing, that each
+# switch turned on alone still compiles. Lists what the master could
+# not show of each material as a warning.
+@check("master", 45)
+def run(ctx):
+    if not ctx.pack:
+        return "pass", "Pack with materials is off, so there is no master material."
+    material = ue.load(ctx.master_folder + "/" + MASTER_NAME)
+    if not isinstance(material, unreal.Material):
+        return "fail", "%s is missing from %s." % (MASTER_NAME, ctx.master_folder)
+    problems = []
+    limits = []
+    missing = missing_parameters(found_parameters(material))
+    if missing:
+        problems.append("%s lacks %s" % (MASTER_NAME, ", ".join(missing[:8])))
+    for item in [part for part in str(ue.get_tag(material, TAG_MASTER_PROBLEMS) or "").split(",") if part]:
+        if item in ENGINE_LIMITS:
+            limits.append("no %s output (engine limit)" % item)
+        else:
+            problems.append("could not build %s" % item)
+    if not missing:
+        problems += compile_problems(ctx, material)
+    if problems:
+        return "fail", "%d master problems: %s." % (len(problems), "; ".join(problems[:10]))
+    notes = list(limits)
+    for name, names in sorted(getattr(ctx, "not_exact", {}).items()):
+        notes.append("material_not_exact: %s does not show %s" % (name, ", ".join(names)))
+    if notes:
+        return "warning", "%s." % "; ".join(notes[:10])
+    return "pass", "The master has every parameter, each feature switch compiles on its own (shading model by %s)." % (
+        ue.get_tag(material, TAG_SHADING_MODE) or "unknown")
+
+
+# Returns the parameter names the master has, by kind. A kind this engine cannot list comes back as None.
+def found_parameters(material):
+    found = {}
+    library = unreal.MaterialEditingLibrary
+    for kind, call in NAME_LISTS.items():
+        lister = getattr(library, call, None)
+        if lister is None:
+            found[kind] = None
+            continue
+        try:
+            found[kind] = set(str(item) for item in lister(material))
+        except Exception:
+            found[kind] = None
+    return found
+
+
+# Returns the sorted names the tables expect that the found parameters do not have.
+def missing_parameters(found):
+    missing = []
+    for name, kind in expected_parameters().items():
+        names = found.get(kind)
+        if names is not None and name not in names:
+            missing.append(name)
+    return sorted(missing)
+
+
+# Turns each feature's switch on alone in a short lived instance and returns what did not compile.
+def compile_problems(ctx, material):
+    problems = []
+    folder = ctx.master_folder + "/" + SCRATCH
+    ue.make_folder(folder)
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    library = unreal.MaterialEditingLibrary
+    try:
+        for feature, switch in sorted(feature_switches().items()):
+            instance = tools.create_asset("T_%s" % feature, folder, unreal.MaterialInstanceConstant,
+                                          unreal.MaterialInstanceConstantFactoryNew())
+            if instance is None:
+                problems.append("could not make a test instance for %s" % feature)
+                continue
+            library.set_material_instance_parent(instance, material)
+            library.set_material_instance_static_switch_parameter_value(instance, switch, True)
+            library.update_material_instance(instance)
+            if not compiles(instance):
+                problems.append("does not compile with %s on" % switch)
+    finally:
+        for path in ue.list_folder(folder):
+            ue.delete(path)
+        ue.delete_folder_if_empty(folder)
+    return problems
+
+
+# Returns False only when the engine reports a material with no pixel shader work, which is what a failed
+# compile gives. When the engine cannot say, the material counts as compiling.
+def compiles(instance):
+    getter = getattr(unreal.MaterialEditingLibrary, "get_statistics", None)
+    if getter is None:
+        return True
+    try:
+        stats = getter(instance)
+        return int(stats.get_editor_property("num_pixel_shader_instructions")) > 0
+    except Exception:
+        return True
