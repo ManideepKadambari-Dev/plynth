@@ -14,10 +14,11 @@ TASK_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 
 class WorkerError(Exception):
     # Keeps the error code the result file reports, with a plain sentence.
-    def __init__(self, code, message):
+    def __init__(self, code, message, details=None):
         super().__init__(message)
         self.code = code
         self.message = message
+        self.details = details
 
 
 class Job:

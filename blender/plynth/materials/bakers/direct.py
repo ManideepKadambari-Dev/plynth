@@ -90,7 +90,7 @@ def from_alpha(plan, textures):
 # Writes a small constant image for a single value. Opacity and occlusion of 1 give None.
 def from_value(plan, textures):
     path = target(textures, plan.channel, ".png")
-    if plan.channel == "normal":
+    if plan.channel in ("normal", "coat_normal"):
         shading.write_constant_png(path, FLAT_NORMAL)
         return map_entry(plan.channel, "value", "flat")
     if plan.channel in ("opacity", "occlusion") and plan.value >= 1.0:

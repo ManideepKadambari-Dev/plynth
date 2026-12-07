@@ -10,6 +10,15 @@ import numpy as np
 from ..jobs import WorkerError
 
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
+# The extra channels of issue 167, in the order core lists them. Colour maps are written as RGB (sRGB for base color,
+# emission, specular_tint and sheen_tint, linear for subsurface_radius) and the normal maps as tangent space
+# vectors; every other map is grey.
+EXTRA_CHANNELS = ("emission", "height", "specular", "specular_tint", "transmission", "subsurface",
+                  "subsurface_radius", "sheen", "sheen_tint", "sheen_roughness", "coat", "coat_roughness",
+                  "coat_normal")
+SRGB_CHANNELS = ("base_color", "emission", "specular_tint", "sheen_tint")
+RGB_CHANNELS = SRGB_CHANNELS + ("subsurface_radius",)
+NORMAL_CHANNELS = ("normal", "coat_normal")
 REQUIRED_CHANNELS = ("base_color", "normal", "roughness", "metallic")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".exr")
 KEEP_SUFFIXES = (".png", ".jpg", ".jpeg")

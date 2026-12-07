@@ -3,8 +3,8 @@ import time
 
 import bpy
 
-from .. import (BakerEntry, ImageMissing, is_magenta, map_entry, read_pixels, to_bytes, unloadable_images, write_grey,
-                write_png)
+from .. import (NORMAL_CHANNELS, RGB_CHANNELS, SRGB_CHANNELS, BakerEntry, ImageMissing, is_magenta, map_entry,
+                read_pixels, to_bytes, unloadable_images, write_grey, write_png)
 from ... import thumbnail
 from ...jobs import WorkerError
 from ...registry import BAKERS
@@ -145,7 +145,7 @@ def emission_copy(reference, vector):
 def configure(size, target, channel):
     scene = bpy.context.scene
     thumbnail.configure_output(size, target)
-    scene.view_settings.view_transform = "Standard" if channel == "base_color" else "Raw"
+    scene.view_settings.view_transform = "Standard" if channel in SRGB_CHANNELS else "Raw"
     scene.render.filter_size = 0.0
     scene.render.use_compositing = False
     scene.render.use_sequencer = False
@@ -195,7 +195,7 @@ def bake(ctx, plan, textures):
     size = bake_size(ctx, bpy.data.materials[plan.node["material"]])
     channel = plan.channel
     check_images(plan.node, channel)
-    material = emission_copy(plan.node, channel == "normal")
+    material = emission_copy(plan.node, channel in NORMAL_CHANNELS)
     target = os.path.join(textures, "_render_%s.png" % channel)
     tile = camera = world = None
     hidden = hide_others()
@@ -217,11 +217,11 @@ def bake(ctx, plan, textures):
         tear_down((tile, camera), world, hidden)
         bpy.data.materials.remove(material)
     print("Baked %s with Eevee at %d px in %.2f s" % (channel, size, time.monotonic() - started))
-    if channel == "base_color" and is_magenta(pixels):
-        raise ImageMissing("The base color of the material %s came out magenta, the colour Blender shows for an "
-                           "image it cannot load." % plan.node["material"])
+    if channel in SRGB_CHANNELS and is_magenta(pixels):
+        raise ImageMissing("The %s of the material %s came out magenta, the colour Blender shows for an "
+                           "image it cannot load." % (channel.replace("_", " "), plan.node["material"]))
     path = os.path.join(textures, channel + ".png")
-    if channel in ("base_color", "normal"):
+    if channel in RGB_CHANNELS or channel in NORMAL_CHANNELS:
         write_png(path, to_bytes(pixels[:, :, :3]))
     else:
         plane = pixels[:, :, 0]

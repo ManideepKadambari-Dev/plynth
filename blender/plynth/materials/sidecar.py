@@ -6,10 +6,12 @@ from ..jobs import WorkerError
 
 ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 TAG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
-MAP_CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
-# A height map may be listed so the set says what it holds. The build does not use it, so the import skips it.
-LISTED_ONLY = ("height",)
+MAP_CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion", "emission", "height",
+                "specular", "specular_tint", "transmission", "subsurface", "subsurface_radius", "sheen", "sheen_tint",
+                "sheen_roughness", "coat", "coat_roughness", "coat_normal")
+LISTED_ONLY = ()
 VALUE_CHANNELS = ("roughness", "metallic", "opacity", "occlusion")
+SURFACE_VALUES = ("emission_strength", "height_scale", "height_midlevel", "ior", "subsurface_scale", "coat_ior")
 FIELDS = ("format", "version", "id", "name", "groups", "tags", "license", "tile_size", "maps", "values",
           "base_color_value", "normal", "class")
 CLASSES = ("metal", "wood", "stone", "brick", "concrete", "plaster", "ceramic", "glass", "fabric", "plastic",
@@ -55,8 +57,10 @@ def check(data, label):
             bad("maps must name files for known channels")
     if "values" in data:
         values = data["values"]
-        if not (isinstance(values, dict) and all(key in VALUE_CHANNELS and is_number(value, 0, 1)
-                                                 for key, value in values.items())):
+        if not (isinstance(values, dict) and all(
+                (key in VALUE_CHANNELS and is_number(value, 0, 1)) or (key in SURFACE_VALUES and is_number(value, 0, 1000))
+                or (key == "displacement" and value in ("bump", "displacement", "both"))
+                for key, value in values.items())):
             bad("values must be numbers from 0 to 1")
     if "base_color_value" in data:
         color = data["base_color_value"]
