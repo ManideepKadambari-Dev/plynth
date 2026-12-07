@@ -293,7 +293,7 @@ TEST_CASE("the engine clean step leaves a dry run alone and keeps what a link ca
     Fixture f("lib-clean-engine");
     const fs::path current = makeCached(f, f.assetKey());
     const fs::path stale = makeCached(f, "ffffffffffffffff");
-    const Project project;
+    const Project project{};
 
     const LibraryCacheClean dry = cleanEngineLibraryCache(f.library, project, true);
     CHECK(dry.removed == 1);

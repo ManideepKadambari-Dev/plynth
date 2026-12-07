@@ -1738,8 +1738,7 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
         if (read.status.ok())
             for (const plynth::BlenderWarning& warning : read.info.warnings)
                 if (warning.code == "image_missing" || warning.code == "material_not_exact" || warning.code == "look_changed")
-                    text += QLatin1Char('
-') + fromCore(warning.message);
+                    text += QLatin1Char('\n') + fromCore(warning.message);
         std::function<void()> compare;
         std::error_code compareError;
         const std::filesystem::path picture = record->folder / plynth::pathFromUtf8(plynth::kComparePictureName);
@@ -2856,8 +2855,7 @@ void MainWindow::materialImportFinished(bool ok, const QString& materialId, cons
         if (read.status.ok())
             for (const plynth::BlenderWarning& warning : read.info.warnings)
                 if (warning.code == "image_missing" || warning.code == "material_not_exact")
-                    text += QLatin1Char('
-') + fromCore(warning.message);
+                    text += QLatin1Char('\n') + fromCore(warning.message);
         integrations_->showAdded(origin, text, tr("Show in Materials"), tr("Open the Materials window with this material selected"),
                                  [this, materialId, noGroups]() {
                                      openToolWindow(QStringLiteral("materials"));

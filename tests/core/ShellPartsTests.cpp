@@ -99,7 +99,7 @@ TEST_CASE("the export report keeps the parts file, its assets and the role of a 
     CHECK(json["parts"]["placements"] == 3);
     CHECK(json["parts"]["assets"].size() == 2);
 
-    const ExportReport plain;
+    const ExportReport plain{};
     CHECK_FALSE(exportReportToJson(plain).contains("parts"));
 }
 
