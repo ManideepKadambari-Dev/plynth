@@ -250,18 +250,29 @@ def parallax_coordinates(g, coordinates):
 # Makes the Nanite displacement output: the height map minus its midlevel, times the magnitude, behind UseDisplacement.
 # Returns False when this engine has no displacement output or the sample could not be connected.
 def displacement(g, coordinates, material):
+    center = g.scalar("DisplacementCenter")
+    magnitude = g.scalar("DisplacementMagnitude")
+    why = ""
+    try:
+        sample = g.node(unreal.MaterialExpressionTextureSample)
+        connect_first(coordinates, sample, ("", "Coordinates", "UVs"))
+        connect_first(g.named["HeightMap"], sample, ("TextureObject", "Tex"))
+        centred = g.math(unreal.MaterialExpressionSubtract, sample, center, "R")
+    except (LinkError, KeyError) as error:
+        why = "the height sample could not be connected: %s" % error
+        centred = center
+    # The switch and both values exist whatever this engine does with the output, so instances can always set them.
+    switch = g.switch("UseDisplacement", g.math(unreal.MaterialExpressionMultiply, centred, magnitude), g.number(0.0))
     prop = ue.enum_value("MaterialProperty", "MP_DISPLACEMENT")
     if prop is None:
-        return False
-    try:
-        heights = g.named["HeightMap"]
-        sample = g.node(unreal.MaterialExpressionTextureSample)
-        connect(coordinates, "", sample, "Coordinates")
-        connect(heights, "", sample, "TextureObject")
-        centred = g.math(unreal.MaterialExpressionSubtract, sample, g.scalar("DisplacementCenter"), "R")
-        pushed = g.math(unreal.MaterialExpressionMultiply, centred, g.scalar("DisplacementMagnitude"))
-        to_output(g.switch("UseDisplacement", pushed, g.number(0.0)), "MP_DISPLACEMENT", material)
-    except LinkError:
+        why = why or "this engine has no displacement material property"
+    elif not why:
+        try:
+            to_output(switch, "MP_DISPLACEMENT", material)
+        except LinkError as error:
+            why = str(error)
+    if why:
+        ue.warn("displacement is not connected: %s" % why)
         return False
     return True
 
@@ -461,6 +472,14 @@ def override_available():
     except Exception as error:
         ue.warn("shading model overrides are not available here (%s), so the master picks the model itself" % error)
         return False
+
+
+# Connects an expression to the first of the input names the engine accepts, or fails the job.
+def connect_first(source, target, names):
+    for name in names:
+        if unreal.MaterialEditingLibrary.connect_material_expressions(source, "", target, name):
+            return
+    raise LinkError("material_failed", "Unreal Engine could not connect the Plynth material graph.")
 
 
 # Builds the master graph and returns the names of the features it could not build (normally none).

@@ -8,6 +8,7 @@ import unreal
 
 from . import ue
 from .steps.level import has_tag
+from .steps.part_slots import slot_tag
 from .steps.starter_level import recapture_sky
 
 WIDTH = 1280
@@ -46,7 +47,8 @@ STRIP_SIDES = 3
 # bounds it also saves a street picture beside it, named with -street. The capture actors are removed.
 def take(ctx, path):
     tag = ctx.job["level"]["tag"]
-    ours = [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag)]
+    slots = slot_tag(ctx)
+    ours = [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag) or has_tag(actor, slots)]
     if not ours:
         ue.warn("no actor of the building is in the level, so there is no picture")
         return None
@@ -92,6 +94,12 @@ def read_strip(ours, stem):
             views = strip_piece_views(strips[0])
             reading["aim"] = "strip piece" if views else "actor bounds"
             reading.update(best_strip_view(strips[0], views or actor_views(strips[0]), stem + "-strip.png"))
+        else:
+            ue.warn("no light strip material on any of %d actors: %s" % (len(ours), "; ".join(
+                "%s [%s]" % (actor.get_actor_label(), ", ".join(
+                    material.get_name() if material is not None else "none"
+                    for component in actor.get_components_by_class(unreal.StaticMeshComponent)
+                    for material in component.get_materials())) for actor in ours[:12])))
     except Exception as error:
         ue.warn("the light strip could not be read: %s" % error)
         reading["error"] = str(error)

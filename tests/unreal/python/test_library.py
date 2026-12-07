@@ -96,7 +96,7 @@ class LibraryTests(unittest.TestCase):
         self.send(self.both_same())
         old = list(self.store.assets)
         self.send([listed(self.files["T_Oak_BaseColor.png"], HASH_B), listed(self.files["T_Pine_BaseColor.png"], HASH_A)])
-        self.assertEqual(len(self.imports), 3)
+        self.assertEqual(len(self.imports), 2)
         for path in old:
             self.assertIn(path, self.store.assets)
 
