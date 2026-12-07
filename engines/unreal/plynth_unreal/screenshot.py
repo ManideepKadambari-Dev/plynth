@@ -40,6 +40,9 @@ STRIP_FAR_CM = 300.0
 # directions of it are tried, each from both sides.
 STRIP_TOUCH_CM = 5.0
 STRIP_SIDES = 3
+STRIP_PIECES = 8
+# A view with this many glowing samples is good enough, so the remaining spots are not tried.
+STRIP_ENOUGH = 16
 
 
 # Saves a picture of the building in the open level to the path with a scene capture placed to see all of
@@ -141,6 +144,8 @@ def best_strip_view(actor, views, path):
         numbers = strip_view(actor, eye, rotation, None)
         if best is None or numbers["bright"] > best[0]["bright"]:
             best = (numbers, eye, rotation)
+        if best[0]["bright"] >= STRIP_ENOUGH:
+            break
     strip_view(actor, best[1], best[2], path)
     return best[0]
 
@@ -161,9 +166,9 @@ def actor_views(actor):
 
 # Returns camera spots close in front of one piece of the actor's light strip, one for each way its faces look.
 # The strips are merged into the building mesh, so the piece is found from the triangles that use the strip's
-# material slot. The biggest such triangle picks the piece; the camera stands a short way out along each face
-# direction from the middle of that piece and turns so the strip runs across the picture. Empty when the
-# triangles cannot be read.
+# material slot. The biggest triangles pick up to STRIP_PIECES pieces; the camera stands a short way out along
+# each face direction from the middle of each piece and turns so the strip runs across the picture. Empty when
+# the triangles cannot be read.
 def strip_piece_views(actor):
     try:
         triangles = [t for t in strip_triangles(actor) if area(t) > 1e-4]
@@ -173,13 +178,33 @@ def strip_piece_views(actor):
     if not triangles:
         ue.warn("no triangle uses the light strip slot, so the camera aims at the whole actor")
         return []
-    seed = max(triangles, key=area)
-    edges = sorted(((length(sub(seed[(i + 1) % 3], seed[i])), seed[i], seed[(i + 1) % 3]) for i in range(3)),
-                   key=lambda edge: edge[0])
-    # On a rectangle face split in two, the longest edge is the diagonal, so its middle is the face's middle.
-    centre = scaled(add(edges[2][1], edges[2][2]), 0.5)
-    along = sub(edges[1][2], edges[1][1])
-    piece = [t for t in triangles if touches(t, centre, STRIP_TOUCH_CM)]
+    views = []
+    for centre, along, piece in strip_pieces(triangles):
+        views.extend(piece_views(centre, along, piece))
+    return views
+
+
+# Returns up to STRIP_PIECES pieces of the strip, biggest first, as (middle, direction along it, triangles). A
+# piece is the triangles that touch the middle of a big face. Several are returned because a piece can sit in a
+# cove or against a cornice of the same mesh, where one side is blocked and the other faces into the wall.
+def strip_pieces(triangles):
+    remaining = sorted(triangles, key=area, reverse=True)
+    found = []
+    while remaining and len(found) < STRIP_PIECES:
+        seed = remaining[0]
+        edges = sorted(((length(sub(seed[(i + 1) % 3], seed[i])), seed[i], seed[(i + 1) % 3]) for i in range(3)),
+                       key=lambda edge: edge[0])
+        # On a rectangle face split in two, the longest edge is the diagonal, so its middle is the face's middle.
+        centre = scaled(add(edges[2][1], edges[2][2]), 0.5)
+        along = sub(edges[1][2], edges[1][1])
+        piece = [t for t in remaining if touches(t, centre, STRIP_TOUCH_CM)]
+        found.append((centre, along, piece))
+        remaining = [t for t in remaining if not any(t is other for other in piece)]
+    return found
+
+
+# Returns camera spots close in front of one piece, one for each way its faces look and each side of them.
+def piece_views(centre, along, piece):
     height_per_cm = 2.0 * math.tan(math.radians(STREET_FIELD_OF_VIEW) / 2.0) * HEIGHT / WIDTH
     views = []
     for normal in face_directions(piece):
