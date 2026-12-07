@@ -19,7 +19,7 @@
     "preview_texture_size": 1024,
     "plan": {
       "format": "plynth-plan",
-      "version": 12,
+      "version": 13,
       "scale": {
         "pixels_per_metre": null
       },
@@ -388,28 +388,32 @@
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 0.0
                 },
                 {
                   "wall": "w2",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 4.200000002980232
                 },
                 {
                   "wall": "w1",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 8.400000005960464
                 },
                 {
                   "wall": "w4",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 12.600000008940697
                 }
               ]
             },
@@ -439,28 +443,32 @@
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Room_Wall"
+                    "slot": "Room_Wall",
+                    "u": 0.0
                   },
                   {
                     "wall": "w1",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Room_Wall"
+                    "slot": "Room_Wall",
+                    "u": 3.7999999970197678
                   },
                   {
                     "wall": "w2",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Room_Wall"
+                    "slot": "Room_Wall",
+                    "u": 7.5999999940395355
                   },
                   {
                     "wall": "w3",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Room_Wall"
+                    "slot": "Room_Wall",
+                    "u": 11.399999991059303
                   }
                 ]
               }
@@ -1155,6 +1163,37 @@
                 "edge",
                 "edge",
                 "edge"
+              ],
+              "holes": []
+            }
+          ],
+          "side_faces": [
+            {
+              "outline": [
+                {
+                  "u": 0.0,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 4.200000002980232,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 8.400000005960464,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 12.600000008940697,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                }
               ],
               "holes": []
             }

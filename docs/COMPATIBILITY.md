@@ -18,6 +18,14 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plan format 13
+
+Plynth 0.4.3 saves the plan as format 13. The project file stays at format 9.
+
+Plan format 13 adds optional keys: floor voids (`voids`), ceiling fixture sets (`ceiling_fixtures`), a room's `false_ceiling` and `interior_style`, a wall's `half_timber` and log wall settings with the `log` wall kind, a roof's `covering`, `eave_lift`, `eave_curve` and `rafters`, and the plan's `interior_style`. All of them are written only when they are used, so a plan that uses none is the same as before apart from its version number. Nothing is added to an older plan when it is upgraded.
+
+Format 12 plans open like any other older format. A project saved in plan format 13 does not open in Plynth 0.4.2 or older.
+
 ## Plan format 12 and project format 9
 
 Plynth 0.4.2 saves the plan as format 12 and the project file as format 9.

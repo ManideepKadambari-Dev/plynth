@@ -2,6 +2,7 @@
 
 #include "ClipperInclude.h"
 #include "PlanRingClean.h"
+#include "plynth/core/FloorVoids.h"
 #include "plynth/core/Rooms.h"
 #include "plynth/core/StairCores.h"
 #include "plynth/core/Stairs.h"
@@ -283,7 +284,9 @@ SlabBuild slabBuild(const Plan& plan, std::size_t floorIndex, const std::vector<
         if (layout.status.ok() && layout.footprint.size() >= 3) holes.push_back(toPath(layout.footprint));
     }
     for (const std::vector<Vec2>& shaft : stairCoreShafts(plan, floorIndex)) holes.push_back(toPath(shaft));
-    for (const WorldPolygon& extra : extraHoles) {
+    std::vector<WorldPolygon> allExtra = extraHoles;
+    for (WorldPolygon& hole : floorVoidHoles(plan, floorIndex, levels).slabHoles) allExtra.push_back(std::move(hole));
+    for (const WorldPolygon& extra : allExtra) {
         std::vector<Vec2> ring;
         for (const Vec2& p : extra.outline) ring.push_back(worldToPlan(p));
         if (ring.size() >= 3) holes.push_back(toPath(ring));

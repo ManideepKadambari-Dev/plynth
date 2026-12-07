@@ -557,7 +557,8 @@ bool hasContent(const Floor& f)
 {
     return !(f.points.empty() && f.walls.empty() && f.rooms.empty() && f.openings.empty() && f.items.empty() &&
              f.stairs.empty() && f.lights.empty() && f.decks.empty() && f.railings.empty() && f.canopies.empty() &&
-             f.dormers.empty() && f.lightStrips.empty() && f.slatScreens.empty() && f.flats.empty());
+             f.dormers.empty() && f.lightStrips.empty() && f.slatScreens.empty() && f.flats.empty() &&
+             f.voids.empty() && f.fixtures.empty());
 }
 
 // Fills the empty floor at index with a copy of src, giving every object a fresh id. Each object goes into the plan
@@ -711,6 +712,18 @@ void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std:
         // A range of floors is counted from the floor it was drawn on, so a copy keeps this floor only.
         c.toFloor.reset();
         floor().bayWindows.push_back(std::move(c));
+    }
+    for (const FloorVoid& v : src.voids) {
+        FloorVoid c = v;
+        c.id = fresh(kFloorVoidIdPrefix);
+        c.toFloor.reset();
+        floor().voids.push_back(std::move(c));
+    }
+    for (const FixtureSet& f : src.fixtures) {
+        FixtureSet c = f;
+        c.id = fresh(kFixtureSetIdPrefix);
+        c.room = mapped(rooms, f.room);
+        floor().fixtures.push_back(std::move(c));
     }
 }
 

@@ -214,6 +214,25 @@ std::vector<GameplayLight> planStripLights(const Plan& plan, const std::vector<s
     return out;
 }
 
+// The spot lights of the build as gameplay lights, one per lamp.
+std::vector<GameplayLight> planSpotLights(const Plan& plan, const std::vector<std::vector<SpotLight>>& lights)
+{
+    std::vector<GameplayLight> out;
+    for (std::size_t i = 0; i < plan.floors.size() && i < lights.size(); ++i) {
+        const Floor& floor = plan.floors[i];
+        for (const SpotLight& l : lights[i]) {
+            GameplayLight light;
+            light.id = l.id;
+            light.floor = floor.id;
+            light.position = l.position;
+            light.room = roomAtWorld(floor, {l.position.x, l.position.y});
+            light.spot = GameplaySpot{l.facing, l.angle, l.power, l.colour};
+            out.push_back(std::move(light));
+        }
+    }
+    return out;
+}
+
 // Writes the gameplay file's JSON.
 Json gameplayToJson(const GameplayData& data)
 {
@@ -275,7 +294,9 @@ Json gameplayToJson(const GameplayData& data)
         light["id"] = l.id;
         light["floor"] = l.floor;
         light["room"] = optionalText(l.room);
-        light["kind"] = l.strip ? std::string("strip") : std::string(lightKindName(l.kind));
+        light["kind"] = l.strip  ? std::string("strip")
+                        : l.spot ? std::string("spot")
+                                 : std::string(lightKindName(l.kind));
         light["position"] = pointJson(l.position);
         if (l.strip) {
             light["start"] = pointJson(l.strip->start);
@@ -283,6 +304,11 @@ Json gameplayToJson(const GameplayData& data)
             light["facing"] = pointJson(l.strip->facing);
             light["width"] = l.strip->width;
             light["power"] = l.strip->power;
+        } else if (l.spot) {
+            light["facing"] = pointJson(l.spot->facing);
+            light["angle"] = l.spot->angle;
+            light["power"] = l.spot->power;
+            light["colour"] = pointJson(l.spot->colour);
         }
         lights.push_back(std::move(light));
     }

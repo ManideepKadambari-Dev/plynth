@@ -7,8 +7,12 @@
 #include "ClipperInclude.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <map>
 #include <numbers>
+#include <utility>
 #include "plynth/core/Columns.h"
 
 namespace plynth {
@@ -386,6 +390,184 @@ void roofFaceCollision(CollisionShape& shape, const RoofFace& face, double parap
     }
 }
 
+// The covering face an underside face lies under: raised kRoofThickness, every ring turned back. A roof with a
+// covering such as thatch (RoofCoverings.h) has no covering faces of its own, so its collision comes from these.
+RoofFace coveringOver(const RoofFace& underside)
+{
+    RoofFace face;
+    face.part = RoofPart::Covering;
+    for (auto it = underside.outline.rbegin(); it != underside.outline.rend(); ++it) {
+        face.outline.push_back({it->x, it->y, it->z + kRoofThickness});
+    }
+    for (const std::vector<Vec3>& hole : underside.holes) {
+        std::vector<Vec3> ring;
+        for (auto it = hole.rbegin(); it != hole.rend(); ++it) ring.push_back({it->x, it->y, it->z + kRoofThickness});
+        face.holes.push_back(std::move(ring));
+    }
+    return face;
+}
+
+// How far the top of a hull shared by lifted eave pieces may stand off the plane through their points, in metres.
+// The hull then stands at most twice this above or below the pieces.
+constexpr double kSharedHullTolerance = 0.03;
+// Lifted eave pieces are gathered in squares this wide (8 cells of the 0.175 m grid the lift cuts on), then in
+// quarters of a square while they cannot share a hull.
+constexpr double kSharedHullSquare = 1.4;
+// Below this square size every piece left gets its own hull.
+constexpr double kSmallestSharedSquare = 0.1;
+// The longest side of a piece the eave lift cuts (EaveLift.h), with room for rounding.
+constexpr double kLiftedPieceSide = 0.25 + 1e-6;
+
+// Says whether a covering face is one of the small flat triangles the eave lift cuts.
+bool isLiftedPiece(const RoofFace& face)
+{
+    if (face.outline.size() != 3 || !face.holes.empty()) return false;
+    for (std::size_t i = 0; i < 3; ++i) {
+        const Vec3& a = face.outline[i];
+        const Vec3& b = face.outline[(i + 1) % 3];
+        if (std::hypot(b.x - a.x, b.y - a.y) > kLiftedPieceSide) return false;
+    }
+    return true;
+}
+
+// The area of a triangle seen from above.
+double areaSeen(const RoofFace& face)
+{
+    const Vec3& a = face.outline[0];
+    const Vec3& b = face.outline[1];
+    const Vec3& c = face.outline[2];
+    return std::fabs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 2.0;
+}
+
+// The area of the convex hull of points seen from above.
+double hullAreaSeen(std::vector<Vec2> points)
+{
+    std::sort(points.begin(), points.end(), [](const Vec2& a, const Vec2& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    if (points.size() < 3) return 0.0;
+    const auto turn = [](const Vec2& o, const Vec2& a, const Vec2& b) {
+        return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    };
+    std::vector<Vec2> hull(2 * points.size());
+    std::size_t k = 0;
+    for (const Vec2& p : points) {
+        while (k >= 2 && turn(hull[k - 2], hull[k - 1], p) <= 0.0) --k;
+        hull[k++] = p;
+    }
+    const std::size_t lower = k + 1;
+    for (std::size_t i = points.size() - 1; i-- > 0;) {
+        while (k >= lower && turn(hull[k - 2], hull[k - 1], points[i]) <= 0.0) --k;
+        hull[k++] = points[i];
+    }
+    hull.resize(k - 1);
+    double twice = 0.0;
+    for (std::size_t i = 0; i < hull.size(); ++i) {
+        const Vec2& a = hull[i];
+        const Vec2& b = hull[(i + 1) % hull.size()];
+        twice += a.x * b.y - b.x * a.y;
+    }
+    return std::fabs(twice) / 2.0;
+}
+
+// The points of the pieces, each once.
+std::vector<Vec3> piecePoints(const std::vector<const RoofFace*>& pieces)
+{
+    std::vector<Vec3> points;
+    for (const RoofFace* face : pieces) points.insert(points.end(), face->outline.begin(), face->outline.end());
+    std::sort(points.begin(), points.end(), [](const Vec3& a, const Vec3& b) {
+        return a.x < b.x || (a.x == b.x && (a.y < b.y || (a.y == b.y && a.z < b.z)));
+    });
+    points.erase(std::unique(points.begin(), points.end()), points.end());
+    return points;
+}
+
+// Says whether pieces may share one hull: together they cover a convex area seen from above, and every point lies
+// within kSharedHullTolerance of the plane that fits them best.
+bool canShareHull(const std::vector<const RoofFace*>& pieces, const std::vector<Vec3>& points)
+{
+    double area = 0.0;
+    for (const RoofFace* face : pieces) area += areaSeen(*face);
+    std::vector<Vec2> seen;
+    for (const Vec3& p : points) seen.push_back({p.x, p.y});
+    if (hullAreaSeen(seen) - area > 1e-6 * std::max(1.0, area)) return false;
+
+    double mx = 0.0, my = 0.0, mz = 0.0;
+    for (const Vec3& p : points) {
+        mx += p.x;
+        my += p.y;
+        mz += p.z;
+    }
+    const double count = static_cast<double>(points.size());
+    mx /= count;
+    my /= count;
+    mz /= count;
+    double sxx = 0.0, sxy = 0.0, syy = 0.0, sxz = 0.0, syz = 0.0;
+    for (const Vec3& p : points) {
+        const double x = p.x - mx;
+        const double y = p.y - my;
+        const double z = p.z - mz;
+        sxx += x * x;
+        sxy += x * y;
+        syy += y * y;
+        sxz += x * z;
+        syz += y * z;
+    }
+    const double det = sxx * syy - sxy * sxy;
+    if (!(det > 1e-12 * std::max(1.0, sxx * syy))) return false;
+    const double gx = (sxz * syy - syz * sxy) / det;
+    const double gy = (syz * sxx - sxz * sxy) / det;
+    for (const Vec3& p : points) {
+        if (std::fabs(p.z - (mz + gx * (p.x - mx) + gy * (p.y - my))) > kSharedHullTolerance) return false;
+    }
+    return true;
+}
+
+// Adds hulls for lifted eave pieces in the square from (x0, y0) of the given size: one shared hull when they can
+// share it, else the same again for each quarter of the square, down to one hull for each piece.
+void sharedEaveHulls(CollisionShape& shape, const std::vector<const RoofFace*>& pieces, double x0, double y0,
+                     double size)
+{
+    if (pieces.empty()) return;
+    if (pieces.size() > 1 && size >= kSmallestSharedSquare) {
+        const std::vector<Vec3> points = piecePoints(pieces);
+        if (canShareHull(pieces, points)) {
+            std::vector<Vec3> hull = points;
+            for (const Vec3& p : points) hull.push_back({p.x, p.y, p.z - kRoofThickness});
+            shape.hulls.push_back(std::move(hull));
+            return;
+        }
+        const double half = size / 2.0;
+        std::array<std::vector<const RoofFace*>, 4> quarters;
+        for (const RoofFace* face : pieces) {
+            const double cx = (face->outline[0].x + face->outline[1].x + face->outline[2].x) / 3.0;
+            const double cy = (face->outline[0].y + face->outline[1].y + face->outline[2].y) / 3.0;
+            quarters[(cx >= x0 + half ? 1u : 0u) + (cy >= y0 + half ? 2u : 0u)].push_back(face);
+        }
+        for (std::size_t q = 0; q < 4; ++q) {
+            sharedEaveHulls(shape, quarters[q], x0 + static_cast<double>(q % 2) * half, y0 + static_cast<double>(q / 2) * half,
+                            half);
+        }
+        return;
+    }
+    for (const RoofFace* face : pieces) roofFaceCollision(shape, *face, 1e300);
+}
+
+// Adds the hulls of the lifted eave pieces of a roof, gathered square by square in a fixed order.
+void liftedEaveHulls(CollisionShape& shape, const std::vector<const RoofFace*>& pieces)
+{
+    std::map<std::pair<std::int64_t, std::int64_t>, std::vector<const RoofFace*>> squares;
+    for (const RoofFace* face : pieces) {
+        const double cx = (face->outline[0].x + face->outline[1].x + face->outline[2].x) / 3.0;
+        const double cy = (face->outline[0].y + face->outline[1].y + face->outline[2].y) / 3.0;
+        squares[{static_cast<std::int64_t>(std::floor(cx / kSharedHullSquare)),
+                 static_cast<std::int64_t>(std::floor(cy / kSharedHullSquare))}]
+            .push_back(face);
+    }
+    for (const auto& [key, list] : squares) {
+        sharedEaveHulls(shape, list, static_cast<double>(key.first) * kSharedHullSquare,
+                        static_cast<double>(key.second) * kSharedHullSquare, kSharedHullSquare);
+    }
+}
+
 // The lowest Z of the parapet faces of a roof, or a large number when it has none.
 double lowestParapet(const RoofBuild& roof)
 {
@@ -629,7 +811,26 @@ std::vector<CollisionShape> floorCollision(const Floor& floor, const FloorBuild&
         roof.id = floor.id;
         roof.index = built.index;
         const double parapetBottom = lowestParapet(built);
-        for (const RoofFace& face : built.faces) roofFaceCollision(roof, face, parapetBottom);
+        const bool covered = !built.covering.empty() &&
+                             std::none_of(built.faces.begin(), built.faces.end(),
+                                          [](const RoofFace& f) { return f.part == RoofPart::Covering; });
+        std::vector<RoofFace> raised;
+        if (covered) {
+            for (const RoofFace& face : built.faces) {
+                if (face.part == RoofPart::Underside) raised.push_back(coveringOver(face));
+            }
+        }
+        std::vector<const RoofFace*> lifted;
+        std::size_t next = 0;
+        for (const RoofFace& face : built.faces) {
+            const RoofFace& used = covered && face.part == RoofPart::Underside ? raised[next++] : face;
+            if (built.eavesLifted && used.part == RoofPart::Covering && isLiftedPiece(used)) {
+                lifted.push_back(&used);
+            } else {
+                roofFaceCollision(roof, used, parapetBottom);
+            }
+        }
+        liftedEaveHulls(roof, lifted);
         if (!roof.pieces.empty() || !roof.hulls.empty()) shapes.push_back(std::move(roof));
     }
     return shapes;

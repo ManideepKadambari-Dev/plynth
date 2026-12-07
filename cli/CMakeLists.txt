@@ -77,6 +77,11 @@ add_library(plynth_cli STATIC
     src/commands/QualityCommands.cpp
     src/commands/LookCommands.cpp
     src/commands/SurfaceCommands.cpp
+    src/commands/FloorVoidCommands.cpp
+    src/commands/RoofShapeCommands.cpp
+    src/commands/WallFinishCommands.cpp
+    src/commands/InteriorCommands.cpp
+    src/commands/InteriorStyleCommands.cpp
 )
 add_library(plynth::cli ALIAS plynth_cli)
 

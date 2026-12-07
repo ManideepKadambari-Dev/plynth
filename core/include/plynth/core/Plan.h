@@ -52,6 +52,9 @@ inline constexpr std::string_view kLightWellIdPrefix = "lw";
 inline constexpr std::string_view kFrameIdPrefix = "fr";
 // Plan format 12.
 inline constexpr std::string_view kBayWindowIdPrefix = "bw";
+// Plan format 13 (0.4.3), optional keys.
+inline constexpr std::string_view kFloorVoidIdPrefix = "vd";
+inline constexpr std::string_view kFixtureSetIdPrefix = "cf";
 
 // The characters a new id has after its prefix: digits and lower case letters without i, l, o and u, so none
 // looks like another.
@@ -158,11 +161,12 @@ struct PartAsset {
     bool operator==(const PartAsset&) const = default;
 };
 
-// What a wall is built as. Names in files: "solid", "open", "curtain".
+// What a wall is built as. Names in files: "solid", "open", "curtain", "log".
 // Solid: as before. Open: bounds rooms and carries the slab and roof, but no wall is built (no solid, faces, trim,
 // collision or openings); a beam may run along its top. Curtain: a glass grid with mullions instead of a solid
-// (CurtainWalls.h); isSolidWall is false for it.
-enum class WallKind { Solid, Open, Curtain };
+// (CurtainWalls.h); isSolidWall is false for it. Log (issue 140): stacked logs that cross at the corners
+// (LogWalls.h); isSolidWall is false for it and it builds its own openings.
+enum class WallKind { Solid, Open, Curtain, Log };
 
 // The grid of a curtain wall (issue 112). Spacings are centre to centre in metres; transomSpacing 0 means no
 // transoms. A catalog asset may replace the mullions or the glass panels (PartAssets.h).
@@ -177,6 +181,34 @@ struct CurtainGrid {
     std::optional<PartAsset> panelAsset;   // "panel_asset", role "panel", fit Panel in each grid cell
 
     bool operator==(const CurtainGrid&) const = default;
+};
+
+// Issue 139. Timber framing on one face of a wall (HalfTimber.h). pattern names an entry of the half-timber pattern
+// registry. depth 0 is flush (built kHalfTimberFlushDepth proud so it never fights the face).
+struct HalfTimber {
+    std::optional<WallSide> side;      // empty: the face that looks into no room
+    std::string pattern = "braced";
+    double spacing = 1.2;              // post centre to post centre, at most
+    double memberWidth = 0.2;          // seen from the front
+    double depth = 0.03;               // out from the face
+    double bottom = 0.0;               // above the floor's level
+    std::optional<double> top;         // empty: the wall's top
+    std::optional<std::string> material;
+    std::optional<PartAsset> asset;    // "asset", role "bay", fit Panel per bay; replaces every member when it fits
+
+    bool operator==(const HalfTimber&) const = default;
+};
+
+// Issue 140. A log wall (LogWalls.h). profile and notch name entries of their registries.
+struct LogWall {
+    std::string profile = "round";     // "round", "square", "d_shaped"
+    double size = 0.25;                // log diameter or side; the wall's band
+    double overhang = 0.3;             // how far logs stick out past a corner
+    std::string notch = "saddle";      // "saddle", "dovetail", "butt"
+    std::optional<std::string> material;
+    std::optional<PartAsset> cornerAsset; // "corner_asset", role "corner", fit Box over each corner crossing
+
+    bool operator==(const LogWall&) const = default;
 };
 
 // A wall between two points of the same floor.
@@ -199,8 +231,26 @@ struct Wall {
     WallKind kind = WallKind::Solid;    // "kind", written only when not solid
     std::optional<double> beam;         // "beam", open walls only: depth of a beam under the ceiling along the wall
     std::optional<CurtainGrid> curtain; // "curtain", curtain walls only; empty uses the defaults of CurtainGrid
+    // Plan 0.4.3, optional, written only when set.
+    std::optional<HalfTimber> halfTimber; // "half_timber"
+    std::optional<LogWall> log;           // "log", log walls only; empty uses the defaults
 
     bool operator==(const Wall&) const = default;
+};
+
+// Issue 154. A false ceiling below a room's ceiling (FalseCeilings.h). style names an entry of the false ceiling
+// style registry: "flat", "stepped", "cove", "coffered".
+struct FalseCeiling {
+    std::string style = "flat";
+    double drop = 0.3;                 // underside below the room's ceiling
+    double border = 0.6;               // width of the stepped or cove band along the walls
+    double step = 0.1;                 // how much higher the middle is for stepped, cove and coffered
+    bool coveLight = true;             // cove only: a hidden light strip in the cove
+    double cofferSize = 1.2;           // coffered only
+    std::optional<std::string> material;
+    std::optional<PartAsset> asset;    // "asset", role "false_ceiling", fit Box over the room; rectangular rooms only
+
+    bool operator==(const FalseCeiling&) const = default;
 };
 
 // An enclosed area bounded by walls, with a room type such as "kitchen" once the user picks one.
@@ -214,6 +264,9 @@ struct Room {
     std::optional<std::string> wallMaterial;
     std::optional<std::string> ceilingMaterial;
     bool dressing = true; // set dressing rules add props to this room (plan format 7)
+    // Plan 0.4.3, optional, written only when set.
+    std::optional<FalseCeiling> falseCeiling;   // "false_ceiling"
+    std::optional<std::string> interiorStyle;   // "interior_style" (issue 156), the id of the style last applied
 
     bool operator==(const Room&) const = default;
 };
@@ -457,6 +510,29 @@ struct LightMarker {
     bool operator==(const LightMarker&) const = default;
 };
 
+// Issue 137. Rafter ends and beams seen under a roof's overhang (Rafters.h).
+struct ExposedRafters {
+    double spacing = 0.6;
+    double width = 0.075;
+    double depth = 0.2;
+    double tail = 0.0;                 // past the fascia line
+    std::optional<std::string> material;
+    std::optional<PartAsset> asset;    // "asset", role "rafter", fit Box per rafter, tilted by rotation_x
+
+    bool operator==(const ExposedRafters&) const = default;
+};
+
+// Issue 143. A roof covering other than the type's plain one (RoofCoverings.h). type names an entry of the covering
+// registry, built in "thatch".
+struct RoofCovering {
+    std::string type = "thatch";
+    double thickness = 0.35;
+    double rounding = 0.15;            // radius of the rounded eaves, verges and ridge
+    std::optional<std::string> material;
+
+    bool operator==(const RoofCovering&) const = default;
+};
+
 // How a roof section is built (DESIGN.md section 7.9). type names an entry of the roof type registry
 // (Roofs.h): "flat" (with a parapet), "gable", "hip", "shed" or "sawtooth". pitch is in degrees above
 // horizontal, overhang is how far a pitched roof (or a flat one without a parapet) reaches past the outer wall
@@ -478,6 +554,11 @@ struct RoofSettings {
     double breakRatio = 0.5;
     double ridgeOffset = 0.0;
     double rise = 1.0;
+    // Plan 0.4.3, optional. eave_lift and eave_curve are written only when eaveLift is not 0, the others when set.
+    double eaveLift = 0.0;             // "eave_lift" (issue 142): metres the eaves rise at the corners, 0 none
+    double eaveCurve = 0.3;            // "eave_curve": share of each eave edge the lift curves over, 0.1 to 0.5
+    std::optional<RoofCovering> covering;  // "covering"
+    std::optional<ExposedRafters> rafters; // "rafters"
 
     bool operator==(const RoofSettings&) const = default;
 };
@@ -737,6 +818,44 @@ struct BayWindow {
     bool operator==(const BayWindow&) const = default;
 };
 
+// Issue 133. A hole through the floor of this floor and the slab and ceiling below, up through every floor to
+// toFloor, for double height rooms and atria. A guard rail stands on every floor it opens, along the free edges.
+struct FloorVoid {
+    Id id;
+    std::vector<PlanXY> outline;
+    std::optional<Id> toFloor;         // the highest floor it runs through; empty: this floor only
+    bool railing = true;
+    std::string railingStyle = "glass"; // a railing style
+    double railingHeight = 1.0;
+    std::optional<std::string> railingMaterial;
+    std::optional<std::string> glassMaterial;
+    std::optional<PartAsset> postAsset;  // "post_asset", role "post", fit Post at every post place
+    std::optional<PartAsset> panelAsset; // "panel_asset", role "panel", fit Panel in each gap between posts
+
+    bool operator==(const FloorVoid&) const = default;
+};
+
+// Issue 155. A set of ceiling fixtures in one room. kind names an entry of the fixture kind registry: "downlight",
+// "supply_vent", "return_vent", "linear_diffuser", "sprinkler", "smoke_detector", "access_panel". layout:
+// "grid" (spacing apart, edgeOffset from the walls), "edge" (along the walls edgeOffset in, spacing apart),
+// "count" (count spread evenly), "point" (one at at).
+struct FixtureSet {
+    Id id;
+    Id room;
+    std::string kind = "downlight";
+    std::string layout = "grid";
+    double spacing = 1.2;
+    int count = 4;
+    double edgeOffset = 0.6;
+    std::optional<PlanXY> at;
+    double rotation = 0.0;
+    std::optional<double> power;       // downlights: watts each; empty: the kind's default
+    std::optional<std::string> material;
+    std::optional<PartAsset> asset;    // "asset", role "fixture", fit Box at every fixture
+
+    bool operator==(const FixtureSet&) const = default;
+};
+
 // One storey. image is a path in UTF-8 with forward slashes, relative to the project folder
 // (for example "plans/floor1.png"). It may be absolute only in memory, before the project is first saved.
 // slabThickness is the slab between this floor's ceiling and the next floor (or the roof): the next floor's
@@ -771,6 +890,9 @@ struct Floor {
     std::vector<LightWell> lightWells;   // "light_wells"
     // Plan format 12.
     std::vector<BayWindow> bayWindows;   // "bay_windows"
+    // Plan 0.4.3, each written only when not empty.
+    std::vector<FloorVoid> voids;         // "voids"
+    std::vector<FixtureSet> fixtures;     // "ceiling_fixtures"
 
     bool operator==(const Floor&) const = default;
 };
@@ -968,6 +1090,8 @@ struct Plan {
     // Plan format 12, each written only when set or not empty.
     std::optional<Ruin> ruin;              // "ruin"
     std::vector<SurfaceUv> surfaceUvs;     // "surface_uvs", sorted by slot, each slot once
+    // Plan 0.4.3, written only when set.
+    std::optional<std::string> interiorStyle; // "interior_style": the style last applied to the whole building
 
     bool operator==(const Plan&) const = default;
 };
@@ -1006,6 +1130,12 @@ const FacadeFrame* findFrame(const Plan& plan, std::string_view id);
 // Finds a bay window on a floor by its id. Null when there is none.
 BayWindow* findBayWindow(Floor& floor, std::string_view id);
 const BayWindow* findBayWindow(const Floor& floor, std::string_view id);
+
+// Finds a floor void or a ceiling fixture set on a floor by its id. Null when there is none.
+FloorVoid* findFloorVoid(Floor& floor, std::string_view id);
+const FloorVoid* findFloorVoid(const Floor& floor, std::string_view id);
+FixtureSet* findFixtureSet(Floor& floor, std::string_view id);
+const FixtureSet* findFixtureSet(const Floor& floor, std::string_view id);
 
 // Find one object on a floor by its id. Null when there is none.
 Point* findPoint(Floor& floor, std::string_view id);
@@ -1088,6 +1218,9 @@ bool isValidId(std::string_view id);
 // Plan format 12: every PartAsset by checkPartAssetValues; the curtain grid, bay windows, lift fields, ruin and
 // surface placements by the check*Values of their own headers (CurtainWalls.h, BayWindows.h, StairCores.h, Ruins.h,
 // SurfaceUvs.h).
+// Plan 0.4.3: half-timber, log walls, false ceilings, floor voids, fixture sets, roof coverings, exposed rafters and
+// the eave lift by the check*Values of their own headers, every new PartAsset by checkPartAssetValues, the interior
+// style ids well formed names. Log settings are allowed only on a log wall.
 Status checkPlan(const Plan& plan);
 
 // Checks one part asset: id well formed, size sides finite and above 0, materials and hiddenParts by the rules of an

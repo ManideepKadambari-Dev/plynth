@@ -54,20 +54,25 @@ class SlatScreenGroup;
 class PergolaGroup;
 class ColumnGroup;
 class CurtainWallGroup;
+class WallFinishGroup;
 class AwningGroup;
 class BayWindowGroup;
 class FacadeTrimGroup;
 class SymbolGroup;
 class FurnishGroup;
 class FlatsGroup;
+class FloorVoidGroup;
 class FoundationGroup;
 class StairCoreGroup;
 class BelowGroundGroup;
 class RuinGroup;
+class RoofShapeGroup;
 class LightingGroup;
 class LookGroup;
 class SiteGroup;
 class SurfaceUvGroup;
+class InteriorGroup;
+class InteriorStyleGroup;
 struct MaterialHooks;
 class TrimGroup;
 class VariationGroup;
@@ -154,6 +159,8 @@ private:
     void buildAwningPage();
     plynth::Id selectedPartId(SelectionKind kind) const;
     void buildBayWindowPage();
+    void buildFloorVoidPage();
+    void buildFixtureSetPage();
     void buildBandPage();
     void buildDormerPage();
     void refreshDormer();
@@ -200,7 +207,7 @@ private:
     void buildRoofPage();
     void refreshRoof();
     void editRoofDefault();
-    void editRoofSection(const std::function<void(plynth::RoofSettings&, std::optional<std::string>&)>& change);
+    bool editRoofSection(const std::function<void(plynth::RoofSettings&, std::optional<std::string>&)>& change);
     std::optional<plynth::RoofArea> selectedRoof() const;
     plynth::ResolvedMaterial resolveMaterial(const plynth::MaterialTarget& target) const;
     void editImageOffset(bool xChanged);
@@ -445,6 +452,12 @@ private:
     LightingGroup* lightingGroup_ = nullptr;
     LookGroup* lookGroup_ = nullptr;
     SiteGroup* siteGroup_ = nullptr;
+    RoofShapeGroup* roofShapeDefault_ = nullptr;
+    PartAssetGroup* defaultRafterAssets_ = nullptr;
+    RoofShapeGroup* roofShapeSection_ = nullptr;
+    PartAssetGroup* rafterAssets_ = nullptr;
+    RoofShapeGroup* canopyShape_ = nullptr;
+    PartAssetGroup* canopyRafterAssets_ = nullptr;
 
     QLabel* lightId_ = nullptr;
     QLabel* lightRoom_ = nullptr;
@@ -477,8 +490,13 @@ private:
     FacadeTrimGroup* frameGroup_ = nullptr;
     FacadeTrimGroup* wallBandsGroup_ = nullptr;
     CurtainWallGroup* curtainWallGroup_ = nullptr;
+    WallFinishGroup* wallFinishGroup_ = nullptr;
     SurfaceUvGroup* wallUvGroup_ = nullptr;
     SurfaceUvGroup* roomUvGroup_ = nullptr;
+    InteriorGroup* interiorGroup_ = nullptr;
+    PartAssetGroup* falseCeilingAssets_ = nullptr;
+    InteriorGroup* fixtureSetGroup_ = nullptr;
+    PartAssetGroup* fixtureAssets_ = nullptr;
     FacadeTrimGroup* bandGroup_ = nullptr;
     PartAssetGroup* columnAssets_ = nullptr;
     PartAssetGroup* pergolaAssets_ = nullptr;
@@ -488,6 +506,8 @@ private:
     PartAssetGroup* frameAssets_ = nullptr;
     PartAssetGroup* lightWellAssets_ = nullptr;
     FurnishGroup* furnishGroup_ = nullptr;
+    InteriorStyleGroup* roomInteriorStyle_ = nullptr;
+    InteriorStyleGroup* buildingInteriorStyle_ = nullptr;
     QLabel* dormerId_ = nullptr;
     QLabel* dormerRoof_ = nullptr;
     QComboBox* dormerType_ = nullptr;
@@ -521,6 +541,8 @@ private:
     QPushButton* acceptButton_ = nullptr;
     QPushButton* resetButton_ = nullptr;
     SymbolGroup* symbolGroup_ = nullptr;
+    FloorVoidGroup* floorVoidGroup_ = nullptr;
+    PartAssetGroup* floorVoidAssets_ = nullptr;
 };
 
 }

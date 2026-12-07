@@ -322,3 +322,41 @@ TEST_CASE("FurnishRoomCommand refuses an empty list or an unknown floor and leav
     CHECK_FALSE(partial.apply(p).ok());
     CHECK(p == before);
 }
+
+TEST_CASE("furnishing takes the assets tagged with the room's interior style first", "[core][furnish][dressing]") {
+    Project p = bedroomWithOpenings();
+    std::vector<AssetChoice> choices = furnitureChoices();
+    AssetChoice worn = choice("bed_worn", "bed", 1.4, 1.9, 0.5);
+    worn.tags = {"poor"};
+    choices.push_back(worn);
+    const FurnishPreset& preset = *findFurnishPreset("bedroom");
+
+    // Without a style the plan is the one of 0.4.2: the first bed by id.
+    const Floor plain = p.plan.floors[0];
+    CHECK(itemsOf(planFurnishing(plain, plain.rooms[0], preset, choices), "bed")[0].asset == "bed_a");
+    CHECK(planFurnishing(plain, plain.rooms[0], preset, choices).items ==
+          planFurnishing(plain, plain.rooms[0], preset, furnitureChoices()).items);
+
+    // A poor room takes the worn bed for every seed, and the wardrobe, which has no worn one, as before.
+    p.plan.floors[0].rooms[0].interiorStyle = "poor";
+    const Floor& poor = p.plan.floors[0];
+    for (std::uint32_t seed = 0; seed <= 10; ++seed) {
+        INFO("seed " << seed);
+        const FurnishPlan plan = planFurnishing(poor, poor.rooms[0], preset, choices, seed);
+        requireOk(plan.status);
+        const auto beds = itemsOf(plan, "bed");
+        REQUIRE(beds.size() == 1);
+        CHECK(beds[0].asset == "bed_worn");
+        const auto wardrobes = itemsOf(plan, "wardrobe");
+        const auto plainWardrobes = itemsOf(planFurnishing(plain, plain.rooms[0], preset, choices, seed), "wardrobe");
+        REQUIRE(wardrobes.size() == 1);
+        REQUIRE(plainWardrobes.size() == 1);
+        CHECK(wardrobes[0].asset == plainWardrobes[0].asset);
+    }
+
+    // A style no asset is tagged with furnishes as without a style.
+    p.plan.floors[0].rooms[0].interiorStyle = "luxury";
+    const Floor& luxury = p.plan.floors[0];
+    CHECK(planFurnishing(luxury, luxury.rooms[0], preset, choices).items ==
+          planFurnishing(plain, plain.rooms[0], preset, choices).items);
+}

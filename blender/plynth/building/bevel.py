@@ -3,7 +3,7 @@ import math
 import bmesh
 import bpy
 
-from . import Step, report
+from . import Step, clean_faces, report
 from . import materials as materials_step
 from .. import meshes, partial
 from ..registry import BUILD_STEPS
@@ -14,10 +14,28 @@ NORMALS_ORDER = 109
 # The objects the project's own bevel width also rounds: slabs and Plynth's own doors and windows.
 LOOK_KINDS = ("slab", "door", "window")
 ANGLE = math.radians(30.0)
-VOLUME_TOLERANCE = 0.02
+# A bevel of width w on an edge of length L moves the volume by about L * w * w * SHAPE_FACTOR (the flat corner a
+# one segment bevel cuts from a square edge; more segments cut less), more on edges sharper than square: the factor
+# is divided by the sine of the angle between the faces, no less than MIN_SINE. The result may move the volume by
+# VOLUME_MARGIN times the sum of that over every rounded edge, plus MIN_VOLUME, and never by more than MAX_SHARE of
+# the volume, before it counts as broken.
+SHAPE_FACTOR = 0.5
+MIN_SINE = 0.25
+VOLUME_MARGIN = 1.5
+MIN_VOLUME = 1e-9
+MAX_SHARE = 0.5
 TOP_SIDE = 3
 WEIGHT = "bevel_weight_edge"
 SKIPPED = "plynth_bevel_skipped"
+# The face attribute slabs.py gives a side face a wall face meets in one plane: 1 at its bottom edge, 2 at its top.
+FLUSH = "plynth_flush"
+LEVEL_TOLERANCE = 1e-5
+# Faces whose normals differ by less than this (as 1 minus the cosine of the angle) lie in one plane, and UVs nearer
+# than UV_TOLERANCE are the same.
+FLAT = 1e-6
+UV_TOLERANCE = 1e-6
+# A flat edge that leaves a corner to be rounded at less than this to another edge there is removed first.
+CLOSE_ANGLE = math.radians(10.0)
 # Weighted normals: how strongly large faces win, and the angle above which an edge stays hard.
 NORMAL_WEIGHT = 50
 SHARP_ANGLE = math.radians(30.0)
@@ -43,6 +61,55 @@ def run(ctx):
         return
     for floor_id, walls in ctx.state.get("walls_objects", {}).items():
         bevel(ctx, floor_id, walls, width, segments, own_width=own)
+        mend_cap_corners(walls)
+
+
+# Gives the walls' top and bottom faces back the corner pieces the bevel adds to them. Where several top or bottom
+# faces meet at a rounded corner, the bevel fills the corner with a new flat face that takes the values, slot and
+# UVs of the side face beside it: the top or bottom gets a piece of the outside slot that wears like a corner, and
+# the rounded faces get a u there that differs from the slab's. Each such piece takes the values and slot of the top
+# or bottom face beside it in its plane and UVs in world X and Y, and each upright face's corner on it takes the u of
+# the point straight above or below. Returns how many pieces were mended.
+def mend_cap_corners(walls):
+    bm = bmesh.new()
+    bm.from_mesh(walls.data)
+    sides = bm.faces.layers.int.get("plynth_side")
+    uv = bm.loops.layers.uv.get(meshes.UV_NAME)
+    if sides is None or uv is None:
+        bm.free()
+        return 0
+    layers = list(bm.faces.layers.int.values()) + list(bm.faces.layers.float.values())
+    pieces = 0
+    mended = set()
+    for face in bm.faces:
+        if face[sides] == TOP_SIDE or abs(face.normal.z) < 1.0 - 1e-6:
+            continue
+        cap = next((other for edge in face.edges for other in edge.link_faces if other is not face
+                    and other[sides] == TOP_SIDE and other.normal.dot(face.normal) > 1.0 - 1e-6), None)
+        if cap is None:
+            continue
+        for layer in layers:
+            face[layer] = cap[layer]
+        face.material_index = cap.material_index
+        for loop in face.loops:
+            loop[uv].uv = (loop.vert.co.x, loop.vert.co.y)
+        mended.update(face.verts)
+        pieces += 1
+    if pieces:
+        for face in bm.faces:
+            if face[sides] == TOP_SIDE or abs(face.normal.z) > 1e-3:
+                continue
+            for loop in face.loops:
+                if loop.vert not in mended:
+                    continue
+                partner = next((other for other in face.loops if other.vert not in mended
+                                and (other.vert.co.xy - loop.vert.co.xy).length <= LEVEL_TOLERANCE), None)
+                if partner is not None:
+                    loop[uv].uv = (partner[uv].uv.x, loop[uv].uv.y)
+        bm.to_mesh(walls.data)
+        walls.data.update()
+    bm.free()
+    return pieces
 
 
 # Returns True when an edge has a neighbour at either end shorter than limit, so a bevel of half that width
@@ -55,14 +122,34 @@ def short_neighbour(edge, limit):
     return False
 
 
+# Returns True when the edge is level and is the bottom edge of a face marked FLUSH 1 or the top edge of a face marked
+# FLUSH 2: a wall face meets the face there in one plane, so rounding it would cut a groove along the floor line.
+def flush_edge(edge, flush):
+    a, b = edge.verts
+    if abs(a.co.z - b.co.z) > LEVEL_TOLERANCE:
+        return False
+    for face in edge.link_faces:
+        marks = face[flush]
+        if not marks:
+            continue
+        heights = [vert.co.z for vert in face.verts]
+        if marks & 1 and abs(a.co.z - min(heights)) <= LEVEL_TOLERANCE:
+            return True
+        if marks & 2 and abs(a.co.z - max(heights)) <= LEVEL_TOLERANCE:
+            return True
+    return False
+
+
 # Marks the sharp edges of the walls for the bevel, leaving out the edges of the top and bottom faces: a slab,
-# a floor or the ground covers those, and a rounded edge there shows as a groove along the outside wall. With
+# a floor or the ground covers those, and a rounded edge there shows as a groove along the outside wall. The
+# edges of a slab face where a wall face meets it in one plane (FLUSH) stay sharp for the same reason. With
 # min_neighbour above 0, an edge next to an edge shorter than that stays sharp, so a bevel without the overlap
 # clamp cannot overlap; those edges get the SKIPPED mark so a second pass can round them.
 def mark_edges(walls, min_neighbour=0.0):
     bm = bmesh.new()
     bm.from_mesh(walls.data)
     sides = bm.faces.layers.int.get("plynth_side")
+    flush = bm.faces.layers.int.get(FLUSH)
     weights = bm.edges.layers.float.get(WEIGHT) or bm.edges.layers.float.new(WEIGHT)
     skipped = bm.edges.layers.int.get(SKIPPED) or bm.edges.layers.int.new(SKIPPED) if min_neighbour > 0.0 else None
     for edge in bm.edges:
@@ -71,12 +158,77 @@ def mark_edges(walls, min_neighbour=0.0):
             continue
         if sides is not None and any(face[sides] == TOP_SIDE for face in faces):
             continue
+        if flush is not None and flush_edge(edge, flush):
+            continue
         if min_neighbour > 0.0 and short_neighbour(edge, min_neighbour):
             edge[skipped] = 1
             continue
         edge[weights] = 1.0
+    clear_corners(bm, weights)
     bm.to_mesh(walls.data)
     bm.free()
+
+
+# Says whether the edge lies between two faces that may become one: one plane, the same material and face values and
+# the same UVs at both ends, sharing no other edge.
+def mergeable(edge, layers, uv):
+    if len(edge.link_faces) != 2:
+        return False
+    a, b = edge.link_faces
+    if a.material_index != b.material_index or any(a[layer] != b[layer] for layer in layers):
+        return False
+    if a.normal.length == 0.0 or a.normal.dot(b.normal) < 1.0 - FLAT:
+        return False
+    if len(set(a.edges) & set(b.edges)) != 1:
+        return False
+    if uv is not None:
+        for vert in edge.verts:
+            ua = next(loop[uv].uv for loop in a.loops if loop.vert is vert)
+            ub = next(loop[uv].uv for loop in b.loops if loop.vert is vert)
+            if (ua - ub).length > UV_TOLERANCE:
+                return False
+    return True
+
+
+# Removes the flat edges that leave a corner where an edge will be rounded at less than CLOSE_ANGLE to another edge
+# there, joining the faces on both sides, when they may become one face (mergeable). The bevel moves the corner along
+# every edge there, and two edges that close together leave two points a fraction of a millimetre apart, which only
+# sliver triangles can fill. Joining flat faces keeps the shape. Returns how many edges were removed.
+def clear_corners(bm, weights):
+    bm.normal_update()
+    layers = list(bm.faces.layers.int.values()) + list(bm.faces.layers.float.values())
+    uv = bm.loops.layers.uv.get(meshes.UV_NAME)
+    corners = list(dict.fromkeys(vert for edge in bm.edges if edge[weights] > 0.0 for vert in edge.verts))
+    removed = 0
+    for vert in corners:
+        if not vert.is_valid:
+            continue
+        for edge in list(vert.link_edges):
+            if not edge.is_valid or edge[weights] > 0.0 or not near_another(edge, vert):
+                continue
+            if not mergeable(edge, layers, uv):
+                continue
+            faces = list(edge.link_faces)
+            joined = bmesh.utils.face_join(faces, True)
+            if joined is not None:
+                removed += 1
+    if removed:
+        bm.normal_update()
+    return removed
+
+
+# Says whether the edge leaves vert at less than CLOSE_ANGLE to another edge of vert.
+def near_another(edge, vert):
+    direction = edge.other_vert(vert).co - vert.co
+    if direction.length == 0.0:
+        return False
+    for other in vert.link_edges:
+        if other is edge:
+            continue
+        along = other.other_vert(vert).co - vert.co
+        if along.length > 0.0 and direction.angle(along) < CLOSE_ANGLE:
+            return True
+    return False
 
 
 # Gives the weight of the bevel to the edges the first pass skipped and only those.
@@ -91,6 +243,7 @@ def mark_skipped(walls):
     for edge in bm.edges:
         if edge[skipped]:
             edge[weights] = 1.0
+    clear_corners(bm, weights)
     bm.to_mesh(walls.data)
     bm.free()
 
@@ -106,19 +259,49 @@ def bevel(ctx, floor_id, walls, width, segments, weighted=False, message=None, p
         try_bevel(walls, width, segments, False, 0.0, True, True, skipped_only=True)
         if SKIPPED in walls.data.attributes:
             walls.data.attributes.remove(walls.data.attributes[SKIPPED])
-        meshes.reproject_flat_uvs(walls)
+        finish(walls)
         return
     if (fallback or not own_width) and try_bevel(walls, width, segments, weighted, 0.0, True, False):
-        meshes.reproject_flat_uvs(walls)
+        finish(walls)
         return
     report(ctx, "bevel_failed", "warning", message or "The wall edges could not be rounded, so they stay sharp.",
            floor_id, plan_id or floor_id)
 
 
-# Applies one bevel and keeps it when it is sound: closed when it was closed and about the same volume. Otherwise
-# the mesh is put back as it was and False is returned. With tidy a modifier left behind by a failed apply is
-# removed too, so the next try starts clean. With keep_skipped the mark of the edges left sharp stays for a second
-# pass; skipped_only makes that pass round exactly those edges.
+# Returns how far a bevel of this width may move the volume of a mesh whose edges to round carry a bevel weight: the
+# volume the bevel should cut from those edges (see SHAPE_FACTOR) times VOLUME_MARGIN, plus MIN_VOLUME. A bevel that
+# breaks the mesh or runs past the edges' neighbours moves it by far more.
+def volume_allowance(mesh, width):
+    weights = mesh.attributes.get(WEIGHT)
+    if weights is None or weights.domain != "EDGE":
+        return MIN_VOLUME
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    layer = bm.edges.layers.float.get(WEIGHT)
+    total = 0.0
+    for edge in bm.edges:
+        weight = edge[layer] if layer is not None else 0.0
+        if weight <= 0.0:
+            continue
+        sine = math.sin(edge.calc_face_angle(math.pi / 2.0)) if len(edge.link_faces) == 2 else 1.0
+        offset = width * weight
+        total += edge.calc_length() * offset * offset * SHAPE_FACTOR / max(sine, MIN_SINE)
+    bm.free()
+    return total * VOLUME_MARGIN + MIN_VOLUME
+
+
+# Tidies a bevelled object other than walls (the triangulate step tidies those) so it keeps no sliver triangles, and
+# gives its faces with flat UVs new ones.
+def finish(obj):
+    if obj.get("plynth_kind") != "walls":
+        clean_faces.tidy_bevelled(obj)
+    meshes.reproject_flat_uvs(obj)
+
+
+# Applies one bevel and keeps it when it is sound: closed when it was closed and the volume moved no more than the
+# bevel's width can explain (volume_allowance). Otherwise the mesh is put back as it was and False is returned. With
+# tidy a modifier left behind by a failed apply is removed too, so the next try starts clean. With keep_skipped the mark
+# of the edges left sharp stays for a second pass; skipped_only makes that pass round exactly those edges.
 def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy, keep_skipped=False, skipped_only=False):
     backup = walls.data.copy()
     before = meshes.volume(walls)
@@ -128,6 +311,7 @@ def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy, keep
             mark_skipped(walls)
         elif not weighted:
             mark_edges(walls, min_neighbour)
+        allowed = volume_allowance(walls.data, width)
         modifier = walls.modifiers.new("plynth_bevel", "BEVEL")
         modifier.width = width
         modifier.segments = segments
@@ -139,7 +323,8 @@ def try_bevel(walls, width, segments, weighted, min_neighbour, clamp, tidy, keep
         if not keep_skipped and SKIPPED in walls.data.attributes:
             walls.data.attributes.remove(walls.data.attributes[SKIPPED])
         after = meshes.volume(walls)
-        ok = abs(after - before) <= before * VOLUME_TOLERANCE and (meshes.is_manifold(walls) or not was_closed)
+        limit = min(allowed, MAX_SHARE * abs(before))
+        ok = abs(after - before) <= limit and (meshes.is_manifold(walls) or not was_closed)
     except Exception:
         ok = False
     if not ok:

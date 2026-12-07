@@ -3,12 +3,20 @@
 #include "plynth/core/Awnings.h"
 #include "plynth/core/BayWindows.h"
 #include "plynth/core/BelowGround.h"
+#include "plynth/core/CeilingFixtures.h"
 #include "plynth/core/Columns.h"
 #include "plynth/core/CurtainWalls.h"
+#include "plynth/core/EaveLift.h"
 #include "plynth/core/Facade.h"
 #include "plynth/core/FacadeTrim.h"
+#include "plynth/core/FalseCeilings.h"
 #include "plynth/core/Flats.h"
+#include "plynth/core/FloorVoids.h"
+#include "plynth/core/HalfTimber.h"
+#include "plynth/core/LogWalls.h"
 #include "plynth/core/Pergolas.h"
+#include "plynth/core/Rafters.h"
+#include "plynth/core/RoofCoverings.h"
 #include "plynth/core/Roofs.h"
 #include "plynth/core/Ruins.h"
 #include "plynth/core/SlatScreens.h"
@@ -242,6 +250,17 @@ Status checkWalls(const Floor& floor, const std::string& floorPath, IdSet& seen)
             if (auto s = checkAssetField(w.curtain->mullionAsset, base + "/curtain/mullion_asset"); !s.ok()) return s;
             if (auto s = checkAssetField(w.curtain->panelAsset, base + "/curtain/panel_asset"); !s.ok()) return s;
         }
+        if (w.halfTimber) {
+            if (auto s = checkHalfTimberValues(*w.halfTimber, base + "/half_timber"); !s.ok()) return s;
+            if (auto s = checkAssetField(w.halfTimber->asset, base + "/half_timber/asset"); !s.ok()) return s;
+        }
+        if (w.log) {
+            if (w.kind != WallKind::Log) {
+                return fail(ErrorCode::InvalidValue, "Log settings can only be set on a log wall.", base + "/log");
+            }
+            if (auto s = checkLogWallValues(*w.log, base + "/log"); !s.ok()) return s;
+            if (auto s = checkAssetField(w.log->cornerAsset, base + "/log/corner_asset"); !s.ok()) return s;
+        }
     }
     return {};
 }
@@ -263,6 +282,11 @@ Status checkRooms(const Floor& floor, const std::string& floorPath, IdSet& seen)
         if (auto s = checkOptionalName(r.floorMaterial, "material", base + "/floor_material"); !s.ok()) return s;
         if (auto s = checkOptionalName(r.wallMaterial, "material", base + "/wall_material"); !s.ok()) return s;
         if (auto s = checkOptionalName(r.ceilingMaterial, "material", base + "/ceiling_material"); !s.ok()) return s;
+        if (r.falseCeiling) {
+            if (auto s = checkFalseCeilingValues(*r.falseCeiling, base + "/false_ceiling"); !s.ok()) return s;
+            if (auto s = checkAssetField(r.falseCeiling->asset, base + "/false_ceiling/asset"); !s.ok()) return s;
+        }
+        if (auto s = checkOptionalName(r.interiorStyle, "interior style", base + "/interior_style"); !s.ok()) return s;
     }
     return {};
 }
@@ -566,6 +590,14 @@ Status checkRoofSettingsFields(const RoofSettings& r, const std::string& where)
     if (!inRange(r.rise, 0.1, 10.0)) {
         return fail(ErrorCode::InvalidValue, "The roof rise must be from 0.1 to 10 metres.", where + "/rise");
     }
+    if (auto s = checkEaveLift(r, where); !s.ok()) return s;
+    if (r.covering) {
+        if (auto s = checkRoofCoveringValues(*r.covering, where + "/covering"); !s.ok()) return s;
+    }
+    if (r.rafters) {
+        if (auto s = checkExposedRaftersValues(*r.rafters, where + "/rafters"); !s.ok()) return s;
+        if (auto s = checkAssetField(r.rafters->asset, where + "/rafters/asset"); !s.ok()) return s;
+    }
     return {};
 }
 
@@ -731,6 +763,32 @@ Status checkFacadeObjects(const Floor& floor, const std::string& floorPath, IdSe
         if (!isValidId(b.wall)) return fail(ErrorCode::InvalidValue, "The bay window wall id \"" + b.wall + "\" is not valid.", base + "/wall");
         if (auto st = checkBayWindowValues(b, base); !st.ok()) return st;
         if (auto st = checkAssetField(b.asset, base + "/asset"); !st.ok()) return st;
+    }
+    return {};
+}
+
+// Checks the floor voids and ceiling fixture sets of one floor. A room or floor they name that is gone is allowed:
+// the build reports it.
+Status checkInteriorObjects(const Floor& floor, const std::string& floorPath, IdSet& seen)
+{
+    for (std::size_t i = 0; i < floor.voids.size(); ++i) {
+        const FloorVoid& v = floor.voids[i];
+        const std::string base = floorPath + "/voids/" + std::to_string(i);
+        if (auto st = checkId(v.id, seen, base + "/id"); !st.ok()) return st;
+        if (v.toFloor && !isValidId(*v.toFloor)) {
+            return fail(ErrorCode::InvalidValue, "The floor id \"" + *v.toFloor + "\" is not valid.", base + "/to_floor");
+        }
+        if (auto st = checkFloorVoidValues(v, base); !st.ok()) return st;
+        if (auto st = checkAssetField(v.postAsset, base + "/post_asset"); !st.ok()) return st;
+        if (auto st = checkAssetField(v.panelAsset, base + "/panel_asset"); !st.ok()) return st;
+    }
+    for (std::size_t i = 0; i < floor.fixtures.size(); ++i) {
+        const FixtureSet& f = floor.fixtures[i];
+        const std::string base = floorPath + "/ceiling_fixtures/" + std::to_string(i);
+        if (auto st = checkId(f.id, seen, base + "/id"); !st.ok()) return st;
+        if (!isValidId(f.room)) return fail(ErrorCode::InvalidValue, "The room id \"" + f.room + "\" is not valid.", base + "/room");
+        if (auto st = checkFixtureSetValues(f, base); !st.ok()) return st;
+        if (auto st = checkAssetField(f.asset, base + "/asset"); !st.ok()) return st;
     }
     return {};
 }
@@ -945,6 +1003,7 @@ Status checkFloor(const Floor& floor, std::size_t index, IdSet& seen)
     if (auto s = checkLightStrips(floor, base, seen); !s.ok()) return s;
     if (auto s = checkSlatScreens(floor, base, seen); !s.ok()) return s;
     if (auto s = checkFacadeObjects(floor, base, seen); !s.ok()) return s;
+    if (auto s = checkInteriorObjects(floor, base, seen); !s.ok()) return s;
     return checkFlats(floor, base, seen);
 }
 
@@ -978,6 +1037,7 @@ Floor* findFloorContaining(Plan& plan, std::string_view objectId)
             || findLightWell(f, objectId) || findBayWindow(f, objectId)) {
             return &f;
         }
+        if (findFloorVoid(f, objectId) || findFixtureSet(f, objectId)) return &f;
     }
     return nullptr;
 }
@@ -1112,6 +1172,10 @@ FacadeBand* findBand(Floor& floor, std::string_view id) { return findById(floor.
 const FacadeBand* findBand(const Floor& floor, std::string_view id) { return findById(floor.bands, id); }
 BayWindow* findBayWindow(Floor& floor, std::string_view id) { return findById(floor.bayWindows, id); }
 const BayWindow* findBayWindow(const Floor& floor, std::string_view id) { return findById(floor.bayWindows, id); }
+FloorVoid* findFloorVoid(Floor& floor, std::string_view id) { return findById(floor.voids, id); }
+const FloorVoid* findFloorVoid(const Floor& floor, std::string_view id) { return findById(floor.voids, id); }
+FixtureSet* findFixtureSet(Floor& floor, std::string_view id) { return findById(floor.fixtures, id); }
+const FixtureSet* findFixtureSet(const Floor& floor, std::string_view id) { return findById(floor.fixtures, id); }
 LightWell* findLightWell(Floor& floor, std::string_view id) { return findById(floor.lightWells, id); }
 const LightWell* findLightWell(const Floor& floor, std::string_view id) { return findById(floor.lightWells, id); }
 
@@ -1210,6 +1274,8 @@ static Id countedId(const Plan& plan, std::string_view prefix)
         for (const auto& l : f.bands) consider(l.id);
         for (const auto& l : f.lightWells) consider(l.id);
         for (const auto& l : f.bayWindows) consider(l.id);
+        for (const auto& l : f.voids) consider(l.id);
+        for (const auto& l : f.fixtures) consider(l.id);
     }
     for (const auto& r : plan.roofSections) consider(r.id);
     for (const auto& c : plan.stairCores) consider(c.id);
@@ -1265,6 +1331,7 @@ Status checkPlan(const Plan& plan)
         return fail(ErrorCode::NotFound, "The ground floor " + *plan.groundFloor + " is not a floor of the plan.", "/ground_floor");
     }
     if (auto s = checkSite(plan.site, seen); !s.ok()) return s;
+    if (auto s = checkOptionalName(plan.interiorStyle, "interior style", "/interior_style"); !s.ok()) return s;
     return checkFoundationFields(plan.foundation);
 }
 
@@ -1295,6 +1362,7 @@ std::string_view wallKindName(WallKind kind)
     case WallKind::Solid: return "solid";
     case WallKind::Open: return "open";
     case WallKind::Curtain: return "curtain";
+    case WallKind::Log: return "log";
     }
     return "solid";
 }
@@ -1305,6 +1373,7 @@ std::optional<WallKind> wallKindFromName(std::string_view name)
     if (name == "solid") return WallKind::Solid;
     if (name == "open") return WallKind::Open;
     if (name == "curtain") return WallKind::Curtain;
+    if (name == "log") return WallKind::Log;
     return std::nullopt;
 }
 

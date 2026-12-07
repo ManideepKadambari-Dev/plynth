@@ -36,6 +36,11 @@
 #include "panels/PartAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "panels/CurtainWallGroup.h"
+#include "panels/FloorVoidGroup.h"
+#include "panels/RoofShapeGroup.h"
+#include "panels/WallFinishGroup.h"
+#include "panels/InteriorGroup.h"
+#include "panels/InteriorStyleGroup.h"
 #include "document/Selection.h"
 #include "theme/ElideLabel.h"
 #include "theme/PaneFit.h"
@@ -77,6 +82,8 @@
 #include <plynth/core/commands/OpeningCommands.h>
 #include <plynth/core/commands/PointCommands.h>
 #include <plynth/core/commands/RoofCommands.h>
+#include <plynth/core/commands/CanopyCommands.h>
+#include <plynth/core/commands/RoofEaveCommands.h>
 #include <plynth/core/commands/RoomCommands.h>
 #include <plynth/core/commands/StackCommands.h>
 #include <plynth/core/commands/StairCommands.h>
@@ -115,6 +122,17 @@
 namespace plynth::app {
 
 namespace {
+
+// The roof settings the plain roof rows give, with the covering, eave lift and rafters of the settings shown kept,
+// since the roof shape group edits those.
+plynth::RoofSettings keepRoofShape(plynth::RoofSettings values, const plynth::RoofSettings& shown)
+{
+    values.eaveLift = shown.eaveLift;
+    values.eaveCurve = shown.eaveCurve;
+    values.covering = shown.covering;
+    values.rafters = shown.rafters;
+    return values;
+}
 
 // A stack that is as big as the page it shows, not as the biggest page, so a short page leaves nothing to scroll.
 class CurrentPageStack : public QStackedWidget {
@@ -168,6 +186,8 @@ constexpr int kAwningPage = 20;
 constexpr int kBandPage = 21;
 constexpr int kPergolaPage = 22;
 constexpr int kBayWindowPage = 23;
+constexpr int kFloorVoidPage = 24;
+constexpr int kFixtureSetPage = 25;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -212,6 +232,8 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildBandPage();
     buildPergolaPage();
     buildBayWindowPage();
+    buildFloorVoidPage();
+    buildFixtureSetPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view.
     scroll_ = new QScrollArea(this);
     scroll_->setWidgetResizable(true);
@@ -423,6 +445,10 @@ void PropertiesPanel::buildNothingPage()
     for (QWidget* editor : ruinGroup_->editors())
         editors_.push_back(editor);
 
+    buildingInteriorStyle_ = new InteriorStyleGroup(controller_, selection_, grid, InteriorStyleGroup::Target::Building, this);
+    for (QWidget* editor : buildingInteriorStyle_->editors())
+        editors_.push_back(editor);
+
     addMaterialSection(grid, tr("Roof default"));
     buildRoofEditor(grid, roofDefault_, false);
     unusedRoofBox_ = new QWidget(grid->parentWidget());
@@ -430,6 +456,20 @@ void PropertiesPanel::buildNothingPage()
     unusedLayout->setContentsMargins(0, 0, 0, 0);
     unusedLayout->setSpacing(Theme::instance().unit() * 2);
     grid->addWidget(unusedRoofBox_, grid->rowCount(), 0, 1, 2);
+    roofShapeDefault_ = new RoofShapeGroup(
+        grid, [this]() { return std::optional<plynth::RoofSettings>(document_.plan().roof); },
+        [this](const std::function<void(plynth::RoofSettings&)>& change) {
+            plynth::RoofSettings settings = document_.plan().roof;
+            change(settings);
+            if (settings == document_.plan().roof)
+                return true;
+            return controller_.run(std::make_unique<plynth::SetRoofDefaultCommand>(settings)).ok();
+        },
+        materialHooks(), this);
+    for (QWidget* editor : roofShapeDefault_->editors())
+        editors_.push_back(editor);
+    defaultRafterAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                              []() { return plynth::Id(plynth::kRoofDefaultPartId); }, this);
 
     trimGroup_ = new TrimGroup(document_, controller_, grid, this);
     variationGroup_ = new VariationGroup(document_, controller_, grid, this);
@@ -1070,7 +1110,9 @@ void PropertiesPanel::editRoofEditor(const RoofEditor& editor)
         return;
     }
     const plynth::RoofSettings values = readRoofEditor(editor);
-    editRoofSection([values](plynth::RoofSettings& settings, std::optional<std::string>&) { settings = values; });
+    editRoofSection([values](plynth::RoofSettings& settings, std::optional<std::string>&) {
+        settings = keepRoofShape(values, settings);
+    });
 }
 
 // Applies the type picked in a group. A saltbox or butterfly roof with no ridge offset would be a plain gable
@@ -1155,7 +1197,7 @@ void PropertiesPanel::editRoofDefault()
 {
     if (refreshing_)
         return;
-    const plynth::RoofSettings values = readRoofEditor(roofDefault_);
+    const plynth::RoofSettings values = keepRoofShape(readRoofEditor(roofDefault_), document_.plan().roof);
     if (values == document_.plan().roof)
         return;
     if (!controller_.run(std::make_unique<plynth::SetRoofDefaultCommand>(values)).ok())
@@ -1181,27 +1223,30 @@ std::optional<plynth::RoofArea> PropertiesPanel::selectedRoof() const
     return areas[static_cast<std::size_t>(index)];
 }
 
-// Changes the selected roof section. A section that follows the default gets an entry at its label point.
-void PropertiesPanel::editRoofSection(const std::function<void(plynth::RoofSettings&, std::optional<std::string>&)>& change)
+// Changes the selected roof section. A section that follows the default gets an entry at its label point. False
+// when the change is refused.
+bool PropertiesPanel::editRoofSection(const std::function<void(plynth::RoofSettings&, std::optional<std::string>&)>& change)
 {
     if (refreshing_)
-        return;
+        return true;
     const std::optional<plynth::RoofArea> area = selectedRoof();
     if (!area)
-        return;
+        return false;
     plynth::RoofSettings settings = area->settings;
     std::optional<std::string> material = area->material;
     change(settings, material);
     if (settings == area->settings && material == area->material)
-        return;
+        return true;
     std::unique_ptr<plynth::Command> command;
     if (area->section.empty())
         command = std::make_unique<plynth::AddRoofSectionCommand>(area->floor, area->labelPoint.x, area->labelPoint.y,
                                                                  settings, material);
     else
         command = std::make_unique<plynth::SetRoofSectionCommand>(area->section, settings, material);
-    if (!controller_.run(std::move(command)).ok())
-        refresh();
+    if (controller_.run(std::move(command)).ok())
+        return true;
+    refresh();
+    return false;
 }
 
 // The page for a selected roof section: its floor and area, the settings its type uses, the covering and
@@ -1225,6 +1270,27 @@ void PropertiesPanel::buildRoofPage()
     roofFallback_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
     roofFallback_->setToolTip(tr("Why the build cannot use the chosen type on this section, and the type it builds instead"));
     grid->addWidget(roofFallback_, grid->rowCount(), 0, 1, 2);
+    roofShapeSection_ = new RoofShapeGroup(
+        grid,
+        [this]() -> std::optional<plynth::RoofSettings> {
+            const std::optional<plynth::RoofArea> area = selectedRoof();
+            if (!area)
+                return std::nullopt;
+            return area->settings;
+        },
+        [this](const std::function<void(plynth::RoofSettings&)>& change) {
+            return editRoofSection([&change](plynth::RoofSettings& settings, std::optional<std::string>&) { change(settings); });
+        },
+        materialHooks(), this);
+    for (QWidget* editor : roofShapeSection_->editors())
+        editors_.push_back(editor);
+    // A section without settings of its own shows the default's rafters, so their asset is the default's.
+    rafterAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() -> plynth::Id {
+        const std::optional<plynth::RoofArea> area = selectedRoof();
+        if (!area)
+            return {};
+        return area->section.empty() ? plynth::Id(plynth::kRoofDefaultPartId) : area->section;
+    }, this);
 
     addMaterialSection(grid, tr("Materials"));
     plynth::MaterialTarget covering;
@@ -1261,6 +1327,8 @@ void PropertiesPanel::refreshRoof()
     roofFallback_->setText(fallback);
     roofFallback_->setVisible(!fallback.isEmpty());
     roofUseDefault_->setEnabled(!area->section.empty() && !document_.isReadOnly());
+    roofShapeSection_->refresh();
+    rafterAssets_->refresh();
     refreshMaterialRows(kRoofPage);
 }
 
@@ -1429,10 +1497,12 @@ void PropertiesPanel::buildWallPage()
     wallOpenings_ = addLabelRow(grid, tr("Openings"));
     wallKind_ = addComboRow(grid, tr("Kind"),
                             tr("A solid wall is built. An open wall bounds rooms and carries the slab and roof but is not built, "
-                               "for a porch or a car park held up by columns. A curtain wall is a glass grid with mullions."));
+                               "for a porch or a car park held up by columns. A curtain wall is a glass grid with mullions. "
+                               "A log wall is stacked logs that cross at the corners."));
     wallKind_->addItem(tr("Solid"), QStringLiteral("solid"));
     wallKind_->addItem(tr("Open"), QStringLiteral("open"));
     wallKind_->addItem(tr("Curtain"), QStringLiteral("curtain"));
+    wallKind_->addItem(tr("Log"), QStringLiteral("log"));
     connect(wallKind_, &QComboBox::activated, this, [this](int index) {
         if (refreshing_ || selection_.kind() != SelectionKind::Wall)
             return;
@@ -1441,10 +1511,24 @@ void PropertiesPanel::buildWallPage()
         plynth::WallKind kind = open ? plynth::WallKind::Open : plynth::WallKind::Solid;
         if (name == QLatin1String("curtain"))
             kind = plynth::WallKind::Curtain;
+        if (name == QLatin1String("log"))
+            kind = plynth::WallKind::Log;
         std::optional<double> beam;
         if (open && wallBeam_->value() >= plynth::kMinBeamDepth)
             beam = wallBeam_->value();
-        if (!controller_.run(std::make_unique<plynth::SetWallKindCommand>(selection_.id().toStdString(), kind, beam)).ok())
+        // Picking the kind the wall already has keeps its curtain grid or its logs.
+        std::optional<plynth::CurtainGrid> curtain;
+        std::optional<plynth::LogWall> logs;
+        const std::string id = selection_.id().toStdString();
+        if (const plynth::Floor* floor = plynth::findFloorContaining(document_.plan(), id)) {
+            if (const plynth::Wall* wall = plynth::findWall(*floor, id); wall != nullptr && wall->kind == kind) {
+                if (kind == plynth::WallKind::Curtain)
+                    curtain = wall->curtain;
+                if (kind == plynth::WallKind::Log)
+                    logs = wall->log;
+            }
+        }
+        if (!controller_.run(std::make_unique<plynth::SetWallKindCommand>(id, kind, beam, curtain, logs)).ok())
             refresh();
     });
     wallBeam_ = addKeyedSpinRow(grid, tr("Beam"), 0.0, plynth::kMaxBeamDepth, 0.05,
@@ -1483,6 +1567,9 @@ void PropertiesPanel::buildWallPage()
 
     curtainWallGroup_ = new CurtainWallGroup(document_, controller_, selection_, grid, this);
     editors_.insert(editors_.end(), curtainWallGroup_->editors().begin(), curtainWallGroup_->editors().end());
+
+    wallFinishGroup_ = new WallFinishGroup(document_, controller_, selection_, grid, materialHooks(), this);
+    editors_.insert(editors_.end(), wallFinishGroup_->editors().begin(), wallFinishGroup_->editors().end());
 
     wallUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Wall, this);
     editors_.insert(editors_.end(), wallUvGroup_->editors().begin(), wallUvGroup_->editors().end());
@@ -1578,6 +1665,13 @@ void PropertiesPanel::buildRoomPage()
 
     roomUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Room, this);
     editors_.insert(editors_.end(), roomUvGroup_->editors().begin(), roomUvGroup_->editors().end());
+
+    interiorGroup_ = new InteriorGroup(document_, controller_, selection_, grid, InteriorGroup::Part::Room, materialHooks(), this);
+    editors_.insert(editors_.end(), interiorGroup_->editors().begin(), interiorGroup_->editors().end());
+    falseCeilingAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                             [this]() { return selectedPartId(SelectionKind::Room); }, this);
+    roomInteriorStyle_ = new InteriorStyleGroup(controller_, selection_, grid, InteriorStyleGroup::Target::Room, this);
+    editors_.insert(editors_.end(), roomInteriorStyle_->editors().begin(), roomInteriorStyle_->editors().end());
 }
 
 // Adds a row with a slider: its name and value on one line, the slider under them.
@@ -1803,6 +1897,7 @@ void PropertiesPanel::refreshRoom()
     flatsGroup_->refreshRoom(*floor, *room);
     refreshMaterialRows(kRoomPage);
     furnishGroup_->refresh();
+    roomInteriorStyle_->refresh();
 }
 
 // Adds a muted title that spans the page, above a group of material rows.
@@ -2203,12 +2298,15 @@ void PropertiesPanel::refresh()
         wallBandsGroup_->refresh();
         frameAssets_->refresh();
         curtainWallGroup_->refresh();
+        wallFinishGroup_->refresh();
         wallUvGroup_->refresh();
         break;
     case SelectionKind::Room:
         page = kRoomPage;
         refreshRoom();
         roomUvGroup_->refresh();
+        interiorGroup_->refresh();
+        falseCeilingAssets_->refresh();
         break;
     case SelectionKind::Opening:
         page = kOpeningPage;
@@ -2232,6 +2330,8 @@ void PropertiesPanel::refresh()
     case SelectionKind::Canopy:
         page = kCanopyPage;
         canopyGroup_->refresh();
+        canopyShape_->refresh();
+        canopyRafterAssets_->refresh();
         break;
     case SelectionKind::LightStrip:
         page = kLightStripPage;
@@ -2272,6 +2372,16 @@ void PropertiesPanel::refresh()
     case SelectionKind::BayWindow:
         page = kBayWindowPage;
         bayWindowGroup_->refresh();
+        break;
+    case SelectionKind::FloorVoid:
+        page = kFloorVoidPage;
+        floorVoidGroup_->refresh();
+        floorVoidAssets_->refresh();
+        break;
+    case SelectionKind::FixtureSet:
+        page = kFixtureSetPage;
+        fixtureSetGroup_->refresh();
+        fixtureAssets_->refresh();
         break;
     case SelectionKind::Dormer:
         page = kDormerPage;
@@ -2446,7 +2556,10 @@ void PropertiesPanel::refreshNothing()
     belowGroundGroup_->refresh();
     lightWellAssets_->refresh();
     ruinGroup_->refresh();
+    buildingInteriorStyle_->refresh();
     flatsGroup_->refresh();
+    roofShapeDefault_->refresh();
+    defaultRafterAssets_->refresh();
     setSpin(newWallSpin_, controller_.newWallThickness());
     const bool wallTool = controller_.active() == ToolId::Wall;
     newWallSpin_->setVisible(wallTool);
@@ -2962,6 +3075,35 @@ void PropertiesPanel::buildCanopyPage()
     canopyGroup_ = new CanopyGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : canopyGroup_->editors())
         editors_.push_back(editor);
+    const auto selectedCanopy = [this]() -> const plynth::Canopy* {
+        const plynth::Floor* floor = controller_.floor();
+        if (floor == nullptr || selection_.kind() != SelectionKind::Canopy)
+            return nullptr;
+        return plynth::findCanopy(*floor, selection_.id().toStdString());
+    };
+    canopyShape_ = new RoofShapeGroup(
+        grid,
+        [selectedCanopy]() -> std::optional<plynth::RoofSettings> {
+            const plynth::Canopy* canopy = selectedCanopy();
+            if (canopy == nullptr)
+                return std::nullopt;
+            return canopy->roof;
+        },
+        [this, selectedCanopy](const std::function<void(plynth::RoofSettings&)>& change) {
+            const plynth::Canopy* canopy = selectedCanopy();
+            if (canopy == nullptr)
+                return true;
+            plynth::Canopy values = *canopy;
+            change(values.roof);
+            if (values == *canopy)
+                return true;
+            return controller_.run(std::make_unique<plynth::SetCanopyCommand>(canopy->id, values)).ok();
+        },
+        materialHooks(), this, false);
+    for (QWidget* editor : canopyShape_->editors())
+        editors_.push_back(editor);
+    canopyRafterAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                             [this]() { return selectedPartId(SelectionKind::Canopy); }, this);
 }
 
 // Runs MoveLightCommand for a new place, or SetLightCommand for a new kind or height. A new kind takes the start
@@ -3219,6 +3361,32 @@ void PropertiesPanel::buildBayWindowPage()
     bayWindowGroup_ = new BayWindowGroup(document_, controller_, selection_, grid, this);
     for (QWidget* editor : bayWindowGroup_->editors())
         editors_.push_back(editor);
+}
+
+// The page for a selected floor void: the Floor void group with its floors and guard rail, and the rail's post and
+// panel assets.
+void PropertiesPanel::buildFloorVoidPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    floorVoidGroup_ = new FloorVoidGroup(document_, controller_, selection_, grid, materialHooks(), this);
+    for (QWidget* editor : floorVoidGroup_->editors())
+        editors_.push_back(editor);
+    floorVoidAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                          [this]() { return selectedPartId(SelectionKind::FloorVoid); }, this);
+}
+
+// The page for a selected ceiling fixture set: the Ceiling fixtures group with its kind, layout and power, and the
+// asset that can stand at every fixture.
+void PropertiesPanel::buildFixtureSetPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    fixtureSetGroup_ = new InteriorGroup(document_, controller_, selection_, grid, InteriorGroup::Part::FixtureSet, materialHooks(), this);
+    for (QWidget* editor : fixtureSetGroup_->editors())
+        editors_.push_back(editor);
+    fixtureAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
+                                        [this]() { return selectedPartId(SelectionKind::FixtureSet); }, this);
 }
 
 // The page for a selected band or cornice: the Facade trim group with the list of bands and the fields of the picked one.

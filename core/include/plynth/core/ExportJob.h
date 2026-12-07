@@ -36,7 +36,8 @@ using Json = nlohmann::ordered_json;
 //   plain   the Export button and "plynth export": an FBX for any use. Objects keep the build's plain names
 //           (Name rules below), no collision mesh is written, materials keep their slot names, textures are
 //           <Material>_<Channel>.<ext>. No kit and no gameplay data. Checks: build_current, build_complete,
-//           scale, transforms, naming (plain rules), uvs, texel_density, triangles, materials, groups, fbx_scale.
+//           scale, transforms, naming (plain rules), uvs, texel_density, triangles, topology, materials, groups,
+//           fbx_scale.
 //   unreal  what the Unreal Engine link sends (EngineLink.h, UnrealLink.h): every group's objects joined into
 //           one mesh, SM_<Stem> for a single export or SM_<Stem>_<Group name> for a grouped one (characters other
 //           than letters, digits and "_" as "_"), with every collision piece of its objects as
@@ -192,7 +193,8 @@ using Json = nlohmann::ordered_json;
 //                   start with SM_ and collision meshes with UCX_; plain: no name starts with SM_ or UCX_), a
 //                   repeated name, a character other than letters, digits and "_", a collision mesh whose object
 //                   is not exported, a slot or texture name breaking the same rules
-//   uvs             "UVs": fail for a textured mesh without UVs; warning for faces whose UVs have no area, and
+//   uvs             "UVs": fail for any mesh with faces and no UV map, textured or not (the message says which);
+//                   warning for faces whose UVs have no area, and
 //                   for furniture whose UVs overlap (building surfaces tile on purpose, so they are not
 //                   checked for overlap)
 //   texel_density   "Texture sharpness": pixels per metre of each material's base color on the surfaces it
@@ -202,6 +204,9 @@ using Json = nlohmann::ordered_json;
 //                   before)
 //   triangles       "Triangle counts": fail for a mesh with no triangles; warning above object_triangles for
 //                   one mesh or total_triangles in all
+//   topology        (order 82) "Clean topology": warning for a building mesh with sliver triangles (long and very
+//                   thin, small area) or points on another face's edge inside its ends, naming the object and
+//                   the counts; pass otherwise
 //   materials       "Materials and textures": fail for a mesh without materials, a face on an empty slot, a
 //                   slot with the neutral look (no material assigned, or one that failed to load), an image
 //                   file that is missing, or a base color that is not an image (a procedural material: Plynth

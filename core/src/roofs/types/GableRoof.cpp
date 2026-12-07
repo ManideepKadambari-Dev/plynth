@@ -19,6 +19,7 @@ public:
     bool usesDirection() const override { return true; }
     bool usesOverhang() const override { return true; }
     bool usesParapet() const override { return false; }
+    bool usesEaveLift() const override { return true; }
     Status fits(const RoofInput&) const override { return {}; }
     std::string_view fallback() const override { return kFlatRoofId; }
 

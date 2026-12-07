@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:plynth:schema:gameplay:1",
   "title": "Plynth gameplay data, version 1",
-  "description": "Written by the export as export/<Stem>_gameplay.json when gameplay data is switched on. Room volumes, door positions and light positions for audio zones, navigation and spawn points. Positions are Blender world metres with Z up, the same frame as the exported FBX files: X is plan x, Y is minus plan y, Z rises from the first floor's level.",
+  "description": "Written by the export as export/<Stem>_gameplay.json when gameplay data is switched on. Room volumes, door positions and light positions (light markers, light strip pieces and spot lights such as downlights) for audio zones, navigation and spawn points. Positions are Blender world metres with Z up, the same frame as the exported FBX files: X is plan x, Y is minus plan y, Z rises from the first floor's level.",
   "type": "object",
   "required": ["format", "version", "project", "units", "up", "floors", "rooms", "doors", "lights"],
   "additionalProperties": false,
@@ -110,24 +110,47 @@
           "id": { "$ref": "#/definitions/id" },
           "floor": { "$ref": "#/definitions/id" },
           "room": { "oneOf": [{ "$ref": "#/definitions/id" }, { "type": "null" }] },
-          "kind": { "enum": ["ceiling", "wall", "standing", "strip"] },
+          "kind": { "enum": ["ceiling", "wall", "standing", "strip", "spot"] },
           "position": { "$ref": "#/definitions/vec3" },
           "start": { "$ref": "#/definitions/vec3" },
           "end": { "$ref": "#/definitions/vec3" },
           "facing": { "$ref": "#/definitions/vec3" },
           "width": { "type": "number", "exclusiveMinimum": 0 },
-          "power": { "type": "number", "minimum": 0 }
-        },
-        "if": { "properties": { "kind": { "const": "strip" } } },
-        "then": { "required": ["start", "end", "facing", "width", "power"] },
-        "else": {
-          "not": {
-            "anyOf": [
-              { "required": ["start"] }, { "required": ["end"] }, { "required": ["facing"] },
-              { "required": ["width"] }, { "required": ["power"] }
-            ]
+          "power": { "type": "number", "minimum": 0 },
+          "angle": { "description": "The full cone of a spot light in degrees.", "type": "number", "exclusiveMinimum": 0, "maximum": 180 },
+          "colour": {
+            "description": "Red, green and blue of a light, each from 0 to 1. A spot light always has it; a strip piece may.",
+            "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 }
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "kind": { "const": "strip" } } },
+            "then": {
+              "required": ["start", "end", "facing", "width", "power"],
+              "not": { "required": ["angle"] }
+            }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "spot" } } },
+            "then": {
+              "required": ["facing", "angle", "power", "colour"],
+              "not": { "anyOf": [{ "required": ["start"] }, { "required": ["end"] }, { "required": ["width"] }] }
+            }
+          },
+          {
+            "if": { "properties": { "kind": { "enum": ["ceiling", "wall", "standing"] } } },
+            "then": {
+              "not": {
+                "anyOf": [
+                  { "required": ["start"] }, { "required": ["end"] }, { "required": ["facing"] },
+                  { "required": ["width"] }, { "required": ["power"] }, { "required": ["angle"] },
+                  { "required": ["colour"] }
+                ]
+              }
+            }
+          }
+        ]
       }
     }
   },

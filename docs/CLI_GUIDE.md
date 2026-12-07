@@ -608,7 +608,7 @@ Changes a wall. Give at least one option. Options you leave out keep their value
 | `--thickness <metres>` | New thickness. Above zero. |
 | `--height <metres\|none>` | The wall's own height, or `none` to use the floor's ceiling height again. Above zero. |
 | `--bulge <metres>` | Bend the wall. Positive bends it to the right, negative to the left. 0 makes it straight. |
-| `--kind <solid or open>` | What the wall is built as. An open wall bounds rooms and carries the slab and roof but is not built. See Columns and open walls. |
+| `--kind <solid, open, curtain or log>` | What the wall is built as. An open wall bounds rooms and carries the slab and roof but is not built. See Columns and open walls. `curtain` and `log` are described below. |
 | `--beam <metres\|none>` | Depth of a beam along the top of an open wall, 0.05 to 2, or `none`. Only for an open wall, and not deeper than the wall is high. |
 
 ```
@@ -658,6 +658,56 @@ plynth wall set w3 --glass-material tinted_glass --mullion-asset steel_bar
 
 Plynth's mullions and glass are built whenever an asset is missing or cannot fit.
 
+**Half-timber framing.** `--half-timber <pattern>` puts timber posts, rails and braces on one face of a solid wall, as on a Tudor house. Posts stand at the ends of the wall, at the sides of every door and window, and at most the spacing apart. Rails run along the bottom, the top and the sill and head lines. The pattern fills the bays between them. The members stop round every opening. `wall finishes` lists the patterns.
+
+| Option | Meaning |
+|---|---|
+| `--half-timber <pattern or none>` | `panels` (posts and rails only), `braced` (one diagonal in each bay, leaning one way and then the other), `close_studding` (upright studs close together) or `cross` (both diagonals). `none` removes the framing and takes no other timber option. |
+| `--timber-side <left, right or outside>` | The face the framing is on. `outside` is the face that looks into no room. Default `outside`. |
+| `--timber-spacing <metres>` | The most distance between posts, centre to centre, 0.3 to 6. Default 1.2. |
+| `--timber-width <metres>` | Width of the posts, rails and braces seen from the front, 0.05 to 0.5, at most half the spacing. Default 0.2. |
+| `--timber-depth <metres>` | How far the members stand out from the face, 0 (flush) to 0.2. Default 0.03. |
+| `--timber-material <id or none>` | A library material for the members. Without one, a neutral dark timber look is used. |
+| `--timber-asset <id or none>` | A library asset in place of the members of each bay. Role `bay` in `part roles`. |
+
+```
+plynth wall set w1 --half-timber braced --timber-spacing 1.0
+plynth wall set w1 --timber-material dark_oak --timber-depth 0
+plynth wall set w1 --half-timber none
+```
+
+```json
+{"ok":true,"command":"wall set","result":{"id":"w1","floor":"f1","from":"p1","to":"p2","thickness":0.25,"height":null,"bulge":0.0,"length":6.0,"radius":null,"height_used":3.0,"half_timber":{"pattern":"braced","side":null,"spacing":1.0,"member_width":0.2,"depth":0.03,"bottom":0.0,"top":null,"material":null,"asset":null},"rooms":["r1"],"openings":["o1"]}}
+```
+
+`half_timber` is in the entry of every wall that has framing. `side` is `null` for the outside face. `bottom` and `top` are where the framing starts and stops above the floor, `top` `null` for the top of the wall. A timber option other than `--half-timber` on a wall with no framing yet is `bad_arguments`: give a pattern first. An unknown pattern is `bad_arguments`, and the message lists the patterns.
+
+`build` leaves the framing out with a warning when the wall is not a solid wall (`half_timber_not_solid`) or is too short or too low for two members (`half_timber_too_small`). A pattern this machine does not know builds only the posts and rails (`half_timber_pattern_missing`).
+
+**Log walls.** `--kind log` builds the wall from stacked logs that cross at the corners, as on a log cabin. The log size becomes the wall's thickness. Openings are cut course by course, and doors and windows go in as on any wall. `wall finishes` lists the profiles and notches.
+
+| Option | Meaning |
+|---|---|
+| `--log-profile <id>` | The section of the logs: `round`, `square` or `d_shaped` (flat inside, round outside). Default `round`. |
+| `--log-size <metres>` | The log diameter or side, 0.1 to 0.6. It is also the wall's thickness. Default 0.25. |
+| `--log-overhang <metres>` | How far the logs stick out past a corner where they cross, 0 to 1. Default 0.3. |
+| `--log-notch <id>` | How logs meet at a corner: `saddle` (they cross and stick out), `dovetail` (they lock and end flush) or `butt` (one wall runs through, the other stops against it). Default `saddle`. |
+| `--log-material <id or none>` | A library material for the logs. Without one, a neutral wood look is used. |
+| `--log-corner-asset <id or none>` | A library asset over each corner where the logs cross. Role `corner` in `part roles`. |
+
+```
+plynth wall set w1 --kind log --log-profile d_shaped --log-size 0.3
+plynth wall set w1 --log-notch dovetail --log-material pine_logs
+```
+
+```json
+{"ok":true,"command":"wall set","result":{"id":"w1","floor":"f1","from":"p1","to":"p2","thickness":0.3,"height":null,"bulge":0.0,"length":6.0,"radius":null,"height_used":3.0,"kind":"log","beam":null,"log":{"profile":"d_shaped","size":0.3,"overhang":0.3,"notch":"saddle","material":null,"corner_asset":null},"rooms":["r1"],"openings":[]}}
+```
+
+`log` is in the entry of every log wall. On a wall of another kind the log options are `bad_arguments` ("The log options need a log wall: add --kind log."). An unknown profile or notch is `bad_arguments`, and the message lists the ones there are. Changing the kind back to `solid` keeps the thickness the logs gave the wall. A profile this machine does not know builds round logs (`log_profile_missing`), and an unknown notch lets the logs cross (`log_notch_missing`).
+
+Plynth's framing and log corners are built whenever the asset is missing or cannot fit.
+
 ### wall remove
 
 Removes a wall.
@@ -687,6 +737,18 @@ plynth wall list
 
 ```json
 {"ok":true,"command":"wall list","result":{"floor":"f1","walls":[{"id":"w1","floor":"f1","from":"p1","to":"p5","thickness":0.25,"height":null,"bulge":0.0,"length":3.0,"radius":null,"height_used":3.0,"rooms":[],"openings":[]}]}}
+```
+
+### wall finishes
+
+Lists the half-timber patterns, log profiles and log notches that `wall set` takes. It needs no project.
+
+```
+plynth wall finishes
+```
+
+```json
+{"ok":true,"command":"wall finishes","result":{"half_timber_patterns":[{"id":"panels","name":"Square panels"},{"id":"braced","name":"Braced"},{"id":"close_studding","name":"Close studding"},{"id":"cross","name":"Cross"}],"log_profiles":[{"id":"round","name":"Round"},{"id":"square","name":"Square"},{"id":"d_shaped","name":"D-shaped"}],"log_notches":[{"id":"saddle","name":"Saddle"},{"id":"dovetail","name":"Dovetail"},{"id":"butt","name":"Butt"}]}}
 ```
 
 ### floor list
@@ -826,6 +888,98 @@ plynth floor ground f1
 The answer is the same as `floor list`. The build cuts the ground round every floor below ground and leaves a courtyard inside its walls open as a light well. A floor below ground with no walls gets the `below_ground_no_walls` warning in `build`, since nothing holds back the ground round it. A stair or ramp from a floor below ground up to the ground floor may stand outside its floor's walls, in the cut: it gets no `stair_outside_floor`, and no `stair_arrival_outside_room` when it arrives outside the ground floor. Removing the ground floor with `floor remove` puts the lowest floor at ground level again.
 
 Refusals, with nothing changed: `not_found` for an unknown floor, `bad_arguments` when no floor id is given.
+
+### Floor voids
+
+A floor void is a hole through a floor, for a double height room or an atrium. You draw it on the upper floor: it opens that floor and the ceiling and slab below it, so the room below rises through two storeys. With `--to-floor` it runs on up through every floor to that one. A guard rail stands along its free edges on every floor it opens, never along a wall. The hole itself is part of the shell. The rail's posts and panels can each be swapped for a library asset (roles `post` and `panel` in `part roles`), with Plynth's rail as the fallback.
+
+### void add
+
+Adds a void.
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | Required. The floor the void opens: the upper floor of a double height room. Not the lowest floor. |
+| `--rect <x,y,width,depth>` | The edge of the hole as a rectangle on the plan, in metres. |
+| `--outline <x,y> <x,y> ...` | The edge of the hole as a polygon, at least three points. Give `--rect` or `--outline`, not both. |
+| `--to-floor <id or none>` | The highest floor the void runs up through, for an atrium. `none` for this floor only. Default `none`. |
+| `--railing <on or off>` | The guard rail. Default `on`. |
+| `--railing-style <id>` | A railing style, see `railing styles`. Default `glass`. |
+| `--railing-height <metres>` | 0.3 to 3, and within the style's own range. Default 1. |
+| `--railing-material <id or none>`, `--glass-material <id or none>` | Library materials for the posts, rails and shoe, and for glass panels. `none` uses the project's railing and glass defaults. |
+| `--post-asset <id or none>`, `--panel-asset <id or none>` | A library asset at every post place, and in each gap between posts. |
+| `--library <folder>` | The library the materials and assets are checked in. |
+
+```
+plynth void add --floor f2 --rect 2,2,4,3
+plynth void add --floor f2 --outline 1,1 6,1 6,5 1,5 --to-floor f4 --railing-style flat_bars
+```
+
+```json
+{"ok":true,"command":"void add","result":{"id":"vd1","floor":"f2","outline":[[2.0,2.0],[6.0,2.0],[6.0,5.0],[2.0,5.0]],"to_floor":null,"railing":true,"railing_style":"glass","railing_height":1.0,"railing_material":null,"glass_material":null,"post_asset":null,"panel_asset":null,"problems":[]}}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | The void's id, `vd1`, `vd2` and so on. |
+| `outline` | The edge of the hole on the plan. |
+| `to_floor` | The highest floor it opens, or `null` for its own floor only. |
+| `post_asset`, `panel_asset` | The asset on each role, with its `id`, `size`, `materials` and `hidden_parts`, or `null`. |
+| `problems` | What the build would report for this void. Each has `code`, `severity` and `message`. |
+
+Refusals, with nothing changed:
+
+| Code | When |
+|---|---|
+| `invalid_value` | The outline has fewer than three points, encloses 0.01 square metres or less, crosses itself or reaches outside the rooms and walls of the floor. The floor is the lowest floor ("Floor 1 is the lowest floor, so a void there has nothing below it to open into. Draw it on the floor above."). `--to-floor` is not above the floor. An unknown railing style, or a height the style cannot be built at. |
+| `not_found` | An unknown floor, material or asset. |
+| `bad_arguments` | No outline, both `--rect` and `--outline`, or a point that is not two numbers. Exit code 2. |
+
+**Void problem codes.** They appear in `problems` and in the build report.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `void_outline_invalid` | error | The outline crosses itself or has no area. The void is left out. |
+| `void_on_lowest_floor` | warning | The void is on the lowest floor, with nothing below to open into. It is left out. |
+| `void_floor_missing` | warning | `to_floor` is not a floor above, so the void opens its own floor only. |
+| `void_railing_style_unknown` | warning | The railing style is not registered, so glass rails are built. |
+
+### void set
+
+Changes a void as one step. Give its id and at least one option of `void add`, except `--floor`. What you leave out stays.
+
+```
+plynth void set vd1 --to-floor f3
+plynth void set vd1 --railing off
+plynth void set vd1 --post-asset steel_post --panel-asset none
+```
+
+The answer is the void entry, as for `void add`. An unknown id is `not_found`.
+
+### void remove
+
+Removes a void, so the floors it opened are whole again.
+
+```
+plynth void remove vd1
+```
+
+```json
+{"ok":true,"command":"void remove","result":{"removed":"vd1"}}
+```
+
+### void list
+
+Lists the voids of every floor with their values and problems. `--floor <id>` lists the voids drawn on one floor.
+
+```
+plynth void list
+plynth void list --floor f2
+```
+
+```json
+{"ok":true,"command":"void list","result":{"voids":[{"id":"vd1","floor":"f2","outline":[[2.0,2.0],[6.0,2.0],[6.0,5.0],[2.0,5.0]],"to_floor":"f3","railing":true,"railing_style":"glass","railing_height":1.0,"railing_material":null,"glass_material":null,"post_asset":null,"panel_asset":null,"problems":[]}]}}
+```
 
 ### stair add
 
@@ -1288,7 +1442,7 @@ plynth roof list
 | `area` | Square metres. |
 | `label` | A point well inside the section. `roof set --at` takes a point like it. |
 | `section` | The id of the roof entry (such as `rf1`) that governs this section, or `null` when the default does. |
-| `settings` | The settings that apply: `type`, `pitch`, `overhang`, `parapet`, `direction`, `second_pitch`, `break_ratio`, `ridge_offset` and `rise`. All are always listed, also the ones the type does not use. |
+| `settings` | The settings that apply: `type`, `pitch`, `overhang`, `parapet`, `direction`, `second_pitch`, `break_ratio`, `ridge_offset` and `rise`. All are always listed, also the ones the type does not use. `covering` is added when the section has one (see `roof covering`). |
 | `type_built` | The type the build makes. It differs from `settings.type` when the type does not fit the section and the build uses its fallback (see `roof types`). |
 | `material` | The covering material that applies, with its `origin` (`roof` for an entry's own material, otherwise `default`) and `from`. |
 | `outline` | The section's outline on the plan. A section can also have holes, which are not listed. |
@@ -1323,6 +1477,7 @@ plynth roof set --floor f1 --at 3,2 --type hip
 plynth roof set rf1 --pitch 40 --material grey_tile
 plynth roof set rf1 --type gambrel --second-pitch 20 --break-ratio 0.4
 plynth roof set rf1 --type saltbox --ridge-offset 0.3
+plynth roof set --floor f1 --at 3,2 --type cone --pitch 45
 ```
 
 ```json
@@ -1362,7 +1517,7 @@ plynth roof types
 ```
 
 ```json
-{"ok":true,"command":"roof types","result":{"types":[{"id":"flat","name":"Flat","uses":["overhang","parapet"]},{"id":"green","name":"Green","uses":["overhang","parapet"]},{"id":"gable","name":"Gable","uses":["pitch","direction","overhang"]},{"id":"hip","name":"Hip","uses":["pitch","overhang"]},{"id":"pyramid","name":"Pyramid","uses":["pitch","overhang"]},{"id":"dutch_gable","name":"Dutch gable","uses":["pitch","overhang","break_ratio"]},{"id":"jerkinhead","name":"Jerkinhead","uses":["pitch","direction","overhang","break_ratio"]},{"id":"shed","name":"Shed","uses":["pitch","direction","overhang"]},{"id":"sawtooth","name":"Sawtooth","uses":["pitch","direction","overhang"]},{"id":"gambrel","name":"Gambrel","uses":["pitch","direction","overhang","second_pitch","break_ratio"]},{"id":"mansard","name":"Mansard","uses":["pitch","overhang","second_pitch","break_ratio"]},{"id":"saltbox","name":"Saltbox","uses":["pitch","direction","overhang","ridge_offset"]},{"id":"butterfly","name":"Butterfly","uses":["pitch","direction","overhang","ridge_offset"]},{"id":"bonnet","name":"Bonnet","uses":["pitch","overhang","second_pitch","break_ratio"]},{"id":"clerestory","name":"Clerestory","uses":["pitch","direction","overhang","ridge_offset","rise"]},{"id":"a_frame","name":"A-frame","uses":["pitch","direction","overhang"]},{"id":"m_shaped","name":"M-shaped","uses":["pitch","direction","overhang"]},{"id":"barrel","name":"Barrel","uses":["direction","overhang","rise"]},{"id":"dome","name":"Dome","uses":["overhang","rise"]},{"id":"bow","name":"Bow","uses":["direction","overhang","rise"]}]}}
+{"ok":true,"command":"roof types","result":{"types":[{"id":"flat","name":"Flat","uses":["overhang","parapet"]},{"id":"green","name":"Green","uses":["overhang","parapet"]},{"id":"gable","name":"Gable","uses":["pitch","direction","overhang"]},{"id":"hip","name":"Hip","uses":["pitch","overhang"]},{"id":"pyramid","name":"Pyramid","uses":["pitch","overhang"]},{"id":"dutch_gable","name":"Dutch gable","uses":["pitch","overhang","break_ratio"]},{"id":"jerkinhead","name":"Jerkinhead","uses":["pitch","direction","overhang","break_ratio"]},{"id":"shed","name":"Shed","uses":["pitch","direction","overhang"]},{"id":"sawtooth","name":"Sawtooth","uses":["pitch","direction","overhang"]},{"id":"gambrel","name":"Gambrel","uses":["pitch","direction","overhang","second_pitch","break_ratio"]},{"id":"mansard","name":"Mansard","uses":["pitch","overhang","second_pitch","break_ratio"]},{"id":"saltbox","name":"Saltbox","uses":["pitch","direction","overhang","ridge_offset"]},{"id":"butterfly","name":"Butterfly","uses":["pitch","direction","overhang","ridge_offset"]},{"id":"bonnet","name":"Bonnet","uses":["pitch","overhang","second_pitch","break_ratio"]},{"id":"clerestory","name":"Clerestory","uses":["pitch","direction","overhang","ridge_offset","rise"]},{"id":"a_frame","name":"A-frame","uses":["pitch","direction","overhang"]},{"id":"m_shaped","name":"M-shaped","uses":["pitch","direction","overhang"]},{"id":"barrel","name":"Barrel","uses":["direction","overhang","rise"]},{"id":"dome","name":"Dome","uses":["overhang","rise"]},{"id":"bow","name":"Bow","uses":["direction","overhang","rise"]},{"id":"cone","name":"Cone","uses":["pitch","overhang"]}]}}
 ```
 
 `roof set` refuses a setting the type does not use. A value stored earlier for another type is kept and has no effect. When a type does not fit a section, the build makes its fallback type instead and reports `roof_type_fallback`.
@@ -1389,6 +1544,7 @@ plynth roof types
 | `barrel` | direction, overhang, rise | A vault along the direction, its top an arc as high as the rise. | `flat` |
 | `dome` | overhang, rise | A dome as high as the rise over the section. Needs a section without holes or inward corners. | `flat` |
 | `bow` | direction, overhang, rise | A curved shed rising by the rise toward its high side. | `flat` |
+| `cone` | pitch, overhang | One face for each edge of the outline, all rising to one apex above the middle. On a round room it follows every arc segment, so a turret gets a smooth cone. The apex is as high as the pitch reaches from the nearest edge. Unlike the pyramid it also roofs outlines with inward corners, as long as the middle sees the whole outline. Needs a section without holes. | `hip` |
 
 "none" means the type fits every section. A barrel, dome or bow whose rise would meet the walls steeper than 75 degrees is built flat.
 
@@ -1399,6 +1555,110 @@ plynth roof types
 | `roof_type_fallback` | warning | The type does not fit the section (a hip roof on a section with an inward corner), so the build used the fallback type. The message says why. |
 | `roof_type_unknown` | warning | The type is not registered, so the section is built flat. |
 | `roof_section_unused` | warning | The entry's point lies in no section of its floor, or in a section another entry already governs. It has no effect. The `object` is the entry. |
+
+### roof covering
+
+Puts a covering such as thatch on the roof default, a roof entry or the section at a point, or takes it off. The covering replaces the roof's plain covering and fascia; the underside and the gable ends stay. Thatch is a thick layer with rounded eaves, verges and ridges, and it works on every roof type. It is part of the shell, so it has no asset swap.
+
+| Form | What it changes |
+|---|---|
+| `roof covering default ...` | The roof default. |
+| `roof covering rf1 ...` | The roof entry `rf1`. |
+| `roof covering --floor f1 --at 3,2 ...` | The section of floor `f1` that contains the point. An entry is added when the section has none, with the settings that apply to it now. Without `--floor`, the first floor. |
+
+| Option | Meaning |
+|---|---|
+| `--type <id or none>` | A covering, see `roof coverings`. `none` takes it off and takes no other option. A new covering is `thatch`. |
+| `--thickness <metres>` | How thick the covering is, measured square to the roof, 0.05 to 1. Default 0.35. A thickness below the rounding lowers the rounding with it. |
+| `--rounding <metres>` | The radius of the rounded eaves, verges and ridge, from 0 up to the thickness. Default 0.15. |
+| `--material <id or none>` | A library material. Without one, the section's covering material is used. |
+| `--library <folder>` | The library the material is checked in. |
+
+```
+plynth roof covering default --type thatch
+plynth roof covering --floor f1 --at 3,2 --type thatch --thickness 0.45 --rounding 0.2
+plynth roof covering rf1 --material straw_thatch
+plynth roof covering rf1 --type none
+```
+
+```json
+{"ok":true,"command":"roof covering","result":{"target":"default","covering":{"type":"thatch","thickness":0.35,"rounding":0.15,"material":null}}}
+```
+
+`target` is `default` or the roof entry that was changed or added. `covering` is `null` after `--type none`.
+
+Refusals, with nothing changed:
+
+| Code | When |
+|---|---|
+| `invalid_value` | An unknown covering (the message lists the known ones), a thickness or rounding out of range, or `--at` with a point that is in no roof section. |
+| `not_found` | An unknown roof entry, floor or material. |
+| `bad_arguments` | No option; no target; both an id and `--at`; `--floor` or `--at` with `default`; `--type none` with another option; `--at` that is not `x,y`. Exit code 2. |
+
+### roof coverings
+
+Lists the roof coverings. It needs no project.
+
+```
+plynth roof coverings
+```
+
+```json
+{"ok":true,"command":"roof coverings","result":{"coverings":[{"id":"thatch","name":"Thatch"}]}}
+```
+
+### roof eaves
+
+Lifts the eaves of the roof default or a roof entry at the corners, so they sweep up as on many Chinese and Japanese roofs. The lift is full at each corner and eases to nothing along the eave edge, and it fades out up the slope. The covering, the underside and the edges follow it in narrow flat strips, so the curve is smooth. Only gable, hip and dutch gable roofs lift their eaves. The lift is part of the shell, so it has no asset swap.
+
+| Option | Meaning |
+|---|---|
+| `<target>` | Required. `default`, or a roof entry such as `rf1`. |
+| `--lift <metres>` | How far the eaves rise at the corners, 0 to 1.5. 0 turns the lift off. |
+| `--curve <share>` | How much of each eave edge the lift curves over, 0.1 to 0.5 of its length. Default 0.3. |
+
+```
+plynth roof eaves default --lift 0.6
+plynth roof eaves rf1 --lift 0.4 --curve 0.4
+plynth roof eaves rf1 --lift 0
+```
+
+```json
+{"ok":true,"command":"roof eaves","result":{"roof":"default","type":"hip","eave_lift":0.6,"eave_curve":0.3,"lifted":true}}
+```
+
+`lifted` is false when the lift is 0 or the type does not lift its eaves. The value is kept for when you switch to a type that does. A lift or curve out of range is `invalid_value`, an unknown roof entry `not_found`, and neither `--lift` nor `--curve` `bad_arguments`.
+
+### roof rafters
+
+Shows timber rafter ends under the overhang of the roof default, a roof entry or a canopy, changes them, or takes them away. The rafters run square to each eave edge, from the outside wall face out to the eaves, tilted with the roof, and they stop clear of the hips. They follow lifted eaves. Each rafter can be swapped for a library asset, with Plynth's rafters as the fallback.
+
+| Option | Meaning |
+|---|---|
+| `<target>` | Required. `default`, a roof entry such as `rf1`, or a canopy id. |
+| `--spacing <metres>` | Rafter centre to centre, 0.2 to 3. Default 0.6. |
+| `--width <metres>` | 0.02 to 0.5, less than the spacing. Default 0.075. |
+| `--depth <metres>` | How deep each rafter hangs below the roof, 0.02 to 1. Default 0.2. |
+| `--tail <metres>` | How far the rafters reach past the eaves, 0 to 1. Default 0. |
+| `--material <id or none>` | A library material. `none` uses the deck default. |
+| `--asset <id or none>` | A library asset for each rafter, tilted with the roof. Role `rafter` in `part roles`. |
+| `--off` | Take the rafters away. It takes no other option. |
+| `--library <folder>` | The library the material and the asset are checked in. |
+
+```
+plynth roof rafters default --spacing 0.8 --tail 0.15
+plynth roof rafters cn1 --material dark_oak
+plynth roof rafters rf1 --asset carved_rafter
+plynth roof rafters default --off
+```
+
+```json
+{"ok":true,"command":"roof rafters","result":{"roof":"default","rafters":{"spacing":0.8,"width":0.075,"depth":0.2,"tail":0.15,"material":null,"asset":null}}}
+```
+
+`rafters` is `null` after `--off`. The first command on a roof without rafters starts from the defaults. To swap the rafters of the roof default with `part asset`, name it `roof`: `plynth part asset roof --asset carved_rafter`.
+
+Refusals, with nothing changed: `invalid_value` for a value out of range or a width not less than the spacing, `not_found` for an unknown roof entry, canopy, material or asset, `bad_arguments` for `--off` with another option.
 
 ### Canopies
 
@@ -3039,6 +3299,175 @@ plynth room types
 
 A plan from another machine can hold a type id that is not in this list. It still loads, and the room shows its id as the name. Only new values typed into `room add` and `room set` are checked.
 
+### False ceilings and ceiling fixtures
+
+A false ceiling hangs below a room's ceiling: a flat drop, a stepped edge, a cove with a hidden light strip, or coffers. Ceiling fixtures are sets of downlights, bare bulbs, vents, diffusers, sprinklers, smoke detectors or access panels laid out on a room's ceiling. They hang from the false ceiling when the room has one, and the fixtures that need it cut a hole in it. Downlights and bare bulbs light the room: a downlight shines down in a 60 degree cone, a bare bulb almost all round. The false ceiling and the fixtures can each be swapped for a library asset (roles `false_ceiling` and `fixture` in `part roles`), with Plynth's own as the fallback.
+
+### ceiling set
+
+Gives a room a false ceiling, changes it, or removes it. Values you leave out keep what the room has, or the defaults for a new one.
+
+| Option | Meaning |
+|---|---|
+| `<room>` | Required. The room. |
+| `--style <id>` | `flat`, `stepped`, `cove` or `coffered`. See `ceiling styles`. Default `flat`. |
+| `--drop <metres>` | How far it hangs below the ceiling, above 0 and at most 2, leaving at least 1.8 m above the floor. Default 0.3. |
+| `--border <metres>` | Width of the lower band along the walls, 0 to 10. Default 0.6. |
+| `--step <metres>` | How much higher the middle is than the band, 0 to 1, at most the drop less 0.02. Default 0.1. |
+| `--cove-light <on or off>` | The hidden light strip of a cove. Default `on`. |
+| `--coffer-size <metres>` | Size of each square recess, 0.3 to 10. Default 1.2. |
+| `--material <id or none>` | A library material. `none` uses the room's ceiling material. |
+| `--asset <id or none>` | A library asset for the whole false ceiling. Only rectangular rooms take one. |
+| `--none` | Remove the false ceiling. It takes no other option. |
+| `--library <folder>` | The library the material and the asset are checked in. |
+
+```
+plynth ceiling set r1 --style cove --drop 0.35
+plynth ceiling set r2 --style coffered --coffer-size 1.0 --material painted_wood
+plynth ceiling set r1 --none
+```
+
+```json
+{"ok":true,"command":"ceiling set","result":{"room":"r1","floor":"f1","false_ceiling":{"style":"cove","drop":0.35,"border":0.6,"step":0.1,"cove_light":true,"coffer_size":1.2,"material":null,"asset":null},"underside":2.65,"problems":[]}}
+```
+
+`false_ceiling` is `null` when the room has none. `underside` is the height of the lowest face above the floor: the ceiling height less the drop, or the ceiling height without a false ceiling. `problems` lists what the build would report.
+
+Refusals, with nothing changed:
+
+| Code | When |
+|---|---|
+| `invalid_value` | An unknown style (the message lists the styles), a value out of range, a step that leaves the middle at or above the ceiling, or a drop that leaves less than 1.8 m above the floor. |
+| `not_found` | An unknown room, material or asset. |
+| `bad_arguments` | No option, or `--none` with another option. Exit code 2. |
+
+**False ceiling problem codes.**
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `false_ceiling_room_open` | warning | The room's walls do not close, so its false ceiling is left out. |
+| `false_ceiling_style_unknown` | warning | The style is not registered, so a flat drop is built. |
+
+An asset on a room that is not a rectangle cannot fit, and Plynth's false ceiling is built with a warning.
+
+### ceiling show
+
+Shows the false ceiling of a room, in the shape of the `ceiling set` answer.
+
+```
+plynth ceiling show r1
+```
+
+An unknown room is `not_found`.
+
+### ceiling styles
+
+Lists the false ceiling styles and the values each uses. It needs no project.
+
+```
+plynth ceiling styles
+```
+
+```json
+{"ok":true,"command":"ceiling styles","result":{"styles":[{"id":"flat","name":"Flat drop","uses":["drop"]},{"id":"stepped","name":"Stepped edge","uses":["drop","border","step"]},{"id":"cove","name":"Cove","uses":["drop","border","step","cove_light"]},{"id":"coffered","name":"Coffered","uses":["drop","border","step","coffer_size"]}]}}
+```
+
+### fixture add
+
+Adds a set of ceiling fixtures to a room. Options you leave out take the defaults.
+
+| Option | Meaning |
+|---|---|
+| `--room <id>` | Required. The room whose ceiling holds the fixtures. |
+| `--kind <id>` | `downlight`, `bare_bulb`, `supply_vent`, `return_vent`, `linear_diffuser`, `sprinkler`, `smoke_detector` or `access_panel`. See `fixture kinds`. Default `downlight`. |
+| `--layout <grid, edge, count or point>` | `grid`: spacing apart, keeping the edge offset from the walls. `edge`: along the walls. `count`: the count spread evenly. `point`: one fixture at `--at`. Default `grid`. |
+| `--spacing <metres>` | Distance between fixtures, 0.1 to 20. Default 1.2. |
+| `--count <n>` | Number of fixtures for the count layout, 0 to 500. Default 4. |
+| `--edge-offset <metres>` | Distance in from the walls, 0 to 10. Default 0.6. |
+| `--at <x,y or none>` | The place of the one fixture of the point layout. `none` is the middle of the room. |
+| `--rotation <degrees>` | The turn of each fixture, clockwise on the plan. Default 0. |
+| `--power <watts or default>` | Watts of each downlight, 0 to 500. `default` uses the kind's own. |
+| `--material <id or none>` | A library material. `none` uses the neutral look. |
+| `--asset <id or none>` | A library asset that stands at every fixture. |
+| `--library <folder>` | The library the material and the asset are checked in. |
+
+```
+plynth fixture add --room r1
+plynth fixture add --room r1 --kind supply_vent --layout count --count 2
+plynth fixture add --room r2 --kind smoke_detector --layout point
+```
+
+```json
+{"ok":true,"command":"fixture add","result":{"id":"cf1","floor":"f1","room":"r2","kind":"smoke_detector","layout":"point","spacing":1.2,"count":4,"edge_offset":0.6,"at":null,"rotation":0.0,"power":null,"power_used":0.0,"material":null,"asset":null,"fixtures":1,"positions":[[2.0,1.5]],"problems":[]}}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | The set's id, `cf1`, `cf2` and so on. |
+| `power` | The power you set, or `null` for the kind's own. |
+| `power_used` | The watts each fixture gives: the power you set, the kind's own for a downlight, 0 for a kind that does not light. |
+| `fixtures`, `positions` | How many fixtures the layout places, and where, on the plan. |
+| `problems` | What the build would report for this set. |
+
+Refusals, with nothing changed: `invalid_value` for an unknown kind (the message lists the kinds) or a value out of range, `not_found` for an unknown room, material or asset, `bad_arguments` for `--at` or `--power` that cannot be read.
+
+**Fixture problem codes.**
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `fixture_kind_unknown` | warning | The kind is not registered, so the set is left out. |
+| `fixture_room_missing` | warning | The room is not on the set's floor, so the set is left out. |
+| `fixture_places_capped` | warning | A grid or edge layout reached 500 places, so the set stops there. |
+
+### fixture set
+
+Changes a fixture set as one step. Give its id and at least one option of `fixture add`. What you leave out stays.
+
+```
+plynth fixture set cf1 --spacing 1.5 --power 10
+plynth fixture set cf1 --layout edge --edge-offset 0.4
+plynth fixture set cf1 --power default --asset none
+```
+
+The answer is the set entry, as for `fixture add`. An unknown id is `not_found`.
+
+### fixture remove
+
+Removes a fixture set.
+
+```
+plynth fixture remove cf1
+```
+
+```json
+{"ok":true,"command":"fixture remove","result":{"removed":"cf1"}}
+```
+
+### fixture list
+
+Lists the fixture sets of every floor. `--floor <id>` lists one floor, `--room <id>` one room.
+
+```
+plynth fixture list
+plynth fixture list --room r1
+```
+
+```json
+{"ok":true,"command":"fixture list","result":{"fixtures":[{"id":"cf1","floor":"f1","room":"r1","kind":"downlight","layout":"grid","spacing":1.2,"count":4,"edge_offset":0.6,"at":null,"rotation":0.0,"power":null,"power_used":8.0,"material":null,"asset":null,"fixtures":6,"positions":[[0.8,0.9],[2.0,0.9],[3.2,0.9],[0.8,2.1],[2.0,2.1],[3.2,2.1]],"problems":[]}]}}
+```
+
+### fixture kinds
+
+Lists the fixture kinds with their size in metres, whether they light, their power and whether they cut a hole in a false ceiling. It needs no project.
+
+```
+plynth fixture kinds
+```
+
+```json
+{"ok":true,"command":"fixture kinds","result":{"kinds":[{"id":"downlight","name":"Downlight","size":{"width":0.1,"depth":0.1,"height":0.02},"lights":true,"default_power":8.0,"cuts_false_ceiling":true},{"id":"bare_bulb","name":"Bare bulb","size":{"width":0.07,"depth":0.07,"height":0.2},"lights":true,"default_power":10.0,"cuts_false_ceiling":false},{"id":"supply_vent","name":"Supply vent","size":{"width":0.6,"depth":0.6,"height":0.03},"lights":false,"default_power":0.0,"cuts_false_ceiling":true},{"id":"return_vent","name":"Return vent","size":{"width":0.6,"depth":0.6,"height":0.03},"lights":false,"default_power":0.0,"cuts_false_ceiling":true},{"id":"linear_diffuser","name":"Linear diffuser","size":{"width":1.2,"depth":0.15,"height":0.03},"lights":false,"default_power":0.0,"cuts_false_ceiling":true},{"id":"sprinkler","name":"Sprinkler head","size":{"width":0.06,"depth":0.06,"height":0.05},"lights":false,"default_power":0.0,"cuts_false_ceiling":false},{"id":"smoke_detector","name":"Smoke detector","size":{"width":0.12,"depth":0.12,"height":0.05},"lights":false,"default_power":0.0,"cuts_false_ceiling":false},{"id":"access_panel","name":"Access panel","size":{"width":0.6,"depth":0.6,"height":0.01},"lights":false,"default_power":0.0,"cuts_false_ceiling":true}]}}
+```
+
 ### Light markers
 
 A light marker is where the build puts a point light. It builds no lamp: a lamp you want to see is a catalog asset placed with `place`. Lights go into the exported FBX with the building. The Unreal Engine link also lists them in the gameplay data (see `export gameplay`). A light keeps the room it stands in up to date, like an item.
@@ -4152,6 +4581,83 @@ Removes a style you saved in the library. The ones that ship with Plynth cannot 
 plynth style remove my_house
 ```
 
+### Interior styles
+
+An interior style sets the inside look of one room, or of every room and the building, with one choice: the floor, wall and ceiling materials, a false ceiling, ceiling fixtures and a light level. Put on the whole building, it also sets the trim, the weathering, the ruin amount and a window fill. Set dressing then prefers library assets tagged with the style's id or its dressing tags. Four ship with Plynth, as files in `samples/styles/interiors/`:
+
+| Id | Look |
+|---|---|
+| `luxury` | Stone tiles, wood panelled walls, a cove ceiling with a hidden light strip, downlights, tall skirting and a deep crown moulding. |
+| `plain` | Painted plaster walls and ceiling, oak floors, simple square skirting and no cornice. |
+| `poor` | Bare plaster, worn and stained concrete floors, no skirting or cornice, and one bare bulb in the middle of each room. |
+| `shack` | Walls of mixed boards, a bare concrete floor, rough wood boards on the ceiling, boarded up windows, rubble, heavy weathering and one bare bulb in each room. |
+
+A style is one file, `<id>.interior.json`, described by `schema/interior-style.schema.json`. Your own are saved in the library's `styles/interiors/` folder. The style writes plain values into the plan, so every material, false ceiling and fixture set it makes can be changed afterwards like any other, and the false ceilings and fixtures keep their asset swap.
+
+### interior styles
+
+Lists the interior styles: the ones that ship with Plynth, then the ones saved in the library. It needs no project. `--library <folder>` names the library.
+
+```
+plynth interior styles
+```
+
+```json
+{"ok":true,"command":"interior styles","result":{"styles":[{"id":"plain","name":"Plain","description":"Painted plaster walls and a flat painted ceiling, oak floors, simple square skirting and no cornice.","materials":{"floor":"oak_planks","wall":"white_paint","ceiling":"white_paint"},"trim":{"skirting":{"enabled":true,"profile":"square","height":0.08,"depth":0.012},"cornice":{"enabled":false}},"light_level":1.0,"weathering":0.0,"ruin":0.0,"window_fill":null,"dressing_tags":["plain"],"sample":true}],"refused":[]}}
+```
+
+Each entry has the values of the style file, and `sample` is true for the styles that ship. `false_ceiling` and `fixtures` are there when the style sets them. `refused` lists style files that could not be read or reuse an id, each with `file`, `code` and `message`.
+
+### interior show
+
+Shows one interior style, in the shape of one entry of `interior styles`.
+
+```
+plynth interior show luxury
+```
+
+An unknown id is `not_found`.
+
+### interior apply
+
+Puts an interior style on one room, or on every room and the building, as one undo step.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The style. |
+| `--room <id>` | Only this room. Without it, every room and the building. |
+| `--library <folder>` | The library the style is looked up in. |
+
+```
+plynth interior apply luxury
+plynth interior apply shack --room r3
+```
+
+```json
+{"ok":true,"command":"interior apply","result":{"style":"luxury","name":"Luxury","room":null,"rooms":["r1","r2","r3"],"fixture_sets":3,"building":true,"windows_filled":0}}
+```
+
+`rooms` lists the rooms the style reached. `fixture_sets` counts the fixture sets those rooms have now. `windows_filled` counts the windows that have the style's window fill, for a building style that sets one: `shack` boards up every window. An unknown style or room is `not_found`, and the project is left as it was.
+
+### interior save
+
+Saves the inside look of a room, or of the building, as an interior style in the library, to apply to other rooms and projects.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The new style's id: lower case letters, digits and `_`, starting with a letter. |
+| `--room <id>` | Take the look of this room only. Without it, the first styled room and the building's trim and look. |
+| `--name <text>` | The name shown to people. Default: the id. |
+| `--description <text>` | One or two sentences about the style. |
+| `--overwrite` | Replace a style of the same id that you saved before. |
+
+```
+plynth interior save my_flat --room r1 --name "My flat" --description "Oak floors and a cove ceiling."
+plynth interior save my_flat --overwrite
+```
+
+The answer is the saved style, in the shape of `interior show`, with the `file` that was written. An id that ships with Plynth, or one you saved before without `--overwrite`, is `already_exists`. An unknown room is `not_found`. It needs a library, so without one it is `no_library`.
+
 ### select list
 
 Lists the walls, openings, items or rooms that match a rule, so a whole group of parts can be found before it is changed. It does not change the project.
@@ -4821,7 +5327,7 @@ plynth export kit off
 
 ### export gameplay
 
-Shows or changes the gameplay data switch. The gameplay data belongs to the Unreal Engine link, so the switch is saved as `links.unreal.gameplay` in `export-options.json`, and plain export does not write the file. With it on, the Unreal Engine link sends `<Name>_gameplay.json` with the room volumes, the door positions and the light positions of the last build, for game logic in Unreal. Plynth writes it from the built plan, with no extra Blender step.
+Shows or changes the gameplay data switch. The gameplay data belongs to the Unreal Engine link, so the switch is saved as `links.unreal.gameplay` in `export-options.json`, and plain export does not write the file. With it on, the Unreal Engine link sends `<Name>_gameplay.json` with the room volumes, the door positions and the light positions of the last build, for game logic in Unreal. Every downlight of a ceiling fixture set is listed as a light of kind `spot` with its facing, cone angle, power and colour, and the Unreal Engine link places one spot light for each. Plynth writes it from the built plan, with no extra Blender step.
 
 ```
 plynth export gameplay
@@ -6531,9 +7037,16 @@ For a script on a new machine:
 5. `plynth assets search <words>` to find the ids you need.
 6. `plynth materials import samples\materials\*` to add the fourteen sample materials, which new projects use by default. Add `--skip-existing` to run it again safely. Then `plynth materials search <words>` finds material ids.
 
+## File format version 13
+
+`plan.json` is at format version 13 and `project.json` stays at version 9. The upgrade from plan 12 changes no data: every new key is optional and written only when it is used, so a plan that uses none differs from a 0.4.2 plan only in its version number.
+
+- Plan 13 adds a floor's `voids` and `ceiling_fixtures`, a room's `false_ceiling` and `interior_style`, a wall's `half_timber` and `log` and the wall kind `log`, the roof settings `eave_lift`, `eave_curve`, `covering` and `rafters` (on the roof default, roof entries and canopies), the `cone` roof type and the plan's `interior_style`.
+- A file saved in plan 13 is refused by 0.4.2 and older with `unsupported_version`. See `docs/COMPATIBILITY.md`.
+
 ## File format version 12
 
-`plan.json` is at format version 12 and `project.json` at version 9. Every new key is optional and written only when it is used, so a plan that uses none differs from before only in its version number.
+Plynth 0.4.2 saved `plan.json` at format version 12 and `project.json` at version 9. Every new key is optional and written only when it is used, so a plan that uses none differs from before only in its version number.
 
 - Plan 12 adds the `asset` keys that swap a part for a library asset (and the assets of curtain walls, lifts, corner posts and ruin rubble), curtain walls with their grid, lifts in stair cores, corner windows, bay windows, the plan's `ruin` and its `surface_uvs` list for texture placement.
 - Project 9 adds `quality_target` and `look`. A game budget that still has the old automatic caps of 2048 and 1024 gets full size for both when the project is upgraded, because full size is the default now. Other caps were your choice and are kept.
@@ -6782,6 +7295,11 @@ Every action of the app that changes or checks a project or the library has a co
 | Corner window tool, Corner window row of an opening | `opening corner add`, `opening set --corner` |
 | Curtain wall and Lift groups | `wall set --kind curtain`, `stair-core add --kind lift`, `stair-core set` |
 | Ruin group | `ruin show`, `ruin set`, `ruin clear` |
+| Floor void tool, Floor void group | `void add`, `void set`, `void remove`, `void list` |
+| Roof covering, Eaves and Exposed rafters rows of the roof groups | `roof covering`, `roof coverings`, `roof eaves`, `roof rafters` |
+| Half-timber and Log wall rows of a wall | `wall set --half-timber ...`, `wall set --kind log ...`, `wall finishes` |
+| False ceiling and Ceiling fixtures rows of a room, the fixture set page | `ceiling set`, `ceiling show`, `ceiling styles`, `fixture add`, `fixture set`, `fixture remove`, `fixture list`, `fixture kinds` |
+| Interior style group of the building and of a room | `interior styles`, `interior show`, `interior apply` |
 | Look group | `look show`, `look set` |
 | Texture placement | `surface list`, `surface uv set`, `materials set --uv-offset`, `select set --uv-offset` |
 | Asset pickers of parts | `part roles`, `part asset`, `part look` |

@@ -1,6 +1,6 @@
 import bmesh
 
-from . import Step, count, materials, report, slot_name
+from . import Step, clean_faces, count, materials, report, slot_name
 from . import bevel as bevel_step
 from .. import meshes, sweep_mesh
 from ..registry import BUILD_STEPS
@@ -10,8 +10,9 @@ ORDER = 90
 
 # Builds every trim entry of every floor as one mesh object from its sweeps: skirting, cornices, casings, sills,
 # railings and guards. A sweep that cannot be skinned gives trim_failed and the build goes on. With the project's
-# own bevel width, sills get rounded edges. The objects then get their materials, since the materials step ran
-# before them.
+# own bevel width, sills get rounded edges. Then the faces with more than four corners, such as the profile at each
+# open end, are split into triangles chosen for their shape. The objects then get their materials, since the
+# materials step ran before them.
 def run(ctx):
     width, segments, own = bevel_step.bevel_settings(ctx)
     made_objects = []
@@ -28,6 +29,7 @@ def run(ctx):
                     bevel_step.bevel(ctx, floor["id"], made, width, segments,
                                      message="The edges of %s could not be rounded, so they stay sharp." % made.name,
                                      plan_id=entry.get("plan_id"), own_width=True, fallback=False)
+                split_big_faces(made)
                 made_objects.append(made)
                 count(ctx, "trim", floor=floor["id"])
     materials.finish_late_objects(ctx, made_objects)
@@ -60,6 +62,18 @@ def make_trim(ctx, floor, entry):
     meshes.add_slots(obj, [slot_name(ctx, entry["slot"])])
     obj["plynth_trim"] = entry["kind"]
     return obj
+
+
+# Splits the faces of an object with more than four corners into triangles chosen for their shape.
+def split_big_faces(obj):
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    big = [face for face in bm.faces if len(face.verts) > clean_faces.MAX_SIDES]
+    if big:
+        clean_faces.triangulate_fair(bm, big)
+        bm.to_mesh(obj.data)
+        obj.data.update()
+    bm.free()
 
 
 BUILD_STEPS.register("trim", Step(ORDER, "Adding trim", run))

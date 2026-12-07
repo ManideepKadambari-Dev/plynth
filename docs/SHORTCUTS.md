@@ -47,6 +47,7 @@ Setting the plan image can be undone. A new project from an image starts with th
 | N | Tower tool, to draw a round tower |
 | I | Bay window tool, to put a bay window on a wall |
 | X | Corner window tool, to put a window round a corner |
+| Q | Floor void tool, to cut a hole through a floor for a double height room or an atrium |
 | Y | Site tool, to draw paths, lawns, fences, boundary walls and gates round the building |
 | P | Furniture tool, to place furniture |
 | D | Detect tool |
@@ -54,6 +55,7 @@ Setting the plan image can be undone. A new project from an image starts with th
 | [ | Turn the selected item 90 degrees counterclockwise |
 | Enter | Accept the proposed walls, openings and rooms, while the Detect tool is active |
 | Enter, Backspace, Esc | With the Canopy tool: close the outline, take back the last corner, drop the outline |
+| Enter, Backspace, Esc | With the Floor void tool: add the void, take back the last corner, stop |
 | Delete or Backspace | Delete the selected point, wall, opening, item, room or stair, and what depends on it |
 
 These Edit menu items have no key. They work on the selected item, and are greyed when they do not apply:

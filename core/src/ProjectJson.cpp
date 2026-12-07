@@ -208,11 +208,58 @@ Point readPoint(const Json& j, const std::string& where)
     return p;
 }
 
+// Reads the half-timber framing of a wall.
+HalfTimber readHalfTimber(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"side", "pattern", "spacing", "member_width", "depth", "bottom", "top", "material", "asset"});
+    HalfTimber t;
+    t.side = getOptionalSide(j, where);
+    if (j.contains("pattern")) t.pattern = getString(j, "pattern", where);
+    t.spacing = getNumberOr(j, "spacing", where, t.spacing);
+    t.memberWidth = getNumberOr(j, "member_width", where, t.memberWidth);
+    t.depth = getNumberOr(j, "depth", where, t.depth);
+    t.bottom = getNumberOr(j, "bottom", where, t.bottom);
+    t.top = getOptionalNumber(j, "top", where);
+    t.material = getOptionalString(j, "material", where);
+    t.asset = readOptionalPartAsset(j, "asset", where);
+    return t;
+}
+
+// Reads the log settings of a log wall.
+LogWall readLogWall(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"profile", "size", "overhang", "notch", "material", "corner_asset"});
+    LogWall l;
+    if (j.contains("profile")) l.profile = getString(j, "profile", where);
+    l.size = getNumberOr(j, "size", where, l.size);
+    l.overhang = getNumberOr(j, "overhang", where, l.overhang);
+    if (j.contains("notch")) l.notch = getString(j, "notch", where);
+    l.material = getOptionalString(j, "material", where);
+    l.cornerAsset = readOptionalPartAsset(j, "corner_asset", where);
+    return l;
+}
+
+// Reads the false ceiling of a room.
+FalseCeiling readFalseCeiling(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"style", "drop", "border", "step", "cove_light", "coffer_size", "material", "asset"});
+    FalseCeiling c;
+    if (j.contains("style")) c.style = getString(j, "style", where);
+    c.drop = getNumberOr(j, "drop", where, c.drop);
+    c.border = getNumberOr(j, "border", where, c.border);
+    c.step = getNumberOr(j, "step", where, c.step);
+    c.coveLight = getBoolOr(j, "cove_light", where, c.coveLight);
+    c.cofferSize = getNumberOr(j, "coffer_size", where, c.cofferSize);
+    c.material = getOptionalString(j, "material", where);
+    c.asset = readOptionalPartAsset(j, "asset", where);
+    return c;
+}
+
 // Reads one wall.
 Wall readWall(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"id", "from", "to", "thickness", "height", "bulge", "material_inside", "material_outside", "cladding",
-                            "kind", "beam", "curtain"});
+                            "kind", "beam", "curtain", "half_timber", "log"});
     Wall w;
     w.id = getString(j, "id", where);
     w.from = getString(j, "from", where);
@@ -225,18 +272,21 @@ Wall readWall(const Json& j, const std::string& where)
     w.cladding = readList<CladdingZone>(j, "cladding", where, readCladding);
     if (j.contains("kind")) {
         const auto kind = wallKindFromName(getString(j, "kind", where));
-        if (!kind) refuse("The wall kind must be \"solid\", \"open\" or \"curtain\".", child(where, "kind"));
+        if (!kind) refuse("The wall kind must be \"solid\", \"open\", \"curtain\" or \"log\".", child(where, "kind"));
         w.kind = *kind;
     }
     w.beam = getOptionalNumber(j, "beam", where);
     if (auto cit = j.find("curtain"); cit != j.end() && !cit->is_null()) w.curtain = readCurtain(*cit, child(where, "curtain"));
+    if (auto hit = j.find("half_timber"); hit != j.end() && !hit->is_null()) w.halfTimber = readHalfTimber(*hit, child(where, "half_timber"));
+    if (auto lit = j.find("log"); lit != j.end() && !lit->is_null()) w.log = readLogWall(*lit, child(where, "log"));
     return w;
 }
 
 // Reads one room.
 Room readRoom(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"id", "type", "walls", "floor_material", "wall_material", "ceiling_material", "dressing"});
+    expectObject(j, where, {"id", "type", "walls", "floor_material", "wall_material", "ceiling_material", "dressing",
+                            "false_ceiling", "interior_style"});
     Room r;
     r.id = getString(j, "id", where);
     r.type = getOptionalString(j, "type", where);
@@ -250,6 +300,8 @@ Room readRoom(const Json& j, const std::string& where)
     r.wallMaterial = getOptionalString(j, "wall_material", where);
     r.ceilingMaterial = getOptionalString(j, "ceiling_material", where);
     r.dressing = getBoolOr(j, "dressing", where, true);
+    if (auto fit = j.find("false_ceiling"); fit != j.end() && !fit->is_null()) r.falseCeiling = readFalseCeiling(*fit, child(where, "false_ceiling"));
+    r.interiorStyle = getOptionalString(j, "interior_style", where);
     return r;
 }
 
@@ -547,7 +599,8 @@ LightMarker readLight(const Json& j, const std::string& where)
 // Reads one set of roof settings.
 RoofSettings readRoofSettings(const Json& j, const std::string& where)
 {
-    expectObject(j, where, {"type", "pitch", "overhang", "parapet", "direction", "second_pitch", "break_ratio", "ridge_offset", "rise"});
+    expectObject(j, where, {"type", "pitch", "overhang", "parapet", "direction", "second_pitch", "break_ratio", "ridge_offset", "rise",
+                            "eave_lift", "eave_curve", "covering", "rafters"});
     RoofSettings r;
     r.type = getString(j, "type", where);
     r.pitch = getNumberOr(j, "pitch", where, r.pitch);
@@ -558,6 +611,30 @@ RoofSettings readRoofSettings(const Json& j, const std::string& where)
     r.breakRatio = getNumberOr(j, "break_ratio", where, r.breakRatio);
     r.ridgeOffset = getNumberOr(j, "ridge_offset", where, r.ridgeOffset);
     r.rise = getNumberOr(j, "rise", where, r.rise);
+    r.eaveLift = getNumberOr(j, "eave_lift", where, r.eaveLift);
+    r.eaveCurve = getNumberOr(j, "eave_curve", where, r.eaveCurve);
+    if (auto cit = j.find("covering"); cit != j.end() && !cit->is_null()) {
+        const std::string at = child(where, "covering");
+        expectObject(*cit, at, {"type", "thickness", "rounding", "material"});
+        RoofCovering c;
+        if (cit->contains("type")) c.type = getString(*cit, "type", at);
+        c.thickness = getNumberOr(*cit, "thickness", at, c.thickness);
+        c.rounding = getNumberOr(*cit, "rounding", at, c.rounding);
+        c.material = getOptionalString(*cit, "material", at);
+        r.covering = c;
+    }
+    if (auto rit = j.find("rafters"); rit != j.end() && !rit->is_null()) {
+        const std::string at = child(where, "rafters");
+        expectObject(*rit, at, {"spacing", "width", "depth", "tail", "material", "asset"});
+        ExposedRafters e;
+        e.spacing = getNumberOr(*rit, "spacing", at, e.spacing);
+        e.width = getNumberOr(*rit, "width", at, e.width);
+        e.depth = getNumberOr(*rit, "depth", at, e.depth);
+        e.tail = getNumberOr(*rit, "tail", at, e.tail);
+        e.material = getOptionalString(*rit, "material", at);
+        e.asset = readOptionalPartAsset(*rit, "asset", at);
+        r.rafters = e;
+    }
     return r;
 }
 
@@ -646,6 +723,28 @@ Json roofSettingsToJson(const RoofSettings& r)
     out["break_ratio"] = r.breakRatio;
     out["ridge_offset"] = r.ridgeOffset;
     out["rise"] = r.rise;
+    if (r.eaveLift != 0.0) {
+        out["eave_lift"] = r.eaveLift;
+        out["eave_curve"] = r.eaveCurve;
+    }
+    if (r.covering) {
+        Json c = Json::object();
+        c["type"] = r.covering->type;
+        c["thickness"] = r.covering->thickness;
+        c["rounding"] = r.covering->rounding;
+        c["material"] = r.covering->material ? Json(*r.covering->material) : Json(nullptr);
+        out["covering"] = std::move(c);
+    }
+    if (r.rafters) {
+        Json e = Json::object();
+        e["spacing"] = r.rafters->spacing;
+        e["width"] = r.rafters->width;
+        e["depth"] = r.rafters->depth;
+        e["tail"] = r.rafters->tail;
+        e["material"] = r.rafters->material ? Json(*r.rafters->material) : Json(nullptr);
+        if (r.rafters->asset) e["asset"] = partAssetToJson(*r.rafters->asset);
+        out["rafters"] = std::move(e);
+    }
     return out;
 }
 
@@ -898,6 +997,51 @@ SurfaceUv readSurfaceUv(const Json& j, const std::string& where)
     uv.rotation = getNumberOr(j, "rotation", where, uv.rotation);
     uv.tileSize = getOptionalNumber(j, "tile_size", where);
     return uv;
+}
+
+// Reads one floor void.
+FloorVoid readFloorVoid(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"id", "outline", "to_floor", "railing", "railing_style", "railing_height", "railing_material",
+                            "glass_material", "post_asset", "panel_asset"});
+    FloorVoid v;
+    v.id = getString(j, "id", where);
+    v.outline = readXYList(j, "outline", where, true);
+    v.toFloor = getOptionalString(j, "to_floor", where);
+    v.railing = getBoolOr(j, "railing", where, v.railing);
+    if (j.contains("railing_style")) v.railingStyle = getString(j, "railing_style", where);
+    v.railingHeight = getNumberOr(j, "railing_height", where, v.railingHeight);
+    v.railingMaterial = getOptionalString(j, "railing_material", where);
+    v.glassMaterial = getOptionalString(j, "glass_material", where);
+    v.postAsset = readOptionalPartAsset(j, "post_asset", where);
+    v.panelAsset = readOptionalPartAsset(j, "panel_asset", where);
+    return v;
+}
+
+// Reads one set of ceiling fixtures.
+FixtureSet readFixtureSet(const Json& j, const std::string& where)
+{
+    expectObject(j, where, {"id", "room", "kind", "layout", "spacing", "count", "edge_offset", "at", "rotation", "power",
+                            "material", "asset"});
+    FixtureSet f;
+    f.id = getString(j, "id", where);
+    f.room = getString(j, "room", where);
+    if (j.contains("kind")) f.kind = getString(j, "kind", where);
+    if (j.contains("layout")) f.layout = getString(j, "layout", where);
+    f.spacing = getNumberOr(j, "spacing", where, f.spacing);
+    if (auto it = j.find("count"); it != j.end()) {
+        if (!it->is_number_integer()) refuse("The count must be a whole number.", child(where, "count"));
+        const long long count = it->get<long long>();
+        if (count < 0 || count > 10000) refuse("The count must be a whole number from 0 to 10000.", child(where, "count"));
+        f.count = static_cast<int>(count);
+    }
+    f.edgeOffset = getNumberOr(j, "edge_offset", where, f.edgeOffset);
+    if (auto it = j.find("at"); it != j.end() && !it->is_null()) f.at = readXY(*it, child(where, "at"));
+    f.rotation = getNumberOr(j, "rotation", where, f.rotation);
+    f.power = getOptionalNumber(j, "power", where);
+    f.material = getOptionalString(j, "material", where);
+    f.asset = readOptionalPartAsset(j, "asset", where);
+    return f;
 }
 
 // Reads one flat.
@@ -1373,6 +1517,101 @@ Json curtainToJson(const CurtainGrid& g)
     return jc;
 }
 
+// Writes the half-timber framing of a wall.
+Json halfTimberToJson(const HalfTimber& t)
+{
+    Json jt = Json::object();
+    jt["side"] = t.side ? Json(std::string(wallSideName(*t.side))) : Json(nullptr);
+    jt["pattern"] = t.pattern;
+    jt["spacing"] = t.spacing;
+    jt["member_width"] = t.memberWidth;
+    jt["depth"] = t.depth;
+    jt["bottom"] = t.bottom;
+    jt["top"] = optionalNumber(t.top);
+    jt["material"] = optionalText(t.material);
+    if (t.asset) jt["asset"] = partAssetToJson(*t.asset);
+    return jt;
+}
+
+// Writes the log settings of a log wall.
+Json logWallToJson(const LogWall& l)
+{
+    Json jl = Json::object();
+    jl["profile"] = l.profile;
+    jl["size"] = l.size;
+    jl["overhang"] = l.overhang;
+    jl["notch"] = l.notch;
+    jl["material"] = optionalText(l.material);
+    if (l.cornerAsset) jl["corner_asset"] = partAssetToJson(*l.cornerAsset);
+    return jl;
+}
+
+// Writes the false ceiling of a room.
+Json falseCeilingToJson(const FalseCeiling& c)
+{
+    Json jc = Json::object();
+    jc["style"] = c.style;
+    jc["drop"] = c.drop;
+    jc["border"] = c.border;
+    jc["step"] = c.step;
+    jc["cove_light"] = c.coveLight;
+    jc["coffer_size"] = c.cofferSize;
+    jc["material"] = optionalText(c.material);
+    if (c.asset) jc["asset"] = partAssetToJson(*c.asset);
+    return jc;
+}
+
+// Writes the floor voids of a floor.
+Json floorVoidsToJson(const std::vector<FloorVoid>& voids)
+{
+    Json out = Json::array();
+    for (const FloorVoid& v : voids) {
+        Json jv = Json::object();
+        jv["id"] = v.id;
+        jv["outline"] = xyListToJson(v.outline);
+        jv["to_floor"] = optionalText(v.toFloor);
+        jv["railing"] = v.railing;
+        jv["railing_style"] = v.railingStyle;
+        jv["railing_height"] = v.railingHeight;
+        jv["railing_material"] = optionalText(v.railingMaterial);
+        jv["glass_material"] = optionalText(v.glassMaterial);
+        if (v.postAsset) jv["post_asset"] = partAssetToJson(*v.postAsset);
+        if (v.panelAsset) jv["panel_asset"] = partAssetToJson(*v.panelAsset);
+        out.push_back(std::move(jv));
+    }
+    return out;
+}
+
+// Writes the ceiling fixture sets of a floor.
+Json fixtureSetsToJson(const std::vector<FixtureSet>& sets)
+{
+    Json out = Json::array();
+    for (const FixtureSet& f : sets) {
+        Json jf = Json::object();
+        jf["id"] = f.id;
+        jf["room"] = f.room;
+        jf["kind"] = f.kind;
+        jf["layout"] = f.layout;
+        jf["spacing"] = f.spacing;
+        jf["count"] = f.count;
+        jf["edge_offset"] = f.edgeOffset;
+        if (f.at) {
+            Json at = Json::object();
+            at["x"] = f.at->x;
+            at["y"] = f.at->y;
+            jf["at"] = std::move(at);
+        } else {
+            jf["at"] = nullptr;
+        }
+        jf["rotation"] = f.rotation;
+        jf["power"] = optionalNumber(f.power);
+        jf["material"] = optionalText(f.material);
+        if (f.asset) jf["asset"] = partAssetToJson(*f.asset);
+        out.push_back(std::move(jf));
+    }
+    return out;
+}
+
 // Writes the ruin setting of the plan.
 Json ruinToJson(const Ruin& r)
 {
@@ -1536,7 +1775,8 @@ Floor readFloor(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"id", "name", "image", "ceiling_height", "points", "walls", "rooms", "openings", "items",
                          "slab_thickness", "image_offset", "stairs", "lights", "decks", "railings", "canopies", "dormers",
-                         "light_strips", "slat_screens", "flats", "columns", "pergolas", "awnings", "bands", "light_wells", "bay_windows"});
+                         "light_strips", "slat_screens", "flats", "columns", "pergolas", "awnings", "bands", "light_wells", "bay_windows",
+                         "voids", "ceiling_fixtures"});
     Floor f;
     f.id = getString(j, "id", where);
     f.name = j.contains("name") ? getString(j, "name", where) : f.id;
@@ -1569,6 +1809,8 @@ Floor readFloor(const Json& j, const std::string& where)
     f.bands = readList<FacadeBand>(j, "bands", where, readBand);
     f.lightWells = readList<LightWell>(j, "light_wells", where, readLightWell);
     f.bayWindows = readList<BayWindow>(j, "bay_windows", where, readBayWindow);
+    f.voids = readList<FloorVoid>(j, "voids", where, readFloorVoid);
+    f.fixtures = readList<FixtureSet>(j, "ceiling_fixtures", where, readFixtureSet);
     return f;
 }
 
@@ -1667,6 +1909,8 @@ Json planToJson(const Plan& plan)
             if (w.kind != WallKind::Solid) jw["kind"] = std::string(wallKindName(w.kind));
             if (w.beam) jw["beam"] = *w.beam;
             if (w.curtain) jw["curtain"] = curtainToJson(*w.curtain);
+            if (w.halfTimber) jw["half_timber"] = halfTimberToJson(*w.halfTimber);
+            if (w.log) jw["log"] = logWallToJson(*w.log);
             walls.push_back(std::move(jw));
         }
         jf["walls"] = std::move(walls);
@@ -1683,6 +1927,8 @@ Json planToJson(const Plan& plan)
             jr["wall_material"] = optString(r.wallMaterial);
             jr["ceiling_material"] = optString(r.ceilingMaterial);
             jr["dressing"] = r.dressing;
+            if (r.falseCeiling) jr["false_ceiling"] = falseCeilingToJson(*r.falseCeiling);
+            if (r.interiorStyle) jr["interior_style"] = *r.interiorStyle;
             rooms.push_back(std::move(jr));
         }
         jf["rooms"] = std::move(rooms);
@@ -1811,6 +2057,8 @@ Json planToJson(const Plan& plan)
         if (!f.bands.empty()) jf["bands"] = bandsToJson(f.bands);
         if (!f.lightWells.empty()) jf["light_wells"] = lightWellsToJson(f.lightWells);
         if (!f.bayWindows.empty()) jf["bay_windows"] = bayWindowsToJson(f.bayWindows);
+        if (!f.voids.empty()) jf["voids"] = floorVoidsToJson(f.voids);
+        if (!f.fixtures.empty()) jf["ceiling_fixtures"] = fixtureSetsToJson(f.fixtures);
         floors.push_back(std::move(jf));
     }
     out["floors"] = std::move(floors);
@@ -1834,6 +2082,7 @@ Json planToJson(const Plan& plan)
     if (!plan.frames.empty()) out["frames"] = framesToJson(plan.frames);
     if (plan.ruin) out["ruin"] = ruinToJson(*plan.ruin);
     if (!plan.surfaceUvs.empty()) out["surface_uvs"] = surfaceUvsToJson(plan.surfaceUvs);
+    if (plan.interiorStyle) out["interior_style"] = *plan.interiorStyle;
     return out;
 }
 
@@ -1845,7 +2094,7 @@ PlanRead planFromJson(const Json& json)
         Json copy = json;
         prepare(copy, kPlanFormatName, kPlanFormatVersion, planMigrations(), result.fileVersion, result.migrated);
         expectObject(copy, "", {"format", "version", "scale", "floors", "roof", "roof_sections", "ground_floor", "site", "foundation",
-                              "stair_cores", "frames", "ruin", "surface_uvs"});
+                              "stair_cores", "frames", "ruin", "surface_uvs", "interior_style"});
 
         Plan plan;
         auto sit = copy.find("scale");
@@ -1870,6 +2119,7 @@ PlanRead planFromJson(const Json& json)
         plan.frames = readList<FacadeFrame>(copy, "frames", "", readFrame);
         if (auto rit = copy.find("ruin"); rit != copy.end() && !rit->is_null()) plan.ruin = readRuin(*rit, "/ruin");
         plan.surfaceUvs = readList<SurfaceUv>(copy, "surface_uvs", "", readSurfaceUv);
+        plan.interiorStyle = getOptionalString(copy, "interior_style", "");
         if (Status s = checkPlan(plan); !s.ok()) {
             refuse(s.message, s.where);
         }
@@ -2481,6 +2731,12 @@ Status migratePlan11To12(Json&)
     return {};
 }
 
+// Version 12 to 13: nothing to add. Every key added in 0.4.3 is optional.
+Status migratePlan12To13(Json&)
+{
+    return {};
+}
+
 // Version 8 to 9: openings get their fit, trim and depth, items their materials and hidden parts, and railings
 // their post and panel assets.
 Status migratePlan8To9(Json& json)
@@ -2564,7 +2820,8 @@ Status migrateProject6To7(Json& json)
 std::span<const Migration> planMigrations()
 {
     static const std::vector<Migration> steps = {{1, migratePlan1To2}, {2, migratePlan2To3}, {3, migratePlan3To4}, {4, migratePlan4To5}, {5, migratePlan5To6},
-                                                  {6, migratePlan6To7}, {7, migratePlan7To8}, {8, migratePlan8To9}, {9, migratePlan9To10}, {10, migratePlan10To11}, {11, migratePlan11To12}};
+                                                  {6, migratePlan6To7}, {7, migratePlan7To8}, {8, migratePlan8To9}, {9, migratePlan9To10}, {10, migratePlan10To11}, {11, migratePlan11To12},
+                                                  {12, migratePlan12To13}};
     return steps;
 }
 

@@ -28,7 +28,9 @@ def names_of(indexes, names):
     return [names[i] if 0 <= i < len(names) else None for i in indexes]
 
 
-# Reads what the rules need of every face of an object: wall, side word, opening, roof face and shared slot.
+# Reads what the rules need of every face of an object: wall, side word, opening, roof face and shared slot. A
+# slot number past the last slot reads as the last slot, the one Blender shows the face with, so it never turns
+# into an empty slot when the slots are written again.
 def read_faces(obj):
     mesh = obj.data
     count = len(mesh.polygons)
@@ -42,8 +44,9 @@ def read_faces(obj):
     indexes = np.zeros(count, dtype=np.int64)
     if count:
         mesh.polygons.foreach_get("material_index", indexes)
+    indexes = np.clip(indexes, 0, max(len(mesh.materials) - 1, 0))
     for index in indexes.tolist():
-        material = mesh.materials[index] if 0 <= index < len(mesh.materials) else None
+        material = mesh.materials[index] if index < len(mesh.materials) else None
         slots.append(material.name if material is not None else "")
     areas = np.zeros(count, dtype=np.float64)
     if count:
@@ -102,7 +105,7 @@ def split_object(obj, entries, copies):
         if material is None:
             kept += 1
             index = faces["indexes"][i]
-            material = mesh.materials[index] if 0 <= index < len(mesh.materials) else None
+            material = mesh.materials[index] if index < len(mesh.materials) else None
         keys.append(material)
     by_name = {(m.name if m is not None else ""): m for m in keys}
     order = [by_name[key] for key in sorted(by_name)]

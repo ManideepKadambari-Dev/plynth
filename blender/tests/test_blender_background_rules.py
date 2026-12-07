@@ -1,5 +1,5 @@
 """S-R 1 to 5, 3b, 8 and 9: how a background Blender 5.2 behaves where the fetch design rests on it. Real Blender,
-scratch folders, offline, six threads, no real add-on. Each answer is printed for the record; the tests fail
+scratch folders, offline, four threads, no real add-on. Each answer is printed for the record; the tests fail
 only where a rule of BlenderKit.h or the fetch guard needs one answer (S-R 3b, 5, 8 and 9). Every start but one
 uses factory startup; the S-R 5 check is the one start without it, in a scratch user only. Run alone on the
 owner PC, one Blender at a time:
@@ -169,7 +169,7 @@ class StartupOrder(unittest.TestCase):
     # S-R 5: the startup script of the guard in BLENDER_SYSTEM_SCRIPTS runs before an enabled add-on and an
     # enabled extension register, so both already meet its refusals, and Blender still loads its own scripts.
     # The scratch user gets all twelve folders of child_env and a userpref saved there with factory startup;
-    # the check is the one start without factory startup, offline, six threads.
+    # the check is the one start without factory startup, offline, four threads.
     def test_sr5_order(self):
         root = tempfile.mkdtemp(prefix="plynth_sr5_")
         self.addCleanup(shutil.rmtree, root, True)

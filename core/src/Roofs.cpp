@@ -1,5 +1,8 @@
 #include "plynth/core/Roofs.h"
 
+#include "plynth/core/EaveLift.h"
+#include "plynth/core/RoofCoverings.h"
+
 #include "ClipperInclude.h"
 #include "PlanRingClean.h"
 #include "roofs/RoofParts.h"
@@ -841,6 +844,9 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
             section.pitched = type->usesPitch();
             section.input = makeInput(area, *type, base, above);
             section.faces = type->build(section.input);
+            section.faces = applyEaveLift(section.input, std::move(section.faces));
+            build.eavesLifted = type->usesEaveLift() && section.input.settings.eaveLift > 1e-9;
+            if (section.input.settings.covering) build.covering = section.input.settings.covering->type;
         }
         sections.push_back(std::move(section));
         out.roofs.push_back(std::move(build));
@@ -848,6 +854,10 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
 
     // Pitched sections that meet are joined before any face is tidied, so each face is tidied once.
     roofparts::joinSections(sections, above);
+    // A covering takes over once the sections are joined, so a joined section keeps its valleys and underside.
+    for (roofparts::JoinSection& section : sections) {
+        section.faces = applyRoofCovering(section.input, std::move(section.faces));
+    }
     for (std::size_t i = 0; i < sections.size(); ++i) {
         for (const RoofFace& face : sections[i].faces) {
             for (RoofFace& piece : tidyRoofFace(face)) out.roofs[i].faces.push_back(std::move(piece));

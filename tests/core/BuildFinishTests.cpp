@@ -359,3 +359,57 @@ TEST_CASE("write the finishing job for the Blender tests", "[.write-fixture]")
     std::ofstream(finishFixtureFile(), std::ios::binary | std::ios::trunc) << finishFixtureText();
     REQUIRE(std::filesystem::exists(finishFixtureFile()));
 }
+
+TEST_CASE("a boarded window takes a library window through its frame and keeps its boards when the asset fails", "[buildjob][finish][interiorstyle][partasset]")
+{
+    Project p = test::buildProject();
+    Opening& window = p.plan.floors[0].openings[1];
+    REQUIRE(window.type == OpeningType::Window);
+    // The fixture window reaches past its wall and is left out of the build, so it is moved to fit.
+    window.offset = 2.0;
+    window.fill = "boarded";
+    const BuildAssetSource source = [](std::string_view id) -> std::optional<BuildAssetState> {
+        const std::string path = "D:/Library/assets/items/" + std::string(id) + "/asset.blend";
+        if (id == "window_a") return BuildAssetState{path, false, "", {}, ItemSize{1.2, 0.08, 1.2}};
+        if (id == "lamp") return BuildAssetState{path, true, "asset.blend is missing.", {}, std::nullopt};
+        return std::nullopt;
+    };
+
+    // The Plynth version: the boards, and no catalog window picked for it.
+    BuildPlan plan = makeBuildPlan(p, source);
+    REQUIRE(checkedJob(p, plan)["params"]["floors"][0]["openings"].size() == 2);
+    Json opening = checkedJob(p, plan)["params"]["floors"][0]["openings"][1];
+    CHECK(opening["fill"] == "boarded");
+    CHECK_FALSE(opening.contains("asset"));
+
+    // Swapped: the library window is fitted, with the boards as the fallback the worker builds when it fails to load.
+    window.frame = "window_a";
+    plan = makeBuildPlan(p, source);
+    REQUIRE(plan.finish[0].openingAssets.size() == 1);
+    CHECK(plan.finish[0].openingAssets[0].build.asset == "window_a");
+    opening = checkedJob(p, plan)["params"]["floors"][0]["openings"][1];
+    REQUIRE(opening.contains("asset"));
+    CHECK(opening["asset"]["id"] == "window_a");
+    CHECK(opening["fill"] == "boarded");
+
+    // Missing or broken: the problem is named and the boards stay.
+    for (const char* id : {"window_gone", "lamp"}) {
+        INFO(id);
+        window.frame = id;
+        plan = makeBuildPlan(p, source);
+        CHECK(plan.finish[0].openingAssets.empty());
+        // The fixture's sofas, chair and lamp item have no working asset in this library either, so only the
+        // problems about the window count here.
+        std::vector<BuildProblem> own;
+        for (const char* code : {"missing_asset", "asset_broken"}) {
+            for (const BuildProblem& problem : problemsWith(plan, code)) {
+                if (problem.object == window.id) own.push_back(problem);
+            }
+        }
+        REQUIRE(own.size() == 1);
+        CHECK(own[0].code == (std::string(id) == "lamp" ? "asset_broken" : "missing_asset"));
+        opening = checkedJob(p, plan)["params"]["floors"][0]["openings"][1];
+        CHECK_FALSE(opening.contains("asset"));
+        CHECK(opening["fill"] == "boarded");
+    }
+}

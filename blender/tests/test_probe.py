@@ -185,7 +185,7 @@ class ProbeTests(helpers.TempFolderTest):
         env[MARKER_VARIABLE] = fixture.marker
         before = fingerprint(fixture.root)
         done = subprocess.run(
-            [bpy.app.binary_path, "-t", "6", "--offline-mode", "--background", "--factory-startup", "-noaudio",
+            [bpy.app.binary_path, "-t", "4", "--offline-mode", "--background", "--factory-startup", "-noaudio",
              "--python-exit-code", "3", "--python", os.path.join(helpers.BLENDER_FOLDER, "plynth_worker.py"),
              "--", "--job", job_file],
             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)

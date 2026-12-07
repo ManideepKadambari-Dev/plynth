@@ -209,6 +209,22 @@ add_library(plynth_core STATIC
     src/commands/LookSettingsCommands.cpp
     src/SurfaceUvs.cpp
     src/commands/BayWindowCommands.cpp
+    src/FloorVoids.cpp
+    src/commands/FloorVoidCommands.cpp
+    src/RoofCoverings.cpp
+    src/EaveLift.cpp
+    src/Rafters.cpp
+    src/HalfTimber.cpp
+    src/LogWalls.cpp
+    src/FalseCeilings.cpp
+    src/CeilingFixtures.cpp
+    src/commands/CeilingFixtureCommands.cpp
+    src/InteriorStyles.cpp
+    src/commands/InteriorStyleCommands.cpp
+    src/commands/RoofCoveringCommands.cpp
+    src/commands/RoofEaveCommands.cpp
+    src/commands/WallFinishCommands.cpp
+    src/commands/FalseCeilingCommands.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)
@@ -499,4 +515,54 @@ if(PLYNTH_FURNISH_PRESET_SOURCES)
     target_compile_features(plynth_furnish_presets PUBLIC cxx_std_20)
     target_link_libraries(plynth_furnish_presets PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_furnish_presets>)
+endif()
+
+# Roof coverings (RoofCoverings.h) register themselves the same way: one file each in src/roofs/coverings/.
+file(GLOB PLYNTH_ROOF_COVERING_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/roofs/coverings/*.cpp)
+if(PLYNTH_ROOF_COVERING_SOURCES)
+    add_library(plynth_roof_coverings OBJECT ${PLYNTH_ROOF_COVERING_SOURCES})
+    target_include_directories(plynth_roof_coverings PRIVATE include src)
+    target_compile_features(plynth_roof_coverings PUBLIC cxx_std_20)
+    target_link_libraries(plynth_roof_coverings PRIVATE nlohmann_json::nlohmann_json Clipper2::Clipper2)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_roof_coverings>)
+endif()
+
+# Half-timber patterns (HalfTimber.h) register themselves the same way: one file each in src/walls/timber/.
+file(GLOB PLYNTH_TIMBER_PATTERN_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/walls/timber/*.cpp)
+if(PLYNTH_TIMBER_PATTERN_SOURCES)
+    add_library(plynth_timber_patterns OBJECT ${PLYNTH_TIMBER_PATTERN_SOURCES})
+    target_include_directories(plynth_timber_patterns PRIVATE include src)
+    target_compile_features(plynth_timber_patterns PUBLIC cxx_std_20)
+    target_link_libraries(plynth_timber_patterns PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_timber_patterns>)
+endif()
+
+# Log profiles and notches (LogWalls.h) register themselves the same way: one file each in src/walls/logs/.
+file(GLOB PLYNTH_LOG_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/walls/logs/*.cpp)
+if(PLYNTH_LOG_SOURCES)
+    add_library(plynth_log_parts OBJECT ${PLYNTH_LOG_SOURCES})
+    target_include_directories(plynth_log_parts PRIVATE include src)
+    target_compile_features(plynth_log_parts PUBLIC cxx_std_20)
+    target_link_libraries(plynth_log_parts PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_log_parts>)
+endif()
+
+# False ceiling styles (FalseCeilings.h) register themselves the same way: one file each in src/ceilings/.
+file(GLOB PLYNTH_FALSE_CEILING_STYLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ceilings/*.cpp)
+if(PLYNTH_FALSE_CEILING_STYLE_SOURCES)
+    add_library(plynth_false_ceiling_styles OBJECT ${PLYNTH_FALSE_CEILING_STYLE_SOURCES})
+    target_include_directories(plynth_false_ceiling_styles PRIVATE include src)
+    target_compile_features(plynth_false_ceiling_styles PUBLIC cxx_std_20)
+    target_link_libraries(plynth_false_ceiling_styles PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_false_ceiling_styles>)
+endif()
+
+# Ceiling fixture kinds (CeilingFixtures.h) register themselves the same way: one file each in src/ceilings/fixtures/.
+file(GLOB PLYNTH_FIXTURE_KIND_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ceilings/fixtures/*.cpp)
+if(PLYNTH_FIXTURE_KIND_SOURCES)
+    add_library(plynth_fixture_kinds OBJECT ${PLYNTH_FIXTURE_KIND_SOURCES})
+    target_include_directories(plynth_fixture_kinds PRIVATE include src)
+    target_compile_features(plynth_fixture_kinds PUBLIC cxx_std_20)
+    target_link_libraries(plynth_fixture_kinds PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_fixture_kinds>)
 endif()

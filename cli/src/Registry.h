@@ -96,6 +96,12 @@ std::vector<CommandSpec> ruinCommands();
 std::vector<CommandSpec> qualityCommands();
 std::vector<CommandSpec> lookCommands();
 std::vector<CommandSpec> surfaceCommands();
+std::vector<CommandSpec> floorVoidCommands();
+std::vector<CommandSpec> roofCoveringCommands();
+std::vector<CommandSpec> roofEaveCommands();
+std::vector<CommandSpec> wallFinishCommands();
+std::vector<CommandSpec> interiorCommands();
+std::vector<CommandSpec> interiorStyleCommands();
 
 // All commands in the order help lists them.
 const std::vector<CommandSpec>& allCommands();

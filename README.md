@@ -45,9 +45,10 @@ Everything the app does is also a command that answers in one line of JSON, so a
 - Points line up with nearby points while you draw, so walls come out straight. Curved walls and rounded corners too.
 - Rooms with types such as bedroom, kitchen and bathroom. A wall drawn across a room splits it in two.
 - Doors, windows and gaps, with opening shapes you can add, and a wall view to see each wall from the side. Sliding doors, fixed windows, glass walls and corner glass, and cladding zones for a modern facade.
-- Several floors, with straight, L shape, U shape and spiral stairs, ramps and outside steps, and twenty roof types from flat, gable and hip to mansard, butterfly, dome and green roofs. Floors below ground make a basement.
+- Several floors, with straight, L shape, U shape and spiral stairs, ramps and outside steps, and twenty-one roof types from flat, gable and hip to mansard, butterfly, dome, cone and green roofs, with thatch, lifted eaves and exposed rafters. Floors below ground make a basement, and floor voids make double height rooms and atria.
 - Decks and terraces with outside steps, railings in six styles, canopies, dormers, light strips, and a site with ground, paths, fences, boundary walls, gates and a foundation band.
 - Thick wall lines found as one wall, with better door and window proposals, and furniture, railings and stairs proposed from the plan. Style presets, one-step room furnishing, editing many parts at once, and plan sheets as PDF and SVG.
+- Half-timber framing and log walls, false ceilings with coves and coffers, ceiling fixtures, and interior styles from luxury to a post-apocalyptic shack.
 
 **Build**
 - One click builds the whole building: walls, cut openings with doors and windows, floors, ceilings, slabs, stairs and roofs.

@@ -190,6 +190,16 @@ add_executable(plynth WIN32
     src/panels/ToolStrip.cpp
     src/panels/SurfaceUvGroup.h
     src/panels/SurfaceUvGroup.cpp
+    src/panels/FloorVoidGroup.h
+    src/panels/FloorVoidGroup.cpp
+    src/panels/RoofShapeGroup.h
+    src/panels/RoofShapeGroup.cpp
+    src/panels/WallFinishGroup.h
+    src/panels/WallFinishGroup.cpp
+    src/panels/InteriorGroup.h
+    src/panels/InteriorGroup.cpp
+    src/panels/InteriorStyleGroup.h
+    src/panels/InteriorStyleGroup.cpp
     src/tools/FurnitureTool.h
     src/tools/FurnitureTool.cpp
     src/tools/SlatScreenTool.h
@@ -233,6 +243,8 @@ add_executable(plynth WIN32
     src/tools/BayWindowTool.cpp
     src/tools/CornerWindowTool.h
     src/tools/CornerWindowTool.cpp
+    src/tools/FloorVoidTool.h
+    src/tools/FloorVoidTool.cpp
     src/tools/Tool.h
     src/tools/ToolController.h
     src/tools/ToolController.cpp

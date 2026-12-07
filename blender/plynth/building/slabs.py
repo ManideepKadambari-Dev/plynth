@@ -2,13 +2,17 @@ import math
 
 import bmesh
 
-from . import Step, count, report, slot_name
+from . import Step, clean_faces, count, report, slot_name
 from .. import meshes
 from ..registry import BUILD_STEPS
 
 ORDER = 35
 MIN_AREA = 1e-9
 WELD = 1e-8
+# The face attribute that marks a side face a wall face meets in one plane: 1 at its bottom edge, 2 at its top edge.
+FLUSH_LAYER = "plynth_flush"
+FLUSH_BOTTOM = 1
+FLUSH_TOP = 2
 
 
 # Lays the slab above every floor that has one: one object per floor with side faces on every ring, the
@@ -50,6 +54,39 @@ def sides_for(ring, names, outer):
     return [names[(len(names) - 2 - i) % len(names)] for i in range(len(names))]
 
 
+# Returns how the side faces of every ring meet the walls, as a pair (outline joins, hole joins) per polygon, from
+# the job's side_faces. Jobs before 0.4.3 have none: then every pair is (None, a None per hole).
+def side_joins(slab):
+    found = slab.get("side_faces")
+    polygons = slab["polygons"]
+    if found is None:
+        return [(None, [None] * len(polygon["holes"])) for polygon in polygons]
+    if len(found) != len(polygons):
+        raise ValueError("%d polygons but %d side face lists" % (len(polygons), len(found)))
+    return [(entry["outline"], entry["holes"]) for entry in found]
+
+
+# Returns the slot index, flush marks and u of every edge of a ring in the order of the ring after oriented turned
+# it: a face a wall face meets in one plane takes that wall's slot, the others the slot of their kind. u is the
+# face's "u" from core, or None when the job has none.
+def ring_faces(ctx, used, kinds, ring, names, joins, outer):
+    names = sides_for(ring, names, outer)
+    joins = sides_for(ring, joins, outer) if joins is not None else [None] * len(names)
+    slots = []
+    flush = []
+    starts = [join.get("u") if join else None for join in joins]
+    for name, join in zip(names, joins):
+        wall_slot = join.get("slot") if join else None
+        slots.append(slot(used, slot_name(ctx, wall_slot) if wall_slot else kinds[name]))
+        marks = 0
+        if join and join.get("flush_bottom"):
+            marks |= FLUSH_BOTTOM
+        if join and join.get("flush_top"):
+            marks |= FLUSH_TOP
+        flush.append(marks)
+    return slots, flush, starts
+
+
 # Returns the side names of every ring of every polygon, as a pair (outline names, hole names) per polygon.
 def side_names(slab):
     polygons = slab["polygons"]
@@ -64,9 +101,14 @@ def side_names(slab):
 
 # Adds the side faces of one ring from z0 to z1 facing away from the slab, with u along the ring and v the
 # height above the ground, so brick courses run on from the walls below and above. slots holds the slot of each
-# edge.
-def add_sides(bm, ring, z0, z1, slots):
+# edge and flush its flush marks (FLUSH_BOTTOM, FLUSH_TOP), kept in the FLUSH_LAYER face attribute when any is set.
+# starts holds the u of each face's start from core, the same as the wall faces on its line; where it is None the
+# face takes the distance along the ring.
+def add_sides(bm, ring, z0, z1, slots, flush=None, starts=None):
     uv = meshes.uv_layer(bm)
+    marks = None
+    if flush and any(flush):
+        marks = bm.faces.layers.int.get(FLUSH_LAYER) or bm.faces.layers.int.new(FLUSH_LAYER)
     bottom = [bm.verts.new((x, y, z0)) for x, y in ring]
     top = [bm.verts.new((x, y, z1)) for x, y in ring]
     along = 0.0
@@ -76,8 +118,11 @@ def add_sides(bm, ring, z0, z1, slots):
         length = math.hypot(q[0] - p[0], q[1] - p[1])
         face = bm.faces.new([bottom[i], bottom[j], top[j], top[i]])
         face.material_index = slots[i]
+        if marks is not None:
+            face[marks] = flush[i]
+        start = along if not starts or starts[i] is None else float(starts[i])
         for k, loop in enumerate(face.loops):
-            loop[uv].uv = (along if k in (0, 3) else along + length, z0 if k < 2 else z1)
+            loop[uv].uv = (start if k in (0, 3) else start + length, z0 if k < 2 else z1)
         along += length
 
 
@@ -149,14 +194,19 @@ def make_slab(ctx, floor, slab):
     used = []
     bm = bmesh.new()
     try:
-        for polygon, (outline_names, hole_names) in zip(slab["polygons"], side_names(slab)):
+        joins = side_joins(slab)
+        for polygon, (outline_names, hole_names), (outline_joins, hole_joins) in zip(slab["polygons"],
+                                                                                    side_names(slab), joins):
+            if len(hole_joins) != len(polygon["holes"]):
+                raise ValueError("a polygon has %d holes but %d hole side face lists" % (len(polygon["holes"]),
+                                                                                         len(hole_joins)))
             ring = oriented(polygon["outline"], True)
-            slots = [slot(used, kinds[name]) for name in sides_for(polygon["outline"], outline_names, True)]
-            add_sides(bm, ring, slab["bottom"], slab["top"], slots)
-            for hole, hole_sides in zip(polygon["holes"], hole_names):
+            slots, flush, starts = ring_faces(ctx, used, kinds, polygon["outline"], outline_names, outline_joins, True)
+            add_sides(bm, ring, slab["bottom"], slab["top"], slots, flush, starts)
+            for hole, hole_sides, hole_join in zip(polygon["holes"], hole_names, hole_joins):
                 ring = oriented(hole, False)
-                slots = [slot(used, kinds[name]) for name in sides_for(hole, hole_sides, False)]
-                add_sides(bm, ring, slab["bottom"], slab["top"], slots)
+                slots, flush, starts = ring_faces(ctx, used, kinds, hole, hole_sides, hole_join, False)
+                add_sides(bm, ring, slab["bottom"], slab["top"], slots, flush, starts)
         for polygon in slab["undersides"]:
             outline = oriented(polygon["outline"], True)
             holes = [oriented(hole, False) for hole in polygon["holes"]]
@@ -178,6 +228,7 @@ def make_slab(ctx, floor, slab):
         bm.free()
         raise
     meshes.add_slots(obj, used)
+    clean_faces.clean_object(obj)
     count(ctx, "slabs", floor=floor["id"])
 
 

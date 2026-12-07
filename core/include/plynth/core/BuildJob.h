@@ -62,13 +62,15 @@ using Json = nlohmann::ordered_json;
 //                               "pieces": [{"outline": [[x, y], ...], "bottom": 0.0, "top": 3.0}]}, ...],
 //                "generator_items": [generator item, ...],
 //                "trim": [trim, ...], "dressing": [prop, ...], "lights": [light, ...],
-//                "parts": [part, ...], "strip_lights": [strip light, ...]}],
+//                "parts": [part, ...], "strip_lights": [strip light, ...], "spot_lights": [spot light, ...]}],
 //    "site_parts": [part, ...], "lighting": lighting}
 //   lighting (schema/blender-job-lighting.schema.json): {"sun": {"direction": [x, y, z], "energy", "azimuth",
 //   "elevation"} or null, "sky": {"strength", "top_colour", "horizon_colour"} or null}, from resolveLighting
 //   (Lighting.h) of the project; always written. The worker's step "lighting" (order after "lights") adds the
 //   Sun lamp and the world sky to building.blend only; building.fbx, the preview parts and every export leave
 //   both out.
+//   spot light: {"id", "position": [x, y, z], "facing": [x, y, z], "power", "angle", "colour": [r, g, b]} (a spot
+//   lamp named Light_<id>_<NN>, shining along facing with a cone of angle degrees), left out when there is none.
 //   parts, strip_lights and site_parts are the build parts (BuildParts.h, schema/blender-job-parts.schema.json),
 //   each left out when empty. trim, dressing and lights are left out when empty, and an opening carries "asset" only when a catalog door or window is
 //   fitted (schema/blender-job-finish.schema.json):
@@ -79,8 +81,10 @@ using Json = nlohmann::ordered_json;
 //   opening asset: {"id", "location": [x, y, z], "rotation_z", "scale": [x, y, z]}
 //   ring: {"points": [[x, y], ...],
 //          "edges": [{"wall": "w1", "side": "right", "room": "r1", "material": "white_paint",
-//                     "slot": "Living_Wall"}, ...]}
-//         side is "left", "right" or null (an end face); room is null outside.
+//                     "slot": "Living_Wall", "u": 4.2}, ...]}
+//         side is "left", "right" or null (an end face); room is null outside. u (optional, metres) is the
+//         texture u at the edge's first point; faces on one straight line share it across joins, corners and
+//         storeys. Without it the u runs along the ring from its first point.
 //   opening: {"id", "wall", "type", "shape", "width", "height", "sill", "hinge", "swing", "frame",
 //             "centre": [x, y], "tangent": [x, y], "right": [x, y], "thickness", "curved",
 //             "outline": [[u, v], ...], "inner_outline": [[u, v], ...],
@@ -115,9 +119,15 @@ using Json = nlohmann::ordered_json;
 //   slab: {"bottom", "top", "polygons": [polygon, ...], "undersides": [polygon, ...],
 //          "sides": [{"outline": ["edge", "well", ...], "holes": [["edge", ...], ...]}, ...],
 //          "tops": [polygon, ...], "materials": {"edge", "well", "underside"},
-//          "slots": {"edge", "well", "underside"}}
+//          "slots": {"edge", "well", "underside"},
+//          "side_faces": [{"outline": [face, ...], "holes": [[face, ...], ...]}, ...]}
 //         sides has one entry per polygon and one name per ring edge (SlabPolygonSides); tops are the ledges,
-//         faces at top with the edge material and the edge slot.
+//         faces at top with the edge material and the edge slot. side_faces (optional, the shape of sides) says
+//         how each side face meets the walls; face is {"flush_top", "flush_bottom", "slot", "u"}: flush_bottom
+//         and flush_top are true when a wall face meets its bottom or top edge in one plane (that join is never
+//         rounded and gets no edge wear), slot is the slot of that wall face or null (the face keeps the slot of
+//         its kind), u (optional) the texture u at the face's start like a ring edge's. Without side_faces every
+//         face takes the slot of its kind.
 //   stair: {"id", "type", "to_floor", "rise", "riser_count", "riser", "material", "slot",
 //           "steps": [{"part": "step", "outline": [[x, y], ...], "bottom", "top"}], "hole": polygon,
 //           "asset": stair asset}
@@ -273,6 +283,10 @@ struct BuildSettings {
 // with a taken object name or a bad scale gets part_invalid and is left out.
 // Light strips (LightStrips.h): light_strip_stair_missing (error, object the strip), light_strip_stair_asset
 // (warning, the same).
+// False ceilings (FalseCeilings.h): false_ceiling_room_open (warning, the false ceiling is left out) and
+// false_ceiling_style_unknown (warning, it is built flat), object the room. Ceiling fixtures (CeilingFixtures.h):
+// fixture_kind_unknown and fixture_room_missing (warnings, the set is left out) and fixture_places_capped (warning,
+// only the first kMaxFixturePlaces are built), object the set.
 // Generator items (GeneratorBuild.h): found by core missing_generator, generator_broken (errors),
 // generator_unavailable, generator_changed (warnings); found by the worker generator_failed (error),
 // generator_unavailable, generator_size (warnings). object is the item. generator_unavailable from runBuild,
@@ -489,6 +503,10 @@ struct BuildPlan {
     // that uses neither.
     std::vector<std::vector<PartAssetPlacement>> partAssets;
     std::vector<std::vector<WallBreak>> wallBreaks;
+    // Plan 0.4.3. The spot lights the part makers gave for each entry of floors (BuildParts.h SpotLight, the
+    // downlights of ceiling fixtures), same order, the site's with the first floor. Written as the floor's
+    // "spot_lights", left out when empty.
+    std::vector<std::vector<SpotLight>> spotLights;
 
     bool operator==(const BuildPlan&) const = default;
 };

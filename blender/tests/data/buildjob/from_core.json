@@ -19,7 +19,7 @@
     "preview_texture_size": 1024,
     "plan": {
       "format": "plynth-plan",
-      "version": 12,
+      "version": 13,
       "scale": {
         "pixels_per_metre": null
       },
@@ -614,196 +614,224 @@
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 0.0
                 },
                 {
                   "wall": "w4",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 4.100000001490116
                 },
                 {
                   "wall": "w3",
                   "side": null,
                   "room": null,
                   "material": null,
-                  "slot": "Wall_Top"
+                  "slot": "Wall_Top",
+                  "u": 8.160000003874302
                 },
                 {
                   "wall": "w3",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 8.606872794294407
                 },
                 {
                   "wall": "w3",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 8.994731620390088
                 },
                 {
                   "wall": "w3",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 9.382124043338687
                 },
                 {
                   "wall": "w3",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 9.769516466318855
                 },
                 {
                   "wall": "w3",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 10.156908893695277
                 },
                 {
                   "wall": "w3",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 10.54430131029169
                 },
                 {
                   "wall": "w3",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 10.931693737668112
                 },
                 {
                   "wall": "w3",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 11.319086160648279
                 },
                 {
                   "wall": "w3",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 11.706478583596876
                 },
                 {
                   "wall": "w3",
                   "side": null,
                   "room": null,
                   "material": null,
-                  "slot": "Wall_Top"
+                  "slot": "Wall_Top",
+                  "u": 12.094337409692555
                 },
                 {
                   "wall": "w2",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 12.541210200112662
                 },
                 {
                   "wall": "w1",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 16.601210202496848
                 },
                 {
                   "wall": "w1",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 20.004483866911734
                 },
                 {
                   "wall": "w1",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 20.092795622736006
                 },
                 {
                   "wall": "w1",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 20.18438807562479
                 },
                 {
                   "wall": "w1",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 20.275980523625737
                 },
                 {
                   "wall": "w1",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 20.367572966301406
                 },
                 {
                   "wall": "w1",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 20.459165415547364
                 },
                 {
                   "wall": "w6",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 20.550744080598722
                 },
                 {
                   "wall": "w6",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 20.64232274565008
                 },
                 {
                   "wall": "w6",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 20.73391519489604
                 },
                 {
                   "wall": "w6",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 20.825507637571707
                 },
                 {
                   "wall": "w6",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 20.917100085572656
                 },
                 {
                   "wall": "w6",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 21.00869253846144
                 },
                 {
                   "wall": "w6",
                   "side": "left",
                   "room": null,
                   "material": null,
-                  "slot": "Exterior_Wall"
+                  "slot": "Exterior_Wall",
+                  "u": 21.09700429428571
                 }
               ]
             },
@@ -881,112 +909,128 @@
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 0.0
                   },
                   {
                     "wall": "w6",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 3.2967263385653496
                   },
                   {
                     "wall": "w6",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 3.3653820874969758
                   },
                   {
                     "wall": "w6",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 3.430757149604853
                   },
                   {
                     "wall": "w6",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 3.4961322104955244
                   },
                   {
                     "wall": "w6",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 3.5615072737764235
                   },
                   {
                     "wall": "w6",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 3.6268823387564484
                   },
                   {
                     "wall": "w1",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 3.6922717826077713
                   },
                   {
                     "wall": "w1",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 3.7576612264590943
                   },
                   {
                     "wall": "w1",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 3.823036291439119
                   },
                   {
                     "wall": "w1",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 3.8884113547200183
                   },
                   {
                     "wall": "w1",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 3.95378641561069
                   },
                   {
                     "wall": "w1",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 4.019161477718567
                   },
                   {
                     "wall": "w1",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 4.087817226650193
                   },
                   {
                     "wall": "w7",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 7.384543565215543
                   },
                   {
                     "wall": "w5",
                     "side": "right",
                     "room": "r1",
                     "material": null,
-                    "slot": "Living_Wall"
+                    "slot": "Living_Wall",
+                    "u": 11.18454356223531
                   }
                 ]
               },
@@ -1055,98 +1099,112 @@
                     "side": "left",
                     "room": "r2",
                     "material": null,
-                    "slot": "Bedroom_Wall"
+                    "slot": "Bedroom_Wall",
+                    "u": 10.984543559255078
                   },
                   {
                     "wall": "w2",
                     "side": "right",
                     "room": "r2",
                     "material": null,
-                    "slot": "Bedroom_Wall"
+                    "slot": "Bedroom_Wall",
+                    "u": 7.584543568195775
                   },
                   {
                     "wall": "w3",
                     "side": null,
                     "room": "r2",
                     "material": null,
-                    "slot": "Wall_Top"
+                    "slot": "Wall_Top",
+                    "u": 11.424543564321473
                   },
                   {
                     "wall": "w3",
                     "side": "right",
                     "room": "r2",
                     "material": null,
-                    "slot": "Bedroom_Wall"
+                    "slot": "Bedroom_Wall",
+                    "u": 11.734648798045335
                   },
                   {
                     "wall": "w3",
                     "side": "right",
                     "room": "r2",
                     "material": null,
-                    "slot": "Bedroom_Wall"
+                    "slot": "Bedroom_Wall",
+                    "u": 12.103746395539101
                   },
                   {
                     "wall": "w3",
                     "side": "right",
                     "room": "r2",
                     "material": null,
-                    "slot": "Bedroom_Wall"
+                    "slot": "Bedroom_Wall",
+                    "u": 12.473310403361976
                   },
                   {
                     "wall": "w3",
                     "side": "right",
                     "room": "r2",
                     "material": null,
-                    "slot": "Bedroom_Wall"
+                    "slot": "Bedroom_Wall",
+                    "u": 12.84287440083557
                   },
                   {
                     "wall": "w3",
                     "side": "right",
                     "room": "r2",
                     "material": null,
-                    "slot": "Bedroom_Wall"
+                    "slot": "Bedroom_Wall",
+                    "u": 13.212438405740295
                   },
                   {
                     "wall": "w3",
                     "side": "right",
                     "room": "r2",
                     "material": null,
-                    "slot": "Bedroom_Wall"
+                    "slot": "Bedroom_Wall",
+                    "u": 13.582002402532135
                   },
                   {
                     "wall": "w3",
                     "side": "right",
                     "room": "r2",
                     "material": null,
-                    "slot": "Bedroom_Wall"
+                    "slot": "Bedroom_Wall",
+                    "u": 13.95156640743686
                   },
                   {
                     "wall": "w3",
                     "side": "right",
                     "room": "r2",
                     "material": null,
-                    "slot": "Bedroom_Wall"
+                    "slot": "Bedroom_Wall",
+                    "u": 14.321130404910452
                   },
                   {
                     "wall": "w3",
                     "side": "right",
                     "room": "r2",
                     "material": null,
-                    "slot": "Bedroom_Wall"
+                    "slot": "Bedroom_Wall",
+                    "u": 14.690694412733327
                   },
                   {
                     "wall": "w3",
                     "side": null,
                     "room": "r2",
                     "material": null,
-                    "slot": "Wall_Top"
+                    "slot": "Wall_Top",
+                    "u": 15.059792010227094
                   },
                   {
                     "wall": "w4",
                     "side": "right",
                     "room": "r2",
                     "material": null,
-                    "slot": "Bedroom_Wall"
+                    "slot": "Bedroom_Wall",
+                    "u": 7.14454356312938
                   }
                 ]
               }
@@ -4251,6 +4309,187 @@
                 "edge",
                 "edge",
                 "edge"
+              ],
+              "holes": []
+            }
+          ],
+          "side_faces": [
+            {
+              "outline": [
+                {
+                  "u": 20.092795622736006,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 20.18438807562479,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 20.275980523625737,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 20.367572966301406,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 20.459165415547364,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 20.550744080598722,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 20.64232274565008,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 20.73391519489604,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 20.825507637571707,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 20.917100085572656,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 21.00869253846144,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 21.09700429428571,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 0.0,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 4.0,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 4.200000002980232,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 8.160000003874302,
+                  "slot": null,
+                  "flush_bottom": false,
+                  "flush_top": false
+                },
+                {
+                  "u": 8.606872794294407,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 8.994731620390088,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 9.382124043338687,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 9.769516466318855,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 10.156908893695277,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 10.54430131029169,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 10.931693737668112,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 11.319086160648279,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 11.706478583596876,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 12.094337409692555,
+                  "slot": null,
+                  "flush_bottom": false,
+                  "flush_top": false
+                },
+                {
+                  "u": 12.541210200112662,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 16.50121020100673,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                },
+                {
+                  "u": 20.004483866911734,
+                  "slot": "Exterior_Wall",
+                  "flush_bottom": true,
+                  "flush_top": false
+                }
               ],
               "holes": []
             }

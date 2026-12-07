@@ -68,7 +68,7 @@ TEST_CASE("a plan with every format 9 field round trips and matches the schema",
     const Plan plan = everyFieldPlan();
     test::requirePlanValid(plan);
     const Json json = planToJson(plan);
-    CHECK(json["version"] == 12);
+    CHECK(json["version"] == 13);
     CHECK(schemaProblem("plan.schema.json", plain(json)) == "");
     CHECK(schemaProblem("plan.v8.schema.json", plain(json)) != "");
 
@@ -151,11 +151,11 @@ TEST_CASE("a version 8 plan opens at 9 with the new defaults", "[core][json][for
     CHECK_FALSE(floor.railings[0].postAsset);
     CHECK_FALSE(floor.railings[0].panelAsset);
     const Json again = planToJson(read.plan);
-    CHECK(again["version"] == 12);
+    CHECK(again["version"] == 13);
     CHECK(schemaProblem("plan.schema.json", plain(again)) == "");
 
     Json newer = planToJson(everyFieldPlan());
-    newer["version"] = 13;
+    newer["version"] = 14;
     CHECK(planFromJson(newer).status.code == ErrorCode::UnsupportedVersion);
 }
 

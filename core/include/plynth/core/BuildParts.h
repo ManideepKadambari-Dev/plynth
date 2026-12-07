@@ -113,6 +113,19 @@ struct StripLight {
     bool operator==(const StripLight&) const = default;
 };
 
+// A spot light a maker gives, for example a downlight of a ceiling fixture set (CeilingFixtures.h). The build job
+// lists them under the floor's "spot_lights", left out when there are none (schema/blender-job-parts.schema.json).
+struct SpotLight {
+    Id id;                   // the fixture set or part it belongs to
+    Vec3 position;
+    Vec3 facing;             // unit
+    double power = 0.0;      // watts
+    double angle = 60.0;     // degrees, the full cone
+    Vec3 colour{1.0, 0.9, 0.8};
+
+    bool operator==(const SpotLight&) const = default;
+};
+
 // What the library says about one asset, for a maker that places catalog assets (RailingAssets.h): broken when
 // the asset is Broken or its file is gone (problem says why), size when it has been measured.
 struct PartAssetState {
@@ -146,6 +159,7 @@ struct PartAssetPlacement {
     // asset's look (the material checked with the library, empty when it cannot be used).
     std::vector<ItemMaterialBuild> materials;
     std::vector<std::string> hiddenParts;
+    double rotationX = 0.0; // radians about the asset's own x before rotationZ; "rotation_x" in the job, left out at 0
 
     bool operator==(const PartAssetPlacement&) const = default;
 };
@@ -157,6 +171,7 @@ struct PartOutput {
     std::vector<StripLight> lights;
     std::vector<BuildProblem> problems;
     std::vector<PartAssetPlacement> assets; // placements a maker gives instead of, or beside, its own parts
+    std::vector<SpotLight> spots;           // spot lights, such as downlights
 };
 
 // The export group a maker's parts go to by default (ExportGroups.h): "structure" (walls, windows and doors) or

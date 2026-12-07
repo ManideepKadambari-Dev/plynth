@@ -65,16 +65,24 @@ def has_overlap(triangles):
     return False
 
 
-# Fails for a textured mesh without UVs. Warns for faces whose UVs have no area and for furniture whose UVs
-# overlap. Building surfaces tile on purpose, so they are not checked for overlap.
+# Returns the names of the objects the findings are about, once each, in name order, joined for a sentence.
+def named(findings):
+    return ", ".join(sorted({f["object"] for f in findings if f["object"]}))
+
+
+# Fails for any mesh with faces and no UV map, a textured one or not, since the export gives every mesh a map
+# first and an engine needs one to bake light or show a texture. Warns for faces whose UVs have no area and for
+# furniture whose UVs overlap. Building surfaces tile on purpose, so they are not checked for overlap. The
+# message names every object.
 def run(ctx):
     failures = []
     warnings = []
     for obj in ctx.state["meshes"]:
         mesh = obj.data
         if len(mesh.uv_layers) == 0:
-            if is_textured(mesh):
-                failures.append(finding("%s has textures but no UV map." % obj.name, obj.name, plan_id(obj)))
+            if len(mesh.polygons):
+                why = "has textures but no UV map" if is_textured(mesh) else "has no UV map"
+                failures.append(finding("%s %s." % (obj.name, why), obj.name, plan_id(obj)))
             continue
         areas = polygon_areas(mesh)
         if areas is not None:
@@ -88,11 +96,11 @@ def run(ctx):
                 warnings.append(finding("%s has UVs that overlap, so a baked map would share space." % obj.name,
                                         obj.name, plan_id(obj)))
     if failures:
-        return result("fail", "%d textured mesh%s no UVs." % (len(failures), " has" if len(failures) == 1 else "es have"),
-                      failures + warnings)
+        return result("fail", "%d mesh%s no UVs: %s." % (len(failures), " has" if len(failures) == 1 else "es have",
+                                                         named(failures)), failures + warnings)
     if warnings:
-        return result("warning", "Some UVs are empty or overlap.", warnings)
-    return result("pass", "Every textured mesh has usable UVs.")
+        return result("warning", "Some UVs are empty or overlap: %s." % named(warnings), warnings)
+    return result("pass", "Every mesh has usable UVs.")
 
 
 QUALITY_CHECKS.register("uvs", QualityCheck(ORDER, "scene", "UVs", run))

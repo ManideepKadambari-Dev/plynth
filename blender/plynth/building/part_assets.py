@@ -41,8 +41,8 @@ def has_look(entry):
     return any(m.get("material") for m in entry.get("materials", [])) or bool(entry.get("hidden_parts"))
 
 
-# Makes the object of one copy, placed by its location, turn and scale, and tags it with the part, its host's kind,
-# its role and the asset. Returns the object.
+# Makes the object of one copy, placed by its location, tilt, turn and scale, and tags it with the part, its host's
+# kind, its role and the asset. Returns the object.
 def place(ctx, floor, entry, collection):
     if has_look(entry):
         obj = assets.copy_asset(ctx, floor, entry["asset"], collection, entry["object"], entry.get("hidden_parts", []),
@@ -55,7 +55,8 @@ def place(ctx, floor, entry, collection):
         obj.instance_collection = collection
         ctx.state["collections"][floor["id"]].objects.link(obj)
     obj.location = tuple(entry["location"])
-    obj.rotation_euler = (0.0, 0.0, entry["rotation_z"])
+    # rotation_x tilts the copy about its own x before it is turned, as a rafter falls with its roof.
+    obj.rotation_euler = (entry.get("rotation_x", 0.0), 0.0, entry["rotation_z"])
     obj.scale = tuple(entry["scale"])
     obj["plynth_id"] = entry["part"]
     obj["plynth_kind"] = entry["kind"]

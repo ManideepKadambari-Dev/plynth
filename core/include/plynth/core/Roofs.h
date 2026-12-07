@@ -143,6 +143,8 @@ public:
     virtual bool usesBreakRatio() const { return false; }
     virtual bool usesRidgeOffset() const { return false; }
     virtual bool usesRise() const { return false; }
+    // Whether the eaves of this type can be lifted at the corners (RoofSettings::eaveLift, EaveLift.h).
+    virtual bool usesEaveLift() const { return false; }
     // Says whether the type can roof this section. When it cannot, the build uses fallback() and reports
     // roof_type_fallback with this status's message.
     virtual Status fits(const RoofInput& input) const = 0;

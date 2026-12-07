@@ -840,7 +840,7 @@ void MainWindow::buildMenus()
     const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
                                                    Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_K, Qt::Key_C, Qt::Key_B,
                                                    Qt::Key_H, Qt::Key_J, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D, Qt::Key_U, Qt::Key_A,
-                                                   Qt::Key_N, Qt::Key_I, Qt::Key_X};
+                                                   Qt::Key_N, Qt::Key_I, Qt::Key_X, Qt::Key_Q};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolStrip::toolName(id)),
@@ -2234,6 +2234,12 @@ void MainWindow::validateSelection()
         case SelectionKind::BayWindow:
             found = plynth::findBayWindow(*floor, id) != nullptr;
             break;
+        case SelectionKind::FloorVoid:
+            found = plynth::findFloorVoid(*floor, id) != nullptr;
+            break;
+        case SelectionKind::FixtureSet:
+            found = plynth::findFixtureSet(*floor, id) != nullptr;
+            break;
         case SelectionKind::Site: {
             const plynth::Plan& plan = doc_.plan();
             const bool shown = plynth::groundLevelFloor(plan).id == floor->id;
@@ -2347,6 +2353,8 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Site;
     else if (key == QStringLiteral("tower"))
         id = ToolId::Tower;
+    else if (key == QStringLiteral("floor-void"))
+        id = ToolId::FloorVoid;
     else
         return false;
     tools_->setActive(id);
@@ -2410,6 +2418,10 @@ void MainWindow::selectById(const QString& id)
             kind = SelectionKind::Site;
         if (plynth::findCladding(floor, key) != nullptr)
             kind = SelectionKind::Cladding;
+        if (plynth::findFloorVoid(floor, key) != nullptr)
+            kind = SelectionKind::FloorVoid;
+        if (plynth::findFixtureSet(floor, key) != nullptr)
+            kind = SelectionKind::FixtureSet;
         if (!kind.has_value())
             continue;
         focus_->setFloorId(QString::fromStdString(floor.id));

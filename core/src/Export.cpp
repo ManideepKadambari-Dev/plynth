@@ -669,6 +669,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         const BuildPlan geometry = makeBuildPlan(built, {});
         std::vector<GameplayLight> lights = planLights(built.plan);
         for (GameplayLight& strip : planStripLights(built.plan, geometry.stripLights)) lights.push_back(std::move(strip));
+        for (GameplayLight& spot : planSpotLights(built.plan, geometry.spotLights)) lights.push_back(std::move(spot));
         const GameplayData data = gameplayData(request.project.settings.name, built.plan, geometry.floors, lights);
         const std::string text = gameplayToJson(data).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
         if (const Status written = fileio::writeAtomic(gameplayFile, text); !written.ok()) {

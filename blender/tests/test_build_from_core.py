@@ -1,6 +1,7 @@
 import copy
 import datetime
 import json
+import math
 import os
 import unittest
 
@@ -18,6 +19,11 @@ HOUSE_MATERIALS = ("concrete", "oak_planks", "roof_tiles")
 # Returns the area of a ring of points, positive when anticlockwise.
 def ring_area(ring):
     return meshes.polygon_area([tuple(p) for p in ring["points"]])
+
+
+# Returns the length round a closed ring of plan points.
+def ring_length(points):
+    return sum(math.dist(points[i], points[(i + 1) % len(points)]) for i in range(len(points)))
 
 
 # Returns the area of a plain ring of plan points, without its sign.
@@ -142,9 +148,10 @@ class FromCoreTests(BuildTest):
                          ["building.blend", "building.fbx", "materials.json", "partial-state.json", "preview",
                           "textures"])
 
-    # The slab's ledges are built as upward faces at the top, with the area core gave them, and every side face
-    # takes its side's material slot. With the mitred wall outline this job has no ledge (the rounded corner left
-    # slivers before), so the slab must have no upward face; ledges themselves are tested in SlabFaceTests.
+    # The slab's ledges are built as upward faces at the top, with the area core gave them, and the side faces cover
+    # every ring edge: the clean merges side faces that run on in one plane, so there may be fewer faces than edges.
+    # With the mitred wall outline this job has no ledge (the rounded corner left slivers before), so the slab must
+    # have no upward face; ledges themselves are tested in SlabFaceTests.
     def test_slab_tops(self):
         bpy.ops.wm.open_mainfile(filepath=self.path("build", "building.blend"))
         slab = self.params["floors"][0]["slab"]
@@ -154,7 +161,10 @@ class FromCoreTests(BuildTest):
         self.assertAlmostEqual(sum(p.area for p in ups), wanted, delta=1e-6)
         self.assertTrue(all(abs(obj.data.vertices[i].co.z - slab["top"]) < 1e-5 for p in ups for i in p.vertices))
         sides = [p for p in obj.data.polygons if abs(p.normal.z) < 1e-3]
-        self.assertEqual(len(sides), sum(len(e["outline"]) + sum(len(h) for h in e["holes"]) for e in slab["sides"]))
+        rings = [ring for polygon in slab["polygons"] for ring in [polygon["outline"]] + list(polygon["holes"])]
+        height = slab["top"] - slab["bottom"]
+        self.assertAlmostEqual(sum(p.area for p in sides), sum(ring_length(r) for r in rings) * height, delta=1e-5)
+        self.assertLessEqual(len(sides), sum(len(e["outline"]) + sum(len(h) for h in e["holes"]) for e in slab["sides"]))
 
     # Every room floor has the area core gave it, and the walls lost the volume of the openings.
     def test_geometry(self):

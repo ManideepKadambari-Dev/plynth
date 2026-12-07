@@ -4,7 +4,7 @@ import bmesh
 import bpy
 from mathutils import Vector
 
-from . import Step, report, slot_name
+from . import Step, clean_faces, report, slot_name
 from . import bevel as bevel_step
 from .. import meshes, surfaces, sweep_mesh
 from ..registry import BUILD_STEPS
@@ -17,6 +17,10 @@ MIN_LENGTH = 1e-6
 SAME_POINT = 1e-9
 # A face whose normal is within 45 degrees of straight up or down counts as flat for the along UVs.
 FLAT_LIMIT = math.sqrt(0.5)
+# Part kinds whose sweeps are round (the rounded fronts and rolls of thatch): their faces are shaded smooth where
+# they meet at less than ROUND_ANGLE, so a front reads as one rounded surface round the whole roof.
+ROUND_KINDS = {"roof_thatch"}
+ROUND_ANGLE = math.radians(30.0)
 
 # The neutral looks of the surfaces parts use (base color, roughness, metallic, alpha), added to the build's
 # neutral looks when the step is loaded, so a slot without a material shows its own look instead of a wall's.
@@ -29,6 +33,7 @@ PART_LOOKS = {
     "Paving": ((0.62, 0.61, 0.58), 0.85, 0.0, 1.0),
     "Fence": ((0.50, 0.40, 0.30), 0.8, 0.0, 1.0),
     "Boundary_Wall": ((0.66, 0.64, 0.60), 0.9, 0.0, 1.0),
+    "Thatch": ((0.72, 0.60, 0.36), 0.95, 0.0, 1.0),
 }
 for _surface, _look in PART_LOOKS.items():
     surfaces.LOOKS.setdefault(_surface, _look)
@@ -72,6 +77,7 @@ def build_part(ctx, part, collection, floor_id, made):
             part.get("plynth_kind", "part"), part.get("object", ""), error), floor_id, part.get("plynth_id"))
         return
     made[part["object"]] = obj
+    clean_faces.clean_object(obj, triangulate=False)
     round_edges(ctx, obj, part, floor_id)
     meshes.make_viewer_safe(obj.data)
 
@@ -108,6 +114,8 @@ def make_part(ctx, part, collection):
         if not plain and not swept:
             raise ValueError("it has no faces")
         bm.normal_update()
+        if part.get("plynth_kind") in ROUND_KINDS:
+            smooth_round(swept)
         if part["uv"] == "along":
             direction = along_direction(part)
             for face in plain:
@@ -214,6 +222,19 @@ def add_sweep(bm, sweep, slot, uv):
             loop[uv].uv = (u, v)
         faces.append(made)
     return faces
+
+
+# Shades swept faces smooth: an edge between two of them that meet at less than ROUND_ANGLE stays soft, every other
+# edge of theirs stays hard, so the ends and the bottom of a front keep their corners.
+def smooth_round(faces):
+    own = set(faces)
+    for face in faces:
+        face.smooth = True
+    for face in faces:
+        for edge in face.edges:
+            linked = edge.link_faces
+            edge.smooth = (len(linked) == 2 and linked[0] in own and linked[1] in own
+                           and linked[0].normal.angle(linked[1].normal, math.pi) < ROUND_ANGLE)
 
 
 # Returns the level unit direction the along UVs run in: that of the longest prism side, else of the longest

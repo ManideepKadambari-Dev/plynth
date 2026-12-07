@@ -1,7 +1,7 @@
 import bmesh
 from mathutils import Vector
 
-from . import Step, count, report, slot_name
+from . import Step, clean_faces, count, report, slot_name
 from .. import meshes
 from ..registry import BUILD_STEPS
 
@@ -66,7 +66,8 @@ def covering_uvs(face, layer, normal):
         loop[layer].uv = (loop.vert.co.dot(level), loop.vert.co.dot(slope))
 
 
-# Returns the outside faces of the floor's walls as (start, end, slot) in plan: the wall edges no room looks at.
+# Returns the outside faces of the floor's walls as (start, end, slot, u) in plan: the wall edges no room looks at,
+# with the u of the edge's start from core, or None when the job has none.
 def outer_lines(floor):
     lines = []
     for solid in floor.get("wall_solids", []):
@@ -77,18 +78,40 @@ def outer_lines(floor):
                     a = Vector(points[i][:2])
                     b = Vector(points[(i + 1) % len(points)][:2])
                     if (b - a).length > ON_LINE:
-                        lines.append((a, b, edge["slot"]))
+                        lines.append((a, b, edge["slot"], edge.get("u")))
     return lines
+
+
+# Returns the outside wall face a plan point lies on as its entry of outer_lines, or None.
+def line_at(lines, point):
+    for line in lines:
+        a, b = line[0], line[1]
+        along = b - a
+        t = (point - a).dot(along) / along.length_squared
+        if -ON_LINE <= t * along.length <= along.length + ON_LINE and abs(along.cross(point - a)) / along.length < ON_LINE:
+            return line
+    return None
 
 
 # Returns the slot of the outside wall face a plan point lies on, or None.
 def line_slot(lines, point):
-    for a, b, slot in lines:
-        along = b - a
-        t = (point - a).dot(along) / along.length_squared
-        if -ON_LINE <= t * along.length <= along.length + ON_LINE and abs(along.cross(point - a)) / along.length < ON_LINE:
-            return slot
-    return None
+    line = line_at(lines, point)
+    return line[2] if line else None
+
+
+# Gives a roof edge face that lies flat on an outside wall face the wall's UVs: u along the wall's line from the
+# wall's own u, v the height, so the wall's texture runs on across it. Returns False when the wall has no u.
+def wall_line_uvs(face, layer, lines, source):
+    plan = [Vector(p[:2]) for p in source["outline"]]
+    line = line_at(lines, sum(plan, Vector((0.0, 0.0))) / len(plan))
+    if line is None or line[3] is None:
+        return False
+    a, b = line[0], line[1]
+    along = (b - a).normalized()
+    for loop in face.loops:
+        co = loop.vert.co
+        loop[layer].uv = (float(line[3]) + (Vector((co.x, co.y)) - a).dot(along), co.z)
+    return True
 
 
 # Returns the outside wall slot for a roof edge face that lies flat on the outside face of the walls below, so a
@@ -104,7 +127,8 @@ def flush_wall_slot(lines, source, normal):
     return slots.pop()
 
 
-# Builds the object of one roof section.
+# Builds the object of one roof section. Where a corner of one face lies on the open edge of another, the edge is
+# split there and joined to it, so no crack shows between them.
 def make_roof(ctx, floor, roof, collection):
     if not roof["faces"]:
         raise ValueError("the section has no faces")
@@ -120,19 +144,20 @@ def make_roof(ctx, floor, roof, collection):
         normal = ring_normal(outline)
         points = [p for ring in [outline] + list(holes) for p in ring]
         verts = [bm.verts.new(p) for p in points]
-        name = slot_name(ctx, flush_wall_slot(lines, source, normal) or source["slot"])
+        flush = flush_wall_slot(lines, source, normal)
+        name = slot_name(ctx, flush or source["slot"])
         if name not in names:
             names.append(name)
         for a, b, c in tessellate(outline, holes, normal):
             face = bm.faces.new([verts[a], verts[b], verts[c]])
             face.material_index = names.index(name)
             face[face_layer] = source_index
-            made.append((face, source["part"], normal))
+            made.append((face, source, normal, flush is not None))
     bm.normal_update()
-    for face, part, normal in made:
-        if part == "covering":
+    for face, source, normal, flush in made:
+        if source["part"] == "covering":
             covering_uvs(face, layer, normal)
-        else:
+        elif not (flush and wall_line_uvs(face, layer, lines, source)):
             meshes.project_face(face, layer)
     bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=WELD_DISTANCE)
     name = "%s_Roof_%02d" % (floor["id"], roof["index"])
@@ -140,6 +165,8 @@ def make_roof(ctx, floor, roof, collection):
     obj["plynth_roof_index"] = roof["index"]
     obj["plynth_roof_section"] = roof["section"] or ""
     meshes.add_slots(obj, names)
+    meshes.heal_t_junctions(obj)
+    clean_faces.clean_object(obj)
     count(ctx, "roofs", floor=floor["id"])
 
 
