@@ -25,12 +25,14 @@
 #include <optional>
 #include <vector>
 
+class QAbstractButton;
 class QAction;
 class QDialog;
 class QCloseEvent;
 class QDragEnterEvent;
 class QDropEvent;
 class QMenu;
+class QMessageBox;
 class QSplitter;
 class QStackedWidget;
 class QTimer;
@@ -459,6 +461,7 @@ private:
     void packProjectDialog();
     void unpackProjectDialog();
     void cleanLibraryCacheDialog();
+    QAbstractButton* fillMissingImagesBox(QMessageBox& box, const QStringList& images);
     bool buildBlocked(QString* reason) const;
     QString exportNotice(bool* offerBuild) const;
     void exportFinished(const plynth::ExportReport& report);
