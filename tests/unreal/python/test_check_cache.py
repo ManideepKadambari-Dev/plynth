@@ -30,7 +30,11 @@ class CheckCacheTests(unittest.TestCase):
         self.store.add(mesh)
         self.mesh = mesh
         self.runs = []
-        self.patches = [mock.patch.object(ue, "engine_version", lambda: "5.8.0"),
+        self.state = {"saved": "10:1", "dirty": set()}
+        self.patches = [mock.patch.object(ue, "dirty_packages", lambda: self.state["dirty"]),
+                        mock.patch.object(ue, "package_state",
+                                          lambda path, dirty: None if path in dirty else self.state["saved"]),
+                        mock.patch.object(ue, "engine_version", lambda: "5.8.0"),
                         mock.patch.object(ue, "collision_count", lambda asset: 1)]
         for patch in self.patches:
             patch.start()
@@ -90,6 +94,18 @@ class CheckCacheTests(unittest.TestCase):
         with_reuse = self.deliver(self.make())
         without = self.deliver(self.make(reuse=False))
         self.assertEqual(with_reuse, without)
+
+    def test_an_edit_saved_in_the_editor_or_unsaved_runs_the_check_again(self):
+        self.deliver(self.make())
+        self.state["saved"] = "11:2"
+        self.deliver(self.make())
+        self.assertEqual(self.runs.count("counted"), 2)
+        self.deliver(self.make())
+        self.assertEqual(self.runs.count("counted"), 2)
+        self.state["dirty"] = {PATH}
+        self.deliver(self.make())
+        self.deliver(self.make())
+        self.assertEqual(self.runs.count("counted"), 4)
 
     def test_a_failure_is_never_kept(self):
         outcome = ["fail"]

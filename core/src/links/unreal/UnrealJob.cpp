@@ -294,6 +294,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
                               {"collision", target->collision},
                               {"extras", target->extras}};
     }
+    if (!delivery.reuse) job["reuse"] = false;
 
     if (checks.enabled) {
         Json bounds = nullptr;

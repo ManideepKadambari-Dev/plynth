@@ -16,8 +16,8 @@ def open_cache(ctx):
 
 
 # Returns the key of a check's inputs, or None when the check has no inputs function, an input asset is missing
-# or was not made by Plynth. The key holds the check id and version, the engine version, every input asset's
-# source hash and the extra values.
+# was not made by Plynth, has unsaved changes or has no saved file. The key holds the check id and version, the engine version, every input asset's
+# source hash, the saved state of its package file and the extra values.
 def key_for(ctx, entry):
     if entry.inputs is None:
         return None
@@ -29,12 +29,14 @@ def key_for(ctx, entry):
         digest = hashlib.sha1()
         digest.update(json.dumps([MAKER_VERSION, entry.id, entry.version, ue.engine_version(), extra],
                                  sort_keys=True).encode("utf-8"))
+        dirty = ue.dirty_packages()
         for path in sorted(set(paths)):
             asset = ue.load(path)
             source = ue.get_tag(asset, ue.TAG_SOURCE) if asset is not None else ""
-            if not source:
+            state = ue.package_state(path, dirty)
+            if not source or state is None:
                 return None
-            digest.update(("%s=%s;" % (path, source)).encode("utf-8"))
+            digest.update(("%s=%s@%s;" % (path, source, state)).encode("utf-8"))
     except Exception:
         return None
     return digest.hexdigest()

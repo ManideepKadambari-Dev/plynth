@@ -131,6 +131,24 @@ def delete_folder_if_empty(path):
         tool.delete_directory(path)
 
 
+# Returns the package paths with unsaved changes in the editor.
+def dirty_packages():
+    return set(str(package.get_name()) for package in unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages())
+
+
+# Returns the size and change time of an asset's saved package file, so an edit saved in the editor is noticed.
+# Returns None when the asset has unsaved changes or the file cannot be read.
+def package_state(path, dirty):
+    path = package_path(path)
+    if path in dirty or not path.startswith("/Game/"):
+        return None
+    try:
+        stat = os.stat(disk_path(path) + ".uasset")
+    except Exception:
+        return None
+    return "%d:%d" % (stat.st_size, stat.st_mtime_ns)
+
+
 # Returns the value of a metadata tag on an asset, or an empty text.
 def get_tag(asset, tag):
     try:

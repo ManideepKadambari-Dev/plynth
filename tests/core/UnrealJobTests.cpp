@@ -123,6 +123,16 @@ TEST_CASE("the building name is the export stem of the project name", "[core][li
     CHECK(unrealBuildingName("Üé ï") == "Building");
 }
 
+TEST_CASE("the Unreal job names reuse only when it is off", "[core][link][unreal][reuse]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("reuse"));
+    f.delivery.reuse = false;
+    const nlohmann::json job = f.job();
+    REQUIRE(job.contains("reuse"));
+    CHECK(job["reuse"] == false);
+}
+
 TEST_CASE("the Unreal job carries the quality switches only for a target other than full", "[core][link][unreal][quality]")
 {
     JobFixture f;

@@ -18,6 +18,7 @@
     "pack_materials": { "type": "boolean" },
     "grouped": { "type": "boolean" },
     "send": { "description": "Issue 169. What this run delivers: the shell steps run for all and shell; the library steps, the Plynth-made parts meshes, the openings pieces and the slot filling run for all and parts. A part that is not sent still claims its existing assets as unchanged.", "enum": ["all", "shell", "parts"] },
+    "reuse": { "description": "Optional. false (plynth link send --no-reuse): the editor side runs every self check again instead of keeping the results of unchanged assets. Missing: reuse on.", "type": "boolean" },
     "quality": {
       "description": "Optional, only when the project's quality target is not full: the target's engine switches. Missing: Nanite on for every opaque mesh, at most 3 distance versions, simple collision.",
       "type": "object",
