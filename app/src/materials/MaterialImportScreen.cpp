@@ -77,6 +77,19 @@ QString channelTitle(plynth::MapChannel channel)
     case plynth::MapChannel::Metallic: return QObject::tr("Metallic");
     case plynth::MapChannel::Opacity: return QObject::tr("Opacity");
     case plynth::MapChannel::Occlusion: return QObject::tr("Occlusion");
+    case plynth::MapChannel::Emission: return QObject::tr("Glow");
+    case plynth::MapChannel::Height: return QObject::tr("Height");
+    case plynth::MapChannel::Specular: return QObject::tr("Specular");
+    case plynth::MapChannel::SpecularTint: return QObject::tr("Specular tint");
+    case plynth::MapChannel::Transmission: return QObject::tr("Transmission");
+    case plynth::MapChannel::Subsurface: return QObject::tr("Subsurface");
+    case plynth::MapChannel::SubsurfaceRadius: return QObject::tr("Subsurface radius");
+    case plynth::MapChannel::Sheen: return QObject::tr("Sheen");
+    case plynth::MapChannel::SheenTint: return QObject::tr("Sheen tint");
+    case plynth::MapChannel::SheenRoughness: return QObject::tr("Sheen roughness");
+    case plynth::MapChannel::Coat: return QObject::tr("Clear coat");
+    case plynth::MapChannel::CoatRoughness: return QObject::tr("Clear coat roughness");
+    case plynth::MapChannel::CoatNormal: return QObject::tr("Clear coat normal");
     }
     return QString();
 }
