@@ -8,6 +8,7 @@ import unreal
 
 from . import ue
 from .steps.level import has_tag
+from .steps.part_slots import slot_tag
 from .steps.starter_level import recapture_sky
 
 WIDTH = 1280
@@ -46,7 +47,8 @@ STRIP_SIDES = 3
 # bounds it also saves a street picture beside it, named with -street. The capture actors are removed.
 def take(ctx, path):
     tag = ctx.job["level"]["tag"]
-    ours = [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag)]
+    slots = slot_tag(ctx)
+    ours = [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag) or has_tag(actor, slots)]
     if not ours:
         ue.warn("no actor of the building is in the level, so there is no picture")
         return None
@@ -92,6 +94,8 @@ def read_strip(ours, stem):
             views = strip_piece_views(strips[0])
             reading["aim"] = "strip piece" if views else "actor bounds"
             reading.update(best_strip_view(strips[0], views or actor_views(strips[0]), stem + "-strip.png"))
+        else:
+            ue.warn("no light strip on any of %d actors: %s" % (len(ours), "; ".join(describe(actor) for actor in ours)))
     except Exception as error:
         ue.warn("the light strip could not be read: %s" % error)
         reading["error"] = str(error)
@@ -100,12 +104,29 @@ def read_strip(ours, stem):
     ue.log("light strip reading: %s" % json.dumps(reading))
 
 
+# Returns an actor's label with the distinct material and slot names of its meshes, for the message when no strip is found.
+def describe(actor):
+    names = set()
+    for component in actor.get_components_by_class(unreal.StaticMeshComponent):
+        names.update(material.get_name() if material is not None else "none" for material in component.get_materials())
+        mesh = component.get_editor_property("static_mesh")
+        if mesh is not None:
+            names.update("slot " + str(slot.get_editor_property("material_slot_name"))
+                         for slot in mesh.get_editor_property("static_materials") if STRIP_NAME.search(
+                             str(slot.get_editor_property("material_slot_name"))))
+    return "%s [%s]" % (actor.get_actor_label(), ", ".join(sorted(names)))
+
+
 # Returns the actors of the building that show a light strip material, sorted by label so the choice is stable.
 def strip_actors(ours):
     found = []
     for actor in ours:
         for component in actor.get_components_by_class(unreal.StaticMeshComponent):
             names = [material.get_name() for material in component.get_materials() if material is not None]
+            mesh = component.get_editor_property("static_mesh")
+            if mesh is not None:
+                names += [str(slot.get_editor_property("material_slot_name"))
+                          for slot in mesh.get_editor_property("static_materials")]
             if any(STRIP_NAME.search(name) for name in names):
                 found.append(actor)
                 break
