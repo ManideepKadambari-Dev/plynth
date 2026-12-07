@@ -434,6 +434,7 @@ struct MaterialsExportFixture {
                       fs::copy_options::overwrite_existing);
         blenderFolder = tmp.path() / "blender";
         request.projectFolder = projectFolder;
+        request.reuse = false;
         request.project = squareProjectWithWalls();
         request.project.settings.name = "Square";
         request.blender = inspectBlender(makeFakeBlender(blenderFolder, "5.2.0", mode));

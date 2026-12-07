@@ -130,6 +130,7 @@ struct LinkFixture {
         scriptsVariable = std::make_unique<ScopedEnv>("PLYNTH_UNREAL_SCRIPTS", pathToUtf8(unrealScripts));
 
         request.projectFolder = projectFolder;
+        request.reuse = false;
         request.project = squareProjectWithWalls();
         request.project.settings.name = "Square";
         request.link = std::string(kUnrealLinkId);

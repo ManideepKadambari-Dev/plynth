@@ -57,6 +57,7 @@ struct GameplayFixture {
         blenderFolder = tmp.path() / "blender";
         const fs::path exe = makeFakeBlender(blenderFolder, "5.2.0", "");
         request.projectFolder = projectFolder;
+        request.reuse = false;
         request.project = litSquare();
         request.blender = inspectBlender(exe);
         request.run.scriptsFolder = makeFakeScripts(tmp.path() / "scripts");

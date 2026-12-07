@@ -259,6 +259,7 @@ struct PartialFixture {
         fs::create_directories(projectFolder);
         const fs::path exe = makeFakeBlender(tmp.path() / "blender", "5.2.0", mode);
         request.projectFolder = projectFolder;
+        request.reuse = false;
         request.project = buildProject();
         request.project.plan.floors[0].items.clear();
         request.project.plan.floors.push_back(Floor{.id = "f2", .name = "Upper"});

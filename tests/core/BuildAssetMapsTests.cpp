@@ -80,6 +80,7 @@ TEST_CASE("runBuild puts the maps of each asset material in the job", "[core][bu
 
     BuildRequest request;
     request.projectFolder = projectFolder;
+    request.reuse = false;
     request.project = buildProject();
     clearMaterialDefaults(request.project);
     request.library = lib.paths;
