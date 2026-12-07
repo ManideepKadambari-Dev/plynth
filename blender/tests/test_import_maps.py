@@ -164,6 +164,21 @@ class MissingImageTests(ImportMapsTest):
         self.assertEqual(result["error"]["code"], "images_missing")
         self.assertIn("9780143104919.jpg", result["error"]["details"]["images"])
 
+    # The placeholder an OBJ material leaves (a 4 by 4 image switched to a file that is not there) stops it too.
+    def test_obj_placeholder_stops(self):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        material, principled = new_material("Obj")
+        image = bpy.data.images.new("wood.png", 4, 4)
+        image.filepath = self.path("in", "gone", "wood.png")
+        image.source = "FILE"
+        texture = node(material.node_tree, "ShaderNodeTexImage", image=image)
+        material.node_tree.links.new(texture.outputs["Color"], principled.inputs["Base Color"])
+        add_cube("cube", [material])
+        result = self.clean_scene()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["code"], "images_missing")
+        self.assertIn("wood.png", result["error"]["details"]["images"])
+
     # With neutral the import goes on, the base color is the neutral grey and the warning names the image.
     def test_neutral(self):
         bpy.ops.wm.read_factory_settings(use_empty=True)

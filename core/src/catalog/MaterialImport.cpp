@@ -569,7 +569,8 @@ MaterialImportOutcome importMaterialInboxEntry(MaterialCatalog& catalog, const I
 
 // Cleans a material again and renders its thumbnail.
 MaterialImportOutcome refreshMaterial(MaterialCatalog& catalog, const ImportContext& context, std::string_view materialId,
-                                      const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop)
+                                      const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop,
+                                      bool allowMissingImages)
 {
     MaterialImportOutcome outcome;
     outcome.materialId = std::string(materialId);
@@ -630,12 +631,17 @@ MaterialImportOutcome refreshMaterial(MaterialCatalog& catalog, const ImportCont
         cleanup.tileSize = info.tileSize;
     }
     cleanup.outputFolder = outFolder;
+    cleanup.allowMissingImages = allowMissingImages;
     const Json job = makeMaterialCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
 
     sendProgress(onProgress, ImportStage::Blender);
     const BlenderJobRun run = runBlenderJob(
         context.blender.executable, job, work.path(), materialRunOptions(context),
         [&](const BlenderProgress& p) { sendProgress(onProgress, ImportStage::Blender, p); }, stop);
+    if (missingimages::stoppedForImages(run, outcome.missingImages)) {
+        outcome.status = fail(ErrorCode::BlenderFailed, missingimages::stopMessage(run.status.message));
+        return outcome;
+    }
     if (!run.status.ok()) {
         const bool blenderProblem = run.status.code == ErrorCode::BlenderFailed;
         if (blenderProblem) {

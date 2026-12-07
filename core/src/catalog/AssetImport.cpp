@@ -240,7 +240,7 @@ Status swapItemFiles(const fs::path& item, const fs::path& fresh, const fs::path
 // Name, categories, tags, license and source stay.
 ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, AssetInfo info,
                            const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop,
-                           int rotateX = 0, int rotateY = 0, int rotateZ = 0)
+                           int rotateX = 0, int rotateY = 0, int rotateZ = 0, bool allowMissingImages = false)
 {
     ImportOutcome outcome;
     outcome.assetId = info.id;
@@ -272,6 +272,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     cleanup.rotateX = rotateX;
     cleanup.rotateY = rotateY;
     cleanup.rotateZ = rotateZ;
+    cleanup.allowMissingImages = allowMissingImages;
     cleanup.triangleWarning = context.settings.triangleWarning;
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
 
@@ -279,6 +280,10 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     const BlenderJobRun run = runBlenderJob(
         context.blender.executable, job, work.path(), assetRunOptions(context),
         [&](const BlenderProgress& p) { report(ImportStage::Blender, p); }, stop);
+    if (missingimages::stoppedForImages(run, outcome.missingImages)) {
+        outcome.status = fail(ErrorCode::BlenderFailed, missingimages::stopMessage(run.status.message));
+        return outcome;
+    }
     if (!run.status.ok()) {
         const bool blenderProblem = run.status.code == ErrorCode::BlenderFailed;
         if (blenderProblem) {
@@ -630,7 +635,8 @@ ImportOutcome importInboxEntry(AssetCatalog& catalog, const ImportContext& conte
 
 // Measures an asset again and renders its thumbnail.
 ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
-                           const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop)
+                           const std::function<void(const ImportProgress&)>& onProgress, std::stop_token stop,
+                           bool allowMissingImages)
 {
     ImportOutcome outcome;
     outcome.assetId = std::string(assetId);
@@ -661,7 +667,7 @@ ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, 
         return outcome;
     }
     AssetInfo info = std::move(read.info);
-    if (!hasMaterialMaps(info) || !info.parts) return recleanAsset(catalog, context, std::move(info), onProgress, stop);
+    if (!hasMaterialMaps(info) || !info.parts) return recleanAsset(catalog, context, std::move(info), onProgress, stop, 0, 0, 0, allowMissingImages);
 
     const std::string jobId = newJobId(std::string(assetId));
     WorkFolder work(catalog.paths().assetStaging / pathFromUtf8(jobId));

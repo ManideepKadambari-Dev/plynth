@@ -78,6 +78,7 @@ struct ThumbnailOptions {
     BlenderOption blender;
     std::string id;
     bool quiet = false;
+    bool allowMissingImages = false;
 };
 
 // The warnings of an import as the answer lists them.
@@ -456,7 +457,8 @@ Answer materialsThumbnail(const RunContext& context, const ThumbnailOptions& opt
         return failed;
     }
     const MaterialImportOutcome outcome = refreshMaterial(*opened.catalog, importContext, options.id,
-                                                          progressWriter(context, options.quiet, options.id));
+                                                          progressWriter(context, options.quiet, options.id),
+                                                          stopToken(context), options.allowMissingImages);
     if (!outcome.status.ok()) {
         return failure(command, outcome.status);
     }
@@ -671,6 +673,9 @@ std::vector<CommandSpec> materialImportCommands() {
         addBlenderOption(sub, options->blender);
         sub.add_option("id", options->id, "Id of the material.")->type_name("id")->required();
         sub.add_flag("--quiet", options->quiet, "Write no progress lines to standard error.");
+        sub.add_flag("--allow-missing-images", options->allowMissingImages,
+                     "Go on when an image cannot be found, giving it a neutral value and a warning. Without it the "
+                     "refresh stops and names the images.");
         return [options](const RunContext& context) { return materialsThumbnail(context, *options); };
     };
 

@@ -63,6 +63,9 @@
 #include <plynth/core/NewProject.h>
 #include <plynth/core/PlanImage.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/catalog/AssetInfo.h>
+#include <plynth/core/catalog/AssetJobs.h>
+#include <plynth/core/catalog/MaterialInfo.h>
 #include <plynth/core/Resources.h>
 #include <plynth/core/Samples.h>
 #include <plynth/core/Version.h>
@@ -133,7 +136,9 @@
 #include <cstdint>
 #include <array>
 #include <chrono>
+#include <filesystem>
 #include <functional>
+#include <system_error>
 #include <utility>
 
 #ifdef Q_OS_WIN
@@ -1710,13 +1715,26 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
             text += QLatin1Char(' ') + tr("Pick its categories there.");
         else if (thumbnailFailed)
             text += QLatin1Char(' ') + tr("The thumbnail render failed.");
+        const plynth::AssetInfoRead read = plynth::readAssetInfo(
+            record->folder / plynth::pathFromUtf8(plynth::kAssetInfoFileName), record->id);
+        if (read.status.ok())
+            for (const plynth::BlenderWarning& warning : read.info.warnings)
+                if (warning.code == "image_missing" || warning.code == "material_not_exact" || warning.code == "look_changed")
+                    text += QLatin1Char('
+') + fromCore(warning.message);
+        std::function<void()> compare;
+        std::error_code compareError;
+        const std::filesystem::path picture = record->folder / plynth::pathFromUtf8(plynth::kComparePictureName);
+        if (std::filesystem::is_regular_file(picture, compareError))
+            compare = [picture]() { QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(picture.wstring()))); };
         integrations_->showAdded(origin, text, tr("Show in Assets"), tr("Open the Assets window with this asset selected"),
                                  [this, assetId, noCategories]() {
                                      openToolWindow(QStringLiteral("assets"));
                                      assets_->selectAsset(assetId);
                                      if (noCategories)
                                          assets_->showCategories();
-                                 });
+                                 },
+                                 compare);
         statusBar_->showMessage(text, false);
         return;
     }
@@ -2815,6 +2833,13 @@ void MainWindow::materialImportFinished(bool ok, const QString& materialId, cons
             text += QLatin1Char(' ') + tr("Pick its groups there.");
         else if (thumbnailFailed && !skipped)
             text += QLatin1Char(' ') + tr("The thumbnail render failed.");
+        const plynth::MaterialInfoRead read = plynth::readMaterialInfo(
+            record->folder / plynth::pathFromUtf8(plynth::kMaterialInfoFileName), record->id);
+        if (read.status.ok())
+            for (const plynth::BlenderWarning& warning : read.info.warnings)
+                if (warning.code == "image_missing" || warning.code == "material_not_exact")
+                    text += QLatin1Char('
+') + fromCore(warning.message);
         integrations_->showAdded(origin, text, tr("Show in Materials"), tr("Open the Materials window with this material selected"),
                                  [this, materialId, noGroups]() {
                                      openToolWindow(QStringLiteral("materials"));

@@ -77,6 +77,7 @@ struct ThumbnailOptions {
     std::string library;
     BlenderOption blender;
     std::string id;
+    bool allowMissingImages = false;
 };
 
 // The warnings of an import as the answer lists them.
@@ -285,7 +286,8 @@ Answer assetsThumbnail(const RunContext& context, const ThumbnailOptions& option
     if (!makeImportContext(command, context, opened, options.blender, importContext, failed)) {
         return failed;
     }
-    const ImportOutcome outcome = refreshAsset(*opened.catalog, importContext, options.id, {}, stopToken(context));
+    const ImportOutcome outcome = refreshAsset(*opened.catalog, importContext, options.id, {}, stopToken(context),
+                                            options.allowMissingImages);
     if (!outcome.status.ok()) {
         return failure(command, outcome.status);
     }
@@ -624,6 +626,9 @@ std::vector<CommandSpec> importCommands() {
         addLibraryOption(sub, options->library);
         addBlenderOption(sub, options->blender);
         sub.add_option("id", options->id, "Id of the asset.")->type_name("id")->required();
+        sub.add_flag("--allow-missing-images", options->allowMissingImages,
+                     "Go on when an image cannot be found, giving it a neutral value and a warning. Without it the "
+                     "refresh stops and names the images.");
         return [options](const RunContext& context) { return assetsThumbnail(context, *options); };
     };
 
