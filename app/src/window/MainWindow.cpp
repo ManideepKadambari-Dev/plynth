@@ -1019,6 +1019,9 @@ void MainWindow::buildMenus()
                                            tr("Build every floor again, even when only some floors changed since the last build"),
                                            {});
     connect(buildEverythingAction_, &QAction::triggered, this, &MainWindow::startFullBuild);
+    buildScratchAction_ = addMenuAction(build, tr("Build everything from &scratch"),
+                                        tr("Build everything again and use no results kept from earlier builds"), {});
+    connect(buildScratchAction_, &QAction::triggered, this, &MainWindow::startScratchBuild);
     checkBuildAction_ = addMenuAction(build, tr("Chec&k build"),
                                       tr("List the problems a build would have without running Blender, the same list as "
                                          "plynth build --check gives (Ctrl+Alt+B)"),

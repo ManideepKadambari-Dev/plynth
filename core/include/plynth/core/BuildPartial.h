@@ -78,4 +78,90 @@ void removeBuildPrints(const std::filesystem::path& buildFolder);
 // file, and materials.json plus building.fbx when the job writes an FBX.
 bool partialStartFilesExist(const std::filesystem::path& buildFolder, bool writesFbx);
 
+// Keeping work that is already done (issue 170).
+//
+// A build whose prints, inputs and settings equal the last build's, and whose files are all still there with the
+// size and write time the last build left, is kept: no Blender run. An export whose job and building.blend equal the
+// last export's, with its files still there, is kept the same way. Both are switched off by reuse = false.
+
+inline constexpr std::string_view kBuildFilesFileName = "build-files.json";
+inline constexpr std::string_view kBuildFilesFormat = "plynth-build-files";
+inline constexpr std::string_view kExportPrintsFileName = "export-prints.json";
+inline constexpr std::string_view kExportPrintsFormat = "plynth-export-prints";
+inline constexpr int kKeptVersion = 1;
+
+// A file's name below a folder (forward slashes) with its size and write time.
+struct FileStamp {
+    std::string name;
+    long long size = 0;
+    long long time = 0;
+
+    bool operator==(const FileStamp&) const = default;
+};
+
+// The stamps of the named files and of every file below the named folders, in name order. A missing name is left out.
+std::vector<FileStamp> stampFiles(const std::filesystem::path& root, const std::vector<std::string>& files,
+                                  const std::vector<std::string>& folders);
+
+// True when the list is not empty and every file is there with the same size and write time.
+bool stampsHold(const std::filesystem::path& root, const std::vector<FileStamp>& stamps);
+
+// A fingerprint of the content of a file, 16 hex digits; empty when it cannot be read.
+std::string fileContentPrint(const std::filesystem::path& file);
+
+// The stamps of every library file a build job names: each absolute path that is a file, and for a .blend file the
+// files beside it (its textures). Hex of that list; changes when any of those files changes.
+std::string jobInputsPrint(const Json& params);
+
+// What the last build kept beside its prints: the job that made the files, the inputs they came from and the files.
+struct BuildFilesRecord {
+    std::string jobId;
+    std::string inputs;
+    std::vector<FileStamp> files;
+};
+
+// Writes projectBuildFolder / kBuildFilesFileName. Atomic; false when it could not be written.
+bool writeBuildFiles(const std::filesystem::path& buildFolder, const BuildFilesRecord& record);
+
+// The record the last build left, or nothing when it is missing, unreadable or of another version.
+std::optional<BuildFilesRecord> readBuildFiles(const std::filesystem::path& buildFolder);
+
+// Removes the record, for a build that is about to write files.
+void removeBuildFiles(const std::filesystem::path& buildFolder);
+
+// True when the last build can stand for this one: equal prints (the same Blender is part of them), the record
+// belongs to the build that left the prints, the inputs match and every file is present and unchanged.
+bool canKeepBuild(const BuildPrints& now, const std::optional<BuildPrints>& before, std::string_view inputsNow,
+                  const std::optional<BuildFilesRecord>& record, const std::filesystem::path& buildFolder);
+
+// What the last export kept: the job (ids removed), building.blend and the files it wrote.
+struct ExportPrints {
+    std::string job;      // 16 hex digits of the job without its ids, plus the settings core adds
+    long long blendSize = 0;
+    long long blendTime = 0;
+    std::string blendHash;
+    std::vector<FileStamp> files; // below the export folder
+};
+
+// The print of a job: the job without job_id and result_file, and extra, as one text. 16 hex digits.
+std::string exportJobPrint(const Json& job, const Json& extra);
+
+// Writes folder / kExportPrintsFileName. Atomic; false when it could not be written.
+bool writeExportPrints(const std::filesystem::path& folder, const ExportPrints& prints);
+
+// The prints the last export left in the folder, or nothing.
+std::optional<ExportPrints> readExportPrints(const std::filesystem::path& folder);
+
+// Removes the prints, for an export that is about to replace files.
+void removeExportPrints(const std::filesystem::path& folder);
+
+// ExportPrints of the files now in an export folder (every file below it except the report, the prints and the
+// staging folder) and of the blend file.
+ExportPrints exportPrintsNow(std::string job, const std::filesystem::path& blendFile, const std::filesystem::path& folder);
+
+// True when the last export can stand for this one: the same job, the same building.blend (the same size and write
+// time, or the same content) and every file there as left.
+bool canKeepExport(std::string_view jobPrint, const std::filesystem::path& blendFile, const std::optional<ExportPrints>& before,
+                   const std::filesystem::path& folder);
+
 }

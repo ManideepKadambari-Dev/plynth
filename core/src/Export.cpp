@@ -6,6 +6,7 @@
 
 #include "plynth/core/Build.h"
 #include "plynth/core/BuildJob.h"
+#include "plynth/core/BuildPartial.h"
 #include "plynth/core/ExportBudgetReport.h"
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/GameplayData.h"
@@ -453,6 +454,37 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                                    catalog ? &tileSizes : nullptr, &parts, &translucentSlots);
     report.steps.push_back({"prepare", since(prepareStart)});
 
+    // Issue 170: the same job, the same building.blend and the same files as the last export keep it, with no
+    // Blender run. What core adds after the worker (gameplay data, licenses, the library) is part of the print.
+    Json printExtra = Json::object();
+    printExtra["gameplay"] = unreal && request.gameplay;
+    printExtra["library"] = static_cast<bool>(request.library);
+    printExtra["licenses"] = review.options.licenses.enabled;
+    printExtra["force"] = request.settings.force;
+    printExtra["folder"] = pathToUtf8(exportDir);
+    printExtra["built_plan"] = fileContentPrint(build / pathFromUtf8(kBuiltPlanFileName));
+    printExtra["used_items"] = fileContentPrint(build / pathFromUtf8(kUsedItemsFileName));
+    const std::string jobPrint = exportJobPrint(job, printExtra);
+    if (request.reuse && request.settings.write) {
+        const ExportReportRead last = readExportReportFrom(exportDir);
+        if (last.status.ok() && last.report.status.ok() && last.report.exported && !last.report.checkedOnly &&
+            last.report.forced == request.settings.force && canKeepExport(jobPrint, blendFile, readExportPrints(exportDir), exportDir)) {
+            ExportReport keptReport = last.report;
+            keptReport.jobId = report.jobId;
+            keptReport.startedAt = report.startedAt;
+            keptReport.planFingerprint = report.planFingerprint;
+            keptReport.buildFingerprint = report.buildFingerprint;
+            keptReport.groupNotes = report.groupNotes;
+            keptReport.reportFile = report.reportFile;
+            keptReport.steps = report.steps;
+            keptReport.kept = true;
+            report = std::move(keptReport);
+            finish(true);
+            if (report.status.ok()) progress(ExportStage::Done);
+            return report;
+        }
+    }
+
     progress(ExportStage::Blender);
     const BlenderJobRun run = runBlenderJob(
         request.blender.executable, job, work, request.run, [&](const BlenderProgress& p) { progress(ExportStage::Blender, p); }, stop);
@@ -585,6 +617,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
 
+    removeExportPrints(exportDir);
     // The last good export goes only now: the files its report lists, then the old textures. Only names inside
     // the export folder are touched.
     const ExportReportRead previous = readExportReportFrom(exportDir);
@@ -723,6 +756,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.texturesFolder = textures;
     report.textureCount = static_cast<int>(out.textures.size());
     if (request.settings.force) report.overridden = failed;
+    // An export that cannot write them only loses the shortcut.
+    writeExportPrints(exportDir, exportPrintsNow(jobPrint, blendFile, exportDir));
 
     finish(true);
     if (report.status.ok()) progress(ExportStage::Done);

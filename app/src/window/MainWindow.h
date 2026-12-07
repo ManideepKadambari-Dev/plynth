@@ -273,7 +273,9 @@ public:
     void startBuild();
     // Starts a build that makes everything again, even when only some floors changed.
     void startFullBuild();
-    void beginBuild(bool full);
+    // Starts a build that keeps nothing from the last build and uses no cached step results.
+    void startScratchBuild();
+    void beginBuild(bool full, bool reuse = true);
     // Lists the problems a build of the project in memory would have, as "plynth build --check" does, in the
     // Build report window. Runs no Blender and writes nothing.
     void checkBuild();
@@ -547,6 +549,7 @@ private:
     QString exportError_;
     QAction* buildAction_ = nullptr;
     QAction* buildEverythingAction_ = nullptr;
+    QAction* buildScratchAction_ = nullptr;
     QAction* checkBuildAction_ = nullptr;
     std::optional<plynth::BuildCheck> buildCheck_;
     QAction* cancelBuildAction_ = nullptr;

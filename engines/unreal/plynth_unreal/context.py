@@ -138,8 +138,22 @@ class Context:
         return asset is not None and ue.get_tag(asset, ue.TAG_SOURCE) == source_hash
 
 
-# Returns a short fingerprint of a file's bytes and any extra values that change what is made from it.
+FILE_HASHES = {}
+
+
+# Returns a short fingerprint of a file's bytes and any extra values that change what is made from it. A file seen
+# again in this session with the same size and change time is not read again.
 def file_hash(path, *extra):
+    stat = os.stat(path)
+    key = (os.path.abspath(path), stat.st_size, stat.st_mtime_ns, json.dumps(extra, sort_keys=True))
+    found = FILE_HASHES.get(key)
+    if found is None:
+        found = FILE_HASHES[key] = read_file_hash(path, extra)
+    return found
+
+
+# Reads the file and works out its fingerprint.
+def read_file_hash(path, extra):
     digest = hashlib.sha1()
     digest.update(MAKER_VERSION.encode("utf-8"))
     with open(path, "rb") as handle:
