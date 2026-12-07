@@ -437,6 +437,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.outputFolder = work / pathFromUtf8(kLinkOutputFolder);
     prepare.kit = options.kit;
     prepare.gameplay = options.gameplay;
+    prepare.reuse = request.reuse;
     report.reportFile = work / pathFromUtf8(kLinkReportFileName);
     report.exported = runExport(prepare, [&](const ExportProgress& p) {
         progress(EngineLinkStage::Preparing, "Preparing the building for " + name + ".", p.blender);

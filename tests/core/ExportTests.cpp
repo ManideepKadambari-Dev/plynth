@@ -73,7 +73,9 @@ struct ExportFixture {
     {
         std::set<std::string> names;
         std::error_code ec;
-        for (const auto& entry : fs::directory_iterator(exportDir(), ec)) names.insert(entry.path().filename().string());
+        for (const auto& entry : fs::directory_iterator(exportDir(), ec)) {
+            if (entry.path().filename() != "export-prints.json") names.insert(entry.path().filename().string());
+        }
         return names;
     }
 

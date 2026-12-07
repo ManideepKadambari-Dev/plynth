@@ -534,6 +534,23 @@ int BuildReport::warningCount() const
     return static_cast<int>(problems.size()) - errorCount();
 }
 
+namespace {
+
+// True when the job has furniture, set dressing or catalog assets, the work a step cache saves.
+bool jobHasItemsOrAssets(const Json& params)
+{
+    if (params.contains("assets") && params["assets"].is_array() && !params["assets"].empty()) return true;
+    if (!params.contains("floors") || !params["floors"].is_array()) return false;
+    for (const Json& floor : params["floors"]) {
+        for (const char* key : {"items", "generator_items"}) {
+            if (floor.contains(key) && floor[key].is_array() && !floor[key].empty()) return true;
+        }
+    }
+    return false;
+}
+
+}
+
 // Builds a project.
 BuildReport runBuild(const BuildRequest& request, const std::function<void(const BuildProgress&)>& onProgress,
                      std::stop_token stop)
@@ -681,7 +698,10 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     report.problems.insert(report.problems.end(), addonProblems.begin(), addonProblems.end());
 
     const fs::path resultFile = folder / pathFromUtf8(kResultFileName);
-    const Json job = makeBuildJob(resolved.project, plan, request.settings, request.projectFolder, report.jobId, resultFile);
+    Json job = makeBuildJob(resolved.project, plan, request.settings, request.projectFolder, report.jobId, resultFile);
+    if (request.reuse && jobHasItemsOrAssets(job["params"])) {
+        job["params"]["cache"] = Json{{"folder", pathToUtf8(folder / pathFromUtf8("cache"))}, {"version", 1}};
+    }
 
     // Rebuilding only the changed floors. The prints of the last build go before Blender starts, so a build that
     // dies halfway is never taken for a good one; the new prints are written when this build is done.
@@ -689,7 +709,56 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     prints.jobId = report.jobId;
     const std::optional<BuildPrints> before = readBuildPrints(folder);
     PartialDecision decision = decidePartialBuild(job, prints, before, partialStartFilesExist(folder, request.settings.writeFbx), request.full);
-    removeBuildPrints(folder);
+
+    // Issue 170: the same inputs and the same files as the last build keep it, with no Blender run.
+    const std::string inputs = request.reuse ? jobInputsPrint(job["params"]) : std::string();
+    BuildReport lastReport;
+    bool keep = false;
+    if (request.reuse && !request.full && canKeepBuild(prints, before, inputs, readBuildFiles(folder), folder)) {
+        const BuildReportRead last = readBuildReport(request.projectFolder);
+        std::error_code keepError;
+        if (last.status.ok() && !last.report.blendFile.empty() && fs::is_regular_file(last.report.blendFile, keepError)) {
+            lastReport = last.report;
+            keep = true;
+        }
+    }
+    if (!keep) {
+        removeBuildPrints(folder);
+        removeBuildFiles(folder);
+    }
+
+    // The files that say what this build used, written for a kept build as well.
+    const auto writeUsed = [&]() -> Status {
+        Json built = Json::object();
+        built["plan_fingerprint"] = report.planFingerprint;
+        built["plan"] = planToJson(resolved.project.plan);
+        const std::string planText = built.dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+        if (Status written = fileio::writeAtomic(folder / pathFromUtf8(kBuiltPlanFileName), planText); !written.ok()) return written;
+        UsedItems used;
+        used.planFingerprint = report.planFingerprint;
+        for (const BuildAsset& asset : plan.assets) used.assets.push_back(asset.id);
+        for (const BuildMaterial& material : plan.materials) used.materials.push_back(material.id);
+        return writeUsedItems(folder / pathFromUtf8(kUsedItemsFileName), used);
+    };
+    if (keep) {
+        const std::string newId = report.jobId;
+        const SessionTime newStart = report.startedAt;
+        const std::vector<BuildStepTime> checkSteps = report.steps;
+        report = lastReport;
+        report.jobId = newId;
+        report.startedAt = newStart;
+        report.planFingerprint = planFingerprint(request.project);
+        report.steps = checkSteps;
+        report.kept = true;
+        report.reusedResults = 0;
+        report.rebuiltFloors.clear();
+        report.fullBuildReason.clear();
+        report.elapsedMs = since(started);
+        if (report.status = writeUsed(); !report.status.ok()) return report;
+        if (report.status = writeReport(folder, report); !report.status.ok()) return report;
+        progress(BuildStage::Done);
+        return report;
+    }
 
     progress(BuildStage::Blender);
     const auto runWorker = [&](const Json& worldJob) {
@@ -760,24 +829,23 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     report.problems.insert(report.problems.end(), out.problems.begin(), out.problems.end());
     report.elapsedMs = since(started);
 
-    Json built = Json::object();
-    built["plan_fingerprint"] = report.planFingerprint;
-    built["plan"] = planToJson(resolved.project.plan);
-    const std::string planText = built.dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
-    if (Status written = fileio::writeAtomic(folder / pathFromUtf8(kBuiltPlanFileName), planText); !written.ok()) {
+    if (const Json& outJson = run.result; outJson.is_object() && outJson.contains("output") && outJson["output"].is_object()) {
+        const Json& reused = outJson["output"].contains("reused_results") ? outJson["output"]["reused_results"] : Json();
+        if (reused.is_number_integer() && reused.get<long long>() > 0) report.reusedResults = static_cast<int>(reused.get<long long>());
+    }
+    if (Status written = writeUsed(); !written.ok()) {
         report.status = written;
         return report;
     }
     // The next build compares itself with these. A build that cannot write them only loses the shortcut.
     writeBuildPrints(folder, prints);
-    // The license report of an export describes this build, so the ids of what it used are kept beside it.
-    UsedItems used;
-    used.planFingerprint = report.planFingerprint;
-    for (const BuildAsset& asset : plan.assets) used.assets.push_back(asset.id);
-    for (const BuildMaterial& material : plan.materials) used.materials.push_back(material.id);
-    if (Status written = writeUsedItems(folder / pathFromUtf8(kUsedItemsFileName), used); !written.ok()) {
-        report.status = written;
-        return report;
+    if (request.reuse) {
+        std::vector<std::string> names{std::string(kBuildBlendFileName), std::string(kPartialStateFileName)};
+        if (!out.fbxFile.empty()) names.push_back(out.fbxFile);
+        if (!out.materialsFile.empty()) names.push_back(out.materialsFile);
+        writeBuildFiles(folder, {report.jobId, inputs,
+                                 stampFiles(folder, names, {std::string(kBuildTexturesFolder), std::string(kBuildPreviewFolder),
+                                                            std::string(kBuildPreviewTexturesFolder)})});
     }
     if (Status written = writeReport(folder, report); !written.ok()) {
         report.status = written;

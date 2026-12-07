@@ -79,8 +79,15 @@ void MainWindow::startFullBuild()
     beginBuild(true);
 }
 
-// Starts a build of the project as it is in memory, of everything when full is true.
-void MainWindow::beginBuild(bool full)
+// Starts a build that makes everything again and keeps nothing from earlier builds.
+void MainWindow::startScratchBuild()
+{
+    beginBuild(true, false);
+}
+
+// Starts a build of the project as it is in memory, of everything when full is true, without the kept results of
+// earlier builds when reuse is false.
+void MainWindow::beginBuild(bool full, bool reuse)
 {
     if (workRunning())
         return;
@@ -106,6 +113,7 @@ void MainWindow::beginBuild(bool full)
     request.projectFolder = doc_.folder();
     request.project = doc_.project();
     request.full = full;
+    request.reuse = reuse;
     if (host_->hasLibrary())
         request.library = host_->paths();
     buildProgressText_ = tr("Starting");
@@ -351,6 +359,7 @@ void MainWindow::updateBuildUi()
                                                    : tr("Build the building in Blender (Ctrl+B)"));
     buildAction_->setEnabled(!running);
     buildEverythingAction_->setEnabled(!running);
+    buildScratchAction_->setEnabled(!running);
     cancelBuildAction_->setEnabled(running);
     const bool files = report_ && !report_->blendFile.empty();
     reportAction_->setEnabled(report_.has_value() || buildCheck_.has_value());

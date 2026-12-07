@@ -1,3 +1,4 @@
+import hashlib
 import math
 import re
 
@@ -7,6 +8,7 @@ import numpy as np
 from mathutils import Matrix
 
 from . import Step, count, report
+from .. import cache
 from ..quality import collision as quality_collision
 from ..registry import BUILD_STEPS
 
@@ -21,6 +23,8 @@ PRUNE_RATIO = 2e-3
 PRUNE_MINIMUM = 1e-3
 CHECK_MARGIN = 0.25
 HULL_EPSILON = 1e-7
+HULL_CACHE_VERSION = 1
+active_job = None
 
 
 # Makes the collision meshes: one closed convex mesh per piece the job lists, then one per hull (the convex hull of
@@ -30,6 +34,16 @@ HULL_EPSILON = 1e-7
 # reported and left out. A generator item that was not built has no hull and no warning. Then the build parts get
 # theirs the same way, from the pieces and hulls each part lists; a part that was not built has none.
 def run(ctx):
+    global active_job
+    active_job = ctx
+    try:
+        make_collision(ctx)
+    finally:
+        active_job = None
+
+
+# Makes every collision mesh of the job.
+def make_collision(ctx):
     bpy.context.view_layer.update()
     collection = None
     for floor in ctx.params["floors"]:
@@ -160,12 +174,50 @@ def hull_points_mesh(name, points):
     cloud = np.array([tuple(p)[:3] for p in points], dtype=np.float64).reshape(-1, 3)
     if len(cloud) < 4:
         return None
+    parts = None
+    if active_job is not None and cache.folder_of(active_job) is not None:
+        parts = [HULL_CACHE_VERSION, len(cloud), hashlib.sha1(np.ascontiguousarray(cloud).tobytes()).hexdigest()]
+        stored = cache.lookup(active_job, "hull", parts)
+        if stored is not None:
+            return mesh_from_stored(name, stored)
+    mesh = make_hull_mesh(name, cloud)
+    if parts is not None:
+        cache.store(active_job, "hull", parts, stored_from_mesh(mesh))
+    return mesh
+
+
+# Makes the hull of a point set: the pruned outer points, or the boxes when that hull is not convex enough.
+def make_hull_mesh(name, cloud):
     mesh = convex_mesh(name, prune_points(outer_points(cloud)))
     if mesh is not None and quality_collision.is_convex(mesh, quality_collision.TOLERANCE * CHECK_MARGIN):
         return mesh
     if mesh is not None:
         bpy.data.meshes.remove(mesh)
     return convex_mesh(name, box_corners(cloud))
+
+
+# Returns the corners and triangles of a hull mesh in a form the cache keeps, or an empty one for no hull.
+def stored_from_mesh(mesh):
+    if mesh is None:
+        return {"empty": True}
+    return {"vertices": [[float(c) for c in v.co] for v in mesh.vertices],
+            "faces": [[int(i) for i in p.vertices] for p in mesh.polygons]}
+
+
+# Builds the hull mesh again from what the cache kept, the same way convex_mesh builds it.
+def mesh_from_stored(name, stored):
+    if stored.get("empty"):
+        return None
+    bm = bmesh.new()
+    verts = [bm.verts.new(tuple(corner)) for corner in stored["vertices"]]
+    try:
+        for face in stored["faces"]:
+            bm.faces.new([verts[i] for i in face])
+    except (ValueError, IndexError):
+        bm.free()
+        return None
+    bm.normal_update()
+    return finish_mesh(name, bm)
 
 
 # Returns the outward unit normal and offset of the plane through three points, or None for a sliver.

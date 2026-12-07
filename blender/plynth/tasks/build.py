@@ -47,6 +47,8 @@ def run(ctx):
         "steps": timings,
         "problems": ctx.state["problems"],
     }
+    if ctx.state.get("reused_results"):
+        ctx.output["reused_results"] = ctx.state["reused_results"]
 
 
 TASKS.register("build", run)

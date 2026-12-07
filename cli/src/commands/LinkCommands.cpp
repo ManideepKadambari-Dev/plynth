@@ -29,6 +29,7 @@ struct LinkArgs {
     std::string swapProbe;
     std::string part = "all";
     bool force = false;
+    bool noReuse = false;
     bool selfCheck = false;
     bool quiet = false;
     std::string packMaterials;
@@ -249,6 +250,7 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
         return failed;
     }
     request.settings.force = args.force;
+    request.reuse = !args.noReuse;
     request.editor = args.editor;
     request.selfCheck = args.selfCheck;
     request.swapProbe = args.swapProbe;
@@ -417,6 +419,7 @@ void addSendOptions(CLI::App& sub, LinkArgs& args) {
                    "the only one open.")
         ->type_name("id");
     sub.add_flag("--force", args.force, "Send even when a check of the link's export failed.");
+    sub.add_flag("--no-reuse", args.noReuse, "Export the building again, even when nothing changed since the last send.");
     sub.add_flag("--self-check", args.selfCheck, "Let the editor check the import afterwards. For tests.");
     sub.add_option("--screenshot", args.screenshot, "With --self-check: save a picture of the level to this file.")
         ->type_name("file");
