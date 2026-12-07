@@ -64,14 +64,14 @@ def apply(texture, channel, srgb=None):
     srgb = is_srgb(channel)
     compression = ue.enum_value("TextureCompressionSettings", wanted_compression(texture, channel))
     if compression is not None:
-        ue.try_set(texture, "compression_settings", compression)
-    ue.try_set(texture, "srgb", srgb)
-    ue.try_set(texture, "flip_green_channel", channel in NORMAL_CHANNELS)
-    ue.try_set(texture, "virtual_texture_streaming", virtual_textures.wants(virtual_textures.texture_size(texture)))
+        ue.try_set_if_changed(texture, "compression_settings", compression)
+    ue.try_set_if_changed(texture, "srgb", srgb)
+    ue.try_set_if_changed(texture, "flip_green_channel", channel in NORMAL_CHANNELS)
+    ue.try_set_if_changed(texture, "virtual_texture_streaming", virtual_textures.wants(virtual_textures.texture_size(texture)))
     if channel in NORMAL_CHANNELS:
         group = ue.enum_value("TextureGroup", "TEXTUREGROUP_WORLD_NORMAL_MAP")
         if group is not None:
-            ue.try_set(texture, "lod_group", group)
+            ue.try_set_if_changed(texture, "lod_group", group)
 
 
 # Returns what is wrong with a texture's settings for its channel, or an empty text.
