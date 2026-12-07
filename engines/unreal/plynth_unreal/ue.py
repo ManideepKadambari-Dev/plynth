@@ -199,6 +199,17 @@ def try_set(obj, name, value):
         return False
 
 
+# Like try_set, but leaves the property alone when it already holds the value. Each set makes the engine rebuild a
+# texture, so setting what is already there only costs time.
+def try_set_if_changed(obj, name, value):
+    try:
+        if obj.get_editor_property(name) == value:
+            return True
+    except Exception:
+        pass
+    return try_set(obj, name, value)
+
+
 # Returns an editor property, or the fallback when this engine has no such property.
 def try_get(obj, name, fallback=None):
     try:

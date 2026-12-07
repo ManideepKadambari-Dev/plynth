@@ -4,6 +4,7 @@ import unittest
 
 import bmesh
 import bpy
+import numpy as np
 
 from export_helpers import ExportTest
 from plynth import quality, registry
@@ -34,6 +35,37 @@ def l_prism_mesh():
 def base_color_node(material):
     shader = [n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"][0]
     return shader.inputs["Base Color"].links[0].from_node
+
+
+# Says whether two UV triangles cover the same spot, one triangle at a time: the way the check was made before
+# triangles with the same window size were worked out together. Kept here to prove the two agree.
+def one_by_one_overlap(triangles):
+    resolution = 256
+    grid = np.zeros((resolution, resolution), dtype=np.uint8)
+    for a, b, c in triangles:
+        low = np.floor(np.minimum(np.minimum(a, b), c) * resolution - 0.5).astype(int)
+        high = np.ceil(np.maximum(np.maximum(a, b), c) * resolution - 0.5).astype(int)
+        low = np.maximum(low, 0)
+        high = np.minimum(high, resolution - 1)
+        if high[0] < low[0] or high[1] < low[1]:
+            continue
+        det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(det) < 1e-14:
+            continue
+        xs = (np.arange(low[0], high[0] + 1) + 0.5) / resolution
+        ys = (np.arange(low[1], high[1] + 1) + 0.5) / resolution
+        px, py = np.meshgrid(xs, ys)
+        w1 = ((b[1] - c[1]) * (px - c[0]) + (c[0] - b[0]) * (py - c[1])) / det
+        w2 = ((c[1] - a[1]) * (px - c[0]) + (a[0] - c[0]) * (py - c[1])) / det
+        w3 = 1.0 - w1 - w2
+        inside = (w1 > 1e-9) & (w2 > 1e-9) & (w3 > 1e-9)
+        if not inside.any():
+            continue
+        window = grid[low[1]:high[1] + 1, low[0]:high[0] + 1]
+        window[inside] += 1
+        if (window[inside] >= 2).any():
+            return True
+    return False
 
 
 class QualityTests(ExportTest):
@@ -460,6 +492,46 @@ class QualityTests(ExportTest):
         for entry in entries.values():
             self.assertTrue(entry.name)
             self.assertIn(entry.phase, ("scene", "file"))
+
+    # Working out the triangles by window size gives the same answer as one triangle at a time, on random
+    # triangles, a grid that only touches along edges, large triangles, degenerate ones and repeated ones.
+    def test_overlap_by_window_size_equals_one_by_one(self):
+        from plynth.quality import uvs
+        rng = np.random.default_rng(5)
+        answers = set()
+        for case in range(60):
+            count = int(rng.integers(2, 60))
+            kind = case % 5
+            if kind == 0:
+                triangles = rng.random((count, 1, 2)) + rng.random((count, 3, 2)) * 0.05
+            elif kind == 1:
+                cells = int(rng.integers(2, 10))
+                size = 1.0 / cells
+                found = []
+                for x in range(cells):
+                    for y in range(cells):
+                        x0, y0 = x * size, y * size
+                        found.append([(x0, y0), (x0 + size, y0), (x0, y0 + size)])
+                        found.append([(x0 + size, y0), (x0 + size, y0 + size), (x0, y0 + size)])
+                triangles = np.array(found)
+            elif kind == 2:
+                triangles = rng.random((count, 3, 2)) * 1.4 - 0.2
+            elif kind == 3:
+                triangles = rng.random((count, 1, 2)) + rng.random((count, 3, 2)) * 0.004
+                triangles[::3, 2] = triangles[::3, 1]
+            else:
+                found = []
+                for _ in range(int(rng.integers(1, 10))):
+                    x0, y0 = rng.random() * 0.8, rng.random() * 0.8
+                    found.append([(x0, y0), (x0 + 0.1, y0), (x0, y0 + 0.1)])
+                    found.append([(x0 + 0.1, y0), (x0 + 0.1, y0 + 0.1), (x0, y0 + 0.1)])
+                    if rng.random() < 0.3:
+                        found.append([(x0, y0), (x0 + 0.1, y0), (x0, y0 + 0.1)])
+                triangles = np.array(found)
+            expected = one_by_one_overlap(triangles)
+            answers.add(expected)
+            self.assertEqual(uvs.has_overlap(triangles), expected, "case %d" % case)
+        self.assertEqual(answers, {True, False})
 
 
 if __name__ == "__main__":

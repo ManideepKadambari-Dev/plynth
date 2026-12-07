@@ -155,6 +155,11 @@ std::optional<ExportPrints> readExportPrints(const std::filesystem::path& folder
 // Removes the prints, for an export that is about to replace files.
 void removeExportPrints(const std::filesystem::path& folder);
 
+// Takes the present stamp of one file of the export folder into the prints, for a file that a send changes after
+// the export (the materials file gets its library references). False when there are no prints or the file is not
+// in them.
+bool refreshExportPrintFile(const std::filesystem::path& folder, const std::string& name);
+
 // ExportPrints of the files now in an export folder (every file below it except the report, the prints and the
 // staging folder) and of the blend file.
 ExportPrints exportPrintsNow(std::string job, const std::filesystem::path& blendFile, const std::filesystem::path& folder);
