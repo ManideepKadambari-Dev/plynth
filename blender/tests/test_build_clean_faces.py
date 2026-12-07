@@ -200,3 +200,62 @@ class TopologyCheckTests(BuildTest):
         bm.to_mesh(cube)
         bm.free()
         self.assertEqual(topology.t_vertices_of(cube), 0)
+
+    # The count read from the mesh arrays equals the count the bmesh version gave, on a grid with cracks, holes,
+    # loose edges and loose points.
+    def test_point_count_matches_the_bmesh_count(self):
+        from mathutils import kdtree
+
+        def reference(mesh):
+            bm = bmesh.new()
+            try:
+                bm.from_mesh(mesh)
+                suspect = [edge for edge in bm.edges if len(edge.link_faces) != 2]
+                if not suspect:
+                    return 0
+                bm.verts.ensure_lookup_table()
+                tree = kdtree.KDTree(len(bm.verts))
+                for vert in bm.verts:
+                    tree.insert(vert.co, vert.index)
+                tree.balance()
+                found = set()
+                for edge in suspect:
+                    a, b = edge.verts[0].co, edge.verts[1].co
+                    direction = b - a
+                    length = direction.length
+                    if length < topology.ON_EDGE:
+                        continue
+                    for co, index, _ in tree.find_range((a + b) / 2.0, length / 2.0 + topology.ON_EDGE):
+                        if bm.verts[index] in edge.verts:
+                            continue
+                        t = (co - a).dot(direction) / (length * length)
+                        if (topology.ON_EDGE / length < t < 1.0 - topology.ON_EDGE / length and
+                                (a + direction * t - co).length <= topology.ON_EDGE):
+                            found.add(index)
+                return len(found)
+            finally:
+                bm.free()
+
+        bm = bmesh.new()
+        grid = {}
+        for x in range(7):
+            for y in range(7):
+                grid[(x, y)] = bm.verts.new((x * 0.7, y * 0.7, 0.0))
+        for x in range(6):
+            for y in range(6):
+                if (x + y) % 5 == 4:
+                    continue
+                corners = [grid[(x, y)], grid[(x + 1, y)], grid[(x + 1, y + 1)], grid[(x, y + 1)]]
+                if (x * 3 + y) % 4 == 0:
+                    middle = bm.verts.new(((x + 0.5) * 0.7, y * 0.7, 0.0))
+                    corners = [corners[0], middle, corners[1], corners[2], corners[3]]
+                bm.faces.new(corners)
+        bm.edges.new((bm.verts.new((9.0, 9.0, 0.0)), bm.verts.new((9.0, 10.0, 0.0))))
+        bm.verts.new((20.0, 0.0, 0.0))
+        mesh = bpy.data.meshes.new("grid_cracks")
+        bm.to_mesh(mesh)
+        bm.free()
+        expected = reference(mesh)
+        self.assertGreater(expected, 0)
+        self.assertEqual(topology.t_vertices_of(mesh), expected)
+        self.assertEqual(topology.t_vertices_of(bpy.data.meshes.new("nothing")), 0)

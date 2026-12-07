@@ -82,6 +82,27 @@ class BuildCacheTests(helpers.TempFolderTest):
         self.assertIsNone(collision.hull_points_mesh("flat_b", flat))
         self.assertEqual(ctx.state["reused_results"], 1)
 
+    def test_a_magenta_check_is_kept_by_the_content_of_the_file(self):
+        from plynth import shading
+        from plynth.quality import materials as quality_materials
+        ctx = self.make_context()
+        pink = self.path("pink.png")
+        shading.write_constant_png(pink, (255, 0, 255))
+        self.assertTrue(quality_materials.is_magenta_file(ctx, pink))
+        self.assertNotIn("reused_results", ctx.state)
+        copy = self.path("copy.png")
+        with open(pink, "rb") as source, open(copy, "wb") as target:
+            target.write(source.read())
+        self.assertTrue(quality_materials.is_magenta_file(ctx, copy))
+        self.assertEqual(ctx.state["reused_results"], 1)
+        green = self.path("green.png")
+        shading.write_constant_png(green, (0, 255, 0))
+        self.assertFalse(quality_materials.is_magenta_file(ctx, green))
+        self.assertEqual(ctx.state["reused_results"], 1)
+        plain = self.make_context(use_cache=False)
+        self.assertTrue(quality_materials.is_magenta_file(plain, pink))
+        self.assertFalse(quality_materials.is_magenta_file(plain, green))
+
 
 if __name__ == "__main__":
     unittest.main()

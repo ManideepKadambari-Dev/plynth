@@ -1,6 +1,5 @@
-import bmesh
 import numpy as np
-from mathutils import kdtree
+from mathutils import Vector, kdtree
 
 from . import QualityCheck, finding, result
 from ._common import plan_id
@@ -38,34 +37,39 @@ def slivers_of(mesh):
 # has a corner the face beside it does not, which shows as a line or a gap. Only open and over shared edges are
 # looked at, since an edge with two faces has no room for such a point.
 def t_vertices_of(mesh):
-    bm = bmesh.new()
-    try:
-        bm.from_mesh(mesh)
-        suspect = [edge for edge in bm.edges if len(edge.link_faces) != 2]
-        if not suspect:
-            return 0
-        bm.verts.ensure_lookup_table()
-        tree = kdtree.KDTree(len(bm.verts))
-        for vert in bm.verts:
-            tree.insert(vert.co, vert.index)
-        tree.balance()
-        found = set()
-        for edge in suspect:
-            a, b = edge.verts[0].co, edge.verts[1].co
-            direction = b - a
-            length = direction.length
-            if length < ON_EDGE:
+    edge_count = len(mesh.edges)
+    if edge_count == 0:
+        return 0
+    edge_of_loop = np.empty(len(mesh.loops), dtype=np.int64)
+    mesh.loops.foreach_get("edge_index", edge_of_loop)
+    suspect = np.flatnonzero(np.bincount(edge_of_loop, minlength=edge_count) != 2)
+    if not len(suspect):
+        return 0
+    points = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+    mesh.vertices.foreach_get("co", points)
+    points = points.reshape(-1, 3)
+    ends = np.empty(edge_count * 2, dtype=np.int64)
+    mesh.edges.foreach_get("vertices", ends)
+    ends = ends.reshape(-1, 2)
+    tree = kdtree.KDTree(len(points))
+    for index, co in enumerate(points.tolist()):
+        tree.insert(co, index)
+    tree.balance()
+    found = set()
+    for edge in suspect.tolist():
+        first, second = int(ends[edge][0]), int(ends[edge][1])
+        a, b = Vector(points[first].tolist()), Vector(points[second].tolist())
+        direction = b - a
+        length = direction.length
+        if length < ON_EDGE:
+            continue
+        for co, index, _ in tree.find_range((a + b) / 2.0, length / 2.0 + ON_EDGE):
+            if index == first or index == second:
                 continue
-            for co, index, _ in tree.find_range((a + b) / 2.0, length / 2.0 + ON_EDGE):
-                vert = bm.verts[index]
-                if vert in edge.verts:
-                    continue
-                t = (co - a).dot(direction) / (length * length)
-                if ON_EDGE / length < t < 1.0 - ON_EDGE / length and (a + direction * t - co).length <= ON_EDGE:
-                    found.add(index)
-        return len(found)
-    finally:
-        bm.free()
+            t = (co - a).dot(direction) / (length * length)
+            if ON_EDGE / length < t < 1.0 - ON_EDGE / length and (a + direction * t - co).length <= ON_EDGE:
+                found.add(index)
+    return len(found)
 
 
 # Warns for every building mesh with sliver triangles or points on another face's edge, naming the object. Collision

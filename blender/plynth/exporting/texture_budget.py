@@ -3,6 +3,8 @@ import os
 import struct
 import zlib
 
+from ..imagehead import header_size
+
 ORM_CHANNELS = ("occlusion", "roughness", "metallic")
 IMAGE_FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".tga": "TARGA", ".tif": "TIFF",
                  ".tiff": "TIFF", ".bmp": "BMP", ".exr": "OPEN_EXR"}
@@ -185,8 +187,12 @@ def pack_orm_pixels(planes, constants, width, height):
     return np.clip(pixels, 0.0, 1.0)
 
 
-# Returns the (width, height) of a picture file, or (0, 0) when it cannot be read.
+# Returns the (width, height) of a picture file, or (0, 0) when it cannot be read. A PNG or JPEG header gives it
+# without decoding the picture.
 def image_size(path):
+    found = header_size(path)
+    if found is not None and found[0] > 0 and found[1] > 0:
+        return found
     import bpy
     try:
         image = bpy.data.images.load(path, check_existing=False)

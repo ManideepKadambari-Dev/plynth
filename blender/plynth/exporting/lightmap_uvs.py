@@ -2,7 +2,7 @@ import bpy
 import numpy as np
 
 from . import Step, will_write
-from .lightmap_rules import (LIGHTMAP_UV_NAME, PADDING_TEXELS, inside_unit_square, island_margin,
+from .lightmap_rules import (LIGHTMAP_UV_NAME, PADDING_TEXELS, UNIT_SQUARE_TOLERANCE, island_margin,
                              lightmap_resolution)
 from ..meshes import UV_NAME
 from ..quality.uvs import has_overlap
@@ -59,7 +59,8 @@ def layer_is_clean(mesh):
     triangles = layer_triangles(mesh, mesh.uv_layers[LIGHTMAP_UV_NAME])
     if triangles is None:
         return True, True
-    if not inside_unit_square(triangles.reshape(-1, 2).tolist()):
+    corners = triangles.reshape(-1, 2)
+    if not bool(((corners >= -UNIT_SQUARE_TOLERANCE) & (corners <= 1.0 + UNIT_SQUARE_TOLERANCE)).all()):
         return False, True
     if len(triangles) > CHECK_LIMIT:
         return True, False
