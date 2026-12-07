@@ -36,6 +36,7 @@ struct ImportOptions {
     std::vector<std::string> values;
     std::string normal = "auto";
     int bakeSize = kDefaultBakeSize;
+    bool allowMissingImages = false;
     bool keep = false;
     bool skipExisting = false;
     bool quiet = false;
@@ -253,6 +254,7 @@ Answer materialsImport(const RunContext& context, const ImportOptions& options) 
     }
     base.blendMaterial = options.material;
     base.bakeSize = options.bakeSize;
+    base.allowMissingImages = options.allowMissingImages;
     base.skipExisting = options.skipExisting;
     if (options.keep) {
         base.keepOriginal = true;
@@ -373,6 +375,7 @@ Answer materialsImport(const RunContext& context, const ImportOptions& options) 
         item["warnings"] = warningsJson(outcome.warnings);
         item["thumbnail_failed"] = outcome.thumbnailFailed;
         item["original_removed"] = outcome.originalRemoved;
+        if (!outcome.missingImages.empty()) item["missing_images"] = outcome.missingImages;
         imported.push_back(std::move(item));
         for (const BlenderWarning& warning : outcome.warnings) {
             warnings.push_back({warning.code, name + ": " + warning.message});
@@ -632,6 +635,9 @@ std::vector<CommandSpec> materialImportCommands() {
         sub.add_option("--bake-size", options->bakeSize, "Pixels across maps made from a .blend file: 0 follows the largest source image (at least 2048 for a "
                        "procedural material), or a power of two from 256 to 8192. Default: 0.")
             ->type_name("pixels");
+        sub.add_flag("--allow-missing-images", options->allowMissingImages,
+                     "Go on when an image the material uses cannot be found, giving it a neutral value and a warning. "
+                     "Without it the import stops and names the images.");
         sub.add_flag("--keep", options->keep, "Keep a zip after it was imported.");
         sub.add_flag("--skip-existing", options->skipExisting,
                      "Skip a material whose id is taken instead of making a new id.");

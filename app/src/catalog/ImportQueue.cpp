@@ -173,6 +173,19 @@ void ImportQueue::cancel(int id)
     dismiss(id);
 }
 
+// Repeats an import that stopped for missing images with allowMissingImages set.
+void ImportQueue::importAnyway(int id)
+{
+    const QueueItem* item = find(id);
+    if (item == nullptr || !item->missingImages || item->kind != QueueItem::Kind::Import)
+        return;
+    plynth::ImportRequest request = item->request;
+    const QString origin = item->origin;
+    request.allowMissingImages = true;
+    dismiss(id);
+    enqueueRequest(request, origin);
+}
+
 // Removes an item that is not running from the list.
 void ImportQueue::dismiss(int id)
 {
@@ -321,6 +334,7 @@ void ImportQueue::onDone(int id, const plynth::ImportOutcome& outcome)
     found->message = fromCore(outcome.status.message);
     found->workFolder = QString::fromStdWString(outcome.keptWorkFolder.wstring());
     found->movedTo = outcome.movedTo;
+    found->missingImages = !outcome.missingImages.empty();
     // The importer listed the models it found and picked none, whatever its sentence says: Pick the model
     // offers them.
     const bool hasFile = found->kind == QueueItem::Kind::Inbox ? !found->movedTo.empty()

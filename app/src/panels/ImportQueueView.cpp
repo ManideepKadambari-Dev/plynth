@@ -28,10 +28,12 @@ ImportQueueView::ImportQueueView(ImportQueue& queue, QWidget* parent, const QStr
         for (const QueueItem& item : queue.items())
             if (item.origin == origin)
                 rows.push_back({item.id, item.title, item.stage, item.percent, item.state == QueueItem::State::Failed,
-                                item.kind == QueueItem::Kind::Refresh, item.message, item.workFolder, item.pickable});
+                                item.kind == QueueItem::Kind::Refresh, item.message, item.workFolder, item.pickable,
+                                item.missingImages && item.state == QueueItem::State::Failed});
         return rows;
     };
     cancel_ = [&queue](int id) { queue.cancel(id); };
+    importAnyway_ = [&queue](int id) { queue.importAnyway(id); };
     connect(&queue, &ImportQueue::itemsChanged, this, &ImportQueueView::rebuild);
     start();
 }
@@ -46,10 +48,12 @@ ImportQueueView::ImportQueueView(MaterialImportQueue& queue, QWidget* parent, co
                 rows.push_back({item.id,
                                 item.title.isEmpty() ? QString::fromStdString(item.request.source.url) : item.title,
                                 item.stage, item.percent, item.state == MaterialQueueItem::State::Failed, false,
-                                item.message, item.workFolder, false});
+                                item.message, item.workFolder, false,
+                                item.missingImages && item.state == MaterialQueueItem::State::Failed});
         return rows;
     };
     cancel_ = [&queue](int id) { queue.cancel(id); };
+    importAnyway_ = [&queue](int id) { queue.importAnyway(id); };
     connect(&queue, &MaterialImportQueue::itemsChanged, this, &ImportQueueView::rebuild);
     start();
 }
@@ -162,6 +166,13 @@ void ImportQueueView::rebuild()
             const int pickId = item.id;
             connect(pick, &QPushButton::clicked, this, [this, pickId]() { emit pickModelRequested(pickId); });
             buttons->addWidget(pick);
+        }
+        if (item.canImportAnyway) {
+            auto* anyway = new QPushButton(tr("Import anyway"), row);
+            anyway->setToolTip(tr("Import again with a neutral colour for the missing images"));
+            const int anywayId = item.id;
+            connect(anyway, &QPushButton::clicked, this, [this, anywayId]() { importAnyway_(anywayId); });
+            buttons->addWidget(anyway);
         }
         if (failed && !item.workFolder.isEmpty()) {
             auto* log = new QPushButton(tr("Show log"), row);

@@ -1,6 +1,7 @@
 #include "plynth/core/catalog/MaterialImport.h"
 
 #include "ImporterChoice.h"
+#include "MissingImages.h"
 #include "Staging.h"
 
 #include "plynth/core/Process.h"
@@ -384,12 +385,17 @@ MaterialImportOutcome importMaterial(MaterialCatalog& catalog, const ImportConte
     cleanup.outputFolder = itemFolder;
     cleanup.tileSize = request.tileSize;
     cleanup.bakeSize = request.bakeSize;
+    cleanup.allowMissingImages = request.allowMissingImages;
     const Json job = makeMaterialCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
 
     sendProgress(onProgress, ImportStage::Blender);
     const BlenderJobRun run = runBlenderJob(
         context.blender.executable, job, work.path(), materialRunOptions(context),
         [&](const BlenderProgress& p) { sendProgress(onProgress, ImportStage::Blender, p); }, stop);
+    if (missingimages::stoppedForImages(run, outcome.missingImages)) {
+        outcome.status = fail(ErrorCode::BlenderFailed, missingimages::stopMessage(run.status.message));
+        return outcome;
+    }
     if (!run.status.ok()) {
         const bool blenderProblem = run.status.code == ErrorCode::BlenderFailed;
         if (blenderProblem) work.keep(sourceText);
@@ -466,6 +472,7 @@ MaterialImportOutcome importMaterial(MaterialCatalog& catalog, const ImportConte
     if (request.origin) info.source = *request.origin;
     info.tileSize = request.tileSize ? *request.tileSize : out.tileSize;
     info.maps = out.maps;
+    info.notExact = out.notExact;
     info.textureSize = out.textureSize;
     info.files = measureMaterialFiles(itemFolder, info.maps);
     const bool rendered = out.thumbnailRendered && fs::is_regular_file(itemFolder / pathFromUtf8(kMaterialThumbFileName), ec);
@@ -493,6 +500,7 @@ MaterialImportOutcome importMaterial(MaterialCatalog& catalog, const ImportConte
     staging::removeKept(library.materialStaging, sourceText);
     outcome.materialId = id;
     outcome.warnings = info.warnings;
+    outcome.missingImages = missingimages::madeNeutral(info.warnings);
     outcome.thumbnailFailed = !rendered;
     const bool keepOriginal = request.keepOriginal.value_or(context.settings.keepImportedZips);
     if (plan.originalIsZip && !keepOriginal && !request.source.file.empty()) {

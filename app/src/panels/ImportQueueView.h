@@ -30,6 +30,7 @@ public:
         QString message;
         QString workFolder;
         bool canPick = false; // a Fab zip with several models failed: offer Pick the model
+        bool canImportAnyway = false; // the import stopped for missing images: offer Import anyway
     };
 
     explicit ImportQueueView(ImportQueue& queue, QWidget* parent = nullptr, const QString& origin = QString());
@@ -45,6 +46,7 @@ private:
 
     std::function<std::vector<Row>()> rows_fn_;
     std::function<void(int)> cancel_;
+    std::function<void(int)> importAnyway_;
     QVBoxLayout* rows_ = nullptr;
 };
 

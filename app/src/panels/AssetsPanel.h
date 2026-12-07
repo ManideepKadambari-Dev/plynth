@@ -128,6 +128,7 @@ private:
     QPushButton* retry_ = nullptr;
     QPushButton* turnUpright_ = nullptr;
     QPushButton* openFolder_ = nullptr;
+    QPushButton* compare_ = nullptr;
     QPushButton* remove_ = nullptr;
 };
 

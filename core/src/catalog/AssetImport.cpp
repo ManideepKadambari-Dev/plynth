@@ -1,6 +1,7 @@
 #include "plynth/core/catalog/AssetImport.h"
 
 #include "ImporterChoice.h"
+#include "MissingImages.h"
 #include "Staging.h"
 
 #include "plynth/core/Process.h"
@@ -329,6 +330,10 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     if (outcome.status = writeAssetInfo(folder / pathFromUtf8(kAssetInfoFileName), info); !outcome.status.ok()) return outcome;
     if (outcome.status = catalog.indexAsset(info); !outcome.status.ok()) return outcome;
     outcome.warnings = info.warnings;
+    outcome.missingImages = missingimages::madeNeutral(info.warnings);
+    if (out.look && out.look->flagged && fs::is_regular_file(folder / pathFromUtf8(kComparePictureName), ec)) {
+        outcome.comparePicture = folder / pathFromUtf8(kComparePictureName);
+    }
     outcome.thumbnailFailed = !rendered;
     report(ImportStage::Done);
     return outcome;
@@ -460,6 +465,7 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     cleanup.rotateY = request.rotateY;
     cleanup.bakeSize = request.bakeSize;
     cleanup.surfaceBake = request.surfaceBake;
+    cleanup.allowMissingImages = request.allowMissingImages;
     cleanup.triangleWarning = context.settings.triangleWarning;
     cleanup.thumbnail = ThumbnailSpec{};
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
@@ -468,6 +474,10 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     const BlenderJobRun run = runBlenderJob(
         context.blender.executable, job, work.path(), assetRunOptions(context),
         [&](const BlenderProgress& p) { report(ImportStage::Blender, p); }, stop);
+    if (missingimages::stoppedForImages(run, outcome.missingImages)) {
+        outcome.status = fail(ErrorCode::BlenderFailed, missingimages::stopMessage(run.status.message));
+        return outcome;
+    }
     if (!run.status.ok()) {
         const bool blenderProblem = run.status.code == ErrorCode::BlenderFailed;
         if (blenderProblem) work.keep(sourceText);
@@ -547,6 +557,10 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     staging::removeKept(library.assetStaging, sourceText);
     outcome.assetId = id;
     outcome.warnings = info.warnings;
+    outcome.missingImages = missingimages::madeNeutral(info.warnings);
+    if (out.look && out.look->flagged && fs::is_regular_file(target / pathFromUtf8(kComparePictureName), ec)) {
+        outcome.comparePicture = target / pathFromUtf8(kComparePictureName);
+    }
     outcome.thumbnailFailed = !rendered;
     const bool keepOriginal = request.keepOriginal.value_or(context.settings.keepImportedZips);
     if (plan.originalIsZip && !keepOriginal && !request.source.file.empty()) {

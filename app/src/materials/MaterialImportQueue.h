@@ -29,6 +29,7 @@ struct MaterialQueueItem {
     QString message;
     QString workFolder;
     QString origin; // the id of the source card in the Sources window that started it, empty otherwise
+    bool missingImages = false; // the import stopped because images were missing: offer Import anyway
     plynth::MaterialImportRequest request;
     std::filesystem::path entry;
     std::stop_source stop;
@@ -55,6 +56,8 @@ public:
     bool hasEntry(const QString& path) const;
     // Stops a running item, or removes a waiting or failed one.
     void cancel(int id);
+    // Repeats a failed import that stopped for missing images, going on with a neutral value for them.
+    void importAnyway(int id);
 
 signals:
     void itemsChanged();

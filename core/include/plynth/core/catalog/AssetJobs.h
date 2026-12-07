@@ -39,10 +39,10 @@ inline constexpr std::array<double, 3> kThumbnailBackground{0.0549, 0.0667, 0.08
 
 // Issue 167. The look check (cleanup step "compare_look", order 95) renders the asset with its original materials
 // and with the rebuilt ones and flags a clear difference: the mean Delta E 2000 over the asset's pixels above
-// kLookDifferenceLimit, or the worst 5 percent region above twice that. The first value is a placeholder until the
-// sample set fixes it; the warning is look_changed and the picture items/<id>/compare.png (original left, result
-// right) is kept only when the check flagged a difference.
-inline constexpr double kLookDifferenceLimit = 0.0;
+// kLookDifferenceLimit, or the worst 5 percent region above twice that. The value must equal LOOK_LIMIT in
+// blender/plynth/cleanup/compare_look.py; it is tuned on the sample set. The warning is look_changed and the
+// picture items/<id>/compare.png (original left, result right) is kept only when the check flagged a difference.
+inline constexpr double kLookDifferenceLimit = 3.0;
 inline constexpr std::string_view kComparePictureName = "compare.png";
 
 // Margin in pixels round each island of the PlynthBake UV map, at bake_size.
