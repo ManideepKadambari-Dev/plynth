@@ -1,8 +1,8 @@
 import unreal
 
-from . import ue
+from . import ue, virtual_textures
 
-# The compression each channel gets. Data maps share the masks setting, which keeps them linear.
+# The compression each channel gets. Colours stay TC_DEFAULT, normals BC5, masks linear.
 COMPRESSION = {
     "base_color": "TC_DEFAULT",
     "normal": "TC_NORMALMAP",
@@ -11,51 +11,93 @@ COMPRESSION = {
     "opacity": "TC_MASKS",
     "occlusion": "TC_MASKS",
     "orm": "TC_MASKS",
+    "emission": "TC_DEFAULT",
+    "height": "TC_GRAYSCALE",
+    "specular": "TC_MASKS",
+    "specular_tint": "TC_DEFAULT",
+    "transmission": "TC_MASKS",
+    "subsurface": "TC_MASKS",
+    "subsurface_radius": "TC_DEFAULT",
+    "sheen": "TC_MASKS",
+    "sheen_tint": "TC_DEFAULT",
+    "sheen_roughness": "TC_MASKS",
+    "coat": "TC_MASKS",
+    "coat_roughness": "TC_MASKS",
+    "coat_normal": "TC_NORMALMAP",
 }
 
+# The channels whose images are colours and so are read as sRGB. Everything else is data and stays linear.
+SRGB_CHANNELS = frozenset(("base_color", "emission", "specular_tint", "sheen_tint"))
+
+NORMAL_CHANNELS = frozenset(("normal", "coat_normal"))
+
 # The sampler type a parent material reads each channel's texture with; it must match the compression.
-SAMPLER = {
-    "base_color": "SAMPLERTYPE_COLOR",
-    "normal": "SAMPLERTYPE_NORMAL",
-    "roughness": "SAMPLERTYPE_MASKS",
-    "metallic": "SAMPLERTYPE_MASKS",
-    "opacity": "SAMPLERTYPE_MASKS",
-    "occlusion": "SAMPLERTYPE_MASKS",
-    "orm": "SAMPLERTYPE_MASKS",
-}
+SAMPLER = {channel: {"TC_DEFAULT": "SAMPLERTYPE_COLOR", "TC_NORMALMAP": "SAMPLERTYPE_NORMAL",
+                     "TC_MASKS": "SAMPLERTYPE_MASKS", "TC_GRAYSCALE": "SAMPLERTYPE_GRAYSCALE"}[kind]
+           for channel, kind in COMPRESSION.items()}
+SAMPLER["subsurface_radius"] = "SAMPLERTYPE_LINEAR_COLOR"
+
+
+# Returns True when a channel's image is read as sRGB.
+def is_srgb(channel):
+    return channel in SRGB_CHANNELS
+
+
+# Returns the compression name a texture should have: height maps use the high range kind when the source is 16 bit.
+def wanted_compression(texture, channel):
+    if channel == "height" and texture is not None and is_16_bit(texture):
+        return "TC_HDR"
+    return COMPRESSION[channel]
+
+
+# Returns True when the texture's source pixels are 16 bit.
+def is_16_bit(texture):
+    source = ue.try_get(texture, "source_format")
+    return source is not None and "16" in str(source)
 
 
 # Sets compression, sRGB and the green channel of a texture for its channel. Plynth's normal maps are OpenGL
-# style, so their green channel is flipped for Unreal. Virtual texturing is turned off so the parent
-# materials' samplers always match.
-def apply(texture, channel, srgb):
-    compression = ue.enum_value("TextureCompressionSettings", COMPRESSION[channel])
+# style, so their green channel is flipped for Unreal. A texture of 4096 pixels or more streams as a virtual
+# texture when the project has them on, and otherwise as an ordinary texture. Size, mips and LOD bias are never
+# touched, so nothing is reduced.
+def apply(texture, channel, srgb=None):
+    srgb = is_srgb(channel)
+    compression = ue.enum_value("TextureCompressionSettings", wanted_compression(texture, channel))
     if compression is not None:
         ue.try_set(texture, "compression_settings", compression)
-    ue.try_set(texture, "srgb", bool(srgb))
-    ue.try_set(texture, "flip_green_channel", channel == "normal")
-    ue.try_set(texture, "virtual_texture_streaming", False)
-    if channel == "normal":
+    ue.try_set(texture, "srgb", srgb)
+    ue.try_set(texture, "flip_green_channel", channel in NORMAL_CHANNELS)
+    ue.try_set(texture, "virtual_texture_streaming", virtual_textures.wants(virtual_textures.texture_size(texture)))
+    if channel in NORMAL_CHANNELS:
         group = ue.enum_value("TextureGroup", "TEXTUREGROUP_WORLD_NORMAL_MAP")
         if group is not None:
             ue.try_set(texture, "lod_group", group)
 
 
 # Returns what is wrong with a texture's settings for its channel, or an empty text.
-def problem(texture, channel, srgb):
-    wanted = ue.enum_value("TextureCompressionSettings", COMPRESSION[channel])
+def problem(texture, channel, srgb=None):
+    srgb = is_srgb(channel)
+    name = wanted_compression(texture, channel)
+    wanted = ue.enum_value("TextureCompressionSettings", name)
     actual = ue.try_get(texture, "compression_settings")
     if wanted is not None and actual != wanted:
-        return "uses %s compression instead of %s" % (actual, COMPRESSION[channel])
+        return "uses %s compression instead of %s" % (actual, name)
     actual_srgb = ue.try_get(texture, "srgb")
     if actual_srgb is not None and bool(actual_srgb) != bool(srgb):
         return "has sRGB %s instead of %s" % ("on" if actual_srgb else "off", "on" if srgb else "off")
+    virtual = ue.try_get(texture, "virtual_texture_streaming")
+    wants = virtual_textures.wants(virtual_textures.texture_size(texture))
+    if virtual is not None and bool(virtual) != wants:
+        return "has virtual texture streaming %s instead of %s" % ("on" if virtual else "off", "on" if wants else "off")
     return ""
 
 
-# Returns the sampler type for a channel.
-def sampler(channel):
-    return ue.enum_value("MaterialSamplerType", SAMPLER[channel])
+# Returns the sampler type for a channel. With virtual set it is the virtual kind, for textures streamed virtually.
+def sampler(channel, virtual=False):
+    name = SAMPLER[channel]
+    if virtual:
+        name = name.replace("SAMPLERTYPE_", "SAMPLERTYPE_VIRTUAL_", 1)
+    return ue.enum_value("MaterialSamplerType", name)
 
 
 # Returns True when the object is a texture.

@@ -6,6 +6,8 @@ from . import ue, user_slots
 MAX_SLOTS = 64
 # Before this engine version Nanite did not draw masked materials.
 MASKED_NANITE_VERSION = (5, 1)
+# Parts meshes with fewer triangles than this stay ordinary meshes; library meshes always get Nanite.
+NANITE_TRIANGLE_FLOOR = 2000
 
 
 # Returns the engine's version as numbers, or None when it cannot be read.
@@ -47,11 +49,37 @@ def wants_nanite(ctx, mesh, flagged):
         return False
     if has_translucent(ctx, mesh, flagged):
         return False
+    if not is_library_mesh(ctx, mesh):
+        count = triangle_count(mesh)
+        if count is not None and count < NANITE_TRIANGLE_FLOOR:
+            return False
     if "masked" in mesh_blends(ctx, mesh):
         version = engine_numbers()
         if version is not None and version < MASKED_NANITE_VERSION:
             return False
     return True
+
+
+# Returns True when the mesh lives in the shared library folder.
+def is_library_mesh(ctx, mesh):
+    folder = getattr(ctx, "library_path", None)
+    try:
+        path = mesh.get_path_name()
+    except Exception:
+        return False
+    return bool(folder) and isinstance(path, str) and path.startswith(folder + "/")
+
+
+# Returns the triangle count of the mesh's first level, or None when this engine does not say.
+def triangle_count(mesh):
+    for name in ("get_number_triangles", "get_num_triangles"):
+        try:
+            value = getattr(ue.mesh_tools(), name)(mesh, 0)
+        except Exception:
+            continue
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return None
 
 
 # Returns the Nanite settings of a mesh, or None when this engine does not give them.
@@ -71,15 +99,27 @@ def nanite_enabled(mesh):
     return None if value is None else bool(value)
 
 
-# Turns Nanite on or off for a mesh. Returns True when it changed.
+# Returns True when the Nanite fallback keeps every triangle: no relative error and all triangles kept.
+def fallback_full(settings):
+    error = ue.try_get(settings, "fallback_relative_error")
+    keep = ue.try_get(settings, "keep_percent_triangles")
+    return (error is None or float(error) == 0.0) and (keep is None or float(keep) >= 1.0)
+
+
+# Turns Nanite on or off for a mesh. With it on, the fallback is kept at full detail. Returns True when it changed.
 def set_nanite(mesh, enabled):
     settings = nanite_settings(mesh)
     if settings is None:
         ue.warn("this engine gives no Nanite settings for %s" % mesh.get_name())
         return False
-    if bool(ue.try_get(settings, "enabled", False)) == bool(enabled):
+    enabled = bool(enabled)
+    same = bool(ue.try_get(settings, "enabled", False)) == enabled
+    if same and (not enabled or fallback_full(settings)):
         return False
-    ue.try_set(settings, "enabled", bool(enabled))
+    ue.try_set(settings, "enabled", enabled)
+    if enabled:
+        ue.try_set(settings, "fallback_relative_error", 0.0)
+        ue.try_set(settings, "keep_percent_triangles", 1.0)
     try:
         ue.mesh_tools().set_nanite_settings(mesh, settings, True)
     except Exception:

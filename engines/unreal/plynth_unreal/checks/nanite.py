@@ -25,6 +25,8 @@ def run(ctx):
             unknown += 1
         elif actual != wanted:
             problems.append("%s has Nanite %s" % (name, "on" if actual else "off"))
+        elif actual and not mesh_settings.fallback_full(mesh_settings.nanite_settings(mesh)):
+            problems.append("%s has a reduced Nanite fallback" % name)
     if problems:
         return "fail", "%s." % "; ".join(problems[:10])
     if unknown:

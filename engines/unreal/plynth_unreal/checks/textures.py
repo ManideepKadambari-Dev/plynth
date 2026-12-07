@@ -19,8 +19,6 @@ def run(ctx):
             problems.append("%s is missing" % texture["asset"])
             continue
         problem = texture_settings.problem(asset, texture["channel"], texture["srgb"])
-        if not problem and texture["channel"] != "base_color" and texture["srgb"]:
-            problem = "is a data map with sRGB on"
         if problem:
             problems.append("%s %s" % (texture["asset"], problem))
     if problems:
