@@ -539,11 +539,14 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     }
     Answer answer = success(command, reportResult(report));
     addBudgetToAnswer(answer, report);
-    if (options.check) {
-        for (const QualityCheckResult& check : report.checks) {
-            if (check.status == QualityStatus::Fail) {
-                answer.warnings.push_back({"quality_failed", "The check '" + check.id + "' failed."});
-            }
+    for (const QualityCheckResult& check : report.checks) {
+        if (options.check && check.status == QualityStatus::Fail) {
+            answer.warnings.push_back({"quality_failed", "The check '" + check.id + "' failed."});
+        } else if (check.status == QualityStatus::Error) {
+            // A check that broke never blocks (issue 186), so the answer names it in a warning instead.
+            answer.warnings.push_back({"check_error", "The check '" + check.id +
+                                                          "' could not finish, so it does not block the export. See "
+                                                          "the Blender log."});
         }
     }
     return answer;

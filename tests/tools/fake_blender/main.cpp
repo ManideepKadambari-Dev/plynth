@@ -6,6 +6,7 @@
 // no_library_fail (build_complete and materials fail only for the no library and neutral look reasons),
 // no_library_mixed (the same, with one more real error in build_complete),
 // quality_fail (an export job reports a failing naming check with a finding on w1), quality_warn (a warning),
+// quality_error (the naming check broke while it ran: status error, which never blocks),
 // empty_group (the last group of an export job gets no object, so it has no file),
 // light_strip (a build job lists a Light_Strip material with its emission in materials.json),
 // unreadable (a probe job fails with preferences_unreadable).
@@ -640,6 +641,8 @@ Json exportOutput(const Json& params, const std::string& mode)
                            Json::array({Json{{"object", "SM_Bad Name"}, {"plan_id", "w1"}, {"message", "The name has a space in it."}}}));
     } else if (warning) {
         naming = fakeCheck("naming", "Naming", "scene", "warning", "One name is unusual.");
+    } else if (mode == "quality_error") {
+        naming = fakeCheck("naming", "Naming", "scene", "error", "The check Naming broke while it ran. See blender.log.");
     }
     Json checks = Json::array();
     checks.push_back(fakeCheck("build_current", "Build is up to date", "scene", "pass", "The build matches the plan."));
