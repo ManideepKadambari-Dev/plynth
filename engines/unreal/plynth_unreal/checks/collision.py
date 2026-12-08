@@ -3,15 +3,16 @@ from ..check_cache import settings_of
 from ..registry import check
 
 
-# Checks every static mesh of the job, the kit pieces too, has simple collision from its UCX_ meshes, except the
-# repeated doors, windows and railings, which have none, and that every mesh of the job answers traces with its
-# simple collision, or with its own triangles when the quality target asks for detailed collision.
-@check("collision", 30, inputs=lambda ctx: (ctx.all_mesh_paths(), settings_of(ctx)))
+# Checks every static mesh of the job but the Plynth-made parts, the kit pieces too, has simple collision from its
+# UCX_ meshes, except the repeated doors, windows and railings, which have none, and that every mesh of the job
+# answers traces with its simple collision, or with its own triangles when the quality target asks for detailed
+# collision.
+@check("collision", 30, inputs=lambda ctx: (ctx.all_mesh_paths(False), settings_of(ctx)))
 def run(ctx):
     free = set(ctx.mesh_path(name) for name, kind in ctx.instance_meshes.items()
                if kind not in placements_file.COLLISION_KINDS)
     missing = []
-    paths = [path for path in ctx.all_mesh_paths() if path not in free]
+    paths = [path for path in ctx.all_mesh_paths(False) if path not in free]
     for path in paths:
         mesh = ue.load(path)
         if mesh is None or ue.collision_count(mesh) <= 0:

@@ -161,7 +161,8 @@ class TablesTest(unittest.TestCase):
 
 
 class GraphTest(unittest.TestCase):
-    # Every expected parameter is made by exactly one node of the right kind, and no other parameter exists.
+    # Every expected parameter is made by nodes of the right kind, and no other parameter exists. A value or
+    # texture parameter is one node; a switch is one node for each place it picks, all with the same name.
     def test_one_node_per_parameter(self):
         for mode in (master_graph.MODE_OVERRIDE, master_graph.MODE_EXPRESSION):
             problems, recorder = build(mode)
@@ -170,18 +171,35 @@ class GraphTest(unittest.TestCase):
             expected = parameters.expected_parameters()
             self.assertEqual(sorted(found), sorted(expected), mode)
             for name, kind in expected.items():
-                self.assertEqual(len(found[name]), 1, "%s in %s" % (name, mode))
-                self.assertIn(type(found[name][0]).__name__, KINDS[kind], name)
+                if kind != "switch":
+                    self.assertEqual(len(found[name]), 1, "%s in %s" % (name, mode))
+                for node in found[name]:
+                    self.assertIn(type(node).__name__, KINDS[kind], name)
 
-    # Every static switch has both of its inputs connected.
+    # Every static switch node has both of its inputs connected.
     def test_switches_are_wired(self):
         _, recorder = build()
         for name, nodes in named(recorder).items():
-            if type(nodes[0]).__name__ != "MaterialExpressionStaticSwitchParameter":
-                continue
-            inputs = [link[3] for link in recorder.links if link[2] is nodes[0]]
-            self.assertIn("True", inputs, name)
-            self.assertIn("False", inputs, name)
+            for node in nodes:
+                if type(node).__name__ != "MaterialExpressionStaticSwitchParameter":
+                    continue
+                inputs = [link[3] for link in recorder.links if link[2] is node]
+                self.assertIn("True", inputs, name)
+                self.assertIn("False", inputs, name)
+
+    # No input of any node is fed by two different sources. The engine keeps only the last link, so a second one
+    # would take the input away from the first (a shared UsePackedORM switch made every surface metallic and glass
+    # opaque).
+    def test_no_input_is_fed_twice(self):
+        for mode in (master_graph.MODE_OVERRIDE, master_graph.MODE_EXPRESSION):
+            _, recorder = build(mode)
+            seen = {}
+            for source, output, target, target_input in recorder.links:
+                key = (id(target), target_input)
+                name = target.properties.get("parameter_name", type(target).__name__)
+                if key in seen:
+                    self.assertEqual(seen[key], (id(source), output), "%s input %r in %s" % (name, target_input, mode))
+                seen[key] = (id(source), output)
 
     # Each parameter feeds something, so none is made and left unused.
     def test_parameters_are_used(self):

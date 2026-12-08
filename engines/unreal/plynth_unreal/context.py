@@ -51,6 +51,7 @@ class Context:
         self.parents = {}          # blend to the parent material
         self.class_instances = {}  # class instance asset name to the class instance
         self.instances = {}        # materials file key to its material instance
+        self.made_instances = {}   # package path of every Plynth instance this send keeps to (instance, plan)
         self.doc = None            # the materials file, read when Pack with materials is on
         self.texture_list = []     # the textures to import, from the materials file
         self.texture_assets = {}   # texture file in the materials file to its asset name
@@ -112,13 +113,24 @@ class Context:
         paths = [self.mesh_path(asset["asset"]) for _, asset in self.group_assets()]
         return paths + [self.mesh_path(name) for name in self.instance_meshes]
 
+    # Returns the package paths of the Plynth-made parts meshes (the _Parts files) that are in the project, in file
+    # order. A shell send whose parts were never sent has none.
+    def part_mesh_paths(self):
+        parts = self.job.get("parts")
+        if parts is None:
+            return []
+        names = [asset["asset"] for mesh in parts["meshes"] for asset in mesh["assets"]]
+        return [self.mesh_path(name) for name in names if name in self.mesh_assets]
+
     # Returns the package paths of every static mesh of the job: the meshes, the instance meshes, the kit pieces,
-    # then the moving pieces.
-    def all_mesh_paths(self):
+    # the moving pieces, then the Plynth-made parts meshes unless with_parts is off.
+    def all_mesh_paths(self, with_parts=True):
         paths = self.job_mesh_paths()
         if self.job["kit"] is not None:
             paths += [self.kit_folder + "/" + piece for piece in self.job["kit"]["pieces"]]
         paths += [piece["path"] for piece in self.pieces]
+        if with_parts:
+            paths += self.part_mesh_paths()
         return paths
 
     # Marks an asset as one this job keeps, tags it as this building's and records what happened to it.

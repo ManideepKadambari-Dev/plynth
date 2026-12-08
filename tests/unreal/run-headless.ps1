@@ -11,7 +11,9 @@ param(
     [string]$ChangeSample = 'house',
     [string]$NightSample = 'modern-villa',
     [int]$FirstStartMinutes = 90,
-    [int]$StepMinutes = 40
+    [int]$StepMinutes = 40,
+    [switch]$LookOnly,
+    [switch]$SaveLook
 )
 
 # Runs the Unreal Engine link against a real Unreal Editor with no window: a copy of the test project, every
@@ -473,6 +475,74 @@ function Measure-DayPicture([string]$path) {
     } finally { $bitmap.Dispose() }
 }
 
+# The part of a street picture the look check reads, as left, top, right and bottom fractions, by sample: the
+# building's front without the sky, whose clouds change from run to run.
+$script:lookBoxes = @{ 'house' = @(0.32, 0.25, 0.68, 0.78); 'modern-villa' = @(0.17, 0.25, 0.79, 0.85) }
+$script:lookDefaultBox = @(0.25, 0.25, 0.75, 0.80)
+# The look check fails when the cells differ from the reference by more than this on average, or when one cell in
+# ten differs by more than LookWorstLimit. The references are the mean of two good runs, which differ by up to 18
+# on average where Lumen settles the shaded walls differently; the engine's grid material on the trims, opaque
+# glass or dark metallic brick differ by about 70 or more.
+$script:LookMeanLimit = 30.0
+$script:LookWorstLimit = 60.0
+
+# Returns the mean colour of each cell of a 8 by 6 grid over the box of a picture, as a list of [r, g, b].
+function Get-LookCells([string]$path, $box) {
+    Add-Type -AssemblyName System.Drawing
+    $bitmap = New-Object System.Drawing.Bitmap $path
+    try {
+        $cells = New-Object System.Collections.ArrayList
+        $left = [int]($box[0] * $bitmap.Width); $top = [int]($box[1] * $bitmap.Height)
+        $right = [int]($box[2] * $bitmap.Width); $bottom = [int]($box[3] * $bitmap.Height)
+        for ($row = 0; $row -lt 6; $row++) {
+            for ($col = 0; $col -lt 8; $col++) {
+                $x0 = $left + [int](($right - $left) * $col / 8); $x1 = $left + [int](($right - $left) * ($col + 1) / 8)
+                $y0 = $top + [int](($bottom - $top) * $row / 6); $y1 = $top + [int](($bottom - $top) * ($row + 1) / 6)
+                $r = 0.0; $g = 0.0; $b = 0.0; $n = 0
+                for ($y = $y0; $y -lt $y1; $y += 4) {
+                    for ($x = $x0; $x -lt $x1; $x += 4) {
+                        $pixel = $bitmap.GetPixel($x, $y)
+                        $r += $pixel.R; $g += $pixel.G; $b += $pixel.B; $n++
+                    }
+                }
+                $n = [Math]::Max(1, $n)
+                [void]$cells.Add(@([Math]::Round($r / $n, 1), [Math]::Round($g / $n, 1), [Math]::Round($b / $n, 1)))
+            }
+        }
+        return ,$cells
+    } finally { $bitmap.Dispose() }
+}
+
+# Saves the look of a street picture as the reference of its sample: the box and the colour of each cell.
+function Save-LookReference([string]$picture, [string]$reference) {
+    if (-not (Test-Path $picture)) { return @{ Passed = $false; Note = "no picture at $picture" } }
+    $sample = [System.IO.Path]::GetFileNameWithoutExtension($reference) -replace '-street$', ''
+    $box = if ($script:lookBoxes.ContainsKey($sample)) { $script:lookBoxes[$sample] } else { $script:lookDefaultBox }
+    $cells = Get-LookCells $picture $box
+    $json = ConvertTo-Json -Depth 4 -Compress ([ordered]@{ sample = $sample; box = $box; cells = $cells })
+    New-Folder (Split-Path $reference) | Out-Null
+    [System.IO.File]::WriteAllText($reference, $json + "`n", $utf8)
+    return @{ Passed = $true; Note = $reference }
+}
+
+# Compares a street picture with the stored reference of its sample, cell by cell. It fails when textures are
+# missing (the engine's grid or a default texture shows), glass is opaque or surfaces are far too dark or light.
+function Measure-Look([string]$picture, [string]$reference) {
+    if (-not (Test-Path $picture)) { return @{ Passed = $false; Note = "no picture at $picture" } }
+    $stored = [System.IO.File]::ReadAllText($reference) | ConvertFrom-Json
+    $cells = Get-LookCells $picture @($stored.box)
+    $distances = @()
+    for ($i = 0; $i -lt $cells.Count; $i++) {
+        $want = @($stored.cells)[$i]; $got = $cells[$i]
+        $distances += [Math]::Sqrt([Math]::Pow($got[0] - $want[0], 2) + [Math]::Pow($got[1] - $want[1], 2) + [Math]::Pow($got[2] - $want[2], 2))
+    }
+    $sorted = @($distances | Sort-Object)
+    $mean = ($distances | Measure-Object -Average).Average
+    $worst = $sorted[[int][Math]::Floor($sorted.Count * 0.9)]
+    $passed = $mean -le $script:LookMeanLimit -and $worst -le $script:LookWorstLimit
+    return @{ Passed = $passed; Note = ('colour distance {0:N1} on average (at most {1}), {2:N1} at the worst tenth (at most {3})' -f $mean, $script:LookMeanLimit, $worst, $script:LookWorstLimit) }
+}
+
 # Prints the table of every step and saves it in the run folder, and gives the number of failed steps.
 function Write-Summary {
     $lines = @('', 'Headless Unreal run', "Run folder: $script:run", '')
@@ -518,6 +588,7 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $script:run = New-Folder (Join-Path $Tools "runs\unreal\$stamp")
 $script:answers = New-Folder (Join-Path $script:run 'answers')
 $script:shots = New-Folder (Join-Path $script:run 'shots')
+$lookFolder = Join-Path $PSScriptRoot 'look'
 $script:logs = New-Folder (Join-Path $script:run 'logs')
 $script:samplesFolder = New-Folder (Join-Path $script:run 'samples')
 $scripts = New-Folder (Join-Path $script:run 'scripts')
@@ -609,6 +680,21 @@ try {
         if (Get-AnswerProblem $built) { continue }
         $firstSends[$sample] = Invoke-Send $sample $first[$sample]
     }
+
+    foreach ($sample in $Samples) {
+        if (-not $firstSends.ContainsKey($sample)) { continue }
+        $picture = Join-Path $script:shots "$sample-street.png"
+        $reference = Join-Path $lookFolder "$sample-street.json"
+        if ($SaveLook) {
+            $saved = Save-LookReference $picture $reference
+            Add-Step "${sample}: the street picture is saved as the look reference" $saved.Passed $saved.Note
+        } elseif (Test-Path $reference) {
+            $look = Measure-Look $picture $reference
+            Add-Step "${sample}: the street picture looks like the reference" $look.Passed $look.Note
+        }
+    }
+    # With -LookOnly the run ends after the first sends and their pictures.
+    if ($LookOnly) { throw 'stop' }
 
     if ($first.ContainsKey($ChangeSample) -and $firstSends.ContainsKey($ChangeSample)) {
         $label = "$ChangeSample-changed"

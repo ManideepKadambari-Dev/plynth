@@ -52,10 +52,10 @@ def build(ctx, entry, wanted, parent, mode, owner=None):
             if path not in ctx.edited:
                 ctx.edited.append(path)
             claim(instance, path, "unchanged")
-            return instance
+            return note(ctx, path, instance, None)
         if ctx.unchanged(instance, source_hash) and isinstance(instance, unreal.MaterialInstanceConstant):
             claim(instance, path, "unchanged")
-            return instance
+            return note(ctx, path, instance, wanted)
     action = "created" if instance is None else "updated"
     if instance is None:
         ue.make_folder(folder)
@@ -63,6 +63,13 @@ def build(ctx, entry, wanted, parent, mode, owner=None):
     fill(ctx, instance, wanted, parent, mode)
     claim(instance, path, action, source_hash)
     instance_state.record(instance)
+    return note(ctx, path, instance, wanted)
+
+
+# Notes an instance this send keeps, with the plan it was made from (None for one the user changed), so the texture
+# binding check can read every Plynth instance. Returns the instance.
+def note(ctx, path, instance, wanted):
+    ctx.made_instances[path] = (instance, wanted)
     return instance
 
 

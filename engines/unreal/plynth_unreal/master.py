@@ -6,7 +6,8 @@ from .parameters import (EXTRA_SAMPLERS, FEATURES, MAP_PARAMETERS, POM_FUNCTION,
                          VALUE_PARAMETERS, default_for, default_of)
 
 # Changes when the master graph changes, so an existing master is rebuilt once. 2: glass reflects the room (issue 185).
-GRAPH_VERSION = "master-graph-2"
+# 3: each switch use is its own node, so a shared switch no longer takes the inputs of another place.
+GRAPH_VERSION = "master-graph-3"
 
 # The tag that lists the features the master could not build, so the check can name them later.
 TAG_MASTER_PROBLEMS = "PlynthMasterProblems"
@@ -36,10 +37,6 @@ GLASS_MIN_OPACITY = 0.04
 # Returns the sampler type for a texture parameter: the engine's own for the six base channels, the table's for the
 # extra ones, the virtual form when the project has virtual textures on.
 def sampler_type(channel):
-    if virtual_textures.enabled():
-        made = virtual_textures.sampler(channel, virtual=True)
-        if made is not None:
-            return made
     if channel in EXTRA_SAMPLERS:
         return ue.enum_value("MaterialSamplerType", EXTRA_SAMPLERS[channel])
     try:
@@ -110,10 +107,12 @@ class Graph:
             return made
         return self.parameter(name, make)
 
-    # Returns a static switch parameter that picks one of two expressions.
+    # Returns a new static switch parameter node that picks one of two expressions. Each place a switch picks gets its
+    # own node with the same name, because the engine keeps only the last link into an input: one shared node would
+    # hand every place the inputs of the last one.
     def switch(self, name, when_on, when_off, on_output="", off_output=""):
-        made = self.parameter(name, lambda: self.node(unreal.MaterialExpressionStaticSwitchParameter,
-                                                      parameter_name=name, default_value=False))
+        made = self.node(unreal.MaterialExpressionStaticSwitchParameter, parameter_name=name, default_value=False)
+        self.named.setdefault(name, made)
         connect(when_on, on_output, made, "True")
         connect(when_off, off_output, made, "False")
         return made

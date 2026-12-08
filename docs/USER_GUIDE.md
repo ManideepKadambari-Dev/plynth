@@ -2181,7 +2181,7 @@ Everything a building shares with other buildings goes once into `Content/Plynth
 
 A second building that places the same sofa finds it there and sends nothing for it. Plynth recognises an asset or a picture by its content, so changing a library asset sends the new version and leaves the others alone. Your building's own materials stay in its own folder, as instances of the same master. The first send after the update removes the old per building parent materials, class instances and `Textures` folder of a building.
 
-The meshes use **Nanite** at full detail, with nothing reduced, so a heavy library asset costs little to draw. When your project has virtual textures on, every picture of 4096 pixels or more is a virtual texture. Pictures are never made smaller. Each texture gets the settings its job needs: colors are sRGB, normal maps are normal maps, and roughness, metallic, occlusion and the other grey maps are plain data.
+The meshes use **Nanite** at full detail, with nothing reduced, so a heavy library asset costs little to draw. Plynth textures do not use virtual texture streaming, also when your project has virtual textures on. Pictures are never made smaller. Each texture gets the settings its job needs: colors are sRGB, normal maps are normal maps, and roughness, metallic, occlusion and the other grey maps are plain data.
 
 The library takes space. **File > Clean library cache...** (or `plynth library cache clean`, with `--dry-run` to only look) removes the exports kept on this computer for library items that are gone or changed. It asks first, and they are made again when a building needs them.
 

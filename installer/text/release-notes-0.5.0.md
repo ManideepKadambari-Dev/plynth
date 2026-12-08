@@ -24,6 +24,8 @@ Measured against 0.4.4 on the large test house (668 objects, 18.8 million triang
 
 ## Changes you will notice
 
+- Buildings sent to Unreal look right again. Since 0.4.4, Plynth-made parts such as trims, frames, railings, slats and stone cladding kept the engine's grid material, glass came out opaque, and packed maps made walls dark and metallic. The next send rebuilds the master material once and puts every material in place. A new check fails a send when a material shows a default texture.
+- Virtual texture streaming is off for Plynth textures for now, also in projects that have virtual textures on. Pictures keep their full size.
 - Exports are lighter. A repeated item is one mesh in the file, placed once for each copy, so the file has fewer meshes than objects. A one colour picture is a value in the materials file and in a GLB, and a 4 by 4 picture in an FBX. The look does not change.
 - Glass is brighter than in 0.4.4, as in the Blender build. Imported glass is known by its mark or its transmission, not by the name of its material.
 - These findings changed. Neutral look in a slot: fail before, warning now ("Pick a material for" the slot). Texel density far below the median: fail before, warning now, naming the asset and the fix. A check that breaks: fail before, "error" now. Sliver triangles on Plynth's own shell (for example in cornices): gone, because the ends of those parts are cut better, so shell meshes change slightly. Duplicate textures are found by content, so there are fewer findings. Missing maps on the shipped sample furniture: gone. The Unreal master's missing displacement output on 5.8: one line in the link report's notes, not a warning on every send.
