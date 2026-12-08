@@ -42,6 +42,9 @@ signals:
     void synced(const std::vector<plynth::EngineLinkReport>& reports);
 
 private:
+    void leaveWorkList();
+
+    int workTicket_ = 0;
     std::jthread searchWorker_;
     std::jthread runWorker_;
     std::stop_source runStop_;

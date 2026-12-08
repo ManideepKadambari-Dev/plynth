@@ -45,6 +45,8 @@
 #include "panels/PropertiesPanel.h"
 #include "panels/RightPanel.h"
 #include "window/ToolWindow.h"
+#include "window/RunningWork.h"
+#include "window/WindowWork.h"
 #include "panels/ToolStrip.h"
 #include "preview/GraphicsProbe.h"
 #include "preview/OverlayRenderer.h"
@@ -3524,10 +3526,33 @@ void MainWindow::removeAppState()
 void MainWindow::closeEvent(QCloseEvent* event)
 {
     // The update asked the close questions once already, before it started the installer.
+    const QStringList running = runningJobNames();
+    if (!closingForInstaller_ && !screenshotMode_ && !running.isEmpty()) {
+        QMessageBox box(dialogParent());
+        box.setIcon(QMessageBox::NoIcon);
+        box.setTextFormat(Qt::PlainText);
+        box.setWindowTitle(tr("Close Plynth"));
+        box.setText(tr("This work is still running: %1.").arg(running.join(QStringLiteral(", "))) +
+                    QStringLiteral("\n\n") +
+                    tr("Stop it and close Plynth? A stopped build or export keeps the files of the last good one."));
+        QPushButton* stop = box.addButton(tr("Stop and close"), QMessageBox::DestructiveRole);
+        stop->setToolTip(tr("Stop the running work, end the Blender and editor jobs it started and close the window"));
+        QPushButton* keep = box.addButton(tr("Keep working"), QMessageBox::RejectRole);
+        keep->setToolTip(tr("Leave the window open and let the work finish"));
+        box.setDefaultButton(keep);
+        box.exec();
+        if (box.clickedButton() != stop) {
+            event->ignore();
+            return;
+        }
+    }
     if (!closingForInstaller_ && !confirmDiscardChanges()) {
         event->ignore();
         return;
     }
+    // Every job is asked to stop now; their workers end Blender and the editor commands and are waited for when
+    // the window goes, after it is already hidden.
+    windowWork()->stopAll();
     terminal_->shutdown();
     removeAppState();
     for (ToolWindow* window : std::as_const(toolWindows_))
