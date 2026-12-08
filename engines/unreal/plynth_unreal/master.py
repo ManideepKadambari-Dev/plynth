@@ -5,8 +5,8 @@ from .errors import LinkError
 from .parameters import (EXTRA_SAMPLERS, FEATURES, MAP_PARAMETERS, POM_FUNCTION, SHADING_MODELS,
                          VALUE_PARAMETERS, default_for, default_of)
 
-# Changes when the master graph changes, so an existing master is rebuilt once.
-GRAPH_VERSION = "master-graph-1"
+# Changes when the master graph changes, so an existing master is rebuilt once. 2: glass reflects the room (issue 185).
+GRAPH_VERSION = "master-graph-2"
 
 # The tag that lists the features the master could not build, so the check can name them later.
 TAG_MASTER_PROBLEMS = "PlynthMasterProblems"
@@ -491,6 +491,11 @@ def build_graph(material, defaults, mode):
     lighting = ue.enum_value("TranslucencyLightingMode", "TLM_SURFACE_PER_PIXEL_LIGHTING")
     if lighting is not None:
         ue.try_set(material, "translucency_lighting_mode", lighting)
+    # Issue 185: translucent glass shows the reflections of the room and the sky as Blender's glass does, instead of
+    # only the light the lighting volume gives it, which made it darker. Left alone where the engine has no such
+    # property.
+    if ue.try_get(material, "screen_space_reflections", None) is not None:
+        ue.try_set(material, "screen_space_reflections", True)
     method = ue.enum_value("RefractionMode", "RM_INDEX_OF_REFRACTION")
     if method is not None:
         ue.try_set(material, "refraction_method", method)
