@@ -11,6 +11,7 @@ class QVBoxLayout;
 
 namespace plynth::app {
 
+class BackgroundTask;
 class LibraryHost;
 
 // The page shown when no project is open (DESIGN.md section 7.19e): recent projects with thumbnails on the
@@ -59,6 +60,8 @@ private:
     QLabel* setupStatus_ = nullptr;
     QLabel* setupPath_ = nullptr;
     QSet<QString> triedThumbs_;
+    // Draws the missing small pictures of recent projects on a worker thread.
+    BackgroundTask* thumbTask_ = nullptr;
     QPushButton* setupFix_ = nullptr;
     QPushButton* projectsLink_ = nullptr;
     QLabel* versionLabel_ = nullptr;

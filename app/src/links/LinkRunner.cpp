@@ -5,6 +5,9 @@
 #include <QCoreApplication>
 #include <QMetaObject>
 
+#include "window/RunningWork.h"
+#include "window/WindowWork.h"
+
 #include <chrono>
 #include <utility>
 
@@ -40,6 +43,15 @@ LinkRunner::~LinkRunner()
     runStop_.request_stop();
     runWorker_ = std::jthread();
     searchWorker_ = std::jthread();
+    leaveWorkList();
+}
+
+// Takes the send or sync off the window's list of running work.
+void LinkRunner::leaveWorkList()
+{
+    if (workTicket_ != 0)
+        windowWork()->remove(workTicket_);
+    workTicket_ = 0;
 }
 
 // Starts a search on its own thread and hands the editors back when it ends.
@@ -71,6 +83,9 @@ bool LinkRunner::send(plynth::EngineLinkRequest request, plynth::MachineSettings
     runWorker_ = std::jthread();
     runStop_ = std::stop_source();
     running_ = true;
+    const plynth::EngineLink* link = plynth::findEngineLink(request.link);
+    const QString linkName = link != nullptr ? fromCore(std::string(link->name())) : tr("the game engine");
+    workTicket_ = windowWork()->add(tr("Send to %1").arg(linkName), [this]() { cancel(); });
     const std::stop_token token = runStop_.get_token();
     runWorker_ = std::jthread([this, request = std::move(request), settings = std::move(settings), token]() mutable {
         const auto onStep = [this](const plynth::EngineLinkProgress& step) {
@@ -90,6 +105,7 @@ bool LinkRunner::send(plynth::EngineLinkRequest request, plynth::MachineSettings
             this,
             [this, report]() {
                 running_ = false;
+                leaveWorkList();
                 emit sent(report);
             },
             Qt::QueuedConnection);
@@ -106,6 +122,7 @@ bool LinkRunner::sync(plynth::EngineLinkRequest base, plynth::MachineSettings se
     runWorker_ = std::jthread();
     runStop_ = std::stop_source();
     running_ = true;
+    workTicket_ = windowWork()->add(tr("Update of the linked game engine editors"), [this]() { cancel(); });
     const std::stop_token token = runStop_.get_token();
     runWorker_ = std::jthread([this, base = std::move(base), settings = std::move(settings), token]() mutable {
         const auto onStep = [this](const plynth::EngineLinkProgress& step) {
@@ -122,6 +139,7 @@ bool LinkRunner::sync(plynth::EngineLinkRequest base, plynth::MachineSettings se
             this,
             [this, reports]() {
                 running_ = false;
+                leaveWorkList();
                 emit synced(reports);
             },
             Qt::QueuedConnection);

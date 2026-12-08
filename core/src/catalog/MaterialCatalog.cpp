@@ -715,7 +715,9 @@ bool MaterialCatalog::idTaken(std::string_view id) const
     if (fs::exists(impl_->paths.materialItems / pathFromUtf8(id), ec)) return true;
     if (staging::isLive(impl_->paths.materialStaging / pathFromUtf8(id))) return true;
     const std::string prefix = std::string(id) + "-";
-    for (const auto& entry : fs::directory_iterator(impl_->paths.materialStaging, ec)) {
+    std::error_code walk;
+    for (fs::directory_iterator it(impl_->paths.materialStaging, walk), end; !walk && it != end; it.increment(walk)) {
+        const fs::directory_entry& entry = *it;
         if (pathToUtf8(entry.path().filename()).rfind(prefix, 0) == 0 && staging::isLive(entry.path())) return true;
     }
     return false;
@@ -852,7 +854,9 @@ RescanReport MaterialCatalog::rescan()
         std::set<std::string> seen;
         std::error_code ec;
         std::vector<fs::path> folders;
-        for (const auto& entry : fs::directory_iterator(impl_->paths.materialItems, ec)) {
+        std::error_code walk;
+        for (fs::directory_iterator it(impl_->paths.materialItems, walk), end; !walk && it != end; it.increment(walk)) {
+            const fs::directory_entry& entry = *it;
             if (entry.is_directory(ec)) folders.push_back(entry.path());
         }
         std::sort(folders.begin(), folders.end());

@@ -270,6 +270,8 @@ add_executable(plynth_core_tests
     core/ExportFormatTests.cpp
     core/ExportWeightTests.cpp
     core/ImportSearchFoldersTests.cpp
+    core/CrashReportTests.cpp
+    core/FolderSafetyTests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core

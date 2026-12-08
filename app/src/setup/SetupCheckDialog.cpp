@@ -5,6 +5,8 @@
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
 #include "update/UpdateController.h"
+#include "window/BackgroundTask.h"
+#include "window/WindowWork.h"
 
 #include <plynth/core/Library.h>
 #include <plynth/core/SettingsChecks.h>
@@ -31,6 +33,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
 
 namespace plynth::app {
 
@@ -231,7 +234,9 @@ SetupCheckDialog::~SetupCheckDialog()
 {
     stop_.request_stop();
     downloadStop_.request_stop();
-    worker_ = std::jthread();
+    if (pickTask_ != nullptr && pickTask_->running())
+        QApplication::restoreOverrideCursor();
+    workers_.joinAll();
     downloadWorker_ = std::jthread();
 }
 
@@ -268,7 +273,8 @@ void SetupCheckDialog::recheck()
         options.probeAddons = false;
     }
     const std::stop_token token = stop_.get_token();
-    worker_ = std::jthread([this, generation, settings, options, token, canned]() {
+    // The older check was asked to stop above and is not waited for here.
+    workers_.start([this, generation, settings, options, token, canned]() {
         plynth::SetupReport report = plynth::runSetupCheck(settings, options, token);
         if (canned)
             for (plynth::SetupItem& item : report.items)
@@ -891,17 +897,33 @@ bool SetupCheckDialog::checkLibraryFolder(const std::filesystem::path& folder)
 }
 
 // Checks a picked blender.exe as "plynth settings set blender" does, and saves it when it can be used.
+// Blender is started once to read its version, on a worker thread so the dialog stays usable.
 void SetupCheckDialog::pickBlender(const std::filesystem::path& file)
 {
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    const plynth::BlenderPickCheck check = plynth::checkBlenderChoice(file);
-    QApplication::restoreOverrideCursor();
-    if (!acceptChoice(check.status)) {
-        // Shows the Blender in use again in the list.
-        recheck();
+    if (pickTask_ == nullptr)
+        pickTask_ = new BackgroundTask(windowWork(), tr("Blender check"), this);
+    if (pickTask_->running())
         return;
-    }
-    applySettings([file](plynth::MachineSettings& s) { s.blender = file; });
+    auto check = std::make_shared<plynth::BlenderPickCheck>();
+    connect(
+        pickTask_, &BackgroundTask::finished, this,
+        [this, file, check](const QVariant& done, bool cancelled) {
+            QApplication::restoreOverrideCursor();
+            if (cancelled || !done.toBool())
+                return;
+            if (!acceptChoice(check->status)) {
+                // Shows the Blender in use again in the list.
+                recheck();
+                return;
+            }
+            applySettings([file](plynth::MachineSettings& s) { s.blender = file; });
+        },
+        Qt::SingleShotConnection);
+    QApplication::setOverrideCursor(Qt::BusyCursor);
+    pickTask_->start([file, check](std::stop_token, const std::function<void(const QString&, int)>&) {
+        *check = plynth::checkBlenderChoice(file);
+        return QVariant(true);
+    });
 }
 
 // Asks for a folder and makes it the library or the projects folder.

@@ -8,6 +8,9 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include <mutex>
+#include <optional>
+#include <string>
 #include <system_error>
 
 namespace plynth {
@@ -15,6 +18,63 @@ namespace plynth {
 namespace fs = std::filesystem;
 
 namespace {
+
+// The last Blender this process picked for Open in Blender, with what it was picked from and how its blender.exe
+// looked then.
+struct CachedChoice {
+    std::optional<fs::path> option;
+    std::optional<fs::path> setting;
+    std::wstring variable;
+    BlenderChoice choice;
+    std::uintmax_t size = 0;
+    fs::file_time_type written;
+};
+
+std::mutex cacheMutex;
+std::optional<CachedChoice> cachedChoice;
+
+// The PLYNTH_BLENDER variable, empty when not set.
+std::wstring blenderVariable()
+{
+    wchar_t buffer[1024] = {};
+    const DWORD length = GetEnvironmentVariableW(L"PLYNTH_BLENDER", buffer, 1024);
+    return length > 0 && length < 1024 ? std::wstring(buffer, length) : std::wstring();
+}
+
+// Picks the Blender as chooseBlender does, but reuses the last answer while the option, the setting and the
+// variable are the same and blender.exe has the same size and write time, so a second Open in Blender does not
+// run blender --version again.
+BlenderChoice chooseBlenderOnce(const std::optional<fs::path>& option, const MachineSettings& settings)
+{
+    const std::wstring variable = blenderVariable();
+    {
+        std::lock_guard lock(cacheMutex);
+        if (cachedChoice && cachedChoice->option == option && cachedChoice->setting == settings.blender &&
+            cachedChoice->variable == variable) {
+            std::error_code sizeError;
+            std::error_code timeError;
+            const fs::path& exe = cachedChoice->choice.install.executable;
+            const std::uintmax_t size = fs::file_size(exe, sizeError);
+            const fs::file_time_type written = fs::last_write_time(exe, timeError);
+            if (!sizeError && !timeError && size == cachedChoice->size && written == cachedChoice->written)
+                return cachedChoice->choice;
+        }
+    }
+    BlenderChoice choice = chooseBlender(option, settings);
+    if (choice.status.ok()) {
+        std::error_code sizeError;
+        std::error_code timeError;
+        CachedChoice entry{option, settings.blender, variable, choice, 0, {}};
+        entry.size = fs::file_size(choice.install.executable, sizeError);
+        entry.written = fs::last_write_time(choice.install.executable, timeError);
+        std::lock_guard lock(cacheMutex);
+        if (!sizeError && !timeError)
+            cachedChoice = std::move(entry);
+        else
+            cachedChoice.reset();
+    }
+    return choice;
+}
 
 constexpr wchar_t kBackslash = static_cast<wchar_t>(92);
 constexpr wchar_t kQuote = static_cast<wchar_t>(34);
@@ -96,7 +156,7 @@ OpenBuildResult openBuildInBlender(const fs::path& projectFolder, const MachineS
     }
     result.blendFile = file;
 
-    const BlenderChoice choice = chooseBlender(blender, settings);
+    const BlenderChoice choice = chooseBlenderOnce(blender, settings);
     if (!choice.status.ok()) {
         result.status = choice.status;
         return result;

@@ -400,6 +400,8 @@ private:
     void openUpdateDialog();
     void updateUpdateActions();
     QString updateBusyReason() const;
+    // The names of every long job of the window that runs now, for the close and update questions.
+    QStringList runningJobNames() const;
     void closeForInstaller();
     void importDialog();
     void importDialogFor(const QString& origin);

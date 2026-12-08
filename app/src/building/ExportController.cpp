@@ -3,6 +3,9 @@
 #include <QCoreApplication>
 #include <QMetaObject>
 
+#include "window/RunningWork.h"
+#include "window/WindowWork.h"
+
 #include <algorithm>
 
 namespace plynth::app {
@@ -60,6 +63,15 @@ ExportController::~ExportController()
 {
     stop_.request_stop();
     worker_ = std::jthread();
+    leaveWorkList();
+}
+
+// Takes the job off the window's list of running work.
+void ExportController::leaveWorkList()
+{
+    if (workTicket_ != 0)
+        windowWork()->remove(workTicket_);
+    workTicket_ = 0;
 }
 
 // Starts the worker thread. Its progress and result come back as queued calls on this object.
@@ -70,6 +82,7 @@ bool ExportController::start(plynth::ExportRequest request, plynth::MachineSetti
     worker_ = std::jthread();
     stop_ = std::stop_source();
     running_ = true;
+    workTicket_ = windowWork()->add(tr("Export"), [this]() { cancel(); });
     const std::stop_token token = stop_.get_token();
     worker_ = std::jthread([this, request = std::move(request), settings = std::move(settings), token]() mutable {
         const plynth::BlenderChoice choice = plynth::chooseBlender(std::nullopt, settings, token);
@@ -80,6 +93,7 @@ bool ExportController::start(plynth::ExportRequest request, plynth::MachineSetti
                 this,
                 [this, report]() {
                     running_ = false;
+                    leaveWorkList();
                     emit finished(report);
                 },
                 Qt::QueuedConnection);
@@ -102,6 +116,7 @@ bool ExportController::start(plynth::ExportRequest request, plynth::MachineSetti
             this,
             [this, report]() {
                 running_ = false;
+                leaveWorkList();
                 emit finished(report);
             },
             Qt::QueuedConnection);

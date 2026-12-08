@@ -177,7 +177,7 @@ IntegrationsPanel::IntegrationsPanel(LibraryHost& host, QWidget* parent) : QWidg
 IntegrationsPanel::~IntegrationsPanel()
 {
     stop_.request_stop();
-    worker_ = std::jthread();
+    workers_.joinAll();
 }
 
 // Sets where the import buttons send their requests.
@@ -686,7 +686,8 @@ void IntegrationsPanel::checkAgain()
     plynth::SetupCheckOptions options;
     options.settingsExist = host_.settingsExisted();
     const std::stop_token token = stop_.get_token();
-    worker_ = std::jthread([this, generation, settings, options, token]() {
+    // The older check was asked to stop above and is not waited for here.
+    workers_.start([this, generation, settings, options, token]() {
         plynth::SetupReport report = plynth::runSetupCheck(settings, options, token);
         QMetaObject::invokeMethod(
             this,
