@@ -1,17 +1,22 @@
 #pragma once
 
 #include "tools/Tool.h"
+#include "window/BackgroundTask.h"
 
 #include <plynth/core/Build.h>
 #include <plynth/core/BuildCheck.h>
 #include <plynth/core/Document.h>
 #include <plynth/core/EditSession.h>
 #include <plynth/core/Export.h>
+#include <plynth/core/ExportGroups.h>
+#include <plynth/core/Pack.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/Render.h>
 
 #include <QEvent>
+#include <QHash>
+#include <QPair>
 #include <QImage>
 #include <QKeySequence>
 #include <QList>
@@ -20,7 +25,10 @@
 #include <QPointer>
 #include <QSize>
 #include <QStringList>
+#include <QRectF>
 
+#include <functional>
+#include <list>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -32,6 +40,8 @@ class QCloseEvent;
 class QDragEnterEvent;
 class QDropEvent;
 class QMenu;
+class QMoveEvent;
+class QResizeEvent;
 class QMessageBox;
 class QSplitter;
 class QStackedWidget;
@@ -79,6 +89,8 @@ class OverlayRenderer;
 class PreviewView;
 class PropertiesPanel;
 class RightPanel;
+class RunningWork;
+class TaskStrip;
 class Selection;
 class StatusBar;
 class ToolController;
@@ -96,6 +108,10 @@ public:
 
     QString projectName() const;
     TitleBar* titleBar() const { return titleBar_; }
+
+    // Puts the window where it was left, saved as "main" with the other window places: size, position, screen and
+    // maximized. False when there is no saved place or it is on no screen now; the caller then places it.
+    bool restorePlace();
 
     // Screenshot mode: no dialogs, no autosave, nothing written to the project folder.
     void setScreenshotMode(bool on);
@@ -378,6 +394,8 @@ protected:
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
     void changeEvent(QEvent* event) override;
+    void moveEvent(QMoveEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
     void showEvent(QShowEvent* event) override;
@@ -391,6 +409,7 @@ private:
     void applySidePanelWidth();
     void saveSidePanel();
     void saveWindowPlace(const ToolWindow* window);
+    void saveMainPlace();
     void toggleMaximized();
     void recordRecent();
     void openRecent(const QString& folder);
@@ -461,6 +480,18 @@ private:
     void packProjectDialog();
     void unpackProjectDialog();
     void cleanLibraryCacheDialog();
+    void unpackChosen(const plynth::UnpackOptions& options);
+    BackgroundTask* runTask(const QString& name, BackgroundTask::Work work, std::function<void(bool cancelled)> done,
+                            bool canCancel);
+    void showWorkProgress(const QString& text, int percent);
+    void showBuildCheck();
+    void forgetSetupCheck();
+    const std::string& planFingerprintNow() const;
+    plynth::ExportOptionsRead readExportOptionsNow() const;
+    const plynth::ExportGroupReview& exportReviewNow();
+    void prefetchFloorImages();
+    void writeThumbnailInBackground();
+    QString overlayKey() const;
     QAbstractButton* fillMissingImagesBox(QMessageBox& box, const QStringList& images);
     bool buildBlocked(QString* reason) const;
     QString exportNotice(bool* offerBuild) const;
@@ -490,6 +521,7 @@ private:
     void unlockNow();
     bool decodeImage(const QString& path, QImage* image, QString* error);
     void cacheImage(const QString& path, const QImage& image);
+    const QImage* cachedImage(const QString& key);
     void syncAppState();
     void removeAppState();
     void runAutosave();
@@ -645,8 +677,28 @@ private:
     QString lastFolder_;
     QString lastAssetFolder_;
     QString shownImageKey_;
-    QString cachedImageKey_;
-    QImage cachedImage_;
+    // Decoded plan images by imageKey (path, size and write time), newest first, within kImageCacheBytes.
+    struct CachedImage {
+        QString key;
+        QImage image;
+    };
+    std::list<CachedImage> imageCache_;
+    BackgroundTask* imagePrefetch_ = nullptr;
+    RunningWork* runningWork_ = nullptr;
+    TaskStrip* taskStrip_ = nullptr;
+    // What a build or export refresh reads, kept until the plan, a file or the settings change (issue 180).
+    mutable std::optional<std::pair<bool, QString>> setupBlock_;
+    mutable std::optional<std::string> fingerprint_;
+    mutable QString exportOptionsStamp_;
+    mutable plynth::ExportOptionsRead exportOptions_;
+    QString reviewStamp_;
+    plynth::ExportGroupReview review_;
+    unsigned planChanges_ = 0;
+    // The 3D overlay of each floor by overlayKey, so going back to a floor shows it at once.
+    QHash<QString, QPair<QImage, QRectF>> overlayCache_;
+    QString overlayPending_;
+    QTimer* overlayTimer_ = nullptr;
+    QTimer* placeTimer_ = nullptr;
     bool imageFailed_ = false;
     bool screenshotMode_ = false;
     bool recoveryPending_ = false;

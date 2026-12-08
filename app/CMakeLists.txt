@@ -295,6 +295,8 @@ add_executable(plynth WIN32
     src/window/RunningWork.cpp
     src/window/BackgroundTask.h
     src/window/BackgroundTask.cpp
+    src/window/TaskStrip.h
+    src/window/TaskStrip.cpp
     resources/app.qrc
     resources/plynth.rc
 )

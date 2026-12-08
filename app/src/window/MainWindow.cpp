@@ -45,6 +45,8 @@
 #include "panels/PropertiesPanel.h"
 #include "panels/RightPanel.h"
 #include "window/ToolWindow.h"
+#include "window/RunningWork.h"
+#include "window/TaskStrip.h"
 #include "panels/ToolStrip.h"
 #include "preview/GraphicsProbe.h"
 #include "preview/OverlayRenderer.h"
@@ -118,6 +120,10 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
+#include <QGuiApplication>
+#include <QMoveEvent>
+#include <QResizeEvent>
+#include <QScreen>
 #include <QMimeData>
 #include <QPainter>
 #include <QPixmap>
@@ -130,6 +136,9 @@
 #include <QInputDialog>
 #include <QTimer>
 #include <QUrl>
+#include <QVariant>
+#include <QVariantList>
+#include <QVariantMap>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -148,6 +157,9 @@
 namespace plynth::app {
 
 namespace {
+
+// The most memory the kept plan images may use. The image on screen is kept even when it is larger.
+constexpr qint64 kImageCacheBytes = 512LL * 1024 * 1024;
 
 // Turns a Qt path into a standard path without losing non English letters.
 std::filesystem::path toPath(const QString& text)
@@ -270,8 +282,21 @@ MainWindow::MainWindow(QWidget* parent)
     column->addWidget(updateBar_);
     column->addWidget(banner_);
     column->addWidget(pages_, 1);
+    runningWork_ = new RunningWork(this);
+    taskStrip_ = new TaskStrip(central);
+    column->addWidget(taskStrip_);
     column->addWidget(statusBar_);
     setCentralWidget(central);
+    // One fixed smallest size on the window and on its central widget: a widget with its own minimum is not grown by
+    // its layout, so no label, panel or tool row can make the window larger by itself (issue 196).
+    const QSize smallest(Theme::instance().windowMinWidth(), Theme::instance().windowMinHeight());
+    central->setMinimumSize(smallest);
+    setMinimumSize(smallest);
+    // The window's place is saved a moment after the last move or resize, so a drag is saved once.
+    placeTimer_ = new QTimer(this);
+    placeTimer_->setSingleShot(true);
+    placeTimer_->setInterval(500);
+    connect(placeTimer_, &QTimer::timeout, this, &MainWindow::saveMainPlace);
     setAcceptDrops(true);
     terminal_ = new TerminalDock(work, centreStack_, this);
     terminal_->setWorkingFolder(host_->projectsFolder());
@@ -279,19 +304,24 @@ MainWindow::MainWindow(QWidget* parent)
 
     overlayRenderer_ = new OverlayRenderer(this);
     connect(overlayRenderer_, &OverlayRenderer::ready, this, [this](const QImage& image, const QRectF& rect) {
+        if (!overlayPending_.isEmpty())
+            overlayCache_.insert(overlayPending_, qMakePair(image, rect));
+        overlayPending_.clear();
         canvas_->setBuilding3d(image, rect);
         canvas_->setBuilding3dShown(overlay3dAction_->isChecked());
     });
+    connect(overlayRenderer_, &OverlayRenderer::failed, this, [this]() { overlayPending_.clear(); });
+    // A floor switch waits a moment before the overlay is drawn, so stepping through floors draws only the last.
+    overlayTimer_ = new QTimer(this);
+    overlayTimer_->setSingleShot(true);
+    overlayTimer_->setInterval(200);
+    connect(overlayTimer_, &QTimer::timeout, this, &MainWindow::refreshBuilding3d);
     builder_ = new BuildController(this);
     buildUiTimer_ = new QTimer(this);
     buildUiTimer_->setSingleShot(true);
-    buildUiTimer_->setInterval(300);
+    buildUiTimer_->setInterval(250);
     connect(buildUiTimer_, &QTimer::timeout, this, &MainWindow::updateBuildUi);
-    connect(builder_, &BuildController::progress, this, [this](const QString& text, int percent) {
-        buildProgressText_ = text;
-        buildProgressPercent_ = percent;
-        updateBuildUi();
-    });
+    connect(builder_, &BuildController::progress, this, &MainWindow::showWorkProgress);
     connect(builder_, &BuildController::finished, this, &MainWindow::buildFinished);
     connect(focus_, &FloorFocus::changed, this, &MainWindow::floorShown);
     connect(floorTabs_, &FloorTabs::addAboveRequested, this, [this]() { addFloor(true, QString()); });
@@ -305,11 +335,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(tools_, &ToolController::alignImageChanged, this, [this]() { updateAlignAction(); });
     connect(panel_, &PropertiesPanel::planImageRequested, this, &MainWindow::setImageDialog);
     exporter_ = new ExportController(this);
-    connect(exporter_, &ExportController::progress, this, [this](const QString& text, int percent) {
-        buildProgressText_ = text;
-        buildProgressPercent_ = percent;
-        updateBuildUi();
-    });
+    connect(exporter_, &ExportController::progress, this, &MainWindow::showWorkProgress);
     connect(exporter_, &ExportController::finished, this, &MainWindow::exportFinished);
     connect(buildBar_, &BuildBar::buildRequested, this, &MainWindow::startBuild);
     connect(buildBar_, &BuildBar::cancelRequested, this, &MainWindow::cancelWork);
@@ -375,6 +401,7 @@ MainWindow::MainWindow(QWidget* parent)
     buildCatalogMenu();
     updateBuildUi();
     connect(host_, &LibraryHost::roomTypesChanged, this, &MainWindow::roomTypesChanged);
+    connect(host_, &LibraryHost::libraryChanged, this, &MainWindow::forgetSetupCheck);
     connect(assets_, &AssetsPanel::message, statusBar_, [this](const QString& text) { statusBar_->showMessage(text); });
     if (!host_->shapeNotice().isEmpty())
         statusBar_->showMessage(host_->shapeNotice());
@@ -672,6 +699,65 @@ bool MainWindow::openToolWindow(const QString& name)
         window->move(pos());
     }
     return true;
+}
+
+// Remembers the main window's place under "main", except in screenshot mode or while it is hidden or minimized.
+void MainWindow::saveMainPlace()
+{
+    if (screenshotMode_ || !isVisible() || isMinimized())
+        return;
+    const QRect frame = isMaximized() ? normalGeometry() : geometry();
+    plynth::WindowPlace place;
+    place.x = frame.x();
+    place.y = frame.y();
+    place.width = std::max(1, frame.width());
+    place.height = std::max(1, frame.height());
+    if (const QScreen* on = screen())
+        place.screen = on->name().toStdString();
+    place.maximized = isMaximized();
+    host_->applyLayout([&place](plynth::MachineSettings& settings) {
+        if (settings.windows.size() < plynth::kMaxWindowPlaces || settings.windows.count("main"))
+            settings.windows["main"] = place;
+    });
+}
+
+// Uses the saved place when enough of it is on a screen that is there now, never smaller than the window's
+// smallest size.
+bool MainWindow::restorePlace()
+{
+    const auto saved = host_->settings().windows.find("main");
+    if (saved == host_->settings().windows.end())
+        return false;
+    const plynth::WindowPlace& place = saved->second;
+    const QRect frame(place.x, place.y, std::max(place.width, minimumWidth()), std::max(place.height, minimumHeight()));
+    const Theme& t = Theme::instance();
+    bool onScreen = false;
+    for (const QScreen* screen : QGuiApplication::screens()) {
+        const QRect shown = screen->availableGeometry().intersected(frame);
+        onScreen = onScreen || (shown.width() >= t.unit() * 16 && shown.height() >= t.titleBarHeight());
+    }
+    if (!onScreen)
+        return false;
+    setGeometry(frame);
+    if (place.maximized)
+        setWindowState(windowState() | Qt::WindowMaximized);
+    return true;
+}
+
+// Saves the place a moment after the window moved.
+void MainWindow::moveEvent(QMoveEvent* event)
+{
+    QMainWindow::moveEvent(event);
+    if (placeTimer_ != nullptr)
+        placeTimer_->start();
+}
+
+// Saves the place a moment after the window was resized.
+void MainWindow::resizeEvent(QResizeEvent* event)
+{
+    QMainWindow::resizeEvent(event);
+    if (placeTimer_ != nullptr)
+        placeTimer_->start();
 }
 
 // Remembers where a window was left, except in screenshot mode.
@@ -1398,6 +1484,7 @@ void MainWindow::showVariationsDialog(bool wait)
     }
     if (variationsDialog_ == nullptr) {
         variationsDialog_ = new VariationsDialog(doc_.project(), doc_.folder(), this);
+        variationsDialog_->setRunningWork(runningWork_);
         variationsDialog_->setAttribute(Qt::WA_DeleteOnClose);
     }
     if (wait) {
@@ -1942,7 +2029,9 @@ void MainWindow::setPreviewCamera(const QString& name)
 // For checks only: true when the 3D page and the asset previews have drawn their models, or have none.
 bool MainWindow::previewPictureReady() const
 {
-    return !swapPending_ && !flyPending_ && !builder_->running() && !exporter_->running() && !overlayRenderer_->busy() && (centreStack_->currentWidget() != preview_ || preview_->pictureReady()) &&
+    return !swapPending_ && !flyPending_ && !builder_->running() && !exporter_->running() && !overlayRenderer_->busy() &&
+           !overlayTimer_->isActive() && !taskStrip_->busy() && !panel_->variationPreviewBusy() &&
+           (centreStack_->currentWidget() != preview_ || preview_->pictureReady()) &&
            assets_->pictureReady() &&
            tools_->pickerPreviewReady();
 }
@@ -1955,6 +2044,7 @@ void MainWindow::refreshPreview()
     applyPreviewRoofOptions();
     updateViewActions();
     canvas_->setBuilding3d(QImage(), QRectF());
+    overlayCache_.clear();
     refreshBuilding3d();
 }
 
@@ -1994,6 +2084,8 @@ void MainWindow::updateTitle()
 // Reacts to a document change: image, title, menu state and the app state file.
 void MainWindow::onDocumentChanged(unsigned changes)
 {
+    ++planChanges_;
+    fingerprint_.reset();
     if (changes & (plynth::Change::Floors | plynth::Change::Folder)) {
         focus_->revalidate();
         refreshFloorTabs();
@@ -2069,11 +2161,90 @@ bool MainWindow::decodeImage(const QString& path, QImage* image, QString* error)
     return true;
 }
 
-// Keeps a decoded image for the next refresh, so a new image is not decoded twice.
+// Keeps a decoded image, so a new image, a floor switch or an undo does not decode it again (issue 179). The newest
+// images stay within kImageCacheBytes; the newest one always stays.
 void MainWindow::cacheImage(const QString& path, const QImage& image)
 {
-    cachedImageKey_ = imageKey(path);
-    cachedImage_ = image;
+    if (image.isNull())
+        return;
+    const QString key = imageKey(path);
+    imageCache_.remove_if([&key](const CachedImage& kept) { return kept.key == key; });
+    imageCache_.push_front(CachedImage{key, image});
+    qint64 bytes = 0;
+    for (auto it = imageCache_.begin(); it != imageCache_.end();) {
+        bytes += it->image.sizeInBytes();
+        if (it != imageCache_.begin() && bytes > kImageCacheBytes)
+            it = imageCache_.erase(it);
+        else
+            ++it;
+    }
+}
+
+// The kept image for this key, moved to the front, or null when there is none.
+const QImage* MainWindow::cachedImage(const QString& key)
+{
+    for (auto it = imageCache_.begin(); it != imageCache_.end(); ++it) {
+        if (it->key != key)
+            continue;
+        imageCache_.splice(imageCache_.begin(), imageCache_, it);
+        return &imageCache_.front().image;
+    }
+    return nullptr;
+}
+
+// Decodes the plan images of the other floors on a worker and keeps them, so switching floors shows them at once.
+void MainWindow::prefetchFloorImages()
+{
+    if (screenshotMode_ || (imagePrefetch_ != nullptr && imagePrefetch_->running()))
+        return;
+    QStringList paths;
+    for (const plynth::Floor& floor : doc_.plan().floors) {
+        if (!floor.image.has_value())
+            continue;
+        const QString path = QFileInfo(fromCore(plynth::pathToUtf8(plynth::resolveImagePath(doc_.folder(), *floor.image))))
+                                 .absoluteFilePath();
+        if (!paths.contains(path) && cachedImage(imageKey(path)) == nullptr)
+            paths.append(path);
+    }
+    if (paths.isEmpty())
+        return;
+    if (imagePrefetch_ == nullptr) {
+        // Reading pictures ahead writes nothing, so it is not on the list of work that a close waits for.
+        imagePrefetch_ = new BackgroundTask(nullptr, tr("Read plan images"), this);
+        connect(imagePrefetch_, &BackgroundTask::finished, this, [this](const QVariant& result, bool) {
+            const QVariantList found = result.toList();
+            // Keeping them must not push out the image on screen, so it is kept again last.
+            for (const QVariant& entry : found) {
+                const QVariantMap item = entry.toMap();
+                cacheImage(item.value(QStringLiteral("path")).toString(), item.value(QStringLiteral("image")).value<QImage>());
+            }
+            if (const plynth::Floor* shown = focus_->floor(); shown != nullptr && shown->image.has_value()) {
+                const QString path = QFileInfo(fromCore(plynth::pathToUtf8(
+                                                   plynth::resolveImagePath(doc_.folder(), *shown->image))))
+                                         .absoluteFilePath();
+                cachedImage(imageKey(path));
+            }
+        });
+    }
+    imagePrefetch_->start([paths](std::stop_token stop, const std::function<void(const QString&, int)>&) {
+        QVariantList found;
+        for (const QString& path : paths) {
+            if (stop.stop_requested())
+                break;
+            if (!plynth::probePlanImage(toPath(path)).ok())
+                continue;
+            QImageReader reader(path);
+            reader.setAutoTransform(true);
+            const QImage image = reader.read();
+            if (image.isNull())
+                continue;
+            QVariantMap item;
+            item.insert(QStringLiteral("path"), path);
+            item.insert(QStringLiteral("image"), QVariant::fromValue(image));
+            found.append(item);
+        }
+        return QVariant(found);
+    });
 }
 
 // Shows the image of the shown floor, or the reason it cannot be shown. Skips the work when the
@@ -2098,8 +2269,8 @@ void MainWindow::refreshImage()
         return;
 
     QImage image;
-    if (key == cachedImageKey_ && !cachedImage_.isNull()) {
-        image = cachedImage_;
+    if (const QImage* kept = cachedImage(key)) {
+        image = *kept;
     } else if (!decodeImage(path, &image, nullptr)) {
         shownImageKey_.clear();
         imageFailed_ = true;
@@ -2109,14 +2280,14 @@ void MainWindow::refreshImage()
         updateViewActions();
         return;
     }
-    cachedImage_ = QImage();
-    cachedImageKey_.clear();
+    cacheImage(path, image);
     imageFailed_ = false;
     shownImageKey_ = key;
     canvas_->setEmptyText(QString());
     canvas_->setImage(image);
     statusBar_->setImageInfo(QFileInfo(path).fileName(), image.width(), image.height());
     updateViewActions();
+    prefetchFloorImages();
 }
 
 // Redraws the marks of the shown floor on the canvas.
@@ -2661,7 +2832,12 @@ void MainWindow::floorShown()
 {
     floorTabs_->setShown(focus_->floorId());
     applyPreviewRoofOptions();
-    refreshBuilding3d();
+    if (overlay3dAction_->isChecked() && !overlayCache_.contains(overlayKey())) {
+        canvas_->setBuilding3d(QImage(), QRectF());
+        overlayTimer_->start();
+    } else {
+        refreshBuilding3d();
+    }
     selection_->clear();
     refreshImage();
     refreshProblemMarkers();
@@ -3118,8 +3294,38 @@ void MainWindow::recordRecent()
     if (screenshotMode_ || !doc_.hasFolder())
         return;
     host_->recordProject(doc_.folder(), doc_.project().settings.name);
-    writeRecentThumbnail(doc_.folder());
-    home_->refresh();
+    writeThumbnailInBackground();
+}
+
+// Draws the small picture for the home screen on a worker from the plan in memory and the plan image already
+// decoded, so a save neither reads the project again nor decodes its image (issue 179).
+void MainWindow::writeThumbnailInBackground()
+{
+    const plynth::Plan plan = doc_.plan();
+    if (plan.floors.empty() || !plan.floors.front().image.has_value())
+        return;
+    const QString path = QFileInfo(fromCore(plynth::pathToUtf8(
+                                       plynth::resolveImagePath(doc_.folder(), *plan.floors.front().image))))
+                             .absoluteFilePath();
+    const QImage* kept = cachedImage(imageKey(path));
+    const QImage image = kept != nullptr ? *kept : QImage();
+    const std::filesystem::path folder = doc_.folder();
+    // The picture is small and quick to write, so a close does not ask about it.
+    auto* task = new BackgroundTask(nullptr, tr("Save the project picture"), this);
+    connect(task, &BackgroundTask::finished, this, [this, task](const QVariant& made, bool) {
+        if (made.toBool())
+            home_->refreshRecent();
+        task->deleteLater();
+    });
+    task->start([folder, plan, image, path](std::stop_token, const std::function<void(const QString&, int)>&) {
+        QImage planImage = image;
+        if (planImage.isNull()) {
+            QImageReader reader(path);
+            reader.setAutoTransform(true);
+            planImage = reader.read();
+        }
+        return QVariant(writeRecentThumbnail(folder, plan, planImage));
+    });
 }
 
 // For checks only: starts an untitled project whose first floor already has the image.
@@ -3151,8 +3357,6 @@ bool MainWindow::setPlanImage(const QString& path, QString* error)
     const plynth::Status status = doc_.execute(std::make_unique<plynth::SetFloorImageCommand>(
         focus_->floorId().toStdString(), plynth::pathToUtf8(std::filesystem::absolute(toPath(path)))));
     if (!status.ok()) {
-        cachedImage_ = QImage();
-        cachedImageKey_.clear();
         if (error != nullptr)
             *error = fromCore(status.message);
         return false;
@@ -3591,6 +3795,11 @@ void MainWindow::toggleMaximized()
 void MainWindow::changeEvent(QEvent* event)
 {
     QMainWindow::changeEvent(event);
+    // Blender may have been installed or moved while another program had the focus.
+    if (event->type() == QEvent::ActivationChange && isActiveWindow())
+        forgetSetupCheck();
+    if (event->type() == QEvent::WindowStateChange && placeTimer_ != nullptr)
+        placeTimer_->start();
     if (event->type() == QEvent::WindowStateChange && titleBar_ != nullptr)
         titleBar_->setMaximized(isMaximized());
 }

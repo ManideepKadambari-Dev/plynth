@@ -1,5 +1,8 @@
 #pragma once
 
+#include <QHash>
+#include <QImage>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QWidget>
@@ -11,6 +14,7 @@ class QVBoxLayout;
 
 namespace plynth::app {
 
+class BackgroundTask;
 class LibraryHost;
 
 // The page shown when no project is open (DESIGN.md section 7.19e): recent projects with thumbnails on the
@@ -26,6 +30,8 @@ public:
     void refresh();
     // Names the project that is open behind the home screen, or nothing. A button goes back to it.
     void setOpenProject(const QString& name);
+    // Reads the recent list again, with the small pictures, without the rest of the page.
+    void refreshRecent();
 
 signals:
     void newProjectRequested();
@@ -46,6 +52,7 @@ private:
     void fillRecent();
     void fillSide();
     QPushButton* addLink(QVBoxLayout* column, const QString& text, const QString& tip);
+    void loadSampleIcons();
 
     LibraryHost& host_;
     QLineEdit* search_ = nullptr;
@@ -59,6 +66,11 @@ private:
     QLabel* setupStatus_ = nullptr;
     QLabel* setupPath_ = nullptr;
     QSet<QString> triedThumbs_;
+    // Sample pictures shrunk on a worker, by path, size and write time, and the buttons that wait for them.
+    QHash<QString, QImage> sampleIcons_;
+    QHash<QString, QPointer<QPushButton>> sampleLinks_;
+    BackgroundTask* sampleTask_ = nullptr;
+    BackgroundTask* thumbTask_ = nullptr;
     QPushButton* setupFix_ = nullptr;
     QPushButton* projectsLink_ = nullptr;
     QLabel* versionLabel_ = nullptr;

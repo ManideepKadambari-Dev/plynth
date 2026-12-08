@@ -1,6 +1,7 @@
 #include "VariationsDialog.h"
 
 #include "theme/Theme.h"
+#include "window/BackgroundTask.h"
 
 #include <plynth/core/VariationCopies.h>
 
@@ -16,6 +17,10 @@
 #include <QPushButton>
 #include <QUrl>
 #include <QVBoxLayout>
+
+#include <functional>
+#include <memory>
+#include <stop_token>
 
 namespace plynth::app {
 
@@ -135,20 +140,41 @@ void VariationsDialog::chooseFolder()
         folder_->setText(QDir::toNativeSeparators(chosen));
 }
 
-// Runs makeVariationCopies and shows the folders made, or why none were.
+// Runs makeVariationCopies on a worker, so the window keeps drawing while the copies are saved (issue 179). Core
+// makes all copies or none, so it runs to its end; the result comes in showMade.
 void VariationsDialog::make()
 {
     const Theme& t = Theme::instance();
     const plynth::SeedListRead seeds = plynth::parseSeedList(seeds_->text().toStdString());
-    if (!seeds.status.ok())
+    if (!seeds.status.ok() || (task_ != nullptr && task_->running()))
         return;
     const std::filesystem::path out(folder_->text().toStdWString());
-    const plynth::VariationCopies copies = plynth::makeVariationCopies(project_, projectFolder_, seeds.seeds, out);
+    const plynth::Project project = project_;
+    const std::filesystem::path projectFolder = projectFolder_;
+    const std::vector<std::uint32_t> list = seeds.seeds;
+    auto copies = std::make_shared<plynth::VariationCopies>();
+    delete task_;
+    task_ = new BackgroundTask(runningWork_, tr("Make variations"), this);
+    connect(task_, &BackgroundTask::finished, this, [this, copies](const QVariant&, bool) { showMade(*copies); });
+    make_->setEnabled(false);
+    result_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    result_->setText(tr("Making the copies"));
+    task_->start([copies, project, projectFolder, list, out](std::stop_token, const std::function<void(const QString&, int)>&) {
+        *copies = plynth::makeVariationCopies(project, projectFolder, list, out);
+        return QVariant(true);
+    });
+}
+
+// Shows the folders made, or why none were.
+void VariationsDialog::showMade(const plynth::VariationCopies& copies)
+{
+    const Theme& t = Theme::instance();
     made_->clear();
     seedsProblemShown_ = false;
     if (!copies.status.ok()) {
         result_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
         result_->setText(QString::fromStdString(copies.status.message));
+        updateButtons();
         return;
     }
     result_->setStyleSheet(QStringLiteral("color: %1;").arg(t.text().name()));
@@ -174,7 +200,8 @@ void VariationsDialog::updateButtons()
         result_->clear();
         seedsProblemShown_ = false;
     }
-    make_->setEnabled(seedsOk && !folder_->text().trimmed().isEmpty() && !projectFolder_.empty());
+    const bool running = task_ != nullptr && task_->running();
+    make_->setEnabled(seedsOk && !running && !folder_->text().trimmed().isEmpty() && !projectFolder_.empty());
     open_->setEnabled(QDir(folder_->text()).exists());
 }
 

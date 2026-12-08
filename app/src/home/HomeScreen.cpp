@@ -6,6 +6,7 @@
 #include "theme/ElideLabel.h"
 #include "preview/GraphicsProbe.h"
 #include "theme/Theme.h"
+#include "window/BackgroundTask.h"
 
 #include <plynth/core/HelpPages.h>
 #include <plynth/core/ProjectFiles.h>
@@ -22,6 +23,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFrame>
+#include <QImageReader>
+#include <QVariantMap>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QPixmap>
@@ -319,6 +322,67 @@ void HomeScreen::refresh()
     fillRecent();
 }
 
+// Fills only the recent list again.
+void HomeScreen::refreshRecent()
+{
+    fillRecent();
+}
+
+// Gives each sample button its picture: kept ones at once, the others after a worker has read and shrunk them,
+// with the same smooth scaling as before, so the icons look the same.
+void HomeScreen::loadSampleIcons()
+{
+    const Theme& t = Theme::instance();
+    const QSize box(t.unit() * 12, t.unit() * 8);
+    const auto stamp = [](const QString& file) {
+        const QFileInfo info(file);
+        return file + QLatin1Char('|') + QString::number(info.size()) + QLatin1Char('|') +
+               QString::number(info.lastModified().toMSecsSinceEpoch());
+    };
+    QStringList wanted;
+    for (auto it = sampleLinks_.begin(); it != sampleLinks_.end();) {
+        if (it.value().isNull()) {
+            it = sampleLinks_.erase(it);
+            continue;
+        }
+        const auto kept = sampleIcons_.constFind(stamp(it.key()));
+        if (kept != sampleIcons_.constEnd()) {
+            if (!kept->isNull()) {
+                it.value()->setIcon(QIcon(QPixmap::fromImage(*kept)));
+                it.value()->setIconSize(box);
+            }
+            it = sampleLinks_.erase(it);
+            continue;
+        }
+        wanted.append(it.key());
+        ++it;
+    }
+    if (wanted.isEmpty() || (sampleTask_ != nullptr && sampleTask_->running()))
+        return;
+    if (sampleTask_ == nullptr) {
+        sampleTask_ = new BackgroundTask(nullptr, tr("Read sample pictures"), this);
+        connect(sampleTask_, &BackgroundTask::finished, this, [this](const QVariant& result, bool cancelled) {
+            const QVariantMap found = result.toMap();
+            for (auto it = found.cbegin(); it != found.cend(); ++it)
+                sampleIcons_.insert(it.key(), it.value().value<QImage>());
+            if (!cancelled && !found.isEmpty())
+                loadSampleIcons();
+        });
+    }
+    sampleTask_->start([wanted, box, stamp](std::stop_token stop, const std::function<void(const QString&, int)>&) {
+        QVariantMap found;
+        for (const QString& file : wanted) {
+            if (stop.stop_requested())
+                break;
+            const QImage image(file);
+            found.insert(stamp(file), QVariant::fromValue(
+                                          image.isNull() ? QImage()
+                                                         : image.scaled(box, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+        }
+        return QVariant(found);
+    });
+}
+
 // Names the open project and shows or hides the way back to it.
 void HomeScreen::setOpenProject(const QString& name)
 {
@@ -339,6 +403,7 @@ void HomeScreen::fillSide()
     };
     clear(helpColumn_);
     clear(samplesColumn_);
+    sampleLinks_.clear();
 
     const std::filesystem::path docs = plynth::resourceFolder(plynth::ResourceKind::Docs);
     if (!docs.empty()) {
@@ -386,17 +451,16 @@ void HomeScreen::fillSide()
             QPushButton* link = addLink(samplesColumn_, fromCore(project.name),
                                         tr("Open a copy of this sample project that you can change. %1").arg(fromCore(project.description)));
             const std::filesystem::path planImage = plynth::samplePlanImage(sampleRoot, project);
-            const QPixmap picture(QString::fromStdWString(
-                (planImage.empty() ? sampleRoot / plynth::pathFromUtf8(project.image) : planImage).wstring()));
-            if (!picture.isNull()) {
-                link->setIcon(QIcon(picture.scaled(t.unit() * 12, t.unit() * 8, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
-                link->setIconSize(QSize(t.unit() * 12, t.unit() * 8));
-            }
+            // The picture is read and shrunk on a worker; the button gets it when it is ready.
+            const QString pictureFile = QString::fromStdWString(
+                (planImage.empty() ? sampleRoot / plynth::pathFromUtf8(project.image) : planImage).wstring());
+            sampleLinks_.insert(pictureFile, link);
             const QString id = fromCore(project.id);
             connect(link, &QPushButton::clicked, this, [this, id]() { emit openSampleProjectRequested(id); });
         }
     }
     samplesBox_->setVisible(samplesColumn_->count() > 0);
+    loadSampleIcons();
 
     const plynth::SetupReport quick = plynth::quickSetupCheck(host_.settings(), host_.settingsExisted(), appGraphics());
     QString problem;
@@ -516,13 +580,32 @@ void HomeScreen::fillRecent()
         row->onClick = [this, folder]() { emit openRecentRequested(folder); };
         recentColumn_->addWidget(row);
     }
-    if (!missingThumbs.isEmpty()) {
-        QTimer::singleShot(0, this, [this, missingThumbs]() {
+    // Missing pictures are made on a worker; the list is filled again when one was made (issue 179).
+    if (!missingThumbs.isEmpty() && (thumbTask_ == nullptr || !thumbTask_->running())) {
+        if (thumbTask_ == nullptr) {
+            thumbTask_ = new BackgroundTask(nullptr, tr("Make project pictures"), this);
+            connect(thumbTask_, &BackgroundTask::finished, this, [this](const QVariant& made, bool) {
+                if (made.toBool())
+                    fillRecent();
+            });
+        }
+        thumbTask_->start([missingThumbs](std::stop_token stop, const std::function<void(const QString&, int)>&) {
             bool made = false;
-            for (const QString& folder : missingThumbs)
-                made = writeRecentThumbnail(std::filesystem::path(folder.toStdWString())) || made;
-            if (made)
-                fillRecent();
+            for (const QString& folder : missingThumbs) {
+                if (stop.stop_requested())
+                    break;
+                const std::filesystem::path path(folder.toStdWString());
+                const plynth::ProjectLoad load = plynth::loadProject(path);
+                if (!load.status.ok() || load.project.plan.floors.empty() ||
+                    !load.project.plan.floors.front().image.has_value())
+                    continue;
+                QImageReader reader(QString::fromStdWString(
+                    plynth::resolveImagePath(path, *load.project.plan.floors.front().image).wstring()));
+                reader.setAutoTransform(true);
+                const QImage image = reader.read();
+                made = writeRecentThumbnail(path, load.project.plan, image) || made;
+            }
+            return QVariant(made);
         });
     }
     if (shown == 0) {

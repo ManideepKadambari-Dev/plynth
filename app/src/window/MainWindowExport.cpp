@@ -14,6 +14,7 @@
 #include <plynth/core/ExportReady.h>
 #include <plynth/core/Exporter.h>
 #include <plynth/core/PlanSheet.h>
+#include <plynth/core/ProjectFiles.h>
 
 #include <QAction>
 #include <QDesktopServices>
@@ -35,6 +36,48 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
+// A text that changes whenever the file changes: its size and write time, or "none" when it is not there.
+QString fileStamp(const std::filesystem::path& file)
+{
+    std::error_code error;
+    const auto size = std::filesystem::file_size(file, error);
+    if (error)
+        return QStringLiteral("none");
+    const auto written = std::filesystem::last_write_time(file, error);
+    return QString::number(size) + QLatin1Char('@') +
+           QString::number(static_cast<qint64>(written.time_since_epoch().count()));
+}
+
+}
+
+// The project's export options, read again only when the file changed.
+plynth::ExportOptionsRead MainWindow::readExportOptionsNow() const
+{
+    if (!doc_.hasFolder())
+        return plynth::ExportOptionsRead{};
+    const std::filesystem::path file = doc_.folder() / plynth::pathFromUtf8(plynth::kExportOptionsFileName);
+    const QString stamp = QString::fromStdWString(doc_.folder().wstring()) + QLatin1Char('|') + fileStamp(file);
+    if (stamp != exportOptionsStamp_) {
+        exportOptions_ = plynth::readExportOptions(doc_.folder());
+        exportOptionsStamp_ = stamp;
+    }
+    return exportOptions_;
+}
+
+// The review of the export groups, worked out again only when the plan, the options or the last build changed.
+const plynth::ExportGroupReview& MainWindow::exportReviewNow()
+{
+    const std::filesystem::path build = plynth::buildFolder(doc_.folder());
+    const QString stamp = QString::fromStdWString(doc_.folder().wstring()) + QLatin1Char('|') +
+                          QString::number(planChanges_) + QLatin1Char('|') +
+                          fileStamp(doc_.folder() / plynth::pathFromUtf8(plynth::kExportOptionsFileName)) +
+                          QLatin1Char('|') + fileStamp(build / std::string(plynth::kBuiltPlanFileName)) +
+                          QLatin1Char('|') + fileStamp(build / "build.json");
+    if (stamp != reviewStamp_) {
+        review_ = plynth::reviewExportGroups(doc_.folder(), doc_.project());
+        reviewStamp_ = stamp;
+    }
+    return review_;
 }
 
 // The sentence that says why an export cannot start, or an empty text when it can: the first of core's export
@@ -49,7 +92,7 @@ QString MainWindow::exportNotice(bool* offerBuild) const
         return tr("Build the project first.");
     }
     if (doc_.project().settings.exportMode == plynth::ExportMode::Grouped) {
-        const plynth::ExportOptionsRead options = plynth::readExportOptions(doc_.folder());
+        const plynth::ExportOptionsRead options = readExportOptionsNow();
         if (!options.status.ok())
             return fromCore(options.status.message);
     }
@@ -171,8 +214,10 @@ void MainWindow::updateExportUi()
     state.project = &doc_.project();
     state.readOnly = doc_.isReadOnly();
     if (doc_.hasFolder()) {
-        const plynth::ExportOptionsRead options = plynth::readExportOptions(doc_.folder());
+        const plynth::ExportOptionsRead options = readExportOptionsNow();
         state.licensesEnabled = options.status.ok() && options.options.licenses.enabled;
+        if (options.status.ok())
+            state.plain = options.options.plain;
         const std::string stem = plynth::exportFileStem(doc_.project().settings.name);
         state.licensesFile = QString::fromStdWString(
             (plynth::exportFolder(doc_.folder()) / (stem + std::string(plynth::kLicensesJsonSuffix))).make_preferred().wstring());
@@ -181,12 +226,10 @@ void MainWindow::updateExportUi()
             state.optionsRepairable = options.status.code != plynth::ErrorCode::UnsupportedVersion;
         }
     }
-    plynth::ExportGroupReview review;
     if (doc_.hasFolder()) {
         // Every mode needs the review, because the guard checks the license switch and the repair with it too.
         state.projectFolder = doc_.folder();
-        review = plynth::reviewExportGroups(doc_.folder(), doc_.project());
-        state.review = &review;
+        state.review = &exportReviewNow();
     }
     connect(exportPanel_, &ExportPanel::refreshRequested, this, &MainWindow::updateExportUi, Qt::UniqueConnection);
     if (statusBar_ != nullptr)
