@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <tuple>
 
@@ -28,7 +29,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr std::string_view kExportLibraryTask = "export_library";
 constexpr std::string_view kDoneFileName = "export.json";
 constexpr std::string_view kMakingPrefix = ".making-";
 constexpr std::string_view kTexturePrefix = "T_";
@@ -506,53 +506,54 @@ void tagMaterialSet(ExportMaterialSet& set, FileHashes& hashes, const fs::path& 
     }
 }
 
-// What making one export gives back: the export, or a status and the warnings.
+// What finishing one export gives back: the export, or a status.
 struct MadeOne {
     Status status;
-    std::vector<BlenderWarning> warnings;
     LibraryExport made;
 };
 
-// Makes one export in a temporary folder of the cache and renames it into place.
-MadeOne makeOne(const LibraryExportRequest& request, FileHashes& hashes, const LibraryWanted& wanted, const std::string& key,
-                const std::string& variantName, const fs::path& finalFolder,
-                const std::function<void(const BlenderProgress&)>& onProgress, std::stop_token stop)
+// One export being made: its place in the request, its key and folders, and its job entry.
+struct Pending {
+    std::size_t index = 0;
+    std::string key;
+    std::string variantName;
+    fs::path finalFolder;
+    fs::path temp;
+    ExportInput input;
+};
+
+// Makes the temporary folder of one export in the cache and works out its job entry.
+Status startOne(const LibraryExportRequest& request, const LibraryWanted& wanted, Pending& pending)
+{
+    std::error_code ec;
+    pending.temp = pending.finalFolder.parent_path() / pathFromUtf8(std::string(kMakingPrefix) + pending.key);
+    fs::remove_all(pending.temp, ec);
+    fs::create_directories(pending.temp, ec);
+    if (ec) return fail(ErrorCode::CannotWrite, "The library cache folder " + pathToUtf8(pending.temp) + " could not be made.");
+    const Status made = makeInput(request, wanted, pending.variantName, pending.temp, pending.input);
+    if (!made.ok()) fs::remove_all(pending.temp, ec);
+    return made;
+}
+
+// Reads what Blender wrote for one export, writes its materials file and done marker and renames its temporary
+// folder into place.
+MadeOne finishOne(const LibraryExportRequest& request, FileHashes& hashes, const LibraryWanted& wanted, const Pending& pending,
+                  const Json& output)
 {
     MadeOne result;
     std::error_code ec;
-    const fs::path temp = finalFolder.parent_path() / pathFromUtf8(std::string(kMakingPrefix) + key);
     const auto giveUp = [&](Status status) {
-        fs::remove_all(temp, ec);
+        fs::remove_all(pending.temp, ec);
         result.status = std::move(status);
         return result;
     };
-    fs::remove_all(temp, ec);
-    fs::create_directories(temp, ec);
-    if (ec) return giveUp(fail(ErrorCode::CannotWrite, "The library cache folder " + pathToUtf8(temp) + " could not be made."));
-    ExportInput input;
-    if (const Status s = makeInput(request, wanted, variantName, temp, input); !s.ok()) return giveUp(s);
-
-    const std::string jobId = newJobId(wanted.id);
-    const fs::path work = temp.parent_path() / pathFromUtf8(std::string(kMakingPrefix) + key + "-work");
-    const Json job = makeBlenderJob(kExportLibraryTask, jobId, work / pathFromUtf8(kResultFileName), input.params);
-    const BlenderJobRun run = runBlenderJob(request.blender.executable, job, work, request.run, onProgress, stop);
-    const auto done = [&](Status status) {
-        fs::remove_all(work, ec);
-        return giveUp(std::move(status));
-    };
-    if (!run.status.ok()) return done(run.status);
-    const BlenderResultHeader header = readBlenderResultHeader(run.result, kExportLibraryTask, jobId);
-    if (!header.status.ok()) return done(header.status);
-    result.warnings = header.warnings;
-
     LibraryExport made;
     made.kind = wanted.kind;
     made.id = wanted.id;
-    made.key = key;
-    made.variant = variantName;
+    made.key = pending.key;
+    made.variant = pending.variantName;
     std::vector<std::string> textureNames;
     try {
-        const Json& output = run.result.at("output");
         if (output.contains("mesh_file") && output["mesh_file"].is_string()) made.meshFile = output["mesh_file"].get<std::string>();
         for (const Json& mesh : output.at("meshes")) {
             made.meshes.push_back(mesh.at("name").get<std::string>());
@@ -561,32 +562,97 @@ MadeOne makeOne(const LibraryExportRequest& request, FileHashes& hashes, const L
         }
         for (const Json& texture : output.at("texture_files")) textureNames.push_back(texture.at("file").get<std::string>());
     } catch (const Json::exception&) {
-        return done(fail(ErrorCode::BlenderFailed, "The library export of " + wanted.id + " gave an answer Plynth cannot read."));
+        return giveUp(fail(ErrorCode::BlenderFailed, "The library export of " + wanted.id + " gave an answer Plynth cannot read."));
     }
     if (wanted.kind == LibraryEntryKind::Asset && made.meshFile.empty()) {
-        return done(fail(ErrorCode::BlenderFailed, "The library export of " + wanted.id + " wrote no mesh file."));
+        return giveUp(fail(ErrorCode::BlenderFailed, "The library export of " + wanted.id + " wrote no mesh file."));
     }
 
+    const ExportInput& input = pending.input;
     ExportMaterialSet set = exportMaterialSet(input.built, {}, {}, textureNames, kTexturePrefix, request.library);
     std::map<std::string, std::string> materialKeys;
     for (const BuiltMaterial& m : input.built) {
         if (m.material.empty() || materialKeys.count(m.material)) continue;
         materialKeys[m.material] = keyWith(hashes, request.library, LibraryEntryKind::Material, m.material, {}, request.shaping, request.budget).key;
     }
-    tagMaterialSet(set, hashes, temp, key, materialKeys);
+    tagMaterialSet(set, hashes, pending.temp, pending.key, materialKeys);
     made.materialsFile = input.materialsStem + std::string(kExportMaterialsSuffix);
     const std::string text = exportMaterialsToJson(set, input.building).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
-    if (const Status written = fileio::writeAtomic(temp / pathFromUtf8(made.materialsFile), text); !written.ok()) return done(written);
-    made.folder = finalFolder;
-    if (const Status written = fileio::writeAtomic(temp / pathFromUtf8(kDoneFileName), doneJson(made, wanted.variant).dump(2) + "\n"); !written.ok()) {
-        return done(written);
+    if (const Status written = fileio::writeAtomic(pending.temp / pathFromUtf8(made.materialsFile), text); !written.ok()) return giveUp(written);
+    made.folder = pending.finalFolder;
+    if (const Status written = fileio::writeAtomic(pending.temp / pathFromUtf8(kDoneFileName), doneJson(made, wanted.variant).dump(2) + "\n");
+        !written.ok()) {
+        return giveUp(written);
     }
-    fs::remove_all(work, ec);
-    fs::remove_all(finalFolder, ec);
-    fs::rename(temp, finalFolder, ec);
-    if (ec) return giveUp(fail(ErrorCode::CannotWrite, "The library cache folder " + pathToUtf8(finalFolder) + " could not be made."));
+    fs::remove_all(pending.finalFolder, ec);
+    fs::rename(pending.temp, pending.finalFolder, ec);
+    if (ec) return giveUp(fail(ErrorCode::CannotWrite, "The library cache folder " + pathToUtf8(pending.finalFolder) + " could not be made."));
     result.made = std::move(made);
     return result;
+}
+
+// Makes every pending export in one Blender session (issue 172) and gives one status for each, in order. A
+// failed entry does not stop the others; a failed session fails them all. The warnings of the session are added.
+std::vector<Status> makeAll(const LibraryExportRequest& request, FileHashes& hashes, std::vector<Pending>& pending,
+                            std::vector<std::optional<LibraryExport>>& made, std::vector<BlenderWarning>& warnings,
+                            const std::function<void(const BlenderProgress&)>& onProgress, std::stop_token stop)
+{
+    std::vector<Status> out(pending.size());
+    if (pending.empty()) return out;
+    std::error_code ec;
+    const std::string jobId = newJobId("library");
+    const fs::path work = pending.front().temp.parent_path() / pathFromUtf8(std::string(kMakingPrefix) + pending.front().key + "-work");
+    Json entries = Json::array();
+    for (const Pending& p : pending) entries.push_back(p.input.params);
+    const Json job = makeBlenderJob(kExportLibraryManyTask, jobId, work / pathFromUtf8(kResultFileName), Json{{"entries", std::move(entries)}});
+    // Each entry keeps the time a job of its own had.
+    BlenderRunOptions options = request.run;
+    options.timeout = request.run.timeout * static_cast<long long>(pending.size());
+    const BlenderJobRun run = runBlenderJob(request.blender.executable, job, work, options, onProgress, stop);
+    Status session = run.status;
+    const Json* list = nullptr;
+    if (session.ok()) {
+        const BlenderResultHeader header = readBlenderResultHeader(run.result, kExportLibraryManyTask, jobId);
+        session = header.status;
+        warnings.insert(warnings.end(), header.warnings.begin(), header.warnings.end());
+        if (session.ok()) {
+            const Json& output = run.result["output"];
+            if (output.contains("entries") && output["entries"].is_array() && output["entries"].size() == pending.size()) {
+                list = &output["entries"];
+            } else {
+                session = fail(ErrorCode::BlenderFailed, "The library export gave an answer Plynth cannot read.");
+            }
+        }
+    }
+    for (std::size_t i = 0; i < pending.size(); ++i) {
+        const LibraryWanted& wanted = request.wanted[pending[i].index];
+        if (!session.ok()) {
+            out[i] = session;
+            fs::remove_all(pending[i].temp, ec);
+            continue;
+        }
+        const Json& entry = (*list)[i];
+        if (!entry.is_object() || entry.value("id", std::string()) != wanted.id || !entry.value("ok", false)) {
+            std::string message = "The library export of " + wanted.id + " gave an answer Plynth cannot read.";
+            if (entry.is_object() && entry.contains("error") && entry["error"].is_object() && entry["error"].contains("message") &&
+                entry["error"]["message"].is_string()) {
+                message = entry["error"]["message"].get<std::string>();
+            }
+            out[i] = fail(ErrorCode::BlenderFailed, message);
+            fs::remove_all(pending[i].temp, ec);
+            continue;
+        }
+        if (!entry.contains("output") || !entry["output"].is_object()) {
+            out[i] = fail(ErrorCode::BlenderFailed, "The library export of " + wanted.id + " gave an answer Plynth cannot read.");
+            fs::remove_all(pending[i].temp, ec);
+            continue;
+        }
+        MadeOne one = finishOne(request, hashes, wanted, pending[i], entry["output"]);
+        out[i] = one.status;
+        if (one.status.ok()) made[pending[i].index] = std::move(one.made);
+    }
+    fs::remove_all(work, ec);
+    return out;
 }
 
 // The cached export folder of one key.
@@ -717,39 +783,66 @@ Json libraryManifestToJson(const std::vector<LibraryExport>& exports, const std:
     return json;
 }
 
-// Makes sure every wanted entry has its cached export.
+// Makes sure every wanted entry has its cached export. The missing ones are made in one Blender session. As
+// before, the first entry that fails stops the outcome there: its status is the outcome's, and the exports listed
+// are those before it.
 LibraryExportOutcome prepareLibraryExports(const LibraryExportRequest& request, const std::function<void(const BlenderProgress&)>& onProgress,
                                            std::stop_token stop)
 {
     LibraryExportOutcome outcome;
     FileHashes hashes(request.library);
-    for (const LibraryWanted& wanted : request.wanted) {
+    std::vector<std::optional<LibraryExport>> made(request.wanted.size());
+    std::vector<Pending> pending;
+    std::size_t stopAt = request.wanted.size();
+    Status stopStatus;
+    for (std::size_t i = 0; i < request.wanted.size(); ++i) {
+        const LibraryWanted& wanted = request.wanted[i];
         if (stop.stop_requested()) {
-            outcome.status = fail(ErrorCode::Cancelled, "The library export was stopped.");
+            stopAt = i;
+            stopStatus = fail(ErrorCode::Cancelled, "The library export was stopped.");
             break;
         }
         const LibraryKey key = keyWith(hashes, request.library, wanted.kind, wanted.id, wanted.variant, request.shaping, request.budget);
         if (!key.status.ok()) {
-            outcome.status = key.status;
+            stopAt = i;
+            stopStatus = key.status;
             break;
         }
-        const std::string variantName = wanted.kind == LibraryEntryKind::Asset ? libraryVariantName(wanted.variant) : std::string();
-        const fs::path folder = exportFolder(request.library, request.link, wanted.kind, wanted.id, key.key);
+        Pending one;
+        one.index = i;
+        one.key = key.key;
+        one.variantName = wanted.kind == LibraryEntryKind::Asset ? libraryVariantName(wanted.variant) : std::string();
+        one.finalFolder = exportFolder(request.library, request.link, wanted.kind, wanted.id, key.key);
         if (request.reuse) {
-            if (std::optional<LibraryExport> cached = readDone(folder)) {
-                outcome.exports.push_back(std::move(*cached));
+            if (std::optional<LibraryExport> cached = readDone(one.finalFolder)) {
+                made[i] = std::move(cached);
                 ++outcome.reused;
                 continue;
             }
         }
-        MadeOne one = makeOne(request, hashes, wanted, key.key, variantName, folder, onProgress, stop);
-        outcome.warnings.insert(outcome.warnings.end(), one.warnings.begin(), one.warnings.end());
-        if (!one.status.ok()) {
-            outcome.status = one.status;
+        if (const Status started = startOne(request, wanted, one); !started.ok()) {
+            stopAt = i;
+            stopStatus = started;
             break;
         }
-        outcome.exports.push_back(std::move(one.made));
-        ++outcome.made;
+        pending.push_back(std::move(one));
+    }
+    const std::vector<Status> statuses = makeAll(request, hashes, pending, made, outcome.warnings, onProgress, stop);
+    std::vector<std::optional<Status>> failed(request.wanted.size());
+    for (std::size_t k = 0; k < pending.size(); ++k) {
+        if (statuses[k].ok()) ++outcome.made;
+        else failed[pending[k].index] = statuses[k];
+    }
+    for (std::size_t i = 0; i < request.wanted.size(); ++i) {
+        if (i == stopAt) {
+            outcome.status = stopStatus;
+            break;
+        }
+        if (failed[i]) {
+            outcome.status = *failed[i];
+            break;
+        }
+        if (made[i]) outcome.exports.push_back(std::move(*made[i]));
     }
     hashes.save();
     return outcome;

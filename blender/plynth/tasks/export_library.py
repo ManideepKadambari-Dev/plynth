@@ -210,28 +210,34 @@ def write_textures(params, plan, small):
 
 # Exports one library asset as one variant, or one library material, into the output folder.
 def run(ctx):
+    export_one(ctx, progress)
+
+
+# Does the work of one library export, telling each step to report. export_library_many runs this for each of its
+# entries with its own report.
+def export_one(ctx, report):
     registry.discover(profiles_package)
     params = ctx.params
     check_params(params)
     os.makedirs(params["output_folder"], exist_ok=True)
     clear_scene()
-    progress("scene", 1, len(STEPS), STEPS[0][1])
+    report("scene", 1, len(STEPS), STEPS[0][1])
     ctx.output = {"mesh_file": None, "meshes": [], "texture_files": []}
     if params["kind"] == "material":
         base = pascal(params["id"]) or sanitize(params["id"])
         mat = made_material(base, params["maps"], None)
         plan = {base: {"material": mat, "entry": {"asset": None, "material": params["id"]}, "base": None}}
-        progress("textures", 2, len(STEPS), STEPS[1][1])
+        report("textures", 2, len(STEPS), STEPS[1][1])
         ctx.output["texture_files"] = write_textures(params, plan, False)
         return
 
     target = bpy.data.collections.new("Library")
     bpy.context.scene.collection.children.link(target)
     obj, plan, translucent = asset_object(params, target)
-    progress("textures", 2, len(STEPS), STEPS[1][1])
+    report("textures", 2, len(STEPS), STEPS[1][1])
     ctx.output["texture_files"] = write_textures(params, plan, small_flag(obj, params["texture_budget"]))
 
-    progress("mesh", 3, len(STEPS), STEPS[2][1])
+    report("mesh", 3, len(STEPS), STEPS[2][1])
     main, glass = split_meshes.split_translucent(obj, translucent, "%s_%s" % (params["mesh_name"], GLASS_WORD))
     objects = [o for o in (main, glass) if o is not None]
     written = []

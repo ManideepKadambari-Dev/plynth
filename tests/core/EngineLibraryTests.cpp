@@ -1,9 +1,12 @@
+#include "FakeBlender.h"
 #include "TestSupport.h"
 
+#include <plynth/core/EditSession.h>
 #include <plynth/core/EngineLibrary.h>
 #include <plynth/core/EngineLink.h>
 #include <plynth/core/EngineLibrarySend.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/catalog/MaterialInfo.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
@@ -309,4 +312,125 @@ TEST_CASE("the engine clean step leaves a dry run alone and keeps what a link ca
     const LibraryCacheClean again = cleanEngineLibraryCache(f.library, project, false);
     CHECK(again.removed == 0);
     CHECK(again.kept == 1);
+}
+
+namespace {
+
+// Writes a valid library material with one base colour picture into the fixture's library.
+void writeLibraryMaterial(const Fixture& f, const std::string& id)
+{
+    const fs::path folder = f.library.materialItems / id;
+    writeText(folder / "textures" / "base_color.png", "picture of " + id);
+    MaterialInfo info;
+    info.id = id;
+    info.name = id;
+    info.groups = {"wall"};
+    info.tags = {"test"};
+    info.materialClass = MaterialClass::Brick;
+    info.license = "own_work";
+    info.source = {"texture_set", id, *parseSessionTime("2026-12-08T10:00:00Z")};
+    info.tileSize = {1.0, 1.0};
+    info.maps.baseColor = {"textures/base_color.png", MapOrigin::File, "base.png"};
+    requireOk(writeMaterialInfo(folder / "info.json", info));
+}
+
+// A request for the library materials given, run by the fake Blender.
+LibraryExportRequest manyRequest(const Fixture& f, const std::vector<std::string>& ids)
+{
+    LibraryExportRequest request;
+    request.library = f.library;
+    request.link = "unreal";
+    request.shaping.packOrm = true;
+    request.blender = inspectBlender(makeFakeBlender(f.dir.path() / "blender", "5.2.0", "ok"));
+    request.run.scriptsFolder = makeFakeScripts(f.dir.path() / "scripts");
+    for (const std::string& id : ids) request.wanted.push_back(LibraryWanted{LibraryEntryKind::Material, id, {}});
+    return request;
+}
+
+// The tasks of the jobs the fake Blender ran, in order.
+std::vector<std::string> fakeTasks(const Fixture& f)
+{
+    std::vector<std::string> out;
+    std::ifstream in(f.dir.path() / "blender" / "fake_jobs.log");
+    for (std::string line; std::getline(in, line);) {
+        const nlohmann::json job = nlohmann::json::parse(line, nullptr, false);
+        if (job.is_object() && job.contains("task")) out.push_back(job["task"].get<std::string>());
+    }
+    return out;
+}
+
+// The names in a folder and below it that start with the temporary prefix.
+std::vector<std::string> makingFolders(const fs::path& root)
+{
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = pathToUtf8(it->path().filename());
+        if (name.rfind(".making-", 0) == 0) out.push_back(name);
+    }
+    return out;
+}
+
+}
+
+TEST_CASE("every missing library export is made in one Blender session, in the order wanted", "[core][enginelibrary]")
+{
+    IsolatedUser user("lib-many-user");
+    Fixture f("lib-many");
+    writeLibraryMaterial(f, "oak_planks");
+    writeLibraryMaterial(f, "slate_tiles");
+    const LibraryExportRequest request = manyRequest(f, {"oak_planks", "slate_tiles"});
+    const LibraryExportOutcome first = prepareLibraryExports(request);
+    requireOk(first.status);
+    CHECK(first.made == 2);
+    CHECK(first.reused == 0);
+    REQUIRE(first.exports.size() == 2);
+    CHECK(first.exports[0].id == "oak_planks");
+    CHECK(first.exports[1].id == "slate_tiles");
+    for (const LibraryExport& e : first.exports) {
+        CHECK(fs::is_regular_file(e.folder / "export.json"));
+        CHECK(fs::is_regular_file(e.folder / e.materialsFile));
+    }
+    CHECK(fakeTasks(f) == std::vector<std::string>{"export_library_many"});
+    CHECK(makingFolders(f.library.root).empty());
+
+    const LibraryExportOutcome again = prepareLibraryExports(request);
+    requireOk(again.status);
+    CHECK(again.made == 0);
+    CHECK(again.reused == 2);
+    CHECK(fakeTasks(f).size() == 1);
+}
+
+TEST_CASE("a failed library export ends the outcome at it, and the exports made beside it are kept", "[core][enginelibrary]")
+{
+    IsolatedUser user("lib-many-fail-user");
+    Fixture f("lib-many-fail");
+    writeLibraryMaterial(f, "broken_stone");
+    writeLibraryMaterial(f, "oak_planks");
+    const LibraryExportOutcome out = prepareLibraryExports(manyRequest(f, {"broken_stone", "oak_planks"}));
+    REQUIRE_FALSE(out.status.ok());
+    CHECK(out.status.code == ErrorCode::BlenderFailed);
+    CHECK(out.status.message.find("broken_stone") != std::string::npos);
+    CHECK(out.exports.empty());
+    CHECK(makingFolders(f.library.root).empty());
+
+    const LibraryExportOutcome next = prepareLibraryExports(manyRequest(f, {"oak_planks"}));
+    requireOk(next.status);
+    CHECK(next.reused == 1);
+    CHECK(next.made == 0);
+}
+
+TEST_CASE("a Blender session that fails fails every export it was making and leaves no temporary folder", "[core][enginelibrary]")
+{
+    IsolatedUser user("lib-many-crash-user");
+    Fixture f("lib-many-crash");
+    writeLibraryMaterial(f, "oak_planks");
+    writeLibraryMaterial(f, "slate_tiles");
+    LibraryExportRequest request = manyRequest(f, {"oak_planks", "slate_tiles"});
+    std::ofstream(f.dir.path() / "blender" / "fake_mode.txt") << "fail";
+    const LibraryExportOutcome out = prepareLibraryExports(request);
+    CHECK_FALSE(out.status.ok());
+    CHECK(out.made == 0);
+    CHECK(out.exports.empty());
+    CHECK(makingFolders(f.library.root).empty());
 }
