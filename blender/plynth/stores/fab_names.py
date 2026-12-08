@@ -116,6 +116,18 @@ def resolution_of(filename):
     return max(found) if found else None
 
 
+# Returns the LOD number a file name carries (Rock_Normal_LOD5.png and Rock_LOD_2.fbx give 5 and 2), or None.
+def lod_of(filename):
+    parts = words(filename)
+    for position, part in enumerate(parts):
+        found = re.fullmatch(r"lod(\d+)", part)
+        if found:
+            return int(found.group(1))
+        if part == "lod" and position + 1 < len(parts) and parts[position + 1].isdigit():
+            return int(parts[position + 1])
+    return None
+
+
 # Says what a file name means: (kind, convention, rank, index). kind is as in names.classify with the Fab
 # words added; rank is 0 for a word that is only a stand in (diffuse beside basecolor) and 1 otherwise; index
 # is the position of the channel word among the words, or None. A bent normal map is ignored.
