@@ -8,7 +8,7 @@ from ..registry import step
 @step("cleanup", 110, "import_failed")
 def run(ctx):
     for path in ue.list_folder(ctx.content_path):
-        if path in ctx.expected:
+        if path in ctx.expected or kept_for_parts(ctx, path):
             continue
         asset = ue.load(path)
         if asset is None or ue.get_tag(asset, ue.TAG_BUILDING) != ctx.building:
@@ -39,3 +39,11 @@ def changed_by_user(ctx, asset):
     if not ue.get_tag(asset, instance_state.TAG_VALUES):
         return False
     return instance_state.user_edited(ctx, asset)
+
+
+# True for an asset of the parts that a shell send leaves alone: the moving pieces and their Blueprint, which only
+# a parts send makes again.
+def kept_for_parts(ctx, path):
+    if ctx.send_parts():
+        return False
+    return path.startswith(ctx.openings_folder + "/") or path.startswith(ctx.blueprints_folder + "/")

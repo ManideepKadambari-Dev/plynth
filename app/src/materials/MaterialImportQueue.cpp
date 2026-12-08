@@ -37,6 +37,19 @@ MaterialImportQueue::~MaterialImportQueue()
 }
 
 // Adds an import with the fields the request holds.
+// Repeats an import that stopped for missing images with allowMissingImages set.
+void MaterialImportQueue::importAnyway(int id)
+{
+    const auto found = std::find_if(items_.begin(), items_.end(), [id](const MaterialQueueItem& item) { return item.id == id; });
+    if (found == items_.end() || !found->missingImages || found->kind != MaterialQueueItem::Kind::Import)
+        return;
+    plynth::MaterialImportRequest request = found->request;
+    const QString origin = found->origin;
+    request.allowMissingImages = true;
+    cancel(id);
+    enqueueImport(request, origin);
+}
+
 int MaterialImportQueue::enqueueImport(const plynth::MaterialImportRequest& request, const QString& origin)
 {
     MaterialQueueItem item;
@@ -225,6 +238,7 @@ void MaterialImportQueue::onDone(int id, const plynth::MaterialImportOutcome& ou
     found->stage = tr("Failed");
     found->message = fromCore(outcome.status.message);
     found->workFolder = QString::fromStdWString(outcome.keptWorkFolder.wstring());
+    found->missingImages = !outcome.missingImages.empty();
     const QString message = found->message;
     emit itemsChanged();
     emit finished(false, QString(), message, false, true, origin);

@@ -23,6 +23,7 @@
 #include "plynth/core/catalog/StairAssetInfo.h"
 
 #include "PlanRingClean.h"
+#include "catalog/MapExtras.h"
 #include "parts/RoofCuts.h"
 
 #include <algorithm>
@@ -2513,6 +2514,23 @@ Json surfaceUvsJson(const Plan& plan, const std::filesystem::path& projectFolder
     return out;
 }
 
+// Adds the extra maps of an asset or library material to its job entry: their keys in maps, and the entry's
+// "surface". Writes nothing when there are none.
+void addExtraMaps(Json& maps, Json& entry, const std::map<MapChannel, std::filesystem::path>& extra,
+                  const MaterialSurface& surface)
+{
+    if (extra.empty()) return;
+    for (const MapChannel channel : extraMapChannels()) {
+        const auto found = extra.find(channel);
+        if (found != extra.end() && !found->second.empty()) maps[std::string(mapChannelName(channel))] = absolutePath(found->second);
+    }
+    Json numbers = mapextras::surfaceToJson(surface, [&](MapChannel channel) {
+        const auto found = extra.find(channel);
+        return found != extra.end() && !found->second.empty();
+    });
+    if (!numbers.is_null()) entry["surface"] = std::move(numbers);
+}
+
 }
 
 // Makes the build job.
@@ -2556,6 +2574,7 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
             maps["occlusion"] = m.occlusion.empty() ? Json(nullptr) : Json(absolutePath(m.occlusion));
             Json material = Json::object();
             material["name"] = m.name;
+            addExtraMaps(maps, material, m.extraMaps, m.surface);
             material["maps"] = std::move(maps);
             assetMaterials.push_back(std::move(material));
         }
@@ -2580,6 +2599,7 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
         material["tile_size"] = std::move(tile);
         if (m.uvOffset) material["uv_offset"] = Json::array({(*m.uvOffset)[0], (*m.uvOffset)[1]});
         if (m.uvRotation) material["uv_rotation"] = *m.uvRotation;
+        addExtraMaps(maps, material, m.extraMaps, m.surface);
         material["maps"] = std::move(maps);
         materialList.push_back(std::move(material));
     }

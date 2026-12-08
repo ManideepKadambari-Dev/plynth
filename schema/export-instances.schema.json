@@ -10,7 +10,7 @@
     "format": { "const": "plynth-export-instances" },
     "version": { "const": 1 },
     "building": { "description": "exportFileStem of the project name.", "type": "string", "minLength": 1 },
-    "file": { "description": "The instances FBX, next to this file.", "type": "string", "pattern": "^[A-Za-z0-9_.-]+_Instances\\.fbx$" },
+    "file": { "description": "The instances FBX, next to this file. A parts file (issue 169) has none of its own: it names the Parts FBX or the instances FBX it was made with.", "type": "string", "pattern": "^[A-Za-z0-9_.-]+_(Instances|Parts)\\.fbx$" },
     "frame": {
       "description": "The frame of every matrix: the building's, as in building.blend. An engine converts it as its FBX import converts the files.",
       "type": "object",
@@ -30,7 +30,17 @@
         "properties": {
           "mesh": { "description": "The mesh name in the instances file.", "type": "string", "pattern": "^[A-Za-z0-9_]+$" },
           "asset": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-          "kind": { "enum": ["item", "door", "window", "dressing", "railing"] },
+          "kind": { "description": "stair, railing and part are written by the parts file (issue 169).", "enum": ["item", "door", "window", "dressing", "railing", "stair", "part"] },
+          "library": {
+            "description": "Issue 169: set in a parts file. The mesh is then the shared mesh of the library asset, and every placement is a slot.",
+            "type": "object",
+            "required": ["asset", "variant"],
+            "additionalProperties": false,
+            "properties": {
+              "asset": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "variant": { "description": "The variant name; empty for the plain asset.", "type": "string" }
+            }
+          },
           "mirrored": { "description": "The asset mirrored on its own X axis, used by mirrored placements.", "type": "boolean" },
           "slots": { "type": "integer", "minimum": 0 },
           "triangles": { "type": "integer", "minimum": 0 },

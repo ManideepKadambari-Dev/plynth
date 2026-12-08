@@ -5,11 +5,12 @@ import time
 import bpy
 import numpy as np
 
-from . import Step
+from . import Step, compare_look
 from .. import registry, shading
 from ..jobs import WorkerError
-from ..materials import CHANNELS, ImageMissing, read_pixels, read_size, to_bytes, write_png
-from ..materials import bakers, coordinates
+from ..materials import CHANNELS, EXTRA_CHANNELS, ImageMissing, read_pixels, read_size, to_bytes, write_png
+from ..materials import bakers, coordinates, extras, missing
+from ..materials.extras import SURFACE_MAP
 from ..materials.bakers import eevee_surface
 from ..materials.sources import blend
 from ..registry import CLEANUP_STEPS
@@ -169,12 +170,16 @@ def default_plan(material, channel):
 
 # Returns the plan of a channel for a bake over the model's surface: a node reference marked for the surface baker
 # when anything feeds the channel, or the plan itself when it is a plain value or colour.
-def surface_plan(material, channel, plan, principled):
+def surface_plan(material, channel, plan, principled, sockets):
     if plan.kind in ("value", "color"):
         return plan
     if plan.kind == "node":
         return plan._replace(node=dict(plan.node, surface=True))
-    socket = principled.inputs[blend.SOCKETS[channel]]
+    socket = sockets.get(channel)
+    if socket is None and channel in blend.SOCKETS:
+        socket = principled.inputs[blend.SOCKETS[channel]]
+    if socket is None:
+        return plan
     found = blend.resolve_link(socket)
     if found is None:
         return plan
@@ -197,7 +202,7 @@ def wants_surface(material, plans):
 # Gives the material's objects the UV map PlynthBake and returns the plans of all its channels laid out in it, or
 # None when the material needs no surface bake or could not be unwrapped (the reason is then added to reasons). Every
 # channel of the material must use the same layout, so images and values that were copied over are drawn again.
-def plan_surface(ctx, material, plans, reasons):
+def plan_surface(ctx, material, plans, reasons, sockets):
     if not ctx.params.get("surface_bake", False) or not wants_surface(material, plans):
         return None
     try:
@@ -208,7 +213,7 @@ def plan_surface(ctx, material, plans, reasons):
     ctx.state.setdefault("surface_layouts", {})[material.name] = layout
     ctx.state.setdefault("uv_maps", {})[material.name] = eevee_surface.UV_NAME
     principled = principled_of(material)
-    converted = {channel: surface_plan(material, channel, plan, principled) for channel, plan in plans.items()}
+    converted = {channel: surface_plan(material, channel, plan, principled, sockets) for channel, plan in plans.items()}
     normal = plans.get("normal")
     if normal is not None and normal.kind in ("file", "directx"):
         reasons.append("its normal map keeps the directions of the model's own UV layout")
@@ -233,8 +238,15 @@ def make_material_maps(ctx, material, key, glass=None):
     plans = plans_of(ctx, material, output, glass)
     reasons = []
     surface = False
+    numbers, not_exact = {}, []
     if plans is not None:
-        laid_out = plan_surface(ctx, material, plans, reasons)
+        found, sockets, numbers, not_exact = extras.capture(ctx, material, principled_of(material), output)
+        plans.update(found)
+        hints = ctx.state.get("import_hints", {}).get(material.name) or {}
+        not_exact = list(dict.fromkeys(not_exact + list(hints.get("not_exact", []))))
+        if hints.get("occlusion") and "occlusion" not in plans:
+            plans["occlusion"] = blend.ChannelPlan("occlusion", "file", hints["occlusion"], None, None)
+        laid_out = plan_surface(ctx, material, plans, reasons, sockets)
         if laid_out is not None:
             plans, surface = laid_out, True
     if plans is None:
@@ -243,7 +255,7 @@ def make_material_maps(ctx, material, key, glass=None):
         if glass is not None:
             plans["opacity"] = blend.ChannelPlan("opacity", "value", None, GLASS_OPACITY, None)
     maps = {}
-    for channel in CHANNELS:
+    for channel in CHANNELS + tuple(c for c in EXTRA_CHANNELS if c in plans):
         plan = plans.get(channel)
         entry = None
         if plan is not None:
@@ -269,12 +281,18 @@ def make_material_maps(ctx, material, key, glass=None):
             if channel == "opacity" and entry and plan.kind != "value" and is_black(folder, entry):
                 entry, reason = opacity_fallback(ctx, plans, folder, entry)
                 reasons.append(reason)
+        if channel in EXTRA_CHANNELS and not entry:
+            continue
         maps[channel] = dict(entry) if entry else dict(NONE_ENTRY)
         if entry:
             maps[channel]["file"] = "%s/%s/%s" % (MAPS_FOLDER, key, os.path.basename(entry["file"]))
     if reasons:
         ctx.warn("material_approximated", "%s looks different as maps: %s." % (
             material.name, "; ".join(dict.fromkeys(reasons))))
+    numbers = {key: value for key, value in numbers.items() if SURFACE_MAP[key] in maps}
+    if not_exact:
+        ctx.warn("material_not_exact", "%s is not exact as maps: %s." % (material.name, ", ".join(not_exact)))
+    ctx.state.setdefault("map_extras", {})[material.name] = {"surface": numbers, "not_exact": not_exact}
     return maps
 
 
@@ -349,7 +367,8 @@ def remember_scene():
         target = getattr(scene, holder)
         saved.extend((target, name, getattr(target, name)) for name in names)
     saved.append((scene.eevee, "taa_render_samples", getattr(scene.eevee, "taa_render_samples", None)))
-    world, camera = scene.world, scene.camera
+    world = scene.world.name if scene.world is not None else None
+    camera = scene.camera.name if scene.camera is not None else None
 
     def restore():
         for target, name, value in saved:
@@ -358,15 +377,15 @@ def remember_scene():
                     setattr(target, name, value)
             except (AttributeError, TypeError, RuntimeError):
                 pass
-        scene.world = world if world is not None and world.name in bpy.data.worlds else None
-        scene.camera = camera if camera is not None and camera.name in bpy.data.objects else None
+        scene.world = bpy.data.worlds.get(world) if world is not None else None
+        scene.camera = bpy.data.objects.get(camera) if camera is not None else None
     return restore
 
 
 # Rebuilds a material from its maps in textures/maps/. Saving asset.blend makes the image paths relative.
-def rebuild_material(output, material, maps, uv_map=None):
+def rebuild_material(output, material, maps, uv_map=None, surface=None):
     paths = {channel: absolute(output, entry) for channel, entry in maps.items() if entry["file"]}
-    shading.apply_maps(material, paths, uv_map)
+    shading.apply_maps(material, paths, uv_map, surface or None)
 
 
 # Lists the image files the rebuilt materials use, relative to the output folder, and deletes the copies of
@@ -390,6 +409,9 @@ def run(ctx):
     output = ctx.params["output_folder"]
     ctx.state["material_maps"] = []
     started = time.monotonic()
+    materials = [bpy.data.materials[name] for name in ctx.state.get("materials", []) if name in bpy.data.materials]
+    missing.handle(ctx, materials)
+    compare_look.snapshot(ctx)
     restore = remember_scene()
     used = set()
     made = []
@@ -405,7 +427,8 @@ def run(ctx):
     for material, key, maps, glass in made:
         uv_map = ctx.state.get("uv_maps", {}).get(material.name)
         try:
-            rebuild_material(output, material, maps, uv_map)
+            extra = ctx.state.get("map_extras", {}).get(material.name, {})
+            rebuild_material(output, material, maps, uv_map, extra.get("surface"))
             if glass is not None:
                 keep_glass(material, glass)
             previews = {channel: preview_entry(output, key, channel, entry) for channel, entry in maps.items()}
@@ -414,6 +437,10 @@ def run(ctx):
         entry = {"name": material.name, "maps": maps, "preview_maps": previews}
         if uv_map:
             entry["uv_map"] = uv_map
+        if extra.get("surface"):
+            entry["surface"] = extra["surface"]
+        if extra.get("not_exact"):
+            entry["not_exact"] = extra["not_exact"]
         ctx.state["material_maps"].append(entry)
     bpy.data.orphans_purge(do_recursive=True)
     update_textures(ctx)

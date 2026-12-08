@@ -36,7 +36,19 @@
         "metallic": { "type": "string", "minLength": 1 },
         "opacity": { "type": "string", "minLength": 1 },
         "occlusion": { "type": "string", "minLength": 1 },
-        "height": { "description": "A height map. Listed so the set says what it holds; the build does not use it yet.", "type": "string", "minLength": 1 }
+        "height": { "description": "A height map. Issue 167: imported like the other extra channels.", "type": "string", "minLength": 1 },
+        "emission": { "type": "string", "minLength": 1 },
+        "specular": { "type": "string", "minLength": 1 },
+        "specular_tint": { "type": "string", "minLength": 1 },
+        "transmission": { "type": "string", "minLength": 1 },
+        "subsurface": { "type": "string", "minLength": 1 },
+        "subsurface_radius": { "type": "string", "minLength": 1 },
+        "sheen": { "type": "string", "minLength": 1 },
+        "sheen_tint": { "type": "string", "minLength": 1 },
+        "sheen_roughness": { "type": "string", "minLength": 1 },
+        "coat": { "type": "string", "minLength": 1 },
+        "coat_roughness": { "type": "string", "minLength": 1 },
+        "coat_normal": { "type": "string", "minLength": 1 }
       }
     },
     "values": {
@@ -47,7 +59,14 @@
         "roughness": { "$ref": "#/definitions/unit" },
         "metallic": { "$ref": "#/definitions/unit" },
         "opacity": { "$ref": "#/definitions/unit" },
-        "occlusion": { "$ref": "#/definitions/unit" }
+        "occlusion": { "$ref": "#/definitions/unit" },
+        "emission_strength": { "description": "Issue 167: Blender's Emission Strength.", "type": "number", "minimum": 0, "maximum": 1000 },
+        "height_scale": { "description": "Metres between black and white of the height map.", "type": "number", "minimum": 0, "maximum": 100 },
+        "height_midlevel": { "$ref": "#/definitions/unit" },
+        "displacement": { "enum": ["bump", "displacement", "both"] },
+        "ior": { "type": "number", "minimum": 1, "maximum": 100 },
+        "subsurface_scale": { "description": "Metres, the radius map's 1.0.", "type": "number", "minimum": 0, "maximum": 100 },
+        "coat_ior": { "type": "number", "minimum": 1, "maximum": 100 }
       }
     },
     "base_color_value": {

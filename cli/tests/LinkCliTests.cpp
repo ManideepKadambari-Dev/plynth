@@ -571,7 +571,7 @@ TEST_CASE("pack materials off sends no textures and grouped on sends every group
     CHECK(sent.answer.at("result").at("grouped") == true);
     const nlohmann::json job = flat.script.job();
     CHECK(job.at("pack_materials") == false);
-    CHECK(job.at("version") == 2);
+    CHECK(job.at("version") == 3);
     CHECK(job.at("materials_file").is_null());
     CHECK(job.at("meshes").size() > 1);
 }
@@ -749,7 +749,7 @@ TEST_CASE("the link sends the materials file by name and reports the slots kept 
     const auto sent = flat.send({"--self-check", "--swap-probe", "Wall_w1_Left"});
     REQUIRE(sent.exitCode == kExitOk);
     const nlohmann::json job = flat.script.job();
-    CHECK(job.at("version") == 2);
+    CHECK(job.at("version") == 3);
     REQUIRE(job.at("materials_file").is_string());
     CHECK(job.at("materials_file").get<std::string>().ends_with("_materials.json"));
     CHECK(job.at("checks").at("swap_probe") == "Wall_w1_Left");

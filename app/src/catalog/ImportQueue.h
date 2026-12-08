@@ -35,6 +35,7 @@ struct QueueItem {
     QString message;     // the failure, in plain words
     QString workFolder;  // set when a Blender failure kept its work folder for the log
     bool pickable = false; // the importer listed several models, so the user can pick one and try again
+    bool missingImages = false; // the import stopped because images were missing: offer Import anyway
     QString origin;      // the id of the source card in the Sources window that started it, empty otherwise
     plynth::ImportRequest request;
     std::filesystem::path entry;
@@ -76,6 +77,8 @@ public:
     void cancel(int id);
     // Removes a failed item from the list.
     void dismiss(int id);
+    // Repeats a failed import that stopped for missing images, going on with a neutral colour for them.
+    void importAnyway(int id);
 
 signals:
     void itemsChanged();

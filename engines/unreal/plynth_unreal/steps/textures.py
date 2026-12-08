@@ -7,7 +7,7 @@ from ..registry import step
 
 
 # Imports each texture of the materials file into Textures/ with the compression and sRGB of its channel.
-@step("textures", 50, "material_failed", applies=lambda ctx: ctx.pack)
+@step("textures", 50, "material_failed", applies=lambda ctx: ctx.pack and ctx.job["library"] is None)
 def run(ctx):
     if ctx.texture_list:
         ue.make_folder(ctx.textures_folder)

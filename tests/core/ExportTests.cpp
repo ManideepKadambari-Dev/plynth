@@ -44,6 +44,7 @@ struct ExportFixture {
         blenderFolder = tmp.path() / "blender";
         const fs::path exe = makeFakeBlender(blenderFolder, "5.2.0", mode);
         request.projectFolder = projectFolder;
+        request.reuse = false;
         request.project = squareProjectWithWalls();
         request.project.settings.name = "Square";
         request.blender = inspectBlender(exe);
@@ -73,7 +74,9 @@ struct ExportFixture {
     {
         std::set<std::string> names;
         std::error_code ec;
-        for (const auto& entry : fs::directory_iterator(exportDir(), ec)) names.insert(entry.path().filename().string());
+        for (const auto& entry : fs::directory_iterator(exportDir(), ec)) {
+            if (entry.path().filename() != "export-prints.json") names.insert(entry.path().filename().string());
+        }
         return names;
     }
 

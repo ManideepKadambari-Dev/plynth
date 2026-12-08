@@ -283,9 +283,9 @@ def document(materials, slots):
 # Returns a job of version 2 with a source folder that exists, for the given overrides.
 def job(source_folder, **changes):
     value = {
-        "format": "plynth-unreal-job", "version": 2, "job_id": "link-0123abcd", "plynth_version": "0.3.0",
+        "format": "plynth-unreal-job", "version": 3, "job_id": "link-0123abcd", "plynth_version": "0.3.0",
         "building": "House", "project_folder": "C:/Plynth/House", "content_path": "/Game/Plynth/House",
-        "source_folder": source_folder, "pack_materials": True, "grouped": False,
+        "source_folder": source_folder, "pack_materials": True, "grouped": False, "send": "all", "library": None, "parts": None,
         "meshes": [{"group": "walls", "file": "House.fbx", "actor": "House",
                     "assets": [{"asset": "SM_House", "translucent": False}]}],
         "instances": None,

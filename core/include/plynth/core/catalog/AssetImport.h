@@ -78,6 +78,9 @@ struct ImportOutcome {
     std::filesystem::path movedTo;
     // The plan's details, also when the plan refused (Importer::plan).
     Json details = Json::object();
+    // Issue 167.
+    std::vector<std::string> missingImages; // file names: why it stopped, or what was made neutral
+    std::filesystem::path comparePicture;   // items/<id>/compare.png when the look check flagged a difference
 };
 
 // Imports one file, folder or address with the steps above. Blocks; the app runs it on a worker thread
@@ -111,9 +114,10 @@ ImportOutcome importInboxEntry(AssetCatalog& catalog, const ImportContext& conte
 // source stay; a store asset is never fetched again for this. A failed asset.fbx is a warning only. NotFound for
 // an unknown asset. When only the render fails
 // the status is BlenderFailed and the asset is left Failed with the reason.
+// allowMissingImages (issue 167) is as in ImportRequest and only matters when the asset is cleaned again.
 ImportOutcome refreshAsset(AssetCatalog& catalog, const ImportContext& context, std::string_view assetId,
                            const std::function<void(const ImportProgress&)>& onProgress = {},
-                           std::stop_token stop = {});
+                           std::stop_token stop = {}, bool allowMissingImages = false);
 
 // Turns an asset in the catalog upright: the cleanup_asset job with its own asset.blend as the source (format
 // blend, scale 1) and these quarter turns, into a staging folder, whose asset.blend, asset.fbx, textures/ and

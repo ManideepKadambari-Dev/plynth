@@ -13,6 +13,8 @@ def component_mesh_path(component):
 # Checks each repeated mesh has in the level as many copies as the placements file lists for it.
 @check("placements", 65)
 def run(ctx):
+    if ctx.job.get("parts") is not None:
+        return "pass", "The job has parts, so the slots are counted by the parts check."
     doc = ctx.instance_doc
     tag = ctx.job["level"]["tag"]
     ours = [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag)

@@ -123,6 +123,16 @@ TEST_CASE("the building name is the export stem of the project name", "[core][li
     CHECK(unrealBuildingName("Üé ï") == "Building");
 }
 
+TEST_CASE("the Unreal job names reuse only when it is off", "[core][link][unreal][reuse]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("reuse"));
+    f.delivery.reuse = false;
+    const nlohmann::json job = f.job();
+    REQUIRE(job.contains("reuse"));
+    CHECK(job["reuse"] == false);
+}
+
 TEST_CASE("the Unreal job carries the quality switches only for a target other than full", "[core][link][unreal][quality]")
 {
     JobFixture f;
@@ -146,7 +156,10 @@ TEST_CASE("the Unreal job lists the meshes, kit, materials file and data files o
     JobFixture f;
     const nlohmann::json job = f.job();
     CHECK(job["format"] == "plynth-unreal-job");
-    CHECK(job["version"] == 2);
+    CHECK(job["version"] == 3);
+    CHECK(job["send"] == "all");
+    CHECK(job["library"].is_null());
+    CHECK(job["parts"].is_null());
     CHECK(job["job_id"] == "link-3f9a07c1");
     CHECK(job["plynth_version"] == PLYNTH_EXPECTED_VERSION);
     CHECK(job["building"] == "My_Flat");
@@ -254,6 +267,9 @@ TEST_CASE("the version 1 job schema is kept for older fixtures", "[core][link][u
     JobFixture f;
     nlohmann::json old = f.job();
     old["version"] = 1;
+    old.erase("send");
+    old.erase("library");
+    old.erase("parts");
     old.erase("materials_file");
     old.erase("instances");
     old["level"].erase("starter_level");
@@ -266,6 +282,44 @@ TEST_CASE("the version 1 job schema is kept for older fixtures", "[core][link][u
     INFO(schemaProblem("unreal-job.v1.schema.json", old));
     CHECK(schemaProblem("unreal-job.v1.schema.json", old).empty());
     CHECK_FALSE(schemaProblem("unreal-job.schema.json", old).empty());
+}
+
+TEST_CASE("a version 2 Unreal job still fits its own schema and not the current one", "[core][link][unreal][contract444]")
+{
+    JobFixture f;
+    nlohmann::json old = f.job();
+    old["version"] = 2;
+    old.erase("send");
+    old.erase("library");
+    old.erase("parts");
+    INFO(schemaProblem("unreal-job.v2.schema.json", old));
+    CHECK(schemaProblem("unreal-job.v2.schema.json", old).empty());
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", old).empty());
+}
+
+TEST_CASE("the Unreal job schema takes the library and parts entries and the send part", "[core][link][unreal][contract444]")
+{
+    JobFixture f;
+    nlohmann::json job = f.job();
+    for (const char* send : {"all", "shell", "parts"}) {
+        job["send"] = send;
+        CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+    }
+    job["send"] = "furniture";
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", job).empty());
+    job["send"] = "parts";
+    job["library"] = nlohmann::json{{"content_path", "/Game/Plynth/Library"}, {"manifest_file", "My_Flat_library.json"}};
+    job["parts"] = nlohmann::json{
+        {"placements_file", "My_Flat_parts.json"},
+        {"meshes", nlohmann::json::array({nlohmann::json{
+                       {"group", "building"},
+                       {"file", "My_Flat_Parts.fbx"},
+                       {"actor", "My_Flat_Parts"},
+                       {"assets", nlohmann::json::array({nlohmann::json{{"asset", "SM_My_Flat_Parts_f1"}, {"translucent", false}}})}}})}};
+    INFO(schemaProblem("unreal-job.schema.json", job));
+    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+    job["library"]["content_path"] = "/Game/Plynth/My_Flat";
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", job).empty());
 }
 
 TEST_CASE("an Unreal job for the self check carries the walls' bounds and the picture", "[core][link][unreal]")
@@ -307,7 +361,7 @@ TEST_CASE("an Unreal job of two floors lists every mesh in file order and the in
     CHECK(assets[2] == nlohmann::json{{"asset", "SM_My_Flat_f2"}, {"translucent", false}});
     CHECK(job["meshes"][0]["actor"] == "My_Flat");
     CHECK(job["instances"] == nlohmann::json{{"file", "My_Flat_Instances.fbx"}, {"placements_file", "My_Flat_instances.json"}});
-    CHECK(job["version"] == 2);
+    CHECK(job["version"] == 3);
 
     // An instances file outside the source folder is left out.
     f.exported.instancesFile = f.tmp.path() / "Elsewhere" / "My_Flat_Instances.fbx";
@@ -440,4 +494,20 @@ TEST_CASE("the Unreal scripts folder and editor programs are found", "[core][lin
     CHECK(install.root == root);
     CHECK(install.editorCmd == root / "Engine" / "Binaries" / "Win64" / "UnrealEditor-Cmd.exe");
     CHECK(install.editor == root / "Engine" / "Binaries" / "Win64" / "UnrealEditor.exe");
+}
+
+TEST_CASE("the Unreal result reads the materials the master could not show exactly", "[core][link][unreal][materialdescription]")
+{
+    nlohmann::json good = goodResult();
+    CHECK(readUnrealResult(Json::parse(good.dump()), "link-3f9a07c1").materialNotExact.empty());
+    good["material_not_exact"] = nlohmann::json::array({{{"material", "MI_Velvet"}, {"features", {"sheen", "clear_coat"}}}});
+    INFO(schemaProblem("unreal-result.schema.json", good));
+    REQUIRE(schemaProblem("unreal-result.schema.json", good).empty());
+    const UnrealResult read = readUnrealResult(Json::parse(good.dump()), "link-3f9a07c1");
+    requireOk(read.status);
+    REQUIRE(read.materialNotExact.size() == 1);
+    CHECK(read.materialNotExact[0].material == "MI_Velvet");
+    CHECK(read.materialNotExact[0].features == std::vector<std::string>{"sheen", "clear_coat"});
+    good["material_not_exact"][0]["features"] = "sheen";
+    CHECK(readUnrealResult(Json::parse(good.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
 }

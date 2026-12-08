@@ -1417,3 +1417,27 @@ TEST_CASE("each floor's pieces go down by the slab of the floor below, the lowes
         }
     }
 }
+
+TEST_CASE("the job lists the extra maps and numbers of a material only when it has them", "[core][build][materials][buildjob]") {
+    plynth::test::TempDir tmp("build-job-extra-maps");
+    const Project project = materialsProject();
+    BuildPlan plan = makeBuildPlan(project, {}, sampleMaterialSource());
+    REQUIRE(plan.materials.size() >= 2);
+    const Json plain = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
+    for (const Json& m : plain["params"]["materials"]) {
+        REQUIRE_FALSE(m.contains("surface"));
+        REQUIRE_FALSE(m["maps"].contains("emission"));
+    }
+
+    plan.materials[0].extraMaps[MapChannel::Emission] = fs::path("D:/lib/emission.png");
+    plan.materials[0].extraMaps[MapChannel::Coat] = fs::path("D:/lib/coat.png");
+    plan.materials[0].surface.emissionStrength = 4.0;
+    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
+    REQUIRE(jobProblem(job).empty());
+    const Json& first = job["params"]["materials"][0];
+    REQUIRE(first["maps"]["emission"] == "D:/lib/emission.png");
+    REQUIRE(first["maps"]["coat"] == "D:/lib/coat.png");
+    REQUIRE(first["surface"]["emission_strength"] == 4.0);
+    REQUIRE_FALSE(job["params"]["materials"][1].contains("surface"));
+    REQUIRE_FALSE(job["params"]["materials"][1]["maps"].contains("coat"));
+}

@@ -63,6 +63,94 @@ class MaterialsFileTests(unittest.TestCase):
         self.assertEqual(len(set(names)), 2)
 
 
+class ExtraChannelPlanTests(unittest.TestCase):
+    CHANNELS = ("emission", "height", "specular", "specular_tint", "transmission", "subsurface",
+                "subsurface_radius", "sheen", "sheen_tint", "sheen_roughness", "coat", "coat_roughness", "coat_normal")
+
+    def entry(self, channels, model="standard", features=(), blend="opaque", depth_off=(), not_carried=(),
+              surface=None):
+        textures = dict((name, "Textures/M_%s.png" % name) for name in channels)
+        found = material("M", blend=blend, textures=textures, description={
+            "features": list(features), "depth_off": list(depth_off), "not_carried": list(not_carried),
+            "overrides": {"blend": blend, "model": model, "two_sided": False}})
+        if surface is not None:
+            found["surface_values"] = surface
+        return found
+
+    def plan(self, entry):
+        assets = dict(("Textures/M_%s.png" % name, "T_M_" + name) for name in self.CHANNELS)
+        return instance_plan.plan(entry, assets)
+
+    def test_every_extra_channel_sets_its_map_and_switch(self):
+        wanted = self.plan(self.entry(self.CHANNELS, "clear_coat",
+                                      ["clear_coat", "emission", "height", "specular", "subsurface", "sheen",
+                                       "transmission"], not_carried=["subsurface", "sheen"]))
+        textures = wanted["textures"]
+        for parameter in ("EmissiveMap", "HeightMap", "SpecularMap", "TransmissionMap", "ClearCoatMap",
+                          "ClearCoatRoughnessMap", "ClearCoatNormalMap"):
+            self.assertIn(parameter, textures)
+        for switch in ("UseEmissive", "UseEmissiveMap", "UseSpecular", "UseSpecularMap", "UseTransmission",
+                       "UseTransmissionMap", "UseClearCoat", "UseClearCoatMap", "UseClearCoatNormal"):
+            self.assertTrue(wanted["switches"][switch], switch)
+        self.assertEqual(wanted["scalars"]["ClearCoatRoughness"], 1.0)
+
+    def test_what_one_model_cannot_carry_stays_off_and_is_reported(self):
+        wanted = self.plan(self.entry(("coat", "sheen", "sheen_tint"), "clear_coat", ["clear_coat", "sheen"],
+                                      not_carried=["sheen"]))
+        self.assertNotIn("UseSheen", wanted["switches"])
+        self.assertNotIn("SheenMap", wanted["textures"])
+        self.assertEqual(wanted["not_exact"], ["sheen"])
+        self.assertEqual(wanted["overrides"]["model"], "clear_coat")
+
+    def test_height_is_sent_with_depth_off(self):
+        wanted = self.plan(self.entry(("height",), features=["height"], depth_off=["height"],
+                                      surface={"height_scale": 0.02, "height_midlevel": 0.3}))
+        self.assertIn("HeightMap", wanted["textures"])
+        self.assertNotIn("UseHeight", wanted["switches"])
+        self.assertNotIn("UseDisplacement", wanted["switches"])
+        self.assertEqual(wanted["scalars"]["HeightScale"], 0.02)
+        self.assertEqual(wanted["scalars"]["HeightMidlevel"], 0.3)
+        self.assertEqual(wanted["scalars"]["DisplacementMagnitude"], 2.0)
+        self.assertEqual(wanted["scalars"]["DisplacementCenter"], 0.3)
+
+    def test_glass_is_translucent_by_override_with_its_ior(self):
+        wanted = self.plan(self.entry(("transmission",), features=["transmission"], blend="translucent",
+                                      surface={"ior": 1.45}))
+        self.assertEqual(wanted["overrides"], {"blend": "translucent", "model": "standard", "two_sided": False})
+        self.assertEqual(wanted["scalars"]["RefractionIOR"], 1.45)
+
+    def test_subsurface_on_glass_is_not_exact(self):
+        wanted = self.plan(self.entry(("subsurface",), "subsurface", ["subsurface"], blend="translucent"))
+        self.assertEqual(wanted["overrides"]["model"], "standard")
+        self.assertEqual(wanted["not_exact"], ["subsurface"])
+        self.assertNotIn("UseSubsurface", wanted["switches"])
+
+    def test_a_radius_map_decides_the_subsurface_colour(self):
+        wanted = self.plan(self.entry(("subsurface", "subsurface_radius"), "subsurface", ["subsurface"]))
+        self.assertEqual(wanted["vectors"]["SubsurfaceColor"], [1.0, 1.0, 1.0, 1.0])
+        self.assertTrue(wanted["switches"]["UseSubsurfaceMap"])
+
+    def test_specular_tint_has_no_parameter_and_is_reported(self):
+        wanted = self.plan(self.entry(("specular", "specular_tint"), features=["specular"]))
+        self.assertEqual(wanted["not_exact"], ["specular_tint"])
+
+    def test_an_emission_map_takes_the_strength_of_the_surface(self):
+        wanted = self.plan(self.entry(("emission",), features=["emission"], surface={"emission_strength": 4.0}))
+        self.assertEqual(wanted["scalars"]["EmissiveStrength"], 4.0)
+
+    def test_a_material_without_a_description_has_the_old_meaning(self):
+        wanted = self.plan(material("Old", blend="masked", two_sided=True))
+        self.assertEqual(wanted["overrides"], {"blend": "masked", "model": "standard", "two_sided": True})
+        self.assertEqual(wanted["not_exact"], [])
+
+    def test_the_extra_textures_are_listed_with_their_colour_space(self):
+        doc = document([self.entry(self.CHANNELS, features=["emission"])], [])
+        materials_file.validate(doc)
+        listed = dict((item["channel"], item["srgb"]) for item in materials_file.texture_list(doc))
+        self.assertTrue(listed["emission"] and listed["specular_tint"] and listed["sheen_tint"])
+        self.assertFalse(listed["height"] or listed["coat_normal"] or listed["subsurface_radius"])
+
+
 class InstancePlanTests(unittest.TestCase):
     def plan(self, entry):
         assets = {"Textures/OakPlanks_BaseColor.jpg": "T_OakPlanks_BaseColor",
@@ -126,11 +214,6 @@ class InstancePlanTests(unittest.TestCase):
 
     def test_names(self):
         self.assertEqual(instance_plan.instance_name(oak()), "MI_OakPlanks")
-        self.assertEqual(instance_plan.class_instance_name(oak()), "MI_Class_Wood")
-        self.assertEqual(instance_plan.class_instance_name(material("G", blend="translucent", klass="glass")),
-                         "MI_Class_Glass_Translucent")
-        self.assertEqual(instance_plan.class_instance_name(material("M", blend="masked", klass="fabric")),
-                         "MI_Class_Fabric_Masked")
 
     def test_a_packed_image_is_listed_as_a_linear_orm_texture(self):
         packed = material("Packed", textures={"base_color": "Textures/Packed_BaseColor.jpg",

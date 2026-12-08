@@ -68,7 +68,7 @@ def read_sidecar(path):
 
 # Imports the file of the door leaves and window sashes into Openings/, one mesh per piece, and remembers each
 # piece with the package path of its mesh. Skips the import when nothing in the file changed.
-@step("openings", 45, "import_failed", applies=lambda ctx: sidecar_name(ctx) is not None)
+@step("openings", 45, "import_failed", applies=lambda ctx: sidecar_name(ctx) is not None and ctx.send_parts())
 def import_pieces(ctx):
     data = read_sidecar(ctx.source(sidecar_name(ctx)))
     filename = ctx.source(data["file"])
@@ -238,7 +238,7 @@ def level_location(point, base):
 
 # Gives each moving piece one actor in the open level, at its hinge, and removes the ones of pieces that are gone.
 # A piece's actor that is already there stays where the user left it. The level is not saved.
-@step("openings_actors", 105, "level_failed")
+@step("openings_actors", 105, "level_failed", applies=lambda ctx: ctx.send_parts())
 def place_pieces(ctx):
     from .level import has_tag, transaction
     tag = pieces_tag(ctx)

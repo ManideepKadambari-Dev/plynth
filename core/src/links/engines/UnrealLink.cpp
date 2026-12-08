@@ -54,6 +54,7 @@ public:
         shaping.translucentApart = true;
         shaping.maxMeshSlots = kUnrealMaxMeshSlots;
         shaping.packOrm = true;
+        shaping.partsApart = true;
         return shaping;
     }
 
@@ -112,6 +113,34 @@ public:
             checks.screenshot = delivery.screenshot;
             checks.swapProbe = delivery.swapProbe;
         }
+        // The shared library: every library asset and material the building uses is exported once and cached, and
+        // the manifest lists them with every texture by content hash.
+        {
+            const fs::path source = delivery.workFolder / pathFromUtf8(kLinkOutputFolder);
+            const std::string stem = unrealBuildingName(delivery.project.settings.name);
+            std::error_code removing;
+            fs::remove(source / pathFromUtf8(stem + std::string(kLibraryManifestSuffix)), removing);
+            if (delivery.library && delivery.exported) {
+                LibrarySendRequest send;
+                send.exports.library = *delivery.library;
+                send.exports.link = std::string(id());
+                send.exports.profile = ExportProfile::Unreal;
+                send.exports.shaping = shaping();
+                send.exports.budget = delivery.project.settings.budget;
+                send.exports.blender = delivery.blender;
+                send.exports.run = delivery.run;
+                send.exports.reuse = delivery.reuse;
+                send.sourceFolder = source;
+                if (delivery.options.packMaterials) send.materialsFile = delivery.exported->materialsFile;
+                send.reportFile = delivery.exported->reportFile;
+                send.stem = stem;
+                progress("Preparing the shared library.");
+                const LibrarySendOutcome sent = sendLibrary(send, [&](const BlenderProgress& p) { progress(p.message); }, stop);
+                if (!sent.status.ok()) return sent.status;
+                report.libraryMade = sent.made;
+                report.libraryReused = sent.reused;
+            }
+        }
         const Json job = makeUnrealJob(delivery, checks, resultFile);
         report.contentPath = job["content_path"].get<std::string>();
         if (job["meshes"].empty()) {
@@ -156,6 +185,7 @@ public:
         report.userSlots = result.userSlots;
         report.checks.clear();
         for (const UnrealCheck& c : result.checks) report.checks.push_back({c.id, c.status, c.message});
+        report.materialNotExact = result.materialNotExact;
         report.screenshot = result.screenshot;
         if (!result.ok) {
             return fail(ErrorCode::EngineFailed, result.errorMessage.empty() ? "The import in Unreal Engine failed." : result.errorMessage);

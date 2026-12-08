@@ -357,7 +357,8 @@ int main(int argc, char* argv[])
                                          QStringLiteral("Run the export quality checks after opening the project and wait for the end. For checks only."));
     QCommandLineOption exportTabOption(QStringLiteral("export-tab"), QStringLiteral("Open the Export window. For checks only."));
     QCommandLineOption packDialogOption(QStringLiteral("pack-dialog"),
-                                        QStringLiteral("Show the pack or the unpack dialog: pack or unpack. For checks only."),
+                                        QStringLiteral("Show the pack or the unpack dialog, the clean library cache question or the missing images question: "
+                                                       "pack, unpack, clean-cache or missing-images. For checks only."),
                                         QStringLiteral("kind"));
     parser.addOption(packDialogOption);
     QCommandLineOption integrationsTabOption(QStringLiteral("integrations-tab"),

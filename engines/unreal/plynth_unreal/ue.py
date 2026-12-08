@@ -131,6 +131,24 @@ def delete_folder_if_empty(path):
         tool.delete_directory(path)
 
 
+# Returns the package paths with unsaved changes in the editor.
+def dirty_packages():
+    return set(str(package.get_name()) for package in unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages())
+
+
+# Returns the size and change time of an asset's saved package file, so an edit saved in the editor is noticed.
+# Returns None when the asset has unsaved changes or the file cannot be read.
+def package_state(path, dirty):
+    path = package_path(path)
+    if path in dirty or not path.startswith("/Game/"):
+        return None
+    try:
+        stat = os.stat(disk_path(path) + ".uasset")
+    except Exception:
+        return None
+    return "%d:%d" % (stat.st_size, stat.st_mtime_ns)
+
+
 # Returns the value of a metadata tag on an asset, or an empty text.
 def get_tag(asset, tag):
     try:
@@ -179,6 +197,17 @@ def try_set(obj, name, value):
     except Exception as error:
         warn("could not set %s on %s: %s" % (name, type(obj).__name__, error))
         return False
+
+
+# Like try_set, but leaves the property alone when it already holds the value. Each set makes the engine rebuild a
+# texture, so setting what is already there only costs time.
+def try_set_if_changed(obj, name, value):
+    try:
+        if obj.get_editor_property(name) == value:
+            return True
+    except Exception:
+        pass
+    return try_set(obj, name, value)
 
 
 # Returns an editor property, or the fallback when this engine has no such property.

@@ -58,12 +58,14 @@ using Json = nlohmann::ordered_json;
 // user moved it; one whose mesh is gone is removed. The level is not saved; the editor marks it changed.
 
 inline constexpr std::string_view kUnrealContentRoot = "/Game/Plynth";
+// Issue 168: the shared library of the project, one for every building (EngineLibrary.h).
+inline constexpr std::string_view kUnrealLibraryContentPath = "/Game/Plynth/Library";
 inline constexpr std::string_view kUnrealLinkScript = "plynth_link.py";
 inline constexpr std::string_view kUnrealJobFileName = "unreal_job.json";
 inline constexpr std::string_view kUnrealResultFileName = "unreal_result.json";
 inline constexpr std::string_view kUnrealJobFormat = "plynth-unreal-job";
 inline constexpr std::string_view kUnrealResultFormat = "plynth-unreal-result";
-inline constexpr int kUnrealJobVersion = 2;
+inline constexpr int kUnrealJobVersion = 3;
 inline constexpr int kUnrealResultVersion = 1;
 // The most material slots one Nanite mesh takes in the engine versions Plynth supports.
 inline constexpr int kUnrealMaxMeshSlots = 64;
@@ -89,16 +91,23 @@ struct UnrealJobChecks {
 };
 
 // Makes the job file the script reads, in the form of schema/unreal-job.schema.json:
-//   {"format": "plynth-unreal-job", "version": 2, "job_id": "link-3f9a07c1", "plynth_version": "0.2.0",
+//   {"format": "plynth-unreal-job", "version": 3, "job_id": "link-3f9a07c1", "plynth_version": "0.2.0",
 //    "building": "My_Flat", "project_folder": "D:/Projects/My Flat",
 //    "content_path": "/Game/Plynth/My_Flat", "source_folder": "D:/Projects/My Flat/build/links/unreal/out",
 //    "pack_materials": true, "grouped": false,
+//    "send": "all" | "shell" | "parts" (issue 169; steps run as UnrealLink.h's "send" section says),
 //    "quality": {"target": "mobile", "nanite": false, "lod_count": 3, "collision": "simple", "extras": []}
 //              (only when the project's quality target is a registered one other than "full"),
 //    "meshes": [{"group": "building", "file": "My_Flat.fbx", "actor": "My_Flat",
 //                "assets": [{"asset": "SM_My_Flat_f1", "translucent": false},
 //                           {"asset": "SM_My_Flat_f1_Glass", "translucent": true}]}],
 //    "instances": null or {"file": "My_Flat_Instances.fbx", "placements_file": "My_Flat_instances.json"},
+//    "library": null or {"content_path": "/Game/Plynth/Library", "manifest_file": "My_Flat_library.json"}
+//               (issue 168; the manifest is engine neutral, EngineLibrary.h),
+//    "parts": null or {"placements_file": "My_Flat_parts.json",
+//                      "meshes": [{"group": "building", "file": "My_Flat_Parts.fbx", "actor": "My_Flat_Parts",
+//                                  "assets": [{"asset": "SM_My_Flat_Parts_f1", "translucent": false}]}]}
+//               (issue 169; every part but the shell's walls, floors, slabs, ceilings and roofs),
 //    "kit": null or {"file": "My_Flat_Kit.fbx", "pieces": ["SM_Kit_Wall_50x300x20_3f9a07", ...]},
 //    "materials_file": "My_Flat_materials.json" or null,
 //    "data_files": ["My_Flat_gameplay.json", "My_Flat_licenses.json"],
@@ -162,6 +171,7 @@ struct UnrealResult {
     std::vector<EngineSlotResult> userSlots;
     int instances = 0; // instances placed
     std::vector<UnrealCheck> checks;
+    std::vector<EngineNotExact> materialNotExact; // "material_not_exact" (optional, missing reads as none)
     std::filesystem::path screenshot;
     long long ms = 0;
 };

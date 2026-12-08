@@ -39,7 +39,20 @@
           "roughness": { "$ref": "#/definitions/entry" },
           "metallic": { "$ref": "#/definitions/entry" },
           "opacity": { "$ref": "#/definitions/entry" },
-          "occlusion": { "$ref": "#/definitions/entry" }
+          "occlusion": { "$ref": "#/definitions/entry" },
+          "emission": { "$ref": "#/definitions/entry" },
+          "height": { "$ref": "#/definitions/entry" },
+          "specular": { "$ref": "#/definitions/entry" },
+          "specular_tint": { "$ref": "#/definitions/entry" },
+          "transmission": { "$ref": "#/definitions/entry" },
+          "subsurface": { "$ref": "#/definitions/entry" },
+          "subsurface_radius": { "$ref": "#/definitions/entry" },
+          "sheen": { "$ref": "#/definitions/entry" },
+          "sheen_tint": { "$ref": "#/definitions/entry" },
+          "sheen_roughness": { "$ref": "#/definitions/entry" },
+          "coat": { "$ref": "#/definitions/entry" },
+          "coat_roughness": { "$ref": "#/definitions/entry" },
+          "coat_normal": { "$ref": "#/definitions/entry" }
         }
       }
     },

@@ -1,6 +1,7 @@
 # Plain rules for the lightmap UV map, with no Blender code so they can be tested alone.
 
 LIGHTMAP_UV_NAME = "LightmapUV"
+UNIT_SQUARE_TOLERANCE = 1e-4
 PADDING_TEXELS = 2
 MIN_RESOLUTION = 32
 MAX_RESOLUTION = 2048
@@ -31,5 +32,5 @@ def island_margin(resolution):
 
 # Returns the (u, v) corners of a triangle list as a flat check: says whether every coordinate lies inside the
 # 0 to 1 square within a small tolerance.
-def inside_unit_square(points, tolerance=1e-4):
+def inside_unit_square(points, tolerance=UNIT_SQUARE_TOLERANCE):
     return all(-tolerance <= u <= 1.0 + tolerance and -tolerance <= v <= 1.0 + tolerance for u, v in points)

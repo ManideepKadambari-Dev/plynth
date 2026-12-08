@@ -434,6 +434,7 @@ struct MaterialsExportFixture {
                       fs::copy_options::overwrite_existing);
         blenderFolder = tmp.path() / "blender";
         request.projectFolder = projectFolder;
+        request.reuse = false;
         request.project = squareProjectWithWalls();
         request.project.settings.name = "Square";
         request.blender = inspectBlender(makeFakeBlender(blenderFolder, "5.2.0", mode));
@@ -885,5 +886,40 @@ TEST_CASE("an export with tiling breakup and weathering writes them into the mat
     for (const nlohmann::json& m : file["materials"]) {
         INFO(m["key"].get<std::string>());
         CHECK(m["settings"].contains("breakup") == (m["key"] == "OakPlanks"));
+    }
+}
+
+TEST_CASE("extra channels get their textures, numbers and glow, and a material without them is unchanged", "[core][export][materials][exportmaterials]")
+{
+    BuiltMaterial lamp = built("Shade", "", "", "lamp", {0, 1, 2, 3});
+    lamp.extraMaps[MapChannel::Emission] = fs::path("D:/Images/lamp_emission.png");
+    lamp.extraMaps[MapChannel::CoatNormal] = fs::path("D:/Images/lamp_coat_normal.png");
+    lamp.surfaceValues.emissionStrength = 5.0;
+    lamp.emissionColour = std::array<double, 3>{1.0, 1.0, 1.0};
+    lamp.emissionStrength = 5.0;
+    const std::vector<std::string> files{"T_Lamp_Shade_BaseColor.png", "T_Lamp_Shade_Emission.png", "T_Lamp_Shade_CoatNormal.png"};
+    const ExportMaterialSet set = exportMaterialSet({lamp, built("Living_Floor", "oak_planks")}, {}, {},
+                                                    {"T_OakPlanks_BaseColor.png", files[0], files[1], files[2]}, "T_", std::nullopt);
+    INFO(fileProblem(set));
+    CHECK(fileProblem(set).empty());
+    const ExportMaterial* shade = materialOf(set, "Lamp_Shade");
+    REQUIRE(shade);
+    CHECK(shade->extraTextures.at(MapChannel::Emission) == "Textures/T_Lamp_Shade_Emission.png");
+    CHECK(shade->extraTextures.at(MapChannel::CoatNormal) == "Textures/T_Lamp_Shade_CoatNormal.png");
+    REQUIRE(shade->surfaceValues);
+    CHECK(shade->surfaceValues->emissionStrength == 5.0);
+    REQUIRE(shade->settings.emissiveColour);
+    CHECK(shade->settings.emissiveStrength == 5.0);
+
+    const nlohmann::json file = asJson(set);
+    for (const nlohmann::json& entry : file["materials"]) {
+        if (entry["key"] == "Lamp_Shade") {
+            CHECK(entry["textures"]["emission"] == "Textures/T_Lamp_Shade_Emission.png");
+            CHECK(entry.contains("description"));
+        } else {
+            CHECK_FALSE(entry["textures"].contains("emission"));
+            CHECK_FALSE(entry.contains("surface_values"));
+            CHECK_FALSE(entry.contains("description"));
+        }
     }
 }

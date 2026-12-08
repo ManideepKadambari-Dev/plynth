@@ -176,7 +176,7 @@ TEST_CASE("channel and origin names", "[core][materialinfo]") {
         REQUIRE(mapChannelFromName(mapChannelName(channel)) == channel);
     }
     REQUIRE(mapChannelName(MapChannel::BaseColor) == "base_color");
-    REQUIRE_FALSE(mapChannelFromName("emission"));
+    REQUIRE_FALSE(mapChannelFromName("anisotropy"));
     for (const MapOrigin origin : {MapOrigin::File, MapOrigin::Value, MapOrigin::Baked, MapOrigin::None}) {
         REQUIRE(mapOriginFromName(mapOriginName(origin)) == origin);
     }

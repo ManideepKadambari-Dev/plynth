@@ -1,10 +1,12 @@
+import hashlib
 import os
 
 import bpy
 
 from . import QualityCheck, finding, result
 from ._common import base_color_source, image_nodes, plan_id, polygon_materials
-from ..materials import file_is_magenta
+from .. import cache
+from ..materials import MAGENTA_SHARE, file_is_magenta
 from ..registry import QUALITY_CHECKS
 
 ORDER = 90
@@ -26,6 +28,32 @@ def mesh_findings(meshes):
             findings.append(finding("%d face%s of %s sit on an empty material slot." % (
                 count, "" if count == 1 else "s", obj.name), obj.name, plan_id(obj)))
     return findings
+
+
+# Returns the content print of a file: sha1 over its bytes.
+def content_print(path):
+    digest = hashlib.sha1()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+# Says whether an image file is mostly magenta. The answer depends only on the bytes of the file, so a file with
+# the content of one seen in an earlier export is not decoded again, whatever its name or change time.
+def is_magenta_file(ctx, path):
+    if cache.folder_of(ctx) is None:
+        return file_is_magenta(path)
+    try:
+        parts = ["magenta", MAGENTA_SHARE, bpy.app.version_string, content_print(path)]
+    except OSError:
+        return file_is_magenta(path)
+    stored = cache.lookup(ctx, "magenta", parts)
+    if isinstance(stored, dict) and isinstance(stored.get("magenta"), bool):
+        return stored["magenta"]
+    found = file_is_magenta(path)
+    cache.store(ctx, "magenta", parts, {"magenta": found})
+    return found
 
 
 # Returns the objects that show each material, by the name its findings use (the shared slot of a part slot
@@ -67,7 +95,7 @@ def material_findings(ctx):
                 findings.append(finding("The image file %s of %s is missing." % (os.path.basename(path), name), name))
             elif path and os.path.isfile(path) and (name, path) not in missing:
                 if path not in magenta:
-                    magenta[path] = file_is_magenta(path)
+                    magenta[path] = is_magenta_file(ctx, path)
                 if magenta[path]:
                     missing.add((name, path))
                     findings.append(finding("The image file %s of %s is all magenta, the colour Blender gives an image "

@@ -60,12 +60,24 @@ def deliver(job, result, result_file, started):
 
 # Runs each self check; a check that breaks counts as failed with what went wrong.
 def run_checks(ctx, entries):
+    from . import check_cache
+
+    cache = check_cache.open_cache(ctx)
     for entry in entries:
+        key = check_cache.key_for(ctx, entry) if cache is not None else None
+        found = cache.lookup(entry.id, key) if key else None
+        if found is not None:
+            ctx.result.check(entry.id, found[0], found[1])
+            continue
         try:
             status, message = entry.run(ctx)
         except Exception as error:
             status, message = "fail", "The check could not run: %s" % error
+        if key:
+            cache.store(entry.id, key, status, message)
         ctx.result.check(entry.id, status, message)
+    if cache is not None:
+        cache.save()
 
 
 # Writes the result file and prints the closing line.

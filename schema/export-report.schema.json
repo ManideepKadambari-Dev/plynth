@@ -56,6 +56,7 @@
               "file": { "type": "string", "minLength": 1 },
               "objects": { "type": "integer", "minimum": 0 },
               "triangles": { "type": "integer", "minimum": 0 },
+              "role": { "description": "Issue 169: parts for a group's file of Plynth-made parts. Missing means the shell's file.", "const": "parts" },
               "slots": { "description": "Material slots over the file's meshes. Missing means 0. May be missing in older reports.", "type": "integer", "minimum": 0 },
               "meshes": {
                 "description": "Each mesh of the file in file order, as the worker reported it. The engine links name their assets from it. Missing means none.",
@@ -230,6 +231,31 @@
     },
     "instances_file": { "description": "export/<Stem>_Instances.fbx, or null unless written.", "type": ["string", "null"] },
     "instances_data": { "description": "export/<Stem>_instances.json, or null unless written.", "type": ["string", "null"] },
+    "parts": {
+      "description": "Issue 169: the parts file and what it places. Written only when the export separated the parts.",
+      "type": "object",
+      "required": ["file", "placements", "assets"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "description": "export/<Stem>_parts.json, absolute.", "type": "string", "minLength": 1 },
+        "placements": { "type": "integer", "minimum": 0 },
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["asset", "variant", "hidden_parts", "materials"],
+            "additionalProperties": false,
+            "properties": {
+              "asset": { "type": "string", "minLength": 1 },
+              "variant": { "type": "string" },
+              "hidden_parts": { "type": "array", "items": { "type": "string" } },
+              "materials": { "type": "object", "additionalProperties": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "kept": { "description": "Issue 170: the last export's files were kept and Blender did not run. Written only when true.", "const": true },
     "materials_file": { "description": "export/<Stem>_materials.json, or null unless written. May be missing in older reports.", "type": ["string", "null"] },
     "gameplay": {
       "description": "The gameplay data file (gameplay.schema.json). May be missing in older reports.",

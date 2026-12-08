@@ -21,7 +21,7 @@ class JobFileTests(unittest.TestCase):
                 return error.message
         return None
 
-    def test_a_version_2_job_is_valid(self):
+    def test_a_version_3_job_is_valid(self):
         self.assertIsNone(self.problem())
 
     def test_a_job_may_carry_the_quality_switches_of_its_target(self):
@@ -33,9 +33,41 @@ class JobFileTests(unittest.TestCase):
         self.assertIn("unknown field", self.problem(quality=dict(quality, colour=1)))
         self.assertIn("target", self.problem(quality=dict(quality, target="Mobile")))
 
-    def test_the_job_version_is_2(self):
-        self.assertEqual(jobfile.JOB_VERSION, 2)
-        self.assertIn("version", self.problem(version=1))
+    def test_the_job_version_is_3(self):
+        self.assertEqual(jobfile.JOB_VERSION, 3)
+        self.assertIn("version", self.problem(version=2))
+
+    def test_send_is_all_shell_or_parts(self):
+        for value in ("all", "shell", "parts"):
+            self.assertIsNone(self.problem(send=value))
+        self.assertIn("send", self.problem(send="furniture"))
+
+    def test_the_library_entry_is_null_or_the_manifest_of_the_shared_library(self):
+        good = {"content_path": "/Game/Plynth/Library", "manifest_file": "House_library.json"}
+        self.assertIsNone(self.problem(library=good))
+        self.assertIn("content_path", self.problem(library=dict(good, content_path="/Game/Plynth/House")))
+        self.assertIn("wrong form", self.problem(library=dict(good, manifest_file="library.json")))
+        self.assertIn("unknown field", self.problem(library=dict(good, extra=1)))
+
+    def test_the_parts_entry_is_null_or_a_placements_file_and_parts_meshes(self):
+        good = {"placements_file": "House_parts.json",
+                "meshes": [{"group": "building", "file": "House_Parts.fbx", "actor": "House_Parts",
+                            "assets": [{"asset": "SM_House_Parts_f1", "translucent": False}]}]}
+        self.assertIsNone(self.problem(parts=good))
+        self.assertIsNone(self.problem(parts=dict(good, meshes=[])))
+        self.assertIn("wrong form", self.problem(parts=dict(good, placements_file="House_instances.json")))
+        broken = {"placements_file": "House_parts.json", "meshes": [dict(good["meshes"][0], file="House.fbx")]}
+        self.assertIn("wrong form", self.problem(parts=broken))
+        self.assertIn("at least one mesh", self.problem(parts=dict(good, meshes=[dict(good["meshes"][0], assets=[])])))
+
+    def test_library_and_parts_are_needed(self):
+        for name in ("send", "library", "parts"):
+            with fake_engine.temp_folder() as folder:
+                value = fake_engine.job(folder)
+                del value[name]
+                with self.assertRaises(LinkError) as caught:
+                    jobfile.validate(value)
+                self.assertIn(name, caught.exception.message)
 
     def test_the_old_texture_and_material_lists_are_not_accepted(self):
         message = self.problem(textures=[], materials=[])

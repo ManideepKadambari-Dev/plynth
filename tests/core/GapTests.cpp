@@ -64,6 +64,7 @@ TEST_CASE("a cancel request stops a running build and leaves no marker for the n
     fs::create_directories(project);
     BuildRequest request;
     request.projectFolder = project;
+    request.reuse = false;
     request.project = buildProject();
     clearMaterialDefaults(request.project);
     request.library = lib.paths;

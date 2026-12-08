@@ -109,6 +109,9 @@ struct AssetMaterial {
     MaterialMaps maps;       // files under kAssetMapsFolder
     MaterialMaps previewMaps;
     std::string uvMap; // "PlynthBake" when the maps were baked over the surface; empty: the first UV map
+    // Issue 167: what the import could not carry exactly, for example "anisotropy"; "not_exact", only when not
+    // empty. The surface numbers of the extra maps are maps.surface, written as the entry's "surface".
+    std::vector<std::string> notExact;
 
     bool operator==(const AssetMaterial&) const = default;
 };

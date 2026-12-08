@@ -22,9 +22,9 @@ from plynth_unreal.steps import spot_lights, strip_lights  # noqa: E402
 
 # Returns a job of the building Square with the gameplay data file listed when asked.
 def make_job(source, gameplay=True, place_actors=True):
-    return {"format": "plynth-unreal-job", "version": 2, "job_id": "link-0a0b0c0d", "plynth_version": "0.4.3",
+    return {"format": "plynth-unreal-job", "version": 3, "job_id": "link-0a0b0c0d", "plynth_version": "0.4.3",
             "building": "Square", "project_folder": "C:/Projects/Square", "content_path": "/Game/Plynth/Square",
-            "source_folder": source, "pack_materials": False, "grouped": False,
+            "source_folder": source, "pack_materials": False, "grouped": False, "send": "all", "library": None, "parts": None,
             "meshes": [{"group": "building", "file": "Square.fbx", "actor": "Square",
                         "assets": [{"asset": "SM_Square", "translucent": False}]}],
             "instances": None, "kit": None, "materials_file": None,

@@ -568,6 +568,7 @@ TEST_CASE("runExport sends the part slots of the built plan and reports what the
     const fs::path blenderFolder = tmp.path() / "blender";
     ExportRequest request;
     request.projectFolder = folder;
+    request.reuse = false;
     request.project = squareProjectWithWalls();
     request.project.settings.name = "Square";
     request.blender = inspectBlender(makeFakeBlender(blenderFolder, "5.2.0"));

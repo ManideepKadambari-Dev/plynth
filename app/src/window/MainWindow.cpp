@@ -63,6 +63,9 @@
 #include <plynth/core/NewProject.h>
 #include <plynth/core/PlanImage.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/catalog/AssetInfo.h>
+#include <plynth/core/catalog/AssetJobs.h>
+#include <plynth/core/catalog/MaterialInfo.h>
 #include <plynth/core/Resources.h>
 #include <plynth/core/Samples.h>
 #include <plynth/core/Version.h>
@@ -133,7 +136,9 @@
 #include <cstdint>
 #include <array>
 #include <chrono>
+#include <filesystem>
 #include <functional>
+#include <system_error>
 #include <utility>
 
 #ifdef Q_OS_WIN
@@ -430,6 +435,14 @@ MainWindow::MainWindow(QWidget* parent)
                 host_->materialsEdited();
                 if (!ok)
                     statusBar_->showMessage(tr("The material render failed. %1").arg(message));
+            });
+    connect(materialRefresher_, &MaterialRefresher::stoppedForImages, this,
+            [this](const QString& id, const QStringList& images) {
+                QMessageBox box(dialogParent());
+                QAbstractButton* anyway = fillMissingImagesBox(box, images);
+                box.exec();
+                if (box.clickedButton() == anyway)
+                    materialRefresher_->enqueueAnyway(id);
             });
     connect(materials_, &MaterialsPanel::retryRequested, materialRefresher_, &MaterialRefresher::enqueue);
     connect(materials_, &MaterialsPanel::rescanRequested, libraryWatcher_, &LibraryWatcher::rescanMaterialsNow);
@@ -814,6 +827,9 @@ void MainWindow::buildMenus()
                                           tr("Copy the items of the project's pack into this machine's library"),
                                           {});
     connect(unpackAction, &QAction::triggered, this, &MainWindow::unpackProjectDialog);
+    QAction* cleanCacheAction = addMenuAction(file, tr("Clean library &cache..."),
+                                              tr("Remove the cached exports of library items that are gone or changed"), {});
+    connect(cleanCacheAction, &QAction::triggered, this, &MainWindow::cleanLibraryCacheDialog);
     file->addSeparator();
     QAction* settingsAction = addMenuAction(file, tr("Se&ttings..."),
                                             tr("Open the settings, such as setting up your coding assistant"), {});
@@ -1019,6 +1035,9 @@ void MainWindow::buildMenus()
                                            tr("Build every floor again, even when only some floors changed since the last build"),
                                            {});
     connect(buildEverythingAction_, &QAction::triggered, this, &MainWindow::startFullBuild);
+    buildScratchAction_ = addMenuAction(build, tr("Build everything from &scratch"),
+                                        tr("Build everything again and use no results kept from earlier builds"), {});
+    connect(buildScratchAction_, &QAction::triggered, this, &MainWindow::startScratchBuild);
     checkBuildAction_ = addMenuAction(build, tr("Chec&k build"),
                                       tr("List the problems a build would have without running Blender, the same list as "
                                          "plynth build --check gives (Ctrl+Alt+B)"),
@@ -1710,13 +1729,25 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
             text += QLatin1Char(' ') + tr("Pick its categories there.");
         else if (thumbnailFailed)
             text += QLatin1Char(' ') + tr("The thumbnail render failed.");
+        const plynth::AssetInfoRead read = plynth::readAssetInfo(
+            record->folder / plynth::pathFromUtf8(plynth::kAssetInfoFileName), record->id);
+        if (read.status.ok())
+            for (const plynth::BlenderWarning& warning : read.info.warnings)
+                if (warning.code == "image_missing" || warning.code == "material_not_exact" || warning.code == "look_changed")
+                    text += QLatin1Char('\n') + fromCore(warning.message);
+        std::function<void()> compare;
+        std::error_code compareError;
+        const std::filesystem::path picture = record->folder / plynth::pathFromUtf8(plynth::kComparePictureName);
+        if (std::filesystem::is_regular_file(picture, compareError))
+            compare = [picture]() { QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(picture.wstring()))); };
         integrations_->showAdded(origin, text, tr("Show in Assets"), tr("Open the Assets window with this asset selected"),
                                  [this, assetId, noCategories]() {
                                      openToolWindow(QStringLiteral("assets"));
                                      assets_->selectAsset(assetId);
                                      if (noCategories)
                                          assets_->showCategories();
-                                 });
+                                 },
+                                 compare);
         statusBar_->showMessage(text, false);
         return;
     }
@@ -2815,6 +2846,12 @@ void MainWindow::materialImportFinished(bool ok, const QString& materialId, cons
             text += QLatin1Char(' ') + tr("Pick its groups there.");
         else if (thumbnailFailed && !skipped)
             text += QLatin1Char(' ') + tr("The thumbnail render failed.");
+        const plynth::MaterialInfoRead read = plynth::readMaterialInfo(
+            record->folder / plynth::pathFromUtf8(plynth::kMaterialInfoFileName), record->id);
+        if (read.status.ok())
+            for (const plynth::BlenderWarning& warning : read.info.warnings)
+                if (warning.code == "image_missing" || warning.code == "material_not_exact")
+                    text += QLatin1Char('\n') + fromCore(warning.message);
         integrations_->showAdded(origin, text, tr("Show in Materials"), tr("Open the Materials window with this material selected"),
                                  [this, materialId, noGroups]() {
                                      openToolWindow(QStringLiteral("materials"));
@@ -2954,6 +2991,17 @@ void MainWindow::handleCheck()
     if (!outside && !reloadPending_)
         return;
     reloadOrAsk();
+}
+
+// Fills the box that says which images could not be found and returns its Import anyway button.
+QAbstractButton* MainWindow::fillMissingImagesBox(QMessageBox& box, const QStringList& images)
+{
+    box.setIcon(QMessageBox::Warning);
+    box.setText(tr("These images could not be found: %1").arg(images.join(QStringLiteral(", "))));
+    QPushButton* anyway = box.addButton(tr("Import anyway"), QMessageBox::AcceptRole);
+    anyway->setToolTip(tr("Go on with a neutral value for the missing images"));
+    box.addButton(QMessageBox::Close);
+    return anyway;
 }
 
 // Reloads after an outside change. When there are unsaved changes, asks first: Load or Keep mine.

@@ -1,5 +1,6 @@
 #include "plynth/core/UnrealLink.h"
 
+#include "plynth/core/EngineLibrary.h"
 #include "plynth/core/Exporter.h"
 #include "plynth/core/Kit.h"
 #include "plynth/core/ProjectFiles.h"
@@ -168,6 +169,57 @@ std::string unrealBuildingName(std::string_view projectName)
     return exportFileStem(projectName);
 }
 
+namespace {
+
+// The job's "library" section (issue 168): null until the building uses shared library items.
+Json libraryJob(const EngineDelivery& delivery)
+{
+    const std::string name = unrealBuildingName(delivery.project.settings.name) + std::string(kLibraryManifestSuffix);
+    std::error_code ec;
+    if (!isPlainFileName(name) || !fs::is_regular_file(delivery.workFolder / pathFromUtf8(kLinkOutputFolder) / pathFromUtf8(name), ec)) {
+        return nullptr;
+    }
+    return Json{{"content_path", std::string(kUnrealLibraryContentPath)}, {"manifest_file", name}};
+}
+
+// The job's mesh entries of the export's group files: the shell's files, or the files of Plynth-made parts.
+Json meshList(const ExportReport& exported, const fs::path&, bool parts, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
+{
+    Json meshes = Json::array();
+    for (const ExportFileOutput& file : exported.fileOutputs) {
+        if ((file.role == "parts") != parts) continue;
+        const fs::path name = pathFromUtf8(file.file);
+        const std::string stem = pathToUtf8(name.stem());
+        if (lowered(pathToUtf8(name.extension())) != ".fbx" || !isAssetName(stem)) continue;
+        if (!takenActors.insert(lowered(stem)).second) continue;
+        Json assets = Json::array();
+        for (const ExportMeshOutput& mesh : file.meshes) {
+            if (!isAssetName(mesh.name)) continue;
+            const std::string asset = assetName(mesh.name);
+            if (!takenAssets.insert(lowered(asset)).second) continue;
+            assets.push_back(Json{{"asset", asset}, {"translucent", mesh.translucent}});
+        }
+        if (assets.empty()) {
+            const std::string asset = assetName("SM_" + sanitized(stem));
+            if (!takenAssets.insert(lowered(asset)).second) continue;
+            assets.push_back(Json{{"asset", asset}, {"translucent", false}});
+        }
+        meshes.push_back(Json{{"group", jobGroupId(file.group)}, {"file", file.file}, {"actor", assetName(stem)}, {"assets", std::move(assets)}});
+    }
+    return meshes;
+}
+
+// The job's "parts" section (issue 169): null until the export separates the parts.
+Json partsJob(const EngineDelivery& delivery, const fs::path& source, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
+{
+    if (!delivery.exported) return nullptr;
+    const std::string placements = fileInside(delivery.exported->partsData, source);
+    if (placements.empty()) return nullptr;
+    return Json{{"placements_file", placements}, {"meshes", meshList(*delivery.exported, source, true, takenAssets, takenActors)}};
+}
+
+}
+
 // Makes the job file the script in the editor reads.
 Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks, const fs::path& resultFile)
 {
@@ -188,30 +240,11 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     job["source_folder"] = folderText(source);
     job["pack_materials"] = pack;
     job["grouped"] = delivery.grouped;
+    job["send"] = std::string(engineSendPartName(delivery.part));
 
-    Json meshes = Json::array();
     std::set<std::string> takenAssets;
     std::set<std::string> takenActors;
-    for (const ExportFileOutput& file : exported.fileOutputs) {
-        const fs::path name = pathFromUtf8(file.file);
-        const std::string stem = pathToUtf8(name.stem());
-        if (lowered(pathToUtf8(name.extension())) != ".fbx" || !isAssetName(stem)) continue;
-        if (!takenActors.insert(lowered(stem)).second) continue;
-        Json assets = Json::array();
-        for (const ExportMeshOutput& mesh : file.meshes) {
-            if (!isAssetName(mesh.name)) continue;
-            const std::string asset = assetName(mesh.name);
-            if (!takenAssets.insert(lowered(asset)).second) continue;
-            assets.push_back(Json{{"asset", asset}, {"translucent", mesh.translucent}});
-        }
-        if (assets.empty()) {
-            const std::string asset = assetName("SM_" + sanitized(stem));
-            if (!takenAssets.insert(lowered(asset)).second) continue;
-            assets.push_back(Json{{"asset", asset}, {"translucent", false}});
-        }
-        meshes.push_back(Json{{"group", jobGroupId(file.group)}, {"file", file.file}, {"actor", assetName(stem)}, {"assets", std::move(assets)}});
-    }
-    job["meshes"] = std::move(meshes);
+    job["meshes"] = meshList(exported, source, false, takenAssets, takenActors);
 
     Json instances = nullptr;
     {
@@ -220,6 +253,8 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
         if (!file.empty() && !placements.empty()) instances = Json{{"file", file}, {"placements_file", placements}};
     }
     job["instances"] = std::move(instances);
+    job["library"] = libraryJob(delivery);
+    job["parts"] = partsJob(delivery, source, takenAssets, takenActors);
 
     Json kit = nullptr;
     if (exported.kit.written) {
@@ -259,6 +294,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
                               {"collision", target->collision},
                               {"extras", target->extras}};
     }
+    if (!delivery.reuse) job["reuse"] = false;
 
     if (checks.enabled) {
         Json bounds = nullptr;
@@ -347,6 +383,19 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
             UnrealCheck check{text(checks[i], "id", where), text(checks[i], "status", where), text(checks[i], "message", where)};
             if (check.status != "pass" && check.status != "warning" && check.status != "fail") throw std::string(where + "/status");
             result.checks.push_back(std::move(check));
+        }
+        if (json.contains("material_not_exact")) {
+            const Json& list = array(json, "material_not_exact", "");
+            for (std::size_t i = 0; i < list.size(); ++i) {
+                const std::string where = "/material_not_exact/" + std::to_string(i);
+                EngineNotExact entry;
+                entry.material = text(list[i], "material", where);
+                for (const Json& f : array(list[i], "features", where)) {
+                    if (!f.is_string()) throw std::string(where + "/features");
+                    entry.features.push_back(f.get<std::string>());
+                }
+                result.materialNotExact.push_back(std::move(entry));
+            }
         }
         const Json& screenshot = member(json, "screenshot", "");
         if (screenshot.is_string()) result.screenshot = pathFromUtf8(screenshot.get<std::string>());

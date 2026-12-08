@@ -225,6 +225,9 @@ add_library(plynth_core STATIC
     src/commands/RoofEaveCommands.cpp
     src/commands/WallFinishCommands.cpp
     src/commands/FalseCeilingCommands.cpp
+    src/LibraryRef.cpp
+    src/MaterialDescription.cpp
+    src/links/EngineLibrary.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)

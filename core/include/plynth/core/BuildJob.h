@@ -22,6 +22,7 @@
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -303,6 +304,10 @@ struct BuildAssetMaterial {
     std::filesystem::path metallic;
     std::filesystem::path opacity;
     std::filesystem::path occlusion;
+    // Issue 167: the extra channels only (MaterialMaps.h), absolute paths; empty when it has none. Job "maps" gains
+    // the channel names as optional keys, and the entry gains "surface" (only the keys whose map is there).
+    std::map<MapChannel, std::filesystem::path> extraMaps;
+    MaterialSurface surface; // used only with extraMaps
 
     bool operator==(const BuildAssetMaterial&) const = default;
 };
@@ -344,6 +349,8 @@ struct BuildMaterial {
     std::filesystem::path metallic;
     std::filesystem::path opacity;
     std::filesystem::path occlusion;
+    std::map<MapChannel, std::filesystem::path> extraMaps; // issue 167, as in BuildAssetMaterial
+    MaterialSurface surface;                               // used only with extraMaps
 
     bool operator==(const BuildMaterial&) const = default;
 };

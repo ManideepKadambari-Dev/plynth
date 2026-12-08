@@ -130,6 +130,7 @@ struct LinkFixture {
         scriptsVariable = std::make_unique<ScopedEnv>("PLYNTH_UNREAL_SCRIPTS", pathToUtf8(unrealScripts));
 
         request.projectFolder = projectFolder;
+        request.reuse = false;
         request.project = squareProjectWithWalls();
         request.project.settings.name = "Square";
         request.link = std::string(kUnrealLinkId);
@@ -525,7 +526,7 @@ TEST_CASE("a send names the materials file in its job and report", "[core][link]
 
     const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
-    CHECK(job["version"] == 2);
+    CHECK(job["version"] == 3);
     CHECK(job["materials_file"] == "Square_materials.json");
     CHECK(job["checks"].is_null());
     CHECK(fs::is_regular_file(f.work() / "out" / "Square_materials.json"));
@@ -692,4 +693,41 @@ TEST_CASE("a link that does not ask for shaping gets hidden face removal only", 
     CHECK(link.shaping().removeHiddenFaces);
     CHECK_FALSE(link.shaping().instances);
     CHECK(link.shaping().maxMeshSlots == 0);
+}
+
+TEST_CASE("a send of the shell or the parts reaches the job and the report, and a sync repeats it", "[core][link][shellparts]")
+{
+    LinkFixture f("link-send-part", 6942);
+    f.openEditor("Cottage");
+    CHECK(findEngineLink(kUnrealLinkId)->shaping().partsApart);
+
+    f.request.part = EngineSendPart::Shell;
+    const EngineLinkReport shell = runEngineLink(f.request);
+    requireOk(shell.status);
+    CHECK(shell.parts == std::vector<std::string>{"shell"});
+    const nlohmann::json sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
+    CHECK(sent["shaping"]["parts_apart"] == true);
+    CHECK(sent["shaping"]["parts_file"] == "Square_parts.json");
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "shell");
+    CHECK(nlohmann::json::parse(readTextFile(f.reportFile()))["parts"] == nlohmann::json::array({"shell"}));
+
+    const std::vector<EngineLinkReport> synced = syncEngineLinks(f.request);
+    REQUIRE(synced.size() == 1);
+    requireOk(synced[0].status);
+    CHECK(synced[0].parts == std::vector<std::string>{"shell"});
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "shell");
+
+    f.request.part = EngineSendPart::Parts;
+    const EngineLinkReport parts = runEngineLink(f.request);
+    requireOk(parts.status);
+    CHECK(parts.parts == std::vector<std::string>{"parts"});
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "parts");
+
+    f.request.part = EngineSendPart::All;
+    const EngineLinkReport all = runEngineLink(f.request);
+    requireOk(all.status);
+    CHECK(all.parts == std::vector<std::string>{"shell", "parts"});
+    const std::vector<EngineLinkReport> syncedAll = syncEngineLinks(f.request);
+    REQUIRE(syncedAll.size() == 1);
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "all");
 }

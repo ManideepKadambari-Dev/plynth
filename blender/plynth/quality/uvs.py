@@ -8,6 +8,7 @@ ORDER = 60
 EMPTY_UV_AREA = 1e-10
 MIN_FACE_AREA = 1e-8
 RESOLUTION = 256
+PIXEL_BUDGET = 2000000
 
 
 # Says whether the mesh has a material fed by an image.
@@ -36,32 +37,55 @@ def uv_triangles(mesh):
 
 # Says whether two UV triangles cover the same spot. Each triangle is tested at the centre of the pixels of a
 # grid over the 0 to 1 square, and a pixel on a shared edge counts for neither, so triangles that only touch
-# are not reported.
+# are not reported. The triangles with a window of the same size are worked out together, with the same
+# arithmetic for every pixel as one at a time, and the answer is true as soon as one pixel is covered twice.
 def has_overlap(triangles):
-    grid = np.zeros((RESOLUTION, RESOLUTION), dtype=np.uint8)
-    for a, b, c in triangles:
-        low = np.floor(np.minimum(np.minimum(a, b), c) * RESOLUTION - 0.5).astype(int)
-        high = np.ceil(np.maximum(np.maximum(a, b), c) * RESOLUTION - 0.5).astype(int)
-        low = np.maximum(low, 0)
-        high = np.minimum(high, RESOLUTION - 1)
-        if high[0] < low[0] or high[1] < low[1]:
-            continue
-        det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
-        if abs(det) < 1e-14:
-            continue
-        xs = (np.arange(low[0], high[0] + 1) + 0.5) / RESOLUTION
-        ys = (np.arange(low[1], high[1] + 1) + 0.5) / RESOLUTION
-        px, py = np.meshgrid(xs, ys)
-        w1 = ((b[1] - c[1]) * (px - c[0]) + (c[0] - b[0]) * (py - c[1])) / det
-        w2 = ((c[1] - a[1]) * (px - c[0]) + (a[0] - c[0]) * (py - c[1])) / det
-        w3 = 1.0 - w1 - w2
-        inside = (w1 > 1e-9) & (w2 > 1e-9) & (w3 > 1e-9)
-        if not inside.any():
-            continue
-        window = grid[low[1]:high[1] + 1, low[0]:high[0] + 1]
-        window[inside] += 1
-        if (window[inside] >= 2).any():
-            return True
+    triangles = np.asarray(triangles, dtype=np.float64).reshape(-1, 3, 2)
+    if len(triangles) < 2:
+        return False
+    a, b, c = triangles[:, 0], triangles[:, 1], triangles[:, 2]
+    low = np.floor(np.minimum(np.minimum(a, b), c) * RESOLUTION - 0.5).astype(int)
+    high = np.ceil(np.maximum(np.maximum(a, b), c) * RESOLUTION - 0.5).astype(int)
+    low = np.maximum(low, 0)
+    high = np.minimum(high, RESOLUTION - 1)
+    det = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
+    usable = (high[:, 0] >= low[:, 0]) & (high[:, 1] >= low[:, 1]) & ~(np.abs(det) < 1e-14)
+    chosen = np.flatnonzero(usable)
+    if len(chosen) < 2:
+        return False
+    width = high[chosen, 0] - low[chosen, 0] + 1
+    height = high[chosen, 1] - low[chosen, 1] + 1
+    shape_key = width * (RESOLUTION + 1) + height
+    order = np.argsort(shape_key, kind="stable")
+    chosen, shape_key = chosen[order], shape_key[order]
+    starts = np.flatnonzero(np.concatenate(([True], shape_key[1:] != shape_key[:-1], [True])))
+    grid = np.zeros(RESOLUTION * RESOLUTION, dtype=np.int64)
+    for first, last in zip(starts[:-1], starts[1:]):
+        members = chosen[first:last]
+        nx, ny = int(shape_key[first] // (RESOLUTION + 1)), int(shape_key[first] % (RESOLUTION + 1))
+        step = max(1, PIXEL_BUDGET // (nx * ny))
+        for begin in range(0, len(members), step):
+            part = members[begin:begin + step]
+            xs = (low[part, 0][:, None] + np.arange(nx)[None, :] + 0.5) / RESOLUTION
+            ys = (low[part, 1][:, None] + np.arange(ny)[None, :] + 0.5) / RESOLUTION
+            px = xs[:, None, :]
+            py = ys[:, :, None]
+            a0, a1 = a[part, 0][:, None, None], a[part, 1][:, None, None]
+            b0, b1 = b[part, 0][:, None, None], b[part, 1][:, None, None]
+            c0, c1 = c[part, 0][:, None, None], c[part, 1][:, None, None]
+            d = det[part][:, None, None]
+            w1 = ((b1 - c1) * (px - c0) + (c0 - b0) * (py - c1)) / d
+            w2 = ((c1 - a1) * (px - c0) + (a0 - c0) * (py - c1)) / d
+            w3 = 1.0 - w1 - w2
+            inside = (w1 > 1e-9) & (w2 > 1e-9) & (w3 > 1e-9)
+            if not inside.any():
+                continue
+            rows = low[part, 1][:, None, None] + np.arange(ny)[None, :, None]
+            columns = low[part, 0][:, None, None] + np.arange(nx)[None, None, :]
+            flat = (rows * RESOLUTION + columns) + np.zeros(inside.shape, dtype=np.int64)
+            grid += np.bincount(flat[inside], minlength=RESOLUTION * RESOLUTION)
+            if (grid >= 2).any():
+                return True
     return False
 
 

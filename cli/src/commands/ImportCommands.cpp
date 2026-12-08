@@ -32,6 +32,7 @@ struct ImportOptions {
     int rotateY = 0;
     int bakeSize = kDefaultBakeSize;
     bool noSurfaceBake = false;
+    bool allowMissingImages = false;
     bool keepOriginal = false;
     std::string importer;
     std::vector<std::string> optionPairs;
@@ -76,6 +77,7 @@ struct ThumbnailOptions {
     std::string library;
     BlenderOption blender;
     std::string id;
+    bool allowMissingImages = false;
 };
 
 // The warnings of an import as the answer lists them.
@@ -147,6 +149,7 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
     request.rotateY = options.rotateY;
     request.bakeSize = options.bakeSize;
     request.surfaceBake = !options.noSurfaceBake;
+    request.allowMissingImages = options.allowMissingImages;
     if (options.keepOriginal) {
         request.keepOriginal = true;
     }
@@ -195,6 +198,8 @@ Answer assetsImport(const RunContext& context, const ImportOptions& options) {
     result["importer"] = outcome.importer;
     result["thumbnail_failed"] = outcome.thumbnailFailed;
     result["original_removed"] = outcome.originalRemoved;
+    if (!outcome.missingImages.empty()) result["missing_images"] = outcome.missingImages;
+    if (!outcome.comparePicture.empty()) result["compare_picture"] = pathToUtf8(outcome.comparePicture);
     Answer answer = success(command, std::move(result));
     for (const BlenderWarning& warning : outcome.warnings) {
         answer.warnings.push_back({warning.code, warning.message});
@@ -281,7 +286,8 @@ Answer assetsThumbnail(const RunContext& context, const ThumbnailOptions& option
     if (!makeImportContext(command, context, opened, options.blender, importContext, failed)) {
         return failed;
     }
-    const ImportOutcome outcome = refreshAsset(*opened.catalog, importContext, options.id, {}, stopToken(context));
+    const ImportOutcome outcome = refreshAsset(*opened.catalog, importContext, options.id, {}, stopToken(context),
+                                            options.allowMissingImages);
     if (!outcome.status.ok()) {
         return failure(command, outcome.status);
     }
@@ -559,6 +565,9 @@ std::vector<CommandSpec> importCommands() {
             ->type_name("pixels");
         sub.add_flag("--no-surface-bake", options->noSurfaceBake,
                      "Bake over the material's own UV square instead of the model's surface.");
+        sub.add_flag("--allow-missing-images", options->allowMissingImages,
+                     "Go on when an image a material uses cannot be found, giving it a neutral colour and a warning. "
+                     "Without it the import stops and names the images.");
         sub.add_flag("--keep-original", options->keepOriginal, "Keep a zip after it was imported.");
         sub.add_option("--importer", options->importer, "Use this importer instead of the best match.")
             ->type_name("id");
@@ -617,6 +626,9 @@ std::vector<CommandSpec> importCommands() {
         addLibraryOption(sub, options->library);
         addBlenderOption(sub, options->blender);
         sub.add_option("id", options->id, "Id of the asset.")->type_name("id")->required();
+        sub.add_flag("--allow-missing-images", options->allowMissingImages,
+                     "Go on when an image cannot be found, giving it a neutral value and a warning. Without it the "
+                     "refresh stops and names the images.");
         return [options](const RunContext& context) { return assetsThumbnail(context, *options); };
     };
 

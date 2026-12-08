@@ -2,6 +2,7 @@
 
 #include "Blender.h"
 #include "EditSession.h"
+#include "EngineLibrarySend.h"
 #include "Export.h"
 #include "ExportGroups.h"
 #include "Library.h"
@@ -97,6 +98,14 @@ struct EngineSlotResult {
 };
 
 // What the link's deliver step is given.
+// Issue 169. What a link run sends: the shell (walls, floors, slabs, ceilings and roofs), the parts (everything
+// else, in its Plynth version or its swapped asset), or both.
+enum class EngineSendPart { All, Shell, Parts }; // "all", "shell", "parts"
+
+// "all", "shell" or "parts", and back. Empty for an unknown value.
+std::string_view engineSendPartName(EngineSendPart part);
+std::optional<EngineSendPart> engineSendPartFromName(std::string_view name);
+
 struct EngineDelivery {
     std::filesystem::path projectFolder;
     Project project;
@@ -109,6 +118,12 @@ struct EngineDelivery {
     bool selfCheck = false;                 // from the request
     std::filesystem::path screenshot;
     std::string swapProbe;                  // from the request, UnrealJobChecks::swapProbe
+    EngineSendPart part = EngineSendPart::All; // from the request (issue 169)
+    // Issue 168: what the link needs to export the library items the building uses, from the request.
+    std::optional<LibraryPaths> library;
+    BlenderInstall blender;
+    BlenderRunOptions run{true, kBuildTimeout, {}};
+    bool reuse = true;
 };
 
 // One check the editor side ran after a self check delivery. status "pass", "warning" or "fail".
@@ -135,6 +150,14 @@ struct EngineLinkProgress {
     std::string message; // one plain sentence
 };
 
+// One material the engine could not show exactly, with the neutral feature names it left out.
+struct EngineNotExact {
+    std::string material;
+    std::vector<std::string> features;
+
+    bool operator==(const EngineNotExact&) const = default;
+};
+
 // The report of one link run. Also the CLI's result and link_report.json (engineLinkReportToJson).
 struct EngineLinkReport {
     // Ok when delivered, or when skipped. NotFound for no build ("Build the project first."), InUse when a build or
@@ -159,6 +182,13 @@ struct EngineLinkReport {
     std::filesystem::path screenshot;      // only after a self check that asked for one
     std::filesystem::path reportFile; // build/links/<id>/link_report.json, absolute
     std::filesystem::path logFile;    // the editor's output of this run, build/links/<id>/editor.log
+    // Issues 168 and 169.
+    std::vector<std::string> parts;   // what this run delivered: "shell", "parts"; link_report.json "parts"
+    int libraryMade = 0;              // cached library exports made by this run; "library_made"
+    int libraryReused = 0;            // "library_reused"
+    // Issue 167: the features a material's one surface model could not show, by instance name; "material_not_exact",
+    // written only when not empty.
+    std::vector<EngineNotExact> materialNotExact;
 };
 
 class EngineLink {
@@ -222,6 +252,8 @@ struct EngineLinkRequest {
     bool selfCheck = false;
     std::filesystem::path screenshot;
     std::string swapProbe; // headless test only, UnrealJobChecks::swapProbe
+    EngineSendPart part = EngineSendPart::All; // issue 169; a sync sends the parts of the last report
+    bool reuse = true;                         // issue 170; false exports everything again
 };
 
 // Runs one link as the header says. Blocks; the app runs it on a worker thread and passes stop for Cancel.
@@ -239,6 +271,11 @@ std::vector<EngineLinkReport> syncEngineLinks(const EngineLinkRequest& base,
 // Forgets a link's target ("Unlink"), so later builds no longer update that editor. The assets already in the
 // editor are left as they are. Ok when there was none.
 Status unlinkEngine(const std::filesystem::path& projectFolder, std::string_view linkId);
+
+// Issue 168. Removes the cached library exports (in <library>/cache) that no link can use any more: the library item is
+// gone, or its content key fits neither the shaping of any engine link nor the project's texture budget. With dryRun
+// nothing is removed and the result says what would be. Only this call ever removes from the cache; no send does.
+LibraryCacheClean cleanEngineLibraryCache(const LibraryPaths& library, const Project& project, bool dryRun);
 
 // The report in the form of schema/link-report.schema.json. Paths are absolute, UTF-8, forward slashes.
 Json engineLinkReportToJson(const EngineLinkReport& report);

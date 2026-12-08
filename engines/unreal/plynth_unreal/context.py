@@ -2,10 +2,14 @@ import hashlib
 import json
 import os
 
-from . import ue
+from . import library_manifest, ue
 
 # Changes when the way assets are made changes, so every asset is made again once after an update.
 MAKER_VERSION = "plynth-unreal-1"
+
+
+# The shared library of the project, one for every building (core EngineLibrary.h, issue 168).
+LIBRARY_PATH = "/Game/Plynth/Library"
 
 
 # The engine switches of the full quality target, which a job without "quality" keeps.
@@ -29,11 +33,17 @@ class Context:
         self.meshes_folder = self.content_path + "/Meshes"
         self.kit_folder = self.content_path + "/Kit"
         self.textures_folder = self.content_path + "/Textures"
+        self.texture_folder = self.textures_folder  # where material instances find their textures; the library step moves it
         self.materials_folder = self.content_path + "/Materials"
         self.data_folder = self.content_path + "/Data"
         self.openings_folder = self.content_path + "/Openings"
         self.blueprints_folder = self.content_path + "/Blueprints"
         self.levels_folder = self.content_path + "/Levels"
+        self.library_path = LIBRARY_PATH
+        self.library_assets_folder = self.library_path + "/Assets"
+        self.library_textures_folder = self.library_path + "/Textures"
+        self.master_folder = self.library_path + "/Master"
+        self.library_materials_folder = self.library_path + "/Materials"
         self.pack = job["pack_materials"]
         self.quality = quality_of(job)  # the quality target's engine switches, the full target's when missing
         self.expected = set()      # package paths of every asset this job keeps
@@ -44,6 +54,9 @@ class Context:
         self.doc = None            # the materials file, read when Pack with materials is on
         self.texture_list = []     # the textures to import, from the materials file
         self.texture_assets = {}   # texture file in the materials file to its asset name
+        self.library = None        # the library manifest, read when the job has a library
+        self.library_docs = []     # the library items with their materials file and texture assets
+        self.library_meshes = {}   # (asset id, variant, mesh name) to the package path of its library mesh
         self.slot_keys = {}        # slot name, lower case, to the materials file key it shows
         self.remembered = []       # the user's own slot materials noted before a mesh is imported again
         self.force_meshes = set()  # mesh paths imported again whatever their fingerprint says
@@ -56,6 +69,19 @@ class Context:
         self.piece_blueprint = None  # the Blueprint class the moving pieces are placed with, when it was made
         self.strip_lights = []     # the planned light of every light strip piece, from the gameplay data file
         self.spot_lights = []      # the planned light of every spot light, such as a downlight, from the same file
+
+    # Returns what the job sends: "all", "shell" or "parts". A job without the key sends everything.
+    def send(self):
+        return self.job.get("send", "all")
+
+    # True when this run does the shell steps: the meshes, the kit, the level and the slot actors.
+    def send_shell(self):
+        return self.send() in ("all", "shell")
+
+    # True when this run does the parts steps: the library, the Plynth-made parts meshes, the openings pieces and
+    # the slot filling.
+    def send_parts(self):
+        return self.send() in ("all", "parts")
 
     # Returns the materials file key a slot name shows. A part slot the file does not list, such as Glass_o3, shows
     # what its shorter base name (Glass) shows.
@@ -106,6 +132,16 @@ class Context:
                 ue.set_tag(asset, ue.TAG_SOURCE, source_hash)
         self.result.asset(path, ue.kind_of(asset), action)
 
+    # Marks a shared library asset as one this job keeps and tags it as a library asset, not as one building's.
+    def claim_shared(self, asset, path, action, tag, source_hash=None):
+        self.expected.add(path)
+        if action in ("created", "updated"):
+            ue.set_tag(asset, library_manifest.TAG_LIBRARY, tag)
+            ue.set_tag(asset, ue.TAG_JOB, self.job["job_id"])
+            if source_hash is not None:
+                ue.set_tag(asset, ue.TAG_SOURCE, source_hash)
+        self.result.asset(path, ue.kind_of(asset), action)
+
     # Marks an asset that was changed after it was claimed as updated, unless it was just created.
     def touched(self, asset, path):
         if self.result.asset_action(path) == "unchanged":
@@ -117,8 +153,22 @@ class Context:
         return asset is not None and ue.get_tag(asset, ue.TAG_SOURCE) == source_hash
 
 
-# Returns a short fingerprint of a file's bytes and any extra values that change what is made from it.
+FILE_HASHES = {}
+
+
+# Returns a short fingerprint of a file's bytes and any extra values that change what is made from it. A file seen
+# again in this session with the same size and change time is not read again.
 def file_hash(path, *extra):
+    stat = os.stat(path)
+    key = (os.path.abspath(path), stat.st_size, stat.st_mtime_ns, json.dumps(extra, sort_keys=True))
+    found = FILE_HASHES.get(key)
+    if found is None:
+        found = FILE_HASHES[key] = read_file_hash(path, extra)
+    return found
+
+
+# Reads the file and works out its fingerprint.
+def read_file_hash(path, extra):
     digest = hashlib.sha1()
     digest.update(MAKER_VERSION.encode("utf-8"))
     with open(path, "rb") as handle:

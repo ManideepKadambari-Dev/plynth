@@ -8,6 +8,7 @@ import unreal
 
 from . import ue
 from .steps.level import has_tag
+from .steps.part_slots import slot_tag
 from .steps.starter_level import recapture_sky
 
 WIDTH = 1280
@@ -39,6 +40,9 @@ STRIP_FAR_CM = 300.0
 # directions of it are tried, each from both sides.
 STRIP_TOUCH_CM = 5.0
 STRIP_SIDES = 3
+STRIP_PIECES = 8
+# A view with this many glowing samples is good enough, so the remaining spots are not tried.
+STRIP_ENOUGH = 16
 
 
 # Saves a picture of the building in the open level to the path with a scene capture placed to see all of
@@ -46,7 +50,8 @@ STRIP_SIDES = 3
 # bounds it also saves a street picture beside it, named with -street. The capture actors are removed.
 def take(ctx, path):
     tag = ctx.job["level"]["tag"]
-    ours = [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag)]
+    slots = slot_tag(ctx)
+    ours = [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag) or has_tag(actor, slots)]
     if not ours:
         ue.warn("no actor of the building is in the level, so there is no picture")
         return None
@@ -92,6 +97,8 @@ def read_strip(ours, stem):
             views = strip_piece_views(strips[0])
             reading["aim"] = "strip piece" if views else "actor bounds"
             reading.update(best_strip_view(strips[0], views or actor_views(strips[0]), stem + "-strip.png"))
+        else:
+            ue.warn("no light strip on any of %d actors: %s" % (len(ours), "; ".join(describe(actor) for actor in ours)))
     except Exception as error:
         ue.warn("the light strip could not be read: %s" % error)
         reading["error"] = str(error)
@@ -100,12 +107,29 @@ def read_strip(ours, stem):
     ue.log("light strip reading: %s" % json.dumps(reading))
 
 
+# Returns an actor's label with the distinct material and slot names of its meshes, for the message when no strip is found.
+def describe(actor):
+    names = set()
+    for component in actor.get_components_by_class(unreal.StaticMeshComponent):
+        names.update(material.get_name() if material is not None else "none" for material in component.get_materials())
+        mesh = component.get_editor_property("static_mesh")
+        if mesh is not None:
+            names.update("slot " + str(slot.get_editor_property("material_slot_name"))
+                         for slot in mesh.get_editor_property("static_materials") if STRIP_NAME.search(
+                             str(slot.get_editor_property("material_slot_name"))))
+    return "%s [%s]" % (actor.get_actor_label(), ", ".join(sorted(names)))
+
+
 # Returns the actors of the building that show a light strip material, sorted by label so the choice is stable.
 def strip_actors(ours):
     found = []
     for actor in ours:
         for component in actor.get_components_by_class(unreal.StaticMeshComponent):
             names = [material.get_name() for material in component.get_materials() if material is not None]
+            mesh = component.get_editor_property("static_mesh")
+            if mesh is not None:
+                names += [str(slot.get_editor_property("material_slot_name"))
+                          for slot in mesh.get_editor_property("static_materials")]
             if any(STRIP_NAME.search(name) for name in names):
                 found.append(actor)
                 break
@@ -120,6 +144,8 @@ def best_strip_view(actor, views, path):
         numbers = strip_view(actor, eye, rotation, None)
         if best is None or numbers["bright"] > best[0]["bright"]:
             best = (numbers, eye, rotation)
+        if best[0]["bright"] >= STRIP_ENOUGH:
+            break
     strip_view(actor, best[1], best[2], path)
     return best[0]
 
@@ -140,9 +166,9 @@ def actor_views(actor):
 
 # Returns camera spots close in front of one piece of the actor's light strip, one for each way its faces look.
 # The strips are merged into the building mesh, so the piece is found from the triangles that use the strip's
-# material slot. The biggest such triangle picks the piece; the camera stands a short way out along each face
-# direction from the middle of that piece and turns so the strip runs across the picture. Empty when the
-# triangles cannot be read.
+# material slot. The biggest triangles pick up to STRIP_PIECES pieces; the camera stands a short way out along
+# each face direction from the middle of each piece and turns so the strip runs across the picture. Empty when
+# the triangles cannot be read.
 def strip_piece_views(actor):
     try:
         triangles = [t for t in strip_triangles(actor) if area(t) > 1e-4]
@@ -152,13 +178,33 @@ def strip_piece_views(actor):
     if not triangles:
         ue.warn("no triangle uses the light strip slot, so the camera aims at the whole actor")
         return []
-    seed = max(triangles, key=area)
-    edges = sorted(((length(sub(seed[(i + 1) % 3], seed[i])), seed[i], seed[(i + 1) % 3]) for i in range(3)),
-                   key=lambda edge: edge[0])
-    # On a rectangle face split in two, the longest edge is the diagonal, so its middle is the face's middle.
-    centre = scaled(add(edges[2][1], edges[2][2]), 0.5)
-    along = sub(edges[1][2], edges[1][1])
-    piece = [t for t in triangles if touches(t, centre, STRIP_TOUCH_CM)]
+    views = []
+    for centre, along, piece in strip_pieces(triangles):
+        views.extend(piece_views(centre, along, piece))
+    return views
+
+
+# Returns up to STRIP_PIECES pieces of the strip, biggest first, as (middle, direction along it, triangles). A
+# piece is the triangles that touch the middle of a big face. Several are returned because a piece can sit in a
+# cove or against a cornice of the same mesh, where one side is blocked and the other faces into the wall.
+def strip_pieces(triangles):
+    remaining = sorted(triangles, key=area, reverse=True)
+    found = []
+    while remaining and len(found) < STRIP_PIECES:
+        seed = remaining[0]
+        edges = sorted(((length(sub(seed[(i + 1) % 3], seed[i])), seed[i], seed[(i + 1) % 3]) for i in range(3)),
+                       key=lambda edge: edge[0])
+        # On a rectangle face split in two, the longest edge is the diagonal, so its middle is the face's middle.
+        centre = scaled(add(edges[2][1], edges[2][2]), 0.5)
+        along = sub(edges[1][2], edges[1][1])
+        piece = [t for t in remaining if touches(t, centre, STRIP_TOUCH_CM)]
+        found.append((centre, along, piece))
+        remaining = [t for t in remaining if not any(t is other for other in piece)]
+    return found
+
+
+# Returns camera spots close in front of one piece, one for each way its faces look and each side of them.
+def piece_views(centre, along, piece):
     height_per_cm = 2.0 * math.tan(math.radians(STREET_FIELD_OF_VIEW) / 2.0) * HEIGHT / WIDTH
     views = []
     for normal in face_directions(piece):

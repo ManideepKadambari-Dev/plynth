@@ -6,13 +6,13 @@ from ..materials import names
 # several extra maps (cavity, bump, specular, displacement) that Plynth does not use, and often both a
 # BaseColor and a Diffuse map that are the same picture.
 SMOOTHNESS = {"smooth", "smoothness"}
-EXTRA_IGNORED = {"cavity", "curvature", "curv", "thickness", "translucency", "transmission", "sss", "sheen",
-                 "fuzz", "tangent", "worldposition", "position", "id", "idmask"}
-LOW_RANK = {"diffuse", "diff"}
+EXTRA_IGNORED = {"cavity", "curvature", "curv", "thickness", "fuzz", "tangent", "worldposition", "position", "id",
+                 "idmask"}
+LOW_RANK = {"diffuse", "diff", "bump"}
 QUALITY_WORDS = {"low", "lowpoly", "lp", "medium", "med", "mid", "high", "highpoly", "hp", "raw", "nanite",
                  "source", "original"}
 PREFIXES = ("t", "m", "mi", "mat")
-COMPOUNDS = {("base", "color"), ("base", "colour"), ("ambient", "occlusion")}
+COMPOUNDS = {("base", "color"), ("base", "colour"), ("ambient", "occlusion")} | set(names.PAIRS)
 RESOLUTION = re.compile(r"^(\d+(?:\.\d+)?)k$")
 PIXELS = {"256", "512", "1024", "2048", "4096", "8192"}
 
@@ -125,13 +125,12 @@ def classify(filename):
     convention = names.classify(filename)[1]
     if any(part.startswith("bent") and part[4:] in names.NORMAL for part in parts):
         return "ignored", convention, 1, None
-    for position in range(len(parts) - 1, -1, -1):
-        if parts[position] in TABLE:
-            kind = TABLE[parts[position]]
-            if kind == "normal" and is_bent_normal(parts, position):
-                return "ignored", convention, 1, None
-            return kind, convention, 0 if parts[position] in LOW_RANK else 1, position
-    return None, convention, 1, None
+    kind, first, last = names.find_channel(parts, TABLE)
+    if kind is None:
+        return None, convention, 1, None
+    if first == last and kind == "normal" and is_bent_normal(parts, last):
+        return "ignored", convention, 1, None
+    return kind, convention, 0 if parts[last] in LOW_RANK else 1, last
 
 
 # Says whether the normal word at a position has bent right before or after it (Wood_Bent_Normal). Bent

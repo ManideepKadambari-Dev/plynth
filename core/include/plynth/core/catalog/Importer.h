@@ -69,6 +69,12 @@ struct ImportRequest {
     // Options for this import only, checked by the importer's integration (Integrations.h) and put on top of
     // the saved ones, for example {"quality": "high"} or {"model": "Chair/FBX/High/Chair.fbx"} for a Fab zip.
     Json importerOptions = Json::object();
+    // Issue 167. False (the default): an image a material uses that cannot be found stops the import with
+    // images_missing, naming every missing image. Never pink. True ("Import anyway" in the app,
+    // --allow-missing-images in the CLI): the import goes on, each missing image's channel gets a neutral value
+    // (base colour mid grey 0.5 sRGB, normal flat, every other channel the shader input's own value) and the
+    // warning image_missing names the image and the material. Inbox imports never set it.
+    bool allowMissingImages = false;
 };
 
 // What an importer decided.

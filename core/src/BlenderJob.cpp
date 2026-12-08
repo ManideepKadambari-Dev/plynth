@@ -98,6 +98,12 @@ BlenderResultHeader readBlenderResultHeader(const Json& result, std::string_view
             if (!code.is_string() || !message.is_string()) throw Problem{"/error", "Must have text code and message."};
             header.errorCode = code.get<std::string>();
             header.status = fail(ErrorCode::BlenderFailed, message.get<std::string>());
+            if (error.contains("details") && error["details"].is_object() && error["details"].contains("images") &&
+                error["details"]["images"].is_array()) {
+                for (const Json& image : error["details"]["images"]) {
+                    if (image.is_string()) header.missingImages.push_back(image.get<std::string>());
+                }
+            }
         } else {
             const Json& output = field(result, "output", "");
             if (!output.is_object()) throw Problem{"/output", "A finished job needs an output."};

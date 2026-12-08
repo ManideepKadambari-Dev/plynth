@@ -74,6 +74,9 @@ struct ExportRequest {
     // by the plain profile.
     bool kit = false;
     bool gameplay = false;
+    // Issue 170: an export whose job and building.blend equal the last one keeps its files. False exports everything
+    // again.
+    bool reuse = true;
 };
 
 // What happened to the modular kit in one export.
@@ -177,6 +180,10 @@ struct ExportReport {
     ExportBudgetReport budget;             // measureExportBudget of this export
     std::filesystem::path instancesFile;   // export/<Stem>_Instances.fbx, absolute; empty unless written
     std::filesystem::path instancesData;   // export/<Stem>_instances.json, absolute; empty unless written
+    std::filesystem::path partsData;       // export/<Stem>_parts.json, absolute; empty unless written (issue 169)
+    long long partsPlacements = 0;         // library asset placements in partsData
+    std::vector<ExportPartsAsset> partsAssets; // each asset and variant partsData places
+    bool kept = false;                     // issue 170: the last export's files were kept; "kept", only when true
 
     bool passed() const;      // no check failed
     int failCount() const;

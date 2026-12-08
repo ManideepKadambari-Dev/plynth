@@ -2,15 +2,18 @@
 
 #include "Build.h"
 #include "Library.h"
+#include "LibraryRef.h"
 #include "LookSettings.h"
 #include "PartSlots.h"
 #include "Status.h"
 #include "catalog/MaterialClass.h"
+#include "catalog/MaterialMaps.h"
 
 #include <nlohmann/json.hpp>
 
 #include <array>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -95,6 +98,17 @@ struct ExportMaterial {
     std::array<std::string, 6> textures;
     std::string ormTexture; // "Textures/T_OakPlanks_ORM.png" when the export packed this material's occlusion,
                             // roughness and metallic maps into one image (R, G, B); those three are then empty
+    // Issue 167: texture file per extra channel (MaterialMaps.h), written as optional keys of "textures" by channel
+    // name, like "orm", only when set. Names T_<Material>_<Channel>.png.
+    std::map<MapChannel, std::string> extraTextures;
+    // The numbers that go with the extra textures, written as "surface_values" only when there are extra textures.
+    // (Not "surface": that key is the neutral surface name above.)
+    std::optional<MaterialSurface> surfaceValues;
+    // The library item this entry stands for, written as "library" only when set (EngineLibrary.h).
+    std::optional<LibraryRef> library;
+    // The content hash of each texture of the entry, 16 hex digits, by channel name ("base_color", "orm", an extra
+    // channel), written as "texture_hashes" only when not empty. Filled by the export from the files it copies.
+    std::map<std::string, std::string> textureHashes;
     std::array<double, 3> baseColour{0.8, 0.8, 0.8}; // used without a base colour texture
     double roughness = 0.5;
     double metallic = 0.0;
@@ -146,8 +160,9 @@ bool takesTilingBreakup(const ExportMaterial& material);
 // breakup is on. With the default look the set is unchanged.
 void applyLookSettings(ExportMaterialSet& set, const LookSettings& look);
 
-// The file form, schema/export-materials.schema.json. "weathering" and a material's "settings.breakup" are written
-// only when set. Paths relative to the export folder, forward slashes.
+// The file form, schema/export-materials.schema.json. "weathering", a material's "settings.breakup" and the keys
+// of issues 167 and 168 ("textures" extra channels, "surface_values", "description" from describeMaterial,
+// "library", "texture_hashes") are written only when set. Paths relative to the export folder, forward slashes.
 Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view building);
 
 }

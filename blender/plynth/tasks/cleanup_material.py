@@ -3,8 +3,9 @@ import shutil
 
 from .. import registry
 from ..jobs import WorkerError, progress
-from ..materials import CHANNELS, DEFAULT_TILE, Found, read_size, thumbnail as material_thumbnail
+from ..materials import CHANNELS, DEFAULT_TILE, EXTRA_CHANNELS, Found, read_size, thumbnail as material_thumbnail
 from ..materials import bakers, checks, sources
+from ..materials.extras import SURFACE_MAP
 from ..registry import TASKS
 from ..shading import MapError
 
@@ -43,6 +44,8 @@ def check_params(params):
     if params.get("bake_size", 0) not in BAKE_SIZES:
         raise WorkerError("bad_job", "The bake size must be 0 (match the source), 256, 512, 1024, 2048, 4096 or "
                           "8192.")
+    if params.get("missing_images", "neutral") != "neutral":
+        raise WorkerError("bad_job", "missing_images must be neutral when it is given.")
     if not isinstance(params.get("thumbnail"), dict):
         raise WorkerError("bad_job", "The job has no thumbnail settings.")
 
@@ -63,7 +66,7 @@ def make_maps(ctx, plans, folder):
     ordered = [entry for _, entry in sorted(registry.BAKERS.all(), key=lambda pair: pair[1].order)]
     maps = {}
     paths = {}
-    for channel in CHANNELS:
+    for channel in CHANNELS + tuple(c for c in EXTRA_CHANNELS if c in plans):
         plan = plans.get(channel)
         entry = None
         if plan is not None:
@@ -76,6 +79,12 @@ def make_maps(ctx, plans, folder):
                 raise WorkerError("import_failed", str(error))
             except OSError as error:
                 raise WorkerError("save_failed", "The %s map could not be written: %s" % (channel, error))
+        if plan is not None and isinstance(plan.node, dict):
+            for key, value in plan.node.items():
+                if key in SURFACE_MAP:
+                    ctx.state.setdefault("surface", {})[key] = value
+        if entry is None and channel in EXTRA_CHANNELS:
+            continue
         if entry is None:
             entry = {"file": None, "from": "none", "detail": ""}
         maps[channel] = entry
@@ -155,6 +164,16 @@ def run(ctx):
         "source_info": loaded.source_info,
         "thumbnail": thumb,
     }
+    surface = {key: value for key, value in ctx.state.get("surface", {}).items() if SURFACE_MAP[key] in maps}
+    if surface:
+        ctx.output["surface"] = surface
+    hints = ctx.state.get("import_hints", {}).get(loaded.picked_material) or {}
+    not_exact = list(dict.fromkeys(list(ctx.state.get("not_exact", [])) + list(hints.get("not_exact", []))))
+    if not_exact:
+        ctx.output["not_exact"] = not_exact
+        if hints.get("not_exact"):
+            ctx.warn("material_not_exact", "%s is not exact as maps: %s." % (loaded.picked_material or "The material",
+                                                                              ", ".join(not_exact)))
 
 
 TASKS.register("cleanup_material", run)

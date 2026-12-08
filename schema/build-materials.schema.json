@@ -33,9 +33,36 @@
               "roughness": { "type": "string", "minLength": 1 },
               "metallic": { "type": "string", "minLength": 1 },
               "opacity": { "description": "null when opaque.", "type": ["string", "null"], "minLength": 1 },
-              "occlusion": { "type": ["string", "null"], "minLength": 1 }
+              "occlusion": { "type": ["string", "null"], "minLength": 1 },
+              "emission": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 },
+              "height": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 },
+              "specular": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 },
+              "specular_tint": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 },
+              "transmission": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 },
+              "subsurface": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 },
+              "subsurface_radius": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 },
+              "sheen": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 },
+              "sheen_tint": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 },
+              "sheen_roughness": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 },
+              "coat": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 },
+              "coat_roughness": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 },
+              "coat_normal": { "description": "Issue 167: an extra channel, written only when the material has it.", "type": "string", "minLength": 1 }
             }
           },
+          "surface_values": {
+      "description": "Issue 167: the numbers that go with the extra maps, each written only when its map is there. emission_strength is Blender's Emission Strength, height_scale the metres between black and white of the height map, displacement how the source used it, ior goes with a transmission or specular map, subsurface_scale is the metres of the radius map's 1.0.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "emission_strength": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "height_scale": { "type": "number", "minimum": 0, "maximum": 100 },
+        "height_midlevel": { "type": "number", "minimum": 0, "maximum": 1 },
+        "displacement": { "enum": ["bump", "displacement", "both"] },
+        "ior": { "type": "number", "minimum": 1, "maximum": 100 },
+        "subsurface_scale": { "type": "number", "minimum": 0, "maximum": 100 },
+        "coat_ior": { "type": "number", "minimum": 1, "maximum": 100 }
+      }
+    },
           "alpha_mode": { "description": "blend when there is an opacity map.", "enum": ["opaque", "blend"] },
           "emission": {
             "description": "The glow of the light strip look: linear colour and Blender emission strength. Written for that look only; older files have none.",

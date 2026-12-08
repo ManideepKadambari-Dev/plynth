@@ -76,6 +76,8 @@
       }
     },
     "rebuilt_floors": { "description": "The floors this build made again while it kept the others from the build before. Missing when everything was built.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+    "kept": { "description": "Issue 170: nothing changed, so the last build was kept and Blender did not run. Written only when true.", "const": true },
+    "reused_results": { "description": "Issue 170: the cached step results the worker used. Written only when above 0.", "type": "integer", "minimum": 1 },
     "problems": {
       "description": "Core's problems first (step check), then the worker's.",
       "type": "array",

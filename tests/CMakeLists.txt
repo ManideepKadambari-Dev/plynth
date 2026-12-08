@@ -83,6 +83,7 @@ add_executable(plynth_core_tests
     core/BuildJobTests.cpp
     core/BuildTests.cpp
     core/BuildPartialTests.cpp
+    core/ReuseTests.cpp
     core/BuildPreviewTests.cpp
     core/BuildPartsTests.cpp
     core/StairAssetBuildTests.cpp
@@ -235,6 +236,7 @@ add_executable(plynth_core_tests
     core/UnrealRemoteTests.cpp
     core/EngineLinkTests.cpp
     core/UnrealJobTests.cpp
+    core/ShellPartsTests.cpp
     core/BuildCheckTests.cpp
     core/SettingsChecksTests.cpp
     core/CatalogChecksTests.cpp
@@ -260,6 +262,9 @@ add_executable(plynth_core_tests
     core/InteriorStyleTests.cpp
     core/SurfaceJoinTests.cpp
     core/ConeRoofTests.cpp
+    core/Contract444Tests.cpp
+    core/ImportMapsTests.cpp
+    core/EngineLibraryTests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core

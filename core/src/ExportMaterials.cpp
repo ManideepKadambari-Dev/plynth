@@ -1,5 +1,9 @@
 #include "plynth/core/ExportMaterials.h"
 
+#include "catalog/MapExtras.h"
+
+#include "plynth/core/MaterialDescription.h"
+
 #include "plynth/core/ExportJob.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/catalog/MaterialCatalog.h"
@@ -160,6 +164,28 @@ std::string findTexture(const std::map<std::string, std::string>& copied, std::s
     return {};
 }
 
+// Finds the texture of one extra channel (issue 167), named like the base ones: T_<Owner>_<Channel word>.
+std::string findExtraTexture(const std::map<std::string, std::string>& copied, std::string_view prefix, const std::string& owner,
+                             MapChannel channel)
+{
+    const std::string stem = std::string(prefix) + owner + "_" + pascalCase(mapChannelName(channel));
+    if (const auto it = copied.find(lowered(stem)); it != copied.end()) return std::string(kExportTexturesFolder) + "/" + it->second;
+    return {};
+}
+
+// Fills the extra textures and their numbers of an entry from the extra maps of a built material. A channel that
+// has a texture already keeps it.
+void fillExtraTextures(ExportMaterial& entry, const BuiltMaterial& m, const std::map<std::string, std::string>& copied,
+                       std::string_view prefix, const std::string& owner)
+{
+    for (const auto& [channel, source] : m.extraMaps) {
+        if (source.empty() || entry.extraTextures.count(channel) != 0) continue;
+        const std::string found = findExtraTexture(copied, prefix, owner, channel);
+        if (!found.empty()) entry.extraTextures[channel] = found;
+    }
+    if (!entry.extraTextures.empty() && !entry.surfaceValues) entry.surfaceValues = m.surfaceValues;
+}
+
 // Finds the packed occlusion, roughness and metallic image of an owner, as "Textures/<file>". Empty when there is none.
 std::string findOrmTexture(const std::map<std::string, std::string>& copied, std::string_view prefix, const std::string& owner)
 {
@@ -266,6 +292,7 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
             }
             if (entry.ormTexture.empty()) entry.ormTexture = findOrmTexture(copied, texturePrefix, identity.owner);
             dropPackedMaps(entry);
+            fillExtraTextures(entry, m, copied, texturePrefix, identity.owner);
             keyOfSlot[slot] = entry.key;
             set.slotList.push_back({slot, entry.key, slot, std::nullopt});
             continue;
@@ -303,6 +330,7 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
         }
         entry.ormTexture = findOrmTexture(copied, texturePrefix, identity.owner);
         dropPackedMaps(entry);
+        fillExtraTextures(entry, m, copied, texturePrefix, identity.owner);
         entry.baseColour = glass ? std::array<double, 3>{0.80, 0.88, 0.92} : std::array<double, 3>{0.8, 0.8, 0.8};
         entry.roughness = glass ? 0.05 : 0.5;
         entry.metallic = 0.0;
@@ -410,6 +438,10 @@ Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view buildi
         Json textures = Json::object();
         for (std::size_t i = 0; i < kChannelCount; ++i) textures[kChannels[i].name] = textOrNull(m.textures[i]);
         textures["orm"] = textOrNull(m.ormTexture);
+        for (const MapChannel channel : extraMapChannels()) {
+            const auto found = m.extraTextures.find(channel);
+            if (found != m.extraTextures.end() && !found->second.empty()) textures[std::string(mapChannelName(channel))] = found->second;
+        }
         Json values = Json::object();
         values["base_color"] = triple(m.baseColour);
         values["roughness"] = m.roughness;
@@ -444,6 +476,24 @@ Json exportMaterialsToJson(const ExportMaterialSet& set, std::string_view buildi
         entry["textures"] = std::move(textures);
         entry["values"] = std::move(values);
         entry["settings"] = std::move(settings);
+        if (!m.extraTextures.empty()) {
+            if (m.surfaceValues) {
+                Json numbers = mapextras::surfaceToJson(*m.surfaceValues, [&](MapChannel channel) {
+                    const auto found = m.extraTextures.find(channel);
+                    return found != m.extraTextures.end() && !found->second.empty();
+                });
+                if (!numbers.is_null()) entry["surface_values"] = std::move(numbers);
+            }
+            entry["description"] = materialDescriptionToJson(describeMaterial(m));
+        }
+        if (m.library) {
+            entry["library"] = Json{{"kind", std::string(libraryEntryKindName(m.library->kind))}, {"id", m.library->id}, {"key", m.library->key}};
+        }
+        if (!m.textureHashes.empty()) {
+            Json hashes = Json::object();
+            for (const auto& [channel, hash] : m.textureHashes) hashes[channel] = hash;
+            entry["texture_hashes"] = std::move(hashes);
+        }
         materials.push_back(std::move(entry));
     }
     json["materials"] = std::move(materials);

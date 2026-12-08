@@ -25,12 +25,14 @@
 #include <optional>
 #include <vector>
 
+class QAbstractButton;
 class QAction;
 class QDialog;
 class QCloseEvent;
 class QDragEnterEvent;
 class QDropEvent;
 class QMenu;
+class QMessageBox;
 class QSplitter;
 class QStackedWidget;
 class QTimer;
@@ -273,7 +275,9 @@ public:
     void startBuild();
     // Starts a build that makes everything again, even when only some floors changed.
     void startFullBuild();
-    void beginBuild(bool full);
+    // Starts a build that keeps nothing from the last build and uses no cached step results.
+    void startScratchBuild();
+    void beginBuild(bool full, bool reuse = true);
     // Lists the problems a build of the project in memory would have, as "plynth build --check" does, in the
     // Build report window. Runs no Blender and writes nothing.
     void checkBuild();
@@ -456,6 +460,8 @@ private:
     plynth::RenderOptions currentRenderOptions() const;
     void packProjectDialog();
     void unpackProjectDialog();
+    void cleanLibraryCacheDialog();
+    QAbstractButton* fillMissingImagesBox(QMessageBox& box, const QStringList& images);
     bool buildBlocked(QString* reason) const;
     QString exportNotice(bool* offerBuild) const;
     void exportFinished(const plynth::ExportReport& report);
@@ -547,6 +553,7 @@ private:
     QString exportError_;
     QAction* buildAction_ = nullptr;
     QAction* buildEverythingAction_ = nullptr;
+    QAction* buildScratchAction_ = nullptr;
     QAction* checkBuildAction_ = nullptr;
     std::optional<plynth::BuildCheck> buildCheck_;
     QAction* cancelBuildAction_ = nullptr;

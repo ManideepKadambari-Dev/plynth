@@ -44,6 +44,7 @@ struct BuildFixture {
         fs::create_directories(projectFolder);
         const fs::path exe = makeFakeBlender(lib.tmp.path() / "blender", "5.2.0", mode);
         request.projectFolder = projectFolder;
+        request.reuse = false;
         request.project = buildProject();
         clearMaterialDefaults(request.project);
         request.library = lib.paths;

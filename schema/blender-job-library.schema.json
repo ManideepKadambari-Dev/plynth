@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:blender-job-library:1",
+  "title": "Plynth export_library job params",
+  "description": "The params of the Blender task export_library (blender/plynth/tasks/export_library.py, core/include/plynth/core/EngineLibrary.h): one library asset as one variant, or one library material, exported once into output_folder with its textures. Paths are absolute, forward slashes. An asset's meshes sit at the asset's own origin with one convex UCX_ hull per mesh.",
+  "type": "object",
+  "required": ["profile", "output_folder", "kind", "id", "texture_budget", "pack_orm"],
+  "additionalProperties": false,
+  "properties": {
+    "profile": { "enum": ["plain", "unreal"] },
+    "output_folder": { "description": "An empty folder. The worker writes the mesh file and Textures/ into it.", "type": "string", "minLength": 1 },
+    "kind": { "enum": ["asset", "material"] },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+    "blend_file": { "description": "Asset only: the item's asset.blend, opened and never saved.", "type": "string", "minLength": 1 },
+    "collection": { "description": "Asset only: the collection in blend_file, named after the id.", "type": "string", "minLength": 1 },
+    "materials": {
+      "description": "Asset only: the image maps of each material inside the asset, in the form of an asset entry of the build job (blender-job.schema.json, build assets materials).",
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "variant": {
+      "description": "Asset only: how this placement shows the asset.",
+      "type": "object",
+      "required": ["hidden_parts", "materials"],
+      "additionalProperties": false,
+      "properties": {
+        "hidden_parts": { "type": "array", "items": { "type": "string" } },
+        "materials": { "description": "Slot material name to the library material's maps (the build job's library material maps form).", "type": "object", "additionalProperties": { "type": "object" } }
+      }
+    },
+    "mesh_name": { "description": "Asset only: the mesh name, SM_<AssetPascal>[_<variant>].", "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "texture_prefix": { "description": "Asset only: the start of every texture name.", "type": "string" },
+    "maps": { "description": "Material only: the library material's maps, absolute paths (the build job's library material maps form).", "type": "object" },
+    "texture_budget": {
+      "type": "object",
+      "required": ["max_size", "small_item_max_size", "small_item_size"],
+      "additionalProperties": false,
+      "properties": {
+        "max_size": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192, null] },
+        "small_item_max_size": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192, null] },
+        "small_item_size": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "pack_orm": { "type": "boolean" }
+  }
+}

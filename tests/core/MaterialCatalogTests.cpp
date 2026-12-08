@@ -455,6 +455,7 @@ TEST_CASE("runBuild gives the library materials to the job", "[core][materialcat
     fs::create_directories(projectFolder);
     BuildRequest request;
     request.projectFolder = projectFolder;
+    request.reuse = false;
     request.project = buildProject();
     setMaterialDefault(request.project.settings.materials, Surface::WallInside, "white_paint");
     setMaterialDefault(request.project.settings.materials, Surface::WallOutside, "red_brick");

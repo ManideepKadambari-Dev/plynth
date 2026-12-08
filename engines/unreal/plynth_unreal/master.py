@@ -1,28 +1,23 @@
-import os
-import shutil
-import struct
-import tempfile
-import zlib
-
 import unreal
 
-from .. import importing, pngs, texture_settings, ue
-from ..context import value_hash
-from ..errors import LinkError
-from ..parameters import (DEFAULT_DETAIL_NORMAL, DEFAULT_NOISE, DEFAULT_TEXTURES, FEATURES, MAP_PARAMETERS,
-                          PARENT_CHANNELS, PARENTS, POM_FUNCTION, VALUE_PARAMETERS, default_for, default_of,
-                          detail_normal_values, noise_values)
-from ..registry import step
+from . import texture_settings, ue, virtual_textures
+from .errors import LinkError
+from .parameters import (EXTRA_SAMPLERS, FEATURES, MAP_PARAMETERS, POM_FUNCTION, SHADING_MODELS,
+                         VALUE_PARAMETERS, default_for, default_of)
 
-# Changes when the parent graphs change, so existing parents are rebuilt once.
-GRAPH_VERSION = "parent-graph-3"
+# Changes when the master graph changes, so an existing master is rebuilt once.
+GRAPH_VERSION = "master-graph-1"
 
-# The tag that lists the features a parent could not build, so the check can name them later.
-TAG_PARENT_PROBLEMS = "PlynthParentProblems"
+# The tag that lists the features the master could not build, so the check can name them later.
+TAG_MASTER_PROBLEMS = "PlynthMasterProblems"
 
-BLEND_MODES = {"opaque": "BLEND_OPAQUE", "masked": "BLEND_MASKED", "translucent": "BLEND_TRANSLUCENT"}
+# The tag that says how the master chooses the shading model: "override" (each instance's property override) or
+# "expression" (the master's own switches).
+TAG_SHADING_MODE = "PlynthShadingMode"
+MODE_OVERRIDE = "override"
+MODE_EXPRESSION = "expression"
 
-# The material output each channel goes to, by blend.
+# The material output each channel goes to.
 OUTPUTS = {
     "base_color": "MP_BASE_COLOR",
     "normal": "MP_NORMAL",
@@ -30,115 +25,32 @@ OUTPUTS = {
     "metallic": "MP_METALLIC",
     "occlusion": "MP_AMBIENT_OCCLUSION",
 }
-OPACITY_OUTPUTS = {"masked": "MP_OPACITY_MASK", "translucent": "MP_OPACITY"}
 
 # The values of the kept value parameters when a channel has no map.
 KEPT_DEFAULTS = {"BaseColor": (0.8, 0.8, 0.8, 1.0), "Roughness": 0.5, "Metallic": 0.0, "Opacity": 1.0}
 
-
-# Makes the parents' default textures and the three parent materials in Materials/.
-@step("parents", 60, "material_failed", applies=lambda ctx: ctx.pack)
-def run(ctx):
-    ue.make_folder(ctx.materials_folder)
-    defaults = default_textures(ctx)
-    for blend, name in PARENTS.items():
-        ctx.parents[blend] = parent_material(ctx, blend, name, defaults)
+# The lowest opacity glass gets from transmission, so the glass tint and reflections stay visible.
+GLASS_MIN_OPACITY = 0.04
 
 
-# Writes a grey noise picture as an 8 bit RGB PNG file.
-def write_noise(path, size, seed):
-    values = noise_values(size, seed)
-    write_rgb(path, size, [(value, value, value) for value in values])
-
-
-# Writes the detail normal picture as an 8 bit RGB PNG file.
-def write_detail_normal(path, size, seed, strength):
-    write_rgb(path, size, detail_normal_values(size, seed, strength))
-
-
-# Writes size by size colours, row by row, as an 8 bit RGB PNG file.
-def write_rgb(path, size, colours):
-    rows = []
-    for y in range(size):
-        row = bytearray(b"\x00")
-        for colour in colours[y * size:(y + 1) * size]:
-            row += bytes(colour)
-        rows.append(bytes(row))
-    header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
-    with open(path, "wb") as handle:
-        handle.write(b"\x89PNG\r\n\x1a\n")
-        handle.write(pngs.chunk(b"IHDR", header))
-        handle.write(pngs.chunk(b"IDAT", zlib.compress(b"".join(rows), 9)))
-        handle.write(pngs.chunk(b"IEND", b""))
-
-
-# Returns what to make for each default texture: role, name, fingerprint, channel, sRGB and color (None for
-# the noise and the detail normal, which are drawn).
-def default_plan():
-    plan = []
-    for role, (name, rgb, channel, srgb) in DEFAULT_TEXTURES.items():
-        plan.append((role, name, value_hash("default texture", rgb, channel, srgb), channel, srgb, rgb))
-    plan.append((DEFAULT_NOISE["role"], DEFAULT_NOISE["name"], value_hash("default noise", DEFAULT_NOISE),
-                 DEFAULT_NOISE["channel"], DEFAULT_NOISE["srgb"], None))
-    plan.append((DEFAULT_DETAIL_NORMAL["role"], DEFAULT_DETAIL_NORMAL["name"],
-                 value_hash("default detail normal", DEFAULT_DETAIL_NORMAL), DEFAULT_DETAIL_NORMAL["channel"],
-                 DEFAULT_DETAIL_NORMAL["srgb"], None))
-    return plan
-
-
-# Makes the small default textures the parents' samplers start with and returns them by role.
-def default_textures(ctx):
-    made = {}
-    scratch = None
+# Returns the sampler type for a texture parameter: the engine's own for the six base channels, the table's for the
+# extra ones, the virtual form when the project has virtual textures on.
+def sampler_type(channel):
+    if virtual_textures.enabled():
+        made = virtual_textures.sampler(channel, virtual=True)
+        if made is not None:
+            return made
+    if channel in EXTRA_SAMPLERS:
+        return ue.enum_value("MaterialSamplerType", EXTRA_SAMPLERS[channel])
     try:
-        for role, name, source_hash, channel, srgb, rgb in default_plan():
-            path = ctx.materials_folder + "/" + name
-            asset = ue.load(path)
-            if ctx.unchanged(asset, source_hash):
-                ctx.claim(asset, path, "unchanged")
-            else:
-                if scratch is None:
-                    scratch = tempfile.mkdtemp(prefix="plynth_unreal_")
-                filename = os.path.join(scratch, name + ".png")
-                if role == DEFAULT_DETAIL_NORMAL["role"]:
-                    write_detail_normal(filename, DEFAULT_DETAIL_NORMAL["size"], DEFAULT_DETAIL_NORMAL["seed"],
-                                        DEFAULT_DETAIL_NORMAL["strength"])
-                elif rgb is None:
-                    write_noise(filename, DEFAULT_NOISE["size"], DEFAULT_NOISE["seed"])
-                else:
-                    pngs.write_solid(filename, rgb)
-                action = "created" if asset is None else "updated"
-                asset = importing.import_texture(filename, ctx.materials_folder, name)
-                texture_settings.apply(asset, channel, srgb)
-                ctx.claim(asset, path, action, source_hash)
-            made[role] = asset
-    finally:
-        if scratch is not None:
-            shutil.rmtree(scratch, ignore_errors=True)
-    return made
+        return texture_settings.sampler(channel)
+    except Exception:
+        return ue.enum_value("MaterialSamplerType", "SAMPLERTYPE_MASKS")
 
 
-# Returns the parent material for a blend, made or rebuilt when it is missing or out of date.
-def parent_material(ctx, blend, name, defaults):
-    path = ctx.materials_folder + "/" + name
-    source_hash = value_hash("parent", blend, GRAPH_VERSION)
-    material = ue.load(path)
-    if ctx.unchanged(material, source_hash) and isinstance(material, unreal.Material):
-        ctx.claim(material, path, "unchanged")
-        return material
-    action = "created" if material is None else "updated"
-    if material is None:
-        tools = unreal.AssetToolsHelpers.get_asset_tools()
-        material = tools.create_asset(name, ctx.materials_folder, unreal.Material, unreal.MaterialFactoryNew())
-    if not isinstance(material, unreal.Material):
-        raise LinkError("material_failed", "Unreal Engine could not make the material %s." % path)
-    unreal.MaterialEditingLibrary.delete_all_material_expressions(material)
-    problems = build_graph(material, blend, defaults)
-    ctx.claim(material, path, action, source_hash)
-    ue.set_tag(material, TAG_PARENT_PROBLEMS, ",".join(problems))
-    for problem in problems:
-        ue.warn("the %s parent could not build the %s feature; its switch does nothing" % (blend, problem))
-    return material
+# Returns the key of the master: it changes when the graph changes or the virtual texture setting does.
+def master_key(value_hash, mode):
+    return value_hash("master", GRAPH_VERSION, virtual_textures.key(), mode)
 
 
 # Connects one expression's output to another's input, or fails the job.
@@ -192,9 +104,9 @@ class Graph:
         def make():
             made = self.node(unreal.MaterialExpressionTextureSampleParameter2D, parameter_name=name,
                              texture=self.defaults[role])
-            sampler_type = texture_settings.sampler(channel)
-            if sampler_type is not None:
-                made.set_editor_property("sampler_type", sampler_type)
+            kind = sampler_type(channel)
+            if kind is not None:
+                made.set_editor_property("sampler_type", kind)
             return made
         return self.parameter(name, make)
 
@@ -286,13 +198,31 @@ def surface_coordinates(g):
     return g.math(add, scaled, g.mask(g.vector("Offset"), "rg"))
 
 
+# The default texture role and channel of every feature texture parameter, by parameter name.
+FEATURE_TEXTURES = dict((param.name, (param.role, param.channel)) for feature in FEATURES.values()
+                        for param in feature.params if param.kind == "texture")
+
+
+# Returns a feature's sampler read at the coordinates.
+def read(g, name, coordinates):
+    role, channel = FEATURE_TEXTURES[name]
+    sampler = g.sampler(name, role, channel)
+    connect(coordinates, "", sampler, "")
+    return sampler
+
+
 # Returns the coordinates after parallax occlusion and whether the engine's function could be used. The height
-# parameters are always made, so the parent has every parameter even when the function is missing.
+# parameters are always made, so the master has every parameter even when the function is missing.
 def parallax_coordinates(g, coordinates):
+    role, channel = FEATURE_TEXTURES["HeightMap"]
     heights = g.parameter("HeightMap", lambda: g.node(unreal.MaterialExpressionTextureObjectParameter,
-                                                      parameter_name="HeightMap", texture=g.defaults["height"]))
+                                                      parameter_name="HeightMap", texture=g.defaults[role]))
+    kind = sampler_type(channel)
+    if kind is not None:
+        ue.try_set(heights, "sampler_type", kind)
     scale = g.scalar("HeightScale")
     steps = g.scalar("ParallaxSteps")
+    midlevel = g.scalar("HeightMidlevel")
     function = unreal.load_object(None, POM_FUNCTION["path"])
     if function is None:
         return None
@@ -301,16 +231,50 @@ def parallax_coordinates(g, coordinates):
         call.set_material_function(function)
     except Exception:
         call.set_editor_property("material_function", function)
-    channel = g.node(unreal.MaterialExpressionConstant4Vector, constant=unreal.LinearColor(1.0, 0.0, 0.0, 0.0))
+    pick = g.node(unreal.MaterialExpressionConstant4Vector, constant=unreal.LinearColor(1.0, 0.0, 0.0, 0.0))
     try:
         connect(coordinates, "", call, POM_FUNCTION["uvs"])
         connect(heights, "", call, POM_FUNCTION["height_map"])
-        connect(channel, "", call, POM_FUNCTION["channel"])
+        connect(pick, "", call, POM_FUNCTION["channel"])
         connect(scale, "", call, POM_FUNCTION["ratio"])
         connect(steps, "", call, POM_FUNCTION["steps"])
     except LinkError:
         return None
+    try:
+        connect(g.math(unreal.MaterialExpressionSubtract, g.number(1.0), midlevel), "", call, POM_FUNCTION["reference"])
+    except LinkError:
+        pass
     return call
+
+
+# Makes the Nanite displacement output: the height map minus its midlevel, times the magnitude, behind UseDisplacement.
+# Returns False when this engine has no displacement output or the sample could not be connected.
+def displacement(g, coordinates, material):
+    center = g.scalar("DisplacementCenter")
+    magnitude = g.scalar("DisplacementMagnitude")
+    why = ""
+    try:
+        sample = g.node(unreal.MaterialExpressionTextureSample)
+        connect_first(coordinates, sample, ("", "Coordinates", "UVs"))
+        connect_first(g.named["HeightMap"], sample, ("TextureObject", "Tex"))
+        centred = g.math(unreal.MaterialExpressionSubtract, sample, center, "R")
+    except (LinkError, KeyError) as error:
+        why = "the height sample could not be connected: %s" % error
+        centred = center
+    # The switch and both values exist whatever this engine does with the output, so instances can always set them.
+    switch = g.switch("UseDisplacement", g.math(unreal.MaterialExpressionMultiply, centred, magnitude), g.number(0.0))
+    prop = ue.enum_value("MaterialProperty", "MP_DISPLACEMENT")
+    if prop is None:
+        why = why or "this engine has no displacement material property"
+    elif not why:
+        try:
+            to_output(switch, "MP_DISPLACEMENT", material)
+        except LinkError as error:
+            why = str(error)
+    if why:
+        ue.warn("displacement is not connected: %s" % why)
+        return False
+    return True
 
 
 # Returns the expression a channel uses when it has no map: a parameter, or a fixed value.
@@ -337,12 +301,21 @@ def channel_source(g, channel, coordinates):
 def to_output(source, target, material):
     prop = ue.enum_value("MaterialProperty", target)
     if prop is None or not unreal.MaterialEditingLibrary.connect_material_property(source, "", prop):
-        raise LinkError("material_failed", "Unreal Engine could not connect %s of a Plynth material." % target)
+        raise LinkError("material_failed", "Unreal Engine could not connect %s of the Plynth master material." % target)
+
+
+# Connects an optional output and adds its name to the problems when this engine will not take it.
+def soft_output(source, target, material, problems, name):
+    try:
+        to_output(source, target, material)
+    except LinkError:
+        if name not in problems:
+            problems.append(name)
 
 
 # Returns the packed map's sampler.
 def packed_sampler(g, coordinates):
-    sampler = g.sampler("ORMMap", "orm", "roughness")
+    sampler = g.sampler("ORMMap", "orm", "orm")
     connect(coordinates, "", sampler, "")
     return sampler
 
@@ -364,8 +337,8 @@ def macro_world_coordinates(g):
 
 
 # Returns the base color: map or value, then tint, then macro variation read from the surface or the world, then
-# the weathering vertex colours for the blends that have them.
-def base_color(g, coordinates, blend):
+# the weathering vertex colours.
+def base_color(g, coordinates):
     color = g.math(unreal.MaterialExpressionMultiply, channel_source(g, "base_color", coordinates),
                    g.vector("Tint"))
     noise = g.sampler("MacroVariationMap", "noise", "roughness")
@@ -373,8 +346,6 @@ def base_color(g, coordinates, blend):
     connect(g.switch("MacroInWorld", macro_world_coordinates(g), on_surface), "", noise, "")
     factor = g.lerp(g.number(1.0), noise, g.scalar("MacroStrength"), second_output="R")
     varied = g.switch("UseMacroVariation", g.math(unreal.MaterialExpressionMultiply, color, factor), color)
-    if blend not in FEATURES["weathering"].blends:
-        return varied
     return g.switch("UseWeathering", weathered(g, varied), varied)
 
 
@@ -407,62 +378,126 @@ def normal(g, coordinates):
     return g.single(unreal.MaterialExpressionNormalize, full)
 
 
+# Makes the normal output. With a clear coat normal map the coat takes that map and the base normal goes to the
+# second (bottom) normal of the coat; otherwise the one normal is used. Returns the feature names it could not build.
+def normal_output(g, coordinates, material):
+    own = normal(g, coordinates)
+    coat = read(g, "ClearCoatNormalMap", coordinates)
+    to_output(g.switch("UseClearCoatNormal", coat, own, on_output="RGB"), OUTPUTS["normal"], material)
+    output_class = getattr(unreal, "MaterialExpressionClearCoatNormalCustomOutput", None)
+    if output_class is None:
+        return ["coat_normal"]
+    try:
+        bottom = g.node(output_class)
+        connect(own, "", bottom, "")
+    except LinkError:
+        return ["coat_normal"]
+    return []
+
+
 # Returns the emissive color: color times strength, taken from the map when UseEmissiveMap is on.
 def emissive(g, coordinates):
-    sampler = g.sampler("EmissiveMap", "emissive", "base_color")
-    connect(coordinates, "", sampler, "")
+    sampler = read(g, "EmissiveMap", coordinates)
     color = g.vector("EmissiveColor")
     shown = g.switch("UseEmissiveMap", g.math(unreal.MaterialExpressionMultiply, sampler, color, "RGB"), color)
     glow = g.math(unreal.MaterialExpressionMultiply, shown, g.scalar("EmissiveStrength"))
     return g.switch("UseEmissive", glow, g.triple(0.0, 0.0, 0.0))
 
 
-# Makes the shading model choice and the subsurface and clear coat outputs, for the blends that have them. This
-# engine's Python does not offer the shading model and custom data outputs, so then the parameters are still made
-# but not connected, the material stays default lit, and the name of the feature is returned.
-def lit_extras(g, material):
-    needed = ("MP_SHADING_MODEL", "MP_CUSTOM_DATA_0", "MP_CUSTOM_DATA_1", "MP_SUBSURFACE_COLOR")
-    available = all(ue.enum_value("MaterialProperty", name) is not None for name in needed)
-    models = ue.enum_value
-    from_expressions = models("MaterialShadingModel", "MSM_FROM_MATERIAL_EXPRESSIONS")
-    if not available or from_expressions is None:
-        g.switch("UseSubsurface", g.vector("SubsurfaceColor"), g.triple(0.0, 0.0, 0.0))
-        g.switch("UseSubsurface", g.scalar("SubsurfaceOpacity"), g.number(1.0))
-        g.switch("UseClearCoat", g.scalar("ClearCoat"), g.number(0.0))
-        g.switch("UseClearCoat", g.scalar("ClearCoatRoughness"), g.number(0.0))
-        return ["shading_model"]
-    material.set_editor_property("shading_model", from_expressions)
-    default_model = g.node(unreal.MaterialExpressionShadingModel,
-                           shading_model=models("MaterialShadingModel", "MSM_DEFAULT_LIT"))
-    coat_model = g.node(unreal.MaterialExpressionShadingModel,
-                        shading_model=models("MaterialShadingModel", "MSM_CLEAR_COAT"))
-    skin_model = g.node(unreal.MaterialExpressionShadingModel,
-                        shading_model=models("MaterialShadingModel", "MSM_SUBSURFACE"))
-    chosen = g.switch("UseSubsurface", skin_model, g.switch("UseClearCoat", coat_model, default_model))
-    to_output(chosen, "MP_SHADING_MODEL", material)
-    to_output(g.switch("UseSubsurface", g.vector("SubsurfaceColor"), g.triple(0.0, 0.0, 0.0)),
-              "MP_SUBSURFACE_COLOR", material)
-    to_output(g.switch("UseSubsurface", g.scalar("SubsurfaceOpacity"), g.number(1.0)), "MP_OPACITY", material)
-    to_output(g.switch("UseClearCoat", g.scalar("ClearCoat"), g.number(0.0)), "MP_CUSTOM_DATA_0", material)
-    to_output(g.switch("UseClearCoat", g.scalar("ClearCoatRoughness"), g.number(0.0)), "MP_CUSTOM_DATA_1",
-              material)
-    return []
+# Returns the transmission amount: its map when UseTransmissionMap is on, else the number.
+def transmission_amount(g, coordinates):
+    return g.switch("UseTransmissionMap", read(g, "TransmissionMap", coordinates), g.scalar("Transmission"),
+                    on_output="R")
 
 
-# Builds a parent graph and returns the names of the features it could not build (normally none).
-def build_graph(material, blend, defaults):
+# Returns the opacity glass shows: the channel's own opacity, lowered by the transmission and never below the floor.
+def glass_opacity(g, own, coordinates):
+    clear = g.single(unreal.MaterialExpressionOneMinus, transmission_amount(g, coordinates))
+    lowest = g.math(unreal.MaterialExpressionMax, g.math(unreal.MaterialExpressionMin, own, clear),
+                    g.number(GLASS_MIN_OPACITY))
+    return g.switch("UseTransmission", lowest, own)
+
+
+# Makes the outputs of the surface models and the extra channels: subsurface, sheen (cloth), clear coat, specular,
+# transmission. The model itself is chosen by each instance's shading model override, or by this material's own
+# switches in the expression mode. Returns the names of the features this engine would not take.
+def surface_outputs(g, material, coordinates, mode, opacity, problems):
+    mul = unreal.MaterialExpressionMultiply
+    black = g.triple(0.0, 0.0, 0.0)
+    strength = g.single(unreal.MaterialExpressionSaturate, g.math(
+        mul, g.switch("UseSubsurfaceMap", read(g, "SubsurfaceMap", coordinates), g.scalar("SubsurfaceOpacity"),
+                      on_output="R"), g.scalar("SubsurfaceScale")))
+    skin = g.math(mul, g.vector("SubsurfaceColor"), read(g, "SubsurfaceRadiusMap", coordinates), "", "RGB")
+    amount = g.switch("UseSheenMap", read(g, "SheenMap", coordinates), g.scalar("Sheen"), on_output="R")
+    fuzz = g.math(mul, g.vector("SheenTint"), read(g, "SheenTintMap", coordinates), "", "RGB")
+    coat = g.switch("UseClearCoatMap", read(g, "ClearCoatMap", coordinates), g.scalar("ClearCoat"), on_output="R")
+    coat_rough = g.math(mul, g.scalar("ClearCoatRoughness"), read(g, "ClearCoatRoughnessMap", coordinates), "", "R")
+    soft_output(g.switch("UseSheen", fuzz, g.switch("UseSubsurface", skin, black)), "MP_SUBSURFACE_COLOR", material,
+                problems, "subsurface_color")
+    soft_output(g.switch("UseSheen", amount, g.switch("UseClearCoat", coat, g.number(0.0))), "MP_CUSTOM_DATA_0",
+                material, problems, "custom_data")
+    soft_output(g.switch("UseClearCoat", coat_rough, g.number(0.0)), "MP_CUSTOM_DATA_1", material, problems,
+                "custom_data")
+    soft_output(g.switch("UseSubsurface", strength, glass_opacity(g, opacity, coordinates)), "MP_OPACITY", material,
+                problems, "opacity")
+    plain = g.number(0.5)
+    shown = g.switch("UseSpecularMap", read(g, "SpecularMap", coordinates), g.scalar("Specular"), on_output="R")
+    soft_output(g.switch("UseSpecular", shown, plain), "MP_SPECULAR", material, problems, "specular")
+    soft_output(g.switch("UseTransmission", g.scalar("RefractionIOR"), g.number(1.0)), "MP_REFRACTION", material,
+                problems, "refraction")
+    if mode == MODE_EXPRESSION:
+        models = ue.enum_value
+        nodes = dict((name, g.node(unreal.MaterialExpressionShadingModel,
+                                   shading_model=models("MaterialShadingModel", engine_name)))
+                     for name, engine_name in SHADING_MODELS.items())
+        chosen = g.switch("UseSheen", nodes["sheen"], g.switch("UseSubsurface", nodes["subsurface"],
+                                                              g.switch("UseClearCoat", nodes["clear_coat"],
+                                                                       nodes["standard"])))
+        soft_output(chosen, "MP_SHADING_MODEL", material, problems, "shading_model")
+
+
+# Returns True when a material instance of this engine can override the shading model: the base property overrides
+# have both the switch and the value, and the value reads back after it is set.
+def override_available():
+    try:
+        scratch = unreal.new_object(unreal.MaterialInstanceConstant)
+        overrides = scratch.get_editor_property("base_property_overrides")
+        wanted = ue.enum_value("MaterialShadingModel", SHADING_MODELS["clear_coat"])
+        overrides.set_editor_property("override_shading_model", True)
+        overrides.set_editor_property("shading_model", wanted)
+        scratch.set_editor_property("base_property_overrides", overrides)
+        back = scratch.get_editor_property("base_property_overrides")
+        return bool(back.get_editor_property("override_shading_model")) and \
+            back.get_editor_property("shading_model") == wanted
+    except Exception as error:
+        ue.warn("shading model overrides are not available here (%s), so the master picks the model itself" % error)
+        return False
+
+
+# Connects an expression to the first of the input names the engine accepts, or fails the job.
+def connect_first(source, target, names):
+    for name in names:
+        if unreal.MaterialEditingLibrary.connect_material_expressions(source, "", target, name):
+            return
+    raise LinkError("material_failed", "Unreal Engine could not connect the Plynth material graph.")
+
+
+# Builds the master graph and returns the names of the features it could not build (normally none).
+def build_graph(material, defaults, mode):
     problems = []
     g = Graph(material, defaults)
-    blend_mode = ue.enum_value("BlendMode", BLEND_MODES[blend])
-    if blend_mode is not None:
-        material.set_editor_property("blend_mode", blend_mode)
-    if blend == "translucent":
-        lighting = ue.enum_value("TranslucencyLightingMode", "TLM_SURFACE_PER_PIXEL_LIGHTING")
-        if lighting is not None:
-            ue.try_set(material, "translucency_lighting_mode", lighting)
-        method = ue.enum_value("RefractionMode", "RM_INDEX_OF_REFRACTION")
-        if method is not None:
-            ue.try_set(material, "refraction_method", method)
+    ue.try_set(material, "blend_mode", ue.enum_value("BlendMode", "BLEND_OPAQUE"))
+    ue.try_set(material, "two_sided", False)
+    lighting = ue.enum_value("TranslucencyLightingMode", "TLM_SURFACE_PER_PIXEL_LIGHTING")
+    if lighting is not None:
+        ue.try_set(material, "translucency_lighting_mode", lighting)
+    method = ue.enum_value("RefractionMode", "RM_INDEX_OF_REFRACTION")
+    if method is not None:
+        ue.try_set(material, "refraction_method", method)
+    if mode == MODE_EXPRESSION:
+        ue.try_set(material, "shading_model", ue.enum_value("MaterialShadingModel", "MSM_FROM_MATERIAL_EXPRESSIONS"))
+    else:
+        ue.try_set(material, "shading_model", ue.enum_value("MaterialShadingModel", SHADING_MODELS["standard"]))
     flat = surface_coordinates(g)
     shifted = parallax_coordinates(g, flat)
     if shifted is None:
@@ -470,24 +505,26 @@ def build_graph(material, blend, defaults):
         coordinates = g.switch("UseHeight", flat, flat)
     else:
         coordinates = g.switch("UseHeight", shifted, flat, on_output=POM_FUNCTION["output"])
+    if not displacement(g, coordinates, material):
+        problems.append("displacement")
     packed = packed_sampler(g, coordinates)
     saturate = unreal.MaterialExpressionSaturate
     scaled = unreal.MaterialExpressionMultiply
-    to_output(base_color(g, coordinates, blend), OUTPUTS["base_color"], material)
-    to_output(normal(g, coordinates), OUTPUTS["normal"], material)
+    to_output(base_color(g, coordinates), OUTPUTS["base_color"], material)
+    problems.extend(normal_output(g, coordinates, material))
     rough = with_packed(g, packed, "G", channel_source(g, "roughness", coordinates))
+    cloth = g.lerp(rough, g.math(scaled, g.scalar("SheenRoughness"), read(g, "SheenRoughnessMap", coordinates), "", "R"),
+                   g.switch("UseSheenMap", read(g, "SheenMap", coordinates), g.scalar("Sheen"), on_output="R"))
+    rough = g.switch("UseSheen", cloth, rough)
     to_output(g.single(saturate, g.math(scaled, rough, g.scalar("RoughnessScale"))), OUTPUTS["roughness"], material)
     metal = with_packed(g, packed, "B", channel_source(g, "metallic", coordinates))
     to_output(g.single(saturate, g.math(scaled, metal, g.scalar("MetallicScale"))), OUTPUTS["metallic"], material)
     occlusion = with_packed(g, packed, "R", channel_source(g, "occlusion", coordinates))
     to_output(g.lerp(g.number(1.0), occlusion, g.scalar("OcclusionStrength")), OUTPUTS["occlusion"], material)
-    if "opacity" in PARENT_CHANNELS[blend]:
-        to_output(channel_source(g, "opacity", coordinates), OPACITY_OUTPUTS[blend], material)
+    opacity = channel_source(g, "opacity", coordinates)
+    to_output(opacity, "MP_OPACITY_MASK", material)
     to_output(emissive(g, coordinates), "MP_EMISSIVE_COLOR", material)
-    if blend == "translucent":
-        to_output(g.switch("UseRefraction", g.scalar("RefractionIOR"), g.number(1.0)), "MP_REFRACTION", material)
-    else:
-        problems.extend(lit_extras(g, material))
+    surface_outputs(g, material, coordinates, mode, opacity, problems)
     unreal.MaterialEditingLibrary.layout_material_expressions(material)
     unreal.MaterialEditingLibrary.recompile_material(material)
     return problems

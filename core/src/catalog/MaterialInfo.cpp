@@ -1,6 +1,7 @@
 #include "plynth/core/catalog/MaterialInfo.h"
 
 #include "../FileIo.h"
+#include "MapExtras.h"
 
 #include "plynth/core/ProjectFiles.h"
 
@@ -142,7 +143,7 @@ MaterialInfo parseInfo(const Json& json, std::string_view folderName)
 {
     objectAt(json, "", {"format", "version", "id", "name", "groups", "tags", "license", "source", "tile_size", "maps",
                         "texture_size", "files", "thumbnail", "cleanup"},
-             {"author", "class", "uv_offset", "uv_rotation"});
+             {"author", "class", "uv_offset", "uv_rotation", "surface", "not_exact"});
     if (!json.at("format").is_string() || json.at("format").get<std::string>() != kMaterialInfoFormat) {
         throw ReadProblem{"/format", "This is not a Plynth material file."};
     }
@@ -209,10 +210,26 @@ MaterialInfo parseInfo(const Json& json, std::string_view folderName)
     require(checkUvPlacement(info.uvOffset, std::nullopt), "/uv_offset");
     require(checkUvPlacement(std::nullopt, info.uvRotation), "/uv_rotation");
 
-    const Json& maps = objectAt(json.at("maps"), "/maps", {"base_color", "normal", "roughness", "metallic", "opacity", "occlusion"});
+    const Json& maps = objectAt(json.at("maps"), "/maps", {"base_color", "normal", "roughness", "metallic", "opacity", "occlusion"},
+                                {"emission", "height", "specular", "specular_tint", "transmission", "subsurface",
+                                 "subsurface_radius", "sheen", "sheen_tint", "sheen_roughness", "coat",
+                                 "coat_roughness", "coat_normal"});
     for (const MapChannel channel : allMapChannels()) {
         const bool required = channel != MapChannel::Opacity && channel != MapChannel::Occlusion;
         materialMap(info.maps, channel) = mapAt(maps, channel, required);
+    }
+    for (const MapChannel channel : extraMapChannels()) {
+        if (maps.contains(std::string(mapChannelName(channel)))) materialMap(info.maps, channel) = mapAt(maps, channel, false);
+    }
+    if (json.contains("surface")) {
+        if (const auto problem = mapextras::surfaceFromJson(json.at("surface"), "/surface", info.maps)) {
+            throw ReadProblem{problem->where, problem->message};
+        }
+    }
+    if (json.contains("not_exact")) {
+        if (const auto problem = mapextras::notExactFromJson(json.at("not_exact"), "/not_exact", info.notExact)) {
+            throw ReadProblem{problem->where, problem->message};
+        }
     }
 
     const Json& texture = objectAt(json.at("texture_size"), "/texture_size", {"width", "height"});
@@ -280,12 +297,23 @@ Json mapToJson(const MaterialMap& map)
 
 }
 
-// Every channel in file order.
+// The six channels every material lists, in file order.
 std::span<const MapChannel> allMapChannels()
 {
     static constexpr std::array<MapChannel, 6> all = {MapChannel::BaseColor, MapChannel::Normal,  MapChannel::Roughness,
                                                       MapChannel::Metallic,  MapChannel::Opacity, MapChannel::Occlusion};
     return all;
+}
+
+// The extra channels of issue 167.
+std::span<const MapChannel> extraMapChannels()
+{
+    static constexpr std::array<MapChannel, 13> extra = {
+        MapChannel::Emission,     MapChannel::Height,         MapChannel::Specular,       MapChannel::SpecularTint,
+        MapChannel::Transmission, MapChannel::Subsurface,     MapChannel::SubsurfaceRadius, MapChannel::Sheen,
+        MapChannel::SheenTint,    MapChannel::SheenRoughness, MapChannel::Coat,           MapChannel::CoatRoughness,
+        MapChannel::CoatNormal};
+    return extra;
 }
 
 // The name used in files and answers.
@@ -298,6 +326,19 @@ std::string_view mapChannelName(MapChannel channel)
     case MapChannel::Metallic: return "metallic";
     case MapChannel::Opacity: return "opacity";
     case MapChannel::Occlusion: return "occlusion";
+    case MapChannel::Emission: return "emission";
+    case MapChannel::Height: return "height";
+    case MapChannel::Specular: return "specular";
+    case MapChannel::SpecularTint: return "specular_tint";
+    case MapChannel::Transmission: return "transmission";
+    case MapChannel::Subsurface: return "subsurface";
+    case MapChannel::SubsurfaceRadius: return "subsurface_radius";
+    case MapChannel::Sheen: return "sheen";
+    case MapChannel::SheenTint: return "sheen_tint";
+    case MapChannel::SheenRoughness: return "sheen_roughness";
+    case MapChannel::Coat: return "coat";
+    case MapChannel::CoatRoughness: return "coat_roughness";
+    case MapChannel::CoatNormal: return "coat_normal";
     }
     return "";
 }
@@ -308,7 +349,19 @@ std::optional<MapChannel> mapChannelFromName(std::string_view name)
     for (const MapChannel channel : allMapChannels()) {
         if (mapChannelName(channel) == name) return channel;
     }
+    for (const MapChannel channel : extraMapChannels()) {
+        if (mapChannelName(channel) == name) return channel;
+    }
     return std::nullopt;
+}
+
+// True for the six channels every material lists.
+bool isBaseMapChannel(MapChannel channel)
+{
+    for (const MapChannel c : allMapChannels()) {
+        if (c == channel) return true;
+    }
+    return false;
 }
 
 // The name used in files and answers.
@@ -342,8 +395,30 @@ const MaterialMap& materialMap(const MaterialMaps& maps, MapChannel channel)
     case MapChannel::Metallic: return maps.metallic;
     case MapChannel::Opacity: return maps.opacity;
     case MapChannel::Occlusion: return maps.occlusion;
+    case MapChannel::Emission: return maps.emission;
+    case MapChannel::Height: return maps.height;
+    case MapChannel::Specular: return maps.specular;
+    case MapChannel::SpecularTint: return maps.specularTint;
+    case MapChannel::Transmission: return maps.transmission;
+    case MapChannel::Subsurface: return maps.subsurface;
+    case MapChannel::SubsurfaceRadius: return maps.subsurfaceRadius;
+    case MapChannel::Sheen: return maps.sheen;
+    case MapChannel::SheenTint: return maps.sheenTint;
+    case MapChannel::SheenRoughness: return maps.sheenRoughness;
+    case MapChannel::Coat: return maps.coat;
+    case MapChannel::CoatRoughness: return maps.coatRoughness;
+    case MapChannel::CoatNormal: return maps.coatNormal;
     }
     return maps.baseColor;
+}
+
+// True when the material has any extra map.
+bool hasExtraMaps(const MaterialMaps& maps)
+{
+    for (const MapChannel channel : extraMapChannels()) {
+        if (materialMap(maps, channel).origin != MapOrigin::None) return true;
+    }
+    return false;
 }
 
 // The map of a channel, to change.
@@ -485,7 +560,13 @@ Status writeMaterialInfo(const fs::path& file, const MaterialInfo& info)
     for (const MapChannel channel : allMapChannels()) {
         maps[std::string(mapChannelName(channel))] = mapToJson(materialMap(info.maps, channel));
     }
+    for (const MapChannel channel : extraMapChannels()) {
+        const MaterialMap& map = materialMap(info.maps, channel);
+        if (map.origin != MapOrigin::None) maps[std::string(mapChannelName(channel))] = mapToJson(map);
+    }
     json["maps"] = std::move(maps);
+    if (Json surface = mapextras::surfaceToJson(info.maps); !surface.is_null()) json["surface"] = std::move(surface);
+    if (!info.notExact.empty()) json["not_exact"] = info.notExact;
     json["texture_size"] = Json{{"width", info.textureSize.width}, {"height", info.textureSize.height}};
     json["files"] = Json{{"bytes", info.files.bytes}, {"modified", formatSessionTime(info.files.modified)}};
     const bool timed = info.thumbnail.rendered || info.thumbnail.renderedAt.time_since_epoch().count() != 0;
@@ -507,7 +588,9 @@ Status writeMaterialInfo(const fs::path& file, const MaterialInfo& info)
 MaterialFiles measureMaterialFiles(const fs::path& folder, const MaterialMaps& maps)
 {
     MaterialFiles out;
-    for (const MapChannel channel : allMapChannels()) {
+    std::vector<MapChannel> channels(allMapChannels().begin(), allMapChannels().end());
+    channels.insert(channels.end(), extraMapChannels().begin(), extraMapChannels().end());
+    for (const MapChannel channel : channels) {
         const MaterialMap& map = materialMap(maps, channel);
         if (map.file.empty()) continue;
         const fs::path file = folder / pathFromUtf8(map.file);

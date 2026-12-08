@@ -20,8 +20,16 @@
           "required": ["code", "message"],
           "additionalProperties": false,
           "properties": {
-            "code": { "enum": ["bad_job", "unknown_task", "unsupported_format", "import_failed", "no_geometry", "several_models", "several_materials", "no_base_color", "bake_failed", "unpack_failed", "save_failed", "render_failed", "export_failed", "preferences_unreadable", "internal", "addon_missing", "not_signed_in", "download_failed", "download_timeout", "wrong_asset_kind"] },
-            "message": { "description": "From a store fetch: a fixed sentence, with the add-on's version (digits, dots and hyphens) and at most an exception's type name. Never add-on output, log or exception text.", "type": "string", "minLength": 1 }
+            "code": { "enum": ["bad_job", "unknown_task", "unsupported_format", "import_failed", "no_geometry", "several_models", "several_materials", "no_base_color", "bake_failed", "unpack_failed", "save_failed", "render_failed", "export_failed", "preferences_unreadable", "internal", "addon_missing", "not_signed_in", "download_failed", "download_timeout", "wrong_asset_kind", "images_missing"] },
+            "message": { "description": "From a store fetch: a fixed sentence, with the add-on's version (digits, dots and hyphens) and at most an exception's type name. Never add-on output, log or exception text.", "type": "string", "minLength": 1 },
+            "details": {
+              "description": "Issue 167. With images_missing: the file names of every image a material uses that could not be found.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "images": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+              }
+            }
           }
         }
       ]
@@ -34,7 +42,7 @@
         "required": ["code", "message"],
         "additionalProperties": false,
         "properties": {
-          "code": { "enum": ["high_polycount", "scale_suspicious", "missing_texture", "removed_objects", "unsupported_object", "fbx_failed", "ambiguous_map", "unused_image", "map_size_mismatch", "visible_seams", "low_resolution", "material_approximated"] },
+          "code": { "enum": ["high_polycount", "scale_suspicious", "missing_texture", "removed_objects", "unsupported_object", "fbx_failed", "ambiguous_map", "unused_image", "map_size_mismatch", "visible_seams", "low_resolution", "material_approximated", "image_missing", "material_not_exact", "look_changed"] },
           "message": { "type": "string", "minLength": 1 }
         }
       }
@@ -75,6 +83,10 @@
     {
       "if": { "properties": { "ok": { "const": true }, "task": { "const": "export" } } },
       "then": { "properties": { "output": { "$ref": "#/definitions/exportOutput" } } }
+    },
+    {
+      "if": { "properties": { "ok": { "const": true }, "task": { "const": "export_library" } } },
+      "then": { "properties": { "output": { "$ref": "#/definitions/exportLibraryOutput" } } }
     }
   ],
   "definitions": {
@@ -177,6 +189,16 @@
         "textures": { "type": "array", "items": { "type": "string" } },
         "missing_textures": { "description": "Image files the model names that were not found.", "type": "array", "items": { "type": "string" } },
         "thumbnail": { "$ref": "#/definitions/thumbnail" },
+        "look": {
+          "description": "Issue 167: the look check (step compare_look). difference is the mean Delta E 2000 over the asset's pixels; flagged is true when the check found a clear difference (warning look_changed, picture compare.png in the item folder). Missing when the step did not run.",
+          "type": "object",
+          "required": ["difference", "flagged"],
+          "additionalProperties": false,
+          "properties": {
+            "difference": { "type": "number", "minimum": 0 },
+            "flagged": { "type": "boolean" }
+          }
+        },
         "parts": {
           "description": "One per mesh object of asset.blend, by name, with the material names of its slots in slot order. Missing from workers before 0.3.0.",
           "type": "array",
@@ -292,7 +314,7 @@
     "mapFile": {
       "description": "Relative to output_folder: textures/<channel>.<ext>, for example textures/normal.png.",
       "type": "string",
-      "pattern": "^textures/(base_color|normal|roughness|metallic|opacity|occlusion)\\.(png|jpg|jpeg)$"
+      "pattern": "^textures/(base_color|normal|roughness|metallic|opacity|occlusion|emission|height|specular|specular_tint|transmission|subsurface|subsurface_radius|sheen|sheen_tint|sheen_roughness|coat|coat_roughness|coat_normal)\\.(png|jpg|jpeg)$"
     },
     "materialMap": {
       "description": "from: file (detail is the source image's name), value (detail is the number), baked (rendered with Eevee), none (no map).",
@@ -342,7 +364,20 @@
         "roughness": { "allOf": [{ "$ref": "#/definitions/assetMap" }, { "properties": { "from": { "enum": ["file", "value", "baked"] } } }] },
         "metallic": { "allOf": [{ "$ref": "#/definitions/assetMap" }, { "properties": { "from": { "enum": ["file", "value", "baked"] } } }] },
         "opacity": { "$ref": "#/definitions/assetMap" },
-        "occlusion": { "$ref": "#/definitions/assetMap" }
+        "occlusion": { "$ref": "#/definitions/assetMap" },
+        "emission": { "$ref": "#/definitions/assetMap" },
+        "height": { "$ref": "#/definitions/assetMap" },
+        "specular": { "$ref": "#/definitions/assetMap" },
+        "specular_tint": { "$ref": "#/definitions/assetMap" },
+        "transmission": { "$ref": "#/definitions/assetMap" },
+        "subsurface": { "$ref": "#/definitions/assetMap" },
+        "subsurface_radius": { "$ref": "#/definitions/assetMap" },
+        "sheen": { "$ref": "#/definitions/assetMap" },
+        "sheen_tint": { "$ref": "#/definitions/assetMap" },
+        "sheen_roughness": { "$ref": "#/definitions/assetMap" },
+        "coat": { "$ref": "#/definitions/assetMap" },
+        "coat_roughness": { "$ref": "#/definitions/assetMap" },
+        "coat_normal": { "$ref": "#/definitions/assetMap" }
       }
     },
     "assetMaterialMaps": {
@@ -354,7 +389,47 @@
         "name": { "type": "string", "minLength": 1 },
         "maps": { "$ref": "#/definitions/assetMaps" },
         "preview_maps": { "$ref": "#/definitions/assetMaps" },
-        "uv_map": { "description": "PlynthBake when the maps were baked over the model's own surface; null or missing: the model's first UV map.", "type": ["string", "null"] }
+        "uv_map": { "description": "PlynthBake when the maps were baked over the model's own surface; null or missing: the model's first UV map.", "type": ["string", "null"] },
+        "surface": { "$ref": "#/definitions/surface" },
+        "not_exact": { "description": "Issue 167: what the import could not carry exactly, for example anisotropy. Missing means nothing.", "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "surface": {
+      "description": "Issue 167: the numbers that go with the extra maps, each written only when its map is there. emission_strength is Blender's Emission Strength, height_scale the metres between black and white of the height map, displacement how the source used it, ior goes with a transmission or specular map, subsurface_scale is the metres of the radius map's 1.0.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "emission_strength": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "height_scale": { "type": "number", "minimum": 0, "maximum": 100 },
+        "height_midlevel": { "type": "number", "minimum": 0, "maximum": 1 },
+        "displacement": { "enum": ["bump", "displacement", "both"] },
+        "ior": { "type": "number", "minimum": 1, "maximum": 100 },
+        "subsurface_scale": { "type": "number", "minimum": 0, "maximum": 100 },
+        "coat_ior": { "type": "number", "minimum": 1, "maximum": 100 }
+      }
+    },
+    "exportLibraryOutput": {
+      "description": "Issue 168: the task export_library (blender/plynth/tasks/export_library.py). An asset gives mesh_file and meshes; a material gives only texture_files.",
+      "type": "object",
+      "required": ["mesh_file", "meshes", "texture_files"],
+      "additionalProperties": false,
+      "properties": {
+        "mesh_file": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_-]+\\.fbx$" },
+        "meshes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "slots", "triangles", "translucent"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "slots": { "type": "integer", "minimum": 0 },
+              "triangles": { "type": "integer", "minimum": 0 },
+              "translucent": { "type": "boolean" }
+            }
+          }
+        },
+        "texture_files": { "$ref": "#/definitions/exportOutput/properties/texture_files" }
       }
     },
     "meshSummary": {
@@ -413,6 +488,7 @@
               "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.fbx$" },
               "objects": { "type": "integer", "minimum": 0 },
               "triangles": { "type": "integer", "minimum": 0 },
+              "role": { "description": "Issue 169: parts for a group's file of Plynth-made parts, <Stem>[_<Group>]_Parts.fbx. Missing means the shell's file.", "const": "parts" },
               "slots": { "description": "Material slots over the file's meshes. Missing means 0.", "type": "integer", "minimum": 0 },
               "meshes": { "description": "Each mesh of the file in file order. Missing means none.", "type": "array", "items": { "$ref": "#/definitions/meshSummary" } }
             }
@@ -501,6 +577,35 @@
                           }
                         }
                       }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "parts": {
+          "description": "Issue 169: the parts file written when the job's shaping has parts_apart, or null. Missing means null. Each library asset placement is one entry of the parts file; assets lists every asset and variant with what the engine needs to make its slots.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["file", "placements", "assets"],
+              "additionalProperties": false,
+              "properties": {
+                "file": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+_parts\\.json$" },
+                "placements": { "type": "integer", "minimum": 0 },
+                "assets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["asset", "variant", "hidden_parts", "materials"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "asset": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+                      "variant": { "description": "The variant name; empty for the plain asset.", "type": "string" },
+                      "hidden_parts": { "type": "array", "items": { "type": "string" } },
+                      "materials": { "description": "Slot material name to library material id.", "type": "object", "additionalProperties": { "type": "string" } }
                     }
                   }
                 }
@@ -625,9 +730,24 @@
             "roughness": { "$ref": "#/definitions/requiredMap" },
             "metallic": { "$ref": "#/definitions/requiredMap" },
             "opacity": { "$ref": "#/definitions/materialMap" },
-            "occlusion": { "$ref": "#/definitions/materialMap" }
+            "occlusion": { "$ref": "#/definitions/materialMap" },
+            "emission": { "$ref": "#/definitions/materialMap" },
+            "height": { "$ref": "#/definitions/materialMap" },
+            "specular": { "$ref": "#/definitions/materialMap" },
+            "specular_tint": { "$ref": "#/definitions/materialMap" },
+            "transmission": { "$ref": "#/definitions/materialMap" },
+            "subsurface": { "$ref": "#/definitions/materialMap" },
+            "subsurface_radius": { "$ref": "#/definitions/materialMap" },
+            "sheen": { "$ref": "#/definitions/materialMap" },
+            "sheen_tint": { "$ref": "#/definitions/materialMap" },
+            "sheen_roughness": { "$ref": "#/definitions/materialMap" },
+            "coat": { "$ref": "#/definitions/materialMap" },
+            "coat_roughness": { "$ref": "#/definitions/materialMap" },
+            "coat_normal": { "$ref": "#/definitions/materialMap" }
           }
         },
+        "surface": { "$ref": "#/definitions/surface" },
+        "not_exact": { "description": "Issue 167: what the import could not carry exactly, for example anisotropy. Missing means nothing.", "type": "array", "items": { "type": "string", "minLength": 1 } },
         "texture_size": {
           "description": "Pixel size of the base color map.",
           "type": "object",

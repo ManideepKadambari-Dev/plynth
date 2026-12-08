@@ -6,6 +6,7 @@
 
 #include "plynth/core/Build.h"
 #include "plynth/core/BuildJob.h"
+#include "plynth/core/BuildPartial.h"
 #include "plynth/core/ExportBudgetReport.h"
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/GameplayData.h"
@@ -366,6 +367,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.materialsFile = previous.report.materialsFile;
                 report.instancesFile = previous.report.instancesFile;
                 report.instancesData = previous.report.instancesData;
+                report.partsData = previous.report.partsData;
+                report.partsPlacements = previous.report.partsPlacements;
+                report.partsAssets = previous.report.partsAssets;
             }
         }
         if (const Status written = writeReport(exportDir, report); !written.ok() && report.status.ok()) report.status = written;
@@ -448,10 +452,46 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     settings.budget = request.project.settings.budget;
     applyProjectQualityTarget(settings.shaping, request.project.settings);
     const std::vector<std::string> translucentSlots = translucentSlotNames(builtMaterials, parts, request.library);
-    const Json job = makeExportJob(boundsSource, groups, builtMaterials, buildState, settings, request.projectFolder, staging,
-                                   report.jobId, work / pathFromUtf8(kResultFileName), kitInJob ? &kit : nullptr,
-                                   catalog ? &tileSizes : nullptr, &parts, &translucentSlots);
+    Json job = makeExportJob(boundsSource, groups, builtMaterials, buildState, settings, request.projectFolder, staging,
+                             report.jobId, work / pathFromUtf8(kResultFileName), kitInJob ? &kit : nullptr,
+                             catalog ? &tileSizes : nullptr, &parts, &translucentSlots);
+    // The worker keeps resized pictures and scene check answers here, so an export with the same inputs does not
+    // make them again.
+    if (request.reuse && request.settings.write) {
+        job["params"]["cache"] = Json{{"folder", pathToUtf8(build / pathFromUtf8("cache"))}, {"version", 1}};
+    }
     report.steps.push_back({"prepare", since(prepareStart)});
+
+    // Issue 170: the same job, the same building.blend and the same files as the last export keep it, with no
+    // Blender run. What core adds after the worker (gameplay data, licenses, the library) is part of the print.
+    Json printExtra = Json::object();
+    printExtra["gameplay"] = unreal && request.gameplay;
+    printExtra["library"] = static_cast<bool>(request.library);
+    printExtra["licenses"] = review.options.licenses.enabled;
+    printExtra["force"] = request.settings.force;
+    printExtra["folder"] = pathToUtf8(exportDir);
+    printExtra["built_plan"] = fileContentPrint(build / pathFromUtf8(kBuiltPlanFileName));
+    printExtra["used_items"] = fileContentPrint(build / pathFromUtf8(kUsedItemsFileName));
+    const std::string jobPrint = exportJobPrint(job, printExtra);
+    if (request.reuse && request.settings.write) {
+        const ExportReportRead last = readExportReportFrom(exportDir);
+        if (last.status.ok() && last.report.status.ok() && last.report.exported && !last.report.checkedOnly &&
+            last.report.forced == request.settings.force && canKeepExport(jobPrint, blendFile, readExportPrints(exportDir), exportDir)) {
+            ExportReport keptReport = last.report;
+            keptReport.jobId = report.jobId;
+            keptReport.startedAt = report.startedAt;
+            keptReport.planFingerprint = report.planFingerprint;
+            keptReport.buildFingerprint = report.buildFingerprint;
+            keptReport.groupNotes = report.groupNotes;
+            keptReport.reportFile = report.reportFile;
+            keptReport.steps = report.steps;
+            keptReport.kept = true;
+            report = std::move(keptReport);
+            finish(true);
+            if (report.status.ok()) progress(ExportStage::Done);
+            return report;
+        }
+    }
 
     progress(ExportStage::Blender);
     const BlenderJobRun run = runBlenderJob(
@@ -574,6 +614,15 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
 
+    // The worker writes the parts file itself, since it knows each placement's matrix.
+    if (out.parts) {
+        if (!fs::is_regular_file(staging / pathFromUtf8(out.parts->file), ec)) {
+            report.status = fail(ErrorCode::BlenderFailed, "Blender did not write " + out.parts->file + ".\nThe log is in " + pathToUtf8(report.logFile));
+            finish(true);
+            return report;
+        }
+    }
+
     // The door leaves and window sashes that swing come in a file and a data file of their own.
     if (out.openings) {
         for (const std::string& name : {out.openings->file, out.openings->data}) {
@@ -585,6 +634,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
 
+    removeExportPrints(exportDir);
     // The last good export goes only now: the files its report lists, then the old textures. Only names inside
     // the export folder are touched.
     const ExportReportRead previous = readExportReportFrom(exportDir);
@@ -593,7 +643,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
         for (const fs::path& old : {previous.report.kit.file, previous.report.kit.layoutFile, previous.report.materialsFile,
-                                    previous.report.instancesFile, previous.report.instancesData}) {
+                                    previous.report.instancesFile, previous.report.instancesData, previous.report.partsData}) {
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
     }
@@ -626,6 +676,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     std::vector<std::string> engineFiles;
     if (instancesWritten) engineFiles.insert(engineFiles.end(), {out.instances->file, instancesDataName});
     if (out.openings) engineFiles.insert(engineFiles.end(), {out.openings->file, out.openings->data});
+    if (out.parts) engineFiles.push_back(out.parts->file);
     if (!engineFiles.empty()) {
         for (const std::string& name : engineFiles) {
             const fs::path target = exportDir / pathFromUtf8(name);
@@ -653,6 +704,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.materialsFile = materialsTarget;
     report.instancesFile = instancesWritten ? exportDir / pathFromUtf8(out.instances->file) : fs::path();
     report.instancesData = instancesWritten ? exportDir / pathFromUtf8(instancesDataName) : fs::path();
+    report.partsData = out.parts ? exportDir / pathFromUtf8(out.parts->file) : fs::path();
+    report.partsPlacements = out.parts ? out.parts->placements : 0;
+    report.partsAssets = out.parts ? out.parts->assets : std::vector<ExportPartsAsset>();
     report.kit.written = kitWritten;
     report.kit.file = kitWritten ? exportDir / pathFromUtf8(out.kit->file) : fs::path();
     report.kit.layoutFile = kitWritten ? exportDir / pathFromUtf8(layoutName) : fs::path();
@@ -723,6 +777,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.texturesFolder = textures;
     report.textureCount = static_cast<int>(out.textures.size());
     if (request.settings.force) report.overridden = failed;
+    // An export that cannot write them only loses the shortcut.
+    writeExportPrints(exportDir, exportPrintsNow(jobPrint, blendFile, exportDir));
 
     finish(true);
     if (report.status.ok()) progress(ExportStage::Done);
@@ -768,6 +824,7 @@ Json exportReportToJson(const ExportReport& report)
         entry["objects"] = f.objects;
         entry["triangles"] = f.triangles;
         if (f.slotCount > 0) entry["slots"] = f.slotCount;
+        if (!f.role.empty()) entry["role"] = f.role;
         if (!f.meshes.empty()) {
             Json meshes = Json::array();
             for (const ExportMeshOutput& mesh : f.meshes) {
@@ -852,6 +909,16 @@ Json exportReportToJson(const ExportReport& report)
     json["budget"] = exportBudgetToJson(report.budget);
     json["instances_file"] = pathOrNull(report.instancesFile);
     json["instances_data"] = pathOrNull(report.instancesData);
+    if (!report.partsData.empty()) {
+        Json assets = Json::array();
+        for (const ExportPartsAsset& a : report.partsAssets) {
+            Json materials = Json::object();
+            for (const auto& [slot, id] : a.materials) materials[slot] = id;
+            assets.push_back(Json{{"asset", a.asset}, {"variant", a.variant}, {"hidden_parts", a.hiddenParts}, {"materials", std::move(materials)}});
+        }
+        json["parts"] = Json{{"file", pathToUtf8(report.partsData)}, {"placements", report.partsPlacements}, {"assets", std::move(assets)}};
+    }
+    if (report.kept) json["kept"] = true;
 
     Json steps = Json::array();
     for (const BuildStepTime& s : report.steps) steps.push_back(Json{{"step", s.step}, {"ms", s.ms}});
@@ -969,6 +1036,7 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
             f.objects = whole(files[i], "objects", where);
             f.triangles = whole(files[i], "triangles", where);
             if (files[i].contains("slots")) f.slotCount = static_cast<int>(whole(files[i], "slots", where));
+            if (files[i].contains("role")) f.role = text(files[i], "role", where);
             if (files[i].contains("meshes")) {
                 const Json& meshes = array(files[i], "meshes", where);
                 for (std::size_t k = 0; k < meshes.size(); ++k) {
@@ -1102,6 +1170,28 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
             const std::string path = optionalText(json, "instances_data", "");
             if (!path.empty()) report.instancesData = pathFromUtf8(path);
         }
+        if (json.contains("parts") && json["parts"].is_object()) {
+            const Json& parts = json["parts"];
+            const std::string path = text(parts, "file", "/parts");
+            if (!path.empty()) report.partsData = pathFromUtf8(path);
+            report.partsPlacements = whole(parts, "placements", "/parts");
+            for (const Json& a : array(parts, "assets", "/parts")) {
+                ExportPartsAsset asset;
+                asset.asset = text(a, "asset", "/parts/assets");
+                asset.variant = optionalText(a, "variant", "/parts/assets");
+                for (const Json& hidden : array(a, "hidden_parts", "/parts/assets")) {
+                    if (!hidden.is_string()) throw std::string("/parts/assets");
+                    asset.hiddenParts.push_back(hidden.get<std::string>());
+                }
+                if (a.contains("materials") && a["materials"].is_object()) {
+                    for (const auto& [slot, id] : a["materials"].items()) {
+                        if (id.is_string()) asset.materials[slot] = id.get<std::string>();
+                    }
+                }
+                report.partsAssets.push_back(std::move(asset));
+            }
+        }
+        if (json.contains("kept")) report.kept = flag(json, "kept", "");
         const Json& steps = array(json, "steps", "");
         for (std::size_t i = 0; i < steps.size(); ++i) {
             const std::string where = "/steps/" + std::to_string(i);

@@ -81,7 +81,9 @@
           "name": { "type": "string", "minLength": 1 },
           "maps": { "$ref": "#/definitions/maps" },
           "preview_maps": { "$ref": "#/definitions/maps" },
-          "uv_map": { "description": "PlynthBake when the maps were baked over the model's own surface; null or missing: the model's first UV map.", "type": ["string", "null"] }
+          "uv_map": { "description": "PlynthBake when the maps were baked over the model's own surface; null or missing: the model's first UV map.", "type": ["string", "null"] },
+          "surface": { "$ref": "#/definitions/surface" },
+          "not_exact": { "description": "Issue 167: what the import could not carry exactly, for example anisotropy. Missing means nothing.", "type": "array", "items": { "type": "string", "minLength": 1 } }
         }
       }
     },
@@ -169,7 +171,34 @@
         "roughness": { "$ref": "#/definitions/map" },
         "metallic": { "$ref": "#/definitions/map" },
         "opacity": { "$ref": "#/definitions/map" },
-        "occlusion": { "$ref": "#/definitions/map" }
+        "occlusion": { "$ref": "#/definitions/map" },
+        "emission": { "$ref": "#/definitions/map" },
+        "height": { "$ref": "#/definitions/map" },
+        "specular": { "$ref": "#/definitions/map" },
+        "specular_tint": { "$ref": "#/definitions/map" },
+        "transmission": { "$ref": "#/definitions/map" },
+        "subsurface": { "$ref": "#/definitions/map" },
+        "subsurface_radius": { "$ref": "#/definitions/map" },
+        "sheen": { "$ref": "#/definitions/map" },
+        "sheen_tint": { "$ref": "#/definitions/map" },
+        "sheen_roughness": { "$ref": "#/definitions/map" },
+        "coat": { "$ref": "#/definitions/map" },
+        "coat_roughness": { "$ref": "#/definitions/map" },
+        "coat_normal": { "$ref": "#/definitions/map" }
+      }
+    },
+    "surface": {
+      "description": "Issue 167: the numbers that go with the extra maps, each written only when its map is there. emission_strength is Blender's Emission Strength, height_scale the metres between black and white of the height map, displacement how the source used it, ior goes with a transmission or specular map, subsurface_scale is the metres of the radius map's 1.0.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "emission_strength": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "height_scale": { "type": "number", "minimum": 0, "maximum": 100 },
+        "height_midlevel": { "type": "number", "minimum": 0, "maximum": 1 },
+        "displacement": { "enum": ["bump", "displacement", "both"] },
+        "ior": { "type": "number", "minimum": 1, "maximum": 100 },
+        "subsurface_scale": { "type": "number", "minimum": 0, "maximum": 100 },
+        "coat_ior": { "type": "number", "minimum": 1, "maximum": 100 }
       }
     },
     "catalogId": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },

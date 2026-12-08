@@ -7,7 +7,7 @@ from .errors import LinkError
 FORMAT = "plynth-export-instances"
 VERSION = 1
 MESH_NAME = re.compile(r"^[A-Za-z0-9_]+$")
-KINDS = ("item", "door", "window", "dressing", "railing")
+KINDS = ("item", "door", "window", "dressing", "railing", "stair", "part")
 # The kinds that carry their own collision in the instances file; the others are walked through.
 COLLISION_KINDS = ("item", "dressing")
 # Unreal's quaternion to rotator conversion switches formulas this close to straight up or down.
@@ -59,7 +59,10 @@ def validate(doc):
         need(mesh, where, ("mesh", "kind", "mirrored", "placements"))
         if not isinstance(mesh["mesh"], str) or not MESH_NAME.match(mesh["mesh"]):
             fail(where + ".mesh", "has the wrong form")
-        if mesh["mesh"].lower() in names:
+        library = mesh.get("library")
+        if library is not None:
+            need(library, where + ".library", ("asset", "variant"))
+        elif mesh["mesh"].lower() in names:
             fail(where + ".mesh", "is listed twice")
         names.add(mesh["mesh"].lower())
         if mesh["kind"] not in KINDS:

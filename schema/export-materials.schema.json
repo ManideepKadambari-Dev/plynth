@@ -49,7 +49,20 @@
               "metallic": { "$ref": "#/definitions/texture" },
               "opacity": { "$ref": "#/definitions/texture" },
               "occlusion": { "$ref": "#/definitions/texture" },
-              "orm": { "description": "One image holding occlusion in R, roughness in G and metallic in B, when the export packed them; the three maps are then null.", "$ref": "#/definitions/texture" }
+              "orm": { "description": "One image holding occlusion in R, roughness in G and metallic in B, when the export packed them; the three maps are then null.", "$ref": "#/definitions/texture" },
+              "emission": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" },
+              "height": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" },
+              "specular": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" },
+              "specular_tint": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" },
+              "transmission": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" },
+              "subsurface": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" },
+              "subsurface_radius": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" },
+              "sheen": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" },
+              "sheen_tint": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" },
+              "sheen_roughness": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" },
+              "coat": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" },
+              "coat_roughness": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" },
+              "coat_normal": { "description": "Issue 167: an extra channel, written only when the material has it.", "$ref": "#/definitions/texture" }
             }
           },
           "values": {
@@ -63,6 +76,57 @@
               "metallic": { "$ref": "#/definitions/unit" },
               "opacity": { "$ref": "#/definitions/unit" }
             }
+          },
+          "surface_values": {
+      "description": "Issue 167: the numbers that go with the extra maps, each written only when its map is there. emission_strength is Blender's Emission Strength, height_scale the metres between black and white of the height map, displacement how the source used it, ior goes with a transmission or specular map, subsurface_scale is the metres of the radius map's 1.0.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "emission_strength": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "height_scale": { "type": "number", "minimum": 0, "maximum": 100 },
+        "height_midlevel": { "type": "number", "minimum": 0, "maximum": 1 },
+        "displacement": { "enum": ["bump", "displacement", "both"] },
+        "ior": { "type": "number", "minimum": 1, "maximum": 100 },
+        "subsurface_scale": { "type": "number", "minimum": 0, "maximum": 100 },
+        "coat_ior": { "type": "number", "minimum": 1, "maximum": 100 }
+      }
+    },
+          "description": {
+            "description": "Issue 167: what the material needs from any engine, in engine neutral words (core/include/plynth/core/MaterialDescription.h). Written only when the material has an extra channel; without it a reader derives the meaning from blend and two_sided.",
+            "type": "object",
+            "required": ["features", "depth_off", "overrides", "not_carried"],
+            "additionalProperties": false,
+            "properties": {
+              "features": { "description": "Sorted; a feature is on when its channel is there.", "type": "array", "items": { "$ref": "#/definitions/feature" } },
+              "depth_off": { "description": "Features sent switched off: height.", "type": "array", "items": { "$ref": "#/definitions/feature" } },
+              "overrides": {
+                "type": "object",
+                "required": ["blend", "model", "two_sided"],
+                "additionalProperties": false,
+                "properties": {
+                  "blend": { "enum": ["opaque", "masked", "translucent"] },
+                  "model": { "enum": ["standard", "subsurface", "clear_coat", "sheen"] },
+                  "two_sided": { "type": "boolean" }
+                }
+              },
+              "not_carried": { "description": "Features the one surface model cannot show; the link reports them as material_not_exact.", "type": "array", "items": { "$ref": "#/definitions/feature" } }
+            }
+          },
+          "library": {
+            "description": "Issue 168: the library item this entry stands for.",
+            "type": "object",
+            "required": ["kind", "id", "key"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "enum": ["asset", "material"] },
+              "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "key": { "description": "The content key, 16 hex digits.", "type": "string", "pattern": "^[0-9a-f]{16}$" }
+            }
+          },
+          "texture_hashes": {
+            "description": "Issue 168: the content hash of each texture of the entry by channel name, 16 hex digits. Written by the export from the files it copies.",
+            "type": "object",
+            "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
           },
           "settings": {
             "description": "What every engine material exposes. The defaults leave the material as it looks in Blender.",
@@ -158,6 +222,7 @@
     }
   },
   "definitions": {
+    "feature": { "enum": ["emission", "transmission", "subsurface", "sheen", "clear_coat", "height", "specular"] },
     "class": { "enum": ["metal", "wood", "stone", "brick", "concrete", "plaster", "ceramic", "glass", "fabric", "plastic", "ground", "light", "other"] },
     "texture": { "oneOf": [{ "type": "string", "pattern": "^Textures/[A-Za-z0-9_.-]+$" }, { "type": "null" }] },
     "unit": { "type": "number", "minimum": 0, "maximum": 1 },

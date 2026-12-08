@@ -87,6 +87,8 @@ struct BlenderResultHeader {
     std::string blenderVersion;
     std::vector<BlenderWarning> warnings;
     long long elapsedMs = 0;
+    // Issue 167: the file names of error.details.images, set with the error code images_missing. Empty otherwise.
+    std::vector<std::string> missingImages;
 };
 
 BlenderResultHeader readBlenderResultHeader(const Json& result, std::string_view task, std::string_view jobId);

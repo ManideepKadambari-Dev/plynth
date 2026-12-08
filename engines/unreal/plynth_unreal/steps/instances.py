@@ -3,46 +3,73 @@ import unreal
 from .. import instance_plan, instance_state, ue
 from ..context import value_hash
 from ..errors import LinkError
+from ..master import GRAPH_VERSION, MODE_EXPRESSION, TAG_SHADING_MODE
+from ..parameters import BLEND_MODES, SHADING_MODELS
 from ..registry import step
-from .parents import GRAPH_VERSION
 
 
-# Makes or updates one material instance for each material of the materials file, MI_<key>, with its class
-# instance as parent. An instance the user changed is left as it is and listed in ctx.edited.
+# Makes or updates one material instance for each material of the materials file, MI_<key>, with the master as
+# parent. A library material has one shared instance in Library/Materials instead, which every building that shows it
+# the same way uses. An instance the user changed is left as it is and listed in ctx.edited. What a material shows that
+# the master cannot carry is recorded in the result and in ctx.not_exact by instance name.
 @step("instances", 70, "material_failed", applies=lambda ctx: ctx.pack)
 def run(ctx):
     weathering = ctx.doc.get("weathering") is not None
+    parent = ctx.parents["master"]
+    mode = ue.get_tag(parent, TAG_SHADING_MODE)
+    ctx.not_exact = {}
     for entry in ctx.doc["materials"]:
-        path = ctx.materials_folder + "/" + instance_plan.instance_name(entry)
         wanted = instance_plan.plan(entry, ctx.texture_assets, weathering)
-        class_name = instance_plan.class_instance_name(entry)
-        source_hash = value_hash("instance", wanted, class_name, GRAPH_VERSION, texture_stamps(ctx, wanted))
-        instance = ue.load(path)
-        if instance is not None:
-            if instance_state.user_edited(ctx, instance):
-                ue.warn("%s was changed after Plynth made it, so it is left as it is" % path)
+        ctx.instances[entry["key"]] = build(ctx, entry, wanted, parent, mode)
+
+
+# Makes or updates the instance of one material entry where it belongs and returns it. owner is None for a building's
+# own material and (folder, tag) for an instance a library asset keeps in its own folder; a library material
+# always goes to the shared folder.
+def build(ctx, entry, wanted, parent, mode, owner=None):
+    reference = instance_plan.shared_reference(entry) if ctx.library is not None else None
+    source_hash = value_hash("instance", wanted, GRAPH_VERSION, mode, texture_stamps(ctx, wanted))
+    if reference is not None:
+        content = value_hash("shared", reference["key"], wanted, GRAPH_VERSION, mode)
+        name = instance_plan.shared_name(reference, content)
+        folder, tag = ctx.library_materials_folder, "material:" + reference["id"]
+    elif owner:
+        name = instance_plan.instance_name(entry)
+        folder, tag = owner[0], owner[1]
+    else:
+        name = instance_plan.instance_name(entry)
+        folder, tag = ctx.materials_folder, None
+    path = folder + "/" + name
+    if wanted["not_exact"]:
+        ctx.not_exact[name] = wanted["not_exact"]
+        ctx.result.not_exact(name, wanted["not_exact"])
+    claim = ctx.claim if tag is None else (lambda asset, where, action, stamp=None:
+                                           ctx.claim_shared(asset, where, action, tag, stamp))
+    instance = ue.load(path)
+    if instance is not None:
+        if instance_state.user_edited(ctx, instance, tag is not None):
+            ue.warn("%s was changed after Plynth made it, so it is left as it is" % path)
+            if path not in ctx.edited:
                 ctx.edited.append(path)
-                ctx.claim(instance, path, "unchanged")
-                ctx.instances[entry["key"]] = instance
-                continue
-            if ctx.unchanged(instance, source_hash) and isinstance(instance, unreal.MaterialInstanceConstant):
-                ctx.claim(instance, path, "unchanged")
-                ctx.instances[entry["key"]] = instance
-                continue
-        action = "created" if instance is None else "updated"
-        if instance is None:
-            instance = make(ctx, entry)
-        fill(ctx, instance, wanted, ctx.class_instances[class_name])
-        ctx.claim(instance, path, action, source_hash)
-        instance_state.record(instance)
-        ctx.instances[entry["key"]] = instance
+            claim(instance, path, "unchanged")
+            return instance
+        if ctx.unchanged(instance, source_hash) and isinstance(instance, unreal.MaterialInstanceConstant):
+            claim(instance, path, "unchanged")
+            return instance
+    action = "created" if instance is None else "updated"
+    if instance is None:
+        ue.make_folder(folder)
+        instance = make(entry, name, folder)
+    fill(ctx, instance, wanted, parent, mode)
+    claim(instance, path, action, source_hash)
+    instance_state.record(instance)
+    return instance
 
 
-# Makes an empty material instance for a material entry.
-def make(ctx, entry):
+# Makes an empty material instance of a name in a folder.
+def make(entry, name, folder):
     tools = unreal.AssetToolsHelpers.get_asset_tools()
-    instance = tools.create_asset(instance_plan.instance_name(entry), ctx.materials_folder,
-                                  unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    instance = tools.create_asset(name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     if not isinstance(instance, unreal.MaterialInstanceConstant):
         raise LinkError("material_failed", "Unreal Engine could not make the material %s." % entry["key"])
     return instance
@@ -52,26 +79,26 @@ def make(ctx, entry):
 def texture_stamps(ctx, wanted):
     stamps = {}
     for parameter, asset_name in wanted["textures"].items():
-        texture = ue.load(ctx.textures_folder + "/" + asset_name)
+        texture = ue.load(ctx.texture_folder + "/" + asset_name)
         stamps[parameter] = ue.get_tag(texture, ue.TAG_SOURCE) if texture is not None else ""
     return stamps
 
 
-# Clears an instance and sets its parent, the switches, maps, values and two sided setting of the plan.
-def fill(ctx, instance, wanted, parent):
+# Clears an instance and sets its parent, the switches, maps, values and property overrides of the plan.
+def fill(ctx, instance, wanted, parent, mode=None):
     library = unreal.MaterialEditingLibrary
     library.set_material_instance_parent(instance, parent)
     library.clear_all_material_instance_parameters(instance)
     for name, state in wanted["switches"].items():
         library.set_material_instance_static_switch_parameter_value(instance, name, state)
     for parameter, asset_name in wanted["textures"].items():
-        texture = ue.load(ctx.textures_folder + "/" + asset_name)
+        texture = ue.load(ctx.texture_folder + "/" + asset_name)
         if texture is None:
             raise LinkError("material_failed", "The material %s uses the texture %s, which was not imported."
                             % (instance.get_name(), asset_name))
         library.set_material_instance_texture_parameter_value(instance, parameter, texture)
     for parameter, asset_name in wanted.get("defaults", {}).items():
-        texture = ue.load(ctx.materials_folder + "/" + asset_name)
+        texture = ue.load(ctx.master_folder + "/" + asset_name)
         if texture is None:
             raise LinkError("material_failed", "The material %s uses the default texture %s, which was not made."
                             % (instance.get_name(), asset_name))
@@ -80,17 +107,28 @@ def fill(ctx, instance, wanted, parent):
         library.set_material_instance_scalar_parameter_value(instance, name, number)
     for name, values in wanted["vectors"].items():
         library.set_material_instance_vector_parameter_value(instance, name, unreal.LinearColor(*values))
-    set_two_sided(instance, wanted["two_sided"])
+    set_overrides(instance, wanted["overrides"], mode)
     library.update_material_instance(instance)
 
 
-# Overrides the instance's two sided setting when it is two sided, and clears the override when it is not.
-def set_two_sided(instance, two_sided):
+# Sets the instance's property overrides: the blend mode and two sided setting, and the shading model when the master
+# lets instances choose it. An override that is not needed is cleared, so the master's value shows.
+def set_overrides(instance, wanted, mode):
     overrides = ue.try_get(instance, "base_property_overrides")
     if overrides is None:
-        if two_sided:
-            ue.warn("this engine has no material instance overrides; %s keeps its parent's sides" % instance.get_name())
+        if wanted["two_sided"] or wanted["blend"] != "opaque" or wanted["model"] != "standard":
+            ue.warn("this engine has no material instance overrides; %s keeps the master's blend, model and sides"
+                    % instance.get_name())
         return
-    ue.try_set(overrides, "override_two_sided", bool(two_sided))
-    ue.try_set(overrides, "two_sided", bool(two_sided))
+    blend = ue.enum_value("BlendMode", BLEND_MODES[wanted["blend"]])
+    ue.try_set(overrides, "override_blend_mode", wanted["blend"] != "opaque")
+    if blend is not None:
+        ue.try_set(overrides, "blend_mode", blend)
+    ue.try_set(overrides, "override_two_sided", bool(wanted["two_sided"]))
+    ue.try_set(overrides, "two_sided", bool(wanted["two_sided"]))
+    if mode != MODE_EXPRESSION:
+        model = ue.enum_value("MaterialShadingModel", SHADING_MODELS[wanted["model"]])
+        ue.try_set(overrides, "override_shading_model", wanted["model"] != "standard")
+        if model is not None:
+            ue.try_set(overrides, "shading_model", model)
     ue.try_set(instance, "base_property_overrides", overrides)

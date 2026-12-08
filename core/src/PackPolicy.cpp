@@ -71,6 +71,9 @@ bool addMaps(const fs::path& folder, const MaterialMaps& maps, std::set<std::str
     for (const MapChannel channel : allMapChannels()) {
         if (!addListed(folder, materialMap(maps, channel).file, files, why)) return false;
     }
+    for (const MapChannel channel : extraMapChannels()) {
+        if (!addListed(folder, materialMap(maps, channel).file, files, why)) return false;
+    }
     return true;
 }
 

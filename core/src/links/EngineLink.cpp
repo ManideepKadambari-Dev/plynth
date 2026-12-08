@@ -228,6 +228,26 @@ std::string_view engineLinkStageName(EngineLinkStage stage)
     return "finding";
 }
 
+// Gives the stable name of a send part.
+std::string_view engineSendPartName(EngineSendPart part)
+{
+    switch (part) {
+    case EngineSendPart::All: return "all";
+    case EngineSendPart::Shell: return "shell";
+    case EngineSendPart::Parts: return "parts";
+    }
+    return "all";
+}
+
+// The send part of a name.
+std::optional<EngineSendPart> engineSendPartFromName(std::string_view name)
+{
+    for (const EngineSendPart part : {EngineSendPart::All, EngineSendPart::Shell, EngineSendPart::Parts}) {
+        if (engineSendPartName(part) == name) return part;
+    }
+    return std::nullopt;
+}
+
 // Adds a link to the registry.
 bool registerEngineLink(std::unique_ptr<EngineLink> link)
 {
@@ -262,6 +282,42 @@ std::vector<const EngineLink*> allEngineLinks()
     std::vector<const EngineLink*> out;
     for (const auto& entry : r.links) out.push_back(entry.second.get());
     return out;
+}
+
+// Removes the cached library exports no link can use.
+LibraryCacheClean cleanEngineLibraryCache(const LibraryPaths& library, const Project& project, bool dryRun)
+{
+    std::vector<ExportShaping> shapings;
+    for (const EngineLink* link : allEngineLinks()) shapings.push_back(link->shaping());
+    if (shapings.empty()) shapings.push_back({});
+    return cleanLibraryCache(library, shapings, project.settings.budget, dryRun);
+}
+
+namespace {
+
+// The report's parts list for a run that sent this part.
+std::vector<std::string> deliveredParts(EngineSendPart part)
+{
+    switch (part) {
+    case EngineSendPart::Shell: return {"shell"};
+    case EngineSendPart::Parts: return {"parts"};
+    case EngineSendPart::All: break;
+    }
+    return {"shell", "parts"};
+}
+
+// What a sync sends: what the last report delivered, everything when there is no such report.
+EngineSendPart partOfLastReport(const EngineLinkReportRead& last)
+{
+    const auto has = [&](const char* name) {
+        return std::find(last.report.parts.begin(), last.report.parts.end(), name) != last.report.parts.end();
+    };
+    if (!last.status.ok() || last.report.parts.empty()) return EngineSendPart::All;
+    if (has("shell") && !has("parts")) return EngineSendPart::Shell;
+    if (has("parts") && !has("shell")) return EngineSendPart::Parts;
+    return EngineSendPart::All;
+}
+
 }
 
 // Finds the editor, prepares the files with the link's export profile, hands them over and records the run.
@@ -390,6 +446,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.outputFolder = work / pathFromUtf8(kLinkOutputFolder);
     prepare.kit = options.kit;
     prepare.gameplay = options.gameplay;
+    prepare.reuse = request.reuse;
     report.reportFile = work / pathFromUtf8(kLinkReportFileName);
     report.exported = runExport(prepare, [&](const ExportProgress& p) {
         progress(EngineLinkStage::Preparing, "Preparing the building for " + name + ".", p.blender);
@@ -423,6 +480,11 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     delivery.selfCheck = request.selfCheck;
     delivery.screenshot = request.screenshot;
     delivery.swapProbe = request.swapProbe;
+    delivery.part = request.part;
+    delivery.library = request.library;
+    delivery.blender = request.blender;
+    delivery.run = request.run;
+    delivery.reuse = request.reuse;
     report.jobId = delivery.jobId;
     progress(EngineLinkStage::Delivering, "Sending the building to " + name + ".");
     const Status delivered = link->deliver(delivery, report, [&](const EngineLinkProgress& p) {
@@ -432,6 +494,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         report.status = delivered;
         return record();
     }
+    report.parts = deliveredParts(request.part);
     report.status = storeTarget(request.projectFolder, request.link, chosen->target);
     return record();
 }
@@ -451,6 +514,7 @@ std::vector<EngineLinkReport> syncEngineLinks(const EngineLinkRequest& base, con
         request.link = std::string(link->id());
         request.editor.clear();
         request.sync = true;
+        request.part = partOfLastReport(readEngineLinkReport(base.projectFolder, link->id()));
         out.push_back(runEngineLink(request, onProgress, stop));
     }
     return out;
@@ -491,6 +555,14 @@ Json engineLinkReportToJson(const EngineLinkReport& report)
     json["content_path"] = report.contentPath;
     json["pack_materials"] = report.packMaterials;
     json["grouped"] = report.grouped;
+    if (!report.parts.empty()) json["parts"] = report.parts;
+    if (report.libraryMade > 0) json["library_made"] = report.libraryMade;
+    if (report.libraryReused > 0) json["library_reused"] = report.libraryReused;
+    if (!report.materialNotExact.empty()) {
+        Json list = Json::array();
+        for (const EngineNotExact& n : report.materialNotExact) list.push_back(Json{{"material", n.material}, {"features", n.features}});
+        json["material_not_exact"] = std::move(list);
+    }
     json["export"] = report.exported.jobId.empty() && report.exported.status.ok() ? Json(nullptr) : exportReportToJson(report.exported);
     Json assets = Json::array();
     for (const EngineAssetResult& a : report.assets) assets.push_back(Json{{"path", a.path}, {"kind", a.kind}, {"action", a.action}});
@@ -596,6 +668,31 @@ EngineLinkReportRead readEngineLinkReport(const fs::path& projectFolder, std::st
         report.contentPath = text(json, "content_path", "");
         report.packMaterials = flag(json, "pack_materials");
         report.grouped = flag(json, "grouped");
+        if (json.contains("parts")) {
+            for (const Json& part : array(json, "parts")) {
+                if (!part.is_string() || !engineSendPartFromName(part.get<std::string>())) throw std::string("/parts");
+                report.parts.push_back(part.get<std::string>());
+            }
+        }
+        for (const auto& [key, field] : {std::pair<const char*, int*>{"library_made", &report.libraryMade},
+                                         std::pair<const char*, int*>{"library_reused", &report.libraryReused}}) {
+            if (!json.contains(key)) continue;
+            if (!json[key].is_number_integer() || json[key].get<long long>() < 0) throw std::string("/") + key;
+            *field = static_cast<int>(json[key].get<long long>());
+        }
+        if (json.contains("material_not_exact")) {
+            const Json& list = array(json, "material_not_exact");
+            for (std::size_t i = 0; i < list.size(); ++i) {
+                const std::string where = "/material_not_exact/" + std::to_string(i);
+                EngineNotExact n;
+                n.material = text(list[i], "material", where);
+                for (const Json& f : array(list[i], "features")) {
+                    if (!f.is_string()) throw std::string(where + "/features");
+                    n.features.push_back(f.get<std::string>());
+                }
+                report.materialNotExact.push_back(std::move(n));
+            }
+        }
         const Json& exported = member(json, "export", "");
         if (!exported.is_null() && !exported.is_object()) throw std::string("/export");
         report.exported = exportSummaryFromJson(exported);

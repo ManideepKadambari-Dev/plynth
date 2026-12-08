@@ -46,6 +46,7 @@ struct ExportArgs {
     bool quiet = false;
     bool check = false;
     bool force = false;
+    bool noReuse = false;
     bool json = false;
     bool reset = false;
     bool packOrm = false;
@@ -458,6 +459,7 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
         return failed;
     }
     request.settings.force = options.force;
+    request.reuse = !options.noReuse;
     request.settings.write = !options.check;
     request.settings.shaping.packOrm = options.packOrm;
 
@@ -905,6 +907,7 @@ std::vector<CommandSpec> exportCommands() {
         sub.add_flag("--quiet", options->quiet, "Write no progress lines to standard error.");
         sub.add_flag("--check", options->check, "Run the checks without writing any export files.");
         sub.add_flag("--force", options->force, "Export even when a check failed.");
+        sub.add_flag("--no-reuse", options->noReuse, "Export everything again, even when nothing changed since the last export.");
         sub.add_flag("--pack-orm", options->packOrm, "Pack each material's occlusion, roughness and metallic maps "
                      "into one ORM image, without loss, for this export. The project's quality target may pack them too.");
         sub.add_flag("--json", options->json, "Accepted for scripts. Every answer is JSON.");

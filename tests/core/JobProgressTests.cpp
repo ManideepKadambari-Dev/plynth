@@ -87,6 +87,7 @@ TEST_CASE("a running build shows its progress in progress.json and removes it wh
     fs::create_directories(project);
     BuildRequest request;
     request.projectFolder = project;
+    request.reuse = false;
     request.project = buildProject();
     clearMaterialDefaults(request.project);
     request.library = lib.paths;

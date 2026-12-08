@@ -386,7 +386,7 @@ void IntegrationsPanel::showNotice(const QString& integrationId, const QString& 
 
 // Adds a line for a finished import at the top of the card's list, keeping the last few.
 void IntegrationsPanel::showAdded(const QString& integrationId, const QString& text, const QString& showText,
-                                  const QString& showTip, std::function<void()> show)
+                                  const QString& showTip, std::function<void()> show, std::function<void()> compare)
 {
     constexpr int kKeptLines = 5;
     Card* card = cardFor(integrationId);
@@ -414,6 +414,12 @@ void IntegrationsPanel::showAdded(const QString& integrationId, const QString& t
         open->setToolTip(showTip);
         connect(open, &QPushButton::clicked, this, [show]() { show(); });
         line->addWidget(open);
+    }
+    if (compare) {
+        auto* look = new QPushButton(tr("Compare"), row);
+        look->setToolTip(tr("Show the original look next to the imported one"));
+        connect(look, &QPushButton::clicked, this, [compare]() { compare(); });
+        line->addWidget(look);
     }
     auto* dismiss = new QPushButton(tr("Dismiss"), row);
     dismiss->setToolTip(tr("Remove this line"));

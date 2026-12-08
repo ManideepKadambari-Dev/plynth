@@ -73,7 +73,7 @@ public:
     // Adds a line under the import buttons of a card that says what an import added, with a button that shows
     // the new item and one that removes the line.
     void showAdded(const QString& integrationId, const QString& text, const QString& showText, const QString& showTip,
-                   std::function<void()> show);
+                   std::function<void()> show, std::function<void()> compare = {});
 
 protected:
     void showEvent(QShowEvent* event) override;

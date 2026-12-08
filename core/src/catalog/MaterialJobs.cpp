@@ -1,5 +1,7 @@
 #include "plynth/core/catalog/MaterialJobs.h"
 
+#include "MapExtras.h"
+
 #include "plynth/core/ProjectFiles.h"
 
 #include <cmath>
@@ -78,7 +80,7 @@ MaterialMap readMap(const Json& maps, MapChannel channel)
     const auto origin = mapOriginFromName(from.get<std::string>());
     if (!origin) throw Problem{where + "/from", "Must be file, value, baked or none."};
     if (!detail.is_string()) throw Problem{where + "/detail", "Must be text."};
-    const bool required = channel != MapChannel::Opacity && channel != MapChannel::Occlusion;
+    const bool required = isBaseMapChannel(channel) && channel != MapChannel::Opacity && channel != MapChannel::Occlusion;
 
     MaterialMap map;
     map.origin = *origin;
@@ -172,6 +174,7 @@ Json makeMaterialCleanupJob(const MaterialCleanupJob& job, std::string_view jobI
     params["output_folder"] = pathToUtf8(job.outputFolder);
     params["tile_size"] = job.tileSize ? tileJson(*job.tileSize) : Json(nullptr);
     params["bake_size"] = job.bakeSize;
+    if (job.allowMissingImages) params["missing_images"] = "neutral";
     params["thumbnail"] = thumbnailJson(job.thumbnail);
     return makeBlenderJob(kCleanupMaterialTask, jobId, resultFile, std::move(params));
 }
@@ -186,6 +189,19 @@ MaterialJobOutput readMaterialCleanupResult(const Json& result, std::string_view
         const Json& output = result["output"];
         const Json& maps = field(output, "maps", "/output");
         for (const MapChannel channel : allMapChannels()) materialMap(out.maps, channel) = readMap(maps, channel);
+        for (const MapChannel channel : extraMapChannels()) {
+            if (maps.contains(std::string(mapChannelName(channel)))) materialMap(out.maps, channel) = readMap(maps, channel);
+        }
+        if (output.contains("surface")) {
+            if (const auto problem = mapextras::surfaceFromJson(output["surface"], "/output/surface", out.maps)) {
+                throw Problem{problem->where, problem->message};
+            }
+        }
+        if (output.contains("not_exact")) {
+            if (const auto problem = mapextras::notExactFromJson(output["not_exact"], "/output/not_exact", out.notExact)) {
+                throw Problem{problem->where, problem->message};
+            }
+        }
 
         const Json& texture = field(output, "texture_size", "/output");
         out.textureSize.width = pixels(texture, "width", "/output/texture_size");

@@ -1,11 +1,12 @@
 from .. import mesh_settings, placements_file, ue
+from ..check_cache import settings_of
 from ..registry import check
 
 
 # Checks every static mesh of the job, the kit pieces too, has simple collision from its UCX_ meshes, except the
 # repeated doors, windows and railings, which have none, and that every mesh of the job answers traces with its
 # simple collision, or with its own triangles when the quality target asks for detailed collision.
-@check("collision", 30)
+@check("collision", 30, inputs=lambda ctx: (ctx.all_mesh_paths(), settings_of(ctx)))
 def run(ctx):
     free = set(ctx.mesh_path(name) for name, kind in ctx.instance_meshes.items()
                if kind not in placements_file.COLLISION_KINDS)

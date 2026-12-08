@@ -30,6 +30,8 @@ def check_params(params):
     if params.get("bake_size", 0) not in BAKE_SIZES:
         raise WorkerError("bad_job", "The bake size must be 0 (match the source), 256, 512, 1024, 2048, 4096 or "
                           "8192.")
+    if params.get("missing_images", "neutral") != "neutral":
+        raise WorkerError("bad_job", "missing_images must be neutral when it is given.")
     if not isinstance(params.get("thumbnail"), dict):
         raise WorkerError("bad_job", "The job has no thumbnail settings.")
 
@@ -63,6 +65,8 @@ def run(ctx):
         "supports": ctx.state.get("supports", []),
         "parts": ctx.state.get("parts", []),
     }
+    if "look" in ctx.state:
+        ctx.output["look"] = ctx.state["look"]
 
 
 TASKS.register("cleanup_asset", run)

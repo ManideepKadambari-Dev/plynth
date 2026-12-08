@@ -6,8 +6,10 @@ from collections import namedtuple
 # (a function of the context) and the function that does the work.
 Step = namedtuple("Step", "name order code applies run")
 
-# A self check: its id in the result, where it runs in the order, and a function returning (status, message).
-Check = namedtuple("Check", "id order run")
+# A self check: its id in the result, where it runs in the order, a function returning (status, message), its
+# version (raise it when the check changes) and an optional function of the context returning (asset paths,
+# extra values) that decide its result. Without that function the check always runs.
+Check = namedtuple("Check", "id order run inputs version", defaults=(None, 1))
 
 
 class Registry:
@@ -46,9 +48,9 @@ def step(name, order, code, applies=None):
 
 
 # Registers a self check. Used as a decorator on its run function.
-def check(check_id, order):
+def check(check_id, order, inputs=None, version=1):
     def wrap(run):
-        CHECKS.register(check_id, Check(check_id, order, run))
+        CHECKS.register(check_id, Check(check_id, order, run, inputs, version))
         return run
     return wrap
 

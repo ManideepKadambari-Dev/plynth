@@ -64,6 +64,15 @@ struct ExportShaping {
     int lodCount = kDefaultLodCount;  // the most distance versions a mesh the engine does not draw that way gets
     std::string collision = "simple"; // "simple": collision meshes answer traces too; "detailed": traces hit the mesh
     std::vector<std::string> extras;  // further switches of the target, for the engine to read
+    // Issue 169. Every part (everything but walls, floors, slabs, ceilings and roofs) leaves the shell's group
+    // files. A library asset placement (item, dressing, opening asset, stair, railing or part asset) goes into the
+    // parts file as a slot with its library asset and variant; the Plynth-made parts go into one parts file per
+    // group, <Stem>[_<Group>]_Parts.fbx. The Unreal link sets it; plain never does. Job shaping "parts_apart" and
+    // "parts_file", written only when on.
+    bool partsApart = false;
+    // Issue 168. Library materials whose files are not copied into the building export (their cached export has
+    // them). Job shaping "library_materials", written only when not empty.
+    std::vector<std::string> libraryMaterials;
 
     bool operator==(const ExportShaping&) const = default;
 };
@@ -141,6 +150,9 @@ struct ExportInstancesOutput {
 // The name of the instances FBX and of the placements file an export writes when shaping.instances is on.
 inline constexpr std::string_view kInstancesFileSuffix = "_Instances.fbx";
 inline constexpr std::string_view kInstancesDataSuffix = "_instances.json";
+// Issue 169: the parts file (placements, export-instances form) and the Plynth-made parts' mesh file of a group.
+inline constexpr std::string_view kPartsDataSuffix = "_parts.json";
+inline constexpr std::string_view kPartsFileSuffix = "_Parts.fbx";
 inline constexpr std::string_view kExportInstancesFormat = "plynth-export-instances";
 inline constexpr int kExportInstancesVersion = 1;
 

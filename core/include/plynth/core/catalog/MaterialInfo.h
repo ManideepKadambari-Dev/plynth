@@ -121,6 +121,9 @@ struct MaterialInfo {
     std::optional<std::array<double, 2>> uvOffset;
     std::optional<double> uvRotation;
     MaterialMaps maps;
+    // Issue 167: what the import could not carry exactly, for example "anisotropy". info.json "not_exact", written
+    // only when not empty. The surface numbers of the extra maps are maps.surface, info.json "surface".
+    std::vector<std::string> notExact;
     TextureSize textureSize;
     MaterialFiles files;
     AssetThumbnail thumbnail;         // engine is always "eevee"

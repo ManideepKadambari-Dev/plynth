@@ -274,6 +274,24 @@ class TextureBudgetTests(ExportTest):
         self.assertEqual(sorted(e["file"] for e in output["texture_files"]),
                          ["T_Steel_BaseColor.png", "T_Steel_ORM.png"])
 
+    # The size of a PNG comes from its header and equals what Blender reads; a file with no readable header is
+    # left to Blender, which cannot read it, and a missing file is 0 by 0.
+    def test_image_size_from_the_header(self):
+        path = self.path("sizes", "gray.png")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        scenes.write_gray(path, 96, 40)
+        self.assertEqual(texture_budget.image_size(path), (96, 40))
+        image = bpy.data.images.load(path, check_existing=False)
+        try:
+            self.assertEqual(texture_budget.image_size(path), (int(image.size[0]), int(image.size[1])))
+        finally:
+            bpy.data.images.remove(image)
+        broken = self.path("sizes", "broken.png")
+        with open(broken, "wb") as handle:
+            handle.write(b"not a picture")
+        self.assertEqual(texture_budget.image_size(broken), (0, 0))
+        self.assertEqual(texture_budget.image_size(self.path("sizes", "missing.png")), (0, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

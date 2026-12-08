@@ -9,10 +9,11 @@ import fake_engine  # noqa: E402
 from fake_engine import (Color, Material, MaterialInstanceConstant, Library, Store, Texture, document, engine,  # noqa: E402
                          material, temp_folder)
 from plynth_unreal import instance_plan, instance_state, ue  # noqa: E402
-from plynth_unreal.steps import classes, cleanup, instances  # noqa: E402
+from plynth_unreal.steps import cleanup, instances, old_parents  # noqa: E402
 
 MATERIALS = "/Game/Plynth/House/Materials"
 TEXTURES = "/Game/Plynth/House/Textures"
+MASTER = "/Game/Plynth/Library/Master"
 
 
 def entries():
@@ -35,12 +36,8 @@ class InstanceTests(unittest.TestCase):
         self.folder = self.folder_manager.__enter__()
         self.engine = engine(self.store)
         self.engine.__enter__()
-        self.parents = {}
-        for blend, name in (("opaque", "M_Plynth_Opaque"), ("masked", "M_Plynth_Masked"),
-                            ("translucent", "M_Plynth_Translucent")):
-            parent = self.store.add(Material(MATERIALS + "/" + name))
-            parent.tags[ue.TAG_BUILDING] = "House"
-            self.parents[blend] = parent
+        self.master = self.store.add(Material(MASTER + "/M_Plynth_Master"))
+        self.master.tags[ue.TAG_BUILDING] = ""
         texture = self.store.add(Texture(TEXTURES + "/T_OakPlanks_BaseColor"))
         texture.tags[ue.TAG_SOURCE] = "stamp-1"
 
@@ -48,38 +45,25 @@ class InstanceTests(unittest.TestCase):
         self.engine.__exit__(None, None, None)
         self.folder_manager.__exit__(None, None, None)
 
-    # Runs the class and instance steps for a document and returns the context.
+    # Runs the instance step for a document and returns the context.
     def send(self, doc=None, **changes):
         ctx = fake_engine.context(self.folder, doc or document(entries(), SLOTS), **changes)
-        ctx.parents = dict(self.parents)
-        ctx.expected.update(parent.path for parent in self.parents.values())
-        classes.run(ctx)
+        ctx.parents = {"master": self.master}
         instances.run(ctx)
         return ctx
 
     def actions(self, ctx):
         return dict((entry["path"].rsplit("/", 1)[-1], entry["action"]) for entry in ctx.result.assets)
 
-    def test_the_first_send_makes_class_and_material_instances(self):
+    def test_the_first_send_makes_the_material_instances(self):
         ctx = self.send()
-        self.assertEqual(self.actions(ctx), {
-            "MI_Class_Wood": "created", "MI_Class_Plaster": "created", "MI_Class_Glass_Translucent": "created",
-            "MI_OakPlanks": "created", "MI_Plaster": "created", "MI_Neutral_Glass": "created"})
+        self.assertEqual(self.actions(ctx), {"MI_OakPlanks": "created", "MI_Plaster": "created",
+                                             "MI_Neutral_Glass": "created"})
 
-    def test_each_material_instance_has_its_class_instance_as_parent(self):
+    def test_each_material_instance_has_the_master_as_parent(self):
         self.send()
-        plaster = self.store.assets[MATERIALS + "/MI_Plaster"]
-        self.assertIs(plaster.props["parent"], self.store.assets[MATERIALS + "/MI_Class_Plaster"])
-        glass = self.store.assets[MATERIALS + "/MI_Neutral_Glass"]
-        self.assertIs(glass.props["parent"], self.store.assets[MATERIALS + "/MI_Class_Glass_Translucent"])
-
-    def test_a_class_instance_has_the_blend_parent_and_no_settings(self):
-        self.send()
-        wood = self.store.assets[MATERIALS + "/MI_Class_Wood"]
-        self.assertIs(wood.props["parent"], self.parents["opaque"])
-        self.assertEqual(wood.props["scalar_parameter_values"], [])
-        glass = self.store.assets[MATERIALS + "/MI_Class_Glass_Translucent"]
-        self.assertIs(glass.props["parent"], self.parents["translucent"])
+        for name in ("MI_OakPlanks", "MI_Plaster", "MI_Neutral_Glass"):
+            self.assertIs(self.store.assets[MATERIALS + "/" + name].props["parent"], self.master)
 
     def test_defaults_are_left_unset_on_the_material_instance(self):
         ctx = self.send(document([material("Plain")], []))
@@ -102,6 +86,46 @@ class InstanceTests(unittest.TestCase):
         self.assertTrue(glass.props["base_property_overrides"].props["two_sided"])
         self.assertTrue(glass.props["base_property_overrides"].props["override_two_sided"])
 
+    def test_the_blend_and_shading_model_are_overrides(self):
+        self.send()
+        glass = self.store.assets[MATERIALS + "/MI_Neutral_Glass"].props["base_property_overrides"].props
+        self.assertTrue(glass["override_blend_mode"])
+        self.assertEqual(glass["blend_mode"], "BlendMode.BLEND_TRANSLUCENT")
+        self.assertFalse(glass["override_shading_model"])
+        plaster = self.store.assets[MATERIALS + "/MI_Plaster"].props["base_property_overrides"].props
+        self.assertFalse(plaster["override_blend_mode"])
+
+    def test_a_clear_coat_material_overrides_the_shading_model(self):
+        paint = material("Paint", klass="other", textures={"coat": "Textures/Paint_Coat.png"},
+                         description={"features": ["clear_coat"], "depth_off": [], "not_carried": [],
+                                      "overrides": {"blend": "opaque", "model": "clear_coat", "two_sided": False}})
+        self.store.add(Texture(TEXTURES + "/T_Paint_Coat"))
+        ctx = self.send(document([paint], []))
+        instance = self.store.assets[MATERIALS + "/MI_Paint"]
+        sets = instance.props["base_property_overrides"].props
+        self.assertTrue(sets["override_shading_model"])
+        self.assertEqual(sets["shading_model"], "MaterialShadingModel.MSM_CLEAR_COAT")
+        self.assertTrue(instance.switches["UseClearCoat"])
+        self.assertTrue(instance.switches["UseClearCoatMap"])
+        self.assertEqual(ctx.not_exact, {})
+
+    def test_what_the_master_cannot_carry_is_listed(self):
+        velvet = material("Velvet", klass="fabric", description={
+            "features": ["clear_coat", "sheen"], "depth_off": [], "not_carried": ["sheen"],
+            "overrides": {"blend": "opaque", "model": "clear_coat", "two_sided": False}})
+        ctx = self.send(document([velvet], []))
+        self.assertEqual(ctx.not_exact, {"MI_Velvet": ["sheen"]})
+        self.assertNotIn("UseSheen", self.store.assets[MATERIALS + "/MI_Velvet"].switches)
+
+    def test_the_expression_mode_leaves_the_shading_model_to_the_master(self):
+        self.master.tags["PlynthShadingMode"] = "expression"
+        paint = material("Paint", description={
+            "features": [], "depth_off": [], "not_carried": [],
+            "overrides": {"blend": "opaque", "model": "clear_coat", "two_sided": False}})
+        self.send(document([paint], []))
+        sets = self.store.assets[MATERIALS + "/MI_Paint"].props["base_property_overrides"].props
+        self.assertNotIn("override_shading_model", sets)
+
     def test_the_instances_are_tagged_with_what_was_written(self):
         self.send()
         oak = self.store.assets[MATERIALS + "/MI_OakPlanks"]
@@ -114,7 +138,7 @@ class InstanceTests(unittest.TestCase):
         ctx = self.send()
         self.assertEqual(set(self.actions(ctx).values()), {"unchanged"})
         self.assertEqual(ctx.edited, [])
-        self.assertEqual(len(self.store.created), 6)
+        self.assertEqual(len(self.store.created), 3)
 
     def test_a_changed_material_updates_an_instance_the_user_did_not_touch(self):
         self.send()
@@ -146,34 +170,13 @@ class InstanceTests(unittest.TestCase):
         ctx = self.send()
         self.assertEqual(ctx.edited, [MATERIALS + "/MI_Plaster"])
 
-    def test_a_change_on_the_class_instance_is_not_a_change_of_the_material_instance(self):
-        self.send()
-        wood = self.store.assets[MATERIALS + "/MI_Class_Wood"]
-        Library.set_material_instance_scalar_parameter_value(wood, "RoughnessScale", 2.0)
-        Library.set_material_instance_static_switch_parameter_value(wood, "UseMacroVariation", True)
-        ctx = self.send()
-        self.assertEqual(ctx.edited, [])
-        self.assertEqual(self.actions(ctx)["MI_Class_Wood"], "unchanged")
-        self.assertEqual(wood.props["scalar_parameter_values"][0].props["parameter_value"], 2.0)
-
-    def test_a_class_instance_is_not_changed_when_a_material_changes(self):
-        self.send()
-        wood = self.store.assets[MATERIALS + "/MI_Class_Wood"]
-        wood.tags["Mine"] = "yes"
-        changed = entries()
-        changed[0] = material("OakPlanks", textures={"base_color": "Textures/OakPlanks_BaseColor.jpg"},
-                              values={"roughness": 0.2})
-        self.send(document(changed, SLOTS))
-        self.assertEqual(wood.tags["Mine"], "yes")
-        self.assertEqual(self.store.created.count(MATERIALS + "/MI_Class_Wood"), 1)
-
     def test_an_instance_from_before_the_note_was_written_is_made_again(self):
         old = self.store.add(MaterialInstanceConstant(MATERIALS + "/MI_Plaster"))
         old.tags[ue.TAG_BUILDING] = "House"
         old.tags[ue.TAG_SOURCE] = "old"
         ctx = self.send()
         self.assertEqual(self.actions(ctx)["MI_Plaster"], "updated")
-        self.assertIs(old.props["parent"], self.store.assets[MATERIALS + "/MI_Class_Plaster"])
+        self.assertIs(old.props["parent"], self.master)
         self.assertEqual(ctx.edited, [])
 
     def test_an_asset_that_is_not_this_buildings_is_left_alone(self):
@@ -190,15 +193,14 @@ class InstanceTests(unittest.TestCase):
         ctx = self.send()
         self.assertEqual(ctx.edited, [MATERIALS + "/MI_Plaster"])
 
-    def test_cleanup_removes_unused_instances_but_keeps_changed_ones_and_class_instances(self):
+    def test_cleanup_removes_unused_instances_but_keeps_changed_ones(self):
         self.send()
         Library.set_material_instance_vector_parameter_value(self.store.assets[MATERIALS + "/MI_OakPlanks"],
                                                              "Tint", Color(1, 0, 0, 1))
         ctx = self.send(document([entries()[1]], SLOTS[:2]))
         cleanup.run(ctx)
         left = sorted(path.rsplit("/", 1)[-1] for path in self.store.assets if "MI_" in path)
-        self.assertEqual(left, ["MI_Class_Glass_Translucent", "MI_Class_Plaster", "MI_Class_Wood", "MI_OakPlanks",
-                                "MI_Plaster"])
+        self.assertEqual(left, ["MI_OakPlanks", "MI_Plaster"])
         self.assertIn(MATERIALS + "/MI_OakPlanks", ctx.edited)
         removed = [entry["path"].rsplit("/", 1)[-1] for entry in ctx.result.assets if entry["action"] == "removed"]
         self.assertEqual(removed, ["MI_Neutral_Glass"])
@@ -212,8 +214,25 @@ class InstanceTests(unittest.TestCase):
         self.assertNotIn(MATERIALS + "/MI_Wall_w1_Left", self.store.assets)
         self.assertEqual(ctx.edited, [])
 
-    def test_the_class_instance_name_follows_the_class_and_blend(self):
-        self.assertEqual(instance_plan.class_instance_name(entries()[2]), "MI_Class_Glass_Translucent")
+    def old_asset(self, name):
+        asset = self.store.add(Material(MATERIALS + "/" + name))
+        asset.tags[ue.TAG_BUILDING] = "House"
+        return asset
+
+    def test_the_old_parents_and_class_instances_are_removed(self):
+        for name in ("M_Plynth_Opaque", "MI_Class_Wood", "T_Plynth_Default_Color"):
+            self.old_asset(name)
+        ctx = self.send()
+        old_parents.run(ctx)
+        left = sorted(path.rsplit("/", 1)[-1] for path in self.store.assets if "Plynth_" in path or "Class" in path)
+        self.assertEqual(left, ["M_Plynth_Master"])
+
+    def test_the_old_parents_stay_while_a_changed_instance_may_use_them(self):
+        self.old_asset("MI_Class_Wood")
+        ctx = self.send()
+        ctx.edited.append(MATERIALS + "/MI_Plaster")
+        old_parents.run(ctx)
+        self.assertIn(MATERIALS + "/MI_Class_Wood", self.store.assets)
 
 
 if __name__ == "__main__":

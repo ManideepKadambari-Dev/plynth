@@ -5,7 +5,7 @@ import bpy
 from . import Profile
 from .. import COLLISION_KIND, sanitize, unique_name, will_write
 from .. import shape_rules as rules
-from .. import split_meshes
+from .. import part_kinds, split_meshes
 from ..groups import assign, is_standalone
 from ..name_objects import (ENGINE_COLLISION_PREFIX, ENGINE_MESH_PREFIX, name_materials, plan_mesh_names,
                             rename_meshes)
@@ -173,18 +173,15 @@ def finish_objects(ctx):
     for number, obj in enumerate(moving):
         obj.name = "__plynth_join_%d" % number
     taken = {o.name.lower() for o in bpy.data.objects if o not in moving}
-    meshes, collision, by_group, wall_bounds = [], [], {}, {}
-    for group in params["groups"]:
-        objects = found[group["id"]]
-        parts = [o for o in objects if o.type == "MESH" and o.get("plynth_kind") != COLLISION_KIND]
-        hulls = [o for o in objects if o.type == "MESH" and o.get("plynth_kind") == COLLISION_KIND]
-        written = [o for o in objects if o.type == "LIGHT"]
+    meshes, collision, by_group, wall_bounds, parts_by_group = [], [], {}, {}, {}
+    apart = bool(shaping.get("parts_apart"))
+
+    # Joins the given parts and their hulls into the meshes of one file. Returns (meshes, placed hulls).
+    def make_pieces(group, stem, parts, hulls):
         if not parts:
             for hull in hulls:
                 bpy.data.objects.remove(hull, do_unlink=True)
-            by_group[group["id"]] = written
-            continue
-        stem = sanitize(os.path.splitext(group["file"])[0])
+            return [], []
         if shaped:
             pieces, home = shape_group(shaping, ENGINE_MESH_PREFIX + stem, parts, names, group["id"], taken,
                                        wall_bounds)
@@ -195,13 +192,34 @@ def finish_objects(ctx):
             if bounds is not None:
                 wall_bounds[joined.name] = (list(bounds[0]), list(bounds[1]))
             pieces, home = [joined], {}
-        placed = place_hulls(hulls, pieces, home, taken)
+        return pieces, place_hulls(hulls, pieces, home, taken)
+
+    for group in params["groups"]:
+        objects = found[group["id"]]
+        parts = [o for o in objects if o.type == "MESH" and o.get("plynth_kind") != COLLISION_KIND]
+        hulls = [o for o in objects if o.type == "MESH" and o.get("plynth_kind") == COLLISION_KIND]
+        written = [o for o in objects if o.type == "LIGHT"]
+        part_parts, part_hulls = [], []
+        if apart:
+            part_parts = [o for o in parts if not part_kinds.is_shell(o.get("plynth_kind"))]
+            parts = [o for o in parts if part_kinds.is_shell(o.get("plynth_kind"))]
+            part_names = {names[o] for o in part_parts}
+            part_hulls = [h for h in hulls if h.get("plynth_collision_for") in part_names]
+            hulls = [h for h in hulls if h.get("plynth_collision_for") not in part_names]
+        stem = sanitize(os.path.splitext(group["file"])[0])
+        pieces, placed = make_pieces(group, stem, parts, hulls)
         meshes += pieces
         collision += placed
         by_group[group["id"]] = pieces + placed + written
+        if apart:
+            part_pieces, part_placed = make_pieces(group, stem + "_Parts", part_parts, part_hulls)
+            meshes += part_pieces
+            collision += part_placed
+            parts_by_group[group["id"]] = part_pieces + part_placed
     ctx.state["meshes"] = meshes + standalone
     ctx.state["collision"] = collision + standalone_collision
     ctx.state["group_objects"] = by_group
+    ctx.state["parts_group_objects"] = parts_by_group
     ctx.state["joined_wall_bounds"] = wall_bounds
 
 

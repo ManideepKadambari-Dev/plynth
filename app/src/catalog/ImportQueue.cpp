@@ -173,6 +173,32 @@ void ImportQueue::cancel(int id)
     dismiss(id);
 }
 
+// Repeats an import that stopped for missing images with allowMissingImages set.
+void ImportQueue::importAnyway(int id)
+{
+    QueueItem* item = find(id);
+    if (item == nullptr || !item->missingImages)
+        return;
+    if (item->kind == QueueItem::Kind::Refresh) {
+        item->request.allowMissingImages = true;
+        item->state = QueueItem::State::Waiting;
+        item->stage = tr("Waiting");
+        item->message.clear();
+        item->workFolder.clear();
+        item->missingImages = false;
+        emit itemsChanged();
+        startNext();
+        return;
+    }
+    if (item->kind != QueueItem::Kind::Import)
+        return;
+    plynth::ImportRequest request = item->request;
+    const QString origin = item->origin;
+    request.allowMissingImages = true;
+    dismiss(id);
+    enqueueRequest(request, origin);
+}
+
 // Removes an item that is not running from the list.
 void ImportQueue::dismiss(int id)
 {
@@ -248,7 +274,7 @@ void ImportQueue::startNext()
                 else if (turn)
                     outcome = plynth::reorientAsset(*catalog, context, assetId, turnX, turnY, turnZ, progress, stop);
                 else
-                    outcome = plynth::refreshAsset(*catalog, context, assetId, progress, stop);
+                    outcome = plynth::refreshAsset(*catalog, context, assetId, progress, stop, request.allowMissingImages);
             }
         }
         QMetaObject::invokeMethod(this, [this, id, outcome, chosen, settings]() {
@@ -321,6 +347,7 @@ void ImportQueue::onDone(int id, const plynth::ImportOutcome& outcome)
     found->message = fromCore(outcome.status.message);
     found->workFolder = QString::fromStdWString(outcome.keptWorkFolder.wstring());
     found->movedTo = outcome.movedTo;
+    found->missingImages = !outcome.missingImages.empty();
     // The importer listed the models it found and picked none, whatever its sentence says: Pick the model
     // offers them.
     const bool hasFile = found->kind == QueueItem::Kind::Inbox ? !found->movedTo.empty()

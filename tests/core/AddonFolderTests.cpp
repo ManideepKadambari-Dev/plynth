@@ -1312,6 +1312,7 @@ struct AddonBuild {
         writeAddon(s.extensions, kMixed, "user_default");
         for (const char* id : {"plynth_spare", "plynth_off", "plynth_unused"}) writeAddon(s.extensions, id);
         request.projectFolder = s.root / "Project";
+        request.reuse = false;
         fs::create_directories(request.projectFolder);
         request.project = squareProjectWithWalls();
         clearMaterialDefaults(request.project);
