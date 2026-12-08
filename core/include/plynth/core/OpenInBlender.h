@@ -39,4 +39,8 @@ OpenBuildResult openBuildInBlender(const std::filesystem::path& projectFolder, c
                                    const std::optional<std::filesystem::path>& blender = std::nullopt,
                                    bool dryRun = false, const DetachedStart& start = {});
 
+// Forgets the Blender the last Open in Blender picked, so the next one checks again. The setup check and a save of
+// the settings call it.
+void forgetBlenderChoice();
+
 }

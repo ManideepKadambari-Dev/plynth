@@ -76,6 +76,17 @@ BlenderChoice chooseBlenderOnce(const std::optional<fs::path>& option, const Mac
     return choice;
 }
 
+}
+
+// Forgets the kept Blender choice.
+void forgetBlenderChoice()
+{
+    std::lock_guard lock(cacheMutex);
+    cachedChoice.reset();
+}
+
+namespace {
+
 constexpr wchar_t kBackslash = static_cast<wchar_t>(92);
 constexpr wchar_t kQuote = static_cast<wchar_t>(34);
 

@@ -157,3 +157,24 @@ TEST_CASE("Opening a build again reuses the Blender check while blender.exe is u
     CHECK_FALSE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
     CHECK(rec.calls == 0);
 }
+
+TEST_CASE("Saving the settings or forgetting the choice makes Open in Blender check again", "[core][openbuild][openinblender]")
+{
+    plynth::test::IsolatedUser user("open-forget");
+    const fs::path project = makeProject(user.tmp.path(), true);
+    const fs::path blender = plynth::test::makeFakeBlender(user.tmp.path() / "Blender", "5.2.0");
+    Recorder rec;
+    REQUIRE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+    std::ofstream(blender.parent_path() / "fake_version.txt", std::ios::trunc) << "1.0.0";
+    REQUIRE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+
+    forgetBlenderChoice();
+    CHECK_FALSE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+
+    std::ofstream(blender.parent_path() / "fake_version.txt", std::ios::trunc) << "5.2.0";
+    REQUIRE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+    std::ofstream(blender.parent_path() / "fake_version.txt", std::ios::trunc) << "1.0.0";
+    REQUIRE(saveSettings(MachineSettings{}, user.tmp.path() / "settings-saved.json").ok());
+    CHECK_FALSE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+    CHECK(rec.calls == 0);
+}
