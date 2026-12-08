@@ -5,7 +5,7 @@ from .. import registry
 from ..jobs import WorkerError, progress
 from ..materials import CHANNELS, DEFAULT_TILE, EXTRA_CHANNELS, Found, read_size, thumbnail as material_thumbnail
 from ..materials import bakers, checks, sources
-from ..materials.extras import SURFACE_MAP
+from ..materials.extras import SURFACE_MAP, keeps_number
 from ..registry import TASKS
 from ..shading import MapError
 
@@ -164,7 +164,7 @@ def run(ctx):
         "source_info": loaded.source_info,
         "thumbnail": thumb,
     }
-    surface = {key: value for key, value in ctx.state.get("surface", {}).items() if SURFACE_MAP[key] in maps}
+    surface = {key: value for key, value in ctx.state.get("surface", {}).items() if keeps_number(key, maps)}
     if surface:
         ctx.output["surface"] = surface
     hints = ctx.state.get("import_hints", {}).get(loaded.picked_material) or {}
