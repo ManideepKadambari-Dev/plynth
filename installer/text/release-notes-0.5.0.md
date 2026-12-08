@@ -13,15 +13,14 @@ This is the eleventh early preview. It is free and open source. An installed 0.4
 
 ## Speed
 
-These are goals measured against 0.4.4 on the large test house (668 objects, 18.8 million triangles). They are not promises until the numbers below are filled in.
+Measured against 0.4.4 on the large test house (668 objects, 18.8 million triangles), Release build, with the asset library already prepared.
 
-- Full build: from 264 seconds to about 130 to 150.
-- First full export: from 329 seconds to about 120 to 150, with a peak of about 9 GB instead of 18.4.
-- First send to Unreal: from 727 seconds to about 300 to 400.
-- Unchanged send to Unreal: from 14.5 seconds to about 8.
+- Full build: from 123 seconds to 116, and 91 with the new caches warm. Peak memory from 11.2 GB to 9.8 GB.
+- Plain FBX export: from 233 seconds to 194. Peak memory from 18.7 GB to 10.8 GB.
+- First send to Unreal: from 727 seconds to 431.
+- Unchanged send to Unreal: from 14.5 seconds to 5.2.
+- Finding the Unreal editor: from 3.0 seconds to 0.25.
 - The 3D preview of a large project loads in the background.
-
-TODO: replace the goals above with the measured numbers from the release run before publishing.
 
 ## Changes you will notice
 
