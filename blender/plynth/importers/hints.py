@@ -4,10 +4,12 @@ import bpy
 
 STATE_KEY = "import_hints"
 EMISSION_STRENGTH_DEFAULT = 1.0
+# The colour index each output of a Separate Color node gives.
+SEPARATE_OUTPUTS = {"Red": 0, "Green": 1, "Blue": 2, "R": 0, "G": 1, "B": 2}
 
 
 # Returns the notes importers leave for the material capture: {material name: {"not_exact": [names],
-# "occlusion": image path}}. Each key is there only when the importer found something.
+# "occlusion": {"image", "path", "index"}}}. Each key is there only when the importer found something.
 def notes(ctx):
     return ctx.state.setdefault(STATE_KEY, {})
 
@@ -19,9 +21,23 @@ def note_not_exact(ctx, material_name, what):
         entry["not_exact"].append(what)
 
 
-# Records the image a material uses for ambient occlusion, which Principled has no input for.
-def note_occlusion(ctx, material_name, image_path):
-    notes(ctx).setdefault(material_name, {})["occlusion"] = image_path
+# Records the image a material uses for ambient occlusion, which Principled has no input for: the Blender image
+# by name (a GLB's images are packed and get their file only when the textures are collected), or a file path,
+# and the colour index that holds it, or None for the whole picture.
+def note_occlusion(ctx, material_name, image=None, path=None, index=None):
+    notes(ctx).setdefault(material_name, {})["occlusion"] = {"image": image, "path": path, "index": index}
+
+
+# Returns (path, index) of a material's noted occlusion as it is now: the file of its image, which a packed image
+# has once the textures are collected. path is None when there is no file.
+def occlusion_file(note):
+    if isinstance(note, str):
+        return note, None
+    path = note.get("path")
+    image = bpy.data.images.get(note["image"]) if note.get("image") else None
+    if image is not None and image.filepath:
+        path = bpy.path.abspath(image.filepath)
+    return (path if path and os.path.isfile(path) else None), note.get("index")
 
 
 # Returns the Principled BSDF node of a material, or None.
@@ -34,18 +50,29 @@ def principled(material):
     return None
 
 
-# Returns the file of the image that feeds a socket through plain image nodes, or None.
-def image_behind(socket):
+# Returns (image, index) for the image node that feeds a socket through plain nodes, or (None, None). index is
+# the colour a Separate Color node on the way takes (0 red, 1 green, 2 blue), or None. A packed image, as a GLB
+# gives, is found too.
+def source_behind(socket):
     seen = set()
+    index = None
     while socket is not None and socket.is_linked and id(socket) not in seen:
         seen.add(id(socket))
-        node = socket.links[0].from_node
+        link = socket.links[0]
+        node = link.from_node
         if node.type == "TEX_IMAGE":
-            image = node.image
-            return bpy.path.abspath(image.filepath) if image is not None and image.filepath else None
+            return node.image, index
+        if node.type in ("SEPARATE_COLOR", "SEPRGB") and index is None:
+            index = SEPARATE_OUTPUTS.get(link.from_socket.name)
         inputs = [item for item in node.inputs if item.is_linked]
         socket = inputs[0] if inputs else None
-    return None
+    return None, None
+
+
+# Returns the file of the image that feeds a socket through plain image nodes, or None.
+def image_behind(socket):
+    image, _ = source_behind(socket)
+    return bpy.path.abspath(image.filepath) if image is not None and image.filepath else None
 
 
 # Gives a material that glows an Emission Strength above zero, since the importers of some formats leave

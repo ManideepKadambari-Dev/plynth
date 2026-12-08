@@ -89,6 +89,9 @@ struct ImportPlan {
     // True when the original is a zip file to remove after a successful import (moveToRecycleBin), unless
     // the request or the settings keep it.
     bool originalIsZip = false;
+    // Issue 193. Folders where the model's textures may also be: the folder the user picked when the model sits
+    // one level below it (Chair/source/chair.fbx beside Chair/textures). Empty otherwise.
+    std::vector<std::filesystem::path> searchFolders;
     // A Blender job to run before the cleanup when the source is not a file yet (a store
     // address). file and format are then filled from what it fetched (applyFetch in StoreFetch.h), and so are
     // defaultName, license and reference where the fetch reports them.

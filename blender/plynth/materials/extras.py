@@ -10,11 +10,22 @@ WHITE = (1.0, 1.0, 1.0)
 SURFACE_MAP = {"emission_strength": "emission", "height_scale": "height", "height_midlevel": "height",
                "displacement": "height", "ior": "transmission", "subsurface_scale": "subsurface_radius",
                "coat_ior": "coat"}
+# Numbers that also go with another channel: the IOR a specular map's level is read for, as core keeps it.
+ALSO_WITH = {"ior": ("specular",)}
+
+
+# Says whether a surface number is kept for the maps that were made: its own channel or one of ALSO_WITH has a map.
+def keeps_number(key, maps):
+    return SURFACE_MAP[key] in maps or any(channel in maps for channel in ALSO_WITH.get(key, ()))
+
+
 # What Blender calls the way a material's displacement is made, as core writes it.
 METHODS = {"BUMP": "bump", "DISPLACEMENT": "displacement", "BOTH": "both"}
 # Shaders the maps read or leave out on purpose, which are not reported as lost.
 READ_SHADERS = {"ShaderNodeBsdfPrincipled", "ShaderNodeBsdfDiffuse", "ShaderNodeBsdfGlossy", "ShaderNodeBsdfGlass",
-                "ShaderNodeBsdfRefraction", "ShaderNodeBsdfTransparent", "ShaderNodeEmission"}
+                "ShaderNodeBsdfRefraction", "ShaderNodeBsdfTransparent", "ShaderNodeEmission",
+                "ShaderNodeBsdfMetallic", "ShaderNodeBsdfTranslucent", "ShaderNodeSubsurfaceScattering",
+                "ShaderNodeBsdfSheen"}
 # Principled inputs that are on when they differ from these, with the sockets that go with each extra channel.
 GREY_CHANNELS = (
     ("specular", "Specular IOR Level", 0.5),
@@ -185,7 +196,7 @@ def capture(ctx, material, principled, folder):
         if is_linked(normal):
             add("coat_normal", normal)
         surface["coat_ior"] = max(1.0, min(100.0, number(inputs.get("Coat IOR"), 1.5)))
-    if "transmission" in plans:
+    if "transmission" in plans or "specular" in plans:
         surface["ior"] = max(1.0, min(100.0, number(inputs.get("IOR"), 1.5)))
     read_height(ctx, material, folder, plans, sockets, surface, notes)
     return plans, sockets, surface, list(dict.fromkeys(notes))

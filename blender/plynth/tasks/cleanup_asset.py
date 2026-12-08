@@ -32,6 +32,9 @@ def check_params(params):
                           "8192.")
     if params.get("missing_images", "neutral") != "neutral":
         raise WorkerError("bad_job", "missing_images must be neutral when it is given.")
+    folders = params.get("search_folders", [])
+    if not isinstance(folders, list) or not all(isinstance(f, str) and f for f in folders):
+        raise WorkerError("bad_job", "search_folders must be a list of folder paths.")
     if not isinstance(params.get("thumbnail"), dict):
         raise WorkerError("bad_job", "The job has no thumbnail settings.")
 

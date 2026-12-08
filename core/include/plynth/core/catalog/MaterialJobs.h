@@ -105,6 +105,8 @@ struct MaterialCleanupJob {
     ThumbnailSpec thumbnail;
     // Issue 167, as CleanupJob::allowMissingImages: param "missing_images": "neutral", written only when true.
     bool allowMissingImages = false;
+    // Issue 193, as CleanupJob::searchFolders: param "search_folders", written only when not empty.
+    std::vector<std::filesystem::path> searchFolders;
 };
 
 Json makeMaterialCleanupJob(const MaterialCleanupJob& job, std::string_view jobId,

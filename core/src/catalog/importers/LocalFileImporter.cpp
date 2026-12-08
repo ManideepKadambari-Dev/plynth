@@ -124,6 +124,10 @@ public:
                 out.file = best[0];
                 out.format = formatOf(suffix);
                 out.defaultName = catalogNameFromStem(nameOf(source.file));
+                // A model one folder down may keep its textures in a sibling folder (issue 193).
+                if (!fs::equivalent(best[0].parent_path(), source.file, ec)) {
+                    out.searchFolders.push_back(fs::absolute(source.file, ec));
+                }
                 return {};
             }
             return fail(ErrorCode::InvalidValue, "The folder " + pathToUtf8(source.file) + " holds no model file.");

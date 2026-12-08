@@ -4,14 +4,20 @@ import bpy
 
 from . import fab_names
 from .. import shading
-from ..materials import read_pixels, read_size, to_bytes, write_grey, write_png
+from ..importers import hints
+from ..materials import (image_rank, is_linear_file, map_math, names, read_image, srgb_to_linear, to_bytes,
+                         to_words, write_grey, write_png)
 
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
 ALL_CHANNELS = CHANNELS + shading.EXTRA_CHANNELS
-PACKED_CHANNELS = (("occlusion", 0), ("roughness", 1), ("metallic", 2))
 GLASS_WORDS = ("glass", "window", "bottle", "lens", "crystal")
 DEFAULT_HEIGHT_SCALE = 0.02
 DEFAULT_GLASS_IOR = 1.45
+DEFAULT_IOR = 1.5
+# The channels a packed map may fill: the six every material lists and the height of an ORDp map.
+PACKED_CHANNELS = CHANNELS + ("height",)
+# Principled inputs a map of the zip may feed when the model's own images leave them empty.
+ADDED_SOCKETS = dict(shading.EXTRA_SOCKETS, roughness="Roughness", metallic="Metallic", opacity="Alpha")
 
 
 # Returns the materials that objects of the scene use, by name.
@@ -80,35 +86,63 @@ def set_for(material, sets):
     return None
 
 
-# Returns (resolution word, pixels, name) for ranking a file, higher is better.
+# Returns (resolution word, pixels, bits, lossless, file size, name) for ranking a file, higher is better.
 def size_rank(path):
-    try:
-        width, height = read_size(path)
-    except ValueError:
-        width = height = 0
-    return fab_names.resolution_of(path) or 0, width * height, os.path.basename(path)
+    pixels, bits, lossless, size = image_rank(path)
+    return fab_names.resolution_of(path) or 0, pixels, bits, lossless, size, os.path.basename(path)
 
 
-# Takes the best file of a channel. Files of the same resolution word and word rank are ambiguous: the
-# largest is used and a warning says so. Every file of the channel counts as used.
-def best_file(ctx, channel, found, used):
+# Returns 0 for a file of the wanted LOD (or one with no LOD word when LOD0 is wanted), less the further its LOD
+# is from it, so Normal_LOD0 is used on the LOD0 mesh and not Normal_LOD5.
+def lod_rank(path, lod=0):
+    found = fab_names.lod_of(path)
+    return -abs((found if found is not None else 0) - lod)
+
+
+# Takes the best file of a channel: by word rank, the wanted LOD, the first UDIM tile, then the size rank. Files
+# of the same word rank, LOD, tile and resolution word are ambiguous: the best is used and a warning says so.
+# Every file of the channel counts as used.
+def best_file(ctx, channel, found, used, lod=0):
     used.update(found)
-    ranked = sorted(found, key=lambda path: (fab_names.classify(path)[2], size_rank(path)), reverse=True)
+
+    # The part of the rank that makes two files ambiguous when it is equal.
+    def head(path):
+        return (fab_names.classify(path)[2], lod_rank(path, lod), names.udim_rank(path))
+
+    ranked = sorted(found, key=lambda path: (head(path), size_rank(path)), reverse=True)
     best = ranked[0]
     if len(ranked) > 1:
-        top = (fab_names.classify(best)[2], fab_names.resolution_of(best))
-        tied = [p for p in ranked[1:] if (fab_names.classify(p)[2], fab_names.resolution_of(p)) == top]
+        top = head(best) + (fab_names.resolution_of(best),)
+        tied = [p for p in ranked[1:] if head(p) + (fab_names.resolution_of(p),) == top]
         if tied:
             ctx.warn("ambiguous_map", "Several images fit %s; used %s." % (channel, os.path.basename(best)))
     return best
 
 
-# Writes a grey map from a gloss map (one minus its value) into the folder and returns its path.
+# Writes a grey map from a gloss map (one minus its value) into the folder and returns its path. A deeper
+# source stays 16 bit.
 def write_roughness(path, folder, stem):
-    plane = to_bytes(read_pixels(path)[:, :, 0])
+    pixels, bits = read_image(path)
     target = os.path.join(folder, "%s_roughness.png" % stem)
-    write_grey(target, (255 - plane) / 255.0)
+    if bits > 8:
+        write_grey(target, 1.0 - pixels[:, :, 0].clip(0.0, 1.0), True)
+    else:
+        plane = to_bytes(pixels[:, :, 0])
+        write_grey(target, (255 - plane) / 255.0)
     return target
+
+
+# Writes Principled's Specular IOR Level from a specular map that holds the reflectance at straight view (F0),
+# sRGB in an image and linear in an EXR, into the folder and returns (path, exact). exact is False for a
+# coloured or metal specular map the level cannot give.
+def write_specular(path, folder, stem, ior=DEFAULT_IOR):
+    pixels, _ = read_image(path)
+    rgb = pixels[:, :, :3].astype("float64")
+    f0 = rgb.clip(0.0, None) if is_linear_file(path) else srgb_to_linear(rgb)
+    levels, exact = map_math.specular_levels(f0, ior)
+    target = os.path.join(folder, "%s_specular.png" % stem)
+    write_grey(target, levels, True)
+    return target, exact
 
 
 # Says what a Megascans translucency map means for a material, by the words of its name and class: glass lets
@@ -133,12 +167,12 @@ def resolve_translucency(entry, hint):
 # Returns the numbers that go with the extra maps of a material (the keys of core MaterialSurface in files):
 # emission at full strength, a height map with a default scale and the method its file name says, glass IOR
 # with a transmission map, and a subsurface scale with a radius map. Empty when there are no extra maps.
-def surface_for(maps):
+def surface_for(maps, height_scale=None):
     surface = {}
     if maps.get("emission"):
         surface["emission_strength"] = 1.0
     if maps.get("height"):
-        surface["height_scale"] = DEFAULT_HEIGHT_SCALE
+        surface["height_scale"] = DEFAULT_HEIGHT_SCALE if height_scale is None else height_scale
         surface["height_midlevel"] = 0.5
         surface["displacement"] = "bump" if "bump" in fab_names.words(maps["height"]) else "both"
     if maps.get("transmission"):
@@ -155,52 +189,146 @@ SURFACE_NUMBERS = ("emission_strength", "height_scale", "height_midlevel", "ior"
 
 
 # Returns the surface numbers that belong to one extra channel: the defaults of surface_for for the map, with
-# any number the user gave in values on top. Empty when the channel has none.
+# any number or displacement mode the user gave in values on top. A specular map takes the IOR the user gave,
+# since its level is read for that IOR. None when the channel has none.
 def surface_node(channel, path, values=None):
     numbers = surface_for({channel: path})
-    for key in SURFACE_NUMBERS:
+    for key in SURFACE_NUMBERS + ("displacement",):
         if values and key in values:
             numbers[key] = values[key]
-    found = {key: numbers[key] for key in SURFACE_KEYS.get(channel, ()) if key in numbers}
+    keys = SURFACE_KEYS.get(channel, ()) + (("ior",) if channel == "specular" else ())
+    found = {key: numbers[key] for key in keys if key in numbers}
     return found or None
 
 
-# Writes a DirectX normal map with its green flipped, so it reads as OpenGL, and returns its path.
+# Returns the node of a packed plan: the colour index, or for a height its index with the numbers of
+# surface_node, so an ORDp map's height keeps its scale.
+def packed_node(channel, index, path, values=None):
+    numbers = surface_node(channel, path, values) if channel == "height" else None
+    return dict(numbers, index=index) if numbers else index
+
+
+# Writes a DirectX normal map with its green flipped, so it reads as OpenGL, and returns its path. A deeper source
+# stays 16 bit.
 def write_flipped_normal(path, folder, stem):
-    rgb = to_bytes(read_pixels(path)[:, :, :3])
-    rgb[:, :, 1] = 255 - rgb[:, :, 1]
+    pixels, bits = read_image(path)
+    if bits > 8:
+        rgb = pixels[:, :, :3].astype("float64").clip(0.0, 1.0)
+        rgb[:, :, 1] = 1.0 - rgb[:, :, 1]
+        rgb = to_words(rgb)
+    else:
+        rgb = to_bytes(pixels[:, :, :3])
+        rgb[:, :, 1] = 255 - rgb[:, :, 1]
     target = os.path.join(folder, "%s_normal.png" % stem)
     write_png(target, rgb)
     return target
 
 
-# Writes one channel of a packed map as a grey image and returns its path.
+# Writes one channel of a packed map as a grey image and returns its path, 16 bit for a deeper source.
 def write_packed_channel(path, folder, stem, channel, index):
+    pixels, bits = read_image(path)
     target = os.path.join(folder, "%s_%s.png" % (stem, channel))
-    write_grey(target, read_pixels(path)[:, :, index])
+    write_grey(target, pixels[:, :, index], bits > 8)
     return target
 
 
 # Chooses the map file of each channel for one material from its set. Returns {channel: path}; maps made
-# by a conversion are written into the folder. hint is text about the material (its name, its class) that
-# decides what a translucency map means.
-def maps_from_set(ctx, entry, folder, stem, used, hint=""):
+# by a conversion are written into the folder, a specular map as Principled's level. hint is text about the
+# material (its name, its class) that decides what a translucency map means; lod is the LOD of the model's mesh.
+# A specular map the level cannot give is noted as not exact for the material.
+def maps_from_set(ctx, entry, folder, stem, used, hint="", lod=0):
     chosen = {}
     entry = resolve_translucency(entry, hint)
     for channel in ALL_CHANNELS:
         if channel in entry["channels"]:
-            chosen[channel] = best_file(ctx, channel, entry["channels"][channel], used)
+            chosen[channel] = best_file(ctx, channel, entry["channels"][channel], used, lod)
     if "roughness" not in chosen and entry["gloss"]:
-        chosen["roughness"] = write_roughness(best_file(ctx, "roughness", entry["gloss"], used), folder, stem)
+        chosen["roughness"] = write_roughness(best_file(ctx, "roughness", entry["gloss"], used, lod), folder, stem)
     elif entry["gloss"]:
         used.update(entry["gloss"])
     if entry["packed"]:
-        packed = best_file(ctx, "packed", entry["packed"], used)
-        for channel, index in PACKED_CHANNELS:
-            if channel not in chosen:
+        packed = best_file(ctx, "packed", entry["packed"], used, lod)
+        for channel, index in names.packed_layout(packed):
+            if channel in PACKED_CHANNELS and channel not in chosen:
                 chosen[channel] = write_packed_channel(packed, folder, stem, channel, index)
+    if "specular" in chosen:
+        ior = DEFAULT_GLASS_IOR if "transmission" in chosen else DEFAULT_IOR
+        chosen["specular"], exact = write_specular(chosen["specular"], folder, stem, ior)
+        if not exact:
+            hints.note_not_exact(ctx, hint, "a coloured or metal specular map")
     used.update(entry["ignored"])
     return chosen
+
+
+# Returns the channels a material's own node tree already feeds: the Principled inputs that are linked, the
+# height behind the output's Displacement and an occlusion the importer noted.
+def own_channels(ctx, material):
+    shader = hints.principled(material)
+    found = set()
+    if shader is not None:
+        for channel, name in dict(ADDED_SOCKETS, base_color="Base Color", normal="Normal").items():
+            socket = shader.inputs.get(name)
+            if socket is not None and socket.is_linked:
+                found.add(channel)
+        coat = shader.inputs.get("Coat Normal")
+        if coat is not None and coat.is_linked:
+            found.add("coat_normal")
+    output = next((n for n in material.node_tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
+    if output is not None and output.inputs["Displacement"].is_linked:
+        found.add("height")
+    if hints.notes(ctx).get(material.name, {}).get("occlusion"):
+        found.add("occlusion")
+    return found
+
+
+# Adds maps of the zip to a material that keeps its own images, for the channels those images leave empty (an FBX
+# with BaseColor and Normal gets the zip's roughness, metallic or ORM). Returns the channels added.
+def add_missing_maps(ctx, material, maps, surface):
+    shader = hints.principled(material)
+    if shader is None:
+        return []
+    tree = material.node_tree
+    have = own_channels(ctx, material)
+    added = []
+    y = -1200
+    for channel in sorted(maps):
+        path = maps[channel]
+        if channel in have or channel == "base_color":
+            continue
+        if channel == "occlusion":
+            hints.note_occlusion(ctx, material.name, path=path)
+            added.append(channel)
+            continue
+        colour = "sRGB" if channel in shading.SRGB_CHANNELS else "Non-Color"
+        try:
+            node = shading.image_node(tree, shading.load_image(path, colour), channel, -900, y)
+        except shading.MapError:
+            continue
+        y -= 280
+        if channel in ADDED_SOCKETS:
+            tree.links.new(node.outputs["Color"], shader.inputs[ADDED_SOCKETS[channel]])
+        elif channel in ("normal", "coat_normal"):
+            normal = tree.nodes.new("ShaderNodeNormalMap")
+            normal.location = (-600, node.location.y)
+            tree.links.new(node.outputs["Color"], normal.inputs["Color"])
+            tree.links.new(normal.outputs["Normal"], shader.inputs["Normal" if channel == "normal" else "Coat Normal"])
+        elif channel == "height":
+            output = next((n for n in tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
+            if output is None:
+                continue
+            displacement = tree.nodes.new("ShaderNodeDisplacement")
+            displacement.location = (-600, node.location.y)
+            displacement.inputs["Scale"].default_value = surface.get("height_scale", DEFAULT_HEIGHT_SCALE)
+            displacement.inputs["Midlevel"].default_value = surface.get("height_midlevel", 0.5)
+            tree.links.new(node.outputs["Color"], displacement.inputs["Height"])
+            tree.links.new(displacement.outputs["Displacement"], output.inputs["Displacement"])
+            method = shading.DISPLACEMENT_METHODS.get(surface.get("displacement", "bump"))
+            if method and hasattr(material, "displacement_method"):
+                material.displacement_method = method
+        else:
+            continue
+        added.append(channel)
+    return added
 
 
 # Turns the normal maps of a material's maps (normal and coat_normal) into OpenGL when the normal option, or
@@ -242,15 +370,21 @@ def apply(ctx, source, root):
     used = set()
     report = []
     materials = scene_materials()
+    lod = fab_names.lod_of(source.get("model", "")) or 0
+    height_scale = metadata_height(source, root)
     for index, material in enumerate(materials):
         picks = picked_maps(ctx, source, material, root)
-        if keeps_own_images(material) and not picks:
-            report.append({"material": material.name, "source": "model", "channels": []})
-            continue
         entry = set_for(material, sets)
-        os.makedirs(folder, exist_ok=True)
         stem = fab_names.map_stem(index, material.name)
-        maps = maps_from_set(ctx, entry, folder, stem, used, material.name) if entry else {}
+        if keeps_own_images(material) and not picks:
+            os.makedirs(folder, exist_ok=True)
+            maps = maps_from_set(ctx, entry, folder, stem, used, material.name, lod) if entry else {}
+            convert_normal(maps, source["normal"], folder, stem)
+            added = add_missing_maps(ctx, material, maps, surface_for(maps, height_scale))
+            report.append({"material": material.name, "source": "model", "channels": sorted(added)})
+            continue
+        os.makedirs(folder, exist_ok=True)
+        maps = maps_from_set(ctx, entry, folder, stem, used, material.name, lod) if entry else {}
         maps.update(picks)
         used.update(picks.values())
         if "base_color" not in maps:
@@ -259,7 +393,7 @@ def apply(ctx, source, root):
             continue
         convert_normal(maps, source["normal"], folder, stem)
         try:
-            shading.apply_maps(material, maps, surface=surface_for(maps) or None)
+            shading.apply_maps(material, maps, surface=surface_for(maps, height_scale) or None)
         except shading.MapError as error:
             ctx.warn("missing_texture", "The material %s could not use its textures: %s" % (material.name, error))
             report.append({"material": material.name, "source": "none", "channels": []})
@@ -272,6 +406,15 @@ def apply(ctx, source, root):
     for path in sorted(p for p in files if p not in used and p not in skipped):
         ctx.warn("unused_image", "%s matched no material and was not used." % os.path.basename(path))
     return report
+
+
+# Returns the height in metres a Megascans JSON beside the model gives (its meta height), or None.
+def metadata_height(source, root):
+    entry = source.get("metadata")
+    if not isinstance(entry, str) or not entry:
+        return None
+    from ..materials.sources import fab as fab_source
+    return fab_source.read_height(os.path.join(root, *entry.split("/")))
 
 
 # Returns the files of the sets that only hold maps Plynth does not use.

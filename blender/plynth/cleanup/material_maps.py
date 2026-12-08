@@ -8,10 +8,10 @@ import numpy as np
 from . import Step, compare_look
 from .. import registry, shading
 from ..jobs import WorkerError
+from ..importers import hints as import_hints
 from ..materials import CHANNELS, EXTRA_CHANNELS, ImageMissing, read_pixels, read_size, to_bytes, write_png
-from ..materials import bakers, coordinates, extras, missing
-from ..materials.extras import SURFACE_MAP
-from ..materials.bakers import eevee_surface
+from ..materials import bakers, coordinates, extras, map_math, missing, udim
+from ..materials.bakers import direct, eevee_surface
 from ..materials.sources import blend
 from ..registry import CLEANUP_STEPS
 
@@ -202,8 +202,8 @@ def wants_surface(material, plans):
 # Gives the material's objects the UV map PlynthBake and returns the plans of all its channels laid out in it, or
 # None when the material needs no surface bake or could not be unwrapped (the reason is then added to reasons). Every
 # channel of the material must use the same layout, so images and values that were copied over are drawn again.
-def plan_surface(ctx, material, plans, reasons, sockets):
-    if not ctx.params.get("surface_bake", False) or not wants_surface(material, plans):
+def plan_surface(ctx, material, plans, reasons, sockets, force=False):
+    if not ctx.params.get("surface_bake", False) or not (force or wants_surface(material, plans)):
         return None
     try:
         layout = eevee_surface.prepare(ctx, material)
@@ -218,6 +218,44 @@ def plan_surface(ctx, material, plans, reasons, sockets):
     if normal is not None and normal.kind in ("file", "directx"):
         reasons.append("its normal map keeps the directions of the model's own UV layout")
     return converted
+
+
+# Returns the plan of the occlusion an importer noted for a material: the whole picture, or one colour of it as a
+# GLB's occlusion is. None when its image has no file.
+def occlusion_plan(note):
+    path, index = import_hints.occlusion_file(note)
+    if path is None:
+        return None
+    if index is None:
+        return blend.ChannelPlan("occlusion", "file", path, None, None)
+    return blend.ChannelPlan("occlusion", "packed", path, None, index)
+
+
+# Lays the maps of a material out in the UV map its images read: another UV map than the mesh's own is kept for
+# the material, images on several UV maps are baked over the surface when that is on, and an occlusion on a UV
+# map of its own is left out. Returns the plans laid out over the surface, or None. Reasons the maps are not exact
+# are added to not_exact.
+def plan_uv_maps(ctx, material, plans, reasons, sockets, not_exact):
+    name, mixed, occlusion_apart = udim.uv_choice(material)
+    if mixed:
+        laid_out = plan_surface(ctx, material, plans, reasons, sockets, force=True)
+        if laid_out is None:
+            not_exact.append("maps on several UV maps")
+        return laid_out
+    if name:
+        ctx.state.setdefault("uv_maps", {})[material.name] = name
+    if occlusion_apart and "occlusion" in plans:
+        del plans["occlusion"]
+        not_exact.append("an occlusion map on another UV map")
+    return None
+
+
+# Changes the surface numbers for a map the baker brought into 0 to 1 (an EXR height or a bright emission), so
+# the result stays the same. A number cut to core's range is added to not_exact.
+def follow_change(ctx, plan, numbers, not_exact):
+    change = ctx.state.get(direct.CHANGES_KEY, {}).pop((plan.channel, plan.file), None)
+    if change is not None and not map_math.apply_change(numbers, change):
+        not_exact.append("a %s beyond what the map's numbers can hold" % plan.channel.replace("_", " "))
 
 
 # Makes one map with the first baker that can. Returns its entry, or None when there is no map.
@@ -235,6 +273,7 @@ def make_material_maps(ctx, material, key, glass=None):
     output = ctx.params["output_folder"]
     folder = os.path.join(output, *MAPS_FOLDER.split("/"), key)
     os.makedirs(folder, exist_ok=True)
+    udim_reason = udim.lay_out(ctx, material) if material.use_nodes and material.node_tree is not None else None
     plans = plans_of(ctx, material, output, glass)
     reasons = []
     surface = False
@@ -244,9 +283,15 @@ def make_material_maps(ctx, material, key, glass=None):
         plans.update(found)
         hints = ctx.state.get("import_hints", {}).get(material.name) or {}
         not_exact = list(dict.fromkeys(not_exact + list(hints.get("not_exact", []))))
+        if udim_reason:
+            not_exact.append(udim_reason)
         if hints.get("occlusion") and "occlusion" not in plans:
-            plans["occlusion"] = blend.ChannelPlan("occlusion", "file", hints["occlusion"], None, None)
+            occlusion = occlusion_plan(hints["occlusion"])
+            if occlusion is not None:
+                plans["occlusion"] = occlusion
         laid_out = plan_surface(ctx, material, plans, reasons, sockets)
+        if laid_out is None:
+            laid_out = plan_uv_maps(ctx, material, plans, reasons, sockets, not_exact)
         if laid_out is not None:
             plans, surface = laid_out, True
     if plans is None:
@@ -278,6 +323,7 @@ def make_material_maps(ctx, material, key, glass=None):
                         channel, material.name, message))
                 reasons.append("its %s could not be rendered" % label)
                 entry = bake_plan(ctx, default_plan(material, channel), folder)
+            follow_change(ctx, plan, numbers, not_exact)
             if channel == "opacity" and entry and plan.kind != "value" and is_black(folder, entry):
                 entry, reason = opacity_fallback(ctx, plans, folder, entry)
                 reasons.append(reason)
@@ -289,7 +335,8 @@ def make_material_maps(ctx, material, key, glass=None):
     if reasons:
         ctx.warn("material_approximated", "%s looks different as maps: %s." % (
             material.name, "; ".join(dict.fromkeys(reasons))))
-    numbers = {key: value for key, value in numbers.items() if SURFACE_MAP[key] in maps}
+    numbers = {key: value for key, value in numbers.items() if extras.keeps_number(key, maps)}
+    not_exact = list(dict.fromkeys(not_exact))
     if not_exact:
         ctx.warn("material_not_exact", "%s is not exact as maps: %s." % (material.name, ", ".join(not_exact)))
     ctx.state.setdefault("map_extras", {})[material.name] = {"surface": numbers, "not_exact": not_exact}

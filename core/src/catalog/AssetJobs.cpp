@@ -233,6 +233,11 @@ Json makeCleanupJob(const CleanupJob& job, std::string_view jobId, const std::fi
     params["bake_size"] = job.bakeSize;
     params["surface_bake"] = job.surfaceBake;
     if (job.allowMissingImages) params["missing_images"] = "neutral";
+    if (!job.searchFolders.empty()) {
+        Json folders = Json::array();
+        for (const std::filesystem::path& folder : job.searchFolders) folders.push_back(pathToUtf8(folder));
+        params["search_folders"] = std::move(folders);
+    }
     params["thumbnail"] = thumbnailJson(job.thumbnail);
     return makeBlenderJob(kCleanupAssetTask, jobId, resultFile, std::move(params));
 }

@@ -9,6 +9,19 @@ from ..registry import CLEANUP_STEPS
 ORDER = 10
 
 
+# Returns the folders the texture search looks in: the model's own folder, then each folder of the job that
+# exists and is not already listed (the sibling textures of Chair/source/chair.fbx sit in Chair/textures).
+def search_folders(model_file, extra):
+    folders = [os.path.dirname(os.path.abspath(model_file))]
+    seen = {os.path.normcase(folders[0])}
+    for folder in extra:
+        absolute = os.path.abspath(folder)
+        if os.path.isdir(absolute) and os.path.normcase(absolute) not in seen:
+            seen.add(os.path.normcase(absolute))
+            folders.append(absolute)
+    return folders
+
+
 # Empties the scene and reads the model file with the importer of its format.
 def run(ctx):
     source = ctx.params["source"]
@@ -20,7 +33,7 @@ def run(ctx):
     if not os.path.isfile(path):
         raise WorkerError("import_failed", "The file %s does not exist." % path)
     ctx.state["picked_file"] = None
-    ctx.state["search_folders"] = [os.path.dirname(os.path.abspath(path))]
+    ctx.state["search_folders"] = search_folders(path, ctx.params.get("search_folders", []))
     scene.clear_scene()
     try:
         importer.load(ctx, path)
