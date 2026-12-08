@@ -239,8 +239,12 @@ TEST_CASE("probeAddons leaves the user's folders alone however the run ends", "[
             std::thread stopper;
             if (outcome.code == ErrorCode::Cancelled) {
                 run.timeout = std::chrono::seconds(60);
+                // Stop only once the fake has logged its job, so a slow machine cannot stop it before that.
                 stopper = std::thread([&] {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(800));
+                    const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+                    while (logLines(exe, "fake_jobs.log").empty() && std::chrono::steady_clock::now() < give_up)
+                        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                    std::this_thread::sleep_for(std::chrono::milliseconds(300));
                     stop.request_stop();
                 });
             }
