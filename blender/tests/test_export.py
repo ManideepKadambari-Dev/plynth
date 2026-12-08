@@ -354,7 +354,8 @@ class ExportTests(ExportTest):
         self.assertEqual(fakes(forced["output"]), [("fake_scene", "fail"), ("fake_file", "pass")])
         self.assertTrue(os.path.isfile(self.path("export", ".staging", "Square.fbx")))
 
-    # A warning does not block, and a check that raises fails with a plain sentence.
+    # A warning does not block, and a check that raises gets the status error with a sentence naming it and the
+    # log, and does not block either.
     def test_warning_and_crash(self):
         self.register_check("fake_warn", FakeCheck("scene", "warning").entry(1))
 
@@ -362,11 +363,17 @@ class ExportTests(ExportTest):
             raise RuntimeError("boom")
 
         self.register_check("fake_crash", quality.QualityCheck(2, "scene", "Crash", broken, PROFILES))
-        output = self.export(force=False)["output"]
+        result = self.export(clean=True, force=False)
+        self.assert_result_valid(result)
+        output = result["output"]
         fake = [c for c in output["checks"] if c["id"].startswith("fake_")]
-        self.assertEqual([c["status"] for c in fake], ["warning", "fail"])
+        self.assertEqual([c["status"] for c in fake], ["warning", "error"])
         self.assertIn("boom", fake[1]["message"])
-        self.assertFalse(output["written"])
+        self.assertIn("Crash", fake[1]["message"])
+        self.assertIn("blender.log", fake[1]["message"])
+        self.assertEqual(fake[1]["findings"], [])
+        self.assertEqual([c["id"] for c in output["checks"] if c["status"] == "fail"], [])
+        self.assertTrue(output["written"])
 
     # Findings are capped at 50 and the message says how many there were.
     def test_findings_cap(self):

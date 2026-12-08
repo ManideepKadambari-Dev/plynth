@@ -72,8 +72,9 @@ def check_parts(ctx, check_id, check):
 
 
 # Runs one registered quality check and returns its entry for the result. A scene check whose inputs are the same as
-# in an earlier export gives the answer kept then. A check that raises fails with a plain sentence, so it never
-# passes by accident, and such an answer is never kept.
+# in an earlier export gives the answer kept then. A check that raises gets the status "error" with a sentence that
+# names it and the log: the check broke, not the building, so it never blocks the files, and it never passes by
+# accident. Such an answer is never kept.
 def run_check(ctx, check_id, check):
     parts = check_parts(ctx, check_id, check)
     if parts is not None:
@@ -90,7 +91,7 @@ def run_check(ctx, check_id, check):
         failed = False
     except Exception as error:
         traceback.print_exc()
-        status, message, findings = "fail", "The check could not run: %s" % error, []
+        status, message, findings = quality.ERROR, error_message(ctx, check, error), []
         failed = True
     answer = quality.result(status, message, findings)
     entry = {"id": check_id, "name": check.name, "phase": check.phase, "status": answer["status"],
@@ -98,6 +99,13 @@ def run_check(ctx, check_id, check):
     if parts is not None and not failed:
         cache.store(ctx, "check", parts, entry)
     return entry
+
+
+# The sentence of a check that raised: which check, what went wrong and where the details are.
+def error_message(ctx, check, error):
+    log = os.path.join(getattr(ctx, "work_folder", "") or "", "blender.log")
+    return ("The check %s could not run: %s. This is a fault in the check, not in the building, so it does not "
+            "stop the export. The details are in %s." % (check.name, error, log))
 
 
 # Returns the registered checks of one phase that run for the profile, as (id, check) pairs, in order.
