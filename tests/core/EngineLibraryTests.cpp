@@ -331,6 +331,7 @@ void writeLibraryMaterial(const Fixture& f, const std::string& id)
     info.license = "own_work";
     info.source = {"texture_set", id, *parseSessionTime("2026-12-08T10:00:00Z")};
     info.tileSize = {1.0, 1.0};
+    info.textureSize = {4, 4};
     info.maps.baseColor = {"textures/base_color.png", MapOrigin::File, "base.png"};
     info.maps.normal = {"textures/normal.png", MapOrigin::File, "normal.png"};
     info.maps.roughness = {"textures/roughness.png", MapOrigin::File, "roughness.png"};
