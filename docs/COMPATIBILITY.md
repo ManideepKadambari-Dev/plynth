@@ -18,6 +18,19 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plynth 0.5.0
+
+Plynth 0.5.0 keeps the plan at format 13 and the project file at format 9. A plan or project saved by 0.5.0 is the same as one from 0.4.4, and an older Plynth that opens plan 13 and project 9 opens it.
+
+Two files that Plynth keeps for you change:
+
+- **Export options, version 5.** `export-options.json` gets the optional `plain` key with the file format (`fbx` or `glb`) and whether textures are inside the file. It is written only when it is not the default, so a project that never changed the format is the same as before apart from its version number. A version 4 file opens with the format `fbx` and the textures beside the file, and is written as version 5 the next time it changes, with the old copy kept in `backup/` as `export-options.v4.json`. A file saved as version 5 is refused by 0.4.4 and older. To go back, restore the copy in `backup/`.
+- **Library export cache, version 2.** The saved exports of library assets (in the library's `cache` folder) are made again with the lighter export. The first Unreal send in 0.5.0 exports every library asset it needs once more, so it is slower. Old cache entries are not read. **File, Clean library cache** or `plynth library cache clean` removes saved work no building uses. Nothing in your library is changed.
+
+Assets you imported before 0.5.0 keep the result they had. The new import fixes (instances in .blend files, better map names, 16 bit and EXR colour, more shaders) apply to assets imported or refreshed in 0.5.0. Import an asset again to get them.
+
+Crash files in the `crashes` folder of the settings folder are new in 0.5.0 and are not part of a project.
+
 ## Plan format 13
 
 Plynth 0.4.3 saves the plan as format 13. The project file stays at format 9.
