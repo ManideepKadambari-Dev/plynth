@@ -135,7 +135,7 @@ class ExportCacheTests(unittest.TestCase):
     def test_a_check_that_raises_is_never_kept(self):
         check = Check(error=ValueError("broken"))
         first = run_check(self.context(), "topology", check)
-        self.assertEqual(first["status"], "fail")
+        self.assertEqual(first["status"], "error")
         run_check(self.context(), "topology", check)
         self.assertEqual(check.calls, 2)
 
