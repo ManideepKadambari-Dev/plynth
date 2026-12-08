@@ -6,6 +6,7 @@
 #include "theme/ElideLabel.h"
 #include "preview/GraphicsProbe.h"
 #include "theme/Theme.h"
+#include "window/BackgroundTask.h"
 
 #include <plynth/core/HelpPages.h>
 #include <plynth/core/ProjectFiles.h>
@@ -422,8 +423,14 @@ void HomeScreen::fillSide()
     setupStatus_->setStyleSheet(QStringLiteral("color: %1;").arg((attention ? t.signalAmber() : t.muted()).name()));
     setupFix_->setVisible(attention);
     const QString folder = QDir::toNativeSeparators(host_.projectsFolder());
-    projectsLink_->setText(QFontMetrics(projectsLink_->font()).elidedText(folder, Qt::ElideMiddle, t.unit() * 80 - t.unit() * 12));
-    projectsLink_->setToolTip(tr("Open the folder where new projects go: %1").arg(folder));
+    const QString unreachable = host_.unreachableProjectsFolder();
+    const QString shown = unreachable.isEmpty() ? folder : tr("%1 (not reachable)").arg(unreachable);
+    projectsLink_->setText(QFontMetrics(projectsLink_->font()).elidedText(shown, Qt::ElideMiddle, t.unit() * 80 - t.unit() * 12));
+    projectsLink_->setToolTip(unreachable.isEmpty()
+                                  ? tr("Open the folder where new projects go: %1").arg(folder)
+                                  : tr("The projects folder %1 cannot be reached now, so new projects go to %2. "
+                                       "Unlock or connect its drive, or pick another folder in the setup check")
+                                        .arg(unreachable, folder));
 }
 
 // Fills the recent list, filtered by the search text. Folders that are gone show as missing.
@@ -444,10 +451,14 @@ void HomeScreen::fillRecent()
         if (!filter.isEmpty() && !name.contains(filter, Qt::CaseInsensitive) && !folder.contains(filter, Qt::CaseInsensitive))
             continue;
         ++shown;
-        const bool missing = !std::filesystem::is_directory(recent.path);
+        const LibraryHost::FolderReach reach = LibraryHost::reach(recent.path);
+        const bool missing = reach != LibraryHost::FolderReach::Here;
+        const bool unreachable = reach == LibraryHost::FolderReach::NotReachable;
         auto* row = new RecentRow(!missing, recentBody_);
-        row->setToolTip(missing ? tr("This project folder is gone. Remove it from the list")
-                                : tr("Open %1").arg(name));
+        row->setToolTip(unreachable ? tr("This project folder cannot be reached now. Unlock or connect its drive, "
+                                         "or remove it from the list")
+                        : missing   ? tr("This project folder is gone. Remove it from the list")
+                                    : tr("Open %1").arg(name));
         row->setFixedHeight(t.unit() * 20);
         auto* box = new QHBoxLayout(row);
         box->setContentsMargins(t.unit() * 2, t.unit() * 2, t.unit() * 2, t.unit() * 2);
@@ -471,7 +482,7 @@ void HomeScreen::fillRecent()
             thumb->setStyleSheet(QStringLiteral("background: %1; color: %2; border-radius: %3px;")
                                      .arg(t.raised().name(), t.muted().name())
                                      .arg(t.radius()));
-            thumb->setText(missing ? tr("Missing") : tr("No preview"));
+            thumb->setText(unreachable ? tr("Not reachable") : missing ? tr("Missing") : tr("No preview"));
         }
         box->addWidget(thumb);
 
@@ -488,7 +499,7 @@ void HomeScreen::fillRecent()
         texts->addWidget(path);
         QLabel* when = nullptr;
         if (missing) {
-            when = new QLabel(tr("Folder not found"), row);
+            when = new QLabel(unreachable ? tr("Folder not reachable") : tr("Folder not found"), row);
             when->setFont(t.uiFont(t.sizeSmall()));
             when->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
         } else {
@@ -517,13 +528,31 @@ void HomeScreen::fillRecent()
         recentColumn_->addWidget(row);
     }
     if (!missingThumbs.isEmpty()) {
-        QTimer::singleShot(0, this, [this, missingThumbs]() {
-            bool made = false;
-            for (const QString& folder : missingThumbs)
-                made = writeRecentThumbnail(std::filesystem::path(folder.toStdWString())) || made;
-            if (made)
-                fillRecent();
-        });
+        // Reading each project and its full plan image is slow, so the pictures are drawn on a worker thread.
+        if (thumbTask_ == nullptr)
+            thumbTask_ = new BackgroundTask(nullptr, tr("Recent project pictures"), this);
+        if (!thumbTask_->running()) {
+            connect(
+                thumbTask_, &BackgroundTask::finished, this,
+                [this](const QVariant& made, bool cancelled) {
+                    if (!cancelled && made.toBool())
+                        fillRecent();
+                },
+                Qt::SingleShotConnection);
+            thumbTask_->start([missingThumbs](std::stop_token stop, const std::function<void(const QString&, int)>&) {
+                bool made = false;
+                for (const QString& folder : missingThumbs) {
+                    if (stop.stop_requested())
+                        break;
+                    made = writeRecentThumbnail(std::filesystem::path(folder.toStdWString())) || made;
+                }
+                return QVariant(made);
+            });
+        } else {
+            // Tried again on the next fill, after the running pictures are done.
+            for (const QString& folder : std::as_const(missingThumbs))
+                triedThumbs_.remove(folder);
+        }
     }
     if (shown == 0) {
         auto* note = new QLabel(host_.settings().recentProjects.empty()

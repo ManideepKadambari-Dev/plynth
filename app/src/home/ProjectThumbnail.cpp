@@ -53,8 +53,13 @@ bool writeRecentThumbnail(const std::filesystem::path& projectFolder)
     const std::filesystem::path imageFile = plynth::resolveImagePath(projectFolder, *load.project.plan.floors.front().image);
     QImageReader reader(QString::fromStdWString(imageFile.wstring()));
     reader.setAutoTransform(true);
-    const QImage image = reader.read();
-    const QImage thumb = renderProjectThumbnail(load.project.plan, image, 320);
+    return writeRecentThumbnail(projectFolder, load.project.plan, reader.read());
+}
+
+// Draws the picture from what is in memory and saves it as a PNG under the settings folder.
+bool writeRecentThumbnail(const std::filesystem::path& projectFolder, const plynth::Plan& plan, const QImage& planImage)
+{
+    const QImage thumb = renderProjectThumbnail(plan, planImage, 320);
     if (thumb.isNull())
         return false;
     const std::filesystem::path file = plynth::recentThumbnailPath(projectFolder);

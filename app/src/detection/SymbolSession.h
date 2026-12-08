@@ -7,9 +7,12 @@
 #include <QObject>
 #include <QString>
 
+#include <atomic>
 #include <memory>
 #include <stop_token>
 #include <string>
+#include <thread>
+#include <vector>
 
 class QTimer;
 
@@ -98,6 +101,14 @@ private:
     QString statusText_;
     quint64 generation_ = 0;
     std::stop_source stop_;
+    // Detection threads that may still run. Finished ones are dropped at the next start; the rest are stopped and
+    // waited for when the session goes, so no thread outlives the window.
+    struct Worker {
+        std::stop_source stop;
+        std::shared_ptr<std::atomic<bool>> done;
+        std::jthread thread;
+    };
+    std::vector<Worker> workers_;
     // The detected result, measured from the image corner. Edits go here.
     plynth::SymbolProposals raw_;
     bool haveResult_ = false;

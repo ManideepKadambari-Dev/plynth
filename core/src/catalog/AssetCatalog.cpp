@@ -815,7 +815,9 @@ bool AssetCatalog::idTaken(std::string_view id) const
     if (fs::exists(impl_->paths.assetItems / pathFromUtf8(id), ec)) return true;
     if (staging::isLive(impl_->paths.assetStaging / pathFromUtf8(id))) return true;
     const std::string prefix = std::string(id) + "-";
-    for (const auto& entry : fs::directory_iterator(impl_->paths.assetStaging, ec)) {
+    std::error_code walk;
+    for (fs::directory_iterator it(impl_->paths.assetStaging, walk), end; !walk && it != end; it.increment(walk)) {
+        const fs::directory_entry& entry = *it;
         if (pathToUtf8(entry.path().filename()).rfind(prefix, 0) == 0 && staging::isLive(entry.path())) return true;
     }
     return false;
@@ -944,7 +946,9 @@ RescanReport AssetCatalog::rescan()
         std::set<std::string> seen;
         std::error_code ec;
         std::vector<fs::path> folders;
-        for (const auto& entry : fs::directory_iterator(impl_->paths.assetItems, ec)) {
+        std::error_code walk;
+        for (fs::directory_iterator it(impl_->paths.assetItems, walk), end; !walk && it != end; it.increment(walk)) {
+            const fs::directory_entry& entry = *it;
             if (entry.is_directory(ec)) folders.push_back(entry.path());
         }
         std::sort(folders.begin(), folders.end());
@@ -1020,7 +1024,10 @@ RescanReport AssetCatalog::rescan()
         }
         tx.commit();
 
-        for (const auto& entry : fs::directory_iterator(impl_->paths.assetInbox, ec)) {
+        std::error_code inboxWalk;
+        for (fs::directory_iterator it(impl_->paths.assetInbox, inboxWalk), end; !inboxWalk && it != end;
+             it.increment(inboxWalk)) {
+            const fs::directory_entry& entry = *it;
             const std::string name = pathToUtf8(entry.path().filename());
             if (name.empty() || name.front() == '.' || name.front() == '~') continue;
             if (name == kLibraryInboxDoneFolder || name == kLibraryInboxFailedFolder) continue;

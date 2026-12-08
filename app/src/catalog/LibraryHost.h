@@ -75,6 +75,13 @@ public:
 
     // The folder New project and the terminal start in: the projects setting, else Documents.
     QString projectsFolder() const;
+    // The projects setting when its folder is on a locked or missing drive or share, else empty.
+    QString unreachableProjectsFolder() const;
+
+    // Whether a folder is there, gone, or cannot be read now (a locked or missing drive, a share that is not
+    // connected, no read rights).
+    enum class FolderReach { Here, Gone, NotReachable };
+    static FolderReach reach(const std::filesystem::path& folder);
 
     // Hands the catalog's room types to core after the user edited them and tells the views.
     void roomTypesEdited();

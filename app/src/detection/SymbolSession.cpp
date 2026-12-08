@@ -66,6 +66,9 @@ SymbolSession::~SymbolSession()
 {
     stop_.request_stop();
     ++generation_;
+    for (Worker& worker : workers_)
+        worker.stop.request_stop();
+    workers_.clear();
 }
 
 // Starts when the Detect tool is switched on and throws everything away when it is switched off.
@@ -152,8 +155,14 @@ void SymbolSession::launch()
     stop_ = std::stop_source();
     const quint64 generation = ++generation_;
     QPointer<SymbolSession> self(this);
-    std::thread([self, generation, file = source.imageFile, ppm = source.pixelsPerMetre, params = params_,
-                 stop = stop_]() {
+    std::erase_if(workers_, [](const Worker& worker) { return worker.done->load(); });
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    std::jthread thread([self, generation, file = source.imageFile, ppm = source.pixelsPerMetre, params = params_,
+                         stop = stop_, done]() {
+        struct MarkDone {
+            std::shared_ptr<std::atomic<bool>> flag;
+            ~MarkDone() { flag->store(true); }
+        } markDone{done};
         auto result = std::make_shared<plynth::SymbolProposals>();
         const plynth::GrayImageLoad loaded = plynth::loadGrayImage(file);
         if (loaded.image == nullptr)
@@ -172,7 +181,8 @@ void SymbolSession::launch()
                     self->onFinished(generation, result);
             },
             Qt::QueuedConnection);
-    }).detach();
+    });
+    workers_.push_back(Worker{stop_, std::move(done), std::move(thread)});
 }
 
 // Keeps the result of the latest detection, picks assets for the furniture, or shows why it failed.
