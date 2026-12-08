@@ -578,7 +578,10 @@ Json exportOutput(const Json& params, const std::string& mode)
             writeFile(folder / pathFrom(kitJob["file"].get<std::string>()), "FAKEKIT");
             kitOutput = Json{{"file", kitJob["file"]}, {"pieces", pieces}, {"objects", pieces * 2}, {"triangles", 100 * pieces}};
         }
-        writeFile(folder / pathFrom(params["textures_folder"].get<std::string>()) / "T_Fake_BaseColor.png", tinyPng());
+        // A job that puts the textures inside the files (issues 183 and 184) leaves no Textures folder behind.
+        if (!params.value("embed_textures", false)) {
+            writeFile(folder / pathFrom(params["textures_folder"].get<std::string>()) / "T_Fake_BaseColor.png", tinyPng());
+        }
         textures.push_back("T_Fake_BaseColor.png");
         textureFiles.push_back(Json{{"file", "T_Fake_BaseColor.png"},
                                     {"width", 2048},
@@ -669,6 +672,17 @@ Json exportOutput(const Json& params, const std::string& mode)
     out["kit"] = kitOutput;
     out["checks"] = checks;
     out["steps"] = steps;
+    // Mode weight: the weight of issue 182 and the names and values the materials file takes from the cuts.
+    if (mode == "weight" && write) {
+        const Json before = Json{{"meshes", 14}, {"objects", 12}, {"stored_triangles", 200}, {"slots", 30}, {"textures", 6},
+                                 {"texture_bytes", 9000}, {"texture_memory", 40000}};
+        const Json after = Json{{"meshes", 10}, {"objects", 12}, {"stored_triangles", 144}, {"slots", 24}, {"textures", 1},
+                                {"texture_bytes", static_cast<long long>(tinyPng().size())}, {"texture_memory", 64}};
+        out["weight"] = Json{{"before", before}, {"after", after},
+                             {"cuts", Json{{"shared_meshes", 4}, {"merged_slots", 6}, {"constant_textures", 3}, {"duplicate_textures", 2}}}};
+        out["texture_names"] = Json{{"T_Fake_Roughness", "T_Fake_BaseColor.png"}};
+        out["texture_values"] = Json{{"T_Fake_BaseColor.png", Json::array({0.5, 0.5, 0.5})}};
+    }
     return out;
 }
 

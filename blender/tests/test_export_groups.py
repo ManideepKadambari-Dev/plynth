@@ -128,7 +128,8 @@ class ExportGroupsTests(ExportTest):
             names, objects = self.read(entry["file"])
             seen += names
             for obj in objects:
-                if obj.name.endswith(("_Leaf", "_Sash")):
+                # Issue 182: repeated items (the two sofas) share one mesh and keep their placement as transform.
+                if obj.name.endswith(("_Leaf", "_Sash")) or obj.name.startswith("sofa_"):
                     continue
                 for row in range(4):
                     for column in range(4):
