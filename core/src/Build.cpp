@@ -702,6 +702,10 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     Json job = makeBuildJob(resolved.project, plan, request.settings, request.projectFolder, report.jobId, resultFile);
     if (request.reuse && jobHasItemsOrAssets(job["params"])) {
         job["params"]["cache"] = Json{{"folder", pathToUtf8(folder / pathFromUtf8("cache"))}, {"version", 1}};
+        // Issue 174: step results shared by every project of the library, beside the library export cache.
+        if (request.library && !request.library->root.empty()) {
+            job["params"]["cache"]["library_folder"] = pathToUtf8(request.library->root / pathFromUtf8(kLibraryBuildCacheFolder));
+        }
     }
 
     // Rebuilding only the changed floors. The prints of the last build go before Blender starts, so a build that
@@ -1122,6 +1126,10 @@ BuiltMaterialsRead readBuiltMaterials(const fs::path& projectFolder)
                 built.surfaceValues = holder.surface;
             }
             if (m.contains("asset")) built.asset = optionalText(m, "asset", where);
+            if (m.contains("glass")) {
+                if (!m["glass"].is_boolean()) throw std::string(where + "/glass");
+                built.glass = m["glass"].get<bool>();
+            }
             const std::string mode = text(m, "alpha_mode", where);
             if (mode == "opaque") built.alphaMode = AlphaMode::Opaque;
             else if (mode == "blend") built.alphaMode = AlphaMode::Blend;

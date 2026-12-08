@@ -563,6 +563,7 @@ Json engineLinkReportToJson(const EngineLinkReport& report)
         for (const EngineNotExact& n : report.materialNotExact) list.push_back(Json{{"material", n.material}, {"features", n.features}});
         json["material_not_exact"] = std::move(list);
     }
+    if (!report.notes.empty()) json["notes"] = report.notes;
     json["export"] = report.exported.jobId.empty() && report.exported.status.ok() ? Json(nullptr) : exportReportToJson(report.exported);
     Json assets = Json::array();
     for (const EngineAssetResult& a : report.assets) assets.push_back(Json{{"path", a.path}, {"kind", a.kind}, {"action", a.action}});
@@ -691,6 +692,12 @@ EngineLinkReportRead readEngineLinkReport(const fs::path& projectFolder, std::st
                     n.features.push_back(f.get<std::string>());
                 }
                 report.materialNotExact.push_back(std::move(n));
+            }
+        }
+        if (json.contains("notes")) {
+            for (const Json& note : array(json, "notes")) {
+                if (!note.is_string()) throw std::string("/notes");
+                report.notes.push_back(note.get<std::string>());
             }
         }
         const Json& exported = member(json, "export", "");

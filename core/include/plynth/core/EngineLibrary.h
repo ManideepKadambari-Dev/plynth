@@ -46,7 +46,7 @@ using Json = nlohmann::ordered_json;
 inline constexpr std::string_view kEngineLibraryFolder = "Library";   // under the engine's Plynth root
 inline constexpr std::string_view kLibraryCacheFolder = "cache";      // <library>/cache/<link id>/
 inline constexpr std::string_view kLibraryKeysFileName = "keys.json"; // <library>/cache/keys.json
-inline constexpr int kLibraryExportVersion = 1; // raised when the cached export changes, so old caches go unused
+inline constexpr int kLibraryExportVersion = 2; // raised when the cached export changes, so old caches go unused (2: issue 182 cuts)
 inline constexpr std::string_view kLibraryManifestFormat = "plynth-library-manifest";
 inline constexpr int kLibraryManifestVersion = 1;
 inline constexpr std::string_view kLibraryManifestSuffix = "_library.json";
@@ -135,6 +135,13 @@ struct LibraryExportOutcome {
     int reused = 0;                     // taken from the cache
     std::vector<BlenderWarning> warnings;
 };
+
+// Issue 172. The Blender task that makes every missing library export of one send in one Blender session:
+// params {"entries": [<an export_library params object>]} (schema/blender-job-library.schema.json, "many"); result
+// output {"entries": [{"id", "ok": true, "output": <exportLibraryOutput>} or {"id", "ok": false, "error": {"code",
+// "message"}}]} (schema/blender-result.schema.json, exportLibraryManyOutput), one progress step per entry. Each
+// entry's output folder is its own temporary folder, as with the single task.
+inline constexpr std::string_view kExportLibraryManyTask = "export_library_many";
 
 // Makes sure every wanted entry has its cached export: reuses a complete cache folder of its key, otherwise runs
 // the Blender task "export_library" for it into a temporary folder and renames it into place. Blocks. (S3 writes

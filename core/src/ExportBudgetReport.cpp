@@ -4,6 +4,9 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace plynth {
 
@@ -418,6 +421,108 @@ Json exportInstancesToJson(const ExportInstancesOutput& instances, std::string_v
     json["frame"] = Json{{"units", "metres"}, {"up", "z"}};
     json["meshes"] = std::move(list);
     return json;
+}
+
+namespace {
+
+// The counts keys of one side of an export's weight, in file order, with the field each fills.
+std::vector<std::pair<const char*, long long>> weightCountValues(const ExportWeightCounts& c)
+{
+    return {{"meshes", c.meshes}, {"objects", c.objects}, {"stored_triangles", c.storedTriangles}, {"slots", c.slots},
+            {"textures", c.textures}, {"texture_bytes", c.textureBytes}, {"texture_memory", c.textureMemory}};
+}
+
+// The cuts keys of an export's weight, in file order, with their numbers.
+std::vector<std::pair<const char*, long long>> weightCutValues(const ExportWeightCuts& c)
+{
+    return {{"shared_meshes", c.sharedMeshes}, {"merged_slots", c.mergedSlots},
+            {"constant_textures", c.constantTextures}, {"grey_textures", c.greyTextures},
+            {"opaque_alpha_dropped", c.opaqueAlphaDropped}, {"duplicate_textures", c.duplicateTextures},
+            {"duplicate_faces", c.duplicateFaces}, {"unused_uv_layers", c.unusedUvLayers},
+            {"unused_colour_layers", c.unusedColourLayers}, {"packed_orm", c.packedOrm}};
+}
+
+// Reads a whole number of at least 0, throwing where it is when it is not one.
+long long weightNumber(const Json& object, const char* key, const std::string& where, bool required)
+{
+    if (!object.contains(key)) {
+        if (required) throw std::string(where + "/" + key);
+        return 0;
+    }
+    const Json& v = object[key];
+    if (!v.is_number_integer() || v.get<long long>() < 0) throw std::string(where + "/" + key);
+    return v.get<long long>();
+}
+
+// Reads one side of the weight.
+ExportWeightCounts weightCountsFromJson(const Json& json, const std::string& where)
+{
+    if (!json.is_object()) throw where;
+    ExportWeightCounts c;
+    c.meshes = static_cast<int>(weightNumber(json, "meshes", where, true));
+    c.objects = static_cast<int>(weightNumber(json, "objects", where, true));
+    c.storedTriangles = weightNumber(json, "stored_triangles", where, true);
+    c.slots = static_cast<int>(weightNumber(json, "slots", where, true));
+    c.textures = static_cast<int>(weightNumber(json, "textures", where, true));
+    c.textureBytes = weightNumber(json, "texture_bytes", where, true);
+    c.textureMemory = weightNumber(json, "texture_memory", where, true);
+    return c;
+}
+
+}
+
+// Writes an export's weight.
+Json exportWeightToJson(const ExportWeight& weight)
+{
+    const auto counts = [](const ExportWeightCounts& c) {
+        Json json = Json::object();
+        for (const auto& [key, value] : weightCountValues(c)) json[key] = value;
+        return json;
+    };
+    Json cuts = Json::object();
+    for (const auto& [key, value] : weightCutValues(weight.cuts)) cuts[key] = value;
+    Json json = Json::object();
+    json["before"] = counts(weight.before);
+    json["after"] = counts(weight.after);
+    json["cuts"] = std::move(cuts);
+    json["file_bytes"] = weight.fileBytes;
+    return json;
+}
+
+// Reads an export's weight back.
+std::optional<ExportWeight> exportWeightFromJson(const Json& json, Status& status)
+{
+    status = {};
+    if (json.is_null() || json.is_discarded()) return std::nullopt;
+    try {
+        if (!json.is_object()) throw std::string("");
+        ExportWeight weight;
+        if (!json.contains("before")) throw std::string("/before");
+        if (!json.contains("after")) throw std::string("/after");
+        weight.before = weightCountsFromJson(json["before"], "/before");
+        weight.after = weightCountsFromJson(json["after"], "/after");
+        if (json.contains("cuts")) {
+            const Json& cuts = json["cuts"];
+            if (!cuts.is_object()) throw std::string("/cuts");
+            ExportWeightCuts& c = weight.cuts;
+            c.sharedMeshes = static_cast<int>(weightNumber(cuts, "shared_meshes", "/cuts", false));
+            c.mergedSlots = static_cast<int>(weightNumber(cuts, "merged_slots", "/cuts", false));
+            c.constantTextures = static_cast<int>(weightNumber(cuts, "constant_textures", "/cuts", false));
+            c.greyTextures = static_cast<int>(weightNumber(cuts, "grey_textures", "/cuts", false));
+            c.opaqueAlphaDropped = static_cast<int>(weightNumber(cuts, "opaque_alpha_dropped", "/cuts", false));
+            c.duplicateTextures = static_cast<int>(weightNumber(cuts, "duplicate_textures", "/cuts", false));
+            c.duplicateFaces = weightNumber(cuts, "duplicate_faces", "/cuts", false);
+            c.unusedUvLayers = static_cast<int>(weightNumber(cuts, "unused_uv_layers", "/cuts", false));
+            c.unusedColourLayers = static_cast<int>(weightNumber(cuts, "unused_colour_layers", "/cuts", false));
+            c.packedOrm = static_cast<int>(weightNumber(cuts, "packed_orm", "/cuts", false));
+        }
+        weight.fileBytes = weightNumber(json, "file_bytes", "", false);
+        return weight;
+    } catch (const std::string& where) {
+        status = fail(ErrorCode::BadFile, "The export weight is not valid: the field " + (where.empty() ? std::string("weight") : where) +
+                                              " is missing or has the wrong type.", where);
+        return std::nullopt;
+    }
 }
 
 }

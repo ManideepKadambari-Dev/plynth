@@ -1,6 +1,8 @@
 #include "plynth/core/ExportJob.h"
 
 #include "plynth/core/BuildGeometry.h"
+#include "plynth/core/ExportBudgetReport.h"
+#include "plynth/core/ExportFormat.h"
 #include "plynth/core/Exporter.h"
 #include "plynth/core/MaterialSlots.h"
 #include "plynth/core/ProjectFiles.h"
@@ -259,6 +261,7 @@ Json materialJson(const BuiltMaterial& m)
     maps["occlusion"] = pathOrNull(m.occlusion);
     json["maps"] = std::move(maps);
     json["alpha_mode"] = m.alphaMode == AlphaMode::Blend ? "blend" : "opaque";
+    if (m.glass) json["glass"] = true;
     if (m.uvOffset) json["uv_offset"] = Json::array({(*m.uvOffset)[0], (*m.uvOffset)[1]});
     if (m.uvRotation) json["uv_rotation"] = *m.uvRotation;
     return json;
@@ -266,7 +269,7 @@ Json materialJson(const BuiltMaterial& m)
 
 }
 
-// "pass", "warning", "fail" or "skipped".
+// "pass", "warning", "fail", "skipped" or "error".
 std::string_view qualityStatusName(QualityStatus status)
 {
     switch (status) {
@@ -274,6 +277,7 @@ std::string_view qualityStatusName(QualityStatus status)
     case QualityStatus::Warning: return "warning";
     case QualityStatus::Fail: return "fail";
     case QualityStatus::Skipped: return "skipped";
+    case QualityStatus::Error: return "error";
     }
     return "pass";
 }
@@ -281,7 +285,8 @@ std::string_view qualityStatusName(QualityStatus status)
 // The status with this name. Empty when unknown.
 std::optional<QualityStatus> qualityStatusFromName(std::string_view name)
 {
-    for (const QualityStatus s : {QualityStatus::Pass, QualityStatus::Warning, QualityStatus::Fail, QualityStatus::Skipped}) {
+    for (const QualityStatus s : {QualityStatus::Pass, QualityStatus::Warning, QualityStatus::Fail, QualityStatus::Skipped,
+                                  QualityStatus::Error}) {
         if (qualityStatusName(s) == name) return s;
     }
     return std::nullopt;
@@ -454,12 +459,16 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
         params["shaping"]["parts_file"] = exportFileStem(project.settings.name) + std::string(kPartsDataSuffix);
     }
     if (!shaping.libraryMaterials.empty()) params["shaping"]["library_materials"] = shaping.libraryMaterials;
+    if (!shaping.lighten) params["shaping"]["lighten"] = false;
+    if (!shaping.shareRepeats) params["shaping"]["share_repeats"] = false;
     const auto cap = [](const std::optional<int>& size) { return size ? Json(*size) : Json(nullptr); };
     params["texture_budget"] = Json{{"max_size", cap(settings.budget.textureSize)},
                                     {"small_item_max_size", cap(settings.budget.smallItemTextureSize)},
                                     {"small_item_size", kSmallItemSize}};
     params["force"] = settings.force;
     params["write"] = settings.write;
+    if (settings.format != kFbxFormatId) params["format"] = settings.format;
+    if (settings.embedTextures) params["embed_textures"] = true;
     return makeBlenderJob(kExportTask, jobId, resultFile, std::move(params));
 }
 
@@ -656,7 +665,7 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             if (!phase) throw Problem{where + "/phase", "Must be scene or file."};
             check.phase = *phase;
             const std::optional<QualityStatus> status = qualityStatusFromName(text(checks[i], "status", where));
-            if (!status) throw Problem{where + "/status", "Must be pass, warning, fail or skipped."};
+            if (!status) throw Problem{where + "/status", "Must be pass, warning, fail, skipped or error."};
             check.status = *status;
             check.message = text(checks[i], "message", where);
             const Json& findings = list(checks[i], "findings", where);
@@ -669,6 +678,12 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 check.findings.push_back(std::move(finding));
             }
             out.checks.push_back(std::move(check));
+        }
+
+        if (output.contains("weight") && !output["weight"].is_null()) {
+            Status weightStatus;
+            out.weight = exportWeightFromJson(output["weight"], weightStatus);
+            if (!weightStatus.ok()) throw Problem{"/output/weight" + weightStatus.where, weightStatus.message};
         }
 
         const Json& steps = list(output, "steps", "/output");
