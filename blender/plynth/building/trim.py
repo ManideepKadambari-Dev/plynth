@@ -2,7 +2,7 @@ import bmesh
 
 from . import Step, clean_faces, count, materials, report, slot_name
 from . import bevel as bevel_step
-from .. import meshes, sweep_mesh
+from .. import meshes, sweep_mesh, trim_slivers
 from ..registry import BUILD_STEPS
 
 ORDER = 90
@@ -35,14 +35,16 @@ def run(ctx):
     materials.finish_late_objects(ctx, made_objects)
 
 
-# Makes the object of one trim entry, named as the job says. Returns None when it has no sweep left.
+# Makes the object of one trim entry, named as the job says. Each sweep's mesh first loses the slivers it can lose
+# (trim_slivers.tidy): close points made one and points added on the end faces. Returns None when it has no sweep
+# left.
 def make_trim(ctx, floor, entry):
     bm = bmesh.new()
     try:
         uv = meshes.uv_layer(bm)
         faces = 0
         for sweep in entry["sweeps"]:
-            mesh = sweep_mesh.sweep_mesh(sweep["sections"], bool(sweep["closed"]))
+            mesh = trim_slivers.tidy(sweep_mesh.sweep_mesh(sweep["sections"], bool(sweep["closed"])))
             verts = [bm.verts.new(p) for p in mesh["vertices"]]
             for face, corners in zip(mesh["faces"], mesh["uvs"]):
                 made = bm.faces.new([verts[i] for i in face])
