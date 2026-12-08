@@ -14,13 +14,13 @@ try:
 except ImportError:
     raise unittest.SkipTest("numpy is not installed")
 
-ADDED = [name for name in ("bpy", "bpy_extras", "bpy_extras.image_utils") if name not in sys.modules]
+ADDED = [name for name in ("bpy", "bpy_extras", "bpy_extras.image_utils", "mathutils") if name not in sys.modules]
 for stand_in in ADDED:
     sys.modules[stand_in] = mock.MagicMock()
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 from plynth import materials  # noqa: E402
-from plynth.cleanup import collect_textures  # noqa: E402
+from plynth.cleanup import collect_textures, import_source  # noqa: E402
 from plynth.importers import mtl  # noqa: E402
 from plynth.materials import names, sidecar  # noqa: E402
 from plynth.stores import fab_names  # noqa: E402
@@ -167,6 +167,35 @@ class SidecarRangeTests(unittest.TestCase):
         self.assertEqual(changes, [("height_scale", 150, 100.0), ("ior", 0.5, 1.0)])
         self.assertEqual(values["height_scale"], 150)
         self.assertEqual(sidecar.clamp_surface({"ior": 1.45}), ({"ior": 1.45}, []))
+
+    # Each cut number gives one value_out_of_range warning naming the file, the key and both numbers.
+    def test_clamp_warns(self):
+        ctx = mock.Mock(warnings=[])
+        ctx.warn = lambda code, message: ctx.warnings.append((code, message))
+        kept = sidecar.clamp_with_warnings(ctx, {"height_scale": 150, "ior": 1.5}, "material.json")
+        self.assertEqual(kept, {"height_scale": 100.0, "ior": 1.5})
+        self.assertEqual(len(ctx.warnings), 1)
+        code, message = ctx.warnings[0]
+        self.assertEqual(code, "value_out_of_range")
+        for part in ("material.json", "height_scale", "150", "100"):
+            self.assertIn(part, message)
+        self.assertEqual(sidecar.clamp_with_warnings(ctx, {}, "material.json"), {})
+        self.assertEqual(len(ctx.warnings), 1)
+
+
+class SearchFolderTests(unittest.TestCase):
+    # The model's folder comes first, then each job folder that exists, once.
+    def test_order_and_existing_only(self):
+        with tempfile.TemporaryDirectory() as root:
+            chair = os.path.join(root, "Chair")
+            source = os.path.join(chair, "source")
+            os.makedirs(os.path.join(chair, "textures"))
+            os.makedirs(source)
+            model = os.path.join(source, "chair.fbx")
+            folders = import_source.search_folders(model, [chair, os.path.join(root, "gone"), source, chair])
+            self.assertEqual([os.path.normcase(f) for f in folders],
+                             [os.path.normcase(os.path.abspath(source)), os.path.normcase(os.path.abspath(chair))])
+            self.assertEqual(import_source.search_folders(model, []), [os.path.abspath(source)])
 
 
 class ColourTests(unittest.TestCase):
