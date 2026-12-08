@@ -107,7 +107,8 @@ def fallback_full(settings):
 
 
 # Turns Nanite on or off for a mesh. With it on, the fallback is kept at full detail. Returns True when it changed.
-def set_nanite(mesh, enabled):
+# With apply False the mesh is not built again yet; the caller's next edit of the mesh builds it, or apply_changes.
+def set_nanite(mesh, enabled, apply=True):
     settings = nanite_settings(mesh)
     if settings is None:
         ue.warn("this engine gives no Nanite settings for %s" % mesh.get_name())
@@ -121,10 +122,21 @@ def set_nanite(mesh, enabled):
         ue.try_set(settings, "fallback_relative_error", 0.0)
         ue.try_set(settings, "keep_percent_triangles", 1.0)
     try:
-        ue.mesh_tools().set_nanite_settings(mesh, settings, True)
+        ue.mesh_tools().set_nanite_settings(mesh, settings, bool(apply))
     except Exception:
         ue.try_set(mesh, "nanite_settings", settings)
     return True
+
+
+# Builds a mesh again with the settings it holds, after set_nanite with apply False.
+def apply_changes(mesh):
+    settings = nanite_settings(mesh)
+    if settings is None:
+        return
+    try:
+        ue.mesh_tools().set_nanite_settings(mesh, settings, True)
+    except Exception:
+        ue.try_set(mesh, "nanite_settings", settings)
 
 
 # Returns the quality switches of the job a context runs.
