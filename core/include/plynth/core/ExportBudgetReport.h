@@ -92,6 +92,18 @@ Json exportBudgetToJson(const ExportBudgetReport& report);
 // when a field has the wrong type.
 std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status& status);
 
+// Issue 182. The weight of an export (ExportWeight, ExportBudget.h) in the form of the worker's result and the
+// export report: {"before": counts, "after": counts, "cuts": {...}, "file_bytes"}; counts keys "meshes", "objects",
+// "stored_triangles", "slots", "textures", "texture_bytes", "texture_memory"; cuts keys "shared_meshes",
+// "merged_slots", "constant_textures", "grey_textures", "opaque_alpha_dropped", "duplicate_textures",
+// "duplicate_faces", "unused_uv_layers", "unused_colour_layers", "packed_orm". Every key is always written.
+Json exportWeightToJson(const ExportWeight& weight);
+
+// Reads it back. Empty when json is null; BadFile through status, with where the bad field, when a field is missing
+// or not a whole number of at least 0. The worker leaves "file_bytes" out, so missing reads as 0, and a missing cuts
+// key reads as 0.
+std::optional<ExportWeight> exportWeightFromJson(const Json& json, Status& status);
+
 // The placements file, export/<Stem>_instances.json, schema/export-instances.schema.json:
 //   {"format": "plynth-export-instances", "version": 1, "building": "Flat", "file": "Flat_Instances.fbx",
 //    "frame": {"units": "metres", "up": "z"},
