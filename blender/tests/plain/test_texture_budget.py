@@ -201,6 +201,15 @@ class PackTests(unittest.TestCase):
         self.assertEqual((entry["width"], entry["source_width"], entry["constant"]), (4, 2048, True))
         self.assertNotIn("constant", tb.file_entry("Oak_Normal.png", 2048, 2048, 2048, 2048, 1200))
 
+    # Only the named one colour pictures are marked as carried by values; a named picture that is not one colour and
+    # a one colour picture still shown stay unmarked.
+    def test_mark_values(self):
+        files = [tb.file_entry("Oak_Roughness.png", 4, 4, 2048, 2048, 83, constant=True),
+                 tb.file_entry("Oak_Normal.png", 4, 4, 2048, 2048, 83, constant=True),
+                 tb.file_entry("Oak_BaseColor.png", 2048, 2048, 2048, 2048, 1200)]
+        tb.mark_values(files, ["Oak_Roughness.png", "Oak_BaseColor.png"])
+        self.assertEqual([entry.get("value") for entry in files], [True, None, None])
+
 
 class LosslessPackTests(unittest.TestCase):
     # Makes a plane of every 8 bit value (or a spread of 16 bit ones) as Blender gives them: floats 0 to 1.

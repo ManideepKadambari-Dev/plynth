@@ -293,3 +293,13 @@ def file_entry(name, width, height, source_width, source_height, size_bytes, pac
     if constant:
         entry["constant"] = True
     return entry
+
+
+# Marks the texture_files entries of one colour pictures whose colour went onto the shader and that no material
+# shows any more, with "value": true, so the report says the file carries them as material values and not as 4 by 4
+# pictures. names are the file names of those pictures.
+def mark_values(files, names):
+    names = set(names)
+    for entry in files:
+        if entry.get("constant") and entry["file"] in names:
+            entry["value"] = True

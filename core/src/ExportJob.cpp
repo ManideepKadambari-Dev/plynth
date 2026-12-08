@@ -557,6 +557,7 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 }
                 if (pictures[i].contains("source_pixels")) picture.packedSourcePixels = count(pictures[i], "source_pixels", where);
                 if (pictures[i].contains("constant")) picture.constant = flag(pictures[i], "constant", where);
+                if (pictures[i].contains("value")) picture.value = flag(pictures[i], "value", where);
                 out.textureFiles.push_back(std::move(picture));
             }
         }

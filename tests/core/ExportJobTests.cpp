@@ -508,7 +508,16 @@ TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances
                                                 {"source_width", 4096},
                                                 {"source_height", 4096},
                                                 {"bytes", 2400000},
-                                                {"packed", Json::array()}}});
+                                                {"packed", Json::array()}},
+                                           Json{{"file", "T_OakPlanks_Metallic.png"},
+                                                {"width", 4},
+                                                {"height", 4},
+                                                {"source_width", 2048},
+                                                {"source_height", 2048},
+                                                {"bytes", 80},
+                                                {"packed", Json::array()},
+                                                {"constant", true},
+                                                {"value", true}}});
     output["items"] = Json::array({Json{{"name", "chair_oak"}, {"kind", "asset"}, {"placed", 12}, {"instanced", true}, {"small", false}, {"triangles", 3400}}});
     const Json moved = Json::array({1, 0, 0, 2, 0, 1, 0, 3, 0, 0, 1, 0, 0, 0, 0, 1});
     const Json identity = Json::array({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
@@ -526,9 +535,12 @@ TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances
     REQUIRE(out.files[0].slotCount == 70);
     REQUIRE(out.files[0].meshes.size() == 2);
     REQUIRE(out.files[0].meshes[1] == ExportMeshOutput{"SM_Flat_f1_Glass", 9, 100, true});
-    REQUIRE(out.textureFiles.size() == 1);
+    REQUIRE(out.textureFiles.size() == 2);
     REQUIRE(out.textureFiles[0].sourceWidth == 4096);
     REQUIRE(out.textureFiles[0].bytes == 2400000);
+    REQUIRE_FALSE(out.textureFiles[0].value);
+    REQUIRE(out.textureFiles[1].constant);
+    REQUIRE(out.textureFiles[1].value);
     REQUIRE(out.items.size() == 1);
     REQUIRE(out.items[0] == ExportItemOutput{"chair_oak", "asset", 12, true, false, 3400});
     REQUIRE(out.instances);

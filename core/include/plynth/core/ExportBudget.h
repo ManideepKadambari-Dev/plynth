@@ -147,6 +147,7 @@ struct ExportTextureOutput {
                                      // {"occlusion", "roughness", "metallic"}; empty otherwise
     long long packedSourcePixels = 0; // for a packed image the pixels of the separate maps it holds; 0 otherwise
     bool constant = false;            // issue 182: one colour written as a 4 by 4 picture, not made smaller by a cap
+    bool value = false;               // a constant picture the file carries as a material value (GLB), not as a picture
 
     bool operator==(const ExportTextureOutput&) const = default;
 };

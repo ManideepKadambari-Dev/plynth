@@ -647,12 +647,16 @@ def dropped_before(old, new, budget):
 # Puts the colour of every one colour picture on the shader inputs it feeds, for the channels the job's format keeps
 # as numbers (issues 182 and 185), after the scene checks, which look for a picture on every base colour, and before
 # the files are written. A picture that then feeds nothing is listed in the textures step's record as unused, so the
-# weight of a file that holds its pictures leaves it out.
+# weight of a file that holds its pictures leaves it out, and its texture_files entry says it became a value.
 def put_constant_values(ctx):
     weight = ctx.state.get("texture_weight")
+    made_values = []
     for entry, value, channels in ctx.state.get("texture_constants", []):
-        if not put_values(ctx.state["materials"], entry, value, channels) and weight is not None:
-            weight["unused"].append(entry["name"])
+        if not put_values(ctx.state["materials"], entry, value, channels):
+            made_values.append(entry["name"])
+            if weight is not None:
+                weight["unused"].append(entry["name"])
+    texture_budget.mark_values(ctx.state.get("texture_files", []), made_values)
 
 
 EXPORT_STEPS.register("textures", Step(ORDER, "Collecting textures", run))

@@ -275,6 +275,45 @@ TEST_CASE("budget: one colour pictures written as 4 by 4 are not counted as made
     REQUIRE(back->textures == r.textures);
 }
 
+TEST_CASE("budget: one colour pictures a GLB carries as values are named as values", "[core][export][budget]") {
+    ExportBudgetReport r;
+    ExportTextureOutput flat;
+    flat.file = "Oak_Roughness.png";
+    flat.width = 4;
+    flat.height = 4;
+    flat.sourceWidth = 2048;
+    flat.sourceHeight = 2048;
+    flat.constant = true;
+    flat.value = true;
+    r.textures = {flat, flat};
+    r.textures[1].file = "Oak_Metallic.png";
+    REQUIRE(budgetCheck(r, ExportShaping{}).message.find(
+                " 2 pictures of one colour were written as material values, with nothing lost.") != std::string::npos);
+
+    r.textures.resize(1);
+    REQUIRE(budgetCheck(r, ExportShaping{}).message.find(
+                " 1 picture of one colour was written as a material value, with nothing lost.") != std::string::npos);
+
+    ExportTextureOutput normal = flat;
+    normal.file = "Oak_Normal.png";
+    normal.value = false;
+    r.textures = {flat, flat, normal};
+    r.textures[1].file = "Oak_Metallic.png";
+    const QualityCheckResult mixed = budgetCheck(r, ExportShaping{});
+    REQUIRE(mixed.message.find(" 3 pictures of one colour were written without loss: 2 as material values and 1 as 4 by 4 "
+                               "pixels.") != std::string::npos);
+    REQUIRE(mixed.message.find("made smaller") == std::string::npos);
+
+    Status status;
+    const Json json = exportBudgetToJson(r);
+    REQUIRE(json["textures"][0]["value"] == true);
+    REQUIRE_FALSE(json["textures"][2].contains("value"));
+    const std::optional<ExportBudgetReport> back = exportBudgetFromJson(json, status);
+    plynth::test::requireOk(status);
+    REQUIRE(back);
+    REQUIRE(back->textures == r.textures);
+}
+
 TEST_CASE("the instances file lists sorted meshes with sorted rounded placements", "[core][export][budget][schema]") {
     ExportInstancesOutput instances;
     instances.file = "Flat_Instances.fbx";

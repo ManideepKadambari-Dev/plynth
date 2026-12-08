@@ -93,6 +93,29 @@ std::string reductionWords(const ExportTextureReduction& r)
     return out;
 }
 
+// What the export did with its pictures of one colour, as a sentence that starts with a space, or nothing when there
+// were none: the file carries some as material values (a GLB) and writes the others as 4 by 4 pictures.
+static std::string constantPicturesWords(const ExportBudgetReport& report)
+{
+    long long values = 0;
+    long long pictures = 0;
+    for (const ExportTextureOutput& t : report.textures) {
+        if (!t.constant) continue;
+        if (t.value) {
+            ++values;
+        } else {
+            ++pictures;
+        }
+    }
+    if (values + pictures == 0) return {};
+    const std::string subject = values + pictures == 1 ? " 1 picture of one colour was written as " :
+                                " " + std::to_string(values + pictures) + " pictures of one colour were written as ";
+    if (pictures == 0) return subject + (values == 1 ? "a material value" : "material values") + ", with nothing lost.";
+    if (values == 0) return subject + "4 by 4 pixels, with nothing lost.";
+    return " " + std::to_string(values + pictures) + " pictures of one colour were written without loss: " + std::to_string(values) +
+           (values == 1 ? " as a material value and " : " as material values and ") + std::to_string(pictures) + " as 4 by 4 pixels.";
+}
+
 // Measures one export against the budget.
 ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportWorkerOutput& output,
                                        const ExportMaterialSet* materials)
@@ -213,13 +236,7 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
     } else if (reduced > 1) {
         check.message += " The texture caps made " + std::to_string(reduced) + " textures smaller.";
     }
-    const auto constants = std::count_if(report.textures.begin(), report.textures.end(),
-                                         [](const ExportTextureOutput& t) { return t.constant; });
-    if (constants == 1) {
-        check.message += " 1 picture of one colour was written as 4 by 4 pixels, with nothing lost.";
-    } else if (constants > 1) {
-        check.message += " " + std::to_string(constants) + " pictures of one colour were written as 4 by 4 pixels, with nothing lost.";
-    }
+    check.message += constantPicturesWords(report);
     return check;
 }
 
@@ -238,6 +255,7 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
                           {"packed", t.packed}};
         if (!t.packed.empty() && t.packedSourcePixels > 0) entry["source_pixels"] = t.packedSourcePixels;
         if (t.constant) entry["constant"] = true;
+        if (t.value) entry["value"] = true;
         textures.push_back(std::move(entry));
     }
     Json items = Json::array();
@@ -357,6 +375,7 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
             }
             if (textures[i].contains("source_pixels")) t.packedSourcePixels = whole(textures[i], "source_pixels", where);
             if (textures[i].contains("constant")) t.constant = flag(textures[i], "constant", where);
+            if (textures[i].contains("value")) t.value = flag(textures[i], "value", where);
             report.textures.push_back(std::move(t));
         }
         report.textureBytes = whole(json, "texture_bytes", "/budget");
