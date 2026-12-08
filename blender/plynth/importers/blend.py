@@ -20,6 +20,7 @@ def load(ctx, path):
         if obj.name not in scene_collection.objects:
             scene_collection.objects.link(obj)
     keep_parents(picked)
+    keep_instanced(picked)
     for scene in scenes:
         bpy.data.scenes.remove(scene)
     bpy.data.orphans_purge(do_recursive=True)
@@ -36,6 +37,22 @@ def keep_parents(picked):
             if parent not in picked:
                 parent.use_fake_user = True
             parent = parent.parent
+
+
+# Keeps the objects that the objects brought in copy but that stay out themselves, such as a leaf in an excluded
+# collection that particles scatter, or the children an object copies onto its points or faces. Blender does not
+# count these links as uses, so the clean up of unused data would remove them before their copies are made real.
+# The cleanup removes them later as objects outside the scene.
+def keep_instanced(picked):
+    for obj in picked:
+        shown = []
+        for system in getattr(obj, "particle_systems", ()):
+            shown.append(system.settings.instance_object)
+        if obj.instance_type in ("VERTS", "FACES"):
+            shown.extend(obj.children)
+        for source in shown:
+            if source is not None and source not in picked:
+                source.use_fake_user = True
 
 
 # Returns {object: hidden from render} for the scene that brings in the most objects, or an empty dict.
