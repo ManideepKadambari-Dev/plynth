@@ -977,6 +977,27 @@ void ExportPanel::addPlainExport(const plynth::ExportReport* report, const Expor
     if (!state.error.isEmpty())
         note(state.error, t.signalAmber());
 
+    // The weight in one row near the top, so it shows without scrolling; the Weight section below has every count.
+    if (report != nullptr && report->weight) {
+        const plynth::ExportWeight& weight = *report->weight;
+        const QLocale locale;
+        const auto span = [](const QString& before, const QString& after) {
+            return before == after ? after : tr("%1 to %2").arg(before, after);
+        };
+        auto* line = new QLabel(body_);
+        line->setTextFormat(Qt::PlainText);
+        line->setWordWrap(true);
+        line->setFont(t.uiFont(t.sizeNormal()));
+        line->setText(tr("Weight: draw calls %1, textures %2, memory %3")
+                          .arg(span(locale.toString(weight.before.materialSlots), locale.toString(weight.after.materialSlots)),
+                               span(locale.toString(weight.before.textures), locale.toString(weight.after.textures)),
+                               span(locale.formattedDataSize(weight.before.textureMemory),
+                                    locale.formattedDataSize(weight.after.textureMemory))));
+        line->setToolTip(tr("What the last export costs an engine, before and after the cuts that change nothing you "
+                            "see. The Weight section under Last export has every count"));
+        column_->addWidget(line);
+    }
+
     addGroups(state);
     addFormatRow(state);
     addLicensesSwitch(state);
