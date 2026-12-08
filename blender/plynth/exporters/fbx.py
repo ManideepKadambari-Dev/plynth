@@ -106,6 +106,31 @@ def blank_native_file():
         module.elem_props_compound = original
 
 
+# Returns the classes of the property groups render engine add-ons attach to lights.
+def light_setting_groups():
+    names = {p.fixed_type.identifier for p in bpy.types.Light.bl_rna.properties if p.type == "POINTER"}
+    return [c for c in bpy.types.PropertyGroup.__subclasses__() if c.bl_rna.identifier in names]
+
+
+# Gives each light property group that lacks cast_shadow a stand in for it, because the FBX importer of Blender
+# 5.2 still sets it and a file with lights could not be read back otherwise. Returns the groups it was added to.
+def add_light_stand_ins():
+    added = [c for c in light_setting_groups() if "cast_shadow" not in c.bl_rna.properties]
+    for group in added:
+        group.cast_shadow = bpy.props.BoolProperty()
+    return added
+
+
+# Imports a written FBX file into the scene, with the light stand ins in place while it reads.
+def read_back(filepath):
+    stand_ins = add_light_stand_ins()
+    try:
+        bpy.ops.import_scene.fbx(filepath=filepath)
+    finally:
+        for group in stand_ins:
+            del group.cast_shadow
+
+
 # FBX keeps the opacity of a material as a number (Opacity and TransparencyFactor), so a one colour opacity picture
 # becomes that number; base colour, roughness and metallic stay pictures (issues 182 and 185).
-EXPORTERS.register("fbx", ExporterEntry(".fbx", export, fbx_read.inspect, ("opacity",)))
+EXPORTERS.register("fbx", ExporterEntry(".fbx", export, fbx_read.inspect, ("opacity",), read_back))

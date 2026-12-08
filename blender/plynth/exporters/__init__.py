@@ -10,8 +10,9 @@ from ..registry import EXPORTERS
 # {"name", "kind", "id", "min", "max", "triangles"} (kind and id from plynth_kind and plynth_id), or None when it
 # cannot, so the caller reads the file back the old way. inspect may be left out (None). values names the
 # material channels the format carries as plain numbers (issue 182): a one colour picture of such a channel becomes
-# the number on the shader instead of a picture in the file.
-ExporterEntry = namedtuple("ExporterEntry", "extension export inspect values", defaults=(None, ()))
+# the number on the shader instead of a picture in the file. read_back(filepath) imports a written file into the
+# scene with the format's own importer, so the written files check can compare it; None when it cannot.
+ExporterEntry = namedtuple("ExporterEntry", "extension export inspect values read_back", defaults=(None, (), None))
 
 
 # Writes a file with one exporter under a temporary name and renames it when done, so a failed export leaves

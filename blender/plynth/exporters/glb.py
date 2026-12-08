@@ -69,7 +69,12 @@ def export(objects, filepath, path_mode, embed=True):
     bpy.ops.export_scene.gltf(**options)
 
 
+# Imports a written GLB file into the scene with Blender's glTF importer.
+def read_back(filepath):
+    bpy.ops.import_scene.gltf(filepath=filepath)
+
+
 # glTF carries base colour, roughness, metallic and opacity as numbers, so a one colour picture of these becomes
 # the number (issue 182).
 EXPORTERS.register("glb", ExporterEntry(".glb", export, glb_read.inspect,
-                                        ("base_color", "roughness", "metallic", "opacity")))
+                                        ("base_color", "roughness", "metallic", "opacity"), read_back))

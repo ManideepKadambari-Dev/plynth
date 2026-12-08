@@ -7,6 +7,7 @@ from mathutils import Vector
 from . import QualityCheck, finding, result
 from .scale import bound_differences
 from .. import scene
+from ..exporters.fbx import add_light_stand_ins, light_setting_groups  # noqa: F401
 from ..registry import EXPORTERS, QUALITY_CHECKS
 
 ORDER = 110
@@ -31,21 +32,6 @@ def restore(before):
             collection.remove(collection[name])
 
 
-# Returns the classes of the property groups render engine add-ons attach to lights.
-def light_setting_groups():
-    names = {p.fixed_type.identifier for p in bpy.types.Light.bl_rna.properties if p.type == "POINTER"}
-    return [c for c in bpy.types.PropertyGroup.__subclasses__() if c.bl_rna.identifier in names]
-
-
-# Gives each light property group that lacks cast_shadow a stand in for it, because the FBX importer of Blender
-# 5.2 still sets it and a file with lights could not be read back otherwise. Returns the groups it was added to.
-def add_light_stand_ins():
-    added = [c for c in light_setting_groups() if "cast_shadow" not in c.bl_rna.properties]
-    for group in added:
-        group.cast_shadow = bpy.props.BoolProperty()
-    return added
-
-
 # Returns the exporter id of a written file: the one the entry names, else the one whose extension the file has.
 def format_of(entry):
     if entry.get("format"):
@@ -58,20 +44,15 @@ def format_of(entry):
 
 
 # Reads one written file back, next to the scene, and returns (mesh and light objects, walls bounds or None,
-# bounds of every mesh by its name). The objects are the ones the import added. A GLB file goes through the glTF
-# importer, every other file through the FBX importer.
+# bounds of every mesh by its name). The objects are the ones the import added. The file goes through its
+# exporter's read_back, so each format brings its own importer.
 def read_back(entry, walls):
+    exporter = EXPORTERS.get(format_of(entry))
+    if exporter is None or exporter.read_back is None:
+        raise RuntimeError("the exporter '%s' cannot read its files back" % format_of(entry))
     before = snapshot()
     known = set(before["objects"])
-    if format_of(entry) == "glb":
-        bpy.ops.import_scene.gltf(filepath=entry["path"])
-    else:
-        stand_ins = add_light_stand_ins()
-        try:
-            bpy.ops.import_scene.fbx(filepath=entry["path"])
-        finally:
-            for group in stand_ins:
-                del group.cast_shadow
+    exporter.read_back(entry["path"])
     bpy.context.view_layer.update()
     added = [o for o in bpy.data.objects if o.name not in known and o.type in ("MESH", "LIGHT")]
     found = [o for o in added if o.type == "MESH" and base_name(o.name) in walls]
