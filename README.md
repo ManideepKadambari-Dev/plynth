@@ -5,16 +5,62 @@
 <h1 align="center">Plynth</h1>
 
 <p align="center">
-  Turn a 2D floor plan image into a game-ready 3D building, fast.<br>
-  Use it from the app, or let your AI agent drive it from the command line.
+  <b>From a floor plan image to a game-ready 3D building for Unreal Engine, built in Blender.</b><br>
+  Draw or detect the plan, press Build, check the result, then export it or send it into your Unreal project.
 </p>
 
 <p align="center">
+  <a href="https://github.com/ManideepKadambari-Dev/plynth/actions/workflows/build.yml"><img src="https://github.com/ManideepKadambari-Dev/plynth/actions/workflows/build.yml/badge.svg" alt="Build status"></a>
   <a href="https://github.com/ManideepKadambari-Dev/plynth/releases/latest"><img src="https://img.shields.io/github/v/release/ManideepKadambari-Dev/plynth?include_prereleases&label=release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6" alt="Platform: Windows 10 and 11">
-  <a href="https://github.com/ManideepKadambari-Dev/plynth/actions/workflows/build.yml"><img src="https://github.com/ManideepKadambari-Dev/plynth/actions/workflows/build.yml/badge.svg" alt="Build status"></a>
 </p>
+
+<p align="center">
+  <a href="#how-it-works">How it works</a> |
+  <a href="#why-plynth">Why Plynth</a> |
+  <a href="#features">Features</a> |
+  <a href="#install">Install</a> |
+  <a href="#command-line-and-automation">Command line</a> |
+  <a href="#new-in-050">New in 0.5.0</a> |
+  <a href="#what-is-coming">What is coming</a> |
+  <a href="#documentation">Docs</a>
+</p>
+
+<p align="center">
+  <img src=".github/readme/plynth.gif" alt="The Plynth window working on the House sample: the plan image, the detected walls, both floors with rooms and furniture, the built house in the 3D view with and without its roof, and the Export window" width="100%">
+  <br>
+  <sub>The House sample in Plynth 0.5.0: the plan image, walls detected, rooms and furniture on both floors, the built house in the 3D view, and the Export window.</sub>
+</p>
+
+## How it works
+
+1. **Load a plan.** Open a PNG, JPEG or BMP floor plan and set the scale by clicking both ends of a length you know.
+2. **Detect or draw the walls.** Sliders find the walls in the image and you fix the result by hand. Or draw them yourself.
+3. **Add rooms and openings.** Rooms get names, types and areas. Doors, windows and gaps go into the walls.
+4. **Furnish.** Place furniture, lights, stairs, roofs and materials from the catalogs, or furnish a room in one step.
+5. **Build.** One click. Blender runs in the background with no window and makes the geometry, materials and collision.
+6. **Check.** Look at the building in the 3D view and read the quality checks: scale, naming, UVs, textures, triangles and more.
+7. **Export or send to Unreal.** Write an FBX or a GLB, or send the building straight into the Unreal project you have open.
+
+| | | |
+|:---:|:---:|:---:|
+| <img src=".github/readme/stage-1.jpg" alt="Plynth's plan view with only the walls of the cottage drawn"> | <img src=".github/readme/stage-2.jpg" alt="The plan with rooms named and measured, and the doors and windows placed"> | <img src=".github/readme/stage-3.jpg" alt="The plan with every piece of furniture, the lights and the porch columns and railings placed"> |
+| **Walls.** Drawn, or detected from the image. | **Rooms, doors and windows.** | **Furniture, lights, columns and railings.** |
+| <img src=".github/readme/stage-4.jpg" alt="Plynth's own 3D view of the built cottage with its roof and dormer"> | <img src=".github/readme/stage-5.jpg" alt="The built cottage seen from above with the roof hidden, showing every furnished room"> | <img src=".github/readme/stage-6.jpg" alt="The finished cottage rendered in its garden"> |
+| **Built.** Plynth's own 3D view. | **Every room inside.** The same build, roof hidden. | **Finished.** Exported, or rendered. |
+
+The plan is kept in metres in a plain JSON project. You install Blender once. Plynth finds it and runs it for you.
+
+## Why Plynth
+
+- **Finished buildings, not blockouts.** Walls with cut openings, doors and windows, floors, ceilings, stairs, roofs, trim, furniture, materials and collision come out of one build.
+- **Every part can be yours.** Columns, pergolas, awnings, frames, bands, cornices, doors, windows, stairs, railings and furniture can each be swapped for a model from your own library. Plynth's own part is the fallback when no model is set or it cannot fit.
+- **Checked before it is written.** Quality checks cover scale, transforms, naming, UVs, texture sharpness, triangles and materials, and `plynth check` scores an export against a quality target.
+- **FBX and GLB.** A plain FBX any 3D tool can open, or one GLB with its materials and textures inside.
+- **Lighter exports with the same look.** Repeated items share one mesh, equal materials and pictures are written once, and nothing visible changes.
+- **A shared Unreal library.** One master material, material instances, and every shared asset and texture go once into `Content/Plynth/Library/`. A second building sends only what is new.
+- **Nanite ready.** Building meshes are split by floor and arrive in Unreal with Nanite on, at full detail.
 
 <p align="center">
   <img src=".github/readme/hero-cottage.jpg" alt="A charcoal grey cottage with white trim, grid windows, a dormer, a front porch with white columns and railings, set in a garden in front of a wooded hill" width="100%">
@@ -22,177 +68,154 @@
   <sub>A cottage drawn, furnished and built with Plynth, with BlenderKit furniture, doors and windows. The garden, porch roof, deck and steps were added in Blender for this picture.</sub>
 </p>
 
-Detect or draw walls, add rooms, doors, windows, stairs, roofs, furniture and materials, and Plynth builds it. Look at the result in the 3D view, then export a plain FBX with textures, or send it straight into Unreal Engine. Unreal Engine is the main target: the quality checks follow its rules for scale, pivots and naming, and the Unreal Engine link adds `SM_` names and `UCX_` collision.
-
-Everything the app does is also a command that answers in one line of JSON, so a script or your own AI coding assistant can make buildings without the window.
-
-**How it works.** The plan is kept in metres in a plain JSON project. When you press Build, Plynth uses Blender underneath, in the background with no window, to make the geometry, materials and collision, then shows the result in its own 3D view. You install Blender once; Plynth finds it and runs it for you.
-
-## From plan to finished house
-
-| | | |
-|:---:|:---:|:---:|
-| <img src=".github/readme/stage-1.jpg" alt="Plynth's plan view with only the walls of the cottage drawn"> | <img src=".github/readme/stage-2.jpg" alt="The plan with rooms named and measured, and the doors and windows placed"> | <img src=".github/readme/stage-3.jpg" alt="The plan with every piece of furniture, the lights and the porch columns and railings placed"> |
-| **1. Walls.** Draw them, or detect them from a plan image. | **2. Rooms, doors and windows.** Rooms get names and areas. | **3. Furnish.** Furniture, lights, columns and railings. |
-| <img src=".github/readme/stage-4.jpg" alt="Plynth's own 3D view of the built cottage with its roof and dormer"> | <img src=".github/readme/stage-5.jpg" alt="The built cottage seen from above with the roof hidden, showing every furnished room"> | <img src=".github/readme/stage-6.jpg" alt="The finished cottage rendered in its garden"> |
-| **4. Build.** One click, then Plynth's 3D view. | **5. Every room inside.** The same build, roof hidden. | **6. Finished.** Export to your game engine, or render it. |
-
 ## Features
 
-**Plan**
-- Load a PNG, JPEG or BMP plan, pan and zoom, and set the scale by clicking both ends of a length you know.
-- Detect walls, doors, windows and rooms from the image with a few sliders, then fix the result by hand. Or draw the walls yourself.
-- Points line up with nearby points while you draw, so walls come out straight. Curved walls and rounded corners too.
-- Rooms with types such as bedroom, kitchen and bathroom. A wall drawn across a room splits it in two.
-- Doors, windows and gaps, with opening shapes you can add, and a wall view to see each wall from the side. Sliding doors, fixed windows, glass walls and corner glass, and cladding zones for a modern facade.
-- Several floors, with straight, L shape, U shape and spiral stairs, ramps and outside steps, and twenty-one roof types from flat, gable and hip to mansard, butterfly, dome, cone and green roofs, with thatch, lifted eaves and exposed rafters. Floors below ground make a basement, and floor voids make double height rooms and atria.
-- Decks and terraces with outside steps, railings in six styles, canopies, dormers, light strips, and a site with ground, paths, fences, boundary walls, gates and a foundation band.
-- Thick wall lines found as one wall, with better door and window proposals, and furniture, railings and stairs proposed from the plan. Style presets, one-step room furnishing, editing many parts at once, and plan sheets as PDF and SVG.
-- Half-timber framing and log walls, false ceilings with coves and coffers, ceiling fixtures, and interior styles from luxury to a post-apocalyptic shack.
-
-**Build**
-- One click builds the whole building: walls, cut openings with doors and windows, floors, ceilings, slabs, stairs and roofs.
-- A real 3D preview of the result, with sun and sky and a time of day. Orbit it, or fly through it with the right mouse button and W, A, S, D, like in Unreal Engine.
-- Close-up and inside-room renders, and rebuilds that redo only what changed.
-- A build report lists anything that was left out. Click a line to see it on the plan.
-
-**Furnish and materials**
-- An assets catalog of your own model files, with thumbnails, in a library folder you control.
-- Fit doors and windows to their openings, turn imported models upright, bake their materials to textures, swap one material or hide one part of a placed model, and use models as railings or stairs.
-- Optional imports from BlenderKit, with your own account, and from Fab zip files. Materials from Poly Haven and ambientCG.
-- A materials catalog with paint, brick, wood, tile, concrete, steel and glass, and different looks for the inside and outside of a wall.
-- Generators for things such as columns and cabinets, plus set dressing, variations, light markers and trim.
-
-**Export for your game engine** (main target: Unreal Engine)
-- A plain FBX any 3D tool can open: applied transforms, plain object names, named material slots such as `Living_Floor` and a `Textures` folder. Engine rules such as `SM_` names and `UCX_` collision are added by the engine link.
-- Grouped export: one FBX for each group of walls, floors and room furniture, which you can rename, merge and rearrange.
-- Modular kit: each unique wall, corner and opening piece written once, with a layout file that says where every copy goes.
-- One named material slot for every wall side and part, so you can swap any of them in your engine and keep it through updates. A game budget for materials, textures and triangles, with hidden faces removed.
-- Quality checks run before anything is written: scale, transforms, naming, UVs, texture sharpness, triangles, materials and more.
-- Optional gameplay data: room volumes, door positions and light positions as JSON.
-- Unreal Engine link: send the building into the Unreal project you have open, under `Content/Plynth/`, and have it updated after every build. Choose Pack with materials and Grouped. Your moves of furniture and groups in Unreal are kept. Full quality parent materials with adjustable instances, Nanite meshes for each floor, instanced repeats, lightmap UVs, doors and windows that swing, and a starter level. The link was tested headless against Unreal Engine 5.8.
-
-**Command line and automation**
-- `plynth` does everything the app does, from a terminal or a script. Every command prints one line of JSON.
-- `plynth render` saves a picture of the last build, and `plynth render --plan` saves the plan with every mark drawn on it.
-- An edit session lets the app and a script work on the same project without overwriting each other.
-- Let your AI agent drive it: each new project gets an `AGENTS.md` guide, so your own coding assistant can build and check buildings through the command line.
-
-## Screenshots
+| Area | What you get |
+|---|---|
+| **Plan** | Wall, door, window and room detection from the image. Snapping while you draw, curved walls, rounded corners and a wall view to see each wall from the side. |
+| **Building** | Several floors, basements, double height rooms and atria. Straight, L shape, U shape and spiral stairs, ramps and lifts. Twenty-one roof types, from flat, gable and hip to mansard, butterfly, dome and green roofs, with dormers. |
+| **Outside** | Decks, terraces, outside steps, railings in six styles, canopies, pergolas, awnings, cladding, half-timber framing, log walls, and a site with ground, paths, fences, walls and gates. |
+| **Inside** | False ceilings with coves and coffers, ceiling fixtures, light strips, trim, interior styles and one-step room furnishing. |
+| **Assets and materials** | A catalog of your own models with thumbnails, in a library folder you control. Materials with different looks for the inside and outside of a wall. Optional imports from BlenderKit and Fab with your own account, and from Poly Haven and ambientCG. |
+| **3D view** | A real-time view of the build with sun, sky and time of day. Orbit it, or fly through it with W, A, S, D. Rebuilds redo only what changed. |
+| **Export** | One file, grouped files or a modular kit. One named material slot for every wall side and part. A game budget, quality targets and optional gameplay data as JSON. |
+| **Unreal Engine link** | `SM_` names, `UCX_` collision, adjustable material instances, lightmap UVs, doors and windows that swing, and a starter level. Your moves in Unreal are kept on later sends. Tested headless against Unreal Engine 5.8. |
 
 | | |
 |:---:|:---:|
+| <img src=".github/readme/detect.png" alt="Wall detection on a sample plan: the proposed walls, doors and windows drawn in blue over the drawing, with the detection sliders beside it"> | <img src=".github/readme/cottage-living.jpg" alt="The cottage living room with a sofa, an armchair, a rug, a round coffee table, plants and a floor lamp"> |
+| Detect walls, doors, windows and rooms from a plan image. | A living room built and furnished with Plynth. |
 | <img src=".github/readme/cottage-kitchen.jpg" alt="The cottage kitchen with a green kitchen run, a steel fridge and a wooden dining set"> | <img src=".github/readme/cottage-hall.jpg" alt="The cottage hall with a wooden front door, a hallway table and a view into the living room"> |
-| The kitchen, furnished with Plynth. | The hall, looking into the living room. |
-| <img src=".github/readme/cottage-living.jpg" alt="The cottage living room with a sofa, an armchair, a rug, a round coffee table, plants and a floor lamp"> | <img src=".github/readme/detect.png" alt="Wall detection on a sample plan: the proposed walls, doors and windows drawn in blue over the drawing, with the detection sliders beside it"> |
-| The living room. | Detect walls, doors, windows and rooms from a plan image. |
+| The kitchen. | The hall, looking into the living room. |
 | <img src=".github/readme/assets.png" alt="The Assets window with the sample furniture models and their thumbnails"> | <img src=".github/readme/export.png" alt="The Export window with every quality check passed"> |
-| The assets catalog. | Quality checks before the FBX is written. |
+| The assets catalog. | Quality checks before the file is written. |
 
-Rooms were rendered in Blender from Plynth's build; only the camera, the lights and the world outside were added for the pictures.
+The rooms were rendered in Blender from Plynth's build. Only the camera, the lights and the world outside were added for the pictures.
 
-## Download and install
+## Install
 
 Get the latest version from the [releases page](https://github.com/ManideepKadambari-Dev/plynth/releases/latest).
 
-- `PlynthSetup.exe` is the installer. It installs for your user only, needs no administrator rights, adds a Start menu entry and puts `plynth` on your command line path.
-- `Plynth-<version>-windows-x64.zip` is the portable copy. Unpack it anywhere and run `plynth.exe`.
+| Download | What it is |
+|---|---|
+| `PlynthSetup.exe` | The installer. For your user only, no administrator rights. Adds a Start menu entry and puts `plynth` on your command line path. |
+| `Plynth-<version>-windows-x64.zip` | The portable copy. Unpack it anywhere and run `plynth.exe`. |
 
-Requirements:
+You need:
 
 - Windows 10 or 11, 64-bit.
-- [Blender](https://www.blender.org/download/) 4.2 or newer. Plynth uses an installed one when it finds it. If there is none, the installer can download the official portable Blender from blender.org for you (about 400 MB), or you can press **Get Blender for me** in the setup check later.
+- [Blender](https://www.blender.org/download/) 4.2 or newer. Plynth uses an installed one when it finds it. If there is none, press **Get Blender for me** and Plynth downloads the official portable Blender from blender.org (about 400 MB).
 - The Microsoft Visual C++ runtime (x64), if your PC does not have it yet. The installer links to Microsoft's page.
+- Unreal Engine 5.x with the Python Editor Script Plugin, only if you use the Unreal Engine link.
+
+[Setting up Plynth](docs/SETUP.md) explains the setup check, Blender and the library folder.
 
 The program is not code signed yet, so Windows SmartScreen may warn the first time: choose "More info", then "Run anyway". An installed copy can update itself from Help, Check for updates, and every update is checked against a signature before it runs.
 
-## Quick start
+### First building in five minutes
 
-1. Start Plynth and follow the setup check. If Blender is missing, press **Get Blender for me**. Press **Create** for the library and projects folders.
-2. Open the **Catalog** menu and choose **Add the sample items** to get the sample furniture and materials.
-3. On the home screen, click **Apartment** under **Sample projects**.
+1. Start Plynth and follow the setup check.
+2. Open the **Catalog** menu and choose **Add the sample items**.
+3. On the home screen, click **House** under **Sample projects**.
 4. Press **Build**, or Ctrl+B. The 3D view opens when the building is ready.
-5. Press **Export**, or Ctrl+E. Plynth writes `Apartment.fbx`, a `Textures` folder and a report into the project's `export` folder.
-6. In Unreal Engine, import the FBX with Combine Meshes off and keep `Textures` beside it, or use the Unreal Engine link in the Export window to send the building in for you.
+5. Press **Export**, or Ctrl+E, or use the Unreal Engine link in the Export window.
 
-For your own drawing, press **New project**, set the plan image from the floor tab, set the scale with **S** and detect walls with **D**. [Getting started](docs/GETTING_STARTED.md) walks through both in about ten minutes.
+[Getting started](docs/GETTING_STARTED.md) walks through a sample and your own drawing in about ten minutes.
 
-## Command line
+## Command line and automation
 
-The same steps from a terminal:
+Everything the app does is also a `plynth` command, so a building can be made, checked and exported without the window. The command line is built for scripts, automation and coding assistants you run yourself. See [docs/AI_INTEGRATION.md](docs/AI_INTEGRATION.md) for those.
+
+From a plan image to a build and a picture of it:
 
 ```
-plynth samples add
-plynth samples open apartment --to D:\Work
-plynth build --project D:\Work\Apartment
-plynth export --project D:\Work\Apartment
+plynth project new --project House --image plans\house-ground.png --name House
+cd House
+plynth scale set --pixels-per-metre 100
+plynth detect --apply
+plynth room find
+plynth build
+plynth render --yaw 135 --pitch 25 --out renders\back.png
 ```
 
-Every command answers with one line of JSON, so a script can read the result. The `export` answer, shortened:
+Swap one of Plynth's parts for a model from your library, and go back:
+
+```
+plynth part asset c1 --asset round_column
+plynth part asset c1 --asset none
+```
+
+Export, score the export and send it to Unreal:
+
+```
+plynth export --format glb
+plynth check --target mobile
+plynth link unreal send
+```
+
+Every command answers with one line of JSON on standard output:
 
 ```json
-{"ok":true,"command":"export","result":{"ok":true,"exported":true,"exporter":"single","outputs":{"files":[{"group":"building","name":"Apartment","file":"Apartment.fbx","objects":151,"triangles":8487}],"texture_count":101},"quality":{"passed":true,"fail_count":0,"warning_count":0}}}
+{"ok":true,"command":"samples open","result":{"id":"apartment","project_folder":"D:/Work/Apartment"}}
 ```
 
-A refusal has `"ok":false` and an error with a short `code` and a plain sentence:
+A refusal has `"ok":false` and an error with a short `code` a program can test and a plain sentence for a person:
 
 ```json
 {"ok":false,"command":"wall add","error":{"code":"not_found","message":"There is no point p9."}}
 ```
 
-The [Command line guide](docs/CLI_GUIDE.md) covers every command. To let your own coding assistant build and check buildings through the command line, see [Using an AI coding assistant with Plynth](docs/AI_INTEGRATION.md).
+An edit session lets the app and a script work on the same project without overwriting each other. The [command line guide](docs/CLI_GUIDE.md) lists every command, option, answer and error code, and `plynth help` prints the same list for the installed version.
+
+## New in 0.5.0
+
+- **One file export.** A GLB with its materials and textures inside, or an FBX that holds its textures. No `Textures` folder to keep beside it.
+- **Lighter exports with the same look.** Shared meshes for repeated items, joined slots, pictures written once, and a `weight` entry in the export report with the numbers before and after.
+- **Honest checks.** A neutral look in a slot and very blurry textures are warnings, not fails. A check that breaks is shown as "error" and never blocks an export.
+- **A steadier app.** Long work runs in the background with a task strip, a crash writes a crash file, and the window keeps the size and place you left it.
+- **Better imports.** `.blend` imports keep instanced geometry, more texture maps are read right, 16 bit maps stay 16 bit, and UDIM textures keep their detail.
+- **Glass** looks the same in the FBX, the GLB and Unreal as in the Blender build.
+
+The full list is in the [release notes](https://github.com/ManideepKadambari-Dev/plynth/releases/latest).
+
+## What is coming
+
+Plynth is an early preview. These are the next steps. Plans can change.
+
+- **0.5.1, more shapes and lighter game assets.** Split levels, sloped walls, perforated screens and shell buildings such as domes. Trim sheets, a texture atlas, an interior split for culling, a far proxy for distance and decals. Style presets with wear, a material value check and wear baked from shape.
+- **0.5.2, a new interface.** A docked inspector, a grouped tool rail, a bottom panel with the terminal, export as a page and a new home screen.
+- **Later.** A Unity export.
+
+Planned work and known problems are in the [issues](https://github.com/ManideepKadambari-Dev/plynth/issues) and [milestones](https://github.com/ManideepKadambari-Dev/plynth/milestones). Every release opens projects saved by older releases and keeps your old files in a backup folder (see [Compatibility](docs/COMPATIBILITY.md)). Keep a copy of projects you care about.
 
 ## Documentation
 
 The same pages open inside the app with F1.
 
-- [Getting started](docs/GETTING_STARTED.md): from install to your first export.
-- [User guide](docs/USER_GUIDE.md): every screen and feature.
-- [Keyboard shortcuts](docs/SHORTCUTS.md): keys and mouse actions.
-- [Command line guide](docs/CLI_GUIDE.md): every command and its answer.
-- [Setting up Plynth](docs/SETUP.md): the setup check, Blender and the library.
-- [Writing generators](docs/GENERATORS.md): add generators, opening shapes, importers and material importers.
-- [Using an AI coding assistant](docs/AI_INTEGRATION.md): drive Plynth from your own assistant.
+| Page | What it covers |
+|---|---|
+| [Getting started](docs/GETTING_STARTED.md) | From install to your first export. |
+| [User guide](docs/USER_GUIDE.md) | Every screen and feature. |
+| [Keyboard shortcuts](docs/SHORTCUTS.md) | Keys and mouse actions. |
+| [Command line guide](docs/CLI_GUIDE.md) | Every command and its answer. |
+| [Setting up Plynth](docs/SETUP.md) | The setup check, Blender and the library. |
+| [Writing generators](docs/GENERATORS.md) | Add generators, opening shapes, importers and material importers. |
+| [Coding assistants](docs/AI_INTEGRATION.md) | Drive Plynth from an assistant you run yourself. |
+| [Compatibility](docs/COMPATIBILITY.md) | What each release promises about older projects. |
 
-## Status and roadmap
+## Contributing
 
-Plynth is an early preview. It works from plan to export, but every release opens projects saved by older releases and keeps your old files in a backup folder (see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)), and the Unreal Engine link was tested headless against Unreal Engine 5.8. Keep a copy of projects you care about.
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers what to install, how a change is checked and the rules the code follows.
 
-- Planned work and known problems are in the [issues](https://github.com/ManideepKadambari-Dev/plynth/issues) and [milestones](https://github.com/ManideepKadambari-Dev/plynth/milestones).
-- To report a bug, [open an issue](https://github.com/ManideepKadambari-Dev/plynth/issues/new/choose) with the Plynth version (Help, About Plynth, or `plynth version`), the steps, what you expected and what happened. A project or plan image that shows the problem helps a lot.
+To report a bug, [open an issue](https://github.com/ManideepKadambari-Dev/plynth/issues/new/choose) with the Plynth version (Help, About Plynth, or `plynth version`), the steps, what you expected and what happened. A project or plan image that shows the problem helps a lot.
 
-## Building from source
+### Building from source
 
-To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md) as well.
+You need Visual Studio 2026 with the "Desktop development with C++" workload, Git, vcpkg with `VCPKG_ROOT` set, and Qt 6.8 with the MSVC 64-bit kit with `QTDIR` set to the kit folder, for example `C:\Qt\6.8.3\msvc2022_64`. Restart any open terminal or Visual Studio after setting the variables.
 
-### Prerequisites
+**In Visual Studio:** File > Open > Folder, pick the repository folder, choose the `msvc` configure preset and the Debug configuration, choose `plynth.exe` as the startup item and press F5.
 
-- Visual Studio 2026 with the "Desktop development with C++" workload.
-- Git.
-- vcpkg, with the `VCPKG_ROOT` environment variable pointing at its folder.
-- Qt 6.8 with the MSVC 64-bit kit, with the `QTDIR` user environment variable pointing at the kit folder, for example `C:\Qt\6.8.3\msvc2022_64`.
-
-Get Qt from the Qt online installer (free account needed), or with `aqtinstall` if you prefer no login:
-
-```
-pip install aqtinstall
-python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O C:\Qt
-```
-
-Set `VCPKG_ROOT` and `QTDIR` as user variables, then restart any open terminal or Visual Studio so they are picked up.
-
-### Visual Studio
-
-1. Start Visual Studio after the variables are set.
-2. File > Open > Folder, and pick the repository folder.
-3. Choose the `msvc` configure preset and the Debug configuration.
-4. Choose `plynth.exe` as the startup item and press F5.
-
-The first configure downloads and builds the vcpkg packages, so it takes a few minutes. One of them, libvterm (used by the built-in terminal), comes from the overlay port in `ports/`. vcpkg finds it through `vcpkg-configuration.json`, so there is nothing extra to install.
-
-### Command line
-
-The presets use the Ninja generator, which needs the Visual Studio C++ environment. Run these from the Developer PowerShell for Visual Studio, where CMake and Ninja are on PATH:
+**From the Developer PowerShell for Visual Studio:**
 
 ```
 cmake --preset msvc
@@ -200,14 +223,14 @@ cmake --build --preset debug
 ctest --preset debug
 ```
 
-From any other terminal, put `tools\msvc-env.cmd` in front of each command. It loads the environment, then runs the command at low CPU priority with at most 6 build threads:
+From any other terminal, put `tools\msvc-env.cmd` in front of each command. It loads the Visual Studio environment, then runs the command at low CPU priority with at most 6 build threads:
 
 ```
 tools\msvc-env.cmd cmake --preset msvc
 tools\msvc-env.cmd cmake --build --preset debug
 ```
 
-To build in another folder, add `-B out/build/<name>` to the configure command.
+The first configure downloads and builds the vcpkg packages, so it takes a few minutes. One of them, libvterm (used by the built-in terminal), comes from the overlay port in `ports/`, which vcpkg finds through `vcpkg-configuration.json`. To build in another folder, add `-B out/build/<name>` to the configure command.
 
 The app is built to `out/build/msvc/app/Debug/plynth.exe`. Next to it is `plynth.com`, a small console program with the same command line. Use it from a terminal so the answer is printed before the prompt returns.
 
