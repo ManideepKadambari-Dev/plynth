@@ -2,14 +2,13 @@ import json
 import os
 import re
 
-from .. import ChannelPlan, Loaded, SourceEntry
+from .. import ChannelPlan, Loaded, SourceEntry, names
 from ...importers import zip as zip_importer
 from ...jobs import WorkerError
 from ...registry import MATERIAL_SOURCES
 from ... import shading
 from ...stores import fab_materials, fab_names
 
-PACKED_CHANNELS = (("occlusion", 0), ("roughness", 1), ("metallic", 2))
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
 DEFAULT_VALUES = {"roughness": 0.5, "metallic": 0.0}
 NORMAL_CHOICES = ("auto", "opengl", "directx")
@@ -204,8 +203,8 @@ def load(ctx, source):
         used.update(chosen["gloss"])
     if chosen["packed"]:
         packed = fab_materials.best_file(ctx, "packed", chosen["packed"], used)
-        for channel, index in PACKED_CHANNELS:
-            if channel not in plans:
+        for channel, index in names.packed_layout(packed):
+            if channel in CHANNELS and channel not in plans:
                 plans[channel] = ChannelPlan(channel, "packed", packed, None, index)
     used.update(chosen["ignored"])
 
@@ -218,8 +217,7 @@ def load(ctx, source):
             plans[channel] = ChannelPlan(channel, "value", None, value, None)
 
     for path in sorted(p for p in files if p not in used):
-        if fab_names.classify(path)[0] is not None:
-            ctx.warn("unused_image", "%s matched no channel and was not used." % os.path.basename(path))
+        ctx.warn("unused_image", "%s matched no channel and was not used." % os.path.basename(path))
     return Loaded(plans, None, {"name": name} if name else None, tile)
 
 

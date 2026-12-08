@@ -4,11 +4,10 @@ import bpy
 
 from . import fab_names
 from .. import shading
-from ..materials import read_pixels, read_size, to_bytes, write_grey, write_png
+from ..materials import names, read_pixels, read_size, to_bytes, write_grey, write_png
 
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
 ALL_CHANNELS = CHANNELS + shading.EXTRA_CHANNELS
-PACKED_CHANNELS = (("occlusion", 0), ("roughness", 1), ("metallic", 2))
 GLASS_WORDS = ("glass", "window", "bottle", "lens", "crystal")
 DEFAULT_HEIGHT_SCALE = 0.02
 DEFAULT_GLASS_IOR = 1.45
@@ -196,8 +195,8 @@ def maps_from_set(ctx, entry, folder, stem, used, hint=""):
         used.update(entry["gloss"])
     if entry["packed"]:
         packed = best_file(ctx, "packed", entry["packed"], used)
-        for channel, index in PACKED_CHANNELS:
-            if channel not in chosen:
+        for channel, index in names.packed_layout(packed):
+            if channel in CHANNELS and channel not in chosen:
                 chosen[channel] = write_packed_channel(packed, folder, stem, channel, index)
     used.update(entry["ignored"])
     return chosen

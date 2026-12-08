@@ -1,7 +1,7 @@
 import os
 import shutil
 
-from .. import (IMAGE_SUFFIXES, ChannelPlan, Loaded, SourceEntry, names, read_size, sidecar)
+from .. import (CHANNELS, IMAGE_SUFFIXES, ChannelPlan, Loaded, SourceEntry, names, read_size, sidecar)
 from ... import shading
 from ...importers import zip as zip_importer
 from ...jobs import WorkerError
@@ -10,7 +10,6 @@ from ...stores import fab_materials
 
 SIDECAR_NAME = "material.json"
 ALPHA_SUFFIXES = (".png", ".tga", ".tif", ".tiff", ".exr")
-PACKED_CHANNELS = (("occlusion", 0), ("roughness", 1), ("metallic", 2))
 DEFAULT_VALUES = {"roughness": 0.5, "metallic": 0.0}
 
 
@@ -108,11 +107,13 @@ def load(ctx, source):
     used = set()
     plans = {}
 
+    # Takes the image of a channel by its channel word (displacement before bump), then the largest. Only
+    # images with an equal channel word are ambiguous.
     def pick(channel, found):
-        best = max(found, key=lambda path: (rank(path), path))
-        if len(found) > 1:
+        best = max(found, key=lambda path: (names.word_rank(path), rank(path), path))
+        used.update(found)
+        if sum(1 for path in found if names.word_rank(path) == names.word_rank(best)) > 1:
             ctx.warn("ambiguous_map", "Several images fit %s; used %s." % (channel, os.path.basename(best)))
-            used.update(found)
         return best
 
     def file_plan(channel, path, kind="file", node=None):
@@ -161,8 +162,8 @@ def load(ctx, source):
         plans["roughness"] = file_plan("roughness", pick("roughness", groups["gloss"]), "gloss")
     packed = max(groups["packed"], key=lambda path: (rank(path), path)) if groups["packed"] else None
     if packed is not None:
-        for channel, index in PACKED_CHANNELS:
-            if channel not in plans:
+        for channel, index in names.packed_layout(packed):
+            if channel in CHANNELS and channel not in plans:
                 plans[channel] = file_plan(channel, packed, "packed", index)
 
     if "base_color" not in plans and side is not None and "base_color_value" in side:
