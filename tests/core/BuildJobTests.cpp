@@ -1,8 +1,11 @@
 #include "BuildFixtures.h"
+#include "CatalogSupport.h"
+#include "FakeBlender.h"
 #include "MaterialFixtures.h"
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
+#include <plynth/core/Build.h>
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/Collision.h>
 #include <plynth/core/Roofs.h>
@@ -1440,4 +1443,51 @@ TEST_CASE("the job lists the extra maps and numbers of a material only when it h
     REQUIRE(first["surface"]["emission_strength"] == 4.0);
     REQUIRE_FALSE(job["params"]["materials"][1].contains("surface"));
     REQUIRE_FALSE(job["params"]["materials"][1]["maps"].contains("coat"));
+}
+
+TEST_CASE("a build with a library names the library build cache beside the project cache", "[core][build][buildjob][reuse]") {
+    TestLibrary lib("build-job-library-cache");
+    const fs::path projectFolder = lib.tmp.path() / "Project";
+    fs::create_directories(projectFolder);
+    lib.add("sofa", "Sofa");
+
+    BuildRequest request;
+    request.projectFolder = projectFolder;
+    request.project = buildProject();
+    request.library = lib.paths;
+    request.blender = inspectBlender(makeFakeBlender(lib.tmp.path() / "blender", "5.2.0", ""));
+    request.run.scriptsFolder = makeFakeScripts(lib.tmp.path() / "scripts");
+    const auto jobOf = [&] { return nlohmann::json::parse(plynth::test::readTextFile(buildFolder(projectFolder) / "job.json")); };
+
+    SECTION("reuse on: the cache object holds the project folder and the library folder") {
+        runBuild(request);
+        const nlohmann::json job = jobOf();
+        REQUIRE(plynth::test::schemaProblem("blender-job.schema.json", job).empty());
+        REQUIRE(job["params"].contains("cache"));
+        const nlohmann::json& cache = job["params"]["cache"];
+        REQUIRE(cache["version"] == 1);
+        REQUIRE(cache["folder"] == pathToUtf8(buildFolder(projectFolder) / pathFromUtf8("cache")));
+        REQUIRE(cache["library_folder"] == pathToUtf8(lib.paths.root / pathFromUtf8(kLibraryBuildCacheFolder)));
+    }
+    SECTION("reuse off: no cache object and so no library folder") {
+        request.reuse = false;
+        runBuild(request);
+        REQUIRE_FALSE(jobOf()["params"].contains("cache"));
+    }
+}
+
+TEST_CASE("a build with no library has no library build cache", "[core][build][buildjob][reuse]") {
+    TestLibrary lib("build-job-no-library-cache");
+    const fs::path projectFolder = lib.tmp.path() / "Project";
+    fs::create_directories(projectFolder);
+
+    BuildRequest request;
+    request.projectFolder = projectFolder;
+    request.project = buildProject();
+    request.blender = inspectBlender(makeFakeBlender(lib.tmp.path() / "blender", "5.2.0", ""));
+    request.run.scriptsFolder = makeFakeScripts(lib.tmp.path() / "scripts");
+    runBuild(request);
+
+    const nlohmann::json job = nlohmann::json::parse(plynth::test::readTextFile(buildFolder(projectFolder) / "job.json"));
+    if (job["params"].contains("cache")) REQUIRE_FALSE(job["params"]["cache"].contains("library_folder"));
 }

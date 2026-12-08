@@ -24,7 +24,8 @@ PRUNE_RATIO = 2e-3
 PRUNE_MINIMUM = 1e-3
 CHECK_MARGIN = 0.25
 HULL_EPSILON = 1e-7
-HULL_CACHE_VERSION = 1
+HULL_CACHE_VERSION = 2
+LIBRARY_HULL_KIND = "hulls"
 active_job = None
 
 
@@ -177,14 +178,25 @@ def hull_points_mesh(name, points):
         return None
     parts = None
     if active_job is not None and cache.folder_of(active_job) is not None:
-        parts = [HULL_CACHE_VERSION, len(cloud), hashlib.sha1(np.ascontiguousarray(cloud).tobytes()).hexdigest()]
-        stored = cache.lookup(active_job, "hull", parts)
+        parts = hull_cache_parts(cloud)
+        stored = cache.shared_lookup(active_job, "hull", LIBRARY_HULL_KIND, parts)
         if stored is not None:
             return mesh_from_stored(name, stored)
     mesh = make_hull_mesh(name, cloud)
     if parts is not None:
-        cache.store(active_job, "hull", parts, stored_from_mesh(mesh))
+        cache.shared_store(active_job, "hull", LIBRARY_HULL_KIND, parts, stored_from_mesh(mesh))
     return mesh
+
+
+# Returns the cache key of the hull of a point set: the exact points, the hull settings, the Blender version and
+# the code that makes hulls. The same key finds the hull in the project's cache and in the library's, which every
+# project of the library shares.
+def hull_cache_parts(cloud):
+    settings = [MAX_HULL_POINTS, WELD_RATIO, PRUNE_RATIO, PRUNE_MINIMUM, CHECK_MARGIN, HULL_EPSILON,
+                quality_collision.TOLERANCE]
+    code = cache.code_part("building/collision.py", "building/hull_points.py", "quality/collision.py")
+    return [HULL_CACHE_VERSION, len(cloud), hashlib.sha1(np.ascontiguousarray(cloud).tobytes()).hexdigest(),
+            settings, bpy.app.version_string, code]
 
 
 # Makes the hull of a point set: the pruned outer points, or the boxes when that hull is not convex enough.
