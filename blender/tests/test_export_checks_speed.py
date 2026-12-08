@@ -10,11 +10,13 @@ from mathutils import Vector, kdtree
 
 from build_helpers import BuildTest, load_params
 from export_helpers import fixture_project
-from plynth import cache
+from plynth import cache, exporters, scene
+from plynth.exporters import fbx_read
 from plynth.exporting.fix_uvs import face_areas
 from plynth.jobs import Context, Job
 from plynth.quality import topology
 from plynth.quality import _common
+from plynth.quality import fbx_scale
 from plynth.quality import materials as quality_materials
 from plynth.quality.topology import ON_EDGE
 
@@ -100,6 +102,37 @@ def cracked_mesh(name, size=8, offset=(0.0, 0.0, 0.0), cell=0.25):
 # Every mesh in the open file with faces.
 def scene_meshes():
     return [m for m in bpy.data.meshes if len(m.polygons)]
+
+
+# A scene of turned, sized and parented objects with plynth properties and a light, as an export can hold them.
+def placed_objects():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    holder = bpy.data.objects.new("Holder", None)
+    holder.location = (2.0, -1.0, 0.5)
+    holder.rotation_euler = (0.0, 0.0, 0.7)
+    bpy.context.scene.collection.objects.link(holder)
+    made = []
+    for index, (place, turn, size) in enumerate((((1.0, 2.0, 3.0), (0.3, -0.2, 1.1), (1.0, 2.0, 0.5)),
+                                                  ((-4.0, 0.0, 1.0), (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)),
+                                                  ((0.5, 0.5, 0.0), (1.2, 0.4, -0.9), (0.3, 0.3, 0.3)))):
+        mesh = bpy.data.meshes.new("Box_%d" % index)
+        work = bmesh.new()
+        bmesh.ops.create_cube(work, size=1.0 + index)
+        work.to_mesh(mesh)
+        work.free()
+        obj = bpy.data.objects.new("SM_Box_%d" % index, mesh)
+        obj.location, obj.rotation_euler, obj.scale = place, turn, size
+        obj["plynth_kind"] = "walls" if index == 0 else "item"
+        obj["plynth_id"] = "p%d" % index
+        bpy.context.scene.collection.objects.link(obj)
+        made.append(obj)
+    made[2].parent = holder
+    lamp = bpy.data.objects.new("Lamp", bpy.data.lights.new("Lamp", "POINT"))
+    lamp["plynth_kind"] = "light"
+    lamp.location = (0.0, 0.0, 2.5)
+    bpy.context.scene.collection.objects.link(lamp)
+    bpy.context.view_layer.update()
+    return made + [holder, lamp]
 
 
 class ExportCheckSpeedTests(BuildTest):
@@ -210,6 +243,67 @@ class ExportCheckSpeedTests(BuildTest):
         os.utime(pink, ns=(os.stat(pink).st_atime_ns, os.stat(pink).st_mtime_ns + 1000000000))
         self.assertFalse(quality_materials.is_magenta_file(ctx, pink))
         self.assertEqual(len(reads), 2)
+
+    # Writes the objects to an FBX file and checks that reading it through fbx_read gives what the full import gives:
+    # the same objects by name, count, plynth properties and triangles, and bounds equal within a micrometre. Then
+    # the fbx_scale check's two ways of reading give the same answer. Returns the times of both reads.
+    def compare_fbx_reads(self, label, objects):
+        path = self.path("%s.fbx" % label.replace(" ", "_"))
+        exporters.write_file("fbx", objects, path, "RELATIVE")
+        written = objects if objects is not None else [o for o in scene.scene_objects()
+                                                       if o.type in ("MESH", "EMPTY", "LIGHT")]
+        walls = {o.name for o in written if o.get("plynth_kind") == "walls"}
+        started = time.monotonic()
+        found = fbx_read.inspect(path)
+        quick = time.monotonic() - started
+        self.assertIsNotNone(found, label)
+        before = fbx_scale.snapshot()
+        known = set(before["objects"])
+        bpy.ops.import_scene.fbx(filepath=path)
+        bpy.context.view_layer.update()
+        added = {fbx_scale.base_name(o.name): o for o in bpy.data.objects
+                 if o.name not in known and o.type in ("MESH", "LIGHT")}
+        self.assertEqual(sorted(fbx_scale.base_name(f["name"]) for f in found), sorted(added), label)
+        for entry in found:
+            obj = added[fbx_scale.base_name(entry["name"])]
+            self.assertEqual(entry["kind"], obj.get("plynth_kind"), (label, obj.name))
+            self.assertEqual(entry["id"], obj.get("plynth_id"), (label, obj.name))
+            if entry.get("light"):
+                self.assertEqual(obj.type, "LIGHT", (label, obj.name))
+                continue
+            obj.data.calc_loop_triangles()
+            self.assertEqual(entry["triangles"], len(obj.data.loop_triangles), (label, obj.name))
+            self.assertEqual(entry["points"], len(obj.data.vertices), (label, obj.name))
+            low, high = scene.world_bounds([obj])
+            for got, want in zip(list(entry["min"]) + list(entry["max"]), list(low) + list(high)):
+                self.assertAlmostEqual(got, want, delta=1e-6 * (1.0 + abs(want)), msg=(label, obj.name))
+        fbx_scale.restore(before)
+        file_entry = {"path": path, "file": os.path.basename(path), "objects": [o.name for o in written]}
+        started = time.monotonic()
+        old = fbx_scale.read_back(file_entry, walls)
+        full = time.monotonic() - started
+        new = fbx_scale.read_inspected(file_entry, walls)
+        self.assertEqual(new[0], old[0], label)
+        self.assertEqual(new[1] is None, old[1] is None, label)
+        if old[1] is not None:
+            for got, want in zip(list(new[1][0]) + list(new[1][1]), list(old[1][0]) + list(old[1][1])):
+                self.assertAlmostEqual(got, want, delta=1e-6 * (1.0 + abs(want)), msg=label)
+        self.assertEqual(sorted(new[2]), sorted(old[2]), label)
+        for name, bounds in old[2].items():
+            for got, want in zip(list(new[2][name][0]) + list(new[2][name][1]), list(bounds[0]) + list(bounds[1])):
+                self.assertAlmostEqual(got, want, delta=1e-6 * (1.0 + abs(want)), msg=(label, name))
+        return full, quick
+
+    # fbx_read gives what the full import gives on the test house, the furniture fixture and a scene of turned,
+    # sized and parented objects with a light, and the fbx_scale check reads the same answer from it.
+    def test_fbx_read_equals_the_import(self):
+        times = []
+        self.open_test_house()
+        times.append(self.compare_fbx_reads("test house", None))
+        bpy.ops.wm.open_mainfile(filepath=os.path.join(fixture_project(), "build", "building.blend"))
+        times.append(self.compare_fbx_reads("furniture fixture", None))
+        times.append(self.compare_fbx_reads("placed objects", placed_objects()))
+        print("fbx read back: import %.2f s, inspect %.2f s" % (sum(t[0] for t in times), sum(t[1] for t in times)))
 
 
 if __name__ == "__main__":
