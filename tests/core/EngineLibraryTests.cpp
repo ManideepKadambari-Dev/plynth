@@ -316,11 +316,12 @@ TEST_CASE("the engine clean step leaves a dry run alone and keeps what a link ca
 
 namespace {
 
-// Writes a valid library material with one base colour picture into the fixture's library.
+// Writes a valid library material with the four pictures every material needs into the fixture's library.
 void writeLibraryMaterial(const Fixture& f, const std::string& id)
 {
     const fs::path folder = f.library.materialItems / id;
-    writeText(folder / "textures" / "base_color.png", "picture of " + id);
+    for (const char* map : {"base_color", "normal", "roughness", "metallic"})
+        writeText(folder / "textures" / (std::string(map) + ".png"), std::string(map) + " picture of " + id);
     MaterialInfo info;
     info.id = id;
     info.name = id;
@@ -331,6 +332,9 @@ void writeLibraryMaterial(const Fixture& f, const std::string& id)
     info.source = {"texture_set", id, *parseSessionTime("2026-12-08T10:00:00Z")};
     info.tileSize = {1.0, 1.0};
     info.maps.baseColor = {"textures/base_color.png", MapOrigin::File, "base.png"};
+    info.maps.normal = {"textures/normal.png", MapOrigin::File, "normal.png"};
+    info.maps.roughness = {"textures/roughness.png", MapOrigin::File, "roughness.png"};
+    info.maps.metallic = {"textures/metallic.png", MapOrigin::File, "metallic.png"};
     requireOk(writeMaterialInfo(folder / "info.json", info));
 }
 

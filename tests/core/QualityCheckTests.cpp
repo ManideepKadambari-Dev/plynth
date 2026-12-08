@@ -455,13 +455,15 @@ TEST_CASE("materials of flat values miss no maps, a material with a real picture
     f.report.budget.textures.push_back(texture("Rug_Wool_Normal.png", kConstantMapSize, 73));
     f.materials.materials.insert(f.materials.materials.end(), {sofa, lamp, rug});
 
-    const ScoreFinding* maps = findingOf(f.score("full"), "missing_pbr_maps");
+    const QualityScore first = f.score("full");
+    const ScoreFinding* maps = findingOf(first, "missing_pbr_maps");
     REQUIRE(maps != nullptr);
     CHECK(maps->message == "1 material misses a map a game material needs: Wool (roughness).");
 
     // A picture the export did not measure counts as a real one.
     f.report.budget.textures.erase(f.report.budget.textures.end() - 3);
-    const ScoreFinding* unmeasured = findingOf(f.score("full"), "missing_pbr_maps");
+    const QualityScore second = f.score("full");
+    const ScoreFinding* unmeasured = findingOf(second, "missing_pbr_maps");
     REQUIRE(unmeasured != nullptr);
     CHECK(has(unmeasured->message, "Fabric (normal, roughness)"));
 }
