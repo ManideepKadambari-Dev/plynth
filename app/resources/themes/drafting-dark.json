@@ -42,6 +42,8 @@
     "toolWindowWidth": 1120,
     "toolWindowNarrowWidth": 920,
     "toolWindowHeight": 760,
+    "windowMinWidth": 960,
+    "windowMinHeight": 600,
     "toolWindowColumnWidth": 880,
     "detailsMinWidth": 360,
     "detailsMaxWidth": 480,

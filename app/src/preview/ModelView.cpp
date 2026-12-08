@@ -293,6 +293,7 @@ void ModelView::clearModel(const QString& emptyText)
     partVisible_.clear();
     holding_ = false;
     state_ = State::Empty;
+    setLoadingText(QString());
     error_.clear();
     emptyText_ = emptyText;
     emit modelFileChanged();
@@ -405,9 +406,29 @@ bool ModelView::pictureReady() const
     return true;
 }
 
+// Sets the loading note.
+void ModelView::setLoadingText(const QString& text)
+{
+    if (text == loadingText_)
+        return;
+    loadingText_ = text;
+    emit loadingTextChanged();
+}
+
+// Shows which part loads now. The scene loads one part at a time so the window can draw between them.
+void ModelView::reportLoadProgress(int loaded, int total)
+{
+    if (total > 1 && loaded < total)
+        setLoadingText(tr("Loading 3D preview, part %1 of %2").arg(loaded + 1).arg(total));
+    else if (loaded < total)
+        setLoadingText(tr("Loading 3D preview"));
+}
+
 // Takes the loader's state from the QML and asks for frames so a loaded model is drawn.
 void ModelView::reportStatus(int status, const QString& error)
 {
+    if (status == 1 || status == 2)
+        setLoadingText(QString());
     if (status == 1) {
         if (state_ == State::Ready)
             return;

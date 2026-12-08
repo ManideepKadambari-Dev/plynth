@@ -17,6 +17,8 @@ class QToolButton;
 
 namespace plynth::app {
 
+class BackgroundTask;
+
 // The 3D page: the built building in a ModelView, with the Top and Three quarter buttons in the top right
 // corner. When the graphics check failed it shows the reason and a link to the help page instead. View only.
 class PreviewView : public QWidget {
@@ -81,6 +83,7 @@ private:
     void placeButtons();
     void showUnavailable(const QString& problem);
     void loadFile(const plynth::Plan& plan);
+    void partsRead(const QList<ModelView::Part>& parts);
     void applyFilter();
 
     ModelView* scene_ = nullptr;
@@ -99,6 +102,8 @@ private:
     QVector3D low_;
     QVector3D high_;
     std::vector<QVector3D> cutHigh_;
+    // Reads the files of the build on a worker before the scene loads them (issue 176).
+    BackgroundTask* reader_ = nullptr;
 };
 
 }

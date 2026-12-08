@@ -300,6 +300,8 @@ add_executable(plynth WIN32
     src/window/WindowWork.h
     src/window/WindowWork.cpp
     src/window/WorkerThreads.h
+    src/window/TaskStrip.h
+    src/window/TaskStrip.cpp
     resources/app.qrc
     resources/plynth.rc
 )

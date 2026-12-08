@@ -113,6 +113,8 @@ public:
     void scrollToFinish();
     // For checks only: previews the project's seed in the Variation group and scrolls the page to it.
     void showVariationPreview();
+    // True while the Variation group works out a preview.
+    bool variationPreviewBusy() const;
     // For checks only: true when the picker is closed or its preview has its picture.
     bool pickerOpen() const;
 

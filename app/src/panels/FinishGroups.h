@@ -1,5 +1,6 @@
 #pragma once
 
+#include <plynth/core/BuildCheck.h>
 #include <plynth/core/FinishSettings.h>
 #include <plynth/core/Project.h>
 
@@ -23,6 +24,7 @@ class Document;
 
 namespace plynth::app {
 
+class BackgroundTask;
 class ToolController;
 
 // The Trim group of the project page: for each kind of trim a switch, a profile, a height and a depth, then the
@@ -72,15 +74,19 @@ public:
     void refresh();
     // Lists what the project's seed picks now.
     void preview();
+    // True while a preview is being worked out.
+    bool previewBusy() const;
     const std::vector<QWidget*>& editors() const { return editors_; }
     // The title of the group, to scroll to.
     QWidget* title() const { return title_; }
 
 private:
     void edit(plynth::VariationSettings settings);
+    void showPreview(const plynth::VariationPreview& result, const plynth::Project& project);
 
     plynth::Document& document_;
     ToolController& controller_;
+    BackgroundTask* task_ = nullptr;
     QSpinBox* seed_ = nullptr;
     QCheckBox* furniture_ = nullptr;
     QCheckBox* materials_ = nullptr;
