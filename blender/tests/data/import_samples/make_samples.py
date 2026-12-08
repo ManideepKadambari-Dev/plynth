@@ -266,10 +266,11 @@ def make_texture_set(folder):
 
 
 # Writes linear float pixels as an OpenEXR file through Blender, as they are. rgb is (height, width, 3), top row
-# first.
+# first. The image is data, because Blender 5.2 saves a colour image through an sRGB conversion, which would turn
+# the linear values into sRGB ones and a height of -0.5 into -6.46.
 def write_exr(path, rgb):
     height, width = rgb.shape[:2]
-    image = bpy.data.images.new(os.path.basename(path), width, height, alpha=True, float_buffer=True)
+    image = bpy.data.images.new(os.path.basename(path), width, height, alpha=True, float_buffer=True, is_data=True)
     rgba = np.concatenate([np.asarray(rgb, dtype=np.float32), np.ones((height, width, 1), dtype=np.float32)], axis=2)
     image.pixels.foreach_set(np.flipud(rgba).ravel())
     image.filepath_raw = path

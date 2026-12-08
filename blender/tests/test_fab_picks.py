@@ -15,10 +15,12 @@ UNLINKED = ["Wood_BaseColor.png", "Wood_Normal.png", "Wood_Roughness.png",
 
 
 class Context:
-    # What fab_materials needs of a job: a work folder and a place for warnings.
+    # What fab_materials needs of a job: a work folder, a place for warnings and the job's state, which holds the
+    # importers' notes such as an occlusion map.
     def __init__(self, work):
         self.work_folder = work
         self.warnings = []
+        self.state = {}
 
     # Keeps a warning.
     def warn(self, code, message):

@@ -11,6 +11,7 @@ from mathutils import Vector, kdtree
 from build_helpers import BuildTest, load_params
 from export_helpers import fixture_project
 from plynth import cache, exporters, scene
+from plynth.exporters import fbx as fbx_exporter
 from plynth.exporters import fbx_read
 from plynth.exporting.fix_uvs import face_areas
 from plynth.jobs import Context, Job
@@ -259,7 +260,8 @@ class ExportCheckSpeedTests(BuildTest):
         self.assertIsNotNone(found, label)
         before = fbx_scale.snapshot()
         known = set(before["objects"])
-        bpy.ops.import_scene.fbx(filepath=path)
+        # Through the exporter's own reader, which lets Blender 5.2's FBX importer read the lights in the file.
+        fbx_exporter.read_back(path)
         bpy.context.view_layer.update()
         added = {fbx_scale.base_name(o.name): o for o in bpy.data.objects
                  if o.name not in known and o.type in ("MESH", "LIGHT")}

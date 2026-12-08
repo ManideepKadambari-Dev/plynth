@@ -118,14 +118,16 @@ class SiblingFolderTests(LayoutTest):
         flat_png(os.path.join(chair, "textures", "chair_BaseColor.png"), RED)
         return chair, os.path.join(source, "chair.obj")
 
-    # With the picked folder as a search folder the texture in the sibling folder is found and kept.
+    # With the picked folder as a search folder the texture in the sibling folder is found and the base colour map
+    # is made from it.
     def test_sibling_textures_found(self):
         chair, obj = self.make_chair()
         result = self.cleanup(obj, "obj", search_folders=[chair.replace("\\", "/")])
         self.assertTrue(result["ok"], result["error"])
         self.assert_result_valid(result)
-        self.assertIn("textures/chair_BaseColor.png", result["output"]["textures"])
+        self.assertIn("textures/maps/seat/base_color.png", result["output"]["textures"])
         self.assertEqual(result["output"]["missing_textures"], [])
+        self.assertEqual(self.entry(result, "Seat")["maps"]["base_color"]["detail"], "chair_BaseColor.png")
 
     # Without it the texture is missing, as before.
     def test_without_search_folder_missing(self):

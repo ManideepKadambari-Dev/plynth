@@ -10,10 +10,11 @@ import helpers
 import sameness
 import test_build_assets
 from build_helpers import BuildTest
-from plynth import meshes
+from plynth import meshes, shading
 from plynth.building import collision
 from plynth.building.loose_parts import mesh_needs_viewer_fix
 from plynth.jobs import Context, Job
+from plynth.materials import write_png
 from test_collision_hulls import cylinder_points, noisy_points, sphere_points
 
 PREVIEW_SIZE = 64
@@ -137,10 +138,32 @@ class BuildSpeedSameTests(BuildTest):
         text = json.dumps(output, sort_keys=True).replace(folder, "<build>")
         return {"scene": prints, "materials": materials, "previews": previews, "output": text}, reused
 
+    # Gives the room's floor and ceiling a library material whose base colour and roughness pictures are larger
+    # than the preview size, so the build makes preview copies of them (the sample assets have only small ones).
+    def add_large_material(self, params):
+        folder = self.path("library", "plaster")
+        os.makedirs(folder, exist_ok=True)
+        noise = np.random.RandomState(7)
+        maps = {"opacity": None, "occlusion": None}
+        for channel in ("base_color", "roughness"):
+            maps[channel] = os.path.join(folder, channel + ".png").replace("\\", "/")
+            write_png(maps[channel], noise.randint(0, 256, (4 * PREVIEW_SIZE, 4 * PREVIEW_SIZE, 3)).astype(np.uint8))
+        for channel, rgb in (("normal", (128, 128, 255)), ("metallic", (0, 0, 0))):
+            maps[channel] = os.path.join(folder, channel + ".png").replace("\\", "/")
+            shading.write_constant_png(maps[channel], rgb)
+        params["materials"] = [{"id": "plaster", "tile_size": {"width": 1.0, "height": 1.0}, "maps": maps}]
+        for slot in params["slots"]:
+            if slot["name"] in ("Living_Floor", "Living_Ceiling"):
+                slot["material"] = "plaster"
+        for room in params["floors"][0]["rooms"]:
+            room["floor_material"] = "plaster"
+            room["ceiling_material"] = "plaster"
+
     # No cache, a cold library cache and a warm one (a new project) give the same building.blend objects,
     # materials file, preview copies and result; the warm build reuses the library's hulls.
     def test_cold_and_warm_library_cache_give_the_same_build(self):
         params = self.params(preview_texture_size=PREVIEW_SIZE)
+        self.add_large_material(params)
         plain, _ = self.build_into(params, "plain", library=False)
         cold, _ = self.build_into(params, "cold", library=True)
         warm, reused = self.build_into(params, "warm", library=True)
