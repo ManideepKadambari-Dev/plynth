@@ -1,4 +1,5 @@
 from . import ue
+from .library_manifest import TAG_LIBRARY
 
 # The materials a static mesh shows when its slot has none of its own.
 ENGINE_DEFAULTS = ("/Engine/EngineMaterials/WorldGridMaterial", "/Engine/EngineMaterials/DefaultMaterial")
@@ -9,12 +10,14 @@ def material_path(material):
     return ue.package_path(material.get_path_name()) if material is not None else ""
 
 
-# Returns True when a slot's material is the user's own: there is one, it is not the engine's default and it is
-# not tagged as this building's.
+# Returns True when a slot's material is the user's own: there is one, it is not the engine's default, it is not
+# tagged as this building's and it is not a Plynth instance of the shared library.
 def is_user_material(ctx, material):
     if material is None:
         return False
     if material_path(material) in ENGINE_DEFAULTS:
+        return False
+    if ue.get_tag(material, TAG_LIBRARY):
         return False
     return ue.get_tag(material, ue.TAG_BUILDING) != ctx.building
 

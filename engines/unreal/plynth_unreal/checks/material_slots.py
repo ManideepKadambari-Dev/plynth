@@ -17,6 +17,8 @@ def run(ctx):
         key = ctx.slot_key(name)
         if key is None or key not in keys:
             return None
+        if ctx.instances.get(key) is not None:
+            return user_slots.material_path(ctx.instances[key])
         return ctx.materials_folder + "/" + instance_plan.instance_name(keys[key])
 
     problems = []
