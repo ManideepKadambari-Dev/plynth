@@ -108,7 +108,7 @@ TEST_CASE("every format fixture is a true file of its version", "[core][files][f
         REQUIRE(versionOf(formatsDir() / fixtureName("project", v)) == v);
         REQUIRE(schemaProblemForText(schemaFor("project", v, kProjectFormatVersion), text).empty());
     }
-    for (int v = 1; v <= 3; ++v) {
+    for (int v = 1; v <= 4; ++v) {
         INFO("export options version " << v);
         const std::string text = readTextFile(formatsDir() / fixtureName("export-options", v));
         REQUIRE_FALSE(text.empty());
@@ -202,7 +202,7 @@ TEST_CASE("the sample projects saved by 0.1.0 and 0.1.1 open and save as the cur
 
 TEST_CASE("export options of every older version read and are written as the current version", "[core][files][formats]") {
     TempDir tmp("formats-options");
-    for (int v = 1; v <= 3; ++v) {
+    for (int v = 1; v <= 4; ++v) {
         INFO("export options version " << v);
         const fs::path folder = olderProject(tmp.path(), "v" + std::to_string(v), kPlanFormatVersion, kProjectFormatVersion);
         copyFixture(fixtureName("export-options", v), folder / "export-options.json");

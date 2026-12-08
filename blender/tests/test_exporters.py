@@ -106,10 +106,10 @@ class ExporterTests(CleanupTest):
     def test_cleanup_survives_failed_export(self):
         original = registry.EXPORTERS.get("fbx")
 
-        def broken(objects, filepath, path_mode):
+        def broken(objects, filepath, path_mode, embed=False):
             raise RuntimeError("no disk")
 
-        registry.EXPORTERS._entries["fbx"] = exporters.ExporterEntry(".fbx", broken)
+        registry.EXPORTERS._entries["fbx"] = exporters.ExporterEntry(".fbx", broken, None)
         try:
             result = self.clean_chair()
         finally:

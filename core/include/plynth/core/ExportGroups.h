@@ -250,10 +250,22 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // Version 4 adds "links" and moves the kit and gameplay switches into links.unreal, where they belong now
 // (owner, 2026-11-27). A version 3 file reads with its kit.enabled and gameplay.enabled as links.unreal.kit and
 // links.unreal.gameplay and the other link settings at their defaults. Raised to 4 with that step.
-inline constexpr int kExportOptionsVersion = 4;
+// Version 5 adds "plain", the plain export's file format (issues 183 and 184). A version 4 file reads with the
+// defaults and is written as version 5.
+inline constexpr int kExportOptionsVersion = 5;
 
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".
 inline constexpr std::string_view kUnrealLinkId = "unreal";
+
+// The plain export's file settings (issues 183 and 184): the format by its ExportFormat id (ExportFormat.h) and
+// whether the textures go inside the file. File key "plain": {"format", "embed_textures"}, each left out when it is
+// the default, and "plain" left out when both are.
+struct PlainExportOptions {
+    std::string format = "fbx";
+    bool embedTextures = false;
+
+    bool operator==(const PlainExportOptions&) const = default;
+};
 
 struct ExportOptions {
     ExportGroupEdits groups;
@@ -261,6 +273,7 @@ struct ExportOptions {
     GameplayOptions gameplay; // file version 3 and older only; read into links["unreal"].gameplay, never written
     LicenseOptions licenses;
     std::map<std::string, EngineLinkOptions> links; // by link id; a link with no entry has the defaults
+    PlainExportOptions plain;
 
     bool operator==(const ExportOptions&) const = default;
 };
@@ -273,8 +286,9 @@ bool linkGrouped(const EngineLinkOptions& options, const Project& project);
 
 // The file form: {"format", "version", "groups": {"added", "renames", "merges", "moves"},
 // "licenses": {"enabled"}, "links": {"unreal": {"pack_materials", "grouped", "kit", "gameplay",
-// "sync_after_build", "target": {"project_name", "project_root", "engine_version"} or null}}}. grouped is
-// true, false or null (follow the export mode). A link with default options is left out of "links".
+// "sync_after_build", "target": {"project_name", "project_root", "engine_version"} or null}},
+// "plain": {"format", "embed_textures"}}. grouped is true, false or null (follow the export mode). A link with
+// default options is left out of "links"; "plain" is left out when it has the defaults.
 Json exportOptionsToJson(const ExportOptions& options);
 
 struct ExportOptionsRead {
