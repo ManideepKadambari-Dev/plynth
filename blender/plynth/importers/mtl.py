@@ -58,14 +58,22 @@ def parse(text):
     return materials
 
 
-# Returns the MTL file names an OBJ file asks for, in order.
+# Returns the MTL file names an OBJ file asks for, in order. One mtllib line can name several files apart
+# by spaces; a name with spaces is kept whole when a file of that whole name is there.
 def library_names(obj_path):
+    folder = os.path.dirname(os.path.abspath(obj_path))
     found = []
     with open(obj_path, "r", encoding="utf-8", errors="replace") as handle:
         for line in handle:
             tokens = line.strip().split(None, 1)
-            if len(tokens) == 2 and tokens[0].lower() == "mtllib":
-                found.append(tokens[1].strip())
+            if len(tokens) != 2 or tokens[0].lower() != "mtllib":
+                continue
+            rest = tokens[1].strip()
+            if os.path.isfile(os.path.join(folder, rest.replace("\\", "/"))):
+                names = [rest]
+            else:
+                names = rest.split()
+            found.extend(name for name in names if name not in found)
     return found
 
 
@@ -154,6 +162,7 @@ def apply(ctx, obj_path):
     for name in library_names(obj_path):
         mtl_path = os.path.join(folder, name.replace("\\", "/"))
         if not os.path.isfile(mtl_path):
+            ctx.warn("missing_texture", "The material file %s was not found." % os.path.basename(name))
             continue
         with open(mtl_path, "r", encoding="utf-8", errors="replace") as handle:
             entries = parse(handle.read())

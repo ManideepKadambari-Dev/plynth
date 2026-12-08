@@ -13,15 +13,43 @@ EXTENSIONS = {"PNG": ".png", "JPEG": ".jpg", "BMP": ".bmp", "TARGA": ".tga", "TI
               "HDR": ".hdr", "WEBP": ".webp"}
 
 
-# Looks for a file name under the given folders, ignoring letter case. Returns the path or None.
-def find_by_name(name, folders):
-    wanted = name.lower()
+# Splits a stored image path into its parts in lower case, with / and \ both as separators.
+def path_parts(path):
+    return [part.lower() for part in path.replace("\\", "/").split("/") if part and part not in (".", "..")]
+
+
+# Looks for an image file under the given folders by its stored path. Candidates are the files with its name,
+# ignoring letter case, in sorted order; the one whose folders match the most trailing folders of the stored
+# path wins (Wood/Color.png beside Metal/Color.png). Returns (path or None, number of candidates that tie).
+def find_texture(stored, folders):
+    wanted = path_parts(stored)
+    if not wanted:
+        return None, 0
+    found = []
+    seen = set()
     for folder in folders:
-        for root, _dirs, files in os.walk(folder):
+        for root, dirs, files in os.walk(folder):
+            dirs.sort()
             for candidate in sorted(files):
-                if candidate.lower() == wanted:
-                    return os.path.join(root, candidate)
-    return None
+                path = os.path.join(root, candidate)
+                key = os.path.normcase(os.path.abspath(path))
+                if candidate.lower() == wanted[-1] and key not in seen:
+                    seen.add(key)
+                    found.append(path)
+    if not found:
+        return None, 0
+
+    # Counts how many trailing parts of the candidate's path match the stored path.
+    def matching(path):
+        parts = path_parts(path)
+        count = 0
+        while count < min(len(parts), len(wanted)) and parts[-1 - count] == wanted[-1 - count]:
+            count += 1
+        return count
+
+    best = max(matching(path) for path in found)
+    tied = [path for path in found if matching(path) == best]
+    return tied[0], len(tied)
 
 
 # Returns a file name for a packed image, with an ending that matches its format.
@@ -70,7 +98,12 @@ def run(ctx):
             original = bpy.path.abspath(image.filepath) if image.filepath else ""
             loadable = os.path.isfile(original) and image.size[0] > 0
             if not loadable:
-                original = find_by_name(os.path.basename(original or image.filepath), ctx.state["search_folders"])
+                stored = image.filepath[2:] if image.filepath.startswith("//") else image.filepath
+                original, ties = find_texture(stored or original, ctx.state["search_folders"])
+                if ties > 1:
+                    shown = "/".join(original.replace("\\", "/").split("/")[-2:])
+                    ctx.warn("ambiguous_map", "Several files fit the image %s; used %s." % (
+                        os.path.basename(stored or image.name), shown))
             if (original is None or not os.path.isfile(original)
                     or os.path.splitext(original)[1].lower() not in IMAGE_SUFFIXES):
                 missing.append(os.path.basename(image.filepath) or image.name)
