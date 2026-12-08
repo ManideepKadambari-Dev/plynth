@@ -100,6 +100,29 @@ class BlueprintClass:
     def __init__(self, blueprint):
         self.blueprint = blueprint
 
+    # Two loads of one Blueprint's class are the same class.
+    def __eq__(self, other):
+        return isinstance(other, BlueprintClass) and other.blueprint is self.blueprint
+
+    def __hash__(self):
+        return id(self.blueprint)
+
+
+class ConstrainComponentPropName:
+    # The constraint's name of a component. As in UE 5.8 it takes no values when it is made; the name is set after.
+    def __init__(self, *args, **kwargs):
+        if args or kwargs:
+            raise TypeError("call() takes at most 0 arguments (%d given)" % (len(args) + len(kwargs)))
+        self.values = {"component_name": "None"}
+
+    # Sets a property.
+    def set_editor_property(self, name, value):
+        self.values[name] = value
+
+    # Returns a property.
+    def get_editor_property(self, name):
+        return self.values[name]
+
 
 class Component(Props):
     # A component that records the calls made on it.
@@ -111,6 +134,10 @@ class Component(Props):
         self.__dict__["name"] = name
         self.__dict__["calls"] = []
         self.__dict__["mesh"] = None
+
+    # Returns the name, as a template's object name.
+    def get_name(self):
+        return self.name
 
 
 class MeshComponent(Component):
@@ -173,6 +200,14 @@ class Actor(Props):
     def set_folder_path(self, folder):
         self.__dict__["folder"] = folder
 
+    # Returns the class the actor was made from.
+    def get_class(self):
+        return self.actor_class
+
+    # Returns the place.
+    def get_actor_location(self):
+        return self.location
+
     # Returns the components of a kind of class.
     def get_components_by_class(self, component_class):
         return [c for c in self.components if isinstance(c, component_class)]
@@ -232,6 +267,15 @@ class AssetSubsystem:
     # Lists the assets under a folder.
     def list_assets(self, path, recursive, include_folders):
         return [p for p in sorted(self.world.assets) if p.startswith(path + "/")]
+
+    # Moves an asset to a new path and name.
+    def rename_asset(self, source, destination):
+        asset = self.world.assets.pop(source, None)
+        if asset is None or destination in self.world.assets:
+            return False
+        asset.name = destination.rsplit("/", 1)[-1]
+        self.world.assets[destination] = asset
+        return True
 
     # Deletes an asset.
     def delete_asset(self, path):
@@ -330,7 +374,8 @@ class SubobjectSubsystem:
 
     # Returns the handles of a Blueprint's components, the root first.
     def k2_gather_subobject_data_for_blueprint(self, blueprint):
-        return [types.SimpleNamespace(component=None, blueprint=blueprint)]
+        return [types.SimpleNamespace(component=None, blueprint=blueprint)] + [
+            types.SimpleNamespace(component=component, blueprint=blueprint) for component in blueprint.components]
 
     # Adds a component and returns its handle and the reason it failed, if it did.
     def add_new_subobject(self, params):
@@ -394,7 +439,8 @@ class EditorAssetLibrary:
     # Returns the class of a Blueprint.
     @staticmethod
     def load_blueprint_class(path):
-        return BlueprintClass(CURRENT["world"].assets[path])
+        asset = CURRENT["world"].assets.get(path)
+        return BlueprintClass(asset) if isinstance(asset, Blueprint) else None
 
 
 class LoadingUtils:
@@ -443,7 +489,7 @@ def fill(module):
     module.SubobjectDataBlueprintFunctionLibrary = SubobjectLibrary
     module.BlueprintEditorLibrary = type("BlueprintEditorLibrary", (), {"compile_blueprint": staticmethod(lambda b: None)})
     module.AddNewSubobjectParams = lambda **kwargs: types.SimpleNamespace(**kwargs)
-    module.ConstrainComponentPropName = lambda **kwargs: kwargs["component_name"]
+    module.ConstrainComponentPropName = ConstrainComponentPropName
     for name in ("EditorAssetSubsystem", "EditorActorSubsystem", "UnrealEditorSubsystem", "StaticMeshEditorSubsystem",
                  "LevelEditorSubsystem", "SubobjectDataSubsystem"):
         setattr(module, name, type(name, (), {}))

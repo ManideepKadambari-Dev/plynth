@@ -13,6 +13,8 @@ SIDECAR_SUFFIX = "_openings.json"
 SIDECAR_FORMAT = "plynth-openings"
 SIDECAR_VERSION = 1
 BLUEPRINT_VERSION = "hinged-piece-1"
+# The name a Blueprint is made under until it is complete; only a complete one gets its real name.
+MAKING_SUFFIX = "_Making"
 ASSET_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 CM = 100.0
 LEAF = "Leaf"
@@ -97,24 +99,45 @@ def blueprint_name(ctx):
 
 # Makes the Blueprint of a moving piece, once: an actor with the piece's mesh that simulates physics and a
 # physics constraint on its hinge that locks everything but the turn about the vertical axis, so the piece swings
-# open and closed when it is pushed in play. An existing Blueprint is left as it is, so the user's changes to it
-# stay. When the engine cannot build it, a warning is logged and the pieces are placed as plain mesh actors.
+# open and closed when it is pushed in play. A complete Blueprint that is there is left as it is, so the user's
+# changes to it stay; one without its parts, such as one an older version left half made, is made again (issue
+# 187). It is made under a temporary name and gets its real name only when complete, so a half made one is never
+# kept. When the engine cannot build it, a warning is logged, the pieces are placed as plain mesh actors and the
+# openings check fails.
 @step("openings_blueprint", 85, "import_failed", applies=lambda ctx: bool(ctx.pieces))
 def make_blueprint(ctx):
     path = ctx.blueprints_folder + "/" + blueprint_name(ctx)
     stamp = value_hash("blueprint", BLUEPRINT_VERSION)
+    ctx.blueprint_problem = None
     existing = ue.load(path)
     if existing is not None:
-        ctx.claim(existing, path, "unchanged")
-        ctx.piece_blueprint = path
-        return
+        problem = blueprint_problem(existing, path)
+        if problem is None:
+            ctx.claim(existing, path, "unchanged")
+            ctx.piece_blueprint = path
+            return
+        ue.warn("the Blueprint %s is not complete (%s), so it is made again" % (path, problem))
+        if not ue.delete(path):
+            ctx.blueprint_problem = "the broken Blueprint %s could not be replaced" % path
+            ue.warn(ctx.blueprint_problem)
+            return
+    temporary = blueprint_name(ctx) + MAKING_SUFFIX
     try:
         ue.make_folder(ctx.blueprints_folder)
-        blueprint = build_blueprint(ctx, blueprint_name(ctx))
+        ue.delete(ctx.blueprints_folder + "/" + temporary)
+        blueprint = build_blueprint(ctx, temporary)
+        problem = blueprint_problem(blueprint, ctx.blueprints_folder + "/" + temporary)
+        if problem is not None:
+            raise RuntimeError(problem)
+        if not ue.assets().rename_asset(ctx.blueprints_folder + "/" + temporary, path):
+            raise RuntimeError("it could not be given its name")
+        ue.delete(ctx.blueprints_folder + "/" + temporary)
     except Exception as error:
-        ue.warn("the Blueprint for the moving pieces could not be made (%s), so they are placed as plain meshes"
-                % error)
+        ue.delete(ctx.blueprints_folder + "/" + temporary)
+        ctx.blueprint_problem = "the Blueprint for the moving pieces could not be made (%s)" % error
+        ue.warn("%s, so they are placed as plain meshes" % ctx.blueprint_problem)
         return
+    blueprint = ue.load(path)
     ctx.claim(blueprint, path, "created", stamp)
     ctx.piece_blueprint = path
 
@@ -132,9 +155,72 @@ def build_blueprint(ctx, name):
     leaf = add_component(subsystem, blueprint, root, unreal.StaticMeshComponent, LEAF)
     hinge = add_component(subsystem, blueprint, root, unreal.PhysicsConstraintComponent, HINGE)
     set_up_leaf(template_of(leaf))
-    set_up_hinge(template_of(hinge), 90.0)
+    if not set_up_hinge(template_of(hinge), 90.0):
+        raise RuntimeError("the hinge could not be joined to the leaf")
     unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     return blueprint
+
+
+# Returns what the Blueprint at a path lacks to swing a piece, or None when it is complete: a leaf mesh component,
+# a hinge joined to the leaf, and a compiled class.
+def blueprint_problem(blueprint, path):
+    try:
+        subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+        handles = list(subsystem.k2_gather_subobject_data_for_blueprint(blueprint))
+    except Exception as error:
+        return "its parts could not be read: %s" % error
+    parts = {}
+    for handle in handles:
+        try:
+            component = template_of(handle)
+            if component is not None:
+                parts.setdefault(handle_name(handle, component), component)
+        except Exception:
+            continue
+    leaf = parts.get(LEAF)
+    hinge = parts.get(HINGE)
+    if not isinstance(leaf, unreal.StaticMeshComponent):
+        return "it has no %s mesh component" % LEAF
+    if not isinstance(hinge, unreal.PhysicsConstraintComponent):
+        return "it has no %s constraint" % HINGE
+    joined = ue.try_get(hinge, "component_name2")
+    if constrained_name(joined) != LEAF:
+        return "its %s is not joined to the %s" % (HINGE, LEAF)
+    try:
+        compiled = unreal.EditorAssetLibrary.load_blueprint_class(path)
+    except Exception:
+        compiled = None
+    if compiled is None:
+        return "it has no compiled class"
+    return None
+
+
+# Returns the variable name of a Blueprint part, or its template's name when this engine does not say.
+def handle_name(handle, component):
+    library = unreal.SubobjectDataBlueprintFunctionLibrary
+    getter = getattr(library, "get_variable_name", None)
+    if getter is not None:
+        try:
+            name = str(getter(library.get_data(handle)))
+            if name and name != "None":
+                return name
+        except Exception:
+            pass
+    return part_name(component)
+
+
+# Returns the name of a Blueprint component template without the ending the engine gives templates.
+def part_name(component):
+    name = str(component.get_name())
+    return name[:-len("_GEN_VARIABLE")] if name.endswith("_GEN_VARIABLE") else name
+
+
+# Returns the component name a constraint is joined to, as text.
+def constrained_name(value):
+    if value is None:
+        return ""
+    found = ue.try_get(value, "component_name", None)
+    return str(found if found is not None else value)
 
 
 # Adds one component under the parent and names it. Returns the new component's handle.
@@ -178,9 +264,14 @@ def set_simulating(component, simulate):
 
 
 # Sets up the constraint: it joins the leaf to the world, locks every move and every turn but the one about its
-# own X axis, turned to point up, and lets that one reach the angle either way from the closed position.
+# own X axis, turned to point up, and lets that one reach the angle either way from the closed position. Returns
+# False when the leaf could not be joined.
 def set_up_hinge(hinge, angle):
-    ue.try_set(hinge, "component_name2", unreal.ConstrainComponentPropName(component_name=LEAF))
+    try:
+        joined = ue.try_set(hinge, "component_name2", leaf_name())
+    except Exception as error:
+        ue.warn("could not name the leaf on %s: %s" % (type(hinge).__name__, error))
+        joined = False
     ue.try_set(hinge, "relative_rotation", unreal.Rotator(0.0, 90.0, 0.0))
     locked = ue.enum_value("LinearConstraintMotion", "LCM_LOCKED")
     angular_locked = ue.enum_value("AngularConstraintMotion", "ACM_LOCKED")
@@ -190,6 +281,15 @@ def set_up_hinge(hinge, angle):
     for name in ("set_angular_swing1_limit", "set_angular_swing2_limit"):
         call(hinge, name, angular_locked, 0.0)
     call(hinge, "set_angular_twist_limit", limited, float(angle))
+    return joined
+
+
+# Returns the constraint's name of the leaf component. UE 5.8 takes no values when it is made (its "call() takes
+# at most 0 arguments" broke the Blueprint, issue 187), so the name is set after.
+def leaf_name():
+    value = unreal.ConstrainComponentPropName()
+    value.set_editor_property("component_name", LEAF)
+    return value
 
 
 # Calls a method of a component when this engine has it and logs when it does not or the call fails.
@@ -237,7 +337,9 @@ def level_location(point, base):
 
 
 # Gives each moving piece one actor in the open level, at its hinge, and removes the ones of pieces that are gone.
-# A piece's actor that is already there stays where the user left it. The level is not saved.
+# A piece's actor that is already there stays where the user left it. One that is a plain mesh while the Blueprint
+# is there, as an older version left it when its Blueprint broke (issue 187), is made again from the Blueprint at
+# the same place. The level is not saved.
 @step("openings_actors", 105, "level_failed", applies=lambda ctx: ctx.send_parts())
 def place_pieces(ctx):
     from .level import has_tag, transaction
@@ -246,11 +348,15 @@ def place_pieces(ctx):
     with transaction("Plynth: update the doors and windows of %s" % ctx.building):
         ours = [actor for actor in ue.actors().get_all_level_actors() if has_tag(actor, tag)]
         kept = {}
+        places = {}
+        swing_class = blueprint_class(ctx) if ctx.job["level"]["place_actors"] else None
         for actor in ours:
             label = actor.get_actor_label()
-            if label in wanted and label not in kept:
-                kept[label] = actor
-                continue
+            if label in wanted and label not in kept and label not in places:
+                if swing_class is None or same_class(actor, swing_class):
+                    kept[label] = actor
+                    continue
+                places[label] = (actor.get_actor_location(), actor.get_actor_rotation())
             ue.actors().destroy_actor(actor)
             ctx.result.actor(label, "", "removed")
         if not ctx.job["level"]["place_actors"]:
@@ -263,16 +369,37 @@ def place_pieces(ctx):
             actor = kept.get(label)
             action = "kept"
             if actor is None:
-                actor = spawn_piece(ctx, piece, label, tag, base)
+                actor = spawn_piece(ctx, piece, label, tag, base, places.get(label))
                 action = "spawned"
             set_piece_mesh(actor, mesh, piece)
             ctx.result.actor(label, piece["path"], action)
 
 
-# Spawns the actor of one piece: the Blueprint when it was made, else a plain mesh actor.
-def spawn_piece(ctx, piece, label, tag, base):
+# Returns the class of the building's Blueprint for moving pieces, or None when there is none.
+def blueprint_class(ctx):
+    if ctx.piece_blueprint is None:
+        return None
+    try:
+        return unreal.EditorAssetLibrary.load_blueprint_class(ctx.piece_blueprint)
+    except Exception:
+        return None
+
+
+# True when the actor was made from the class.
+def same_class(actor, actor_class):
+    try:
+        return actor.get_class() == actor_class
+    except Exception:
+        return True
+
+
+# Spawns the actor of one piece: the Blueprint when it was made, else a plain mesh actor. It goes at the piece's
+# hinge, or at the place given, which is where an actor it stands in for was.
+def spawn_piece(ctx, piece, label, tag, base, place=None):
     location = level_location(piece["hinge"], base)
     rotation = base.get_actor_rotation() if base is not None else unreal.Rotator(0.0, 0.0, 0.0)
+    if place is not None:
+        location, rotation = place
     actor = None
     if ctx.piece_blueprint is not None:
         actor_class = unreal.EditorAssetLibrary.load_blueprint_class(ctx.piece_blueprint)
