@@ -242,6 +242,8 @@ class InstanceExportTests(helpers.TempFolderTest):
         sh.add_asset("chair")
         sh.add_asset("window")
         sh.add_asset("cup", small=True)
+        # The seat and leg materials look different, so the export keeps both slots (equal ones are merged).
+        sh.material("Wood").diffuse_color = (0.4, 0.25, 0.1, 1.0)
         for number, x in enumerate((1.0, 3.0, 5.0), start=1):
             sh.add_collision(sh.place("chair_i%d" % number, "chair", "item", "i%d" % number, (x, 2.0, 0.0)))
         sh.place("window_o1", "window", "window", "o1", (1.0, 0.0, 1.0))
