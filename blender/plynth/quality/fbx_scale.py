@@ -1,11 +1,12 @@
 import re
 
 import bpy
+from mathutils import Vector
 
 from . import QualityCheck, finding, result
 from .scale import bound_differences
 from .. import scene
-from ..registry import QUALITY_CHECKS
+from ..registry import EXPORTERS, QUALITY_CHECKS
 
 ORDER = 110
 DATA_KINDS = ("objects", "meshes", "materials", "images", "cameras", "lights", "collections", "armatures")
@@ -65,6 +66,26 @@ def read_back(entry, walls):
     return count, bounds, each
 
 
+# Reads one written file through its exporter's inspect, without importing it, and returns what read_back returns,
+# or None when the exporter has no inspect or it cannot read the file. The bounds are the ones the import would
+# give, so the answer is the same.
+def read_inspected(entry, walls):
+    exporter = EXPORTERS.get(entry.get("format") or "fbx")
+    if exporter is None or exporter.inspect is None:
+        return None
+    found = exporter.inspect(entry["path"])
+    if found is None:
+        return None
+    meshes = [f for f in found if not f.get("light")]
+    boxes = [(f["min"], f["max"]) for f in meshes if base_name(f["name"]) in walls]
+    bounds = None
+    if boxes:
+        bounds = (Vector([min(b[0][axis] for b in boxes) for axis in range(3)]),
+                  Vector([max(b[1][axis] for b in boxes) for axis in range(3)]))
+    each = {base_name(f["name"]): (Vector(f["min"]), Vector(f["max"])) for f in meshes if f.get("points", 1)}
+    return len(found), bounds, each
+
+
 # Returns a sentence for each mesh of a file whose bounds read back differ from its bounds in the scene by more
 # than the tolerance. A mesh the import named differently is passed over; the object count catches a lost one.
 def mesh_differences(entry, each, tolerance):
@@ -91,10 +112,12 @@ def joined_wall_bounds(ctx, entry):
             [max(b[1][axis] for b in found) for axis in range(3)])
 
 
-# Reads every written FBX back into the scene and fails unless the walls, taken together over all files, have
+# Reads every written file and fails unless the walls, taken together over all files, have
 # the bounds the plan gives, every mesh reads back where it is in the scene, and the number of objects in each
 # file matches what was written. Where a profile joined the walls with other meshes, a file that reads back
-# like the scene counts with the bounds its walls had before joining. What the import added is removed again.
+# like the scene counts with the bounds its walls had before joining. A file is read through its exporter's inspect
+# where it can be, which needs a small part of the time and memory; otherwise it is imported next to the scene and
+# what the import added is removed again.
 def run(ctx):
     findings = []
     expected = ctx.params.get("expected_bounds")
@@ -105,7 +128,9 @@ def run(ctx):
     with_walls = []
     for entry in ctx.state["written_files"]:
         try:
-            count, bounds, each = read_back(entry, walls & set(entry["objects"]))
+            known = walls & set(entry["objects"])
+            answer = read_inspected(entry, known)
+            count, bounds, each = answer if answer is not None else read_back(entry, known)
         except Exception as error:
             findings.append(finding("%s could not be read back: %s" % (entry["file"], error), entry["file"]))
             continue

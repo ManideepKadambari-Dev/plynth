@@ -147,7 +147,8 @@ class FillSlotExportTests(ExportTest):
 
     # An empty slot that faces of the walls use gets the neutral Wall_Inside look with its own textures, and the
     # materials check names the slot and the walls instead of reporting faces on an empty slot. The neutral look
-    # fails the materials check, so the export is forced to write the files and list the textures.
+    # is a warning of the materials check with the fix; the export is forced as before to write the files and list
+    # the textures.
     def test_empty_slot_filled(self):
         emptied = []
 
@@ -164,11 +165,12 @@ class FillSlotExportTests(ExportTest):
         self.assertEqual(len(emptied), 1)
         checks = {c["id"]: c for c in result["output"]["checks"]}
         materials = checks["materials"]
-        self.assertEqual(materials["status"], "fail")
+        self.assertEqual(materials["status"], "warning")
         self.assertFalse(any("empty material slot" in f["message"] for f in materials["findings"]))
         neutral = [f for f in materials["findings"] if f["object"] == "Neutral_Wall_Inside"]
         self.assertEqual(len(neutral), 1, materials["findings"])
         self.assertIn(emptied[0], neutral[0]["message"])
+        self.assertIn("Pick a material for Neutral_Wall_Inside", neutral[0]["message"])
         self.assertIn(emptied[0], materials["message"])
         self.assertTrue(any(name.startswith("Neutral_Wall_Inside") for name in result["output"]["textures"]),
                         result["output"]["textures"])

@@ -3,6 +3,7 @@ import numpy as np
 from . import Step
 from .lightmap_rules import LIGHTMAP_UV_NAME
 from ..meshes import UV_NAME
+from ..quality._common import read_ints, read_points, read_uvs
 from ..quality.uvs import EMPTY_UV_AREA, MIN_FACE_AREA
 from ..registry import EXPORT_STEPS
 
@@ -19,10 +20,8 @@ def face_areas(mesh, layer):
     triangles = len(mesh.loop_triangles)
     if triangles == 0:
         return uv_area, area
-    loops = np.empty(triangles * 3, dtype=np.int64)
-    polygon = np.empty(triangles, dtype=np.int64)
-    mesh.loop_triangles.foreach_get("loops", loops)
-    mesh.loop_triangles.foreach_get("polygon_index", polygon)
+    loops = read_ints(mesh.loop_triangles, "loops", triangles * 3)
+    polygon = read_ints(mesh.loop_triangles, "polygon_index", triangles)
     corners = read_uvs(mesh, layer)[loops.reshape(-1, 3)]
     first = corners[:, 1] - corners[:, 0]
     second = corners[:, 2] - corners[:, 0]
@@ -31,20 +30,11 @@ def face_areas(mesh, layer):
     return uv_area, area
 
 
-# Reads the UVs of one map as an array of shape (loops, 2).
-def read_uvs(mesh, layer):
-    uv = np.empty(len(mesh.loops) * 2, dtype=np.float64)
-    layer.uv.foreach_get("vector", uv)
-    return uv.reshape(-1, 2)
-
-
 # Returns the corner indexes of the given faces, and for each corner the face it belongs to.
 def face_loops(mesh, faces):
     count = len(mesh.polygons)
-    starts = np.zeros(count, dtype=np.int64)
-    totals = np.zeros(count, dtype=np.int64)
-    mesh.polygons.foreach_get("loop_start", starts)
-    mesh.polygons.foreach_get("loop_total", totals)
+    starts = read_ints(mesh.polygons, "loop_start", count)
+    totals = read_ints(mesh.polygons, "loop_total", count)
     faces = np.asarray(faces, dtype=np.int64)
     if not len(faces):
         return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
@@ -62,11 +52,8 @@ def project(mesh, layer, faces):
     normals = np.zeros(len(mesh.polygons) * 3, dtype=np.float64)
     mesh.polygons.foreach_get("normal", normals)
     normal = np.abs(normals.reshape(-1, 3)[owner])
-    vertex_of = np.zeros(len(mesh.loops), dtype=np.int64)
-    mesh.loops.foreach_get("vertex_index", vertex_of)
-    points = np.zeros(len(mesh.vertices) * 3, dtype=np.float64)
-    mesh.vertices.foreach_get("co", points)
-    co = points.reshape(-1, 3)[vertex_of[loops]]
+    vertex_of = read_ints(mesh.loops, "vertex_index", len(mesh.loops))
+    co = read_points(mesh)[vertex_of[loops]]
     on_z = (normal[:, 2] >= normal[:, 0]) & (normal[:, 2] >= normal[:, 1])
     on_x = ~on_z & (normal[:, 0] >= normal[:, 1])
     uv = read_uvs(mesh, layer)

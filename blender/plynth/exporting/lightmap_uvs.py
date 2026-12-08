@@ -1,10 +1,10 @@
 import bpy
-import numpy as np
 
 from . import Step, will_write
 from .lightmap_rules import (LIGHTMAP_UV_NAME, PADDING_TEXELS, UNIT_SQUARE_TOLERANCE, island_margin,
                              lightmap_resolution)
 from ..meshes import UV_NAME
+from ..quality._common import read_ints, read_uvs
 from ..quality.uvs import has_overlap
 from ..registry import EXPORT_STEPS
 
@@ -26,11 +26,8 @@ def layer_triangles(mesh, layer):
     count = len(mesh.loop_triangles)
     if count == 0:
         return None
-    loops = np.empty(count * 3, dtype=np.int64)
-    mesh.loop_triangles.foreach_get("loops", loops)
-    uv = np.empty(len(mesh.loops) * 2, dtype=np.float64)
-    layer.uv.foreach_get("vector", uv)
-    return uv.reshape(-1, 2)[loops.reshape(-1, 3)]
+    loops = read_ints(mesh.loop_triangles, "loops", count * 3)
+    return read_uvs(mesh, layer)[loops.reshape(-1, 3)]
 
 
 # Unwraps the active UV map of an object with the given gap between islands.
