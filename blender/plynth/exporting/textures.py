@@ -7,6 +7,7 @@ import bpy
 from . import CHANNEL_WORDS, Step, file_format, pascal, sanitize, unique_name
 from . import texture_budget, texture_kinds
 from .. import cache, pathfit
+from ..exporters import ORM_OCCLUSION
 from ..jobs import WorkerError
 from ..registry import EXPORT_STEPS
 
@@ -401,6 +402,8 @@ def finish_entry(job):
         image.filepath = target.replace("\\", "/")
         if changed:
             image.reload()
+        if entry.get("orm"):
+            image[ORM_OCCLUSION] = "occlusion" in entry["sources"]
     constant = (entry.get("lighter") or [None])[0] == "constant"
     return texture_budget.file_entry(entry["name"], size[0], size[1], source[0], source[1],
                                      os.path.getsize(target), job["packed"], entry.get("source_pixels", 0), constant)

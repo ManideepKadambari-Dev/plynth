@@ -13,6 +13,9 @@ from ..registry import EXPORTERS
 # the number on the shader instead of a picture in the file. read_back(filepath) imports a written file into the
 # scene with the format's own importer, so the written files check can compare it; None when it cannot.
 ExporterEntry = namedtuple("ExporterEntry", "extension export inspect values read_back", defaults=(None, (), None))
+# Set on the images the export points at an ORM file: True when the red channel holds the material's occlusion map,
+# so an exporter that writes occlusion (GLB) can read it from there.
+ORM_OCCLUSION = "plynth_orm_occlusion"
 
 
 # Writes a file with one exporter under a temporary name and renames it when done, so a failed export leaves
