@@ -480,8 +480,9 @@ void MainWindow::refreshProblemMarkers()
     canvas_->setProblems(markers);
 }
 
-// The key of the overlay picture of the shown floor: the built FBX with its size and write time, the floor and
-// the plan scale. Empty when there is nothing to draw.
+// The key of the overlay picture of the shown floor: the built FBX with its size and write time, the floor, the
+// plan scale and the plan's fingerprint, so an edit of the plan never shows a picture kept from before it. Empty
+// when there is nothing to draw.
 QString MainWindow::overlayKey() const
 {
     std::error_code ignored;
@@ -492,7 +493,8 @@ QString MainWindow::overlayKey() const
     const QFileInfo info(QString::fromStdWString(fbx.wstring()));
     return info.absoluteFilePath() + QLatin1Char('|') + QString::number(info.size()) + QLatin1Char('|') +
            QString::number(info.lastModified().toMSecsSinceEpoch()) + QLatin1Char('|') + focus_->floorId() +
-           QLatin1Char('|') + QString::number(*ppm, 'g', 17);
+           QLatin1Char('|') + QString::number(*ppm, 'g', 17) + QLatin1Char('|') +
+           QString::fromStdString(planFingerprintNow());
 }
 
 // Draws the building from above for the plan overlay, when the overlay is on and there is a built FBX. A floor

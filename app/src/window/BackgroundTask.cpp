@@ -43,6 +43,9 @@ bool BackgroundTask::start(Work work)
             result = work(token, report);
         } catch (const std::exception&) {
             result = QVariant();
+        } catch (...) {
+            // Anything else thrown on this thread would end the program, so it ends the task with no result.
+            result = QVariant();
         }
         const bool cancelled = token.stop_requested();
         QMetaObject::invokeMethod(

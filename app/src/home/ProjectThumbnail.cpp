@@ -5,6 +5,7 @@
 
 #include <QImageReader>
 #include <QPainter>
+#include <QSaveFile>
 
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/Settings.h>
@@ -56,7 +57,9 @@ bool writeRecentThumbnail(const std::filesystem::path& projectFolder)
     return writeRecentThumbnail(projectFolder, load.project.plan, reader.read());
 }
 
-// Draws the picture from what is in memory and saves it as a PNG under the settings folder.
+// Draws the picture from what is in memory and saves it as a PNG under the settings folder. The save writes a
+// temporary file and swaps it in, so the home screen and a project save drawing the same picture at once never
+// leave a half written file.
 bool writeRecentThumbnail(const std::filesystem::path& projectFolder, const plynth::Plan& plan, const QImage& planImage)
 {
     const QImage thumb = renderProjectThumbnail(plan, planImage, 320);
@@ -65,7 +68,10 @@ bool writeRecentThumbnail(const std::filesystem::path& projectFolder, const plyn
     const std::filesystem::path file = plynth::recentThumbnailPath(projectFolder);
     std::error_code ignored;
     std::filesystem::create_directories(file.parent_path(), ignored);
-    return thumb.save(QString::fromStdWString(file.wstring()), "PNG");
+    QSaveFile out(QString::fromStdWString(file.wstring()));
+    if (!out.open(QIODevice::WriteOnly) || !thumb.save(&out, "PNG"))
+        return false;
+    return out.commit();
 }
 
 }
