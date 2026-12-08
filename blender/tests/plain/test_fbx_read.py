@@ -7,6 +7,12 @@ import tempfile
 import unittest
 import zlib
 
+# The reader needs numpy, which Blender's own Python has.
+try:
+    import numpy  # noqa: F401
+except ImportError:
+    raise unittest.SkipTest("numpy is not installed")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULE = os.path.normpath(os.path.join(HERE, "..", "..", "plynth", "exporters", "fbx_read.py"))
 
