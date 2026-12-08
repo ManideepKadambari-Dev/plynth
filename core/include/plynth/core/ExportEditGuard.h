@@ -118,6 +118,8 @@ public:
     ExportEditResult setStarterLevel(SessionTime now, bool enabled);
     // The same for the license report switch.
     ExportEditResult setLicenses(SessionTime now, bool enabled);
+    // The same for the file format and embedded textures of a plain export.
+    ExportEditResult setPlain(SessionTime now, const PlainExportOptions& plain);
 
     // Runs repairExportOptions after the same checks of session, lock and ticket, in every mode, and reads the
     // session again right before it. Only a file that was shown as unreadable and still is gets repaired.

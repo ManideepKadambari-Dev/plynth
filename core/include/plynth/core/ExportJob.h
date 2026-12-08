@@ -200,8 +200,9 @@ using Json = nlohmann::ordered_json;
 //                   for furniture whose UVs overlap (building surfaces tile on purpose, so they are not
 //                   checked for overlap)
 //   texel_density   "Texture sharpness": pixels per metre of each material's base color on the surfaces it
-//                   covers; warning below low_texel_density or below texel_warning_ratio of the median, fail
-//                   below texel_fail_ratio of the median; constant images (kConstantMapSize) are skipped
+//                   covers; warning below low_texel_density, below texel_warning_ratio of the median, and
+//                   also (worded as far blurrier) below texel_fail_ratio of the median; it never fails;
+//                   constant images (kConstantMapSize) are skipped
 //                   (part slot copies count as their shared slot, plynth_base_slot, so the median is the same as
 //                   before)
 //   triangles       "Triangle counts": fail for a mesh with no triangles; warning above object_triangles for

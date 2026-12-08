@@ -393,7 +393,13 @@ def image_file(ctx, image, blend_folder):
             return None
         return target
     path = bpy.path.abspath(image.filepath, start=blend_folder)
-    return path if os.path.isfile(path) else None
+    if os.path.isfile(path):
+        return path
+    # The stored path is gone: look for the file by name under the import's search folders. Imported here
+    # because the cleanup package loads the materials package itself.
+    from ...cleanup.collect_textures import find_texture
+    found, _ = find_texture(image.filepath, ctx.state.get("search_folders", []))
+    return found
 
 
 # Returns the image file of an image texture node that is used as it is: no vector input, flat projection,

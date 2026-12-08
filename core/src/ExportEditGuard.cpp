@@ -355,6 +355,22 @@ ExportEditResult ExportEditGuard::setLicenses(SessionTime now, bool enabled)
     return {ExportEditDecision::Allowed, writeExportOptions(d.folder, read.options)};
 }
 
+// Sets the file format and embedded textures of a plain export, with the same rules as the gameplay switch.
+ExportEditResult ExportEditGuard::setPlain(SessionTime now, const PlainExportOptions& plain)
+{
+    State& d = *d_;
+    if (d.folder.empty()) return d.refuse(ExportEditDecision::ChangedOutside, kNoProjectText);
+    d.lookForSession(now);
+    if (d.sessionLock) return d.refuseLocked();
+
+    ExportOptionsRead read = readExportOptions(d.folder);
+    if (!read.status.ok()) return {ExportEditDecision::Allowed, read.status};
+    if (read.options.plain == plain) return {};
+    read.options.plain = plain;
+    if (d.lookForSession(now)) return d.refuseLocked();
+    return {ExportEditDecision::Allowed, writeExportOptions(d.folder, read.options)};
+}
+
 // Replaces the unreadable options file the person was asked about, or refuses.
 ExportEditResult ExportEditGuard::repair(ExportEditTicket ticket, SessionTime now)
 {

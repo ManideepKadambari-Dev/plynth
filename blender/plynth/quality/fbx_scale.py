@@ -1,3 +1,4 @@
+import os
 import re
 
 import bpy
@@ -45,17 +46,32 @@ def add_light_stand_ins():
     return added
 
 
+# Returns the exporter id of a written file: the one the entry names, else the one whose extension the file has.
+def format_of(entry):
+    if entry.get("format"):
+        return entry["format"]
+    extension = os.path.splitext(entry["path"])[1].lower()
+    for exporter_id, exporter in EXPORTERS.all():
+        if exporter.extension == extension:
+            return exporter_id
+    return "fbx"
+
+
 # Reads one written file back, next to the scene, and returns (mesh and light objects, walls bounds or None,
-# bounds of every mesh by its name). The objects are the ones the import added.
+# bounds of every mesh by its name). The objects are the ones the import added. A GLB file goes through the glTF
+# importer, every other file through the FBX importer.
 def read_back(entry, walls):
     before = snapshot()
     known = set(before["objects"])
-    stand_ins = add_light_stand_ins()
-    try:
-        bpy.ops.import_scene.fbx(filepath=entry["path"])
-    finally:
-        for group in stand_ins:
-            del group.cast_shadow
+    if format_of(entry) == "glb":
+        bpy.ops.import_scene.gltf(filepath=entry["path"])
+    else:
+        stand_ins = add_light_stand_ins()
+        try:
+            bpy.ops.import_scene.fbx(filepath=entry["path"])
+        finally:
+            for group in stand_ins:
+                del group.cast_shadow
     bpy.context.view_layer.update()
     added = [o for o in bpy.data.objects if o.name not in known and o.type in ("MESH", "LIGHT")]
     found = [o for o in added if o.type == "MESH" and base_name(o.name) in walls]
@@ -70,7 +86,7 @@ def read_back(entry, walls):
 # or None when the exporter has no inspect or it cannot read the file. The bounds are the ones the import would
 # give, so the answer is the same.
 def read_inspected(entry, walls):
-    exporter = EXPORTERS.get(entry.get("format") or "fbx")
+    exporter = EXPORTERS.get(format_of(entry))
     if exporter is None or exporter.inspect is None:
         return None
     found = exporter.inspect(entry["path"])
