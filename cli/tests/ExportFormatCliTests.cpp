@@ -1,0 +1,118 @@
+#include "FakeBlender.h"
+#include "SampleProject.h"
+#include "SettingsGuard.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+using plynth::cli::kExitOk;
+using plynth::cli::testing::errorCode;
+using plynth::cli::testing::installFakeBlender;
+using plynth::cli::testing::Outcome;
+using plynth::cli::testing::readFile;
+using plynth::cli::testing::Sample;
+using plynth::cli::testing::utf8;
+
+namespace {
+
+// Clears the settings file when a test starts and when it ends.
+struct FormatSettingsReset {
+    FormatSettingsReset() { plynth::cli::testing::removeSettingsFileSafely(); }
+    ~FormatSettingsReset() { plynth::cli::testing::removeSettingsFileSafely(); }
+};
+
+// A built square room with a fake Blender, ready to export.
+struct FormatSample {
+    explicit FormatSample(const std::string& name) : sample(name) {
+        sample.drawRoomSquare();
+        fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
+        REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
+    }
+
+    // Runs export on the project with the fake Blender and any extra options.
+    Outcome exportWith(std::vector<std::string> extra = {}) const {
+        std::vector<std::string> args = {"export", "--blender", utf8(fake)};
+        args.insert(args.end(), extra.begin(), extra.end());
+        return sample.run(args);
+    }
+
+    fs::path exportFolder() const { return sample.folder / "export"; }
+
+    FormatSettingsReset reset;
+    Sample sample;
+    fs::path fake;
+};
+
+}
+
+TEST_CASE("export --format glb writes GLB files with the textures inside and says so", "[cli][export][exportformat]") {
+    FormatSample flat("export-format-glb");
+    const auto outcome = flat.exportWith({"--format", "glb"});
+    REQUIRE(outcome.exitCode == kExitOk);
+    const auto& result = outcome.answer.at("result");
+    CHECK(result.at("file_format") == "glb");
+    CHECK(result.at("embedded") == true);
+    CHECK_FALSE(result.at("format_notes").empty());
+    CHECK(result.at("outputs").at("files").at(0).at("file").get<std::string>().ends_with(".glb"));
+    CHECK_FALSE(fs::exists(flat.exportFolder() / "Textures"));
+
+    // The saved choice did not change: the next export is FBX again.
+    const auto again = flat.exportWith();
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK_FALSE(again.answer.at("result").contains("file_format"));
+}
+
+TEST_CASE("export --embed-textures puts the textures inside the FBX", "[cli][export][exportformat]") {
+    FormatSample flat("export-format-embed");
+    const auto outcome = flat.exportWith({"--embed-textures"});
+    REQUIRE(outcome.exitCode == kExitOk);
+    CHECK(outcome.answer.at("result").at("embedded") == true);
+    CHECK_FALSE(fs::exists(flat.exportFolder() / "Textures"));
+}
+
+TEST_CASE("export format shows and saves the plain export's file format", "[cli][export][exportformat]") {
+    FormatSample flat("export-format-saved");
+    const auto shown = flat.sample.run({"export", "format"});
+    REQUIRE(shown.exitCode == kExitOk);
+    CHECK(shown.answer.at("result").at("format") == "fbx");
+    CHECK(shown.answer.at("result").at("embedded") == false);
+    CHECK(shown.answer.at("result").at("formats").size() >= 2);
+
+    const auto saved = flat.sample.run({"export", "format", "glb"});
+    REQUIRE(saved.exitCode == kExitOk);
+    CHECK(saved.answer.at("result").at("format") == "glb");
+    CHECK(saved.answer.at("result").at("embedded") == true);
+    const nlohmann::json file = nlohmann::json::parse(readFile(flat.sample.folder / "export-options.json"));
+    CHECK(file.at("plain").at("format") == "glb");
+
+    const auto outcome = flat.exportWith();
+    REQUIRE(outcome.exitCode == kExitOk);
+    CHECK(outcome.answer.at("result").at("file_format") == "glb");
+
+    const auto embed = flat.sample.run({"export", "format", "fbx", "--embed-textures", "on"});
+    REQUIRE(embed.exitCode == kExitOk);
+    CHECK(embed.answer.at("result").at("embed_textures") == true);
+    const auto back = flat.sample.run({"export", "format", "--embed-textures", "off"});
+    REQUIRE(back.exitCode == kExitOk);
+    CHECK(back.answer.at("result").at("format") == "fbx");
+    CHECK(back.answer.at("result").at("embed_textures") == false);
+}
+
+TEST_CASE("an unknown format or a bad --embed-textures word is refused", "[cli][export][exportformat]") {
+    FormatSample flat("export-format-bad");
+    const auto unknown = flat.exportWith({"--format", "obj"});
+    CHECK(unknown.exitCode != kExitOk);
+    CHECK(errorCode(unknown) == "bad_arguments");
+    const auto saved = flat.sample.run({"export", "format", "obj"});
+    CHECK(errorCode(saved) == "bad_arguments");
+    const auto word = flat.sample.run({"export", "format", "--embed-textures", "maybe"});
+    CHECK(errorCode(word) == "bad_arguments");
+    const auto elsewhere = flat.sample.run({"export", "report", "--format", "glb"});
+    CHECK(errorCode(elsewhere) == "bad_arguments");
+}
