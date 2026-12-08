@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <sstream>
@@ -107,6 +109,42 @@ ErrorCode errorCodeFromName(std::string_view name)
         if (errorCodeName(code) == name) return code;
     }
     return ErrorCode::None;
+}
+
+// How long one look for editors lasts when the run knows which editor it wants.
+constexpr std::chrono::milliseconds kEditorLookSlice{250};
+
+// Looks for editors for at most wait. When wanted is given, it looks in short slices and stops as soon as an
+// editor with a project that wanted accepts has answered, instead of always waiting the whole time (issue 175).
+// A link whose look returns well before its slice has said all it will, so it is asked once.
+EngineEditorSearch findEditorsUntil(const EngineLink& link, std::chrono::milliseconds wait, std::stop_token stop,
+                                    const std::function<bool(const EngineEditor&)>& wanted)
+{
+    if (!wanted) return link.findEditors(wait, stop);
+    using Clock = std::chrono::steady_clock;
+    const auto deadline = Clock::now() + wait;
+    EngineEditorSearch all;
+    while (true) {
+        const auto now = Clock::now();
+        if (now >= deadline) break;
+        const auto slice = std::min<std::chrono::milliseconds>(kEditorLookSlice, std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now));
+        const auto started = Clock::now();
+        EngineEditorSearch found = link.findEditors(slice, stop);
+        const auto took = Clock::now() - started;
+        if (!found.status.ok()) {
+            found.editors.insert(found.editors.begin(), all.editors.begin(), all.editors.end());
+            return found;
+        }
+        bool done = false;
+        for (EngineEditor& e : found.editors) {
+            const bool known = std::any_of(all.editors.begin(), all.editors.end(), [&](const EngineEditor& seen) { return seen.id == e.id; });
+            if (known) continue;
+            if ((!e.target.projectName.empty() || !e.target.projectRoot.empty()) && wanted(e)) done = true;
+            all.editors.push_back(std::move(e));
+        }
+        if (done || took < slice / 2) break;
+    }
+    return all;
 }
 
 // The editors a link can deliver into: those with a project open.
@@ -378,7 +416,13 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     if (request.sync && !options.target) return skip("This building is not linked to " + name + " yet, so it was not updated.");
 
     progress(EngineLinkStage::Finding, "Looking for " + name + ".");
-    const EngineEditorSearch search = link->findEditors(request.sync ? kSyncEditorWait : kSendEditorWait, stop);
+    const auto wanted = [&](const EngineEditor& e) {
+        if (!request.editor.empty()) return e.id == request.editor;
+        return options.target.has_value() && sameTarget(*options.target, e.target);
+    };
+    const bool knowsWhich = !request.editor.empty() || options.target.has_value();
+    const EngineEditorSearch search =
+        findEditorsUntil(*link, request.sync ? kSyncEditorWait : kSendEditorWait, stop, knowsWhich ? std::function<bool(const EngineEditor&)>(wanted) : nullptr);
     if (search.status.code == ErrorCode::Cancelled || stop.stop_requested()) {
         report.status = fail(ErrorCode::Cancelled, "The link was stopped.");
         return finish();
