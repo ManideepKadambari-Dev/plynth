@@ -44,6 +44,23 @@ HandlerState& state()
 
 std::atomic_flag handling = ATOMIC_FLAG_INIT;
 
+// The crash a helper thread writes the files for. A crashing thread may have no stack left (a stack overflow),
+// so the dump is written from a thread made when the handler was installed.
+struct PendingCrash {
+    EXCEPTION_POINTERS* pointers = nullptr;
+    const char* reason = "";
+    DWORD threadId = 0;
+    DWORD writerId = 0;
+    HANDLE start = nullptr;
+    HANDLE done = nullptr;
+};
+
+PendingCrash& pending()
+{
+    static PendingCrash p;
+    return p;
+}
+
 // Writes UTF-8 text to an open file.
 void writeText(HANDLE file, const std::string& text)
 {
@@ -81,10 +98,9 @@ std::wstring freeBaseName(const SYSTEMTIME& now)
     return base;
 }
 
-// Writes the minidump and the text file, prints the path for the CLI, and returns.
-void writeCrashFiles(EXCEPTION_POINTERS* pointers, const std::string& reason)
+// Writes the minidump and the text file for the crash of the given thread and prints the path for the CLI.
+void writeCrashFilesNow(EXCEPTION_POINTERS* pointers, const std::string& reason, DWORD threadId)
 {
-    if (handling.test_and_set()) return;
     const HandlerState& s = state();
     if (s.folder.empty()) return;
     CreateDirectoryW(s.folder.substr(0, s.folder.find_last_of(L'\\')).c_str(), nullptr);
@@ -102,7 +118,7 @@ void writeCrashFiles(EXCEPTION_POINTERS* pointers, const std::string& reason)
                                   nullptr);
         if (dump != INVALID_HANDLE_VALUE) {
             MINIDUMP_EXCEPTION_INFORMATION info{};
-            info.ThreadId = GetCurrentThreadId();
+            info.ThreadId = threadId;
             info.ExceptionPointers = pointers;
             info.ClientPointers = FALSE;
             const auto type =
@@ -146,8 +162,39 @@ void writeCrashFiles(EXCEPTION_POINTERS* pointers, const std::string& reason)
     }
 }
 
+// Waits for a crash and writes its files, on its own thread with a full stack.
+DWORD WINAPI crashWriterThread(void*)
+{
+    PendingCrash& p = pending();
+    WaitForSingleObject(p.start, INFINITE);
+    writeCrashFilesNow(p.pointers, p.reason, p.threadId);
+    SetEvent(p.done);
+    return 0;
+}
+
+// Writes the crash files once per process. The first crashing thread hands the work to the helper thread and waits;
+// any later crashing thread waits for good, so it cannot end the process while the files are being written.
+void writeCrashFiles(EXCEPTION_POINTERS* pointers, const char* reason)
+{
+    // A crash while the files are being written lets the process end instead of waiting on itself.
+    if (pending().writerId != 0 && GetCurrentThreadId() == pending().writerId) return;
+    if (handling.test_and_set()) {
+        Sleep(INFINITE);
+    }
+    PendingCrash& p = pending();
+    if (p.start && p.done) {
+        p.pointers = pointers;
+        p.reason = reason;
+        p.threadId = GetCurrentThreadId();
+        SetEvent(p.start);
+        WaitForSingleObject(p.done, INFINITE);
+        return;
+    }
+    writeCrashFilesNow(pointers, reason, GetCurrentThreadId());
+}
+
 // Writes the crash files for a crash that came without exception details, using the current thread's state.
-void writeCrashHere(const std::string& reason)
+void writeCrashHere(const char* reason)
 {
     CONTEXT context{};
     RtlCaptureContext(&context);
@@ -187,7 +234,7 @@ void onTerminate()
             reason = "an error the program did not catch";
         }
     }
-    writeCrashHere(reason);
+    writeCrashHere(reason.c_str());
     endProcess();
 }
 
@@ -239,6 +286,20 @@ void installCrashHandler(std::string_view program, std::string_view version)
     _set_invalid_parameter_handler(onInvalidParameter);
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
     std::signal(SIGABRT, onAbort);
+
+    PendingCrash& p = pending();
+    if (!p.start) {
+        p.start = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        p.done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        HANDLE writer = (p.start && p.done) ? CreateThread(nullptr, 0, crashWriterThread, nullptr, 0, &p.writerId) : nullptr;
+        if (writer) {
+            CloseHandle(writer);
+        } else {
+            if (p.start) CloseHandle(p.start);
+            if (p.done) CloseHandle(p.done);
+            p.start = p.done = nullptr;
+        }
+    }
 }
 
 }
