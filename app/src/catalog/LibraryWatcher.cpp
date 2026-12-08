@@ -4,6 +4,8 @@
 #include "LibraryHost.h"
 #include "materials/MaterialImportQueue.h"
 #include "materials/MaterialRefresher.h"
+#include "window/BackgroundTask.h"
+#include "window/WindowWork.h"
 
 #include <plynth/core/catalog/AssetImport.h>
 #include <plynth/core/catalog/MaterialImport.h>
@@ -14,6 +16,8 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QTimer>
+
+#include <memory>
 
 namespace plynth::app {
 
@@ -29,19 +33,25 @@ QString toQt(const std::filesystem::path& path)
     return QString::fromStdWString(path.wstring());
 }
 
-// Adds up the size of a file, or of every file in a folder.
-qint64 totalBytes(const QString& path)
+// Adds up the size of a file, or of every file in a folder. Stops early when asked to.
+qint64 totalBytes(const QString& path, const std::stop_token& stop)
 {
     const QFileInfo info(path);
     if (!info.isDir())
         return info.size();
     qint64 total = 0;
     QDirIterator it(path, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
+    while (it.hasNext() && !stop.stop_requested()) {
         it.next();
         total += it.fileInfo().size();
     }
     return total;
+}
+
+// The same library, so a result that comes back after the library changed is not used.
+bool sameLibrary(const plynth::LibraryPaths& a, const plynth::LibraryPaths& b)
+{
+    return a.root == b.root;
 }
 
 }
@@ -62,6 +72,10 @@ LibraryWatcher::LibraryWatcher(LibraryHost& host, ImportQueue& queue, QObject* p
     materialsTimer_->setSingleShot(true);
     materialsTimer_->setInterval(kSettleMs);
     connect(materialsTimer_, &QTimer::timeout, this, [this]() { rescanMaterials(false); });
+    // The inbox poll is not named in the running work list: it runs every second and ends at once when stopped.
+    inboxTask_ = new BackgroundTask(nullptr, tr("Library inbox check"), this);
+    rescanTask_ = new BackgroundTask(windowWork(), tr("Library rescan"), this);
+    materialsTask_ = new BackgroundTask(windowWork(), tr("Materials rescan"), this);
 
     connect(watcher_, &QFileSystemWatcher::directoryChanged, this, [this](const QString& path) {
         if (!active_ || !host_.hasLibrary())
@@ -121,29 +135,59 @@ void LibraryWatcher::follow()
     inboxTimer_->start();
 }
 
-// Queues every inbox entry whose size has not changed for two seconds.
+// Lists the inbox entries and measures their sizes on a worker thread. A poll that comes while the last one still
+// measures is skipped.
 void LibraryWatcher::checkInbox()
 {
     if (!active_ || !host_.hasLibrary()) {
         inboxTimer_->stop();
         return;
     }
-    std::vector<std::filesystem::path> entries = plynth::inboxEntries(host_.paths());
-    const size_t assetEntries = entries.size();
-    if (materialQueue_ != nullptr) {
-        const std::vector<std::filesystem::path> more = plynth::materialInboxEntries(host_.paths());
-        entries.insert(entries.end(), more.begin(), more.end());
-    }
+    if (inboxTask_->running())
+        return;
+    const plynth::LibraryPaths paths = host_.paths();
+    const bool withMaterials = materialQueue_ != nullptr;
+    auto sizes = std::make_shared<InboxSizes>();
+    auto assetCount = std::make_shared<std::size_t>(0);
+    connect(
+        inboxTask_, &BackgroundTask::finished, this,
+        [this, paths, sizes, assetCount](const QVariant&, bool cancelled) {
+            if (cancelled || !active_ || !host_.hasLibrary() || !sameLibrary(paths, host_.paths()))
+                return;
+            useInboxSizes(*sizes, *assetCount);
+        },
+        Qt::SingleShotConnection);
+    inboxTask_->start([paths, withMaterials, sizes, assetCount](std::stop_token stop,
+                                                                const std::function<void(const QString&, int)>&) {
+        std::vector<std::filesystem::path> entries = plynth::inboxEntries(paths);
+        *assetCount = entries.size();
+        if (withMaterials) {
+            const std::vector<std::filesystem::path> more = plynth::materialInboxEntries(paths);
+            entries.insert(entries.end(), more.begin(), more.end());
+        }
+        for (const std::filesystem::path& entry : entries) {
+            if (stop.stop_requested())
+                break;
+            sizes->emplace_back(entry, totalBytes(toQt(entry), stop));
+        }
+        return QVariant(true);
+    });
+}
+
+// Queues every inbox entry whose size has not changed for two seconds.
+void LibraryWatcher::useInboxSizes(const InboxSizes& entries, std::size_t assetEntries)
+{
     QSet<QString> present;
     const QDateTime now = QDateTime::currentDateTime();
     size_t index = 0;
-    for (const std::filesystem::path& entry : entries) {
+    for (const auto& [entry, bytes] : entries) {
         const bool forMaterials = index++ >= assetEntries;
+        if (forMaterials && materialQueue_ == nullptr)
+            continue;
         const QString path = toQt(entry);
         present.insert(path);
         if (queued_.contains(path) || (forMaterials ? materialQueue_->hasEntry(path) : queue_.hasEntry(path)))
             continue;
-        const qint64 bytes = totalBytes(path);
         Seen& seen = seen_[path];
         if (seen.bytes != bytes) {
             seen.bytes = bytes;
@@ -168,12 +212,47 @@ void LibraryWatcher::checkInbox()
         inboxTimer_->start();
 }
 
-// Rebuilds the index from items/ and queues a render for each changed asset.blend.
+// Rebuilds the index from items/ on a worker thread with its own catalog connection, then queues a render for
+// each changed asset.blend. A rescan asked for while one runs follows when it ends.
 void LibraryWatcher::rescan(bool announce)
 {
     if (!host_.hasLibrary())
         return;
-    const plynth::RescanReport report = host_.catalog()->rescan();
+    if (rescanTask_->running()) {
+        rescanAgain_ = true;
+        rescanAnnounce_ = rescanAnnounce_ || announce;
+        return;
+    }
+    const plynth::LibraryPaths paths = host_.paths();
+    auto found = std::make_shared<plynth::RescanReport>();
+    auto opened = std::make_shared<bool>(false);
+    connect(
+        rescanTask_, &BackgroundTask::finished, this,
+        [this, paths, found, opened, announce](const QVariant&, bool) {
+            if (*opened && host_.hasLibrary() && sameLibrary(paths, host_.paths()))
+                useRescan(*found, announce);
+            if (rescanAgain_) {
+                const bool again = rescanAnnounce_;
+                rescanAgain_ = false;
+                rescanAnnounce_ = false;
+                rescan(again);
+            }
+        },
+        Qt::SingleShotConnection);
+    rescanTask_->start([paths, found, opened](std::stop_token, const std::function<void(const QString&, int)>&) {
+        plynth::Status status;
+        const std::unique_ptr<plynth::AssetCatalog> catalog = plynth::AssetCatalog::open(paths, status);
+        if (!catalog)
+            return QVariant(false);
+        *found = catalog->rescan();
+        *opened = true;
+        return QVariant(true);
+    });
+}
+
+// Queues a render for each changed asset.blend the rescan found and tells the views.
+void LibraryWatcher::useRescan(const plynth::RescanReport& report, bool announce)
+{
     bool changed = report.added + report.updated + report.removed > 0;
     for (const std::string& id : report.needsRefresh) {
         const std::optional<plynth::AssetRecord> record = host_.catalog()->asset(id);
@@ -192,18 +271,51 @@ void LibraryWatcher::rescan(bool announce)
                      .arg(report.needsRefresh.size()));
 }
 
-// Rebuilds the materials index from items/ as "plynth materials rescan" does, and queues a refresh for each
-// material that needs one. The renders run in the refresher, one by one on its worker thread, so the window
-// does not wait for Blender.
+// Rebuilds the materials index from items/ as "plynth materials rescan" does, on a worker thread with its own
+// catalog connection, and queues a refresh for each material that needs one. The renders run in the refresher,
+// one by one on its worker thread, so the window does not wait for Blender.
 void LibraryWatcher::rescanMaterials(bool announce)
 {
     if (!host_.hasLibrary() || host_.materialCatalog() == nullptr)
         return;
+    if (materialsTask_->running()) {
+        materialsAgain_ = true;
+        materialsAnnounce_ = materialsAnnounce_ || announce;
+        return;
+    }
     plynth::ImportContext context;
     context.library = host_.paths();
     context.settings = host_.settings();
-    const plynth::MaterialRescanResult rescanned = plynth::rescanMaterials(*host_.materialCatalog(), context, false);
-    const plynth::RescanReport& report = rescanned.report;
+    auto found = std::make_shared<plynth::RescanReport>();
+    auto opened = std::make_shared<bool>(false);
+    const plynth::LibraryPaths paths = host_.paths();
+    connect(
+        materialsTask_, &BackgroundTask::finished, this,
+        [this, paths, found, opened, announce](const QVariant&, bool) {
+            if (*opened && host_.hasLibrary() && sameLibrary(paths, host_.paths()))
+                useMaterialsRescan(*found, announce);
+            if (materialsAgain_) {
+                const bool again = materialsAnnounce_;
+                materialsAgain_ = false;
+                materialsAnnounce_ = false;
+                rescanMaterials(again);
+            }
+        },
+        Qt::SingleShotConnection);
+    materialsTask_->start([context, found, opened](std::stop_token, const std::function<void(const QString&, int)>&) {
+        plynth::Status status;
+        const std::unique_ptr<plynth::MaterialCatalog> catalog = plynth::openMaterialCatalog(context.library, status);
+        if (!catalog)
+            return QVariant(false);
+        *found = plynth::rescanMaterials(*catalog, context, false).report;
+        *opened = true;
+        return QVariant(true);
+    });
+}
+
+// Queues a refresh for each material the rescan found changed and tells the views.
+void LibraryWatcher::useMaterialsRescan(const plynth::RescanReport& report, bool announce)
+{
     bool changed = report.added + report.updated + report.removed > 0;
     for (const std::string& id : report.needsRefresh) {
         if (materialRefresher_ != nullptr)
