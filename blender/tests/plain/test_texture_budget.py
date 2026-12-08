@@ -195,6 +195,12 @@ class PackTests(unittest.TestCase):
         plain = tb.file_entry("T_Oak_Normal.png", 4096, 4096, 4096, 4096, 1200, (), 99)
         self.assertNotIn("source_pixels", plain)
 
+    # A one colour picture written as 4 by 4 keeps its source size and says it is one colour; others say nothing.
+    def test_constant_entry(self):
+        entry = tb.file_entry("Oak_Roughness.png", 4, 4, 2048, 2048, 83, constant=True)
+        self.assertEqual((entry["width"], entry["source_width"], entry["constant"]), (4, 2048, True))
+        self.assertNotIn("constant", tb.file_entry("Oak_Normal.png", 2048, 2048, 2048, 2048, 1200))
+
 
 class LosslessPackTests(unittest.TestCase):
     # Makes a plane of every 8 bit value (or a spread of 16 bit ones) as Blender gives them: floats 0 to 1.

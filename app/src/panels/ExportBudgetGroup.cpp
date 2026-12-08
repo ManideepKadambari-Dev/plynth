@@ -428,7 +428,7 @@ void ExportBudgetList::rebuild()
             const plynth::ExportTextureOutput& tex = r.textures[static_cast<size_t>(i)];
             QString size = QStringLiteral("%1 x %2").arg(tex.width).arg(tex.height);
             QString tip = tr("Written at %1 by %2 pixels").arg(tex.width).arg(tex.height);
-            const bool reduced = tex.sourceWidth > 0 && (tex.width < tex.sourceWidth || tex.height < tex.sourceHeight);
+            const bool reduced = !tex.constant && tex.sourceWidth > 0 && (tex.width < tex.sourceWidth || tex.height < tex.sourceHeight);
             const bool resized = tex.sourceWidth > 0 && (tex.sourceWidth != tex.width || tex.sourceHeight != tex.height);
             if (reduced) {
                 size += tr(", reduced from %1 x %2").arg(tex.sourceWidth).arg(tex.sourceHeight);

@@ -401,8 +401,9 @@ def finish_entry(job):
         image.filepath = target.replace("\\", "/")
         if changed:
             image.reload()
+    constant = (entry.get("lighter") or [None])[0] == "constant"
     return texture_budget.file_entry(entry["name"], size[0], size[1], source[0], source[1],
-                                     os.path.getsize(target), job["packed"], entry.get("source_pixels", 0))
+                                     os.path.getsize(target), job["packed"], entry.get("source_pixels", 0), constant)
 
 
 # Writes one plan entry into the textures folder at once (start_entry, then its encoding, then finish_entry).

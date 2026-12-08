@@ -146,6 +146,7 @@ struct ExportTextureOutput {
     std::vector<std::string> packed; // for a packed image the channels in R, G, B order:
                                      // {"occlusion", "roughness", "metallic"}; empty otherwise
     long long packedSourcePixels = 0; // for a packed image the pixels of the separate maps it holds; 0 otherwise
+    bool constant = false;            // issue 182: one colour written as a 4 by 4 picture, not made smaller by a cap
 
     bool operator==(const ExportTextureOutput&) const = default;
 };

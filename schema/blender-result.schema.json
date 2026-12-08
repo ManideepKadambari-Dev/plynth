@@ -564,7 +564,8 @@
               "source_height": { "type": "integer", "minimum": 0 },
               "bytes": { "type": "integer", "minimum": 0 },
               "packed": { "description": "For a packed image the channels in R, G, B order; empty otherwise.", "type": "array", "items": { "enum": ["occlusion", "roughness", "metallic"] } },
-              "source_pixels": { "description": "Only on a packed image: the pixels of the separate maps it holds, each at its own size.", "type": "integer", "minimum": 0 }
+              "source_pixels": { "description": "Only on a packed image: the pixels of the separate maps it holds, each at its own size.", "type": "integer", "minimum": 0 },
+              "constant": { "description": "Only on a picture of one colour written as a 4 by 4 PNG: a lossless cut, never counted as made smaller by a cap.", "const": true }
             }
           }
         },

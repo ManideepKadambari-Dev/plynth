@@ -282,10 +282,14 @@ def write_orm(target, sources, constants, width, height):
 
 
 # Returns the entry of the result's texture_files for one written file. source_pixels is given for a packed
-# image only: the pixels of the separate maps it holds.
-def file_entry(name, width, height, source_width, source_height, size_bytes, packed=(), source_pixels=0):
+# image only: the pixels of the separate maps it holds. constant marks a picture of one colour written as a 4 by 4
+# PNG (issue 182), a lossless cut and not a cap, so the budget never counts it as made smaller.
+def file_entry(name, width, height, source_width, source_height, size_bytes, packed=(), source_pixels=0,
+               constant=False):
     entry = {"file": name, "width": int(width), "height": int(height), "source_width": int(source_width),
              "source_height": int(source_height), "bytes": int(size_bytes), "packed": list(packed)}
     if packed and source_pixels:
         entry["source_pixels"] = int(source_pixels)
+    if constant:
+        entry["constant"] = True
     return entry

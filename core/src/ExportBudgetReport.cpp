@@ -66,12 +66,13 @@ long long textureMemoryBytes(long long pixels)
     return pixels * 4 + (pixels * 4) / 3;
 }
 
-// The textures written smaller than their source.
+// The textures a cap wrote smaller than their source. A one colour picture written as 4 by 4 is a lossless cut
+// and is left out.
 std::vector<ExportTextureReduction> reducedTextures(const ExportBudgetReport& report)
 {
     std::vector<ExportTextureReduction> out;
     for (const ExportTextureOutput& t : report.textures) {
-        if (t.sourceWidth <= 0 || t.sourceHeight <= 0) continue;
+        if (t.constant || t.sourceWidth <= 0 || t.sourceHeight <= 0) continue;
         if (t.width >= t.sourceWidth && t.height >= t.sourceHeight) continue;
         out.push_back({t.file, t.sourceWidth, t.sourceHeight, t.width, t.height});
     }
@@ -212,6 +213,13 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
     } else if (reduced > 1) {
         check.message += " The texture caps made " + std::to_string(reduced) + " textures smaller.";
     }
+    const auto constants = std::count_if(report.textures.begin(), report.textures.end(),
+                                         [](const ExportTextureOutput& t) { return t.constant; });
+    if (constants == 1) {
+        check.message += " 1 picture of one colour was written as 4 by 4 pixels, with nothing lost.";
+    } else if (constants > 1) {
+        check.message += " " + std::to_string(constants) + " pictures of one colour were written as 4 by 4 pixels, with nothing lost.";
+    }
     return check;
 }
 
@@ -229,6 +237,7 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
                           {"bytes", t.bytes},
                           {"packed", t.packed}};
         if (!t.packed.empty() && t.packedSourcePixels > 0) entry["source_pixels"] = t.packedSourcePixels;
+        if (t.constant) entry["constant"] = true;
         textures.push_back(std::move(entry));
     }
     Json items = Json::array();
@@ -347,6 +356,7 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
                 t.packed.push_back(channel.get<std::string>());
             }
             if (textures[i].contains("source_pixels")) t.packedSourcePixels = whole(textures[i], "source_pixels", where);
+            if (textures[i].contains("constant")) t.constant = flag(textures[i], "constant", where);
             report.textures.push_back(std::move(t));
         }
         report.textureBytes = whole(json, "texture_bytes", "/budget");
