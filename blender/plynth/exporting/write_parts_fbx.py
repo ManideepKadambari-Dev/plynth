@@ -1,8 +1,7 @@
 import os
 
-from . import Step, will_write
-from .. import exporters, scene
-from ..exporters import fbx  # noqa: F401
+from . import Step, file_format, will_write
+from .. import scene
 from ..jobs import WorkerError
 from ..registry import EXPORT_STEPS
 
@@ -10,9 +9,11 @@ ORDER = 61
 PARTS_WORD = "_Parts"
 
 
-# Returns the name of a group's file of Plynth-made parts: the group's file with _Parts before the extension.
+# Returns the name of a group's file of Plynth-made parts: the group's file with _Parts before the extension, in
+# the format of the group's file.
 def parts_file_name(group_file):
-    return os.path.splitext(group_file)[0] + PARTS_WORD + ".fbx"
+    stem, extension = os.path.splitext(group_file)
+    return stem + PARTS_WORD + (extension or ".fbx")
 
 
 # Writes the Plynth-made parts of every group into <group file stem>_Parts.fbx beside the group files, when the
@@ -31,7 +32,7 @@ def run(ctx):
         target = os.path.join(ctx.params["output_folder"], name)
         try:
             os.makedirs(ctx.params["output_folder"], exist_ok=True)
-            exporters.write_file("fbx", objects, target, "RELATIVE")
+            file_format.write(ctx.params, objects, target)
         except Exception as error:
             raise WorkerError("export_failed", "%s could not be written: %s" % (name, error))
         visible = [o for o in objects if o.get("plynth_kind") != "collision" and o.type == "MESH"]
