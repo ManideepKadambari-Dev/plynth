@@ -60,6 +60,9 @@ public:
     int sidePanelMaxWidth() const { return sidePanelMaxWidth_; }
     int toolWindowWidth() const { return toolWindowWidth_; }
     int toolWindowHeight() const { return toolWindowHeight_; }
+    // The smallest size of the main window. Content that does not fit elides, wraps or scrolls.
+    int windowMinWidth() const { return windowMinWidth_; }
+    int windowMinHeight() const { return windowMinHeight_; }
     int toolWindowNarrowWidth() const { return toolWindowNarrowWidth_; }
     int toolWindowColumnWidth() const { return toolWindowColumnWidth_; }
     int detailsMinWidth() const { return detailsMinWidth_; }
@@ -158,6 +161,8 @@ private:
     int sidePanelMaxWidth_ = 640;
     int toolWindowWidth_ = 1120;
     int toolWindowHeight_ = 760;
+    int windowMinWidth_ = 960;
+    int windowMinHeight_ = 600;
     int toolWindowNarrowWidth_ = 920;
     int toolWindowColumnWidth_ = 880;
     int detailsMinWidth_ = 360;

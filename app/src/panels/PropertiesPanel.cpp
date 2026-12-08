@@ -2412,9 +2412,14 @@ void PropertiesPanel::refresh()
     }
     pages_->setCurrentIndex(page);
     pages_->updateGeometry();
-    // The side panel opens wide enough for the shown page, so nothing in it is cut off.
-    scroll_->setMinimumWidth(paneNeededWidth(scroll_));
-    QTimer::singleShot(0, scroll_, [this]() { scroll_->setMinimumWidth(paneNeededWidth(scroll_)); });
+    // The side panel asks for the width the shown page needs, but never more than it has now: only a drag makes it
+    // wider, so a selection never widens the window (issue 196). What does not fit scrolls.
+    const auto fit = [this]() {
+        const int room = std::max(scroll_->width(), Theme::instance().sidePanelMinWidth());
+        scroll_->setMinimumWidth(std::min(paneNeededWidth(scroll_), room));
+    };
+    fit();
+    QTimer::singleShot(0, scroll_, fit);
     deleteButton_->setVisible(!selection_.isEmpty() && selection_.kind() != SelectionKind::RoofSection && !detecting && !placing);
     for (QWidget* editor : editors_)
         editor->setEnabled(!readOnly);
@@ -3031,6 +3036,12 @@ void PropertiesPanel::scrollToFinish()
     QWidget* anchor = trimGroup_->title();
     const int top = anchor->mapTo(pages_, QPoint(0, 0)).y();
     scroll_->verticalScrollBar()->setValue(top);
+}
+
+// Says whether the Variation group works out a preview now.
+bool PropertiesPanel::variationPreviewBusy() const
+{
+    return variationGroup_ != nullptr && variationGroup_->previewBusy();
 }
 
 // For checks only: lists what the seed picks and brings the Variation group to the top of the page.
