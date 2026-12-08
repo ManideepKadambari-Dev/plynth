@@ -54,6 +54,7 @@ struct ExportPanelState {
     const plynth::Project* project = nullptr;          // used only during setReport; null when there is no project
     const plynth::ExportGroupReview* review = nullptr; // as core gave it, in every mode; null without a project folder
     std::map<std::string, std::string> slotLabels;     // part slot name to its plain label from core; a missing one is worked out from the name
+    plynth::PlainExportOptions plain;                  // the saved file format of the plain export and its textures switch
 };
 
 // The Export window. Its first part is the plain FBX export for any tool: the Export and Check buttons, the
@@ -83,6 +84,9 @@ public:
     bool packOrm() const { return packOrm_; }
     // Ticks or clears the box that packs occlusion, roughness and metallic for the next export.
     void setPackOrm(bool on);
+    // Saves the plain export's file format and textures switch in the project's export options, as the format row
+    // does. The same keys as "plynth export --format" and "--embed-textures" read when they are not given.
+    void setPlainOptions(const plynth::PlainExportOptions& plain);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -117,6 +121,9 @@ private:
     void addGroups(const ExportPanelState& state);
     void addLicensesSwitch(const ExportPanelState& state);
     void addPackOrmSwitch(const ExportPanelState& state);
+    void addFormatRow(const ExportPanelState& state);
+    void addFormatReport(const plynth::ExportReport& report);
+    void addWeightReport(const plynth::ExportReport& report);
     void addLicensesReport(const plynth::ExportReport& report);
     void addGameplayReport(const plynth::ExportReport& report);
     void addLockLine();
@@ -147,6 +154,9 @@ private:
     bool refreshAsked_ = false; // a request for a new review is on its way
     QPointer<QCheckBox> licensesBox_;
     QPointer<QCheckBox> packOrmBox_;
+    QString plainError_; // why the last change of the format row was not saved; empty when it was
+    bool running_ = false;      // an export or a build runs, so the folder watcher waits
+    bool missedFolderEvent_ = false; // the folder changed while work ran
     bool packOrm_ = false; // for the next plain export only; not saved
     QPointer<QPushButton> repairButton_;
     QPointer<QLabel> lockLine_; // the guard's message where the list is not shown
