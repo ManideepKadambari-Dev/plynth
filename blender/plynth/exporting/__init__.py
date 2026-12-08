@@ -44,6 +44,12 @@ def unique_name(name, taken):
     return candidate
 
 
+# Returns the job params a scene check's answer can depend on: all but the force switch, which only decides whether
+# files are written after the checks ran. A forced export after a blocked one then reuses the blocked one's answers.
+def key_params(params):
+    return {key: value for key, value in params.items() if key != "force"}
+
+
 # Returns what a scene check's answer depends on, or None when the job keeps no cache or the check reads files that
 # change at every export: the code, the job, building.blend and the build folder beside it, the pictures the
 # textures step planned and wrote, and the Blender version.
@@ -57,7 +63,8 @@ def check_parts(ctx, check_id, check):
         for entry in ctx.state.get("texture_plan", []):
             for path in ([entry["source"]] if entry.get("source") else []) + list((entry.get("sources") or {}).values()):
                 sources.append(cache.file_part(path))
-        return [check_id, bpy.app.version_string, cache.package_part(), params, cache.file_part(params["blend_file"]),
+        return [check_id, bpy.app.version_string, cache.package_part(), key_params(params),
+                cache.file_part(params["blend_file"]),
                 cache.folder_part(os.path.dirname(params["blend_file"])), sources,
                 ctx.state.get("texture_files", []), sorted(ctx.state.get("texture_missing", []))]
     except Exception:
