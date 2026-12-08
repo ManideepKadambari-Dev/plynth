@@ -1,7 +1,7 @@
 import os
 import shutil
 
-from .. import (CHANNELS, IMAGE_SUFFIXES, ChannelPlan, Loaded, SourceEntry, names, read_size, sidecar)
+from .. import (CHANNELS, IMAGE_SUFFIXES, ChannelPlan, Loaded, SourceEntry, image_rank, names, sidecar)
 from ... import shading
 from ...importers import zip as zip_importer
 from ...jobs import WorkerError
@@ -10,6 +10,9 @@ from ...stores import fab_materials
 
 SIDECAR_NAME = "material.json"
 ALPHA_SUFFIXES = (".png", ".tga", ".tif", ".tiff", ".exr")
+# The channels a packed map may fill: the six every material lists and the height of an ORDp map.
+PACKED_CHANNELS = CHANNELS + ("height",)
+UDIM_NOT_EXACT = "UDIM tiles (only tile 1001 is used)"
 DEFAULT_VALUES = {"roughness": 0.5, "metallic": 0.0}
 
 
@@ -87,13 +90,10 @@ def load(ctx, source):
 
     sizes = {}
 
+    # Ranks an image by pixels, bits, a lossless file over a JPG and file size, reading each file once.
     def rank(path):
         if path not in sizes:
-            try:
-                width, height = read_size(path)
-            except ValueError:
-                width = height = 0
-            sizes[path] = (width * height, os.path.getsize(path))
+            sizes[path] = image_rank(path)
         return sizes[path]
 
     request_maps = {c: require_file(p, "map") for c, p in source.get("maps", {}).items()}
@@ -107,13 +107,18 @@ def load(ctx, source):
     used = set()
     plans = {}
 
-    # Takes the image of a channel by its channel word (displacement before bump), then the largest. Only
-    # images with an equal channel word are ambiguous.
+    # Takes the image of a channel by its channel word (displacement before bump), then the first UDIM tile, then
+    # the best by rank. Only images with an equal channel word that are not other UDIM tiles are ambiguous.
     def pick(channel, found):
-        best = max(found, key=lambda path: (names.word_rank(path), rank(path), path))
+        best = max(found, key=lambda path: (names.word_rank(path), names.udim_rank(path), rank(path), path))
         used.update(found)
-        if sum(1 for path in found if names.word_rank(path) == names.word_rank(best)) > 1:
+        top = (names.word_rank(best), names.udim_rank(best))
+        if sum(1 for path in found if (names.word_rank(path), names.udim_rank(path)) == top) > 1:
             ctx.warn("ambiguous_map", "Several images fit %s; used %s." % (channel, os.path.basename(best)))
+        if any(names.udim_rank(path) == 0 for path in found):
+            not_exact = ctx.state.setdefault("not_exact", [])
+            if UDIM_NOT_EXACT not in not_exact:
+                not_exact.append(UDIM_NOT_EXACT)
         return best
 
     def file_plan(channel, path, kind="file", node=None):
@@ -149,6 +154,7 @@ def load(ctx, source):
         if path is None and channel in all_values:
             plans[channel] = value_plan(channel, all_values[channel])
             continue
+        named = path is not None
         if path is None and channel in groups["channels"]:
             path = pick(channel, groups["channels"][channel])
         if path is None:
@@ -156,6 +162,10 @@ def load(ctx, source):
         kind = "file"
         if channel == "coat_normal" and normal_convention(source, side, path) == "directx":
             kind = "directx"
+        elif channel == "specular" and not named:
+            # A specular map found by its name holds the reflectance (F0); one named by material.json or the job
+            # is Plynth's own, already Principled's level.
+            kind = "specular"
         plans[channel] = file_plan(channel, path, kind, fab_materials.surface_node(channel, path, all_values))
 
     if "roughness" not in plans and groups["gloss"]:
@@ -163,8 +173,9 @@ def load(ctx, source):
     packed = max(groups["packed"], key=lambda path: (rank(path), path)) if groups["packed"] else None
     if packed is not None:
         for channel, index in names.packed_layout(packed):
-            if channel in CHANNELS and channel not in plans:
-                plans[channel] = file_plan(channel, packed, "packed", index)
+            if channel in PACKED_CHANNELS and channel not in plans:
+                plans[channel] = file_plan(channel, packed, "packed", fab_materials.packed_node(
+                    channel, index, packed, all_values))
 
     if "base_color" not in plans and side is not None and "base_color_value" in side:
         plans["base_color"] = ChannelPlan("base_color", "color", None, list(side["base_color_value"]), None)

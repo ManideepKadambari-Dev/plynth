@@ -4,6 +4,7 @@ import shutil
 import bpy
 
 from . import Step
+from ..materials import map_math
 from ..registry import CLEANUP_STEPS
 
 ORDER = 70
@@ -71,6 +72,37 @@ def free_name(name, used):
     return candidate
 
 
+# Copies the tiles of a UDIM image into the textures folder, each found by its own path or else by its name under
+# the search folders, and points the image at the copies. Returns the names written, or None when a tile is
+# missing; nothing is changed then.
+def collect_tiles(ctx, image, textures, used):
+    pattern = bpy.path.abspath(image.filepath)
+    stored = image.filepath[2:] if image.filepath.startswith("//") else image.filepath
+    found = {}
+    for tile in image.tiles:
+        path = map_math.udim_tile_path(pattern, tile.number)
+        if not os.path.isfile(path):
+            path, _ = find_texture(map_math.udim_tile_path(stored, tile.number), ctx.state["search_folders"])
+        if path is None or not os.path.isfile(path):
+            return None
+        found[tile.number] = path
+    name = os.path.basename(pattern)
+    if "<UDIM>" not in name:
+        name = map_math.udim_tile_path(name, "<UDIM>") if str(map_math.UDIM_FIRST) in name else name
+    prefix, number = "", 2
+    while any(map_math.udim_tile_path(prefix + name, n).lower() in used for n in found):
+        prefix, number = "%d_" % number, number + 1
+    os.makedirs(textures, exist_ok=True)
+    written = []
+    for tile_number, path in sorted(found.items()):
+        target = map_math.udim_tile_path(prefix + name, tile_number)
+        shutil.copyfile(path, os.path.join(textures, target))
+        written.append(target)
+    image.filepath = os.path.join(textures, prefix + name)
+    image.reload()
+    return written
+
+
 # Copies every image the model uses into textures/ beside asset.blend and links it by its full path, so it
 # still loads while the scene is unsaved; saving asset.blend makes the paths relative. Packed images are written
 # there too. Images whose file cannot be found are listed as missing.
@@ -85,6 +117,16 @@ def run(ctx):
     missing = []
     for image in bpy.data.images:
         if image.source in SKIPPED_SOURCES or image.type != "IMAGE":
+            continue
+        if image.source == "TILED" and image.packed_file is None:
+            written = collect_tiles(ctx, image, textures, used)
+            if written is None:
+                missing.append(os.path.basename(image.filepath) or image.name)
+                continue
+            for name in written:
+                used.add(name.lower())
+                if "textures/" + name not in names:
+                    names.append("textures/" + name)
             continue
         if image.packed_file is not None:
             name = free_name(packed_name(image), used)

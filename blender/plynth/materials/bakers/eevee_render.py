@@ -3,8 +3,8 @@ import time
 
 import bpy
 
-from .. import (NORMAL_CHANNELS, RGB_CHANNELS, SRGB_CHANNELS, BakerEntry, ImageMissing, is_magenta, map_entry,
-                read_pixels, to_bytes, unloadable_images, write_grey, write_png)
+from .. import (NORMAL_CHANNELS, RGB_CHANNELS, SRGB_CHANNELS, BakerEntry, ImageMissing, encode, is_magenta, map_entry,
+                map_math, read_pixels, unloadable_images, write_grey, write_png)
 from ... import thumbnail
 from ...jobs import WorkerError
 from ...registry import BAKERS
@@ -18,6 +18,9 @@ CAMERA_NAME = "plynth_bake_camera"
 # Nodes that name the UV map they read, and how many UV maps a mesh can have.
 UV_NODES = ("ShaderNodeUVMap", "ShaderNodeNormalMap", "ShaderNodeTangent")
 MAX_UV_MAPS = 8
+# Nodes a texture coordinate passes through on its way to an image, and how far back to look.
+PASS_NODES = ("NodeReroute", "ShaderNodeMapping", "ShaderNodeVectorMath")
+MAX_STEPS = 32
 
 
 # Says whether this baker can make the channel: anything that comes from a node of a Blender material.
@@ -44,10 +47,52 @@ def uv_names(material):
     return names
 
 
-# Returns the largest side in pixels of the images the nodes of a material read, looking inside node groups, or 0
-# when it reads none.
-def largest_image(material):
-    largest = 0
+# Returns how many times a Mapping or Vector Math node repeats the coordinates that pass through it, 1 when it
+# does not scale them or its scale comes from a link.
+def repeats_of(node):
+    if node.bl_idname == "ShaderNodeMapping":
+        scale = node.inputs.get("Scale")
+        if scale is None or scale.is_linked:
+            return 1.0
+        values = [abs(float(v)) for v in scale.default_value[:2]]
+        if node.vector_type == "TEXTURE":
+            return 1.0 / max(min(values), 1e-6)
+        return max(values)
+    if node.bl_idname == "ShaderNodeVectorMath":
+        if node.operation == "SCALE":
+            scale = node.inputs.get("Scale")
+            return abs(float(scale.default_value)) if scale is not None and not scale.is_linked else 1.0
+        if node.operation == "MULTIPLY":
+            free = [socket for socket in list(node.inputs)[:2] if not socket.is_linked]
+            if len(free) == 1:
+                return max(abs(float(v)) for v in free[0].default_value[:2])
+    return 1.0
+
+
+# Follows the Vector input of an image node back to where its coordinates come from. Returns (uv map, repeats):
+# the UV map name a UV Map node names (None for the mesh's own render UV map, also when nothing is linked) and
+# how many times the nodes on the way repeat the image.
+def coordinates_of(node):
+    socket = node.inputs.get("Vector")
+    repeats = 1.0
+    for _ in range(MAX_STEPS):
+        if socket is None or not socket.is_linked:
+            return None, repeats
+        source = socket.links[0].from_node
+        if source.bl_idname == "ShaderNodeUVMap":
+            return source.uv_map or None, repeats
+        if source.bl_idname not in PASS_NODES:
+            return None, repeats
+        repeats *= repeats_of(source)
+        socket = source.inputs[0] if source.bl_idname != "ShaderNodeVectorMath" else next(
+            (item for item in list(source.inputs)[:2] if item.is_linked), None)
+    return None, repeats
+
+
+# Returns (image, uv map, repeats) for every image node a material reads, looking inside node groups. uv map and
+# repeats are as coordinates_of gives them.
+def image_uses(material):
+    found = []
     seen = set()
     pending = [material.node_tree]
     while pending:
@@ -57,27 +102,36 @@ def largest_image(material):
         seen.add(tree.as_pointer())
         for node in tree.nodes:
             if node.bl_idname == "ShaderNodeTexImage" and node.image is not None:
-                largest = max(largest, int(max(node.image.size[0], node.image.size[1])))
+                uv_map, repeats = coordinates_of(node)
+                found.append((node.image, uv_map, repeats))
             elif node.bl_idname == "ShaderNodeGroup":
                 pending.append(node.node_tree)
-    return largest
+    return found
+
+
+# Returns the largest side in pixels of the images the nodes of a material read, looking inside node groups, or 0
+# when it reads none.
+def largest_image(material):
+    return max((int(max(image.size[0], image.size[1])) for image, _, _ in image_uses(material)), default=0)
+
+
+# Says whether any image a material reads has more than 8 bits, so its baked maps are kept 16 bit.
+def reads_deep_images(material):
+    return any(image.is_float for image, _, _ in image_uses(material))
 
 
 # Returns the pixels across a map baked from the material. A bake_size in the job is used as given. Without one
-# (missing or 0) the size follows the largest image the material reads, rounded up to a power of two, so a 4K
-# material stays 4K; a material that reads no image gets at least PROCEDURAL_SIZE. The size is never lowered
-# below the source and stops at MAX_SIZE.
+# (missing or 0) the size follows the images the material reads, each times the repeats its coordinates make, so
+# a 4K image tiled four times keeps its pixels per repeat, rounded up to a power of two: a 4K material stays 4K.
+# A material that reads no image gets at least PROCEDURAL_SIZE. The size is never lowered below the source and
+# stops at MAX_SIZE.
 def bake_size(ctx, material):
     given = int(ctx.params.get("bake_size") or 0)
     if given:
         return given
-    largest = largest_image(material)
-    if largest <= 0:
-        return PROCEDURAL_SIZE
-    size = MIN_SIZE
-    while size < largest and size < MAX_SIZE:
-        size *= 2
-    return size
+    sides = [(int(max(image.size[0], image.size[1])), repeats) for image, _, repeats in image_uses(material)]
+    size = map_math.tiled_size([item for item in sides if item[0] > 0], MIN_SIZE, MAX_SIZE)
+    return size or PROCEDURAL_SIZE
 
 
 # Adds an orthographic camera straight above the unit square at the origin that sees exactly that square, makes it
@@ -141,10 +195,13 @@ def emission_copy(reference, vector):
 
 
 # Sets the render up to write the emitted values untouched: no filter, one sample, no dither, and the Raw view
-# transform (Standard for base color, which is stored as sRGB). Returns the world made for it.
-def configure(size, target, channel):
+# transform (Standard for base color, which is stored as sRGB). deep writes the picture 16 bit. Returns the world
+# made for it.
+def configure(size, target, channel, deep=False):
     scene = bpy.context.scene
     thumbnail.configure_output(size, target)
+    if deep:
+        scene.render.image_settings.color_depth = "16"
     scene.view_settings.view_transform = "Standard" if channel in SRGB_CHANNELS else "Raw"
     scene.render.filter_size = 0.0
     scene.render.use_compositing = False
@@ -193,6 +250,7 @@ def check_images(reference, channel):
 # magenta.
 def bake(ctx, plan, textures):
     size = bake_size(ctx, bpy.data.materials[plan.node["material"]])
+    deep = reads_deep_images(bpy.data.materials[plan.node["material"]])
     channel = plan.channel
     check_images(plan.node, channel)
     material = emission_copy(plan.node, channel in NORMAL_CHANNELS)
@@ -202,7 +260,7 @@ def bake(ctx, plan, textures):
     started = time.monotonic()
     try:
         tile, camera = build_tile(material)
-        world = configure(size, target, channel)
+        world = configure(size, target, channel, deep)
         bpy.context.view_layer.update()
         try:
             bpy.ops.render.render(write_still=True)
@@ -222,12 +280,12 @@ def bake(ctx, plan, textures):
                            "image it cannot load." % (channel.replace("_", " "), plan.node["material"]))
     path = os.path.join(textures, channel + ".png")
     if channel in RGB_CHANNELS or channel in NORMAL_CHANNELS:
-        write_png(path, to_bytes(pixels[:, :, :3]))
+        write_png(path, encode(pixels[:, :, :3], deep))
     else:
         plane = pixels[:, :, 0]
         if channel == "opacity" and plane.min() >= 0.999:
             return None
-        write_grey(path, plane)
+        write_grey(path, plane, deep)
     return map_entry(channel, "baked", "Eevee, %d px" % size)
 
 

@@ -8,7 +8,7 @@ import numpy as np
 
 from . import eevee_render
 from .. import (NORMAL_CHANNELS, RGB_CHANNELS, SRGB_CHANNELS, BakerEntry, ImageMissing, coordinates, is_magenta,
-                map_entry, read_pixels, to_bytes, write_grey, write_png)
+                encode, map_entry, read_pixels, write_grey, write_png)
 from ..surface_math import dilate, fill_rest, fit_into_square, generated_coordinates, loops_of
 from ... import scene
 from ...jobs import WorkerError
@@ -316,6 +316,7 @@ def use_bake_frame(tree, done):
 # image and a base color that comes out magenta.
 def bake(ctx, plan, textures):
     size = eevee_render.bake_size(ctx, bpy.data.materials[plan.node["material"]])
+    deep = eevee_render.reads_deep_images(bpy.data.materials[plan.node["material"]])
     channel = plan.channel
     layout = ctx.state["surface_layouts"][plan.node["material"]]
     eevee_render.check_images(plan.node, channel)
@@ -331,7 +332,7 @@ def bake(ctx, plan, textures):
     try:
         surface = build_surface(layout, material)
         camera = eevee_render.build_camera()
-        world = eevee_render.configure(size, target, channel)
+        world = eevee_render.configure(size, target, channel, deep)
         bpy.context.scene.render.film_transparent = True
         bpy.context.scene.render.image_settings.color_mode = "RGBA"
         bpy.context.view_layer.update()
@@ -360,12 +361,12 @@ def bake(ctx, plan, textures):
                            "image it cannot load." % (channel.replace("_", " "), plan.node["material"]))
     path = os.path.join(textures, channel + ".png")
     if channel in RGB_CHANNELS or channel in NORMAL_CHANNELS:
-        write_png(path, to_bytes(colour))
+        write_png(path, encode(colour, deep))
     else:
         plane = colour[:, :, 0]
         if channel == "opacity" and plane.min() >= 0.999:
             return None
-        write_grey(path, plane)
+        write_grey(path, plane, deep)
     return map_entry(channel, "baked", "Eevee over the surface, %d px" % size)
 
 

@@ -1,6 +1,8 @@
 import os
 import re
 
+from . import map_math
+
 BASE_COLOR = {"basecolor", "albedo", "diffuse", "diff", "color", "colour", "col", "base"}
 NORMAL = {"normal", "nor", "nrm", "norm"}
 ROUGHNESS = {"roughness", "rough", "rgh"}
@@ -170,3 +172,14 @@ def match(files, rank=lambda path: 0):
     groups = group(files)
     return {channel: max(found, key=lambda path: (word_rank(path), rank(path), path))
             for channel, found in groups["channels"].items()}
+
+
+# Returns the UDIM tile number a file name ends with (Wood_BaseColor.1002.png gives 1002), or None.
+def udim_of(filename):
+    return map_math.udim_of(tokens(filename))
+
+
+# Returns 1 for a file that is no UDIM tile or the first tile 1001, 0 for any other tile, so a set of tiles that
+# cannot be laid out on a material uses its first tile.
+def udim_rank(filename):
+    return 1 if udim_of(filename) in (None, map_math.UDIM_FIRST) else 0
