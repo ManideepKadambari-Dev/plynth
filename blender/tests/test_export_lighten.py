@@ -121,6 +121,40 @@ class LightenTests(ExportTest):
         self.assertEqual(Context.state["shared_meshes"], 0)
         self.assertNotIn(share_repeats.SOURCE_PROPERTY, first)
 
+    # Two copies of an asset placed far apart and turned, with custom normals and a face whose UVs have no area
+    # (which the UV step projects again), share one mesh, and the projected face gets UVs with area.
+    def test_turned_copies_share(self):
+        from plynth.exporting import fix_uvs, share_repeats
+        from mathutils import Matrix
+        points = [(0.0, 0.0, 0.0), (0.4, 0.0, 0.0), (0.4, 0.3, 0.2), (0.0, 0.3, 0.2), (0.1, 0.0, 0.0),
+                  (0.3, 0.0, 0.0), (0.2, 0.0, 0.2)]
+        objects = []
+        for name, matrix in (("chair_a", Matrix.Translation((12.3, 4.5, 0.0))),
+                             ("chair_b", Matrix.Translation((-7.9, 15.2, 3.2)) @ Matrix.Rotation(1.2, 4, "Z"))):
+            mesh = bpy.data.meshes.new(name)
+            mesh.from_pydata(points, [], [(0, 1, 2, 3), (4, 5, 6)])
+            layer = mesh.uv_layers.new(name="UVMap")
+            layer.uv.foreach_set("vector", [0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0])
+            mesh.normals_split_custom_set([(0.0, -0.6, 0.8)] * 4 + [(0.0, -1.0, 0.0)] * 3)
+            mesh.transform(matrix)
+            obj = bpy.data.objects.new(name, mesh)
+            bpy.context.scene.collection.objects.link(obj)
+            obj[share_repeats.SOURCE_PROPERTY] = "chair"
+            obj[share_repeats.MATRIX_PROPERTY] = [v for row in matrix for v in row]
+            objects.append(obj)
+
+        class Context:
+            params = {"write": True, "force": False, "shaping": {}}
+            state = {"meshes": objects, "check_results": []}
+
+        fix_uvs.run(Context)
+        self.assertEqual([entry["faces"] for entry in Context.state["fixed_uvs"]], [1, 1])
+        share_repeats.run(Context)
+        self.assertIs(objects[0].data, objects[1].data)
+        self.assertEqual(Context.state["shared_meshes"], 1)
+        uv_area, _ = fix_uvs.face_areas(objects[0].data, objects[0].data.uv_layers["UVMap"])
+        self.assertGreater(float(uv_area[1]), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

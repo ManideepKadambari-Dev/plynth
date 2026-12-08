@@ -11,6 +11,9 @@ from ..registry import EXPORT_STEPS
 ORDER = 56.5
 SOURCE_PROPERTY = "plynth_share_source"
 MATRIX_PROPERTY = "plynth_share_matrix"
+# Blender's custom normals: kept relative to each corner's own normal (compared as they are), or as free normals in
+# the object's frame (turned back with the points).
+CUSTOM_NORMAL = "custom_normal"
 
 
 # Returns the placement matrix kept on an object by the prepare step, or None.
@@ -25,7 +28,8 @@ def placement_of(obj):
 ATTRIBUTE_FIELDS = {
     "FLOAT": ("value", 1, np.float64), "INT": ("value", 1, np.int64), "INT8": ("value", 1, np.int64),
     "BOOLEAN": ("value", 1, bool), "FLOAT2": ("vector", 2, np.float64), "FLOAT_VECTOR": ("vector", 3, np.float64),
-    "INT32_2D": ("value", 2, np.int64), "FLOAT_COLOR": ("color", 4, np.float64), "BYTE_COLOR": ("color", 4, np.float64),
+    "INT32_2D": ("value", 2, np.int64), "INT16_2D": ("value", 2, np.int64),
+    "FLOAT_COLOR": ("color", 4, np.float64), "BYTE_COLOR": ("color", 4, np.float64),
     "QUATERNION": ("value", 4, np.float64), "FLOAT4X4": ("value", 16, np.float64),
 }
 
@@ -44,8 +48,11 @@ def read_attribute(attribute):
 
 
 # Returns the arrays of an object's mesh moved back into the asset's own frame by the inverse of its placement, for
-# rules.same_mesh: points, the point of each corner, each face's first corner and slot, corner normals and every
-# other attribute and UV map by name. None when one cannot be read.
+# rules.same_mesh: points, the point of each corner, each face's first corner and slot, the free custom normals
+# turned back as "normals", and every other attribute and UV map by name. The shading normals are not compared
+# themselves: they follow from the points, the sharp marks and the custom normals, and on tiny faces of detailed
+# models the rounding of the placed points alone turns them by more than any tolerance. None when one cannot be
+# read.
 def local_arrays(obj, inverse):
     mesh = obj.data
     points = np.zeros(len(mesh.vertices) * 3, dtype=np.float64)
@@ -59,12 +66,7 @@ def local_arrays(obj, inverse):
     slots = np.zeros(len(mesh.polygons), dtype=np.int64)
     mesh.polygons.foreach_get("loop_start", starts)
     mesh.polygons.foreach_get("material_index", slots)
-    normals = np.zeros(len(mesh.loops) * 3, dtype=np.float64)
-    if len(mesh.loops):
-        mesh.corner_normals.foreach_get("vector", normals)
-    normals = normals.reshape(-1, 3) @ np.linalg.inv(m[:3, :3])
-    lengths = np.linalg.norm(normals, axis=1, keepdims=True)
-    normals = normals / np.where(lengths > 0, lengths, 1.0)
+    normals = np.zeros((0, 3), dtype=np.float64)
     layers = {}
     for attribute in mesh.attributes:
         if attribute.name == "position" or attribute.name.startswith("."):
@@ -72,6 +74,11 @@ def local_arrays(obj, inverse):
         values = read_attribute(attribute)
         if values is None:
             return None
+        if attribute.name == CUSTOM_NORMAL and attribute.data_type == "FLOAT_VECTOR":
+            normals = values @ np.linalg.inv(m[:3, :3])
+            lengths = np.linalg.norm(normals, axis=1, keepdims=True)
+            normals = normals / np.where(lengths > 0, lengths, 1.0)
+            continue
         layers[attribute.name] = values
     return {"points": points, "corners": corners, "starts": starts, "slots": slots, "normals": normals,
             "layers": layers, "materials": [m.name if m else None for m in mesh.materials]}

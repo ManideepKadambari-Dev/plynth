@@ -91,9 +91,10 @@ def duplicate_faces(loop_points, starts, totals, slots, corner_layers=()):
 
 
 # Says whether two copies of a mesh, each already moved into the asset's own frame, are the same mesh: the same
-# faces, corners, slots and corner values, the points within SHARE_TOLERANCE and the corner normals within
-# NORMAL_TOLERANCE. a and b are dicts of numpy arrays: "points", "corners" (point of each corner), "starts", "slots",
-# "normals", "layers" (a list of corner or point value arrays by name, compared exactly).
+# faces, corners and slots, the points within SHARE_TOLERANCE, the normals given within NORMAL_TOLERANCE, whole
+# number and true or false values equal and decimal values (UVs projected in the frame) within SHARE_TOLERANCE.
+# a and b are dicts of numpy arrays: "points", "corners" (point of each corner), "starts", "slots", "normals",
+# "layers" (corner, point or face value arrays by name).
 def same_mesh(a, b):
     import numpy as np
     for key in ("corners", "starts", "slots"):
@@ -109,7 +110,12 @@ def same_mesh(a, b):
         return False
     for name, values in a["layers"].items():
         other = b["layers"][name]
-        if values.shape != other.shape or not np.array_equal(values, other):
+        if values.shape != other.shape:
+            return False
+        if np.issubdtype(values.dtype, np.floating):
+            if len(values) and not float(np.abs(values - other).max()) <= SHARE_TOLERANCE:
+                return False
+        elif not np.array_equal(values, other):
             return False
     return True
 

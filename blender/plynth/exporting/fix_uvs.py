@@ -1,6 +1,6 @@
 import numpy as np
 
-from . import Step
+from . import Step, share_repeats
 from .lightmap_rules import LIGHTMAP_UV_NAME
 from ..meshes import UV_NAME
 from ..quality._common import read_ints, read_points, read_uvs
@@ -44,16 +44,23 @@ def face_loops(mesh, faces):
 
 
 # Gives the faces new UVs in metres on the world plane their normal is closest to, the same rule the build
-# uses for its own parts (meshes.project_face).
-def project(mesh, layer, faces):
+# uses for its own parts (meshes.project_face). With a frame (the placement of an item placed more than once) the
+# planes are the asset's own, so every copy gets the same UVs and the copies can share one mesh (issue 182).
+def project(mesh, layer, faces, frame=None):
     loops, owner = face_loops(mesh, faces)
     if not len(loops):
         return
     normals = np.zeros(len(mesh.polygons) * 3, dtype=np.float64)
     mesh.polygons.foreach_get("normal", normals)
-    normal = np.abs(normals.reshape(-1, 3)[owner])
+    normal = normals.reshape(-1, 3)[owner]
     vertex_of = read_ints(mesh.loops, "vertex_index", len(mesh.loops))
     co = read_points(mesh)[vertex_of[loops]]
+    if frame is not None:
+        placement = np.array(frame, dtype=np.float64)
+        inverse = np.linalg.inv(placement)
+        co = co @ inverse[:3, :3].T + inverse[:3, 3]
+        normal = normal @ placement[:3, :3]
+    normal = np.abs(normal)
     on_z = (normal[:, 2] >= normal[:, 0]) & (normal[:, 2] >= normal[:, 1])
     on_x = ~on_z & (normal[:, 0] >= normal[:, 1])
     uv = read_uvs(mesh, layer)
@@ -101,8 +108,8 @@ def shown_layers(mesh):
 # Gives one exported object usable UVs: a mesh without a UV map gets one projected in metres, and a face whose
 # UVs have no area takes them from another map of the mesh or gets them projected. A mesh shared with other
 # objects or read from a library file is copied first, so no asset file or other object changes. Returns what
-# was done as {"object", "made", "faces"}, or None when nothing was needed.
-def fix_object(obj):
+# was done as {"object", "made", "faces"}, or None when nothing was needed. frame is as project takes it.
+def fix_object(obj, frame=None):
     mesh = obj.data
     if mesh is None or not len(mesh.polygons):
         return None
@@ -115,7 +122,7 @@ def fix_object(obj):
         mesh = obj.data
     if needs_map:
         layer = mesh.uv_layers.new(name=UV_NAME)
-        project(mesh, layer, np.arange(len(mesh.polygons)))
+        project(mesh, layer, np.arange(len(mesh.polygons)), frame)
         mesh.update()
         return {"object": obj.name, "made": True, "faces": len(mesh.polygons)}
     fixed = set()
@@ -123,7 +130,7 @@ def fix_object(obj):
         if not len(faces):
             continue
         layer = mesh.uv_layers[name]
-        project(mesh, layer, borrow(mesh, layer, faces))
+        project(mesh, layer, borrow(mesh, layer, faces), frame)
         fixed.update(faces.tolist())
     mesh.update()
     return {"object": obj.name, "made": False, "faces": len(fixed)}
@@ -132,16 +139,37 @@ def fix_object(obj):
 # Makes sure every exported mesh has usable UVs before the checks run: a mesh without a UV map, such as a library
 # asset that came without one, gets a map projected in metres, and faces whose UVs have no area get new ones.
 # Only the export's copy of building.blend changes; it is never saved and library asset files are never
-# touched. What was done is kept in ctx.state["fixed_uvs"], in name order.
+# touched. An item placed more than once is projected in its own frame when repeats share a mesh. What was done
+# is kept in ctx.state["fixed_uvs"], in name order.
 def run(ctx):
     done = []
+    frames = repeated_frames(ctx)
     for obj in sorted(ctx.state["meshes"], key=lambda o: o.name):
         if obj.type != "MESH":
             continue
-        fixed = fix_object(obj)
+        fixed = fix_object(obj, frames.get(obj.name))
         if fixed is not None:
             done.append(fixed)
     ctx.state["fixed_uvs"] = done
+
+
+# Returns {object name: placement} for the items whose asset is placed more than once, when the job lets repeated
+# placements share one mesh, else an empty dict.
+def repeated_frames(ctx):
+    if (ctx.params.get("shaping") or {}).get("share_repeats", True) is False:
+        return {}
+    counts = {}
+    for obj in ctx.state["meshes"]:
+        source = obj.get(share_repeats.SOURCE_PROPERTY)
+        if source is not None:
+            counts[source] = counts.get(source, 0) + 1
+    frames = {}
+    for obj in ctx.state["meshes"]:
+        if counts.get(obj.get(share_repeats.SOURCE_PROPERTY), 0) > 1:
+            placement = share_repeats.placement_of(obj)
+            if placement is not None:
+                frames[obj.name] = placement
+    return frames
 
 
 EXPORT_STEPS.register("fix_uvs", Step(ORDER, "Giving every mesh usable UVs", run))
