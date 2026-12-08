@@ -100,7 +100,8 @@ def load(ctx, source):
     request_values = dict(source.get("values", {}))
     side_maps = {c: require_file(os.path.join(side_folder, p), "map") for c, p in (side or {}).get("maps", {}).items()
                  if c in sidecar.MAP_CHANNELS + shading.EXTRA_CHANNELS}
-    side_values = dict((side or {}).get("values", {}))
+    side_values = sidecar.clamp_with_warnings(ctx, (side or {}).get("values", {}),
+                                              os.path.basename(sidecar_path) if sidecar_path else "material.json")
     groups = names.group(images)
     hint = " ".join([str((side or {}).get("class", "")), str((side or {}).get("name", ""))])
     groups = fab_materials.resolve_translucency(groups, hint)

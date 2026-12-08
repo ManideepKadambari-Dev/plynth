@@ -90,6 +90,16 @@ def clamp_surface(values):
     return kept, changes
 
 
+# Cuts the surface numbers like clamp_surface and warns value_out_of_range for each one, naming where it came
+# from, so an out of range number never makes core reject the whole result. Returns the cut values.
+def clamp_with_warnings(ctx, values, label):
+    kept, changes = clamp_surface(values)
+    for key, given, used in changes:
+        ctx.warn("value_out_of_range", "%s gives %s %g; %g was used, the nearest value Plynth accepts."
+                 % (label, key, given, used))
+    return kept
+
+
 # Reads and checks a material.json. Raises import_failed.
 def read(path):
     label = os.path.basename(path)
