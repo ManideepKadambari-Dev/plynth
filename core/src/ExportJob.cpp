@@ -685,6 +685,34 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             out.weight = exportWeightFromJson(output["weight"], weightStatus);
             if (!weightStatus.ok()) throw Problem{"/output/weight" + weightStatus.where, weightStatus.message};
         }
+        if (output.contains("texture_names")) {
+            const Json& names = output["texture_names"];
+            if (!names.is_object()) throw Problem{"/output/texture_names", "Must be an object."};
+            for (const auto& [stem, file] : names.items()) {
+                if (!file.is_string() || !isPlainFileName(file.get<std::string>())) {
+                    throw Problem{"/output/texture_names/" + stem, "Must be a file name without a folder."};
+                }
+                out.textureNames[stem] = file.get<std::string>();
+            }
+        }
+        if (output.contains("texture_values")) {
+            const Json& values = output["texture_values"];
+            if (!values.is_object()) throw Problem{"/output/texture_values", "Must be an object."};
+            for (const auto& [file, numbers] : values.items()) {
+                const std::string where = "/output/texture_values/" + file;
+                if (!isPlainFileName(file) || !numbers.is_array() || numbers.size() < 3 || numbers.size() > 4) {
+                    throw Problem{where, "Must be 3 or 4 numbers from 0 to 1."};
+                }
+                std::vector<double> found;
+                for (const Json& number : numbers) {
+                    if (!number.is_number() || number.get<double>() < 0.0 || number.get<double>() > 1.0) {
+                        throw Problem{where, "Must be 3 or 4 numbers from 0 to 1."};
+                    }
+                    found.push_back(number.get<double>());
+                }
+                out.textureValues[file] = std::move(found);
+            }
+        }
 
         const Json& steps = list(output, "steps", "/output");
         for (std::size_t i = 0; i < steps.size(); ++i) {

@@ -260,6 +260,44 @@ bool ExportReport::passed() const
     return failCount() == 0;
 }
 
+namespace {
+
+// Adds up the bytes of every file an export wrote: the group files, the kit and its layout, the materials,
+// placements, parts and moving piece files, the gameplay and license files and the Textures folder (issue 182).
+long long exportedBytes(const ExportReport& report, const fs::path& exportDir)
+{
+    std::error_code ec;
+    std::set<fs::path> files(report.files.begin(), report.files.end());
+    for (const fs::path& file : {report.kit.file, report.kit.layoutFile, report.materialsFile, report.instancesFile,
+                                 report.instancesData, report.partsData, report.gameplay.file, report.licenses.jsonFile,
+                                 report.licenses.textFile}) {
+        if (!file.empty()) files.insert(file);
+    }
+    for (const fs::directory_entry& entry : fs::directory_iterator(exportDir, ec)) {
+        const std::string name = pathToUtf8(entry.path().filename());
+        const auto ends = [&](std::string_view tail) {
+            return name.size() > tail.size() && name.compare(name.size() - tail.size(), tail.size(), tail) == 0;
+        };
+        if (entry.is_regular_file(ec) && (ends(kOpeningsFileSuffix) || ends(kOpeningsDataSuffix))) files.insert(entry.path());
+    }
+    long long total = 0;
+    for (const fs::path& file : files) {
+        const auto size = fs::file_size(file, ec);
+        if (!ec) total += static_cast<long long>(size);
+    }
+    const fs::path textures = exportDir / pathFromUtf8(kExportTexturesFolder);
+    if (fs::is_directory(textures, ec)) {
+        for (const fs::directory_entry& entry : fs::recursive_directory_iterator(textures, ec)) {
+            if (!entry.is_regular_file(ec)) continue;
+            const auto size = entry.file_size(ec);
+            if (!ec) total += static_cast<long long>(size);
+        }
+    }
+    return total;
+}
+
+}
+
 // Exports a project.
 ExportReport runExport(const ExportRequest& request, const std::function<void(const ExportProgress&)>& onProgress,
                        std::stop_token stop)
@@ -313,6 +351,30 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     std::vector<ExportGroup> groups = std::move(review.groups);
     report.groupNotes = review.notes;
+    // Issues 183 and 184: the plain export's file format and whether its textures go inside the files, from the
+    // request or the project's saved options. An engine link always writes FBX with the textures beside it.
+    std::string formatId(kFbxFormatId);
+    bool embedTextures = false;
+    if (!unreal) {
+        formatId = request.format ? *request.format : review.options.plain.format;
+        embedTextures = request.embedTextures ? *request.embedTextures : review.options.plain.embedTextures;
+    }
+    const ExportFormat* format = findExportFormat(formatId);
+    if (!format) {
+        std::string known;
+        for (const ExportFormat* f : allExportFormats()) known += (known.empty() ? "" : ", ") + std::string(f->id());
+        report.status = fail(ErrorCode::InvalidValue, "There is no export file format '" + formatId + "'. Use one of: " + known + ".");
+        return report;
+    }
+    if (embedTextures && !format->canEmbed()) {
+        report.status = fail(ErrorCode::InvalidValue, std::string(format->name()) + " files cannot hold their textures inside.");
+        return report;
+    }
+    embedTextures = embedTextures || format->alwaysEmbeds();
+    report.format = std::string(format->id());
+    report.embedded = embedTextures;
+    report.formatNotes = format->readerNotes(embedTextures);
+    for (ExportGroup& g : groups) g.file = exportFileInFormat(g.file, *format);
     {
         std::vector<std::string> files;
         for (const ExportGroup& g : groups) files.push_back(g.file);
@@ -409,10 +471,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // The scale check compares the built walls, so the expected bounds come from the plan that was built.
     Project boundsSource = request.project;
     if (builtPlan) boundsSource.plan = builtPlan->plan;
-    // Every group goes to the worker with a name: the file name without ".fbx" when it has none (the single
+    // Every group goes to the worker with a name: the file name without its extension when it has none (the single
     // group), which is the project's file name stem.
     for (ExportGroup& g : groups) {
-        if (g.name.empty()) g.name = g.file.size() > 4 ? g.file.substr(0, g.file.size() - 4) : g.id;
+        if (g.name.empty()) {
+            const std::string stem = pathToUtf8(pathFromUtf8(g.file).stem());
+            g.name = stem.empty() ? g.id : stem;
+        }
     }
     // The materials catalog of the library gives the tile size of each material (for the kit UVs) and the slot
     // names the kit needs, the same as the build made.
@@ -457,6 +522,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     std::vector<PartSlot> parts;
     if (builtPlan && materials.status.ok()) parts = partSlots(builtPlan->plan, builtMaterials, materials.objects);
     ExportSettings settings = request.settings;
+    settings.format = report.format;
+    settings.embedTextures = embedTextures;
     settings.budget = request.project.settings.budget;
     applyProjectQualityTarget(settings.shaping, request.project.settings);
     const std::vector<std::string> translucentSlots = translucentSlotNames(builtMaterials, parts, request.library);
@@ -538,8 +605,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     // The materials of this export, and what it holds measured against the project's budget. The budget check only
     // warns, so it never changes whether the export is blocked.
+    ExportTextureFacts textureFacts;
+    textureFacts.names = out.textureNames;
+    textureFacts.values = out.textureValues;
     ExportMaterialSet materialSet = exportMaterialSet(builtMaterials, out.partSlots, parts, out.textures,
-                                                      unreal ? std::string_view("T_") : std::string_view(), request.library);
+                                                      unreal ? std::string_view("T_") : std::string_view(), request.library,
+                                                      textureFacts);
     applyLookSettings(materialSet, request.project.settings.look);
     report.budget = measureExportBudget(settings.budget, out, &materialSet);
     report.budget.target = request.project.settings.qualityTarget;
@@ -698,7 +769,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     const fs::path stagedTextures = staging / pathFromUtf8(kExportTexturesFolder);
     if (fs::is_directory(stagedTextures, ec)) {
         moved = moveInto(stagedTextures, textures) && moved;
-    } else {
+    } else if (!report.embedded) {
         fs::create_directories(textures, ec);
     }
     if (!moved) {
@@ -784,6 +855,11 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.exported = true;
     report.texturesFolder = textures;
     report.textureCount = static_cast<int>(out.textures.size());
+    if (out.weight) {
+        ExportWeight weight = *out.weight;
+        weight.fileBytes = exportedBytes(report, exportDir);
+        report.weight = weight;
+    }
     if (request.settings.force) report.overridden = failed;
     // An export that cannot write them only loses the shortcut.
     writeExportPrints(exportDir, exportPrintsNow(jobPrint, blendFile, exportDir));

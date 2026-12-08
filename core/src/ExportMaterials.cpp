@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <set>
@@ -203,6 +204,52 @@ void dropPackedMaps(ExportMaterial& entry)
     entry.textures[5].clear();
 }
 
+// Converts one sRGB value from 0 to 1 to linear, as Blender shows an sRGB picture.
+double srgbToLinear(double value)
+{
+    return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+}
+
+// The linear colour of the neutral glass look (surfaces.py "Glass", sRGB 0.80, 0.88, 0.92), as Blender shows it.
+std::array<double, 3> neutralGlassColour()
+{
+    return {srgbToLinear(0.80), srgbToLinear(0.88), srgbToLinear(0.92)};
+}
+
+// Issue 182: puts the colour of each one colour picture of an entry into its value and drops the picture: base colour
+// (made linear), roughness, metallic and opacity. A one colour occlusion picture of full white shows nothing and goes
+// too. Pictures with detail, and the normal map, stay.
+void applyTextureValues(ExportMaterial& entry, const std::map<std::string, std::vector<double>>& values)
+{
+    if (values.empty()) return;
+    const std::string folder = std::string(kExportTexturesFolder) + "/";
+    const auto valueOf = [&](std::size_t channel) -> const std::vector<double>* {
+        const std::string& path = entry.textures[channel];
+        if (path.size() <= folder.size() || path.compare(0, folder.size(), folder) != 0) return nullptr;
+        const auto found = values.find(path.substr(folder.size()));
+        return found == values.end() || found->second.size() < 3 ? nullptr : &found->second;
+    };
+    if (const std::vector<double>* v = valueOf(0)) {
+        entry.baseColour = {srgbToLinear((*v)[0]), srgbToLinear((*v)[1]), srgbToLinear((*v)[2])};
+        entry.textures[0].clear();
+    }
+    if (const std::vector<double>* v = valueOf(2)) {
+        entry.roughness = (*v)[0];
+        entry.textures[2].clear();
+    }
+    if (const std::vector<double>* v = valueOf(3)) {
+        entry.metallic = (*v)[0];
+        entry.textures[3].clear();
+    }
+    if (const std::vector<double>* v = valueOf(4)) {
+        entry.opacity = (*v)[0];
+        entry.textures[4].clear();
+    }
+    if (const std::vector<double>* v = valueOf(5)) {
+        if ((*v)[0] >= 1.0 && (*v)[1] >= 1.0 && (*v)[2] >= 1.0) entry.textures[5].clear();
+    }
+}
+
 // A text that may be empty, as text or null.
 Json textOrNull(const std::string& text)
 {
@@ -251,7 +298,8 @@ std::string_view materialBlendName(MaterialBlend blend)
 // Works out the materials and slots of an export.
 ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, const std::vector<UsedPartSlot>& partSlots,
                                     const std::vector<PartSlot>& partInfo, const std::vector<std::string>& textures,
-                                    std::string_view texturePrefix, const std::optional<LibraryPaths>& library)
+                                    std::string_view texturePrefix, const std::optional<LibraryPaths>& library,
+                                    const ExportTextureFacts& facts)
 {
     std::unique_ptr<MaterialCatalog> catalog;
     if (library) {
@@ -263,6 +311,10 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
     for (const std::string& file : textures) {
         if (!isPlainFileName(file)) continue;
         copied.emplace(lowered(pathToUtf8(pathFromUtf8(file).stem())), file);
+    }
+    // Issue 182: a picture written once for several materials is found by each one's own name too.
+    for (const auto& [stem, file] : facts.names) {
+        if (isPlainFileName(file)) copied.emplace(lowered(stem), file);
     }
 
     ExportMaterialSet set;
@@ -293,6 +345,7 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
             if (entry.ormTexture.empty()) entry.ormTexture = findOrmTexture(copied, texturePrefix, identity.owner);
             dropPackedMaps(entry);
             fillExtraTextures(entry, m, copied, texturePrefix, identity.owner);
+            applyTextureValues(entry, facts.values);
             keyOfSlot[slot] = entry.key;
             set.slotList.push_back({slot, entry.key, slot, std::nullopt});
             continue;
@@ -323,7 +376,17 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
             entry.name = plainName.empty() ? slot : plainName;
         }
 
-        const bool glass = lowered(entry.surface) == "glass" || entry.materialClass == MaterialClass::Glass;
+        // Issues 185 and 191: glass by its mark, its neutral surface, its catalog class or a transmission map. An
+        // asset or hand made material is never glass by its name alone, so glass named Material.002 is glass and an
+        // opaque material named Glass is not.
+        const auto transmission = m.extraMaps.find(MapChannel::Transmission);
+        const bool transmissionMap = transmission != m.extraMaps.end() && !transmission->second.empty();
+        const bool catalogGlass = !entry.material.empty() && entry.materialClass == MaterialClass::Glass;
+        const bool glass = m.glass || lowered(entry.surface) == "glass" || catalogGlass || transmissionMap;
+        if (glass) entry.materialClass = MaterialClass::Glass;
+        else if (entry.material.empty() && entry.surface.empty() && entry.materialClass == MaterialClass::Glass) {
+            entry.materialClass = MaterialClass::Other;
+        }
         for (std::size_t channel = 0; channel < kChannelCount; ++channel) {
             if (channelSource(m, channel).empty()) continue;
             entry.textures[channel] = findTexture(copied, texturePrefix, identity.owner, channel);
@@ -331,7 +394,7 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
         entry.ormTexture = findOrmTexture(copied, texturePrefix, identity.owner);
         dropPackedMaps(entry);
         fillExtraTextures(entry, m, copied, texturePrefix, identity.owner);
-        entry.baseColour = glass ? std::array<double, 3>{0.80, 0.88, 0.92} : std::array<double, 3>{0.8, 0.8, 0.8};
+        entry.baseColour = glass ? neutralGlassColour() : std::array<double, 3>{0.8, 0.8, 0.8};
         entry.roughness = glass ? 0.05 : 0.5;
         entry.metallic = 0.0;
         entry.opacity = glass ? 0.25 : 1.0;
@@ -340,6 +403,7 @@ ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built, con
         if (glass && (opacityMap || entry.opacity < 1.0)) entry.blend = MaterialBlend::Translucent;
         else if (opacityMap) entry.blend = MaterialBlend::Masked;
         else entry.blend = MaterialBlend::Opaque;
+        applyTextureValues(entry, facts.values);
 
         if (m.tileSize) entry.settings.worldTileSize = {m.tileSize->width, m.tileSize->height};
         else if (record) entry.settings.worldTileSize = {record->tileSize.width, record->tileSize.height};
