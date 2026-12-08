@@ -8,6 +8,7 @@ import numpy as np
 from mathutils import Matrix
 
 from . import Step, count, report
+from .hull_points import face_plane, point_cloud
 from .. import cache
 from ..quality import collision as quality_collision
 from ..registry import BUILD_STEPS
@@ -171,7 +172,7 @@ def piece_mesh(name, piece):
 # convexity check could still reject, is replaced by the smaller of the axis box and the oriented box round the
 # points.
 def hull_points_mesh(name, points):
-    cloud = np.array([tuple(p)[:3] for p in points], dtype=np.float64).reshape(-1, 3)
+    cloud = point_cloud(points)
     if len(cloud) < 4:
         return None
     parts = None
@@ -218,16 +219,6 @@ def mesh_from_stored(name, stored):
         return None
     bm.normal_update()
     return finish_mesh(name, bm)
-
-
-# Returns the outward unit normal and offset of the plane through three points, or None for a sliver.
-def face_plane(a, b, c):
-    normal = np.cross(b - a, c - a)
-    length = float(np.linalg.norm(normal))
-    if length < 1e-12:
-        return None
-    normal = normal / length
-    return normal, float(normal @ a)
 
 
 # Returns the convex hull of the points as triangles of point indices, each running anticlockwise seen from
@@ -484,7 +475,9 @@ def make_generator_hull(ctx, floor, item, target, collection):
     name = collision_name(target.name, 0)
     mesh = None
     if len(target.data.vertices) >= 4:
-        mesh = hull_points_mesh(name, [tuple(v.co) for v in target.data.vertices])
+        corners = np.empty(len(target.data.vertices) * 3, dtype=np.float64)
+        target.data.vertices.foreach_get("co", corners)
+        mesh = hull_points_mesh(name, corners.reshape(-1, 3))
     if mesh is None:
         report(ctx, "collision_failed", "warning", "The generator item %s has no collision hull." % item["id"],
                floor["id"], item["id"])
