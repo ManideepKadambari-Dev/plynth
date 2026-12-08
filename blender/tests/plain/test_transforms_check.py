@@ -6,6 +6,11 @@ import sys
 import types
 import unittest
 
+try:
+    import numpy  # noqa: F401, quality._common needs it
+except ImportError:
+    raise unittest.SkipTest("numpy is not installed")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLYNTH = os.path.normpath(os.path.join(HERE, "..", "..", "plynth"))
 PACKAGE = "plynth_transforms_stub"
