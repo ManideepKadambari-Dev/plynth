@@ -100,9 +100,17 @@ class ExportCacheTests(unittest.TestCase):
     def test_a_changed_job_runs_the_check_again(self):
         check = Check()
         run_check(self.context(), "topology", check)
-        self.params["force"] = True
+        self.params["write"] = False
         run_check(self.context(), "topology", check)
         self.assertEqual(check.calls, 2)
+
+    def test_a_forced_export_after_a_blocked_one_reuses_its_answers(self):
+        check = Check()
+        blocked = run_check(self.context(), "topology", check)
+        self.params["force"] = True
+        forced = run_check(self.context(), "topology", check)
+        self.assertEqual(check.calls, 1)
+        self.assertEqual(forced, blocked)
 
     def test_a_changed_picture_runs_the_check_again(self):
         source = os.path.join(self.folder, "a.png")
@@ -127,7 +135,7 @@ class ExportCacheTests(unittest.TestCase):
     def test_a_check_that_raises_is_never_kept(self):
         check = Check(error=ValueError("broken"))
         first = run_check(self.context(), "topology", check)
-        self.assertEqual(first["status"], "fail")
+        self.assertEqual(first["status"], "error")
         run_check(self.context(), "topology", check)
         self.assertEqual(check.calls, 2)
 

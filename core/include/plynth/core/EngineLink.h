@@ -189,6 +189,9 @@ struct EngineLinkReport {
     // Issue 167: the features a material's one surface model could not show, by instance name; "material_not_exact",
     // written only when not empty.
     std::vector<EngineNotExact> materialNotExact;
+    // Issue 189: engine limits said once per send, never as warnings; link_report.json "notes", written only when
+    // not empty.
+    std::vector<std::string> notes;
 };
 
 class EngineLink {

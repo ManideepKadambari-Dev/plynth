@@ -1,5 +1,7 @@
 #pragma once
 
+#include "window/WorkerThreads.h"
+
 #include <plynth/core/BlenderDownload.h>
 #include <plynth/core/SetupCheck.h>
 
@@ -22,6 +24,7 @@ class QWidget;
 
 namespace plynth::app {
 
+class BackgroundTask;
 class LibraryHost;
 class UpdateController;
 
@@ -85,7 +88,9 @@ private:
     bool checking_ = false;
     int generation_ = 0;
     std::stop_source stop_;
-    std::jthread worker_;
+    WorkerThreads workers_;
+    // The check of a picked blender.exe, which starts Blender once.
+    BackgroundTask* pickTask_ = nullptr;
 
     QString canned_;
     GetStep getStep_ = GetStep::Idle;

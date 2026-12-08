@@ -62,6 +62,9 @@ You can also open a folder from a terminal: `plynth MyApartment`.
 
 A new project always has its folder. Starting a new project with unsaved changes asks "Save changes to <name>?" first, after you press Create.
 
+
+**Folders that are not reachable.** A projects folder, a library folder or a recent project can be on a drive that is locked (for example by BitLocker), not connected or without rights for you. Plynth no longer closes on start in that case. The Home screen shows the folder as "not reachable" (and a recent project as "Folder not reachable") and starts normally. Unlock or connect the drive, or pick another folder in the setup check, and the project is there again. A folder that was deleted shows as "Folder not found".
+
 ## The plan image
 
 Right-click a floor tab under the plan, such as **Floor 1**, and choose **Set plan image...**, or **Replace plan image...** when the floor has one. Then pick a PNG, JPEG or BMP. The image is set on that floor, and that floor is shown. You can undo it. Ctrl+Shift+O and dropping an image file on the window set the image of the floor that is shown. A floor with no image says "Right-click the floor tab to set a plan image" in the middle of the plan.
@@ -1397,7 +1400,7 @@ Plynth installed with `PlynthSetup.exe` can update itself from the Releases page
 
 **Updating.** **Help > Update Plynth**, or Update in the notice, opens a window with this version, the new version and, once known, the size of the download. You can keep working while it downloads. Cancel stops it and nothing is installed. When the installer is downloaded and its signature verified, press **Install now**. Plynth asks about unsaved changes as it does when you close it, and Cancel there means nothing is installed. Then the installer starts, Plynth closes, and the installer shows its progress and opens Plynth again at Home. Your settings, libraries and projects are kept.
 
-The update waits, and says why, while a build, export, import, material refresh or wall detection runs in the window, while a command line edit session is open on one of your projects, or while another Plynth window or command runs. Nothing is stopped for it. Finish or close what it names, then try again.
+The update waits, and says why, while a build, export, send to Unreal, sync, import, material refresh or wall detection runs in the window, while a command line edit session is open on one of your projects, or while another Plynth window or command runs. Nothing is stopped for it. Finish or close what it names, then try again.
 
 **What is checked.** Only a release signed with the key built into Plynth is offered, only a version higher than yours, and never a version lower than the highest one Plynth has seen before. A download that fails the signature check is never run. Versions below 1.0 are marked as an early preview.
 
@@ -1406,6 +1409,26 @@ The update waits, and says why, while a build, export, import, material refresh 
 **A copy that was not installed.** A Plynth you built yourself, or one unpacked from the portable zip, never checks and never updates. **Help > Check for updates** and **Help > Update Plynth** say so, with a button that opens the Releases page only when you press it. To update it, build it again from the source or install Plynth with `PlynthSetup.exe`. `plynth update` answers `update_not_installed` in the same case.
 
 `plynth update`, `plynth update --check` and `plynth update --status` do the same from the command line. See the [Command line guide](CLI_GUIDE.md).
+
+## Background work, the task strip and closing
+
+Long work does not freeze the window. Building, exporting, sending to Unreal, importing, the 3D preview, packing and unpacking a project, rescanning the library, measuring the inbox, the Blender check, saving the 3D picture and making variations all run in the background. You can keep working while they run, and the window keeps answering.
+
+**The task strip.** A thin strip above the status bar shows one row for each background task. A row has the task's name, what it does now, a progress bar (a moving bar means the length is not known) and a **Cancel** button when the task can be stopped. Cancel leaves what was there before as it was. The strip hides itself when nothing runs. A large project's 3D preview loads in the same way, so a project of hundreds of objects opens with a loading note, and the plan and the panels stay usable.
+
+**Progress stays small.** While a build or an export runs, only its progress line moves. The build and export panels refresh once when a step ends, so they stay quick.
+
+**Closing while work runs.** If you close Plynth while a build, export, send or import runs, it asks first and names the work: "This work is still running: Build, Export." **Stop and close** stops the work cleanly, ends the Blender and Unreal jobs it started and closes the window. A stopped build or export keeps the files of the last good one. **Keep working** leaves the window open. The same names appear when **Update Plynth** refuses to start because work runs. Nothing is stopped for an update.
+
+**The window keeps its size.** Plynth remembers the size and place of the main window, including whether it was maximized, and opens the same way next time. If the saved place is on a screen that is gone, the window opens at 80 percent of the screen you are on. The windows of the catalogs, the build report and the export page also remember their own size and place.
+
+## If Plynth closes unexpectedly
+
+If the app or the command line crashes, Plynth writes two files into the `crashes` folder of its settings folder, `%APPDATA%\Plynth\crashes`: a `.dmp` file (a minidump, a small record of what the program was doing) and a `.txt` file with the last 200 lines of the log. They are named `app-<date>-<time>` or `cli-<date>-<time>`. Plynth keeps the newest 10 crashes and deletes older ones.
+
+**Nothing is sent anywhere.** The files stay on your PC. The next time you start the app, it says "Plynth closed unexpectedly", gives the date and the path of the crash file, and offers **Open crash folder** and **Report the problem**. Report opens the Plynth issue page in your browser. To report a crash, open a new issue there and attach the `.txt` file. Look at it first, as it can hold file paths. The message appears once for each crash. The command line prints the path of its crash file on standard error when it crashes.
+
+If the settings folder is changed with the `PLYNTH_CONFIG_DIR` environment variable, the crashes folder is inside that folder.
 
 ## The assets catalog
 
@@ -1916,7 +1939,7 @@ The texture paths in the file point into your library. If you move the library, 
 
 ## Exporting
 
-Exporting turns the last build into plain FBX files that any 3D tool can open, with their materials and textures. Nothing in them is tied to one program. A single project writes one file. A grouped project writes one file for each group (see "Grouped export"). It does not build. It takes `build\building.blend` as it is, hand edits included, so build first.
+Exporting turns the last build into plain FBX or GLB files that any 3D tool can open, with their materials and textures. Nothing in them is tied to one program. A single project writes one file. A grouped project writes one file for each group (see "Grouped export"). It does not build. It takes `build\building.blend` as it is, hand edits included, so build first.
 
 **To export**, open the Export window with **Export** in the bar above the plan or **Build > Export window** (Ctrl+Shift+X) and press **Export**, or press Ctrl+E, or use **Build > Export**. First the quality checks run (see "The quality gate"). If none failed, the files are written. If the project has not been built, the window says "Build the project first." and has a **Build** button.
 
@@ -1928,9 +1951,9 @@ The export runs in the background with a progress bar and a **Cancel** button. I
 
 Everything goes into the project's `export` folder:
 
-- A single project: `<Name>.fbx`, named after the project. A project called "My Flat 2" gives `My_Flat_2.fbx`. Walls, floors, ceilings, slabs, stairs, roofs, doors, windows and furniture are all in it. It has no collision shapes. Light markers are not in the plain FBX; they go to game engines through the engine link.
+- A single project: `<Name>.fbx` (or `<Name>.glb`), named after the project. A project called "My Flat 2" gives `My_Flat_2.fbx`. Walls, floors, ceilings, slabs, stairs, roofs, doors, windows and furniture are all in it. It has no collision shapes. Light markers are not in the plain FBX; they go to game engines through the engine link.
 - A grouped project: one FBX for each group, named `<Name>_<Group>.fbx`, for example `My_Flat_2_Walls.fbx`. See "Grouped export".
-- `Textures`, the images the FBX uses and no others. The names are `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg` and `OakPlanks_Normal.png`. A surface with no material gets a plain image named after its slot.
+- `Textures`, the images the FBX uses and no others. Not written for a GLB or an FBX with its textures inside. The names are `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg` and `OakPlanks_Normal.png`. A surface with no material gets a plain image named after its slot.
 - `export_report.json`, the report of the last export. It lists the checks, the files and the time.
 
 The FBX holds only relative texture paths. You can copy or move the whole `export` folder anywhere, and the textures are still found as long as `Textures` stays beside the FBX. No texture is larger than the game budget allows (see "Game budget"); the 3D view uses even smaller copies.
@@ -1938,6 +1961,36 @@ The FBX holds only relative texture paths. You can copy or move the whole `expor
 **Open folder** in the Export window, or **Build > Open export folder**, shows the folder in Explorer. The folder can be deleted at any time. A new export replaces the old files. An export that is blocked by a failed check leaves the old files exactly as they were, so check the time in the tab to know which export is on disk.
 
 The Export window shows the last export: when it ran, how long it took, the result, the number of objects and triangles, and the file paths. A grouped export lists each file with its group's name. If the plan changed after the last build, the "Build is up to date" check fails. Build again, then export. The window shows the last export again when you open the project later. If you built again since that export, an amber line says the export was made from an older build; export again to bring the files up to date. The window decides this the same way `plynth export` does, so the line also shows when the last build is newer than the export report.
+
+### File format and textures inside the file
+
+The **File format** menu in the Export window picks the file the plain export writes. It is saved with the project, and the command line reads the same choice (see `plynth export format` in the [command line guide](CLI_GUIDE.md)).
+
+- **FBX** is the default and works as before: one file, with its pictures in the `Textures` folder beside it. Tick **Textures inside the file** to put every picture inside the FBX instead. The export is then one file, and no `Textures` folder is written. The materials file still names the pictures.
+- **GLB** (binary glTF 2.0) is one file with its meshes, its full materials (base colour, occlusion, roughness, metallic, normal, glow and opacity) and its pictures inside. It opens with the same look in Blender, Godot, web viewers and other glTF tools. A GLB always holds its textures, so the box is ticked and cannot be cleared. Plynth does not compress a GLB in a way that loses anything.
+
+An FBX has no standard place for roughness or metallic. With textures inside, the file is set up for the best result in Blender and Unreal, and other tools may show those two maps as plain pictures. The export report says what common tools read from the file you chose. A game engine link, such as the Unreal Engine link, always uses FBX, whatever the menu says.
+
+Both formats get the same shaping, names and quality checks. The file's name takes the format's ending, for example `My_Flat_2.glb`.
+
+### The weight of an export
+
+After an export, the **Weight** section shows what the export costs a game engine. Each number is shown as "before to after", where before is what the export would have been without the cuts below and after is what was written:
+
+| Row | What it counts |
+|---|---|
+| Meshes | Mesh data in the file. A mesh used in several places is counted once. |
+| Objects | Placed objects. |
+| Triangles stored | Triangles written into the files. |
+| Material slots | Slots over all objects. Each slot is about one draw call in an engine. |
+| Textures | Different pictures. |
+| Texture files | Their size on disk. |
+| Texture memory | Their size in an engine before compression. |
+| Export size | The size of every file of the export, pictures included. |
+
+The cuts change nothing you can see. Repeated placements, such as nine of the same bedside table, share one mesh, and each object keeps its own place. Slots with equal materials are joined. A picture that is one colour becomes a value in the materials file and in a GLB, and a 4 by 4 picture in an FBX. A grey picture is written with one channel, and a picture with a fully opaque alpha loses that alpha. Pictures with the same content are written once. Faces that lie exactly on top of each other, and UV or colour layers that no material reads, are removed. Glass looks the same as in the Blender build, in FBX, GLB and Unreal. Nothing here is a setting. Anything that would lose detail stays your choice, in the game budget and the quality target.
+
+The same numbers are in `export_report.json` under `weight`, and the last cuts are counted under `weight.cuts`.
 
 ### Plan sheets
 
@@ -2153,6 +2206,12 @@ After the first send, Plynth remembers which Unreal project you sent to. After e
 
 **One building folder, one project.** A building folder in Unreal belongs to the Plynth project that made it. If a different Plynth project would write into it, for example two projects with the same name, the send stops and tells you to rename the project. Nothing in that folder is changed.
 
+### What changed in 0.5.0
+
+- **The first send after the update is slower.** The saved exports of library assets are made again once, because the cuts above change them. After that, sends are as quick as before or quicker. Plynth exports every missing library asset in one Blender session, and imports meshes and textures in batches.
+- **Engine limits are said once.** The link report has a `notes` list. Limits of the Unreal version, such as no displacement output on 5.8, are written there once for each send, not as a warning.
+- **A broken door and window Blueprint is made again.** On UE 5.8 a Blueprint that was left half made by 0.4.4 is found broken and made again on the first send, and the check fails if it is still broken.
+
 ### Unlink
 
 **Unlink** makes Plynth forget the Unreal project. Later builds no longer update it, and the Export window goes back to asking which editor to use. Everything already in Unreal stays as it is. Press **Send to Unreal** to link again.
@@ -2163,7 +2222,7 @@ The section shows the report of the last send: when it ran, how long it took, th
 
 ## The quality gate
 
-The checks look at the real objects that go into the FBX. A plain export runs the eleven checks below. The checks for collision and the modular kit belong to the Unreal Engine link. The Export window lists them in a column. Each row has the check's name, a sentence and a mark: blue for pass, an amber outline for a warning, filled amber for a fail, grey for skipped. Click a row to see what it found. Click a finding that names something on the plan, and Plynth switches to the plan and selects it.
+The checks look at the real objects that go into the FBX. A plain export runs the eleven checks below. The checks for collision and the modular kit belong to the Unreal Engine link. The Export window lists them in a column. Each row has the check's name, a sentence and a mark: blue for pass, an amber outline for a warning, filled amber for a fail, grey for skipped, and a separate mark for error. Click a row to see what it found. Click a finding that names something on the plan, and Plynth switches to the plan and selects it.
 
 "Build is up to date" is judged against the plan of the last successful build, saved in `build\built-plan.json`. A build that failed does not change what counts as built.
 
@@ -2172,16 +2231,31 @@ The checks look at the real objects that go into the FBX. A plain export runs th
 | Build is up to date | The plan has not changed since the last successful build. | Press Build, then export. |
 | Build is complete | The last build left nothing out: no missing assets, no openings that were not cut, no rooms that do not close, no slab, stair or roof that could not be built. Each finding names the item. | Fix the problems on the Build report window, then build again. |
 | Scale and units | The scene is in metres with scale 1, and the walls are the size the plan says, within 1 mm. | Do not change the scale in `building.blend`. Build again. |
-| Pivots and applied transforms | Every object sits at the building's origin with no rotation, scale or parent. | The export does this itself. A fail means a hand edit made a parent. Remove it. |
+| Pivots and applied transforms | Every object sits at the building's origin with no rotation, scale or parent. In the file, repeated items share one mesh placed by their transform. | The export does this itself. A fail means a hand edit made a parent. Remove it. |
 | Naming | Names are not repeated, use only letters, digits and `_`, and do not start with `SM_` or `UCX_`, which game engines read as their own naming. | Rename the object in `building.blend`. |
 | UVs | Every textured mesh has UVs. A face whose UVs have no area, or furniture whose UVs overlap, is a warning. | Add UVs in Blender. Walls, floors and ceilings always have them. |
-| Texture sharpness | How many pixels of texture each metre of surface gets. A warning below half the median of the building or below 256 pixels per metre. A fail below a quarter of the median. | Use a bigger texture, or a smaller tile size, for the material the finding names. |
+| Texture sharpness | How many pixels of texture each metre of surface gets. A warning below half the median of the building or below 256 pixels per metre, and a warning, not a fail, below a quarter of the median. The finding names the asset and the fix. | Use a bigger texture, or a smaller tile size, for the material the finding names. |
 | Triangle counts | A mesh with no triangles fails. A warning above 1,000,000 triangles in one mesh or 10,000,000 in all. | Remove the empty mesh, or use lighter furniture. |
-| Materials and textures | Every mesh has materials, every slot has a real material, every image file exists, and every base color is an image. An unassigned material blocks the export. | Pick a material for the surface. |
+| Materials and textures | Every mesh has materials, every image file exists, and every base color is an image. A slot that still shows the neutral look is a warning that says "Pick a material for" and the slot's name. | Pick a material for the surface. |
 | Groups | Every object of the building belongs to a group, so no file leaves anything out. A group with no object is a warning, since its file is not written. | Move the object into a group. |
 | FBX scale | After writing, Plynth reads the FBX files back and checks the walls' size over all of them and the object count. Skipped when nothing was written. | Report it. It means the file is wrong. |
 
-A ceiling set to "No material" fails the Materials check. Choose a material for it, or use **Export anyway...** if you want it plain.
+A ceiling set to "No material" shows the neutral look and gives a warning in the Materials check. The export still goes ahead. Choose a material for it to clear the warning.
+
+### Findings that are warnings now
+
+Plynth 0.5.0 stopped blocking exports for things that do not make the files wrong. These are warnings now, so they show in the list but never stop an export or a send:
+
+- A slot that still shows the neutral look (Materials and textures). The finding says "Pick a material for" and the slot.
+- Texture sharpness far below the median. A single very sharp item used to make every other item fail. The finding now names the asset and the fix.
+- Duplicate textures are found by content, so two pictures that look the same but have different sizes in bytes are still counted once, and a real copy is never missed. You see fewer findings than before.
+- Plynth's own shell no longer gives sliver triangle warnings on parts such as cornices, because the ends of those parts are now cut better.
+- Sample furniture no longer warns about missing maps.
+- The one limit of Unreal Engine 5.8, that the master material has no displacement output, is one line in the link report's notes, not a warning on every send.
+
+### Check error
+
+If a check itself breaks, for example because of a fault in Plynth or in a file it reads, it does not count as a fail of your building. The row gets the status **error**. It names the check, says that the fault is in the check and not in the building, and points to `blender.log` in the export work folder. An error is shown but it never blocks an export or a send. It never counts as a pass either, and its answer is never kept for the next export, so the next export runs the check again.
 
 ## Light strips
 

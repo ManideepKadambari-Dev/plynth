@@ -2,17 +2,16 @@ import re
 
 from ..materials import names
 
-# Channel words of Fab packs on top of materials/names.py, which stays as it is. Fab downloads carry
-# several extra maps (cavity, bump, specular, displacement) that Plynth does not use, and often both a
-# BaseColor and a Diffuse map that are the same picture.
+# Channel words of Fab packs on top of materials/names.py. Fab downloads carry several extra maps (cavity,
+# curvature, thickness) that Plynth does not use, and often both a BaseColor and a Diffuse map that are the
+# same picture.
 SMOOTHNESS = {"smooth", "smoothness"}
-EXTRA_IGNORED = {"cavity", "curvature", "curv", "thickness", "fuzz", "tangent", "worldposition", "position", "id",
+EXTRA_IGNORED = {"cavity", "curvature", "curv", "thickness", "tangent", "worldposition", "position", "id",
                  "idmask"}
-LOW_RANK = {"diffuse", "diff", "bump"}
+LOW_RANK = names.LOW_RANK
 QUALITY_WORDS = {"low", "lowpoly", "lp", "medium", "med", "mid", "high", "highpoly", "hp", "raw", "nanite",
                  "source", "original"}
 PREFIXES = ("t", "m", "mi", "mat")
-COMPOUNDS = {("base", "color"), ("base", "colour"), ("ambient", "occlusion")} | set(names.PAIRS)
 RESOLUTION = re.compile(r"^(\d+(?:\.\d+)?)k$")
 PIXELS = {"256", "512", "1024", "2048", "4096", "8192"}
 
@@ -117,6 +116,18 @@ def resolution_of(filename):
     return max(found) if found else None
 
 
+# Returns the LOD number a file name carries (Rock_Normal_LOD5.png and Rock_LOD_2.fbx give 5 and 2), or None.
+def lod_of(filename):
+    parts = words(filename)
+    for position, part in enumerate(parts):
+        found = re.fullmatch(r"lod(\d+)", part)
+        if found:
+            return int(found.group(1))
+        if part == "lod" and position + 1 < len(parts) and parts[position + 1].isdigit():
+            return int(parts[position + 1])
+    return None
+
+
 # Says what a file name means: (kind, convention, rank, index). kind is as in names.classify with the Fab
 # words added; rank is 0 for a word that is only a stand in (diffuse beside basecolor) and 1 otherwise; index
 # is the position of the channel word among the words, or None. A bent normal map is ignored.
@@ -130,7 +141,7 @@ def classify(filename):
         return None, convention, 1, None
     if first == last and kind == "normal" and is_bent_normal(parts, last):
         return "ignored", convention, 1, None
-    return kind, convention, 0 if parts[last] in LOW_RANK else 1, last
+    return kind, convention, 0 if any(part in LOW_RANK for part in parts[first:last + 1]) else 1, last
 
 
 # Says whether the normal word at a position has bent right before or after it (Wood_Bent_Normal). Bent
@@ -147,13 +158,13 @@ def map_stem(index, name):
     return "%d_%s" % (index, re.sub(r"[^A-Za-z0-9_-]", "_", name))
 
 
-# Returns the key that says which material a texture belongs to: the file's words without the channel word,
+# Returns the key that says which material a texture belongs to: the file's words without the channel words,
 # the convention, resolution, quality and LOD words and the leading T, M, MI and MAT, joined with "_".
 def set_key(filename):
     parts = words(filename)
     _, _, _, index = classify(filename)
     if index is not None:
-        start = index - 1 if index > 0 and (parts[index - 1], parts[index]) in COMPOUNDS else index
+        start = names.find_channel(parts, TABLE)[1]
         parts = parts[:start] + parts[index + 1:]
     return join_key(parts)
 

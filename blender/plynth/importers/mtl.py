@@ -4,6 +4,7 @@ import bpy
 from bpy_extras.image_utils import load_image
 
 from . import hints
+from ..materials import map_math, read_pixels
 
 LUMINANCE = (0.2126, 0.7152, 0.0722)
 DEFAULT_HEIGHT_SCALE = 0.02
@@ -58,14 +59,22 @@ def parse(text):
     return materials
 
 
-# Returns the MTL file names an OBJ file asks for, in order.
+# Returns the MTL file names an OBJ file asks for, in order. One mtllib line can name several files apart
+# by spaces; a name with spaces is kept whole when a file of that whole name is there.
 def library_names(obj_path):
+    folder = os.path.dirname(os.path.abspath(obj_path))
     found = []
     with open(obj_path, "r", encoding="utf-8", errors="replace") as handle:
         for line in handle:
             tokens = line.strip().split(None, 1)
-            if len(tokens) == 2 and tokens[0].lower() == "mtllib":
-                found.append(tokens[1].strip())
+            if len(tokens) != 2 or tokens[0].lower() != "mtllib":
+                continue
+            rest = tokens[1].strip()
+            if os.path.isfile(os.path.join(folder, rest.replace("\\", "/"))):
+                names = [rest]
+            else:
+                names = rest.split()
+            found.extend(name for name in names if name not in found)
     return found
 
 
@@ -89,6 +98,53 @@ def feed(tree, socket, path, color_space, y):
     node.location = (-600, y)
     tree.links.new(node.outputs["Color"], socket)
     return node
+
+
+# Adds a displacement of the height in an image to the material's output, unless something feeds it already.
+def add_height(material, path, y, method):
+    tree = material.node_tree
+    output = next((n for n in tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
+    if output is None or output.inputs["Displacement"].is_linked:
+        return
+    image = tree.nodes.new("ShaderNodeTexImage")
+    image.image = load_texture(path, "Non-Color")
+    image.location = (-600, y)
+    displacement = tree.nodes.new("ShaderNodeDisplacement")
+    displacement.location = (300, y)
+    displacement.inputs["Scale"].default_value = DEFAULT_HEIGHT_SCALE
+    tree.links.new(image.outputs["Color"], displacement.inputs["Height"])
+    tree.links.new(displacement.outputs["Displacement"], output.inputs["Displacement"])
+    if hasattr(material, "displacement_method"):
+        material.displacement_method = method
+
+
+# Uses the image of a bump statement by what it holds: a normal map feeds the Normal input, a grey height feeds
+# a bump on the output when no disp statement gave a height. Blender's own import reads every bump image as a
+# normal map, so that link is taken away again for a height.
+def apply_bump(material, path, has_height, y):
+    try:
+        pixels = read_pixels(path)
+    except ValueError:
+        return
+    tree = material.node_tree
+    normal = hints.principled(material).inputs["Normal"]
+    behind = hints.image_behind(normal)
+    same = behind is not None and os.path.normcase(os.path.abspath(behind)) == os.path.normcase(os.path.abspath(path))
+    if map_math.looks_like_normal(pixels[:, :, :3]):
+        if not normal.is_linked:
+            node = tree.nodes.new("ShaderNodeTexImage")
+            node.image = load_texture(path, "Non-Color")
+            node.location = (-900, y)
+            mapping = tree.nodes.new("ShaderNodeNormalMap")
+            mapping.location = (-600, y)
+            tree.links.new(node.outputs["Color"], mapping.inputs["Color"])
+            tree.links.new(mapping.outputs["Normal"], normal)
+        return
+    if same:
+        for link in list(normal.links):
+            tree.links.remove(link)
+    if not has_height:
+        add_height(material, path, y, "BUMP")
 
 
 # Gives a Principled material the values and maps its MTL entry has and Blender's own import left out. A
@@ -132,18 +188,11 @@ def apply_entry(ctx, material, entry, folders):
             feed(tree, inputs[name], hints.find_texture(entry[key], folders), space, y)
             y -= 280
     if "disp" in entry:
-        output = next((n for n in tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
-        if output is not None and not output.inputs["Displacement"].is_linked:
-            image = tree.nodes.new("ShaderNodeTexImage")
-            image.image = load_texture(hints.find_texture(entry["disp"], folders), "Non-Color")
-            image.location = (-600, y)
-            displacement = tree.nodes.new("ShaderNodeDisplacement")
-            displacement.location = (300, y)
-            displacement.inputs["Scale"].default_value = DEFAULT_HEIGHT_SCALE
-            tree.links.new(image.outputs["Color"], displacement.inputs["Height"])
-            tree.links.new(displacement.outputs["Displacement"], output.inputs["Displacement"])
-            if hasattr(material, "displacement_method"):
-                material.displacement_method = "BOTH"
+        add_height(material, hints.find_texture(entry["disp"], folders), y, "BOTH")
+        y -= 280
+    bump = entry.get("map_bump") or entry.get("bump")
+    if bump:
+        apply_bump(material, hints.find_texture(bump, folders), "disp" in entry, y)
     hints.fix_emission_strength(material, lit)
 
 
@@ -154,6 +203,7 @@ def apply(ctx, obj_path):
     for name in library_names(obj_path):
         mtl_path = os.path.join(folder, name.replace("\\", "/"))
         if not os.path.isfile(mtl_path):
+            ctx.warn("missing_texture", "The material file %s was not found." % os.path.basename(name))
             continue
         with open(mtl_path, "r", encoding="utf-8", errors="replace") as handle:
             entries = parse(handle.read())

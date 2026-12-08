@@ -72,7 +72,8 @@ ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportW
 // is set (only when the worker could not resize it), more drawn triangles than buildingTriangles, an item whose
 // one placement has more than itemTriangles (object the asset id or object name), a mesh with more slots than
 // maxMeshSlots when the shaping set one. Pass with "Within the game budget: 12 of 16 materials, 1.2 million of 3
-// million triangles." Either message then says how many textures the caps made smaller, when any.
+// million triangles." Either message then says how many textures the caps made smaller, when any, and apart from
+// that how many one colour pictures were written as 4 by 4 (issue 182, never counted as made smaller).
 QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportShaping& shaping);
 
 // The report's "budget" object, schema/export-report.schema.json:
@@ -85,12 +86,25 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
 //    "instance_meshes": 14, "placements": 96, "hidden_faces_removed": 1340}
 // texture_size and small_item_texture_size are null for full size. Written only when they apply: "target" when
 // it is not "full", "reduced": [{"file", "from": [w, h], "to": [w, h]}] when a cap made a texture smaller,
-// "source_pixels" on a packed texture, and "orm_saved_bytes" when an image was packed.
+// "source_pixels" on a packed texture, "constant": true on a one colour picture written as 4 by 4, and
+// "orm_saved_bytes" when an image was packed.
 Json exportBudgetToJson(const ExportBudgetReport& report);
 
 // Reads it back. Empty when the object is missing (a report from before this field); BadFile through status
 // when a field has the wrong type.
 std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status& status);
+
+// Issue 182. The weight of an export (ExportWeight, ExportBudget.h) in the form of the worker's result and the
+// export report: {"before": counts, "after": counts, "cuts": {...}, "file_bytes"}; counts keys "meshes", "objects",
+// "stored_triangles", "slots", "textures", "texture_bytes", "texture_memory"; cuts keys "shared_meshes",
+// "merged_slots", "constant_textures", "grey_textures", "opaque_alpha_dropped", "duplicate_textures",
+// "duplicate_faces", "unused_uv_layers", "unused_colour_layers", "packed_orm". Every key is always written.
+Json exportWeightToJson(const ExportWeight& weight);
+
+// Reads it back. Empty when json is null; BadFile through status, with where the bad field, when a field is missing
+// or not a whole number of at least 0. The worker leaves "file_bytes" out, so missing reads as 0, and a missing cuts
+// key reads as 0.
+std::optional<ExportWeight> exportWeightFromJson(const Json& json, Status& status);
 
 // The placements file, export/<Stem>_instances.json, schema/export-instances.schema.json:
 //   {"format": "plynth-export-instances", "version": 1, "building": "Flat", "file": "Flat_Instances.fbx",

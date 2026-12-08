@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <fstream>
 
 using namespace plynth;
@@ -137,4 +138,43 @@ TEST_CASE("startDetached reports a program that is not there", "[core][openbuild
     const Status s = startDetached(tmp.path() / "no-such-program.exe", {L"x"});
     CHECK(s.code == ErrorCode::BlenderFailed);
     CHECK_FALSE(s.message.empty());
+}
+
+TEST_CASE("Opening a build again reuses the Blender check while blender.exe is unchanged", "[core][openbuild][openinblender]")
+{
+    plynth::test::IsolatedUser user("open-cache");
+    const fs::path project = makeProject(user.tmp.path(), true);
+    const fs::path blender = plynth::test::makeFakeBlender(user.tmp.path() / "Blender", "5.2.0");
+    Recorder rec;
+    REQUIRE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+
+    // The fake now says it is far too old, but blender.exe itself did not change, so the first answer stands.
+    std::ofstream(blender.parent_path() / "fake_version.txt", std::ios::trunc) << "1.0.0";
+    REQUIRE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+
+    // A new write time means a new blender.exe, so it is asked again.
+    fs::last_write_time(blender, fs::last_write_time(blender) + std::chrono::hours(1));
+    CHECK_FALSE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+    CHECK(rec.calls == 0);
+}
+
+TEST_CASE("Saving the settings or forgetting the choice makes Open in Blender check again", "[core][openbuild][openinblender]")
+{
+    plynth::test::IsolatedUser user("open-forget");
+    const fs::path project = makeProject(user.tmp.path(), true);
+    const fs::path blender = plynth::test::makeFakeBlender(user.tmp.path() / "Blender", "5.2.0");
+    Recorder rec;
+    REQUIRE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+    std::ofstream(blender.parent_path() / "fake_version.txt", std::ios::trunc) << "1.0.0";
+    REQUIRE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+
+    forgetBlenderChoice();
+    CHECK_FALSE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+
+    std::ofstream(blender.parent_path() / "fake_version.txt", std::ios::trunc) << "5.2.0";
+    REQUIRE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+    std::ofstream(blender.parent_path() / "fake_version.txt", std::ios::trunc) << "1.0.0";
+    REQUIRE(saveSettings(MachineSettings{}, user.tmp.path() / "settings-saved.json").ok());
+    CHECK_FALSE(openBuildInBlender(project, MachineSettings{}, blender, true, rec.starter()).status.ok());
+    CHECK(rec.calls == 0);
 }

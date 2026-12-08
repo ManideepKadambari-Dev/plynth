@@ -3,6 +3,7 @@
 #include <plynth/core/Export.h>
 #include <plynth/core/ExportMaterials.h>
 #include <plynth/core/ProjectFiles.h>
+#include <plynth/core/catalog/MaterialInfo.h>
 #include <plynth/core/QualityCheck.h>
 #include <plynth/core/QualityTargets.h>
 
@@ -371,7 +372,13 @@ TEST_CASE("meshes without a lightmap UV map are found", "[core][aaacheck]")
 
 TEST_CASE("copies of a picture and materials that look the same are named as lossless savings", "[core][aaacheck]")
 {
+    TempDir temp("aaacheck");
     Fixture f;
+    f.report.texturesFolder = temp.path() / "Textures";
+    writeFile(f.report.texturesFolder / "T_Tile_BaseColor.png", "one picture");
+    writeFile(f.report.texturesFolder / "T_Tile2_BaseColor.png", "one picture");
+    writeFile(f.report.texturesFolder / "T_Raw_A.tga", "raw picture a");
+    writeFile(f.report.texturesFolder / "T_Raw_B.tga", "raw picture b");
     f.report.budget.textures.push_back(texture("T_Tile_BaseColor.png", 1024, 5555));
     f.report.budget.textures.push_back(texture("T_Tile2_BaseColor.png", 1024, 5555));
     f.report.budget.textures.push_back(texture("T_Raw_A.tga", 1024, 7777));
@@ -386,7 +393,7 @@ TEST_CASE("copies of a picture and materials that look the same are named as los
     const ScoreFinding* textures = findingOf(score, "duplicate_textures");
     REQUIRE(textures != nullptr);
     CHECK(textures->severity == "info");
-    CHECK(textures->message == "1 texture is the same size to the byte as another and probably a copy: "
+    CHECK(textures->message == "1 texture is a copy of another, byte for byte: "
                                "T_Tile2_BaseColor.png and T_Tile_BaseColor.png.");
     CHECK(has(textures->fix, "changes nothing in the look"));
     const ScoreFinding* shared = findingOf(score, "share_materials");
@@ -394,6 +401,71 @@ TEST_CASE("copies of a picture and materials that look the same are named as los
     CHECK(shared->severity == "info");
     CHECK(shared->message == "1 material shows the same maps and values as another: Oak and Oak copy.");
     CHECK(score.score == 100);
+}
+
+TEST_CASE("pictures of one size with other bytes are no copies, and pictures not on disk are never named", "[core][aaacheck]")
+{
+    TempDir temp("aaacheck");
+    Fixture f;
+    f.report.texturesFolder = temp.path() / "Textures";
+    writeFile(f.report.texturesFolder / "T_Tile_BaseColor.png", "picture one");
+    writeFile(f.report.texturesFolder / "T_Tile2_BaseColor.png", "picture two");
+    writeFile(f.report.texturesFolder / "T_Stone_BaseColor.png", "a third picture");
+    writeFile(f.report.texturesFolder / "T_Stone2_BaseColor.png", "a third picture");
+    writeFile(f.report.texturesFolder / "T_Stone3_BaseColor.png", "a third picture");
+    for (const char* file : {"T_Tile_BaseColor.png", "T_Tile2_BaseColor.png"})
+        f.report.budget.textures.push_back(texture(file, 1024, 5555));
+    CHECK(findingOf(f.score("full"), "duplicate_textures") == nullptr);
+
+    // Three copies of one picture are two textures too many; a fourth of the same size that is not on disk is left
+    // out.
+    for (const char* file : {"T_Stone_BaseColor.png", "T_Stone2_BaseColor.png", "T_Stone3_BaseColor.png", "T_Gone.png"})
+        f.report.budget.textures.push_back(texture(file, 512, 15));
+    const QualityScore score = f.score("full");
+    const ScoreFinding* textures = findingOf(score, "duplicate_textures");
+    REQUIRE(textures != nullptr);
+    CHECK(textures->message == "2 textures are a copy of another, byte for byte: "
+                               "T_Stone2_BaseColor.png, T_Stone3_BaseColor.png and T_Stone_BaseColor.png.");
+
+    // Without the Textures folder nothing can be compared, so nothing is named.
+    f.report.texturesFolder.clear();
+    CHECK(findingOf(f.score("full"), "duplicate_textures") == nullptr);
+}
+
+TEST_CASE("materials of flat values miss no maps, a material with a real picture still does", "[core][aaacheck]")
+{
+    Fixture f;
+    ExportMaterial sofa;
+    sofa.key = "Sofa_Fabric";
+    sofa.asset = "sofa";
+    sofa.name = "Fabric";
+    sofa.textures[0] = "Textures/Sofa_Fabric_BaseColor.png";
+    ExportMaterial lamp;
+    lamp.key = "Lamp_Shade";
+    lamp.asset = "lamp";
+    lamp.name = "Shade";
+    ExportMaterial rug;
+    rug.key = "Rug_Wool";
+    rug.asset = "rug";
+    rug.name = "Wool";
+    rug.textures[0] = "Textures/Rug_Wool_BaseColor.png";
+    rug.textures[1] = "Textures/Rug_Wool_Normal.png";
+    f.report.budget.textures.push_back(texture("Sofa_Fabric_BaseColor.png", kConstantMapSize, 74));
+    f.report.budget.textures.push_back(texture("Rug_Wool_BaseColor.png", 2048, 9001));
+    f.report.budget.textures.push_back(texture("Rug_Wool_Normal.png", kConstantMapSize, 73));
+    f.materials.materials.insert(f.materials.materials.end(), {sofa, lamp, rug});
+
+    const QualityScore first = f.score("full");
+    const ScoreFinding* maps = findingOf(first, "missing_pbr_maps");
+    REQUIRE(maps != nullptr);
+    CHECK(maps->message == "1 material misses a map a game material needs: Wool (roughness).");
+
+    // A picture the export did not measure counts as a real one.
+    f.report.budget.textures.erase(f.report.budget.textures.end() - 3);
+    const QualityScore second = f.score("full");
+    const ScoreFinding* unmeasured = findingOf(second, "missing_pbr_maps");
+    REQUIRE(unmeasured != nullptr);
+    CHECK(has(unmeasured->message, "Fabric (normal, roughness)"));
 }
 
 TEST_CASE("an export that only checked says what it could not measure", "[core][aaacheck]")

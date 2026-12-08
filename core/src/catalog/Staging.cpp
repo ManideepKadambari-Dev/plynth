@@ -66,8 +66,10 @@ void removeTree(const fs::path& folder)
 // Removes the folders nobody is using.
 void clearIdle(const fs::path& stagingRoot)
 {
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(stagingRoot, ec)) {
+    std::error_code stagingWalk;
+    for (fs::directory_iterator it(stagingRoot, stagingWalk), end; !stagingWalk && it != end;
+         it.increment(stagingWalk)) {
+        const fs::directory_entry& entry = *it;
         if (!isFolder(entry)) {
             std::error_code ignore;
             fs::remove(entry.path(), ignore);
@@ -80,9 +82,11 @@ void clearIdle(const fs::path& stagingRoot)
 // Removes old folders nobody is using.
 void cleanOld(const fs::path& stagingRoot, std::chrono::hours age)
 {
-    std::error_code ec;
     const auto now = fs::file_time_type::clock::now();
-    for (const auto& entry : fs::directory_iterator(stagingRoot, ec)) {
+    std::error_code stagingWalk;
+    for (fs::directory_iterator it(stagingRoot, stagingWalk), end; !stagingWalk && it != end;
+         it.increment(stagingWalk)) {
+        const fs::directory_entry& entry = *it;
         if (!isFolder(entry) || isLive(entry.path())) continue;
         std::error_code timeError;
         const auto changed = fs::last_write_time(entry.path(), timeError);
@@ -94,8 +98,10 @@ void cleanOld(const fs::path& stagingRoot, std::chrono::hours age)
 void removeKept(const fs::path& stagingRoot, const std::string& source)
 {
     if (source.empty()) return;
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(stagingRoot, ec)) {
+    std::error_code stagingWalk;
+    for (fs::directory_iterator it(stagingRoot, stagingWalk), end; !stagingWalk && it != end;
+         it.increment(stagingWalk)) {
+        const fs::directory_entry& entry = *it;
         if (!isFolder(entry) || isLive(entry.path())) continue;
         std::string noted;
         {

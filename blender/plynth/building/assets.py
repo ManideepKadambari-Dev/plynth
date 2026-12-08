@@ -6,6 +6,7 @@ import bpy
 from mathutils import Matrix
 
 from . import Step, count, materials, report
+from .loose_parts import mesh_needs_viewer_fix
 from .. import meshes, shading
 from ..registry import BUILD_STEPS
 
@@ -75,12 +76,14 @@ def prepare_materials(ctx, asset, collection):
         listed = {"name": mat.name, "material": None, "surface": None, "asset": asset["id"], "maps": maps,
                   "alpha_mode": "blend" if maps.get("opacity") else "opaque"}
         materials.add_extra_values(listed, maps, values)
+        materials.mark_glass(listed, mat)
         entries.append(listed)
     return entries
 
 
 # Appends the collection of one asset from its blend file and makes its meshes safe for the 3D view, which an
-# asset imported before that cleanup may still need. Returns the collection and an empty reason, or None and
+# asset imported before that cleanup may still need. A mesh that is already safe is only checked with bulk reads,
+# not copied into a bmesh. Returns the collection and an empty reason, or None and
 # the reason.
 def load_asset(asset):
     path = asset["blend_file"]
@@ -100,7 +103,8 @@ def load_asset(asset):
     for obj in collection.all_objects:
         if obj.type == "MESH" and obj.data.name not in done:
             done.add(obj.data.name)
-            meshes.make_viewer_safe(obj.data)
+            if mesh_needs_viewer_fix(obj.data):
+                meshes.make_viewer_safe(obj.data)
     return collection, ""
 
 

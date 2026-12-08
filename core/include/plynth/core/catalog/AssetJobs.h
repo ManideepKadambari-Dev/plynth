@@ -108,6 +108,9 @@ struct CleanupJob {
     // every missing image. True: the job goes on, each missing image's channel gets a neutral value and the warning
     // image_missing names it; written as the param "missing_images": "neutral", absent when false.
     bool allowMissingImages = false;
+    // Issue 193. Folders the texture search looks in after the model's own folder, written as the param
+    // "search_folders" only when not empty. Filled from ImportPlan::searchFolders.
+    std::vector<std::filesystem::path> searchFolders;
 };
 
 // render_thumbnail: open an existing asset.blend without changing it, measure it when asked, render

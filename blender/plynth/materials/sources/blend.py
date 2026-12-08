@@ -4,6 +4,7 @@ from collections import namedtuple
 import bpy
 
 from .. import IGNORE_ALPHA, ChannelPlan, Loaded, SourceEntry
+from ...importers import blend_rules
 from ...jobs import WorkerError
 from ...registry import MATERIAL_SOURCES
 
@@ -33,6 +34,16 @@ OTHER_SHADERS = {
                             {"Metallic": 0.0}),
     "ShaderNodeBsdfRefraction": ({"Base Color": "Color", "Roughness": "Roughness", "Normal": "Normal", "IOR": "IOR"},
                                  {"Metallic": 0.0}),
+    "ShaderNodeBsdfMetallic": ({"Base Color": "Base Color", "Roughness": "Roughness", "Normal": "Normal"},
+                               {"Metallic": 1.0}),
+    "ShaderNodeBsdfTranslucent": ({"Base Color": "Color", "Normal": "Normal"}, {"Roughness": 1.0, "Metallic": 0.0}),
+    "ShaderNodeSubsurfaceScattering": ({"Base Color": "Color", "Roughness": "Roughness", "Normal": "Normal",
+                                        "Subsurface Radius": "Radius", "Subsurface Scale": "Scale"},
+                                       {"Metallic": 0.0, "Subsurface Weight": 1.0}),
+    "ShaderNodeBsdfSheen": ({"Sheen Tint": "Color", "Sheen Roughness": "Roughness", "Normal": "Normal"},
+                            {"Base Color": (0.0, 0.0, 0.0, 1.0), "Metallic": 0.0, "Sheen Weight": 1.0}),
+    # A toon look has no match in the maps; it is read as a diffuse surface and named as not exact.
+    "ShaderNodeBsdfToon": ({"Base Color": "Color", "Normal": "Normal"}, {"Roughness": 1.0, "Metallic": 0.0}),
 }
 GLASS_SHADERS = ("ShaderNodeBsdfGlass", "ShaderNodeBsdfRefraction")
 TRANSPARENT_SHADER = "ShaderNodeBsdfTransparent"
@@ -273,10 +284,11 @@ def converted_principled(tree, node):
     links, values = OTHER_SHADERS[node.bl_idname]
     made = new_principled(tree)
     for name, source in links.items():
-        if source in node.inputs:
+        if source in node.inputs and name in made.inputs:
             copy_input(tree, node.inputs[source], made.inputs[name])
     for name, value in values.items():
-        made.inputs[name].default_value = value
+        if name in made.inputs:
+            made.inputs[name].default_value = value
     if node.bl_idname == "ShaderNodeEmission":
         copy_input(tree, node.inputs["Color"], made.inputs["Emission Color"])
         copy_input(tree, node.inputs["Strength"], made.inputs["Emission Strength"])
@@ -361,7 +373,7 @@ def group_principled(tree, node, out, depth):
 
 
 # Returns the absolute path of an image held on disk, or None. A packed image is written to a folder of the
-# work area first.
+# work area first, byte for byte in its own format, named by a hash of its bytes.
 def image_file(ctx, image, blend_folder):
     if image is None or image.source != "FILE":
         return None
@@ -369,17 +381,25 @@ def image_file(ctx, image, blend_folder):
         folder = os.path.join(ctx.work_folder, "blend_images")
         os.makedirs(folder, exist_ok=True)
         ctx.state.setdefault("temp_folders", []).append(folder)
-        suffix = ".jpg" if image.file_format == "JPEG" else ".png"
-        stem = os.path.splitext(os.path.basename(image.name))[0]
-        target = os.path.join(folder, "%s_%d%s" % (stem, abs(hash(image.name)) % 100000, suffix))
+        data = bytes(image.packed_file.data)
+        target = os.path.join(folder, blend_rules.packed_image_name(image.name, data, image.file_format,
+                                                                    image.filepath))
         try:
+            if not os.path.isfile(target):
+                with open(target, "wb") as handle:
+                    handle.write(data)
             image.filepath_raw = target
-            image.save()
-        except RuntimeError:
+        except OSError:
             return None
         return target
     path = bpy.path.abspath(image.filepath, start=blend_folder)
-    return path if os.path.isfile(path) else None
+    if os.path.isfile(path):
+        return path
+    # The stored path is gone: look for the file by name under the import's search folders. Imported here
+    # because the cleanup package loads the materials package itself.
+    from ...cleanup.collect_textures import find_texture
+    found, _ = find_texture(image.filepath, ctx.state.get("search_folders", []))
+    return found
 
 
 # Returns the image file of an image texture node that is used as it is: no vector input, flat projection,

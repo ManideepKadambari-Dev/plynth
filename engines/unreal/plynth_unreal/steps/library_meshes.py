@@ -13,10 +13,14 @@ def asset_folder(ctx, item):
 
 
 # Imports the mesh file of each library asset variant once, over the same path when its content key changed, so every
-# building that uses it shows the new one. A mesh of an unchanged key is not imported again. Nothing is deleted.
+# building that uses it shows the new one. A mesh of an unchanged key is not imported again. Nothing is deleted. The
+# files to import go to the engine in one call (issue 175). With pack with materials on, the Nanite setting is only
+# noted here and goes in with the slots in library_instances, so the mesh is built once for both.
 @step("library_meshes", 52, "import_failed", applies=lambda ctx: ctx.job["library"] is not None and ctx.send_parts())
 def run(ctx):
     ue.make_folder(ctx.library_assets_folder)
+    ctx.library_nanite = {}
+    plans = []
     for item in ctx.library["assets"]:
         folder = asset_folder(ctx, item)
         ue.make_folder(folder)
@@ -27,17 +31,33 @@ def run(ctx):
         paths = [folder + "/" + name for name in names]
         source = SOURCE_PREFIX + item["key"]
         before = [ue.load(path) for path in paths]
-        if not all(asset is not None and ue.get_tag(asset, ue.TAG_SOURCE) == source for asset in before):
-            importing.import_fbx(filename, folder, names[0] if len(names) == 1 else None, names)
-            for asset, path in zip(before, paths):
+        fresh = all(asset is not None and ue.get_tag(asset, ue.TAG_SOURCE) == source for asset in before)
+        plans.append({"item": item, "folder": folder, "names": names, "filename": filename, "paths": paths,
+                      "source": source, "before": before, "fresh": fresh})
+    importing.import_fbx_many([{"filename": plan["filename"], "folder": plan["folder"],
+                                "name": plan["names"][0] if len(plan["names"]) == 1 else None,
+                                "expected_names": plan["names"]} for plan in plans if not plan["fresh"]])
+    for plan in plans:
+        item = plan["item"]
+        if not plan["fresh"]:
+            for asset, path in zip(plan["before"], plan["paths"]):
                 mesh = ue.load(path)
                 ue.set_tag(mesh, library_manifest.TAG_LIBRARY, SOURCE_PREFIX + item["id"])
-                ue.set_tag(mesh, ue.TAG_SOURCE, source)
+                ue.set_tag(mesh, ue.TAG_SOURCE, plan["source"])
                 ctx.result.asset(path, ue.kind_of(mesh), "created" if asset is None else "updated")
         else:
-            for asset, path in zip(before, paths):
+            for asset, path in zip(plan["before"], plan["paths"]):
                 ctx.result.asset(path, ue.kind_of(asset), "unchanged")
-        for mesh_entry, path in zip(item["meshes"], paths):
+        for mesh_entry, path in zip(item["meshes"], plan["paths"]):
             mesh = ue.load(path)
-            mesh_settings.set_nanite(mesh, mesh_settings.wants_nanite(ctx, mesh, mesh_entry["translucent"]))
+            wanted = mesh_settings.wants_nanite(ctx, mesh, mesh_entry["translucent"])
+            if nanite_waits(ctx):
+                ctx.library_nanite[path] = wanted
+            else:
+                mesh_settings.set_nanite(mesh, wanted)
             ctx.library_meshes[(item["id"], item["variant"], mesh_entry["name"])] = path
+
+
+# True when library_instances runs after this step and sets Nanite together with the slots.
+def nanite_waits(ctx):
+    return bool(ctx.pack)

@@ -1,9 +1,8 @@
 import os
 import shutil
 
-from . import Step, will_write
-from .. import exporters, scene
-from ..exporters import fbx  # noqa: F401
+from . import Step, file_format, will_write
+from .. import scene
 from ..jobs import WorkerError
 from ..registry import EXPORT_STEPS
 from .groups import assign
@@ -14,7 +13,8 @@ ORDER = 60
 # Writes every group that has objects into its file in the output folder when the job writes and no scene
 # check failed (or the job is forced). A group with no object is listed in empty_groups. Otherwise writes
 # nothing and takes back the textures it copied. The objects of each group are the ones the profile's finish
-# step gathered, when it did, else the ones the group rules give.
+# step gathered, when it did, else the ones the group rules give. Each file is written in the job's format (FBX
+# unless the job names another), with its textures inside when the job asks.
 def run(ctx):
     params = ctx.params
     ctx.state["written"] = False
@@ -39,7 +39,7 @@ def run(ctx):
         target = os.path.join(params["output_folder"], group["file"])
         try:
             os.makedirs(params["output_folder"], exist_ok=True)
-            exporters.write_file("fbx", objects, target, "RELATIVE")
+            file_format.write(params, objects, target)
         except Exception as error:
             raise WorkerError("export_failed", "%s could not be written: %s" % (group["file"], error))
         visible = [o for o in objects if o.get("plynth_kind") != "collision" and o.type == "MESH"]

@@ -2,15 +2,18 @@ import json
 import os
 import re
 
-from .. import ChannelPlan, Loaded, SourceEntry
+from .. import ChannelPlan, Loaded, SourceEntry, names
 from ...importers import zip as zip_importer
 from ...jobs import WorkerError
 from ...registry import MATERIAL_SOURCES
 from ... import shading
 from ...stores import fab_materials, fab_names
 
-PACKED_CHANNELS = (("occlusion", 0), ("roughness", 1), ("metallic", 2))
 CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occlusion")
+PACKED_CHANNELS = CHANNELS + ("height",)
+LENGTH = re.compile(r"(-?\d+(?:\.\d+)?)\s*(cm|mm|m)?(?![a-z])", re.IGNORECASE)
+# The meta keys of a Megascans JSON that give the height of the displacement map.
+HEIGHT_KEYS = ("height", "displacement", "displacementheight", "depth")
 DEFAULT_VALUES = {"roughness": 0.5, "metallic": 0.0}
 NORMAL_CHOICES = ("auto", "opengl", "directx")
 SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:x|\*|by)\s*(\d+(?:\.\d+)?)\s*(cm|mm|m)?", re.IGNORECASE)
@@ -67,6 +70,40 @@ def find_size(data):
             if size:
                 return size
     return None
+
+
+# Reads a length such as "0.02", "2 cm" or "15mm" into metres. Returns a number from 0 to 100 or None.
+def parse_length(text):
+    if isinstance(text, (int, float)) and not isinstance(text, bool):
+        value = float(text)
+    else:
+        found = LENGTH.search(text) if isinstance(text, str) else None
+        if not found:
+            return None
+        value = float(found.group(1)) * UNITS[(found.group(2) or "m").lower()]
+    return value if 0.0 < value <= 100.0 else None
+
+
+# Returns the height in metres between black and white of the displacement map a Megascans JSON gives in its
+# meta list, or None.
+def find_height(data):
+    items = data.get("meta") if isinstance(data.get("meta"), list) else []
+    for item in items:
+        if isinstance(item, dict) and str(item.get("key", "")).lower().replace("_", "") in HEIGHT_KEYS:
+            height = parse_length(item.get("value"))
+            if height:
+                return height
+    return None
+
+
+# Reads the displacement height of a Megascans JSON file, or None when it has none or cannot be read.
+def read_height(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    return find_height(data) if isinstance(data, dict) else None
 
 
 # Returns (name or None, tile size dictionary or None) from the metadata file, ignoring anything unknown.
@@ -154,6 +191,10 @@ def load(ctx, source):
             raise WorkerError("import_failed", "The map %s does not exist." % os.path.basename(path))
         picks[channel] = path
     values = dict(source.get("values", {}))
+    if data["metadata"] and "height_scale" not in values:
+        height = read_height(local(data["metadata"]))
+        if height is not None:
+            values["height_scale"] = height
 
     files = [local(entry) for entry in data["textures"]
              if not fab_names.is_preview(entry) and os.path.isfile(local(entry))]
@@ -195,6 +236,8 @@ def load(ctx, source):
         if channel == "coat_normal":
             convention = normal_option if normal_option != "auto" else (fab_names.classify(path)[1] or "opengl")
             kind = "directx" if convention == "directx" else "file"
+        elif channel == "specular":
+            kind = "specular"
         plans[channel] = ChannelPlan(channel, kind, path, None, fab_materials.surface_node(channel, path, values))
 
     if "roughness" not in plans and chosen["gloss"]:
@@ -204,9 +247,10 @@ def load(ctx, source):
         used.update(chosen["gloss"])
     if chosen["packed"]:
         packed = fab_materials.best_file(ctx, "packed", chosen["packed"], used)
-        for channel, index in PACKED_CHANNELS:
-            if channel not in plans:
-                plans[channel] = ChannelPlan(channel, "packed", packed, None, index)
+        for channel, index in names.packed_layout(packed):
+            if channel in PACKED_CHANNELS and channel not in plans:
+                plans[channel] = ChannelPlan(channel, "packed", packed, None,
+                                             fab_materials.packed_node(channel, index, packed, values))
     used.update(chosen["ignored"])
 
     if "base_color" not in plans:
@@ -218,8 +262,7 @@ def load(ctx, source):
             plans[channel] = ChannelPlan(channel, "value", None, value, None)
 
     for path in sorted(p for p in files if p not in used):
-        if fab_names.classify(path)[0] is not None:
-            ctx.warn("unused_image", "%s matched no channel and was not used." % os.path.basename(path))
+        ctx.warn("unused_image", "%s matched no channel and was not used." % os.path.basename(path))
     return Loaded(plans, None, {"name": name} if name else None, tile)
 
 

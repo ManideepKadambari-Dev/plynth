@@ -1,6 +1,7 @@
 #include "plynth/core/QualityCheck.h"
 
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/catalog/MaterialInfo.h"
 
 #include <algorithm>
 #include <array>
@@ -48,17 +49,6 @@ std::string fileName(std::string_view path)
 {
     const std::size_t cut = path.find_last_of("/\\");
     return std::string(cut == std::string_view::npos ? path : path.substr(cut + 1));
-}
-
-// The lower case extension of a file name, without the dot.
-std::string extensionOf(std::string_view name)
-{
-    const std::size_t dot = name.find_last_of('.');
-    std::string out(dot == std::string_view::npos ? std::string_view{} : name.substr(dot + 1));
-    for (char& c : out) {
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    }
-    return out;
 }
 
 // "1 texture" or "3 textures".
@@ -222,36 +212,81 @@ void addPackOrm(std::vector<ScoreFinding>& out, const ExportMaterialSet& materia
                           "the Export window or run 'plynth export --pack-orm'. Every map keeps its full size."));
 }
 
-// Textures of the same size to the byte, which are almost always copies of one picture.
-void addDuplicateTextures(std::vector<ScoreFinding>& out, const ExportBudgetReport& measure)
+// True when two files hold the same bytes. A file that cannot be read is never the same as another.
+bool sameBytes(const fs::path& a, const fs::path& b)
 {
-    std::map<std::tuple<int, int, long long>, std::vector<std::string>> groups;
+    std::ifstream left(a, std::ios::binary);
+    std::ifstream right(b, std::ios::binary);
+    if (!left || !right) return false;
+    constexpr std::size_t kBlock = 1 << 20;
+    std::string one(kBlock, '\0');
+    std::string two(kBlock, '\0');
+    while (true) {
+        left.read(one.data(), static_cast<std::streamsize>(kBlock));
+        right.read(two.data(), static_cast<std::streamsize>(kBlock));
+        const std::streamsize got = left.gcount();
+        if (got != right.gcount()) return false;
+        if (got == 0) return left.eof() && right.eof();
+        if (one.compare(0, static_cast<std::size_t>(got), two, 0, static_cast<std::size_t>(got)) != 0) return false;
+        if (left.eof() || right.eof()) return left.eof() && right.eof();
+    }
+}
+
+// Splits files of one size into groups whose bytes are equal, keeping only groups of two or more. Files are read
+// from the export's Textures folder; one that cannot be read joins no group.
+std::vector<std::vector<std::string>> equalFiles(const fs::path& folder, const std::vector<std::string>& files)
+{
+    std::vector<std::vector<std::string>> groups;
+    for (const std::string& file : files) {
+        const fs::path path = folder / pathFromUtf8(file);
+        std::error_code error;
+        if (!fs::is_regular_file(path, error)) continue;
+        bool placed = false;
+        for (std::vector<std::string>& group : groups) {
+            if (sameBytes(folder / pathFromUtf8(group.front()), path)) {
+                group.push_back(file);
+                placed = true;
+                break;
+            }
+        }
+        if (!placed) groups.push_back({file});
+    }
+    std::erase_if(groups, [](const std::vector<std::string>& group) { return group.size() < 2; });
+    return groups;
+}
+
+// Textures whose files hold the same bytes, copies of one picture (issue 189: by content, not by size). Only files
+// of the same size and byte count are compared, so most are never read.
+void addDuplicateTextures(std::vector<ScoreFinding>& out, const ExportReport& report)
+{
+    const ExportBudgetReport& measure = report.budget;
+    if (report.texturesFolder.empty()) return;
+    std::map<std::tuple<int, int, long long>, std::vector<std::string>> candidates;
     for (const ExportTextureOutput& t : measure.textures) {
-        const std::string ext = extensionOf(t.file);
-        // Only compressed files: two different raw pictures of one size have the same byte count too.
-        if (t.bytes <= 0 || (ext != "png" && ext != "jpg" && ext != "jpeg" && ext != "webp")) continue;
-        groups[std::make_tuple(t.width, t.height, t.bytes)].push_back(t.file);
+        if (t.bytes <= 0) continue;
+        candidates[std::make_tuple(t.width, t.height, t.bytes)].push_back(t.file);
     }
     std::vector<std::string> pairs;
     long long copies = 0;
     long long saved = 0;
-    for (auto& [size, files] : groups) {
-        if (files.size() < 2) continue;
-        std::sort(files.begin(), files.end());
-        std::string phrase;
-        for (std::size_t i = 0; i < files.size(); ++i) {
-            if (i > 0) phrase += i + 1 == files.size() ? " and " : ", ";
-            phrase += files[i];
+    for (auto& [size, list] : candidates) {
+        if (list.size() < 2) continue;
+        std::sort(list.begin(), list.end());
+        for (const std::vector<std::string>& files : equalFiles(report.texturesFolder, list)) {
+            std::string phrase;
+            for (std::size_t i = 0; i < files.size(); ++i) {
+                if (i > 0) phrase += i + 1 == files.size() ? " and " : ", ";
+                phrase += files[i];
+            }
+            pairs.push_back(std::move(phrase));
+            const long long extra = static_cast<long long>(files.size()) - 1;
+            copies += extra;
+            saved += extra * textureMemoryBytes(static_cast<long long>(std::get<0>(size)) * std::get<1>(size));
         }
-        pairs.push_back(std::move(phrase));
-        const long long extra = static_cast<long long>(files.size()) - 1;
-        copies += extra;
-        saved += extra * textureMemoryBytes(static_cast<long long>(std::get<0>(size)) * std::get<1>(size));
     }
     if (pairs.empty()) return;
     std::sort(pairs.begin(), pairs.end());
-    std::string message = counted(copies, "texture is", "textures are") +
-                          " the same size to the byte as another and probably a copy: ";
+    std::string message = counted(copies, "texture is", "textures are") + " a copy of another, byte for byte: ";
     for (std::size_t i = 0; i < pairs.size() && i < kNamesShown; ++i) {
         if (i > 0) message += "; ";
         message += pairs[i];
@@ -416,12 +451,30 @@ void addNeutralMaterials(std::vector<ScoreFinding>& out, const ExportMaterialSet
                           "Pick a library material for them in the Materials panel or with 'plynth material set'."));
 }
 
-// Materials without the base colour, normal or roughness map a game material needs.
-void addMissingMaps(std::vector<ScoreFinding>& out, const ExportMaterialSet& materials)
+// True for a material made of flat values only: every texture it names is a constant picture of at most
+// kConstantMapSize pixels, as an import writes for a value of the source, or it names none. A game material shows
+// such a material from its values, so no map is missing. A texture the export did not measure is not constant.
+bool flatMaterial(const ExportMaterial& m, const std::map<std::string, const ExportTextureOutput*>& textures)
+{
+    std::vector<std::string> named(m.textures.begin(), m.textures.end());
+    named.push_back(m.ormTexture);
+    for (const std::string& texture : named) {
+        if (texture.empty()) continue;
+        const auto found = textures.find(fileName(texture));
+        if (found == textures.end()) return false;
+        if (found->second->width > kConstantMapSize || found->second->height > kConstantMapSize) return false;
+    }
+    return true;
+}
+
+// Materials without the base colour, normal or roughness map a game material needs. A material of flat values
+// (flatMaterial), such as the colour only sample furniture, needs none (issue 189).
+void addMissingMaps(std::vector<ScoreFinding>& out, const ExportMaterialSet& materials,
+                    const std::map<std::string, const ExportTextureOutput*>& textures)
 {
     std::vector<std::string> names;
     for (const ExportMaterial& m : materials.materials) {
-        if (!m.surface.empty() || needsNoMaps(m)) continue;
+        if (!m.surface.empty() || needsNoMaps(m) || flatMaterial(m, textures)) continue;
         std::vector<std::string> missing;
         if (m.textures[kBaseColour].empty()) missing.emplace_back("base colour");
         if (m.textures[kNormal].empty()) missing.emplace_back("normal");
@@ -620,14 +673,14 @@ QualityScore scoreExport(const ExportReport& report, const ExportMaterialSet& ma
                               "Export to measure them too."));
     }
     addPackOrm(out, materials, textures, target);
-    if (report.exported) addDuplicateTextures(out, measure);
+    if (report.exported) addDuplicateTextures(out, report);
     addShareMaterials(out, materials);
     addMaterialCount(out, measure, materials, target);
     addDrawCalls(out, report, target);
     addTriangles(out, report, target);
     addHeavyItems(out, measure, target);
     addNeutralMaterials(out, materials);
-    addMissingMaps(out, materials);
+    addMissingMaps(out, materials, textures);
     if (report.exported) {
         addLightmaps(out, report);
         addOverCap(out, measure, target);

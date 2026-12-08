@@ -3,13 +3,16 @@ import importlib
 
 import bpy
 
-from . import ExporterEntry
+from . import ExporterEntry, fbx_read
 from ..registry import EXPORTERS
 
 
 # Exports objects (or the whole scene when None) to an FBX file with the one Plynth profile: metres, Y up,
-# meshes, empties and lights only, modifiers applied, face smoothing.
-def export(objects, filepath, path_mode):
+# meshes, empties and lights only, modifiers applied, face smoothing. embed puts the textures inside the file, which
+# Blender's FBX writer does only with the path mode COPY; the file names inside stay relative either way.
+def export(objects, filepath, path_mode, embed=False):
+    if embed:
+        path_mode = "COPY"
     options = dict(
         filepath=filepath,
         use_selection=False,
@@ -25,7 +28,7 @@ def export(objects, filepath, path_mode):
         use_mesh_modifiers=True,
         add_leaf_bones=False,
         bake_anim=False,
-        embed_textures=False,
+        embed_textures=bool(embed),
         use_custom_props=True,
         path_mode=path_mode,
     )
@@ -41,12 +44,12 @@ def export(objects, filepath, path_mode):
 
 # While active, the FBX exporter writes the relative texture path in both the absolute and the relative file
 # name fields. Its absolute field would otherwise name the folder the file was written into, which is a
-# staging folder that is renamed afterwards. When the path mode is not RELATIVE or this Blender has no such
-# function to wrap, nothing is changed and a line is printed.
+# staging folder that is renamed afterwards. When the path mode is not RELATIVE or COPY (used for textures inside
+# the file) or this Blender has no such function to wrap, nothing is changed and a line is printed.
 @contextlib.contextmanager
 def relative_texture_names(path_mode="RELATIVE"):
     module = None
-    if path_mode == "RELATIVE":
+    if path_mode in ("RELATIVE", "COPY"):
         try:
             package = bpy.types.EXPORT_SCENE_OT_fbx.__module__
             module = importlib.import_module(package + ".export_fbx_bin")
@@ -103,4 +106,31 @@ def blank_native_file():
         module.elem_props_compound = original
 
 
-EXPORTERS.register("fbx", ExporterEntry(".fbx", export))
+# Returns the classes of the property groups render engine add-ons attach to lights.
+def light_setting_groups():
+    names = {p.fixed_type.identifier for p in bpy.types.Light.bl_rna.properties if p.type == "POINTER"}
+    return [c for c in bpy.types.PropertyGroup.__subclasses__() if c.bl_rna.identifier in names]
+
+
+# Gives each light property group that lacks cast_shadow a stand in for it, because the FBX importer of Blender
+# 5.2 still sets it and a file with lights could not be read back otherwise. Returns the groups it was added to.
+def add_light_stand_ins():
+    added = [c for c in light_setting_groups() if "cast_shadow" not in c.bl_rna.properties]
+    for group in added:
+        group.cast_shadow = bpy.props.BoolProperty()
+    return added
+
+
+# Imports a written FBX file into the scene, with the light stand ins in place while it reads.
+def read_back(filepath):
+    stand_ins = add_light_stand_ins()
+    try:
+        bpy.ops.import_scene.fbx(filepath=filepath)
+    finally:
+        for group in stand_ins:
+            del group.cast_shadow
+
+
+# FBX keeps the opacity of a material as a number (Opacity and TransparencyFactor), so a one colour opacity picture
+# becomes that number; base colour, roughness and metallic stay pictures (issues 182 and 185).
+EXPORTERS.register("fbx", ExporterEntry(".fbx", export, fbx_read.inspect, ("opacity",), read_back))

@@ -1,5 +1,6 @@
 #include "StatusBar.h"
 
+#include "theme/ElideLabel.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
 
@@ -42,22 +43,21 @@ StatusBar::StatusBar(QWidget* parent)
     sizeLabel_->setToolTip(tr("Size of the plan image in pixels"));
     layout->addWidget(sizeLabel_);
 
-    hintLabel_ = new QLabel(this);
-    hintLabel_->setTextFormat(Qt::PlainText);
+    // The hint and the message are cut short to the room there is, with the full text in the tooltip, so a long
+    // sentence never makes the window wider (issue 196).
+    hintLabel_ = new ElideLabel(this);
     hintLabel_->setFont(t.uiFont(t.sizeSmall()));
     hintLabel_->setStyleSheet(mutedStyle);
     hintLabel_->setToolTip(tr("What the active tool does with a click"));
     layout->addSpacing(t.unit() * 4);
-    layout->addWidget(hintLabel_);
+    layout->addWidget(hintLabel_, 1);
 
-    messageLabel_ = new QLabel(this);
+    messageLabel_ = new ElideLabel(this);
     messageLabel_->setFont(t.uiFont(t.sizeSmall()));
     messageLabel_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
     messageLabel_->setToolTip(tr("The reason the last action was refused"));
     messageLabel_->hide();
-    layout->addWidget(messageLabel_);
-
-    layout->addStretch(1);
+    layout->addWidget(messageLabel_, 1);
 
     cursorLabel_ = new QLabel(this);
     cursorLabel_->setFont(t.monoFont(t.sizeSmall()));
@@ -116,6 +116,7 @@ void StatusBar::setCursorText(const QString& text)
 void StatusBar::setHint(const QString& text)
 {
     hintLabel_->setText(text);
+    hintLabel_->setToolTip(text.isEmpty() ? tr("What the active tool does with a click") : plainToolTip(text));
 }
 
 // Shows a message over the hint for four seconds, in amber when it is a refusal.
@@ -123,14 +124,10 @@ void StatusBar::showMessage(const QString& text, bool refusal)
 {
     const Theme& t = Theme::instance();
     messageLabel_->setStyleSheet(QStringLiteral("color: %1;").arg((refusal ? t.signalAmber() : t.text()).name()));
-    messageLabel_->setTextFormat(Qt::RichText);
-    messageLabel_->setText(t.withMonoPaths(text));
+    messageLabel_->setText(text);
     messageLabel_->setToolTip(plainToolTip(text));
     messageLabel_->show();
     hintLabel_->hide();
-    messageLabel_->adjustSize();
-    layout()->invalidate();
-    layout()->activate();
     messageTimer_->start();
 }
 

@@ -1,11 +1,14 @@
+import os
 import re
 
 import bpy
+from mathutils import Vector
 
 from . import QualityCheck, finding, result
 from .scale import bound_differences
 from .. import scene
-from ..registry import QUALITY_CHECKS
+from ..exporters.fbx import add_light_stand_ins, light_setting_groups  # noqa: F401
+from ..registry import EXPORTERS, QUALITY_CHECKS
 
 ORDER = 110
 DATA_KINDS = ("objects", "meshes", "materials", "images", "cameras", "lights", "collections", "armatures")
@@ -29,32 +32,27 @@ def restore(before):
             collection.remove(collection[name])
 
 
-# Returns the classes of the property groups render engine add-ons attach to lights.
-def light_setting_groups():
-    names = {p.fixed_type.identifier for p in bpy.types.Light.bl_rna.properties if p.type == "POINTER"}
-    return [c for c in bpy.types.PropertyGroup.__subclasses__() if c.bl_rna.identifier in names]
-
-
-# Gives each light property group that lacks cast_shadow a stand in for it, because the FBX importer of Blender
-# 5.2 still sets it and a file with lights could not be read back otherwise. Returns the groups it was added to.
-def add_light_stand_ins():
-    added = [c for c in light_setting_groups() if "cast_shadow" not in c.bl_rna.properties]
-    for group in added:
-        group.cast_shadow = bpy.props.BoolProperty()
-    return added
+# Returns the exporter id of a written file: the one the entry names, else the one whose extension the file has.
+def format_of(entry):
+    if entry.get("format"):
+        return entry["format"]
+    extension = os.path.splitext(entry["path"])[1].lower()
+    for exporter_id, exporter in EXPORTERS.all():
+        if exporter.extension == extension:
+            return exporter_id
+    return "fbx"
 
 
 # Reads one written file back, next to the scene, and returns (mesh and light objects, walls bounds or None,
-# bounds of every mesh by its name). The objects are the ones the import added.
+# bounds of every mesh by its name). The objects are the ones the import added. The file goes through its
+# exporter's read_back, so each format brings its own importer.
 def read_back(entry, walls):
+    exporter = EXPORTERS.get(format_of(entry))
+    if exporter is None or exporter.read_back is None:
+        raise RuntimeError("the exporter '%s' cannot read its files back" % format_of(entry))
     before = snapshot()
     known = set(before["objects"])
-    stand_ins = add_light_stand_ins()
-    try:
-        bpy.ops.import_scene.fbx(filepath=entry["path"])
-    finally:
-        for group in stand_ins:
-            del group.cast_shadow
+    exporter.read_back(entry["path"])
     bpy.context.view_layer.update()
     added = [o for o in bpy.data.objects if o.name not in known and o.type in ("MESH", "LIGHT")]
     found = [o for o in added if o.type == "MESH" and base_name(o.name) in walls]
@@ -63,6 +61,26 @@ def read_back(entry, walls):
     count = len(added)
     restore(before)
     return count, bounds, each
+
+
+# Reads one written file through its exporter's inspect, without importing it, and returns what read_back returns,
+# or None when the exporter has no inspect or it cannot read the file. The bounds are the ones the import would
+# give, so the answer is the same.
+def read_inspected(entry, walls):
+    exporter = EXPORTERS.get(format_of(entry))
+    if exporter is None or exporter.inspect is None:
+        return None
+    found = exporter.inspect(entry["path"])
+    if found is None:
+        return None
+    meshes = [f for f in found if not f.get("light")]
+    boxes = [(f["min"], f["max"]) for f in meshes if base_name(f["name"]) in walls]
+    bounds = None
+    if boxes:
+        bounds = (Vector([min(b[0][axis] for b in boxes) for axis in range(3)]),
+                  Vector([max(b[1][axis] for b in boxes) for axis in range(3)]))
+    each = {base_name(f["name"]): (Vector(f["min"]), Vector(f["max"])) for f in meshes if f.get("points", 1)}
+    return len(found), bounds, each
 
 
 # Returns a sentence for each mesh of a file whose bounds read back differ from its bounds in the scene by more
@@ -91,10 +109,12 @@ def joined_wall_bounds(ctx, entry):
             [max(b[1][axis] for b in found) for axis in range(3)])
 
 
-# Reads every written FBX back into the scene and fails unless the walls, taken together over all files, have
+# Reads every written file and fails unless the walls, taken together over all files, have
 # the bounds the plan gives, every mesh reads back where it is in the scene, and the number of objects in each
 # file matches what was written. Where a profile joined the walls with other meshes, a file that reads back
-# like the scene counts with the bounds its walls had before joining. What the import added is removed again.
+# like the scene counts with the bounds its walls had before joining. A file is read through its exporter's inspect
+# where it can be, which needs a small part of the time and memory; otherwise it is imported next to the scene and
+# what the import added is removed again.
 def run(ctx):
     findings = []
     expected = ctx.params.get("expected_bounds")
@@ -105,7 +125,9 @@ def run(ctx):
     with_walls = []
     for entry in ctx.state["written_files"]:
         try:
-            count, bounds, each = read_back(entry, walls & set(entry["objects"]))
+            known = walls & set(entry["objects"])
+            answer = read_inspected(entry, known)
+            count, bounds, each = answer if answer is not None else read_back(entry, known)
         except Exception as error:
             findings.append(finding("%s could not be read back: %s" % (entry["file"], error), entry["file"]))
             continue

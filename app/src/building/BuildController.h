@@ -37,6 +37,9 @@ signals:
     void finished(const plynth::BuildReport& report);
 
 private:
+    void leaveWorkList();
+
+    int workTicket_ = 0;
     std::jthread worker_;
     std::stop_source stop_;
     bool running_ = false;

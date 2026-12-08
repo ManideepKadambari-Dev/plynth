@@ -11,9 +11,11 @@
 #include "theme/Theme.h"
 
 #include <plynth/core/EditSession.h>
+#include <plynth/core/ExportFormat.h>
 #include <plynth/core/QualityTargets.h>
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDir>
 #include <QFileSystemWatcher>
@@ -58,12 +60,13 @@ QString nativePath(const std::filesystem::path& path)
     return QDir::toNativeSeparators(QString::fromStdWString(path.wstring()));
 }
 
-// Draws the mark of a check: a blue tick in a circle for pass, an amber outline triangle for a warning, a filled
-// amber triangle for a fail and a grey dash in a circle for a check that did not run.
+// Draws the mark of a check: a blue tick in a circle for pass, an amber outline triangle for a warning or a check
+// that broke, a filled amber triangle for a fail and a grey dash in a circle for a check that did not run.
 void paintQualityMark(QPainter& p, const QRectF& box, plynth::QualityStatus status)
 {
     const Theme& t = Theme::instance();
-    if (status == plynth::QualityStatus::Warning || status == plynth::QualityStatus::Fail) {
+    if (status == plynth::QualityStatus::Warning || status == plynth::QualityStatus::Fail ||
+        status == plynth::QualityStatus::Error) {
         paintProblemMark(p, box, status == plynth::QualityStatus::Fail, t.signalAmber(), t.markStroke());
         return;
     }
@@ -171,6 +174,16 @@ public:
             failed->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
             failed->setAttribute(Qt::WA_TransparentForMouseEvents);
             row->addWidget(failed, 0, Qt::AlignTop);
+        } else if (check.status == plynth::QualityStatus::Error) {
+            // A check that broke is named, but it does not block the export (issue 186).
+            auto* broke = new QLabel(tr("Error"), header_);
+            broke->setFont(t.uiFont(t.sizeSmall(), QFont::Bold));
+            broke->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+            broke->setAttribute(Qt::WA_TransparentForMouseEvents);
+            row->addWidget(broke, 0, Qt::AlignTop);
+            if (!hasFindings)
+                header_->setToolTip(plainToolTip(tr("This check could not finish, so it does not block the export. %1")
+                                                     .arg(fromCore(check.message))));
         }
         if (hasFindings) {
             count_ = new QLabel(header_);
@@ -296,7 +309,13 @@ ExportPanel::ExportPanel(QWidget* parent) : QWidget(parent)
     watchTimer_ = new QTimer(this);
     watchTimer_->setSingleShot(true);
     watchTimer_->setInterval(kRefreshMs);
+    // While an export or a build runs, Blender writes into the project folder many times. Those events wait until
+    // the work ends, when the window refreshes the panel anyway (issue 180).
     connect(watcher_, &QFileSystemWatcher::directoryChanged, this, [this]() {
+        if (running_) {
+            missedFolderEvent_ = true;
+            return;
+        }
         lookAgain();
         watchTimer_->start();
     });
@@ -801,12 +820,15 @@ void ExportPanel::addChecks(const plynth::ExportReport& report)
         column_->addWidget(none);
         return;
     }
-    // Failed checks come first, then warnings, so what needs attention is at the top.
+    // Failed checks come first, then checks that broke, then warnings, so what needs attention is at the top.
     std::vector<const plynth::QualityCheckResult*> ordered;
     for (const plynth::QualityCheckResult& check : report.checks)
         ordered.push_back(&check);
     auto rank = [](plynth::QualityStatus status) {
-        return status == plynth::QualityStatus::Fail ? 0 : status == plynth::QualityStatus::Warning ? 1 : 2;
+        return status == plynth::QualityStatus::Fail      ? 0
+               : status == plynth::QualityStatus::Error   ? 1
+               : status == plynth::QualityStatus::Warning ? 2
+                                                          : 3;
     };
     std::stable_sort(ordered.begin(), ordered.end(),
                      [&rank](const auto* a, const auto* b) { return rank(a->status) < rank(b->status); });
@@ -824,6 +846,11 @@ void ExportPanel::addChecks(const plynth::ExportReport& report)
 // Rebuilds the body from a report and the state around it.
 void ExportPanel::setReport(const plynth::ExportReport* report, const ExportPanelState& state)
 {
+    running_ = state.running;
+    if (!running_ && missedFolderEvent_) {
+        missedFolderEvent_ = false;
+        lookAgain();
+    }
     // The guard sees the review as core gave it, before any of it is hidden, cleared or left for later.
     const plynth::Project noProject;
     const plynth::ExportGroupReview noReview;
@@ -886,12 +913,12 @@ void ExportPanel::addUnrealLink(const ExportPanelState& state)
 void ExportPanel::addIntro()
 {
     const Theme& t = Theme::instance();
-    auto* title = new QLabel(tr("Plain FBX for any tool"), body_);
+    auto* title = new QLabel(tr("Plain export for any tool"), body_);
     title->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
     title->setStyleSheet(QStringLiteral("color: %1;").arg(t.text().name()));
-    title->setToolTip(tr("Export writes a plain FBX that any 3D tool or game engine can open"));
+    title->setToolTip(tr("Export writes a plain file in the chosen format that any 3D tool or game engine can open"));
     column_->addWidget(title);
-    auto* line = new QLabel(tr("The building as FBX with its materials and a Textures folder. Plain names, no "
+    auto* line = new QLabel(tr("The building with its materials in the file format chosen below. Plain names, no "
                                "collision meshes and no engine rules."),
                             body_);
     line->setWordWrap(true);
@@ -912,7 +939,7 @@ void ExportPanel::addPlainExport(const plynth::ExportReport* report, const Expor
     buttonRow->setContentsMargins(0, 0, 0, 0);
     buttonRow->setSpacing(t.unit() * 2);
     QPushButton* exportButton = addButton(buttons, tr("Export"),
-                                          tr("Write the plain FBX and its textures into the export folder (Ctrl+E)"),
+                                          tr("Write the plain export and its textures into the export folder (Ctrl+E)"),
                                           true);
     QPushButton* checkButton = addButton(buttons, tr("Check"),
                                          tr("Run the quality checks and write nothing (Ctrl+Shift+E)"),
@@ -950,7 +977,29 @@ void ExportPanel::addPlainExport(const plynth::ExportReport* report, const Expor
     if (!state.error.isEmpty())
         note(state.error, t.signalAmber());
 
+    // The weight in one row near the top, so it shows without scrolling; the Weight section below has every count.
+    if (report != nullptr && report->weight) {
+        const plynth::ExportWeight& weight = *report->weight;
+        const QLocale locale;
+        const auto span = [](const QString& before, const QString& after) {
+            return before == after ? after : tr("%1 to %2").arg(before, after);
+        };
+        auto* line = new QLabel(body_);
+        line->setTextFormat(Qt::PlainText);
+        line->setWordWrap(true);
+        line->setFont(t.uiFont(t.sizeNormal()));
+        line->setText(tr("Weight: draw calls %1, textures %2, memory %3")
+                          .arg(span(locale.toString(weight.before.materialSlots), locale.toString(weight.after.materialSlots)),
+                               span(locale.toString(weight.before.textures), locale.toString(weight.after.textures)),
+                               span(locale.formattedDataSize(weight.before.textureMemory),
+                                    locale.formattedDataSize(weight.after.textureMemory))));
+        line->setToolTip(tr("What the last export costs an engine, before and after the cuts that change nothing you "
+                            "see. The Weight section under Last export has every count"));
+        column_->addWidget(line);
+    }
+
     addGroups(state);
+    addFormatRow(state);
     addLicensesSwitch(state);
     addPackOrmSwitch(state);
     addBudgetGroup(state);
@@ -1013,6 +1062,8 @@ void ExportPanel::addPlainExport(const plynth::ExportReport* report, const Expor
     if (report->exported) {
         addRow(summary, tr("Texture files"), locale.toString(report->textureCount), true);
     }
+    addFormatReport(*report);
+    addWeightReport(*report);
 
 
     const bool listBudget = (report->exported || report->checkedOnly) && ExportBudgetList::worthShowing(report->budget);
@@ -1034,8 +1085,11 @@ void ExportPanel::addPlainExport(const plynth::ExportReport* report, const Expor
 
     if (report->exported || !report->reportFile.empty()) {
         QWidget* files = addSection(tr("Files"));
+        const plynth::ExportFormat* written = plynth::findExportFormat(report->format);
+        const QString fileKind = written != nullptr ? fromCore(std::string(written->name()))
+                                                    : fromCore(report->format).toUpper();
         for (const std::filesystem::path& file : report->files)
-            addRow(files, tr("FBX"), nativePath(file), true);
+            addRow(files, fileKind, nativePath(file), true);
         if (!report->texturesFolder.empty())
             addRow(files, tr("Textures"), nativePath(report->texturesFolder), true);
         if (!report->reportFile.empty())
@@ -1050,6 +1104,131 @@ void ExportPanel::addPlainExport(const plynth::ExportReport* report, const Expor
         connect(folder, &QPushButton::clicked, this, &ExportPanel::openFolderRequested);
         column_->addWidget(row);
     }
+}
+
+
+// Saves the plain export's file settings through the guard and asks for a new review, which shows what is saved.
+void ExportPanel::setPlainOptions(const plynth::PlainExportOptions& plain)
+{
+    const plynth::ExportEditResult result = guard_.setPlain(plynth::sessionNow(), plain);
+    const bool failed = result.decision == plynth::ExportEditDecision::Allowed && !result.status.ok();
+    plainError_ = failed ? fromCore(result.status.message) : QString();
+    afterWrite();
+}
+
+// Adds the File format row from the export format registry and the box that puts the textures inside the file,
+// which only a format that can embed offers. A format that always embeds shows the box ticked and fixed.
+void ExportPanel::addFormatRow(const ExportPanelState& state)
+{
+    const Theme& t = Theme::instance();
+    auto* row = new QWidget(body_);
+    auto* line = new QHBoxLayout(row);
+    line->setContentsMargins(0, 0, 0, 0);
+    line->setSpacing(t.unit() * 2);
+    const QString tip = tr("The file the plain export writes. The same choice as \"plynth export --format\". It is "
+                           "saved with the project");
+    auto* name = new QLabel(tr("File format"), row);
+    name->setFont(t.uiFont(t.sizeNormal()));
+    name->setToolTip(tip);
+    line->addWidget(name);
+    auto* formats = new QComboBox(row);
+    formats->setFont(t.uiFont(t.sizeNormal()));
+    formats->setToolTip(tip);
+    const plynth::ExportFormat* chosen = plynth::findExportFormat(state.plain.format);
+    for (const plynth::ExportFormat* format : plynth::allExportFormats()) {
+        formats->addItem(fromCore(std::string(format->name())), fromCore(std::string(format->id())));
+        formats->setItemData(formats->count() - 1, plainToolTip(fromCore(std::string(format->description()))),
+                             Qt::ToolTipRole);
+        if (format == chosen)
+            formats->setCurrentIndex(formats->count() - 1);
+    }
+    formats->setEnabled(!state.projectFolder.empty() && !state.readOnly && !state.running);
+    line->addWidget(formats, 1);
+    column_->addWidget(row);
+
+    auto* embed = new QCheckBox(tr("Textures inside the file"), body_);
+    embed->setFont(t.uiFont(t.sizeNormal()));
+    const bool always = chosen != nullptr && chosen->alwaysEmbeds();
+    const bool can = chosen != nullptr && chosen->canEmbed();
+    embed->setChecked(always || (can && state.plain.embedTextures));
+    embed->setEnabled(can && !always && formats->isEnabled());
+    embed->setToolTip(always ? tr("This format always holds its textures inside the file")
+                      : can  ? tr("Put every texture inside the file, so the export is one file and no Textures "
+                                  "folder is written. The same as \"plynth export --embed-textures\"")
+                             : tr("This format cannot hold its textures inside the file"));
+    column_->addWidget(embed);
+
+    connect(formats, &QComboBox::activated, this, [this, formats, embed](int index) {
+        plynth::PlainExportOptions plain;
+        plain.format = formats->itemData(index).toString().toStdString();
+        const plynth::ExportFormat* format = plynth::findExportFormat(plain.format);
+        plain.embedTextures = format != nullptr && format->canEmbed() && !format->alwaysEmbeds() && embed->isChecked();
+        setPlainOptions(plain);
+    });
+    connect(embed, &QCheckBox::clicked, this, [this, formats](bool on) {
+        plynth::PlainExportOptions plain;
+        plain.format = formats->currentData().toString().toStdString();
+        plain.embedTextures = on;
+        setPlainOptions(plain);
+    });
+    if (!plainError_.isEmpty()) {
+        auto* error = new QLabel(plainError_, body_);
+        error->setWordWrap(true);
+        error->setFont(t.uiFont(t.sizeSmall()));
+        error->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+        error->setToolTip(tr("Why the file format was not saved"));
+        column_->addWidget(error);
+    }
+}
+
+// Adds what the last export wrote as a file format and what common tools read from it.
+void ExportPanel::addFormatReport(const plynth::ExportReport& report)
+{
+    if (report.formatNotes.empty())
+        return;
+    const Theme& t = Theme::instance();
+    const plynth::ExportFormat* format = plynth::findExportFormat(report.format);
+    const QString name = format != nullptr ? fromCore(std::string(format->name())) : fromCore(report.format).toUpper();
+    QWidget* section = addSection(report.embedded ? tr("%1 file, textures inside").arg(name) : tr("%1 file").arg(name));
+    section->setToolTip(tr("What common tools read from a file of this format"));
+    auto* grid = static_cast<QGridLayout*>(section->layout());
+    for (const std::string& note : report.formatNotes) {
+        auto* line = new QLabel(section);
+        line->setTextFormat(Qt::PlainText);
+        line->setText(fromCore(note));
+        line->setWordWrap(true);
+        line->setFont(t.uiFont(t.sizeSmall()));
+        line->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        line->setToolTip(tr("What common tools read from a file of this format"));
+        grid->addWidget(line, grid->rowCount(), 0, 1, 2);
+    }
+}
+
+// Adds the weight of the last export: each count before and after the lossless cuts (issue 182).
+void ExportPanel::addWeightReport(const plynth::ExportReport& report)
+{
+    if (!report.weight)
+        return;
+    const plynth::ExportWeight& weight = *report.weight;
+    const QLocale locale;
+    QWidget* section = addSection(tr("Weight"));
+    section->setToolTip(tr("What the export costs an engine, before and after the cuts that change nothing you see"));
+    const auto both = [&locale](long long before, long long after) {
+        return before == after ? locale.toString(after) : tr("%1 to %2").arg(locale.toString(before), locale.toString(after));
+    };
+    const auto bytes = [&locale](long long before, long long after) {
+        return before == after ? locale.formattedDataSize(after)
+                               : tr("%1 to %2").arg(locale.formattedDataSize(before), locale.formattedDataSize(after));
+    };
+    addRow(section, tr("Meshes"), both(weight.before.meshes, weight.after.meshes), true);
+    addRow(section, tr("Objects"), both(weight.before.objects, weight.after.objects), true);
+    addRow(section, tr("Triangles stored"), both(weight.before.storedTriangles, weight.after.storedTriangles), true);
+    addRow(section, tr("Material slots"), both(weight.before.materialSlots, weight.after.materialSlots), true);
+    addRow(section, tr("Textures"), both(weight.before.textures, weight.after.textures), true);
+    addRow(section, tr("Texture files"), bytes(weight.before.textureBytes, weight.after.textureBytes), true);
+    addRow(section, tr("Texture memory"), bytes(weight.before.textureMemory, weight.after.textureMemory), true);
+    if (weight.fileBytes > 0)
+        addRow(section, tr("Export size"), locale.formattedDataSize(weight.fileBytes), true);
 }
 
 }

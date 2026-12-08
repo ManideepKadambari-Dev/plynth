@@ -40,19 +40,26 @@ def content_print(path):
 
 
 # Says whether an image file is mostly magenta. The answer depends only on the bytes of the file, so a file with
-# the content of one seen in an earlier export is not decoded again, whatever its name or change time.
+# the content of one seen in an earlier export is not decoded again, whatever its name or change time. A file whose
+# path, size and change time match one seen before is not even read again: its answer is kept under those too.
 def is_magenta_file(ctx, path):
     if cache.folder_of(ctx) is None:
         return file_is_magenta(path)
+    by_file = ["magenta_file", MAGENTA_SHARE, bpy.app.version_string, cache.file_part(path)]
+    stored = cache.lookup(ctx, "magenta", by_file)
+    if isinstance(stored, dict) and isinstance(stored.get("magenta"), bool):
+        return stored["magenta"]
     try:
         parts = ["magenta", MAGENTA_SHARE, bpy.app.version_string, content_print(path)]
     except OSError:
         return file_is_magenta(path)
     stored = cache.lookup(ctx, "magenta", parts)
     if isinstance(stored, dict) and isinstance(stored.get("magenta"), bool):
-        return stored["magenta"]
-    found = file_is_magenta(path)
-    cache.store(ctx, "magenta", parts, {"magenta": found})
+        found = stored["magenta"]
+    else:
+        found = file_is_magenta(path)
+        cache.store(ctx, "magenta", parts, {"magenta": found})
+    cache.store(ctx, "magenta", by_file, {"magenta": found})
     return found
 
 
@@ -69,12 +76,14 @@ def users_of(ctx):
     return {name: sorted(objects) for name, objects in found.items()}
 
 
-# Returns the findings for the materials: the neutral look (with the objects that show it), a missing file, a map
-# that is all magenta and a base color that is not an image. The copies of a shared slot's material that the part
-# slots show are reported once, under the shared slot.
+# Returns the findings for the materials: the neutral look (with the objects that show it and the fix), a missing
+# file, a map that is all magenta and a base color that is not an image, and apart the ones of the neutral look,
+# which are only a warning. The copies of a shared slot's material that the part slots show are reported once, under
+# the shared slot.
 def material_findings(ctx):
     users = users_of(ctx)
     findings = []
+    neutral = []
     missing = set()
     magenta = {}
     reported = set()
@@ -86,8 +95,10 @@ def material_findings(ctx):
         entry = material["entry"]
         if entry is not None and entry.get("surface") and not entry.get("asset"):
             shown = users.get(name)
-            findings.append(finding("The slot %s has no material, so it shows the neutral %s look%s." % (
-                name, entry["surface"], " on %s" % ", ".join(shown) if shown else ""), name))
+            neutral.append(finding("The slot %s has no material, so it shows the neutral %s look%s. Pick a material "
+                                   "for %s." % (name, entry["surface"], " on %s" % ", ".join(shown) if shown else "",
+                                                name), name))
+            findings.append(neutral[-1])
         for node in image_nodes(material["material"]):
             path = bpy.path.abspath(node.image.filepath) if node.image.filepath else ""
             if path and not os.path.isfile(path) and (name, path) not in missing:
@@ -115,7 +126,7 @@ def material_findings(ctx):
         if (name, path) not in missing:
             missing.add((name, path))
             findings.append(finding("The image file %s of %s is missing." % (os.path.basename(path), name), name))
-    return findings
+    return findings, neutral
 
 
 # Returns the names of the objects behind the findings, once each and in name order: the object of a mesh
@@ -128,17 +139,20 @@ def failing_objects(ctx, meshes, materials):
     return sorted(names)
 
 
-# Fails for a mesh without materials, a face on an empty slot, a slot with the neutral look, an image file that
-# is missing and a base color that is not an image. The message names every object that fails.
+# Fails for a mesh without materials, a face on an empty slot, an image file that is missing and a base color that
+# is not an image. A slot with the neutral look alone is a warning, as in core's score: the export is fine, it only
+# shows no chosen material there. The message names every object behind the findings.
 def run(ctx):
     meshes = mesh_findings(ctx.state["meshes"])
-    materials = material_findings(ctx)
+    materials, neutral = material_findings(ctx)
     if meshes or materials:
         objects = failing_objects(ctx, meshes, materials)
-        message = "Some materials or textures are not ready for Unreal."
+        ready = len(neutral) == len(materials) and not meshes
+        message = ("Some slots show the neutral look. Pick a material for them." if ready
+                   else "Some materials or textures are not ready for Unreal.")
         if objects:
             message = "%s Objects: %s." % (message, ", ".join(objects))
-        return result("fail", message, meshes + materials)
+        return result("warning" if ready else "fail", message, meshes + materials)
     return result("pass", "Every mesh has real materials with their image files.")
 
 

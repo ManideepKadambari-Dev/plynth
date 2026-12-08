@@ -8,6 +8,7 @@ import numpy as np
 from mathutils import Matrix
 
 from . import Step, count, report
+from .hull_points import face_plane, point_cloud
 from .. import cache
 from ..quality import collision as quality_collision
 from ..registry import BUILD_STEPS
@@ -23,7 +24,8 @@ PRUNE_RATIO = 2e-3
 PRUNE_MINIMUM = 1e-3
 CHECK_MARGIN = 0.25
 HULL_EPSILON = 1e-7
-HULL_CACHE_VERSION = 1
+HULL_CACHE_VERSION = 2
+LIBRARY_HULL_KIND = "hulls"
 active_job = None
 
 
@@ -171,19 +173,30 @@ def piece_mesh(name, piece):
 # convexity check could still reject, is replaced by the smaller of the axis box and the oriented box round the
 # points.
 def hull_points_mesh(name, points):
-    cloud = np.array([tuple(p)[:3] for p in points], dtype=np.float64).reshape(-1, 3)
+    cloud = point_cloud(points)
     if len(cloud) < 4:
         return None
     parts = None
     if active_job is not None and cache.folder_of(active_job) is not None:
-        parts = [HULL_CACHE_VERSION, len(cloud), hashlib.sha1(np.ascontiguousarray(cloud).tobytes()).hexdigest()]
-        stored = cache.lookup(active_job, "hull", parts)
+        parts = hull_cache_parts(cloud)
+        stored = cache.shared_lookup(active_job, "hull", LIBRARY_HULL_KIND, parts)
         if stored is not None:
             return mesh_from_stored(name, stored)
     mesh = make_hull_mesh(name, cloud)
     if parts is not None:
-        cache.store(active_job, "hull", parts, stored_from_mesh(mesh))
+        cache.shared_store(active_job, "hull", LIBRARY_HULL_KIND, parts, stored_from_mesh(mesh))
     return mesh
+
+
+# Returns the cache key of the hull of a point set: the exact points, the hull settings, the Blender version and
+# the code that makes hulls. The same key finds the hull in the project's cache and in the library's, which every
+# project of the library shares.
+def hull_cache_parts(cloud):
+    settings = [MAX_HULL_POINTS, WELD_RATIO, PRUNE_RATIO, PRUNE_MINIMUM, CHECK_MARGIN, HULL_EPSILON,
+                quality_collision.TOLERANCE]
+    code = cache.code_part("building/collision.py", "building/hull_points.py", "quality/collision.py")
+    return [HULL_CACHE_VERSION, len(cloud), hashlib.sha1(np.ascontiguousarray(cloud).tobytes()).hexdigest(),
+            settings, bpy.app.version_string, code]
 
 
 # Makes the hull of a point set: the pruned outer points, or the boxes when that hull is not convex enough.
@@ -218,16 +231,6 @@ def mesh_from_stored(name, stored):
         return None
     bm.normal_update()
     return finish_mesh(name, bm)
-
-
-# Returns the outward unit normal and offset of the plane through three points, or None for a sliver.
-def face_plane(a, b, c):
-    normal = np.cross(b - a, c - a)
-    length = float(np.linalg.norm(normal))
-    if length < 1e-12:
-        return None
-    normal = normal / length
-    return normal, float(normal @ a)
 
 
 # Returns the convex hull of the points as triangles of point indices, each running anticlockwise seen from
@@ -484,7 +487,9 @@ def make_generator_hull(ctx, floor, item, target, collection):
     name = collision_name(target.name, 0)
     mesh = None
     if len(target.data.vertices) >= 4:
-        mesh = hull_points_mesh(name, [tuple(v.co) for v in target.data.vertices])
+        corners = np.empty(len(target.data.vertices) * 3, dtype=np.float64)
+        target.data.vertices.foreach_get("co", corners)
+        mesh = hull_points_mesh(name, corners.reshape(-1, 3))
     if mesh is None:
         report(ctx, "collision_failed", "warning", "The generator item %s has no collision hull." % item["id"],
                floor["id"], item["id"])

@@ -177,7 +177,7 @@ class BlueprintTests(Fixture):
         self.assertEqual(sorted(calls), ["set_angular_swing1_limit", "set_angular_swing2_limit",
                                          "set_angular_twist_limit", "set_linear_x_limit", "set_linear_y_limit",
                                          "set_linear_z_limit"])
-        self.assertEqual(hinge.get_editor_property("component_name2"), "Leaf")
+        self.assertEqual(hinge.get_editor_property("component_name2").get_editor_property("component_name"), "Leaf")
         self.assertEqual(ctx.result.asset_action(path), "created")
         self.assertIn(path, ctx.expected)
 
@@ -191,16 +191,19 @@ class BlueprintTests(Fixture):
         self.assertEqual(len(blueprint.components), 3)
         self.assertEqual(second.result.asset_action(second.piece_blueprint), "unchanged")
 
-    # When the engine cannot make the Blueprint the job goes on with plain mesh pieces and a warning.
+    # When the engine cannot make the Blueprint the job goes on with plain mesh pieces, and the check fails, since
+    # the pieces do not swing (issue 187). Nothing half made is left.
     def test_engine_cannot(self):
         self.world.blueprint_error = "no subobject subsystem"
         ctx = self.deliver()
         self.assertIsNone(ctx.piece_blueprint)
         self.assertTrue(any("could not be made" in w for w in self.world.warnings))
+        self.assertEqual([p for p in self.world.assets if "/Blueprints/" in p], [])
         openings.place_pieces(ctx)
         self.assertEqual(len(self.world.actors), 2)
         status, message = openings_check.run(ctx)
-        self.assertEqual(status, "warning")
+        self.assertEqual(status, "fail")
+        self.assertIn("no subobject subsystem", message)
 
 
 class ActorTests(Fixture):

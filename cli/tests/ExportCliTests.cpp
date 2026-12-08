@@ -218,6 +218,26 @@ TEST_CASE("a warning does not block export", "[cli][export]") {
     CHECK(outcome.answer.at("result").at("exported") == true);
 }
 
+TEST_CASE("a check that broke does not block export and is named in a check_error warning", "[cli][export]") {
+    ExportSample flat("export-check-error");
+    flat.setMode("quality_error");
+    for (const std::vector<std::string>& extra : {std::vector<std::string>{}, std::vector<std::string>{"--check"}}) {
+        const auto outcome = flat.exportWith(extra);
+        REQUIRE(outcome.exitCode == kExitOk);
+        REQUIRE(outcome.answer.contains("warnings"));
+        int errors = 0;
+        for (const auto& warning : outcome.answer.at("warnings")) {
+            CHECK(warning.at("code") != "quality_failed");
+            if (warning.at("code") == "check_error") {
+                ++errors;
+                CHECK(warning.at("message").get<std::string>().find("'naming'") != std::string::npos);
+            }
+        }
+        CHECK(errors == 1);
+    }
+    CHECK(flat.exportWith().answer.at("result").at("exported") == true);
+}
+
 TEST_CASE("export without a build is not_found", "[cli][export]") {
     SettingsReset reset;
     const Sample sample("export-nobuild");

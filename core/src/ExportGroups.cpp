@@ -547,6 +547,23 @@ Status readSwitch(const Json& json, const char* key, bool& out)
     return readFlag(*it, "enabled", where, out);
 }
 
+// Reads the plain export's file settings, {"format", "embed_textures"}.
+Status readPlainOptions(const Json& json, PlainExportOptions& out)
+{
+    const std::string where = "/plain";
+    if (!json.is_object()) return fail(ErrorCode::BadFile, "\"plain\" must be an object.", where);
+    if (Status s = checkFields(json, {"format", "embed_textures"}, where); !s.ok()) return s;
+    PlainExportOptions plain;
+    if (json.contains("format")) {
+        if (!readText(json, "format", plain.format) || !isWellFormedRuleId(plain.format)) {
+            return fail(ErrorCode::BadFile, "\"format\" must be a file format id such as fbx or glb.", where + "/format");
+        }
+    }
+    if (Status s = readFlag(json, "embed_textures", where, plain.embedTextures); !s.ok()) return s;
+    out = std::move(plain);
+    return {};
+}
+
 // Reads the options of one engine link.
 Status readEngineLink(const Json& json, const std::string& where, EngineLinkOptions& out)
 {
@@ -615,6 +632,7 @@ ExportOptions storedOptions(const ExportOptions& options)
     ExportOptions stored;
     stored.groups = options.groups;
     stored.licenses = options.licenses;
+    stored.plain = options.plain;
     for (const auto& [id, link] : options.links) {
         if (link != EngineLinkOptions{}) stored.links.emplace(id, link);
     }
@@ -672,6 +690,13 @@ Json exportOptionsToJson(const ExportOptions& options)
         if (link != EngineLinkOptions{}) links[id] = engineLinkToJson(link);
     }
     json["links"] = std::move(links);
+    if (options.plain != PlainExportOptions{}) {
+        const PlainExportOptions defaults;
+        Json plain = Json::object();
+        if (options.plain.format != defaults.format) plain["format"] = options.plain.format;
+        if (options.plain.embedTextures) plain["embed_textures"] = true;
+        json["plain"] = std::move(plain);
+    }
     return json;
 }
 
@@ -706,7 +731,9 @@ ExportOptionsRead exportOptionsFromJson(const Json& json)
         if (Status s = checkFields(json, {"format", "version", "groups", "kit", "gameplay"}, ""); !s.ok()) return bad(s);
     } else if (fileVersion == 3) {
         if (Status s = checkFields(json, {"format", "version", "groups", "kit", "gameplay", "licenses"}, ""); !s.ok()) return bad(s);
-    } else if (Status s = checkFields(json, {"format", "version", "groups", "licenses", "links"}, ""); !s.ok()) {
+    } else if (fileVersion == 4) {
+        if (Status s = checkFields(json, {"format", "version", "groups", "licenses", "links"}, ""); !s.ok()) return bad(s);
+    } else if (Status s = checkFields(json, {"format", "version", "groups", "licenses", "links", "plain"}, ""); !s.ok()) {
         return bad(s);
     }
 
@@ -786,6 +813,9 @@ ExportOptionsRead exportOptionsFromJson(const Json& json)
             if (Status s = readEngineLink(item.value(), "/links/" + item.key(), link); !s.ok()) return bad(s);
             if (link != EngineLinkOptions{}) options.links[item.key()] = std::move(link);
         }
+    }
+    if (const auto plain = json.find("plain"); plain != json.end()) {
+        if (Status s = readPlainOptions(*plain, options.plain); !s.ok()) return bad(s);
     }
     result.options = std::move(options);
     return result;

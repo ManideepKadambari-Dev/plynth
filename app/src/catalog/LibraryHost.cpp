@@ -44,7 +44,9 @@ LibraryHost::LibraryHost(QObject* parent) : QObject(parent)
 }
 
 // Loads the settings fresh, applies the change, saves, then opens the library they name. A file that is
-// missing is a first run and starts from defaults. A file that cannot be read is never overwritten.
+// missing is a first run and starts from defaults. A file that cannot be read is never overwritten. The library
+// is opened again only when the library or Blender changed or none is open, because opening it reads the whole
+// index and checks the add-ons.
 plynth::Status LibraryHost::apply(const std::function<void(plynth::MachineSettings&)>& change)
 {
     plynth::SettingsLoad load = plynth::loadSettings();
@@ -54,10 +56,20 @@ plynth::Status LibraryHost::apply(const std::function<void(plynth::MachineSettin
     const plynth::Status status = plynth::saveSettings(load.settings);
     if (!status.ok())
         return status;
+    plynth::MachineSettings before = settings_;
     settings_ = load.settings;
     settingsExisted_ = true;
     settingsProblem_.clear();
-    reopen();
+    if (!catalog_ || before.library != settings_.library || before.blender != settings_.blender) {
+        reopen();
+        return status;
+    }
+    // The update check and window places are read where they are used; any other change still lets the views
+    // read the settings again.
+    before.updateCheck = settings_.updateCheck;
+    before.windows = settings_.windows;
+    if (before != settings_)
+        emit libraryChanged();
     return status;
 }
 
@@ -330,12 +342,35 @@ void LibraryHost::forgetProject(const std::filesystem::path& folder)
     editRecent([&](plynth::MachineSettings& settings) { return plynth::removeRecentProject(settings, folder); });
 }
 
-// The projects folder from the settings, or Documents when none is set.
+// The projects folder from the settings, or Documents when none is set or it cannot be reached now.
 QString LibraryHost::projectsFolder() const
 {
-    if (settings_.projects.has_value() && std::filesystem::is_directory(*settings_.projects))
+    if (settings_.projects.has_value() && reach(*settings_.projects) == FolderReach::Here)
         return QDir::toNativeSeparators(QString::fromStdWString(settings_.projects->wstring()));
     return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+}
+
+// The projects setting when its folder cannot be reached now, else empty.
+QString LibraryHost::unreachableProjectsFolder() const
+{
+    if (settings_.projects.has_value() && reach(*settings_.projects) != FolderReach::Here)
+        return QDir::toNativeSeparators(QString::fromStdWString(settings_.projects->wstring()));
+    return {};
+}
+
+// Says whether a folder is there, gone, or on a drive or share that cannot be read now. Never throws.
+LibraryHost::FolderReach LibraryHost::reach(const std::filesystem::path& folder)
+{
+    std::error_code ec;
+    if (std::filesystem::is_directory(folder, ec))
+        return FolderReach::Here;
+    if (ec && ec != std::errc::no_such_file_or_directory)
+        return FolderReach::NotReachable;
+    const std::filesystem::path root = folder.root_path();
+    std::error_code rootEc;
+    if (!root.empty() && !std::filesystem::exists(root, rootEc))
+        return FolderReach::NotReachable;
+    return rootEc ? FolderReach::NotReachable : FolderReach::Gone;
 }
 
 // Gives core the catalog's room types again, then tells the views to redraw labels and pickers.

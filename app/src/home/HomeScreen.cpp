@@ -6,6 +6,7 @@
 #include "theme/ElideLabel.h"
 #include "preview/GraphicsProbe.h"
 #include "theme/Theme.h"
+#include "window/BackgroundTask.h"
 
 #include <plynth/core/HelpPages.h>
 #include <plynth/core/ProjectFiles.h>
@@ -22,6 +23,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFrame>
+#include <QVariantMap>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QPixmap>
@@ -319,6 +321,67 @@ void HomeScreen::refresh()
     fillRecent();
 }
 
+// Fills only the recent list again.
+void HomeScreen::refreshRecent()
+{
+    fillRecent();
+}
+
+// Gives each sample button its picture: kept ones at once, the others after a worker has read and shrunk them,
+// with the same smooth scaling as before, so the icons look the same.
+void HomeScreen::loadSampleIcons()
+{
+    const Theme& t = Theme::instance();
+    const QSize box(t.unit() * 12, t.unit() * 8);
+    const auto stamp = [](const QString& file) {
+        const QFileInfo info(file);
+        return file + QLatin1Char('|') + QString::number(info.size()) + QLatin1Char('|') +
+               QString::number(info.lastModified().toMSecsSinceEpoch());
+    };
+    QStringList wanted;
+    for (auto it = sampleLinks_.begin(); it != sampleLinks_.end();) {
+        if (it.value().isNull()) {
+            it = sampleLinks_.erase(it);
+            continue;
+        }
+        const auto kept = sampleIcons_.constFind(stamp(it.key()));
+        if (kept != sampleIcons_.constEnd()) {
+            if (!kept->isNull()) {
+                it.value()->setIcon(QIcon(QPixmap::fromImage(*kept)));
+                it.value()->setIconSize(box);
+            }
+            it = sampleLinks_.erase(it);
+            continue;
+        }
+        wanted.append(it.key());
+        ++it;
+    }
+    if (wanted.isEmpty() || (sampleTask_ != nullptr && sampleTask_->running()))
+        return;
+    if (sampleTask_ == nullptr) {
+        sampleTask_ = new BackgroundTask(nullptr, tr("Read sample pictures"), this);
+        connect(sampleTask_, &BackgroundTask::finished, this, [this](const QVariant& result, bool cancelled) {
+            const QVariantMap found = result.toMap();
+            for (auto it = found.cbegin(); it != found.cend(); ++it)
+                sampleIcons_.insert(it.key(), it.value().value<QImage>());
+            if (!cancelled && !found.isEmpty())
+                loadSampleIcons();
+        });
+    }
+    sampleTask_->start([wanted, box, stamp](std::stop_token stop, const std::function<void(const QString&, int)>&) {
+        QVariantMap found;
+        for (const QString& file : wanted) {
+            if (stop.stop_requested())
+                break;
+            const QImage image(file);
+            found.insert(stamp(file), QVariant::fromValue(
+                                          image.isNull() ? QImage()
+                                                         : image.scaled(box, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+        }
+        return QVariant(found);
+    });
+}
+
 // Names the open project and shows or hides the way back to it.
 void HomeScreen::setOpenProject(const QString& name)
 {
@@ -339,6 +402,7 @@ void HomeScreen::fillSide()
     };
     clear(helpColumn_);
     clear(samplesColumn_);
+    sampleLinks_.clear();
 
     const std::filesystem::path docs = plynth::resourceFolder(plynth::ResourceKind::Docs);
     if (!docs.empty()) {
@@ -386,17 +450,16 @@ void HomeScreen::fillSide()
             QPushButton* link = addLink(samplesColumn_, fromCore(project.name),
                                         tr("Open a copy of this sample project that you can change. %1").arg(fromCore(project.description)));
             const std::filesystem::path planImage = plynth::samplePlanImage(sampleRoot, project);
-            const QPixmap picture(QString::fromStdWString(
-                (planImage.empty() ? sampleRoot / plynth::pathFromUtf8(project.image) : planImage).wstring()));
-            if (!picture.isNull()) {
-                link->setIcon(QIcon(picture.scaled(t.unit() * 12, t.unit() * 8, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
-                link->setIconSize(QSize(t.unit() * 12, t.unit() * 8));
-            }
+            // The picture is read and shrunk on a worker; the button gets it when it is ready.
+            const QString pictureFile = QString::fromStdWString(
+                (planImage.empty() ? sampleRoot / plynth::pathFromUtf8(project.image) : planImage).wstring());
+            sampleLinks_.insert(pictureFile, link);
             const QString id = fromCore(project.id);
             connect(link, &QPushButton::clicked, this, [this, id]() { emit openSampleProjectRequested(id); });
         }
     }
     samplesBox_->setVisible(samplesColumn_->count() > 0);
+    loadSampleIcons();
 
     const plynth::SetupReport quick = plynth::quickSetupCheck(host_.settings(), host_.settingsExisted(), appGraphics());
     QString problem;
@@ -422,8 +485,14 @@ void HomeScreen::fillSide()
     setupStatus_->setStyleSheet(QStringLiteral("color: %1;").arg((attention ? t.signalAmber() : t.muted()).name()));
     setupFix_->setVisible(attention);
     const QString folder = QDir::toNativeSeparators(host_.projectsFolder());
-    projectsLink_->setText(QFontMetrics(projectsLink_->font()).elidedText(folder, Qt::ElideMiddle, t.unit() * 80 - t.unit() * 12));
-    projectsLink_->setToolTip(tr("Open the folder where new projects go: %1").arg(folder));
+    const QString unreachable = host_.unreachableProjectsFolder();
+    const QString shown = unreachable.isEmpty() ? folder : tr("%1 (not reachable)").arg(unreachable);
+    projectsLink_->setText(QFontMetrics(projectsLink_->font()).elidedText(shown, Qt::ElideMiddle, t.unit() * 80 - t.unit() * 12));
+    projectsLink_->setToolTip(unreachable.isEmpty()
+                                  ? tr("Open the folder where new projects go: %1").arg(folder)
+                                  : tr("The projects folder %1 cannot be reached now, so new projects go to %2. "
+                                       "Unlock or connect its drive, or pick another folder in the setup check")
+                                        .arg(unreachable, folder));
 }
 
 // Fills the recent list, filtered by the search text. Folders that are gone show as missing.
@@ -444,10 +513,14 @@ void HomeScreen::fillRecent()
         if (!filter.isEmpty() && !name.contains(filter, Qt::CaseInsensitive) && !folder.contains(filter, Qt::CaseInsensitive))
             continue;
         ++shown;
-        const bool missing = !std::filesystem::is_directory(recent.path);
+        const LibraryHost::FolderReach reach = LibraryHost::reach(recent.path);
+        const bool missing = reach != LibraryHost::FolderReach::Here;
+        const bool unreachable = reach == LibraryHost::FolderReach::NotReachable;
         auto* row = new RecentRow(!missing, recentBody_);
-        row->setToolTip(missing ? tr("This project folder is gone. Remove it from the list")
-                                : tr("Open %1").arg(name));
+        row->setToolTip(unreachable ? tr("This project folder cannot be reached now. Unlock or connect its drive, "
+                                         "or remove it from the list")
+                        : missing   ? tr("This project folder is gone. Remove it from the list")
+                                    : tr("Open %1").arg(name));
         row->setFixedHeight(t.unit() * 20);
         auto* box = new QHBoxLayout(row);
         box->setContentsMargins(t.unit() * 2, t.unit() * 2, t.unit() * 2, t.unit() * 2);
@@ -471,7 +544,7 @@ void HomeScreen::fillRecent()
             thumb->setStyleSheet(QStringLiteral("background: %1; color: %2; border-radius: %3px;")
                                      .arg(t.raised().name(), t.muted().name())
                                      .arg(t.radius()));
-            thumb->setText(missing ? tr("Missing") : tr("No preview"));
+            thumb->setText(unreachable ? tr("Not reachable") : missing ? tr("Missing") : tr("No preview"));
         }
         box->addWidget(thumb);
 
@@ -488,7 +561,7 @@ void HomeScreen::fillRecent()
         texts->addWidget(path);
         QLabel* when = nullptr;
         if (missing) {
-            when = new QLabel(tr("Folder not found"), row);
+            when = new QLabel(unreachable ? tr("Folder not reachable") : tr("Folder not found"), row);
             when->setFont(t.uiFont(t.sizeSmall()));
             when->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
         } else {
@@ -517,13 +590,31 @@ void HomeScreen::fillRecent()
         recentColumn_->addWidget(row);
     }
     if (!missingThumbs.isEmpty()) {
-        QTimer::singleShot(0, this, [this, missingThumbs]() {
-            bool made = false;
-            for (const QString& folder : missingThumbs)
-                made = writeRecentThumbnail(std::filesystem::path(folder.toStdWString())) || made;
-            if (made)
-                fillRecent();
-        });
+        // Reading each project and its full plan image is slow, so the pictures are drawn on a worker thread.
+        if (thumbTask_ == nullptr)
+            thumbTask_ = new BackgroundTask(nullptr, tr("Recent project pictures"), this);
+        if (!thumbTask_->running()) {
+            connect(
+                thumbTask_, &BackgroundTask::finished, this,
+                [this](const QVariant& made, bool cancelled) {
+                    if (!cancelled && made.toBool())
+                        fillRecent();
+                },
+                Qt::SingleShotConnection);
+            thumbTask_->start([missingThumbs](std::stop_token stop, const std::function<void(const QString&, int)>&) {
+                bool made = false;
+                for (const QString& folder : missingThumbs) {
+                    if (stop.stop_requested())
+                        break;
+                    made = writeRecentThumbnail(std::filesystem::path(folder.toStdWString())) || made;
+                }
+                return QVariant(made);
+            });
+        } else {
+            // Tried again on the next fill, after the running pictures are done.
+            for (const QString& folder : std::as_const(missingThumbs))
+                triedThumbs_.remove(folder);
+        }
     }
     if (shown == 0) {
         auto* note = new QLabel(host_.settings().recentProjects.empty()

@@ -112,6 +112,7 @@ def run(ctx):
         if glow is not None:
             entry_out["emission"] = emission_of(glow)
         add_extra_values(entry_out, maps, values)
+        mark_glass(entry_out, mat)
         built.append(entry_out)
         count(ctx, "materials")
     scale_uvs(objects, tiles, placements, surface_entries(ctx))
@@ -180,6 +181,7 @@ def finish_late_objects(ctx, objects):
             if glow is not None:
                 late["emission"] = emission_of(glow)
             add_extra_values(late, maps, values)
+            mark_glass(late, mat)
             ctx.state["built_materials"].append(late)
             count(ctx, "materials")
     scale_uvs(objects, tiles, placements, surface_entries(ctx))
@@ -217,9 +219,17 @@ def item_slot_material(ctx, asset_id, entry):
         "name": mat.name, "material": entry["material"], "surface": None, "asset": asset_id, "maps": maps,
         "alpha_mode": "blend" if maps.get("opacity") else "opaque", "tile_size": library["tile_size"]}
     add_extra_values(listed, maps, values)
+    mark_glass(listed, mat)
     ctx.state.setdefault("asset_materials", []).append(listed)
     made[name] = mat
     return mat
+
+
+# Adds "glass": true to a materials.json entry whose Blender material carries the plynth_glass mark the import
+# gives glass, so the export can treat it as glass. Nothing is added for any other material.
+def mark_glass(entry, mat):
+    if mat is not None and mat.get("plynth_glass"):
+        entry["glass"] = True
 
 
 # Returns True for a light strip slot with no material of its own, which gets the built-in light strip look.

@@ -265,6 +265,13 @@ add_executable(plynth_core_tests
     core/Contract444Tests.cpp
     core/ImportMapsTests.cpp
     core/EngineLibraryTests.cpp
+    core/MapExtrasTests.cpp
+    core/Contract050Tests.cpp
+    core/ExportFormatTests.cpp
+    core/ExportWeightTests.cpp
+    core/ImportSearchFoldersTests.cpp
+    core/CrashReportTests.cpp
+    core/FolderSafetyTests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core

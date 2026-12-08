@@ -7,6 +7,7 @@
 #include <plynth/core/Export.h>
 #include <plynth/core/ExportBudget.h>
 #include <plynth/core/ExportBudgetReport.h>
+#include <plynth/core/ExportFormat.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ExportReady.h>
 #include <plynth/core/PlanSheet.h>
@@ -50,6 +51,8 @@ struct ExportArgs {
     bool json = false;
     bool reset = false;
     bool packOrm = false;
+    std::string embedTextures;
+    CLI::Option* embedOption = nullptr;
     std::string materials;
     std::string textureSize;
     std::string smallTextureSize;
@@ -154,11 +157,52 @@ void addBudgetToAnswer(Answer& answer, const ExportReport& report) {
 namespace {
 
 // The export report as the answer's result, with the count of its part slots added. The budget line is added by
-// addBudgetToAnswer.
+// addBudgetToAnswer. The file format, its notes and the weight come with the report (issues 182 to 184).
 Json reportResult(const ExportReport& report) {
     Json json = exportReportToJson(report);
     json["part_slot_count"] = report.partSlots.size();
     return json;
+}
+
+// Reads --embed-textures: given alone or as "on" it is true, "off" false. False with the refusal in failed for any
+// other word.
+bool parseEmbed(const std::string& command, const ExportArgs& args, std::optional<bool>& embed, Answer& failed) {
+    if (args.embedOption == nullptr || args.embedOption->count() == 0) {
+        return true;
+    }
+    if (args.embedTextures.empty() || args.embedTextures == "on") {
+        embed = true;
+        return true;
+    }
+    if (args.embedTextures == "off") {
+        embed = false;
+        return true;
+    }
+    failed = badArguments(command, "bad_arguments", "--embed-textures takes on or off, not '" + args.embedTextures + "'.");
+    return false;
+}
+
+// The ids of every export file format, for messages: "fbx or glb".
+std::string formatChoices() {
+    std::string text;
+    const std::vector<const ExportFormat*> formats = allExportFormats();
+    for (std::size_t i = 0; i < formats.size(); ++i) {
+        if (i > 0) {
+            text += i + 1 == formats.size() ? " or " : ", ";
+        }
+        text += std::string(formats[i]->id());
+    }
+    return text;
+}
+
+// Finds the export file format a --format option or argument names. Null with the refusal in failed when there is
+// none of that id.
+const ExportFormat* parseFormat(const std::string& command, const std::string& id, Answer& failed) {
+    const ExportFormat* format = findExportFormat(id);
+    if (format == nullptr) {
+        failed = badArguments(command, "bad_arguments", "There is no export file format '" + id + "'. Use " + formatChoices() + ".");
+    }
+    return format;
 }
 
 // The label of a part slot; reports from before labels were kept fall back to the name with spaces for underscores.
@@ -458,6 +502,15 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     if (!linkLibrary(command, context, options.library, request.library, failed)) {
         return failed;
     }
+    if (!options.format.empty()) {
+        if (parseFormat(command, options.format, failed) == nullptr) {
+            return failed;
+        }
+        request.format = options.format;
+    }
+    if (!parseEmbed(command, options, request.embedTextures, failed)) {
+        return failed;
+    }
     request.settings.force = options.force;
     request.reuse = !options.noReuse;
     request.settings.write = !options.check;
@@ -486,11 +539,14 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     }
     Answer answer = success(command, reportResult(report));
     addBudgetToAnswer(answer, report);
-    if (options.check) {
-        for (const QualityCheckResult& check : report.checks) {
-            if (check.status == QualityStatus::Fail) {
-                answer.warnings.push_back({"quality_failed", "The check '" + check.id + "' failed."});
-            }
+    for (const QualityCheckResult& check : report.checks) {
+        if (options.check && check.status == QualityStatus::Fail) {
+            answer.warnings.push_back({"quality_failed", "The check '" + check.id + "' failed."});
+        } else if (check.status == QualityStatus::Error) {
+            // A check that broke never blocks (issue 186), so the answer names it in a warning instead.
+            answer.warnings.push_back({"check_error", "The check '" + check.id +
+                                                          "' could not finish, so it does not block the export. See "
+                                                          "the Blender log."});
         }
     }
     return answer;
@@ -761,9 +817,94 @@ Answer optionSwitch(const std::vector<std::string>& what, const ExportArgs& args
     return answer;
 }
 
-// Says whether an option that only 'export sheets' takes was given.
+// Says whether an option that only 'export sheets' takes was given. --format belongs to 'export sheets' and to the
+// export itself, so it is not one of them.
 bool hasSheetOptions(const ExportArgs& args) {
-    return !args.floor.empty() || !args.format.empty() || !args.paper.empty() || !args.out.empty() || args.noDimensions;
+    return !args.floor.empty() || !args.paper.empty() || !args.out.empty() || args.noDimensions;
+}
+
+// The answer of 'export format': the saved choice, what it means and every format there is.
+Json formatResult(const PlainExportOptions& plain) {
+    Json formats = Json::array();
+    for (const ExportFormat* format : allExportFormats()) {
+        formats.push_back(Json{{"id", std::string(format->id())},
+                               {"name", std::string(format->name())},
+                               {"extension", std::string(format->extension())},
+                               {"description", std::string(format->description())},
+                               {"always_embeds", format->alwaysEmbeds()},
+                               {"can_embed", format->canEmbed()}});
+    }
+    const ExportFormat* chosen = findExportFormat(plain.format);
+    const bool embedded = chosen != nullptr && (chosen->alwaysEmbeds() || (chosen->canEmbed() && plain.embedTextures));
+    Json result = Json::object();
+    result["format"] = plain.format;
+    result["embed_textures"] = plain.embedTextures;
+    result["embedded"] = embedded;
+    Json notes = Json::array();
+    if (chosen != nullptr) {
+        for (const std::string& note : chosen->readerNotes(embedded)) {
+            notes.push_back(note);
+        }
+    }
+    result["format_notes"] = std::move(notes);
+    result["formats"] = std::move(formats);
+    return result;
+}
+
+// Shows the file format the plain export writes, or saves a new one with 'export format <id>' and the textures
+// inside the file with --embed-textures on or off. Saved in export-options.json; an engine link always writes FBX.
+Answer exportFormat(const std::vector<std::string>& what, const ExportArgs& args, const RunContext& context) {
+    const bool change = what.size() == 2 || (args.embedOption != nullptr && args.embedOption->count() > 0);
+    const std::string command = what.size() == 2 ? "export format " + what[1] : std::string("export format");
+    if (args.check || args.force || hasEditOptions(args) || !args.format.empty()) {
+        return badArguments(command, "bad_arguments",
+                            "'export format' takes the format as its word, for example 'export format glb', and "
+                            "--embed-textures on or off.");
+    }
+    Answer failed;
+    std::optional<bool> embed;
+    if (!parseEmbed(command, args, embed, failed)) {
+        return failed;
+    }
+    if (args.embedOption != nullptr && args.embedOption->count() > 0 && args.embedTextures.empty()) {
+        return badArguments(command, "bad_arguments", "With 'export format', --embed-textures takes on or off.");
+    }
+    const ExportFormat* format = nullptr;
+    if (what.size() == 2) {
+        format = parseFormat(command, what[1], failed);
+        if (format == nullptr) {
+            return failed;
+        }
+    }
+    const std::filesystem::path folder = resolveProjectFolder(context, args.project);
+    Document document;
+    if (!openProject(command, folder, document, failed, !change)) {
+        return failed;
+    }
+    ExportOptionsRead read = readExportOptions(folder);
+    if (!read.status.ok()) {
+        return failure(command, read.status);
+    }
+    const std::vector<std::filesystem::path> kept = backupFiles(folder);
+    if (change) {
+        if (format != nullptr) {
+            read.options.plain.format = std::string(format->id());
+        }
+        if (embed) {
+            read.options.plain.embedTextures = *embed;
+        }
+        const ExportFormat* chosen = findExportFormat(read.options.plain.format);
+        if (chosen != nullptr && read.options.plain.embedTextures && !chosen->canEmbed()) {
+            return failure(command, fail(ErrorCode::InvalidValue, std::string(chosen->name()) +
+                                                                      " files cannot hold their textures inside."));
+        }
+        if (const Status written = writeExportOptions(folder, read.options); !written.ok()) {
+            return failure(command, written);
+        }
+    }
+    Answer answer = success(command, formatResult(read.options.plain));
+    addNewBackups(answer, folder, kept);
+    return answer;
 }
 
 // Writes each floor as a measured plan sheet (PDF or SVG). Reads the project only, so it works while a session
@@ -815,6 +956,14 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
     if (args.packOrm && !what.empty()) {
         return badArguments("export", "bad_arguments", "--pack-orm belongs to 'export' itself.");
     }
+    if (!what.empty() && what[0] == "format" && what.size() <= 2) {
+        return exportFormat(what, args, context);
+    }
+    if ((!args.format.empty() || (args.embedOption != nullptr && args.embedOption->count() > 0)) && !what.empty()) {
+        return badArguments("export", "bad_arguments",
+                            "--format and --embed-textures belong to 'export' itself, 'export format' and, for --format, "
+                            "'export sheets'.");
+    }
     if (what.empty()) {
         return exportProject(context, args);
     }
@@ -850,7 +999,7 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
         return optionSwitch(what, args, context);
     }
     return badArguments("export", "bad_arguments",
-                        "Unknown form of 'export'. Use: export, export report, export slots, export sheets, export budget, export budget set, export cancel, export groups, export groups "
+                        "Unknown form of 'export'. Use: export, export report, export slots, export sheets, export budget, export budget set, export format, export format fbx|glb, export cancel, export groups, export groups "
                         "rename|merge|move|new|reset, export kit, export kit on|off, export gameplay, export "
                         "gameplay on|off, export licenses, export licenses on|off.");
 }
@@ -861,8 +1010,13 @@ std::vector<CommandSpec> exportCommands() {
     CommandSpec spec;
     spec.words = {"export"};
     spec.description =
-        "Export the last build as plain FBX files for any tool behind the quality checks. "
+        "Export the last build as plain FBX or GLB files for any tool behind the quality checks. "
         "With --check, only run the checks. With --force, export past failed checks. "
+        "--format fbx or glb picks the file format for this export and --embed-textures puts the textures inside each "
+        "file (a GLB always holds them); without them the project's saved choice is used. "
+        "'export format' shows that choice and every format; 'export format fbx' or 'export format glb' saves it, and "
+        "--embed-textures on or off saves whether an FBX holds its textures. The report gives the weight before and "
+        "after the lossless cuts and what common tools read from the format. "
         "'export report' shows the last export report and 'export cancel' stops a running export. "
         "'export slots' lists the part slots of the last export. "
         "'export budget' shows the game budget of the project and what the last export measured against it; "
@@ -882,7 +1036,7 @@ std::vector<CommandSpec> exportCommands() {
     spec.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ExportArgs>();
         sub.add_option("what", options->what,
-                       "Nothing to export; 'report'; 'slots'; 'sheets'; 'budget' or 'budget set'; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
+                       "Nothing to export; 'report'; 'slots'; 'sheets'; 'budget' or 'budget set'; 'format' with fbx or glb; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
                        "group or member; 'kit', 'gameplay' or 'licenses' with on or off.")
             ->expected(0, 3);
         addProjectOption(sub, options->project);
@@ -897,8 +1051,15 @@ std::vector<CommandSpec> exportCommands() {
             ->type_name("group");
         sub.add_option("--floor", options->floor, "With 'export sheets': the floor to write, for example f1. Default: every floor.")
             ->type_name("id");
-        sub.add_option("--format", options->format, "With 'export sheets': pdf (the default) or svg.")
-            ->type_name("pdf|svg");
+        sub.add_option("--format", options->format, "With 'export sheets': pdf (the default) or svg. With 'export': the "
+                       "file format of this export, fbx or glb; the project's saved choice when left out.")
+            ->type_name("pdf|svg|fbx|glb");
+        options->embedOption = sub.add_option("--embed-textures", options->embedTextures,
+                                              "With 'export': put the textures inside each file, so one file holds "
+                                              "everything (a GLB always does). With 'export format': on or off, saved "
+                                              "for later exports.")
+                                   ->expected(0, 1)
+                                   ->type_name("on|off");
         sub.add_option("--paper", options->paper, "With 'export sheets': a3 (the default) or a4. The sheet turns to fit the plan.")
             ->type_name("a3|a4");
         sub.add_option("--out", options->out, "With 'export sheets': a folder, or a file name for one floor. Default: export/sheets in the project.")

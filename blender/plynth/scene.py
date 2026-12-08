@@ -1,7 +1,11 @@
+from contextlib import contextmanager
+
 import bpy
 from mathutils import Matrix, Vector
 
 CONVERTIBLE_TYPES = {"CURVE", "SURFACE", "FONT", "META"}
+# Modifiers whose detail has a level of its own for renders.
+LEVEL_MODIFIERS = {"SUBSURF", "MULTIRES"}
 
 
 # Removes every object, collection and unused data block, so a model can be imported into an empty scene.
@@ -67,6 +71,66 @@ def unparent(objects):
             world = obj.matrix_world.copy()
             obj.parent = None
             obj.matrix_world = world
+
+
+# Makes the given objects evaluate as a render would show them while the block runs, then puts every value back:
+# each modifier is on when it is on for renders, subdivision and multires use their render levels, particles
+# show all of themselves and their render children, and curves and metaballs use their render resolution.
+# Modifiers and objects removed inside the block are skipped when putting back.
+@contextmanager
+def render_settings(objects):
+    changes = []
+    for obj in objects:
+        for modifier in getattr(obj, "modifiers", ()):
+            set_modifier(changes, obj, modifier, "show_viewport", modifier.show_render)
+            if modifier.type in LEVEL_MODIFIERS:
+                set_modifier(changes, obj, modifier, "levels", modifier.render_levels)
+        for system in getattr(obj, "particle_systems", ()):
+            settings = system.settings
+            set_value(changes, settings, "display_percentage", 100)
+            if hasattr(settings, "child_nbr") and hasattr(settings, "rendered_child_count"):
+                set_value(changes, settings, "child_nbr", settings.rendered_child_count)
+        data = obj.data
+        if obj.type in ("CURVE", "SURFACE", "FONT") and data is not None:
+            if data.render_resolution_u > 0:
+                set_value(changes, data, "resolution_u", data.render_resolution_u)
+            if data.render_resolution_v > 0:
+                set_value(changes, data, "resolution_v", data.render_resolution_v)
+        elif obj.type == "META" and data is not None and data.render_resolution > 0:
+            set_value(changes, data, "resolution", data.render_resolution)
+    try:
+        yield
+    finally:
+        for put_back in reversed(changes):
+            try:
+                put_back()
+            except (ReferenceError, KeyError, AttributeError):
+                pass
+
+
+# Sets a value on a data block and remembers how to put the old one back.
+def set_value(changes, owner, attribute, value):
+    old = getattr(owner, attribute)
+    if old == value:
+        return
+    setattr(owner, attribute, value)
+    changes.append(lambda: setattr(owner, attribute, old))
+
+
+# Sets a value on a modifier and remembers how to put the old one back. The modifier is found again by name,
+# since it may be gone by then.
+def set_modifier(changes, obj, modifier, attribute, value):
+    old = getattr(modifier, attribute)
+    if old == value:
+        return
+    setattr(modifier, attribute, value)
+    name = modifier.name
+
+    def put_back():
+        found = obj.modifiers.get(name)
+        if found is not None:
+            setattr(found, attribute, old)
+    changes.append(put_back)
 
 
 # Replaces the mesh of each object that has modifiers by the result of its modifiers, then drops them.

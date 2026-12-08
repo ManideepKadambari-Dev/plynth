@@ -3,6 +3,7 @@
 #include "plynth/core/BlenderJob.h"
 #include "plynth/core/Generators.h"
 #include "plynth/core/Library.h"
+#include "plynth/core/OpenInBlender.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/Version.h"
 
@@ -337,6 +338,8 @@ const SetupItem* SetupReport::find(std::string_view id) const
 // Runs every check.
 SetupReport runSetupCheck(const MachineSettings& settings, const SetupCheckOptions& options, std::stop_token stop)
 {
+    // A new check may find another Blender, so Open in Blender looks again too.
+    forgetBlenderChoice();
     SetupReport report;
     report.firstRun = !options.settingsExist;
     report.updated = settingsUpdated(settings, options.settingsExist);

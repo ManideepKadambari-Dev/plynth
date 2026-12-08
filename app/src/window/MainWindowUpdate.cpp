@@ -10,6 +10,8 @@
 #include "tools/ToolController.h"
 #include "update/UpdateController.h"
 #include "update/UpdateDialog.h"
+#include "window/RunningWork.h"
+#include "window/WindowWork.h"
 
 #include <QAction>
 #include <QCoreApplication>
@@ -82,26 +84,35 @@ void MainWindow::openUpdateDialog()
     updateDialog_->activateWindow();
 }
 
-// The work in this window that must finish before an update, or empty. Nothing is cancelled.
+// Lists the long jobs that run now: builds, exports, engine sends and syncs and background tasks from the
+// window's list, then the imports, refreshes and detection that keep their own state.
+QStringList MainWindow::runningJobNames() const
+{
+    QStringList names = windowWork()->names();
+    if (builder_ != nullptr && builder_->running() && !names.contains(tr("Build")))
+        names << tr("Build");
+    if (exporter_ != nullptr && exporter_->running() && !names.contains(tr("Export")))
+        names << tr("Export");
+    if (queue_ != nullptr && queue_->busy())
+        names << tr("Asset import");
+    if (materialQueue_ != nullptr && materialQueue_->busy())
+        names << tr("Material import");
+    if (materialRefresher_ != nullptr && materialRefresher_->busy())
+        names << tr("Material picture refresh");
+    if (tools_ != nullptr && tools_->detection().state() == DetectionSession::State::Running)
+        names << tr("Wall detection");
+    names.removeDuplicates();
+    return names;
+}
+
+// The work in this window that must finish before an update, named, or empty. Nothing is cancelled.
 QString MainWindow::updateBusyReason() const
 {
-    QStringList reasons;
-    if (builder_ != nullptr && builder_->running())
-        reasons << tr("A build is running in this window.");
-    if (exporter_ != nullptr && exporter_->running())
-        reasons << tr("An export is running in this window.");
-    if (queue_ != nullptr && queue_->busy())
-        reasons << tr("Assets are being imported.");
-    if (materialQueue_ != nullptr && materialQueue_->busy())
-        reasons << tr("Materials are being imported.");
-    if (materialRefresher_ != nullptr && materialRefresher_->busy())
-        reasons << tr("Material pictures are being refreshed.");
-    if (tools_ != nullptr && tools_->detection().state() == DetectionSession::State::Running)
-        reasons << tr("Wall detection is running.");
-    if (reasons.isEmpty())
+    const QStringList names = runningJobNames();
+    if (names.isEmpty())
         return QString();
-    reasons << tr("Wait for it to finish or cancel it, then try again. Nothing was stopped.");
-    return reasons.join(QLatin1Char(' '));
+    return tr("Running now: %1. Wait for it to finish or cancel it, then try again. Nothing was stopped.")
+        .arg(names.join(QStringLiteral(", ")));
 }
 
 // Closes the app after the installer started. The close questions were already answered.

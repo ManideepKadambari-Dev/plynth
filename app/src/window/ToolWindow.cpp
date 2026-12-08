@@ -88,8 +88,9 @@ void ToolWindow::open()
         applyStartPlace();
         placed_ = true;
     }
+    // Only the minimized flag goes, so a maximized window comes back maximized (issue 196).
     if (isMinimized())
-        showNormal();
+        setWindowState(windowState() & ~Qt::WindowMinimized);
     show();
     raise();
     activateWindow();

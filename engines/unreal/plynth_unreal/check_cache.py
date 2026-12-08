@@ -8,11 +8,16 @@ from .context import MAKER_VERSION
 CACHE_FORMAT = "plynth-unreal-check-results"
 
 
-# Returns the stored check results of the project, or None when the job turns reuse off.
+# Returns the stored check results of the project, or None when the job turns reuse off. Every caller of one send
+# gets the same cache, so what a check keeps is saved with the rest.
 def open_cache(ctx):
     if ctx.job.get("reuse", True) is False:
         return None
-    return CheckCache(os.path.join(ctx.job["project_folder"], "build", "unreal-check-results.json"), ctx.building)
+    found = getattr(ctx, "check_results", None)
+    if found is None:
+        found = CheckCache(os.path.join(ctx.job["project_folder"], "build", "unreal-check-results.json"), ctx.building)
+        ctx.check_results = found
+    return found
 
 
 # Returns the key of a check's inputs, or None when the check has no inputs function, an input asset is missing
@@ -81,6 +86,21 @@ class CheckCache:
         else:
             return
         self.changed = True
+
+    # Returns a value a check kept under a name with the same key, else None.
+    def recall(self, name, key):
+        found = self.entries.get(self.building + "/" + name)
+        if isinstance(found, dict) and found.get("key") == key and "value" in found:
+            return found["value"]
+        return None
+
+    # Keeps a value of a check under a name and key, to be saved with the results.
+    def remember(self, name, key, value):
+        entry = {"key": key, "value": value}
+        name = self.building + "/" + name
+        if self.entries.get(name) != entry:
+            self.entries[name] = entry
+            self.changed = True
 
     # Writes the results file when something changed. A file that cannot be written is not an error.
     def save(self):

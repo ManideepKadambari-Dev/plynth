@@ -73,8 +73,53 @@ struct ExportShaping {
     // Issue 168. Library materials whose files are not copied into the building export (their cached export has
     // them). Job shaping "library_materials", written only when not empty.
     std::vector<std::string> libraryMaterials;
+    // Issue 182. The lossless cuts (equal slots merged, one colour and grey pictures made smaller, opaque alpha
+    // dropped, equal files written once, duplicate faces and unread layers removed) and repeated placements sharing
+    // one mesh. Both on for every export; off only for the comparison tests, there is no user option. Job shaping
+    // "lighten" and "share_repeats", each written only when false.
+    bool lighten = true;
+    bool shareRepeats = true;
 
     bool operator==(const ExportShaping&) const = default;
+};
+
+// Issue 182. What an export costs an engine. The worker counts "after" on what it wrote and "before" as it would
+// have been without the lossless cuts, so the report shows both; core adds fileBytes over the moved files. The
+// JSON form is in ExportBudgetReport.h (exportWeightToJson).
+struct ExportWeightCounts {
+    int meshes = 0;                // mesh data written (a shared mesh once)
+    int objects = 0;               // placed objects
+    long long storedTriangles = 0; // triangles written into files (a shared mesh once)
+    int materialSlots = 0;         // material slots over every placed object, the draw calls
+    int textures = 0;              // unique pictures, embedded ones included
+    long long textureBytes = 0;    // on disk
+    long long textureMemory = 0;   // in an engine before compression: pixels times channels, a third more for mips
+
+    bool operator==(const ExportWeightCounts&) const = default;
+};
+
+struct ExportWeightCuts {
+    int sharedMeshes = 0;        // repeated placements written once
+    int mergedSlots = 0;         // slots joined because their materials are equal
+    int constantTextures = 0;    // one colour pictures made a value or a 4 by 4 picture
+    int greyTextures = 0;        // written with one channel
+    int opaqueAlphaDropped = 0;
+    int duplicateTextures = 0;   // equal content written once
+    long long duplicateFaces = 0;
+    int unusedUvLayers = 0;
+    int unusedColourLayers = 0;
+    int packedOrm = 0;
+
+    bool operator==(const ExportWeightCuts&) const = default;
+};
+
+struct ExportWeight {
+    ExportWeightCounts before;
+    ExportWeightCounts after;
+    ExportWeightCuts cuts;
+    long long fileBytes = 0;     // every file of the export, textures included
+
+    bool operator==(const ExportWeight&) const = default;
 };
 
 // What the worker measured, read from its result (ExportJob.h, exportOutput). Every field is optional in the
@@ -101,6 +146,8 @@ struct ExportTextureOutput {
     std::vector<std::string> packed; // for a packed image the channels in R, G, B order:
                                      // {"occlusion", "roughness", "metallic"}; empty otherwise
     long long packedSourcePixels = 0; // for a packed image the pixels of the separate maps it holds; 0 otherwise
+    bool constant = false;            // issue 182: one colour written as a 4 by 4 picture, not made smaller by a cap
+    bool value = false;               // a constant picture the file carries as a material value (GLB), not as a picture
 
     bool operator==(const ExportTextureOutput&) const = default;
 };

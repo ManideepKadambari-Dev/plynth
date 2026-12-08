@@ -43,16 +43,17 @@ def not_exact_of(document):
     return found
 
 
-# Returns the image file behind the Occlusion input of the glTF settings node Blender makes, or None.
+# Returns (image, index) behind the Occlusion input of the glTF settings node Blender makes: the image, packed
+# for a GLB, and the colour that holds the occlusion (glTF keeps it in red), or (None, None).
 def occlusion_image(material):
     if material.node_tree is None:
-        return None
+        return None, None
     for node in material.node_tree.nodes:
-        if node.type == "GROUP" and node.node_tree is not None and node.node_tree.name in (
-                "glTF Material Output", "glTF Settings"):
+        if node.type == "GROUP" and node.node_tree is not None and node.node_tree.name.startswith(
+                ("glTF Material Output", "glTF Settings")):
             socket = node.inputs.get("Occlusion")
-            return hints.image_behind(socket) if socket is not None else None
-    return None
+            return hints.source_behind(socket) if socket is not None else (None, None)
+    return None, None
 
 
 # Imports a glTF or GLB file, then notes what the maps cannot carry (volume, anisotropy, thin film) and the
@@ -65,9 +66,10 @@ def load(ctx, path):
             for item in what:
                 hints.note_not_exact(ctx, material.name, item)
     for material in bpy.data.materials:
-        image = occlusion_image(material)
-        if image:
-            hints.note_occlusion(ctx, material.name, image)
+        image, index = occlusion_image(material)
+        if image is not None:
+            path = bpy.path.abspath(image.filepath) if image.filepath else None
+            hints.note_occlusion(ctx, material.name, image=image.name, path=path, index=index)
 
 
 IMPORTERS.register("gltf", ImporterEntry((".gltf", ".glb"), load))

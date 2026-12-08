@@ -31,7 +31,8 @@ using Json = nlohmann::ordered_json;
 inline constexpr std::string_view kBuildPrintsFileName = "build-prints.json";
 inline constexpr std::string_view kBuildPrintsFormat = "plynth-build-prints";
 // Raised whenever the worker's way of building a floor changes, so old prints never match.
-inline constexpr int kBuildPrintsVersion = 1;
+// 2: 0.5.0 shell triangulation (issue 188).
+inline constexpr int kBuildPrintsVersion = 2;
 inline constexpr std::string_view kPartialStateFileName = "partial-state.json";
 // The worker's code for a refused partial build.
 inline constexpr std::string_view kPartialRefusedCode = "partial_refused";
@@ -88,7 +89,9 @@ inline constexpr std::string_view kBuildFilesFileName = "build-files.json";
 inline constexpr std::string_view kBuildFilesFormat = "plynth-build-files";
 inline constexpr std::string_view kExportPrintsFileName = "export-prints.json";
 inline constexpr std::string_view kExportPrintsFormat = "plynth-export-prints";
-inline constexpr int kKeptVersion = 1;
+// Raised whenever the worker writes different files for the same job, so older builds and exports are made again.
+// 2: 0.5.0 export cuts, weight and glass (issues 182, 185) and shell triangulation (issue 188).
+inline constexpr int kKeptVersion = 2;
 
 // A file's name below a folder (forward slashes) with its size and write time.
 struct FileStamp {

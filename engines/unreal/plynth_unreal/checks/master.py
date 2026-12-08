@@ -1,6 +1,10 @@
+import hashlib
+import json
+
 import unreal
 
-from .. import ue
+from .. import check_cache, ue
+from ..context import MAKER_VERSION
 from ..master import TAG_MASTER_PROBLEMS, TAG_SHADING_MODE
 from ..parameters import MASTER_NAME, expected_parameters, feature_switches
 from ..registry import check
@@ -13,17 +17,19 @@ NAME_LISTS = {
     "vector": "get_vector_parameter_names",
 }
 
-# Features that an engine version may not let Python connect: a warning, not a failure.
+# Features that an engine version may not let Python connect: said once in the result's notes, not a finding.
 ENGINE_LIMITS = ("displacement", "coat_normal", "subsurface_color", "custom_data", "specular", "opacity",
                  "refraction", "shading_model")
 
 # The folder, inside Master/, where the check makes its short lived instances.
 SCRATCH = "_MasterCheck"
+# The name the compile answers are kept under in the check results file.
+COMPILE_CACHE = "master/compile"
 
 
 # Checks the master has every parameter of the tables, that no feature fell back to doing nothing, that each
-# switch turned on alone still compiles. Lists what the master could
-# not show of each material as a warning.
+# switch turned on alone still compiles. What this engine cannot show at all is said once in the result's notes
+# (issue 189), so a correct master passes.
 @check("master", 45)
 def run(ctx):
     if not ctx.pack:
@@ -32,24 +38,55 @@ def run(ctx):
     if not isinstance(material, unreal.Material):
         return "fail", "%s is missing from %s." % (MASTER_NAME, ctx.master_folder)
     problems = []
-    limits = []
     missing = missing_parameters(found_parameters(material))
     if missing:
         problems.append("%s lacks %s" % (MASTER_NAME, ", ".join(missing[:8])))
     for item in [part for part in str(ue.get_tag(material, TAG_MASTER_PROBLEMS) or "").split(",") if part]:
         if item in ENGINE_LIMITS:
-            limits.append("no %s output (engine limit)" % item)
+            ctx.result.note(limit_note(item))
         else:
             problems.append("could not build %s" % item)
     if not missing:
-        problems += compile_problems(ctx, material)
+        problems += cached_compile_problems(ctx, material)
     if problems:
         return "fail", "%d master problems: %s." % (len(problems), "; ".join(problems[:10]))
-    notes = list(limits)
-    if notes:
-        return "warning", "%s." % "; ".join(notes[:10])
     return "pass", "The master has every parameter, each feature switch compiles on its own (shading model by %s)." % (
         ue.get_tag(material, TAG_SHADING_MODE) or "unknown")
+
+
+# Returns the note for a feature this engine version cannot show, for example its displacement output.
+def limit_note(feature):
+    version = ue.engine_version() or "this version"
+    return "Unreal Engine %s has no %s output for the master material, so that look is left out." % (
+        version, feature.replace("_", " "))
+
+
+# Returns what did not compile, from the check results file when the master is the same saved asset as when every
+# switch last compiled (issue 175), else by making the test instances again. Only a clean answer is kept.
+def cached_compile_problems(ctx, material):
+    cache = check_cache.open_cache(ctx)
+    key = compile_key(ctx, material) if cache is not None else None
+    if key is not None and cache.recall(COMPILE_CACHE, key) == []:
+        return []
+    problems = compile_problems(ctx, material)
+    if key is not None:
+        cache.remember(COMPILE_CACHE, key, problems)
+    return problems
+
+
+# Returns the key of the compile test: the maker and engine versions, the master's source and the state of its
+# saved file, and the switches tried. None when the master has no source or unsaved changes.
+def compile_key(ctx, material):
+    try:
+        source = ue.get_tag(material, ue.TAG_SOURCE)
+        state = ue.package_state(ctx.master_folder + "/" + MASTER_NAME, ue.dirty_packages())
+        if not source or state is None:
+            return None
+        text = json.dumps([MAKER_VERSION, ue.engine_version(), source, state, sorted(feature_switches().items())],
+                          sort_keys=True)
+    except Exception:
+        return None
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
 
 # Returns the parameter names the master has, by kind. A kind this engine cannot list comes back as None.

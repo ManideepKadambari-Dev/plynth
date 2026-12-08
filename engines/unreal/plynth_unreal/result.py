@@ -18,6 +18,7 @@ class Result:
         self.user_slots = []
         self.checks = []
         self.material_not_exact = []
+        self.notes = []
         self.screenshot = None
         self.instances = 0
         self.ms = 0
@@ -66,6 +67,11 @@ class Result:
                 return
         self.material_not_exact.append(entry)
 
+    # Records a note for the link report, such as an engine limit, once however often it is said.
+    def note(self, text):
+        if text and text not in self.notes:
+            self.notes.append(text)
+
     # Records the error that ended the job.
     def fail(self, code, message):
         self.error = {"code": code, "message": message}
@@ -91,6 +97,8 @@ class Result:
         }
         if self.material_not_exact:
             data["material_not_exact"] = self.material_not_exact
+        if self.notes:
+            data["notes"] = self.notes
         return data
 
     # Writes the result file through a temporary file, so a reader never sees half of it.

@@ -95,6 +95,8 @@ bool Theme::load(const QString& resourcePath)
     sidePanelMaxWidth_ = spacing["sidePanelMaxWidth"].toInt(sidePanelMaxWidth_);
     toolWindowWidth_ = spacing["toolWindowWidth"].toInt(toolWindowWidth_);
     toolWindowHeight_ = spacing["toolWindowHeight"].toInt(toolWindowHeight_);
+    windowMinWidth_ = spacing["windowMinWidth"].toInt(windowMinWidth_);
+    windowMinHeight_ = spacing["windowMinHeight"].toInt(windowMinHeight_);
     toolWindowNarrowWidth_ = spacing["toolWindowNarrowWidth"].toInt(toolWindowNarrowWidth_);
     toolWindowColumnWidth_ = spacing["toolWindowColumnWidth"].toInt(toolWindowColumnWidth_);
     detailsMinWidth_ = spacing["detailsMinWidth"].toInt(detailsMinWidth_);

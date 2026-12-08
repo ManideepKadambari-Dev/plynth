@@ -642,7 +642,7 @@ void UnrealLinkSection::addLastSend()
                    false);
     }
     if (!r.exported.checks.empty()) {
-        int pass = 0, warn = 0, failed = 0;
+        int pass = 0, warn = 0, failed = 0, broke = 0;
         for (const plynth::QualityCheckResult& check : r.exported.checks) {
             if (check.status == plynth::QualityStatus::Pass)
                 ++pass;
@@ -650,12 +650,16 @@ void UnrealLinkSection::addLastSend()
                 ++warn;
             else if (check.status == plynth::QualityStatus::Fail)
                 ++failed;
+            else if (check.status == plynth::QualityStatus::Error)
+                ++broke;
         }
-        addRow(grid, tr("Checks"),
-               tr("%1 passed, %2, %3")
-                   .arg(pass)
-                   .arg(countText(warn, tr("1 warning"), tr("%1 warnings")), tr("%1 failed").arg(failed)),
-               false);
+        QString checks = tr("%1 passed, %2, %3")
+                             .arg(pass)
+                             .arg(countText(warn, tr("1 warning"), tr("%1 warnings")), tr("%1 failed").arg(failed));
+        // A check that broke does not block the send (issue 186), but it is still counted.
+        if (broke > 0)
+            checks += tr(", %1 check errors").arg(broke);
+        addRow(grid, tr("Checks"), checks, false);
     }
     if (!r.checks.empty()) {
         int pass = 0;
@@ -663,6 +667,12 @@ void UnrealLinkSection::addLastSend()
             if (check.status == "pass")
                 ++pass;
         addRow(grid, tr("Unreal checks"), tr("%1 of %2 passed").arg(pass).arg(r.checks.size()), false);
+    }
+    if (!r.notes.empty()) {
+        QStringList notes;
+        for (const std::string& note : r.notes)
+            notes.append(fromCore(note));
+        addRow(grid, tr("Notes"), notes.join(QStringLiteral(" ")), false);
     }
     if (!r.reportFile.empty())
         addRow(grid, tr("Report"), nativePath(r.reportFile), true);

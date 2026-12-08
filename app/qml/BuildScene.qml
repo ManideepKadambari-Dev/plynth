@@ -285,6 +285,8 @@ Item {
     property var materialCache: ({})
     property var partList: []
     property bool applied: false
+    // The parts load one after another, up to this index, so the window can draw and take input between them.
+    property int loadUpTo: 0
 
     Component { id: textureComponent; Texture { } }
     // Vertex colours are off: the build paints its weathering mask into them, which is not a colour to show.
@@ -366,6 +368,11 @@ Item {
             if (item.status === RuntimeLoader.Success)
                 ready++
         }
+        // The next part starts after a short pause, once the one before it has loaded.
+        var current = partLoaders.objectAt(root.loadUpTo)
+        if (count > 0 && root.loadUpTo < count - 1 && current && current.status === RuntimeLoader.Success
+                && !nextPart.running)
+            nextPart.start()
         if (count > 0 && ready === count) {
             if (!root.applied) {
                 root.applied = true
@@ -380,6 +387,7 @@ Item {
             }
             scene.reportStatus(1, "")
         } else {
+            scene.reportLoadProgress(ready, count)
             scene.reportStatus(0, "")
         }
     }
@@ -388,6 +396,8 @@ Item {
     // the host gives now, so a file written again at the same path is read again.
     function takeParts() {
         root.applied = false
+        nextPart.stop()
+        root.loadUpTo = 0
         destroyMade()
         for (var i = 0; i < partLoaders.count; i++) {
             var item = partLoaders.objectAt(i)
@@ -544,12 +554,19 @@ Item {
             RuntimeLoader {
                 required property var modelData
                 required property int index
-                source: modelData
-                visible: scene.partVisible[index] !== false
+                source: index <= root.loadUpTo ? modelData : ""
+                // Parts show once all have loaded and have their built materials, as when they loaded at once.
+                visible: root.applied && scene.partVisible[index] !== false
                 scale: Qt.vector3d(root.fbxUnit, root.fbxUnit, root.fbxUnit)
                 onStatusChanged: Qt.callLater(root.checkParts)
             }
         }
+    }
+
+    Timer {
+        id: nextPart
+        interval: 30
+        onTriggered: root.loadUpTo = root.loadUpTo + 1
     }
 
     FrameAnimation {
@@ -686,6 +703,27 @@ Item {
         color: Theme.muted
         font.family: Theme.uiFamily
         font.pixelSize: Theme.sizeNormal
+    }
+
+    Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.margins: 2 * Theme.unit
+        width: loadingNote.implicitWidth + 4 * Theme.unit
+        height: loadingNote.implicitHeight + 2 * Theme.unit
+        radius: Theme.radius
+        color: Theme.raised
+        border.color: Theme.line
+        visible: scene.loadingText !== "" && !scene.transparent
+
+        Text {
+            id: loadingNote
+            anchors.centerIn: parent
+            text: scene.loadingText
+            color: Theme.text
+            font.family: Theme.uiFamily
+            font.pixelSize: Theme.sizeNormal
+        }
     }
 
     Text {

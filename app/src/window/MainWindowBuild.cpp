@@ -15,6 +15,8 @@
 #include "preview/GraphicsProbe.h"
 #include "preview/PreviewView.h"
 #include "preview/RenderHost.h"
+#include "window/RunningWork.h"
+#include "window/TaskStrip.h"
 
 #include <plynth/core/Blender.h>
 #include <plynth/core/BuildCheck.h>
@@ -32,11 +34,15 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFileInfo>
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QProcess>
 #include <QTimer>
 #include <QUrl>
+
+#include <chrono>
+#include <future>
 
 #include <algorithm>
 #include <memory>
@@ -53,18 +59,75 @@ QString fromCore(const std::string& text)
 
 }
 
-// True when a required item of the setup check blocks building, with the sentence that says what to do.
+// True when a required item of the setup check blocks building, with the sentence that says what to do. The answer
+// is kept until the settings change or the window gets the focus back, because the check searches for Blender.
 bool MainWindow::buildBlocked(QString* reason) const
 {
-    const plynth::SetupReport quick =
-        plynth::quickSetupCheck(host_->settings(), host_->settingsExisted(), appGraphics());
-    for (const plynth::SetupItem& item : quick.items)
-        if (item.blocks()) {
-            if (reason != nullptr)
-                *reason = fromCore(item.name) + QStringLiteral(": ") + fromCore(item.action.empty() ? item.detail : item.action);
-            return true;
-        }
-    return false;
+    if (!setupBlock_) {
+        std::pair<bool, QString> found{false, QString()};
+        const plynth::SetupReport quick =
+            plynth::quickSetupCheck(host_->settings(), host_->settingsExisted(), appGraphics());
+        for (const plynth::SetupItem& item : quick.items)
+            if (item.blocks()) {
+                found = {true, fromCore(item.name) + QStringLiteral(": ") +
+                                   fromCore(item.action.empty() ? item.detail : item.action)};
+                break;
+            }
+        setupBlock_ = found;
+    }
+    if (setupBlock_->first && reason != nullptr)
+        *reason = setupBlock_->second;
+    return setupBlock_->first;
+}
+
+// Forgets the kept setup check answer, so the next refresh asks again.
+void MainWindow::forgetSetupCheck()
+{
+    setupBlock_.reset();
+}
+
+// The fingerprint of the plan in memory, worked out once for each change of the document.
+const std::string& MainWindow::planFingerprintNow() const
+{
+    if (!fingerprint_)
+        fingerprint_ = plynth::planFingerprint(doc_.project());
+    return *fingerprint_;
+}
+
+// Shows a build or export step in the bar at once. The full refresh of the build and export windows waits until
+// the steps have been quiet for a moment (issue 180).
+void MainWindow::showWorkProgress(const QString& text, int percent)
+{
+    const bool newStep = text != buildProgressText_;
+    buildProgressText_ = text;
+    buildProgressPercent_ = percent;
+    if (outsideJob_ == nullptr || !outsideJob_->active())
+        buildBar_->setProgress(text, percent);
+    if (newStep)
+        buildUiTimer_->start();
+}
+
+// Runs work on a worker thread with a row in the task strip that shows its progress, and a Cancel button when
+// canCancel is set. done runs on the window's thread when it has ended. Null when a task of this name runs.
+BackgroundTask* MainWindow::runTask(const QString& name, BackgroundTask::Work work,
+                                    std::function<void(bool cancelled)> done, bool canCancel)
+{
+    if (taskStrip_->runs(name)) {
+        statusBar_->showMessage(tr("%1 is already running.").arg(name));
+        return nullptr;
+    }
+    auto* task = new BackgroundTask(runningWork_, name, this);
+    taskStrip_->add(task, name, canCancel);
+    connect(task, &BackgroundTask::finished, this, [task, done = std::move(done)](const QVariant&, bool cancelled) {
+        if (done)
+            done(cancelled);
+        task->deleteLater();
+    });
+    if (!task->start(std::move(work))) {
+        delete task;
+        return nullptr;
+    }
+    return task;
 }
 
 // Starts a build of the project as it is in memory. Only the floors that changed are made again when that is safe.
@@ -91,6 +154,7 @@ void MainWindow::beginBuild(bool full, bool reuse)
 {
     if (workRunning())
         return;
+    forgetSetupCheck();
     QString reason;
     if (buildBlocked(&reason)) {
         statusBar_->showMessage(reason);
@@ -129,9 +193,27 @@ void MainWindow::checkBuild()
     std::optional<plynth::LibraryPaths> library;
     if (host_->hasLibrary())
         library = host_->paths();
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    buildCheck_ = plynth::checkBuild(doc_.project(), library);
-    QApplication::restoreOverrideCursor();
+    auto result = std::make_shared<plynth::BuildCheck>();
+    const plynth::Project project = doc_.project();
+    runTask(
+        tr("Check build"),
+        [result, project, library](std::stop_token, const std::function<void(const QString&, int)>& progress) {
+            progress(tr("Looking for problems"), -1);
+            *result = plynth::checkBuild(project, library);
+            return QVariant(true);
+        },
+        [this, result](bool) {
+            buildCheck_ = *result;
+            showBuildCheck();
+        },
+        false);
+}
+
+// Says what the build check found and shows it in the Build report window.
+void MainWindow::showBuildCheck()
+{
+    if (!buildCheck_)
+        return;
     if (!buildCheck_->status.ok())
         statusBar_->showMessage(fromCore(buildCheck_->status.message));
     else if (buildCheck_->problems.empty())
@@ -324,7 +406,7 @@ void MainWindow::updateBuildUi()
     const bool outside = outsideJob_ != nullptr && outsideJob_->active();
     const bool running = workRunning();
     const bool stale = report_ && report_->status.ok() && doc_.hasFolder() &&
-                       plynth::planFingerprint(doc_.project()) != report_->planFingerprint;
+                       planFingerprintNow() != report_->planFingerprint;
     const QString outsideKind = outside ? outsideJob_->kind() : QString();
     if (outside) {
         const QString what = outsideKind == QStringLiteral("export") ? tr("Exporting from the command line")
@@ -369,7 +451,7 @@ void MainWindow::updateBuildUi()
     openBlenderAction_->setEnabled(doc_.hasFolder());
     save3dPictureAction_->setEnabled(files && !running);
     updateSelectionViewButtons();
-    const bool checkStale = buildCheck_ && plynth::planFingerprint(doc_.project()) != buildCheck_->planFingerprint;
+    const bool checkStale = buildCheck_ && planFingerprintNow() != buildCheck_->planFingerprint;
     buildPanel_->setResults(report_ ? &*report_ : nullptr, stale, buildCheck_ ? &*buildCheck_ : nullptr, checkStale);
     updateExportUi();
     refreshProblemMarkers();
@@ -398,19 +480,45 @@ void MainWindow::refreshProblemMarkers()
     canvas_->setProblems(markers);
 }
 
-// Draws the building from above for the plan overlay, when the overlay is on and there is a built FBX.
-void MainWindow::refreshBuilding3d()
+// The key of the overlay picture of the shown floor: the built FBX with its size and write time, the floor, the
+// plan scale and the plan's fingerprint, so an edit of the plan never shows a picture kept from before it. Empty
+// when there is nothing to draw.
+QString MainWindow::overlayKey() const
 {
-    if (!overlay3dAction_->isChecked())
-        return;
     std::error_code ignored;
     const std::filesystem::path fbx = preview_->fbxPath();
     const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre;
-    if (fbx.empty() || !std::filesystem::exists(fbx, ignored) || !ppm.has_value()) {
+    if (fbx.empty() || !std::filesystem::exists(fbx, ignored) || !ppm.has_value())
+        return QString();
+    const QFileInfo info(QString::fromStdWString(fbx.wstring()));
+    return info.absoluteFilePath() + QLatin1Char('|') + QString::number(info.size()) + QLatin1Char('|') +
+           QString::number(info.lastModified().toMSecsSinceEpoch()) + QLatin1Char('|') + focus_->floorId() +
+           QLatin1Char('|') + QString::number(*ppm, 'g', 17) + QLatin1Char('|') +
+           QString::fromStdString(planFingerprintNow());
+}
+
+// Draws the building from above for the plan overlay, when the overlay is on and there is a built FBX. A floor
+// drawn before shows its kept picture at once.
+void MainWindow::refreshBuilding3d()
+{
+    overlayTimer_->stop();
+    if (!overlay3dAction_->isChecked())
+        return;
+    const QString key = overlayKey();
+    if (key.isEmpty()) {
         canvas_->setBuilding3d(QImage(), QRectF());
         return;
     }
-    overlayRenderer_->render(QUrl::fromLocalFile(QString::fromStdWString(fbx.wstring())), doc_.plan(), *ppm, focus_->floorId());
+    const auto kept = overlayCache_.constFind(key);
+    if (kept != overlayCache_.constEnd()) {
+        canvas_->setBuilding3d(kept->first, kept->second);
+        canvas_->setBuilding3dShown(true);
+        return;
+    }
+    overlayPending_ = key;
+    const std::filesystem::path fbx = preview_->fbxPath();
+    overlayRenderer_->render(QUrl::fromLocalFile(QString::fromStdWString(fbx.wstring())), doc_.plan(),
+                             *doc_.plan().scale.pixelsPerMetre, focus_->floorId());
 }
 
 // For checks only: shows the plan at 100 percent.
@@ -539,18 +647,64 @@ void MainWindow::save3dPicture()
     if (file.isEmpty())
         return;
     options.out = std::filesystem::path(file.toStdWString());
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    const plynth::RenderReport report = plynth::renderBuilding(doc_.folder(), doc_.project(), options, renderShot);
-    QApplication::restoreOverrideCursor();
-    if (!report.status.ok()) {
-        showError(tr("Save 3D picture"), fromCore(report.status.message));
-        return;
-    }
-    const QString shown = QString::fromStdWString(report.file.wstring());
-    if (report.current)
-        statusBar_->showMessage(tr("Saved the 3D picture %1").arg(shown), false);
-    else
-        statusBar_->showMessage(tr("Saved the 3D picture %1. The plan changed since the last build, so it shows the last build.").arg(shown), false);
+    // The render runs on a worker. Each picture it asks for is drawn by a hidden 3D view on this thread while the
+    // window keeps working, and the worker waits for it (issue 179).
+    auto report = std::make_shared<plynth::RenderReport>();
+    const std::filesystem::path folder = doc_.folder();
+    const plynth::Project project = doc_.project();
+    // The worker posts each shot to this window. The window outlives the worker: closing it stops and joins the task
+    // before the window is gone.
+    MainWindow* window = this;
+    runTask(
+        tr("Save 3D picture"),
+        [report, folder, project, options, window](std::stop_token stop,
+                                                   const std::function<void(const QString&, int)>& progress) {
+            progress(tr("Drawing the picture"), -1);
+            const plynth::SceneRenderer renderer = [window](const plynth::RenderShot& shot, std::stop_token shotStop) {
+                auto plan = std::make_shared<plynth::RenderPlan>(shot.plan);
+                auto answer = std::make_shared<std::promise<plynth::Status>>();
+                std::future<plynth::Status> future = answer->get_future();
+                const std::filesystem::path png = shot.temporaryPng;
+                const std::chrono::seconds timeout = shot.timeout;
+                const bool sent = QMetaObject::invokeMethod(
+                    window,
+                    [window, plan, png, timeout, shotStop, answer]() {
+                        startShot(plynth::RenderShot{*plan, png, timeout}, shotStop, window,
+                                  [answer, plan](const plynth::Status& status) { answer->set_value(status); });
+                    },
+                    Qt::QueuedConnection);
+                if (!sent)
+                    return plynth::fail(plynth::ErrorCode::Cancelled, "The render was stopped.");
+                // The shot checks the stop token itself and answers soon after a stop. The wait still ends about two
+                // seconds after a stop, because a closing window may never draw the shot.
+                int waitsAfterStop = 0;
+                while (future.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready) {
+                    if (shotStop.stop_requested() && ++waitsAfterStop > 40)
+                        return plynth::fail(plynth::ErrorCode::Cancelled, "The render was stopped.");
+                }
+                return future.get();
+            };
+            *report = plynth::renderBuilding(folder, project, options, renderer, stop);
+            return QVariant(true);
+        },
+        [this, report](bool) {
+            if (report->status.code == plynth::ErrorCode::Cancelled) {
+                statusBar_->showMessage(tr("Save 3D picture was cancelled. Nothing was written."), false);
+                return;
+            }
+            if (!report->status.ok()) {
+                showError(tr("Save 3D picture"), fromCore(report->status.message));
+                return;
+            }
+            const QString shown = QString::fromStdWString(report->file.wstring());
+            if (report->current)
+                statusBar_->showMessage(tr("Saved the 3D picture %1").arg(shown), false);
+            else
+                statusBar_->showMessage(
+                    tr("Saved the 3D picture %1. The plan changed since the last build, so it shows the last build.").arg(shown),
+                    false);
+        },
+        true);
 }
 
 // Opens the last build in the Blender the settings choose, in a normal window, through the same core call as
@@ -559,9 +713,22 @@ void MainWindow::openInBlender()
 {
     if (!doc_.hasFolder())
         return;
-    const plynth::OpenBuildResult result = plynth::openBuildInBlender(doc_.folder(), host_->settings());
-    if (!result.status.ok())
-        showError(tr("Open in Blender"), fromCore(result.status.message));
+    // Finding Blender can ask each candidate for its version, so it runs on a worker (issue 179).
+    const std::filesystem::path folder = doc_.folder();
+    const plynth::MachineSettings settings = host_->settings();
+    auto result = std::make_shared<plynth::OpenBuildResult>();
+    runTask(
+        tr("Open in Blender"),
+        [result, folder, settings](std::stop_token, const std::function<void(const QString&, int)>& progress) {
+            progress(tr("Finding Blender and starting it"), -1);
+            *result = plynth::openBuildInBlender(folder, settings);
+            return QVariant(true);
+        },
+        [this, result](bool) {
+            if (!result->status.ok())
+                showError(tr("Open in Blender"), fromCore(result->status.message));
+        },
+        false);
 }
 
 // For checks only: shows the Build report window.

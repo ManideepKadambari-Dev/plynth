@@ -42,7 +42,7 @@
         "required": ["code", "message"],
         "additionalProperties": false,
         "properties": {
-          "code": { "enum": ["high_polycount", "scale_suspicious", "missing_texture", "removed_objects", "unsupported_object", "fbx_failed", "ambiguous_map", "unused_image", "map_size_mismatch", "visible_seams", "low_resolution", "material_approximated", "image_missing", "material_not_exact", "look_changed"] },
+          "code": { "enum": ["high_polycount", "scale_suspicious", "missing_texture", "removed_objects", "unsupported_object", "fbx_failed", "ambiguous_map", "unused_image", "map_size_mismatch", "visible_seams", "low_resolution", "material_approximated", "image_missing", "material_not_exact", "look_changed", "geometry_not_kept", "value_out_of_range"] },
           "message": { "type": "string", "minLength": 1 }
         }
       }
@@ -87,6 +87,10 @@
     {
       "if": { "properties": { "ok": { "const": true }, "task": { "const": "export_library" } } },
       "then": { "properties": { "output": { "$ref": "#/definitions/exportLibraryOutput" } } }
+    },
+    {
+      "if": { "properties": { "ok": { "const": true }, "task": { "const": "export_library_many" } } },
+      "then": { "properties": { "output": { "$ref": "#/definitions/exportLibraryManyOutput" } } }
     }
   ],
   "definitions": {
@@ -432,6 +436,49 @@
         "texture_files": { "$ref": "#/definitions/exportOutput/properties/texture_files" }
       }
     },
+    "exportLibraryManyOutput": {
+      "description": "Issue 172: the task export_library_many, every library export of one send in one Blender session. One entry per job entry, in job order; an entry that failed does not stop the others.",
+      "type": "object",
+      "required": ["entries"],
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["id", "ok", "output"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "ok": { "const": true },
+                  "output": { "$ref": "#/definitions/exportLibraryOutput" }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["id", "ok", "error"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "ok": { "const": false },
+                  "error": {
+                    "type": "object",
+                    "required": ["code", "message"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "code": { "type": "string", "pattern": "^[a-z_]+$" },
+                      "message": { "type": "string", "minLength": 1 }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
     "meshSummary": {
       "type": "object",
       "required": ["name", "slots", "triangles", "translucent"],
@@ -452,7 +499,7 @@
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
         "name": { "type": "string", "minLength": 1 },
         "phase": { "enum": ["scene", "file"] },
-        "status": { "enum": ["pass", "warning", "fail", "skipped"] },
+        "status": { "description": "error: the check itself raised (issue 186); it never blocks, and the message names the check and the log file.", "enum": ["pass", "warning", "fail", "skipped", "error"] },
         "message": { "type": "string", "minLength": 1 },
         "findings": {
           "type": "array",
@@ -485,7 +532,7 @@
             "additionalProperties": false,
             "properties": {
               "group": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-              "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.fbx$" },
+              "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.(fbx|glb)$" },
               "objects": { "type": "integer", "minimum": 0 },
               "triangles": { "type": "integer", "minimum": 0 },
               "role": { "description": "Issue 169: parts for a group's file of Plynth-made parts, <Stem>[_<Group>]_Parts.fbx. Missing means the shell's file.", "const": "parts" },
@@ -517,7 +564,9 @@
               "source_height": { "type": "integer", "minimum": 0 },
               "bytes": { "type": "integer", "minimum": 0 },
               "packed": { "description": "For a packed image the channels in R, G, B order; empty otherwise.", "type": "array", "items": { "enum": ["occlusion", "roughness", "metallic"] } },
-              "source_pixels": { "description": "Only on a packed image: the pixels of the separate maps it holds, each at its own size.", "type": "integer", "minimum": 0 }
+              "source_pixels": { "description": "Only on a packed image: the pixels of the separate maps it holds, each at its own size.", "type": "integer", "minimum": 0 },
+              "constant": { "description": "Only on a picture of one colour written as a 4 by 4 PNG: a lossless cut, never counted as made smaller by a cap.", "const": true },
+              "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true }
             }
           }
         },
@@ -614,6 +663,19 @@
           ]
         },
         "hidden_faces_removed": { "description": "Faces removed because nothing can see them. Missing means 0.", "type": "integer", "minimum": 0 },
+        "weight": {
+          "description": "Issue 182: what the export costs an engine, before and after the lossless cuts (core/include/plynth/core/ExportBudgetReport.h). Core adds file_bytes. Missing means not measured.",
+          "type": "object",
+          "required": ["before", "after"],
+          "additionalProperties": false,
+          "properties": {
+            "before": { "description": "As the export would have been without the lossless cuts.", "type": "object", "required": ["meshes", "objects", "stored_triangles", "slots", "textures", "texture_bytes", "texture_memory"], "additionalProperties": false, "properties": { "meshes": { "type": "integer", "minimum": 0 }, "objects": { "type": "integer", "minimum": 0 }, "stored_triangles": { "type": "integer", "minimum": 0 }, "slots": { "type": "integer", "minimum": 0 }, "textures": { "type": "integer", "minimum": 0 }, "texture_bytes": { "type": "integer", "minimum": 0 }, "texture_memory": { "type": "integer", "minimum": 0 } } },
+            "after": { "description": "What the export wrote. A shared mesh counts once in meshes and stored_triangles.", "type": "object", "required": ["meshes", "objects", "stored_triangles", "slots", "textures", "texture_bytes", "texture_memory"], "additionalProperties": false, "properties": { "meshes": { "type": "integer", "minimum": 0 }, "objects": { "type": "integer", "minimum": 0 }, "stored_triangles": { "type": "integer", "minimum": 0 }, "slots": { "type": "integer", "minimum": 0 }, "textures": { "type": "integer", "minimum": 0 }, "texture_bytes": { "type": "integer", "minimum": 0 }, "texture_memory": { "type": "integer", "minimum": 0 } } },
+            "cuts": { "description": "What each lossless cut took away. A missing key reads as 0.", "type": "object", "additionalProperties": false, "properties": { "shared_meshes": { "type": "integer", "minimum": 0 }, "merged_slots": { "type": "integer", "minimum": 0 }, "constant_textures": { "type": "integer", "minimum": 0 }, "grey_textures": { "type": "integer", "minimum": 0 }, "opaque_alpha_dropped": { "type": "integer", "minimum": 0 }, "duplicate_textures": { "type": "integer", "minimum": 0 }, "duplicate_faces": { "type": "integer", "minimum": 0 }, "unused_uv_layers": { "type": "integer", "minimum": 0 }, "unused_colour_layers": { "type": "integer", "minimum": 0 }, "packed_orm": { "type": "integer", "minimum": 0 } } }
+          }
+        },
+        "texture_names": { "description": "Issue 182: pictures of equal content written once. The file name stem a material's channel would have had (with the profile's prefix) to the file inside Textures/ that holds it. Missing means none.", "type": "object", "additionalProperties": { "type": "string", "pattern": "^[A-Za-z0-9_]+\\.(png|jpg|jpeg|tga|tif|tiff|bmp|exr)$" } },
+        "texture_values": { "description": "Issue 182: pictures of one colour, by file inside Textures/, with that colour as 3 or 4 numbers from 0 to 1 as the file stores them (red, green, blue and alpha when it has one; a grey picture gives its value three times). Core makes a colour channel linear. Missing means none.", "type": "object", "additionalProperties": { "type": "array", "minItems": 3, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 1 } } },
         "empty_groups": { "description": "Ids of the groups that got no object and were not written. Missing means none.", "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" } },
         "part_slots": {
           "description": "Each part slot that got at least one face, with the shared slot whose material it shows. For the unreal profile object is the joined group mesh. Missing means none.",

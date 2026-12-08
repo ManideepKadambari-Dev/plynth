@@ -2,6 +2,8 @@ from collections import namedtuple
 
 MAX_FINDINGS = 50
 STATUSES = ("pass", "warning", "fail", "skipped")
+# The status a check gets when it raises instead of answering: shown, never blocking.
+ERROR = "error"
 
 # What each quality check module registers: where it runs in the order, the phase ("scene" or "file"), the
 # name shown to the user, a function run(ctx) that returns the dictionary made by result(), and the ids of the

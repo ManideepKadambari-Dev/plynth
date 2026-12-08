@@ -49,7 +49,13 @@ class LibraryTests(unittest.TestCase):
             self.imports.append(name)
             return self.store.add(Texture(folder + "/" + name))
 
+        def fake_batch(folder, files):
+            self.calls.append(len(files))
+            return [fake_import(filename, folder, name) for filename, name in files]
+
+        self.calls = []
         patches = [mock.patch.object(importing, "import_texture", fake_import),
+                   mock.patch.object(importing, "import_textures", fake_batch),
                    mock.patch.object(texture_settings, "apply", lambda asset, role: self.applied.append(role), create=True)]
         for patch in patches:
             patch.start()
@@ -81,6 +87,19 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(ctx.texture_list[0]["asset"], ctx.texture_list[1]["asset"])
         self.assertTrue(ctx.texture_list[0]["asset"].endswith("_" + HASH_A[:6]))
         self.assertEqual(ctx.texture_folder, TEXTURES)
+
+    def test_every_new_texture_goes_to_the_engine_in_one_call(self):
+        ctx = self.send([listed(self.files["T_Oak_BaseColor.png"], HASH_A), listed(self.files["T_Pine_BaseColor.png"], HASH_B)])
+        self.assertEqual(self.calls, [2])
+        self.assertEqual(len(self.imports), 2)
+        self.assertEqual([entry["action"] for entry in ctx.result.assets], ["created", "created"])
+
+    def test_the_result_keeps_the_order_the_textures_were_met(self):
+        self.send([listed(self.files["T_Oak_BaseColor.png"], HASH_A)] * 1
+                  + [listed(self.files["T_Pine_BaseColor.png"], HASH_A)])
+        ctx = self.send([listed(self.files["T_Oak_BaseColor.png"], HASH_A), listed(self.files["T_Pine_BaseColor.png"], HASH_B)])
+        self.assertEqual([entry["action"] for entry in ctx.result.assets], ["unchanged", "created"])
+        self.assertTrue(ctx.result.assets[1]["path"].endswith("_" + HASH_B[:6]))
 
     def test_a_texture_is_named_from_its_first_name_and_hash(self):
         self.assertEqual(library_manifest.texture_name("Textures/T_OakPlanks_BaseColor.png", HASH_A), "T_OakPlanks_BaseColor_012345")

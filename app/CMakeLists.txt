@@ -291,6 +291,17 @@ add_executable(plynth WIN32
     src/window/ToolWindow.cpp
     src/window/TitleBar.h
     src/window/TitleBar.cpp
+    src/window/RunningWork.h
+    src/window/RunningWork.cpp
+    src/window/BackgroundTask.h
+    src/window/BackgroundTask.cpp
+    src/window/CrashNotice.h
+    src/window/CrashNotice.cpp
+    src/window/WindowWork.h
+    src/window/WindowWork.cpp
+    src/window/WorkerThreads.h
+    src/window/TaskStrip.h
+    src/window/TaskStrip.cpp
     resources/app.qrc
     resources/plynth.rc
 )

@@ -216,6 +216,11 @@ enum class AlphaMode {
     Blend,  // "blend": the opacity map is used
 };
 
+// Issue 174. The build cache shared by every project of a library, under its root: the build job's cache
+// "library_folder" (schema/blender-job.schema.json), written with the cache object when a library is set. It sits
+// beside the library export cache, is deleted with it, and is never packed or listed.
+inline constexpr std::string_view kLibraryBuildCacheFolder = "cache/build";
+
 struct BuiltMaterial {
     std::string name;                 // the Blender and FBX material name: the slot name, for example "Living_Floor"
     std::string material;             // the catalog id; empty for a neutral look
@@ -241,6 +246,9 @@ struct BuiltMaterial {
     // numbers that go with them from the entry's "surface_values" ("surface" there is the neutral surface name). Empty when it has none.
     std::map<MapChannel, std::filesystem::path> extraMaps;
     MaterialSurface surfaceValues; // not "surface": that is the neutral surface name above
+    // Issues 185 and 191: the material is glass, by its plynth_glass mark or its transmission, never by name. The
+    // file's "glass": true, written only when true.
+    bool glass = false;
 
     bool operator==(const BuiltMaterial&) const = default;
 };

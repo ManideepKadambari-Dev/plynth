@@ -108,9 +108,9 @@ TEST_CASE("an options file with an unknown field is a bad file", "[core][exporto
 
 TEST_CASE("a newer options file is an unsupported version", "[core][exportoptions]") {
     const TempDir dir("options-version");
-    writeOptionsText(dir.path(), readTextFile(dataFile("options_version_5.json")));
+    writeOptionsText(dir.path(), readTextFile(dataFile("options_version_6.json")));
     REQUIRE(readExportOptions(dir.path()).status.code == ErrorCode::UnsupportedVersion);
-    // Version 4 is the current one.
+    // Version 4 still reads; version 5 is the current one.
     writeOptionsText(dir.path(), readTextFile(dataFile("options_version_4.json")));
     REQUIRE(readExportOptions(dir.path()).status.ok());
 }
@@ -187,7 +187,7 @@ TEST_CASE("the starter level switch is on by default and round trips", "[core][e
 
 TEST_CASE("the schema takes English group names only", "[core][exportoptions]") {
     const auto problem = [](const std::string& name) {
-        nlohmann::json json = {{"format", "plynth-export-options"}, {"version", 4}, {"groups", {{"renames", {{{"group", "a"}, {"name", name}}}}}}};
+        nlohmann::json json = {{"format", "plynth-export-options"}, {"version", kExportOptionsVersion}, {"groups", {{"renames", {{{"group", "a"}, {"name", name}}}}}}};
         return schemaProblem("export-options.schema.json", json);
     };
     REQUIRE(problem("Living room-2_a").empty());
@@ -239,7 +239,7 @@ TEST_CASE("repairing never touches a newer file or a missing one", "[core][expor
     REQUIRE_FALSE(none.repaired);
     REQUIRE_FALSE(fs::exists(dir.path() / "export-options.json"));
 
-    const std::string newer = readTextFile(dataFile("options_version_5.json"));
+    const std::string newer = readTextFile(dataFile("options_version_6.json"));
     writeOptionsText(dir.path(), newer);
     const ExportOptionsRepair repair = repairExportOptions(dir.path());
     REQUIRE(repair.status.code == ErrorCode::UnsupportedVersion);
@@ -248,13 +248,13 @@ TEST_CASE("repairing never touches a newer file or a missing one", "[core][expor
     REQUIRE_FALSE(fs::exists(dir.path() / "export-options.json.bad"));
 }
 
-TEST_CASE("version 1 options read with gameplay data off and are written as version 4", "[core][exportoptions]") {
+TEST_CASE("version 1 options read with gameplay data off and are written as the current version", "[core][exportoptions]") {
     const ExportOptionsRead old = exportOptionsFromJson(Json::parse(readTextFile(dataFile("options_valid.json"))));
     REQUIRE(old.status.ok());
     REQUIRE(old.options == busyOptions());
     REQUIRE_FALSE(unrealOf(old.options).gameplay);
     const Json written = exportOptionsToJson(old.options);
-    REQUIRE(written["version"] == 4);
+    REQUIRE(written["version"] == kExportOptionsVersion);
     REQUIRE_FALSE(written.contains("kit"));
     REQUIRE_FALSE(written.contains("gameplay"));
     REQUIRE(written["links"]["unreal"]["kit"] == true);
@@ -300,7 +300,7 @@ TEST_CASE("repairing a bad options file keeps the gameplay switch", "[core][expo
     REQUIRE(unrealOf(repair.options).gameplay);
 }
 
-TEST_CASE("version 1 and 2 options read with the license report off and are written as version 4", "[core][exportoptions]") {
+TEST_CASE("version 1 and 2 options read with the license report off and are written as the current version", "[core][exportoptions]") {
     const ExportOptionsRead v1 = exportOptionsFromJson(Json::parse(readTextFile(dataFile("options_valid.json"))));
     REQUIRE(v1.status.ok());
     CHECK_FALSE(v1.options.licenses.enabled);
@@ -310,7 +310,7 @@ TEST_CASE("version 1 and 2 options read with the license report off and are writ
     CHECK(unrealOf(v2.options).gameplay);
     CHECK(unrealOf(v2.options).kit);
     const Json written = exportOptionsToJson(v2.options);
-    CHECK(written["version"].get<int>() == 4);
+    CHECK(written["version"].get<int>() == kExportOptionsVersion);
     CHECK_FALSE(written["licenses"]["enabled"].get<bool>());
     CHECK(schemaProblem("export-options.v2.schema.json", nlohmann::json::parse(readTextFile(dataFile("options_gameplay.json")))).empty());
     CHECK(exportOptionsFromJson(Json::parse(R"({"format": "plynth-export-options", "version": 2, "licenses": {"enabled": true}})"))
@@ -348,7 +348,7 @@ TEST_CASE("the version 3 schema is a valid schema", "[core][exportoptions][schem
     REQUIRE(problem.find("could not read") == std::string::npos);
 }
 
-TEST_CASE("a version 3 options file reads its kit and gameplay into the Unreal link and is written as version 4", "[core][exportoptions]") {
+TEST_CASE("a version 3 options file reads its kit and gameplay into the Unreal link and is written as the current version", "[core][exportoptions]") {
     const nlohmann::json file = nlohmann::json::parse(readTextFile(dataFile("options_version_3.json")));
     REQUIRE(schemaProblem("export-options.v3.schema.json", file).empty());
     REQUIRE_FALSE(schemaProblem("export-options.schema.json", file).empty());
@@ -368,7 +368,7 @@ TEST_CASE("a version 3 options file reads its kit and gameplay into the Unreal l
     CHECK_FALSE(read.options.gameplay.enabled);
 
     const Json written = exportOptionsToJson(read.options);
-    CHECK(written["version"] == 4);
+    CHECK(written["version"] == kExportOptionsVersion);
     CHECK_FALSE(written.contains("kit"));
     CHECK_FALSE(written.contains("gameplay"));
     CHECK(written["licenses"]["enabled"] == true);
@@ -381,7 +381,7 @@ TEST_CASE("a version 3 options file reads its kit and gameplay into the Unreal l
     CHECK(schemaProblem("export-options.schema.json", plain(written)).empty());
     CHECK(exportOptionsFromJson(written).options == read.options);
 
-    // Through the project folder: read as version 3, saved as version 4.
+    // Through the project folder: read as version 3, saved as the current version.
     const TempDir dir("options-v3-file");
     writeOptionsText(dir.path(), readTextFile(dataFile("options_version_3.json")));
     const ExportOptionsRead fromFile = readExportOptions(dir.path());
@@ -389,7 +389,7 @@ TEST_CASE("a version 3 options file reads its kit and gameplay into the Unreal l
     REQUIRE(fromFile.options == read.options);
     plynth::test::requireOk(writeExportOptions(dir.path(), fromFile.options));
     const nlohmann::json saved = nlohmann::json::parse(readTextFile(dir.path() / "export-options.json"));
-    CHECK(saved["version"] == 4);
+    CHECK(saved["version"] == kExportOptionsVersion);
     CHECK(schemaProblem("export-options.schema.json", saved).empty());
     CHECK(readExportOptions(dir.path()).options == read.options);
 }

@@ -20,8 +20,12 @@ SRGB_CHANNELS = ("base_color", "emission", "specular_tint", "sheen_tint")
 RGB_CHANNELS = SRGB_CHANNELS + ("subsurface_radius",)
 NORMAL_CHANNELS = ("normal", "coat_normal")
 REQUIRED_CHANNELS = ("base_color", "normal", "roughness", "metallic")
-IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".exr")
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".tga", ".tif", ".tiff", ".bmp", ".exr", ".hdr")
 KEEP_SUFFIXES = (".png", ".jpg", ".jpeg")
+# Files that hold linear values: their colour maps are turned into sRGB when they are written.
+LINEAR_SUFFIXES = (".exr", ".hdr")
+# Files that keep every pixel as it was saved, preferred over a JPG of the same map and size.
+LOSSLESS_SUFFIXES = (".png", ".tga", ".tif", ".tiff", ".bmp", ".exr", ".hdr")
 DEFAULT_TILE = 1.0
 # A map counts as magenta when this share of its pixels is the pure magenta of a missing image.
 MAGENTA_SHARE = 0.9
@@ -52,14 +56,18 @@ def map_entry(channel, origin, detail, suffix=".png"):
     return {"file": "textures/%s%s" % (channel, suffix), "from": origin, "detail": detail}
 
 
-# Writes an 8 bit PNG without colour management. data is rows of pixels, shape (height, width, 1, 3 or 4),
-# top row first. Each row gets the cheapest of three filters.
+# Writes a PNG without colour management. data is rows of pixels, shape (height, width, 1, 3 or 4), top row
+# first. A uint16 array is written as a 16 bit PNG, anything else as 8 bit. Each row gets the cheapest of three
+# filters.
 def write_png(path, data):
-    data = np.ascontiguousarray(data, dtype=np.uint8)
+    depth = 16 if getattr(data, "dtype", None) == np.uint16 else 8
+    data = np.ascontiguousarray(data, dtype=np.uint16 if depth == 16 else np.uint8)
     height, width, channels = data.shape
-    flat = data.reshape(height, width * channels).astype(np.int16)
+    step = channels * depth // 8
+    raw = data.astype(">u2").view(np.uint8) if depth == 16 else data
+    flat = raw.reshape(height, width * step).astype(np.int16)
     left = np.zeros_like(flat)
-    left[:, channels:] = flat[:, :-channels]
+    left[:, step:] = flat[:, :-step]
     up = np.zeros_like(flat)
     up[1:] = flat[:-1]
     options = [(flat & 255).astype(np.uint8), ((flat - left) & 255).astype(np.uint8),
@@ -76,15 +84,23 @@ def write_png(path, data):
         block = kind + body
         return struct.pack(">I", len(body)) + block + struct.pack(">I", zlib.crc32(block) & 0xFFFFFFFF)
 
-    header = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", width, height, depth, color_type, 0, 0, 0)
     with open(path, "wb") as handle:
         handle.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(bytes(rows), 6))
                      + chunk(b"IEND", b""))
 
 
-# Loads an image file and returns its pixels as floats from 0 to 1, shape (height, width, 4), top row first.
-# The values are the file's own: no colour space is applied.
-def read_pixels(path):
+# Returns the bits each colour of a loaded image has: 8, or 16 for a 16 bit PNG or TIFF, or 32 for an EXR or HDR,
+# which Blender all keeps as floats.
+def bits_of(image, path):
+    if not image.is_float:
+        return 8
+    return 32 if os.path.splitext(path)[1].lower() in LINEAR_SUFFIXES else 16
+
+
+# Loads an image file and returns (pixels, bits): its pixels as floats, shape (height, width, 4), top row first,
+# and the bits of each colour in the file. The values are the file's own: no colour space is applied.
+def read_image(path):
     try:
         image = bpy.data.images.load(path, check_existing=False)
     except Exception as error:
@@ -97,24 +113,53 @@ def read_pixels(path):
             raise ValueError("%s has no pixels." % os.path.basename(path))
         buffer = np.empty(width * height * 4, dtype=np.float32)
         image.pixels.foreach_get(buffer)
+        bits = bits_of(image, path)
     finally:
         bpy.data.images.remove(image)
-    return np.flipud(buffer.reshape(height, width, 4))
+    return np.flipud(buffer.reshape(height, width, 4)), bits
 
 
-# Returns (width, height) of an image file. Raises ValueError when it cannot be read.
-def read_size(path):
+# Loads an image file and returns its pixels as floats, shape (height, width, 4), top row first. The values are
+# the file's own: no colour space is applied.
+def read_pixels(path):
+    return read_image(path)[0]
+
+
+# Returns (width, height, bits) of an image file. Raises ValueError when it cannot be read.
+def read_info(path):
     try:
         image = bpy.data.images.load(path, check_existing=False)
     except Exception as error:
         raise ValueError("%s could not be read: %s" % (os.path.basename(path), error))
     try:
         width, height = int(image.size[0]), int(image.size[1])
+        bits = bits_of(image, path)
     finally:
         bpy.data.images.remove(image)
     if width == 0 or height == 0:
         raise ValueError("%s has no readable pixels." % os.path.basename(path))
-    return width, height
+    return width, height, bits
+
+
+# Returns (width, height) of an image file. Raises ValueError when it cannot be read.
+def read_size(path):
+    return read_info(path)[:2]
+
+
+# Returns how good an image is as the source of a map, higher is better: its pixels, then its bits, then a
+# lossless file over a JPG, then its file size. A file that cannot be read ranks lowest.
+def image_rank(path):
+    try:
+        width, height, bits = read_info(path)
+    except ValueError:
+        width = height = bits = 0
+    lossless = os.path.splitext(path)[1].lower() in LOSSLESS_SUFFIXES
+    return width * height, bits, lossless, os.path.getsize(path) if os.path.isfile(path) else 0
+
+
+# Says whether an image file holds linear values (EXR, HDR).
+def is_linear_file(path):
+    return os.path.splitext(path)[1].lower() in LINEAR_SUFFIXES
 
 
 # Converts floats from 0 to 1 to bytes.
@@ -122,9 +167,44 @@ def to_bytes(values):
     return np.clip(np.rint(np.asarray(values) * 255.0), 0, 255).astype(np.uint8)
 
 
-# Writes a grey map from one 2D array of floats from 0 to 1, as a grey PNG with three equal channels.
-def write_grey(path, plane):
-    plane = to_bytes(plane)
+# Converts floats from 0 to 1 to 16 bit words, for maps whose source has more than 8 bits.
+def to_words(values):
+    return np.clip(np.rint(np.asarray(values, dtype=np.float64) * 65535.0), 0, 65535).astype(np.uint16)
+
+
+# Converts linear colour values, as EXR and HDR files hold them, to sRGB values from 0 to 1. Values above 1 are
+# cut to 1 and below 0 to 0.
+def linear_to_srgb(values):
+    linear = np.clip(np.asarray(values, dtype=np.float64), 0.0, 1.0)
+    return np.where(linear <= 0.0031308, linear * 12.92, 1.055 * np.power(linear, 1.0 / 2.4) - 0.055)
+
+
+# Converts sRGB values from 0 to 1 to linear values.
+def srgb_to_linear(values):
+    srgb = np.clip(np.asarray(values, dtype=np.float64), 0.0, 1.0)
+    return np.where(srgb <= 0.04045, srgb / 12.92, np.power((srgb + 0.055) / 1.055, 2.4))
+
+
+# Turns a specular map that holds the reflectance at straight view (F0, as linear values) into Principled's
+# Specular IOR Level for a material of the given IOR: 0.5 keeps the IOR's own reflectance, 1 doubles it.
+# Returns (levels, exact): exact is False when some reflectance is higher than the level can reach, as the
+# coloured specular of a metal is.
+def specular_level(f0, ior=1.5):
+    reflectance = ((ior - 1.0) / (ior + 1.0)) ** 2
+    levels = np.asarray(f0, dtype=np.float64) / (2.0 * reflectance)
+    exact = bool(np.all(levels <= 1.0 + 1e-6))
+    return np.clip(levels, 0.0, 1.0), exact
+
+
+# Converts floats from 0 to 1 to 16 bit words when deep is true, else to bytes.
+def encode(values, deep):
+    return to_words(values) if deep else to_bytes(values)
+
+
+# Writes a grey map from one 2D array of floats from 0 to 1, as a grey PNG with three equal channels, 16 bit when
+# deep is true.
+def write_grey(path, plane, deep=False):
+    plane = encode(plane, deep)
     write_png(path, np.repeat(plane[:, :, None], 3, axis=2))
 
 

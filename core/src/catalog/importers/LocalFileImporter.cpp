@@ -52,7 +52,9 @@ std::vector<fs::path> modelFilesIn(const fs::path& folder)
     std::vector<fs::path> found;
     std::error_code ec;
     std::vector<fs::path> subfolders;
-    for (const auto& entry : fs::directory_iterator(folder, ec)) {
+    std::error_code folderWalk;
+    for (fs::directory_iterator it(folder, folderWalk), end; !folderWalk && it != end; it.increment(folderWalk)) {
+        const fs::directory_entry& entry = *it;
         if (entry.is_regular_file(ec)) {
             if (isModelSuffix(lowerSuffix(entry.path()))) found.push_back(entry.path());
         } else if (entry.is_directory(ec)) {
@@ -60,7 +62,9 @@ std::vector<fs::path> modelFilesIn(const fs::path& folder)
         }
     }
     for (const fs::path& sub : subfolders) {
-        for (const auto& entry : fs::directory_iterator(sub, ec)) {
+        std::error_code subWalk;
+        for (fs::directory_iterator it(sub, subWalk), end; !subWalk && it != end; it.increment(subWalk)) {
+            const fs::directory_entry& entry = *it;
             if (entry.is_regular_file(ec) && isModelSuffix(lowerSuffix(entry.path()))) found.push_back(entry.path());
         }
     }
@@ -124,6 +128,10 @@ public:
                 out.file = best[0];
                 out.format = formatOf(suffix);
                 out.defaultName = catalogNameFromStem(nameOf(source.file));
+                // A model one folder down may keep its textures in a sibling folder (issue 193).
+                if (!fs::equivalent(best[0].parent_path(), source.file, ec)) {
+                    out.searchFolders.push_back(fs::absolute(source.file, ec));
+                }
                 return {};
             }
             return fail(ErrorCode::InvalidValue, "The folder " + pathToUtf8(source.file) + " holds no model file.");

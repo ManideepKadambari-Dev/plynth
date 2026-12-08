@@ -2,6 +2,7 @@
 #include "theme/Theme.h"
 #include "catalog/LibraryHost.h"
 #include "window/MainWindow.h"
+#include "window/CrashNotice.h"
 #include "setup/SetupCheckDialog.h"
 #include "guide/GuideHost.h"
 #include "preview/RenderHost.h"
@@ -11,6 +12,7 @@
 #endif
 
 #include <plynth/cli/Cli.h>
+#include <plynth/core/CrashReport.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/Settings.h>
 #include <plynth/core/UnrealRemote.h>
@@ -84,7 +86,7 @@ bool parseSize(const QString& text, QSize& out)
 }
 
 // Sizes the window to 80 percent of the work area of the screen the pointer is on, never below what its content
-// needs or above the work area, and centres it there. The app saves no window position, so this is every start.
+// needs or above the work area, and centres it there. Used when no saved place of the window fits a screen.
 void placeFirstWindow(QWidget& window)
 {
     const QScreen* screen = QGuiApplication::screenAt(QCursor::pos());
@@ -139,12 +141,16 @@ bool parsePoints(const QString& text, std::vector<plynth::Vec2>& out)
     return true;
 }
 
-// Saves a picture of the window at exactly the requested pixel size, or at its own size when none is given.
+// Saves a picture of the window at its own size. When a size was asked for and the window has another size, it
+// says so and fails instead of scaling, so a check never looks at a squeezed picture (issue 196).
 bool saveScreenshot(plynth::app::MainWindow& window, const QString& file, const QSize& size)
 {
     QImage image = window.grabPicture();
-    if (size.isValid() && image.size() != size)
-        image = image.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    if (size.isValid() && image.size() != size) {
+        std::fprintf(stderr, "The window is %d x %d, not the %d x %d asked for.\n", image.width(), image.height(),
+                     size.width(), size.height());
+        return false;
+    }
     image.setDevicePixelRatio(1.0);
     return image.save(file, "PNG");
 }
@@ -208,7 +214,10 @@ void showUpdateInProgress(const plynth::Status& status)
 // Parses the options, opens the window and optionally saves a screenshot.
 int main(int argc, char* argv[])
 {
-    if (argc > 1 && plynth::cli::isCommandWord(argv[1])) {
+    const bool command = argc > 1 && plynth::cli::isCommandWord(argv[1]);
+    plynth::installCrashHandler(command ? "cli" : "app", plynth::version());
+    if (command) {
+        plynth::keepCrashLogLine(std::string("command: ") + argv[1]);
         // A packaged program marks itself running, and refuses to run while its installer replaces it.
         const plynth::Status packaged = plynth::beginPackagedRun();
         if (!packaged.ok()) {
@@ -222,6 +231,7 @@ int main(int argc, char* argv[])
         return plynth::cli::runFromProcess(argc, argv, host);
     }
 
+    plynth::app::keepLogForCrashes();
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("Plynth"));
     QApplication::setApplicationVersion(QString::fromUtf8(plynth::version().data(), static_cast<qsizetype>(plynth::version().size())));
@@ -676,6 +686,13 @@ int main(int argc, char* argv[])
     parser.addOption(screenshotWindowOption);
     parser.addOption(panelOption);
     parser.addOption(screenshotOption);
+#ifndef NDEBUG
+    // Crashes the app on purpose so the crash file and the notice on the next start can be checked. Debug only.
+    QCommandLineOption crashForCheckOption(QStringLiteral("crash-for-check"),
+                                           QStringLiteral("Crash on purpose after the window shows. For checks only."));
+    crashForCheckOption.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOption(crashForCheckOption);
+#endif
     parser.addOption(sizeOption);
     if (!parser.parse(QApplication::arguments()))
         return kExitBadArguments;
@@ -1247,11 +1264,22 @@ int main(int argc, char* argv[])
         window.selectMaterial(parser.value(selectMaterialOption));
     if (parser.isSet(homeOption) || (!quiet && !hasProject && !parser.isSet(imageOption) && !parser.isSet(createProjectOption)))
         window.showHome();
-    if (!quiet && !hasSize)
+    // The place the window was left in, or 80 percent of the screen on the first run (issue 196).
+    if (!quiet && !hasSize && !window.restorePlace())
         placeFirstWindow(window);
     window.show();
     if (!quiet && !hasSize)
         QTimer::singleShot(0, &window, [&window]() { keepWindowOnScreen(window); });
+    if (!quiet)
+        QTimer::singleShot(0, &window, [&window]() { plynth::app::showCrashNotice(&window); });
+#ifndef NDEBUG
+    if (parser.isSet(crashForCheckOption)) {
+        QTimer::singleShot(500, &window, []() {
+            volatile int* nowhere = nullptr;
+            *nowhere = 1;
+        });
+    }
+#endif
     if (parser.isSet(helpPageOption)) {
         const QString page = parser.value(helpPageOption);
         QTimer::singleShot(0, &window, [&window, page]() { window.guide()->openHelp(page); });

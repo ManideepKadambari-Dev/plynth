@@ -127,10 +127,11 @@ std::string randomHex()
 // failure. Only folders older than a day, so a download running at the same time is never touched.
 void removeStaleStaging(const fs::path& root)
 {
-    std::error_code ec;
     const auto now = fs::file_time_type::clock::now();
     std::vector<fs::path> stale;
-    for (const auto& entry : fs::directory_iterator(root, ec)) {
+    std::error_code rootWalk;
+    for (fs::directory_iterator it(root, rootWalk), end; !rootWalk && it != end; it.increment(rootWalk)) {
+        const fs::directory_entry& entry = *it;
         std::error_code entryEc;
         if (entry.is_symlink(entryEc) || !entry.is_directory(entryEc)) continue;
         if (pathToUtf8(entry.path().filename()).rfind(kStagingPrefix, 0) != 0) continue;

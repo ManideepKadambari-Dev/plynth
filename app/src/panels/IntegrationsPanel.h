@@ -1,5 +1,7 @@
 #pragma once
 
+#include "window/WorkerThreads.h"
+
 #include <plynth/core/SetupCheck.h>
 
 #include <QString>
@@ -127,7 +129,7 @@ private:
     bool refreshing_ = false;
     int generation_ = 0;
     std::stop_source stop_;
-    std::jthread worker_;
+    WorkerThreads workers_;
 };
 
 }

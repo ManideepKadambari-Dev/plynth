@@ -28,8 +28,17 @@ def collect(mesh, totals, key_of=None):
         total[1] += float(area[chosen].sum())
 
 
+# Says which library asset a material comes from, as words to add to a finding, or nothing for a building material.
+def asset_words(ctx, name):
+    for final, info in ctx.state["materials"].items():
+        if (info.get("base") or final) == name and info.get("entry") and info["entry"].get("asset"):
+            return " It comes from the asset %s." % info["entry"]["asset"]
+    return ""
+
+
 # Measures the pixels per metre of the base color of each material on the faces that use it. Images of
-# kConstantMapSize pixels or less are flat colors and are skipped.
+# kConstantMapSize pixels or less are flat colors and are skipped. Only ever a warning: a blurry texture still
+# exports fine, and one sharp item raises the median for all the others.
 def run(ctx):
     limits = ctx.params["limits"]
     totals = {}
@@ -48,19 +57,20 @@ def run(ctx):
         return result("pass", "No material has an image large enough to measure.")
     median = statistics.median(densities.values())
     findings = []
-    failed = False
+    far = False
     for name, density in sorted(densities.items()):
         text = "%s shows %.0f pixels per metre, the median is %.0f." % (name, density, median)
         if density < median * limits["texel_fail_ratio"]:
-            failed = True
-            findings.append(finding("%s It is far blurrier than the rest." % text, name))
+            far = True
+            findings.append(finding("%s It is far blurrier than the rest.%s Give it a larger texture or scale its "
+                                    "UVs up." % (text, asset_words(ctx, name)), name))
         elif density < median * limits["texel_warning_ratio"]:
             findings.append(finding("%s It is blurrier than the rest." % text, name))
         elif density < limits["low_texel_density"]:
             findings.append(finding("%s That is below %d pixels per metre." % (text, limits["low_texel_density"]),
                                     name))
-    if failed:
-        return result("fail", "Some textures are much blurrier than the others.", findings)
+    if far:
+        return result("warning", "Some textures are much blurrier than the others.", findings)
     if findings:
         return result("warning", "Some textures are blurry.", findings)
     return result("pass", "The textures are about equally sharp (median %.0f pixels per metre)." % median)

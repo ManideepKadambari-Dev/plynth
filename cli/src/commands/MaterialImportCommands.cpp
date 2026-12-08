@@ -160,7 +160,10 @@ bool expandPaths(const std::string& command, const RunContext& context, const st
         }
         std::vector<std::filesystem::path> found;
         std::error_code error;
-        for (const auto& entry : std::filesystem::directory_iterator(path.parent_path(), error)) {
+        std::error_code parentWalk;
+        for (std::filesystem::directory_iterator it(path.parent_path(), parentWalk), end; !parentWalk && it != end;
+             it.increment(parentWalk)) {
+            const std::filesystem::directory_entry& entry = *it;
             const std::string name = pathToUtf8(entry.path().filename());
             if (name.starts_with('.') || name.starts_with('~') || !wildcardMatches(last, name)) {
                 continue;

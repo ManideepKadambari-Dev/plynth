@@ -53,7 +53,9 @@ std::vector<MaterialImportRequest> sampleMaterialRequests(const fs::path& from)
     std::vector<fs::path> folders;
     std::error_code ec;
     if (from.empty() || !fs::is_directory(from, ec)) return {};
-    for (const auto& entry : fs::directory_iterator(from, ec)) {
+    std::error_code fromWalk;
+    for (fs::directory_iterator it(from, fromWalk), end; !fromWalk && it != end; it.increment(fromWalk)) {
+        const fs::directory_entry& entry = *it;
         if (entry.is_directory(ec)) folders.push_back(entry.path());
     }
     std::sort(folders.begin(), folders.end());

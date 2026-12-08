@@ -1,8 +1,9 @@
 import bpy
 from mathutils import Matrix
 
-from . import Step
+from . import Step, realize_instances
 from .. import scene
+from ..importers import blend_rules
 from ..jobs import WorkerError
 from ..registry import CLEANUP_STEPS
 
@@ -14,9 +15,10 @@ PLURALS = {"camera": "cameras", "light": "lights", "empty": "empties", "empty me
 SLANT_TOLERANCE = 1e-5
 
 
-# Turns curves and text into meshes, bakes modifiers and shape keys, and removes cameras, lights, empties,
-# objects hidden from render and anything that is not a mesh. Objects keep their place when their parent goes.
-# Raises no_geometry when no mesh is left.
+# Turns curves and text into meshes, bakes modifiers at their render settings and shape keys, and removes
+# cameras, lights, empties with nothing left to show, objects hidden from render and anything that is not a mesh.
+# Objects keep their place when their parent goes. Objects the source file held outside the scene go too. An
+# empty that still shows copies is named in geometry_not_kept. Raises no_geometry when no mesh is left.
 def run(ctx):
     objects = scene.scene_objects()
     for obj in objects:
@@ -24,8 +26,10 @@ def run(ctx):
     bpy.context.view_layer.update()
     detach_in_place(objects)
     bpy.context.view_layer.update()
-    scene.convert_to_meshes(scene.scene_objects())
-    scene.bake_modifiers(scene.scene_objects())
+    with scene.render_settings(scene.scene_objects()):
+        bpy.context.view_layer.update()
+        scene.convert_to_meshes(scene.scene_objects())
+        scene.bake_modifiers(scene.scene_objects())
     bake_shape_keys(scene.scene_objects())
 
     counts = {}
@@ -33,11 +37,14 @@ def run(ctx):
     if hidden:
         counts["hidden object"] = hidden
     other = []
+    not_kept = []
     for obj in scene.scene_objects():
         keep = obj.type == "MESH" and len(obj.data.vertices) > 0
         if keep:
             continue
-        if obj.type in REMOVED_KINDS:
+        if obj.type == "EMPTY" and realize_instances.shows_instances(obj):
+            not_kept.append("%s (collection %s)" % (obj.name, obj.instance_collection.name))
+        elif obj.type in REMOVED_KINDS:
             counts[REMOVED_KINDS[obj.type]] = counts.get(REMOVED_KINDS[obj.type], 0) + 1
         elif obj.type == "MESH":
             counts["empty mesh"] = counts.get("empty mesh", 0) + 1
@@ -50,6 +57,9 @@ def run(ctx):
         ctx.warn("removed_objects", "Removed " + ", ".join(parts) + ".")
     if other:
         ctx.warn("unsupported_object", "Removed objects that cannot be used: " + ", ".join(sorted(other)) + ".")
+    if not_kept:
+        ctx.warn("geometry_not_kept", blend_rules.not_kept_message(not_kept))
+    remove_outside_scene()
     if not scene.mesh_objects(scene.scene_objects()):
         raise WorkerError("no_geometry", "The file holds no model with geometry.")
 
@@ -103,6 +113,18 @@ def bake_shape_keys(objects):
         obj.data = mesh
         if old.users == 0:
             bpy.data.meshes.remove(old)
+
+
+# Removes the objects that are not in the scene, such as the sources of instances once they are real, and the
+# data only they used. Nothing is removed when every object is in the scene.
+def remove_outside_scene():
+    inside = set(scene.scene_objects())
+    outside = [obj for obj in bpy.data.objects if obj not in inside]
+    if not outside:
+        return
+    for obj in outside:
+        bpy.data.objects.remove(obj, do_unlink=True)
+    bpy.data.orphans_purge(do_recursive=True)
 
 
 # Removes the mesh objects hidden from render, such as helpers and spare variants the file keeps, and returns

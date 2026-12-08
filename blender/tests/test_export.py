@@ -9,13 +9,15 @@ import bpy
 from mathutils import Matrix
 
 import export_helpers
+import sameness
 from export_helpers import ExportTest, fixture_project
 from plynth import quality, registry, scene
 from schema_check import load_schema, validate
 
-STEPS = ["open_blend", "parts", "instances", "prepare", "hidden_faces", "part_slots", "opening_pieces", "name_objects", "kit_pieces",
-         "textures", "fix_uvs", "fill_slots", "checks", "opening_pieces_apart", "finish_objects", "lods", "lightmap_uvs",
-         "opening_pivots", "write_fbx", "write_parts_fbx", "write_parts_file", "write_kit", "write_openings", "write_instances", "write_lods", "file_checks"]
+STEPS = ["open_blend", "parts", "instances", "prepare", "hidden_faces", "part_slots", "opening_pieces", "lighten", "name_objects",
+         "kit_pieces", "textures", "fix_uvs", "fill_slots", "checks", "opening_pieces_apart", "finish_objects", "lods",
+         "share_repeats", "lightmap_uvs", "opening_pivots", "texture_values", "write_fbx", "write_parts_fbx", "write_parts_file", "write_kit",
+         "write_openings", "write_instances", "write_lods", "file_checks", "weight", "embedded_textures"]
 PROFILES = ("plain", "unreal")
 
 
@@ -95,13 +97,15 @@ class ExportTests(ExportTest):
         self.assertEqual(len(objects), len(names))
         for obj in objects:
             self.assertIsNone(obj.parent)
-            if obj.name.endswith(("_Leaf", "_Sash")):
+            # Issue 182: the two sofas share one mesh and keep their placement as their transform.
+            if obj.name.endswith(("_Leaf", "_Sash")) or obj.name.startswith("sofa_"):
                 continue
             for row in range(4):
                 for column in range(4):
                     self.assertAlmostEqual(obj.matrix_world[row][column], Matrix.Identity(4)[row][column], delta=1e-6)
         self.assertEqual(len([o for o in names if o.startswith("sofa_")]), 2)
-        self.assertIsNot(bpy.data.objects["sofa_i1"].data, bpy.data.objects["sofa_i2"].data)
+        self.assertIs(bpy.data.objects["sofa_i1"].data, bpy.data.objects["sofa_i2"].data)
+        self.assertEqual(output["weight"]["cuts"]["shared_meshes"], 1)
         written = export_helpers.read_names(self.path("export", ".staging", "Square.fbx"))
         self.assertEqual(sorted(written), names)
 
@@ -143,7 +147,9 @@ class ExportTests(ExportTest):
             self.assertTrue(name.startswith("Sofa_"), name)
         self.assertEqual(sorted(furniture), sorted(m.name for m in bpy.data.objects["sofa_i2"].data.materials if m))
 
-    # Textures are named after their material with no prefix, copied byte for byte and once for each source file.
+    # Textures are named after their material with no prefix, written once for each source file with the pixels of
+    # the source. A one colour source is written as a 4 by 4 picture of its colour (issue 182), so only the pixels
+    # are compared.
     def test_textures(self):
         result = self.export(clean=True)
         output = result["output"]
@@ -155,7 +161,8 @@ class ExportTests(ExportTest):
         self.assertFalse([t for t in output["textures"] if t.startswith("T_")])
         project = fixture_project(clean=True)
         source = os.path.join(project, "..", "library", "paint_a", "base_color.png")
-        self.assertEqual(digest(os.path.join(folder, "PaintA_BaseColor.png")), digest(source))
+        self.assertEqual(sameness.png_pixels(os.path.join(folder, "PaintA_BaseColor.png")),
+                         sameness.png_pixels(source))
         self.assertTrue(any(t.startswith("Sofa_") for t in output["textures"]))
         floor = bpy.data.materials["Living_Floor"]
         floor_files = {os.path.basename(n.image.filepath) for n in floor.node_tree.nodes
@@ -238,7 +245,8 @@ class ExportTests(ExportTest):
             self.assertTrue(os.path.isfile(full), text)
             self.assertEqual(os.path.dirname(full), textures, text)
 
-    # Without the exporter's path function, or with a path mode other than RELATIVE, the wrapper does nothing.
+    # Without the exporter's path function, or with a path mode other than RELATIVE or COPY (the mode of textures
+    # inside the file), the wrapper does nothing.
     def test_wrapper_skipped_when_unavailable(self):
         from plynth.exporters import fbx
         package = bpy.types.EXPORT_SCENE_OT_fbx.__module__
@@ -251,10 +259,11 @@ class ExportTests(ExportTest):
             self.assertFalse(hasattr(module, "_gen_vid_path"))
         finally:
             module._gen_vid_path = original
-        with fbx.relative_texture_names("COPY"):
+        with fbx.relative_texture_names("ABSOLUTE"):
             self.assertIs(module._gen_vid_path, original)
-        with fbx.relative_texture_names("RELATIVE"):
-            self.assertIsNot(module._gen_vid_path, original)
+        for mode in ("RELATIVE", "COPY"):
+            with fbx.relative_texture_names(mode):
+                self.assertIsNot(module._gen_vid_path, original, mode)
         self.assertIs(module._gen_vid_path, original)
 
     # Every file in Textures is named by the FBX, so no unused map (such as occlusion) is copied.
@@ -354,7 +363,8 @@ class ExportTests(ExportTest):
         self.assertEqual(fakes(forced["output"]), [("fake_scene", "fail"), ("fake_file", "pass")])
         self.assertTrue(os.path.isfile(self.path("export", ".staging", "Square.fbx")))
 
-    # A warning does not block, and a check that raises fails with a plain sentence.
+    # A warning does not block, and a check that raises gets the status error with a sentence naming it and the
+    # log, and does not block either.
     def test_warning_and_crash(self):
         self.register_check("fake_warn", FakeCheck("scene", "warning").entry(1))
 
@@ -362,11 +372,17 @@ class ExportTests(ExportTest):
             raise RuntimeError("boom")
 
         self.register_check("fake_crash", quality.QualityCheck(2, "scene", "Crash", broken, PROFILES))
-        output = self.export(force=False)["output"]
+        result = self.export(clean=True, force=False)
+        self.assert_result_valid(result)
+        output = result["output"]
         fake = [c for c in output["checks"] if c["id"].startswith("fake_")]
-        self.assertEqual([c["status"] for c in fake], ["warning", "fail"])
+        self.assertEqual([c["status"] for c in fake], ["warning", "error"])
         self.assertIn("boom", fake[1]["message"])
-        self.assertFalse(output["written"])
+        self.assertIn("Crash", fake[1]["message"])
+        self.assertIn("blender.log", fake[1]["message"])
+        self.assertEqual(fake[1]["findings"], [])
+        self.assertEqual([c["id"] for c in output["checks"] if c["status"] == "fail"], [])
+        self.assertTrue(output["written"])
 
     # Findings are capped at 50 and the message says how many there were.
     def test_findings_cap(self):

@@ -16,12 +16,12 @@ BLENDER_FOLDER = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 if BLENDER_FOLDER not in sys.path:
     sys.path.insert(0, BLENDER_FOLDER)
 
-from plynth.materials import write_png  # noqa: E402
+from plynth.materials import srgb_to_linear, write_png  # noqa: E402
 
 SIZE = 32
 # What each source carries, as the channels its material must keep after the import.
 CHANNELS = {
-    "gltf": ("base_color", "emission", "transmission", "sheen", "coat"),
+    "gltf": ("base_color", "emission", "transmission", "sheen", "coat", "occlusion"),
     "fbx": ("base_color", "emission", "specular"),
     "obj": ("base_color", "emission", "height", "sheen", "coat", "transmission"),
     "blend": ("base_color", "emission", "height", "subsurface", "coat"),
@@ -29,7 +29,10 @@ CHANNELS = {
     "megascans": ("base_color", "normal", "roughness", "height", "subsurface", "specular", "emission"),
     "fab_model": ("base_color", "normal", "roughness", "emission", "coat"),
     "texture_set": ("base_color", "normal", "roughness", "emission", "height", "sheen", "coat"),
+    "deep_set": ("base_color", "normal", "roughness", "height", "occlusion"),
 }
+# The lowest and highest height the EXR height map of the deep set holds, outside 0 to 1 on purpose.
+DEEP_HEIGHT = (-0.5, 1.5)
 
 
 # Draws one map as rows of RGB bytes. Each channel has its own pattern so a wrong link shows.
@@ -119,9 +122,29 @@ def build(name, channels, folder, **kwargs):
     return maps
 
 
-# Writes a glTF with emission, transmission, sheen and coat.
+# Feeds an occlusion map to the glTF exporter through the node group it reads occlusion from.
+def add_gltf_occlusion(material, path):
+    group = bpy.data.node_groups.get("glTF Material Output")
+    if group is None:
+        group = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+        group.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    tree = material.node_tree
+    node = tree.nodes.new("ShaderNodeGroup")
+    node.node_tree = group
+    image = bpy.data.images.load(path, check_existing=True)
+    image.colorspace_settings.name = "Non-Color"
+    texture = tree.nodes.new("ShaderNodeTexImage")
+    texture.image = image
+    separate = tree.nodes.new("ShaderNodeSeparateColor")
+    tree.links.new(texture.outputs["Color"], separate.inputs["Color"])
+    tree.links.new(separate.outputs["Red"], node.inputs["Occlusion"])
+
+
+# Writes a glTF with emission, transmission, sheen, coat and an occlusion map, its images packed in the GLB.
 def make_gltf(folder):
     build("gltf_sample", ("base_color", "emission"), folder)
+    occlusion = write_maps(os.path.join(folder, "textures"), "gltf_sample", ("occlusion",))["occlusion"]
+    add_gltf_occlusion(bpy.data.materials["gltf_sample_Material"], occlusion)
     shader = bpy.data.materials["gltf_sample_Material"].node_tree.nodes["Principled BSDF"]
     shader.inputs["Transmission Weight"].default_value = 0.4
     shader.inputs["Sheen Weight"].default_value = 0.5
@@ -242,6 +265,49 @@ def make_texture_set(folder):
     return target.replace("\\", "/")
 
 
+# Writes linear float pixels as an OpenEXR file through Blender, as they are. rgb is (height, width, 3), top row
+# first. The image is data, because Blender 5.2 saves a colour image through an sRGB conversion, which would turn
+# the linear values into sRGB ones and a height of -0.5 into -6.46.
+def write_exr(path, rgb):
+    height, width = rgb.shape[:2]
+    image = bpy.data.images.new(os.path.basename(path), width, height, alpha=True, float_buffer=True, is_data=True)
+    rgba = np.concatenate([np.asarray(rgb, dtype=np.float32), np.ones((height, width, 1), dtype=np.float32)], axis=2)
+    image.pixels.foreach_set(np.flipud(rgba).ravel())
+    image.filepath_raw = path
+    image.file_format = "OPEN_EXR"
+    image.save()
+    bpy.data.images.remove(image)
+
+
+# Draws a smooth 16 bit map whose steps are finer than 8 bits can hold: (height, width, 3) uint16.
+def drawn_deep(channel):
+    x = np.arange(SIZE)[None, :].repeat(SIZE, axis=0).astype(np.float64)
+    y = np.arange(SIZE)[:, None].repeat(SIZE, axis=1).astype(np.float64)
+    if channel == "normal":
+        rgb = np.stack([0.5 + 0.004 * np.sin(x / 3.0), 0.5 + 0.004 * np.cos(y / 3.0), np.full((SIZE, SIZE), 0.98)],
+                       axis=2)
+    else:
+        level = 0.3 + 0.003 * (x + y * SIZE) / SIZE
+        rgb = np.repeat(level[:, :, None], 3, axis=2)
+    return np.clip(np.rint(rgb * 65535.0), 0, 65535).astype(np.uint16)
+
+
+# Writes a folder set with deep sources: an EXR base colour holding linear values, 16 bit PNG normal and
+# roughness maps, an EXR height from DEEP_HEIGHT and an 8 bit occlusion map. Returns the folder.
+def make_deep_set(folder):
+    target = os.path.join(folder, "deep_set")
+    os.makedirs(target, exist_ok=True)
+    srgb = drawn("base_color") / 255.0
+    write_exr(os.path.join(target, "Wood_Diff_4K.exr"), srgb_to_linear(srgb))
+    write_png(os.path.join(target, "Wood_Normal_GL_4K.png"), drawn_deep("normal"))
+    write_png(os.path.join(target, "Wood_Roughness_4K.png"), drawn_deep("roughness"))
+    x = np.arange(SIZE)[None, :].repeat(SIZE, axis=0) / (SIZE - 1.0)
+    low, high = DEEP_HEIGHT
+    write_exr(os.path.join(target, "Wood_Displacement_4K.exr"), np.repeat((low + (high - low) * x)[:, :, None], 3, axis=2))
+    write_png(os.path.join(target, "Wood_AO_4K.png"), drawn("occlusion", 2))
+    return target.replace("\\", "/")
+
+
 # Makes every sample under the folder and returns {source: path}.
 def make_all(folder):
     folder = os.path.abspath(folder)
@@ -255,6 +321,7 @@ def make_all(folder):
     found["megascans"] = make_megascans(os.path.join(folder, "megascans"))[0]
     found["fab_model"] = make_fab_model(os.path.join(folder, "fab_model"))[0]
     found["texture_set"] = make_texture_set(os.path.join(folder, "texture_set"))
+    found["deep_set"] = make_deep_set(os.path.join(folder, "deep_set"))
     return found
 
 

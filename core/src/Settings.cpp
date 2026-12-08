@@ -2,6 +2,7 @@
 
 #include "FileIo.h"
 
+#include "plynth/core/OpenInBlender.h"
 #include "plynth/core/ProjectFiles.h"
 
 #include <nlohmann/json.hpp>
@@ -455,6 +456,8 @@ Status saveSettings(const MachineSettings& settings, const fs::path& file)
     if (file.has_parent_path()) fs::create_directories(file.parent_path(), ec);
     if (ec) return fail(ErrorCode::CannotWrite, "The folder " + pathToUtf8(file.parent_path()) + " could not be created.");
     const std::string text = settingsToJson(settings).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+    // Changed settings may name another Blender, so Open in Blender checks again.
+    forgetBlenderChoice();
     return fileio::writeAtomic(file, text);
 }
 

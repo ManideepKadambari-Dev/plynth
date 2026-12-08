@@ -2,6 +2,7 @@
 
 #include "catalog/LibraryHost.h"
 #include "theme/Theme.h"
+#include "window/BackgroundTask.h"
 #include "tools/ToolController.h"
 
 #include <plynth/core/BuildCheck.h>
@@ -26,7 +27,9 @@
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <stop_token>
 
 namespace plynth::app {
 
@@ -360,18 +363,46 @@ void VariationGroup::refresh()
     refreshing_ = false;
 }
 
-// Runs core's previewVariation for the project's seed with the open library and lists what it picks, a few
-// lines of each kind at most.
+// Runs core's previewVariation for the project's seed with the open library on a worker, so a large project does
+// not stop the window (issue 179). The list comes when it is done.
 void VariationGroup::preview()
 {
-    const Theme& t = Theme::instance();
+    if (task_ != nullptr && task_->running())
+        return;
     LibraryHost* host = controller_.library();
     std::optional<plynth::LibraryPaths> library;
     if (host != nullptr && host->hasLibrary())
         library = host->paths();
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    const plynth::VariationPreview result = plynth::previewVariation(document_.project(), std::nullopt, library);
-    QApplication::restoreOverrideCursor();
+    const plynth::Project project = document_.project();
+    auto result = std::make_shared<plynth::VariationPreview>();
+    // A preview writes nothing, so a close does not wait for it.
+    delete task_;
+    task_ = new BackgroundTask(nullptr, tr("Preview the seed"), this);
+    connect(task_, &BackgroundTask::finished, this, [this, result, project](const QVariant&, bool) {
+        previewButton_->setEnabled(true);
+        showPreview(*result, project);
+    });
+    previewButton_->setEnabled(false);
+    const Theme& t = Theme::instance();
+    previewText_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    previewText_->setText(tr("Working out what the seed picks"));
+    previewText_->show();
+    task_->start([result, project, library](std::stop_token, const std::function<void(const QString&, int)>&) {
+        *result = plynth::previewVariation(project, std::nullopt, library);
+        return QVariant(true);
+    });
+}
+
+// Says whether a preview is being worked out.
+bool VariationGroup::previewBusy() const
+{
+    return task_ != nullptr && task_->running();
+}
+
+// Lists what the seed picked, a few lines of each kind at most. project is the one the preview was made from.
+void VariationGroup::showPreview(const plynth::VariationPreview& result, const plynth::Project& project)
+{
+    const Theme& t = Theme::instance();
     const plynth::ResolvedBuild& resolved = result.resolved;
 
     QStringList lines;
@@ -421,7 +452,9 @@ void VariationGroup::preview()
     previewText_->setStyleSheet(QStringLiteral("color: %1;").arg(t.text().name()));
     previewText_->setText(shown.join(QLatin1Char('\n')));
     previewText_->show();
-    previewed_ = document_.project();
+    previewed_ = project;
+    // The project may have changed while the preview ran.
+    refresh();
 }
 
 }

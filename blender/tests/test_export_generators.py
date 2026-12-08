@@ -170,15 +170,17 @@ class GeneratorExportTests(GeneratorTest):
         self.assertEqual(self.not_passed(checks), [], checks)
         self.assertTrue(self.output["written"])
 
-    # An empty material fails materials and names the slot.
+    # An empty material shows the neutral look: materials warns, names the slot and the fix, and the files are
+    # written.
     def test_no_material(self):
         self.build_room(neutral=("Railing_Material",))
         checks = self.export_room(profile="unreal")
-        self.assertEqual(checks["materials"]["status"], "fail")
+        self.assertEqual(checks["materials"]["status"], "warning")
         self.assertEqual([f["object"] for f in checks["materials"]["findings"]], ["Railing_Material"])
         self.assertIn("Railing_Material", checks["materials"]["findings"][0]["message"])
+        self.assertIn("Pick a material for Railing_Material", checks["materials"]["findings"][0]["message"])
         self.assertEqual(checks["collision"]["status"], "pass")
-        self.assertFalse(self.output["written"])
+        self.assertTrue(self.output["written"])
 
     # A generator without its hull fails collision with the item.
     def test_no_hull(self):

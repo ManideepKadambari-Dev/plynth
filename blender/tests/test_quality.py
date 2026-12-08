@@ -169,18 +169,21 @@ class QualityTests(ExportTest):
                 expected = check_id in PLAIN_CHECK_IDS or profile_id == "unreal"
                 self.assertEqual(quality.applies(entry, profile_id), expected, (check_id, profile_id))
 
-    # The default fixture has slots without a material, so the materials check names them and nothing is written.
+    # The default fixture has slots without a material, so the materials check warns and names them, and the files
+    # are written, since the neutral look is no fault of the building.
     def test_neutral_slots(self):
         checks = self.checks(clean=False)
-        self.assertEqual(checks["materials"]["status"], "fail")
+        self.assertEqual(checks["materials"]["status"], "warning")
         named = {f["object"] for f in checks["materials"]["findings"]}
         self.assertTrue({"Living_Floor", "Exterior_Wall", "Wall_Top"} <= named, named)
         wall_top = [f for f in checks["materials"]["findings"] if f["object"] == "Wall_Top"][0]
         self.assertIn("SM_f1_Walls", wall_top["message"])
         self.assertIn("Objects: ", checks["materials"]["message"])
         self.assertIn("SM_f1_Walls", checks["materials"]["message"])
-        self.assertFalse(self.output["written"])
-        self.assertEqual(checks["fbx_scale"]["status"], "skipped")
+        self.assertIn("Pick a material", checks["materials"]["message"])
+        self.assertIn("Pick a material for Wall_Top", wall_top["message"])
+        self.assertTrue(self.output["written"])
+        self.assertIn(checks["fbx_scale"]["status"], ("pass", "warning"), checks["fbx_scale"])
         for check_id in ("build_current", "build_complete", "scale", "transforms", "naming", "triangles",
                          "collision"):
             self.assertEqual(checks[check_id]["status"], "pass", checks[check_id])
@@ -316,7 +319,7 @@ class QualityTests(ExportTest):
         self.assertEqual(checks["uvs"]["status"], "warning")
         self.assertTrue(any("overlap" in f["message"] for f in checks["uvs"]["findings"]))
 
-    # A 64 pixel base color among 1024 pixel ones fails texel_density.
+    # A 64 pixel base color among 1024 pixel ones makes texel_density warn, with the fix.
     def test_texel_density(self):
         def images(ctx):
             sizes = {"Living_Wall": 1024, "Living_Ceiling": 1024, "Living_Floor": 1024, "Exterior_Wall": 1024,
@@ -327,8 +330,10 @@ class QualityTests(ExportTest):
 
         checks = self.checks(images)
         density = checks["texel_density"]
-        self.assertEqual(density["status"], "fail", density)
+        self.assertEqual(density["status"], "warning", density)
         self.assertEqual([f["object"] for f in density["findings"]], ["Wall_Top"])
+        self.assertIn("far blurrier", density["findings"][0]["message"])
+        self.assertIn("Give it a larger texture", density["findings"][0]["message"])
 
         def soft(ctx):
             for name in ("Living_Wall", "Living_Ceiling"):

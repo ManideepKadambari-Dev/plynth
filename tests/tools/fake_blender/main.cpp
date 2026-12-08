@@ -6,6 +6,7 @@
 // no_library_fail (build_complete and materials fail only for the no library and neutral look reasons),
 // no_library_mixed (the same, with one more real error in build_complete),
 // quality_fail (an export job reports a failing naming check with a finding on w1), quality_warn (a warning),
+// quality_error (the naming check broke while it ran: status error, which never blocks),
 // empty_group (the last group of an export job gets no object, so it has no file),
 // light_strip (a build job lists a Light_Strip material with its emission in materials.json),
 // unreadable (a probe job fails with preferences_unreadable).
@@ -534,6 +535,29 @@ Json fakeCheck(const char* id, const char* name, const char* phase, const char* 
     return Json{{"id", id}, {"name", name}, {"phase", phase}, {"status", status}, {"message", message}, {"findings", std::move(findings)}};
 }
 
+// What the fake export_library_many task writes and reports: an asset entry gets <mesh_name>.fbx and one mesh, a
+// material entry nothing, and an entry whose id starts with "broken" fails without stopping the others.
+Json libraryManyOutput(const Json& params)
+{
+    Json entries = Json::array();
+    for (const Json& entry : params["entries"]) {
+        const std::string id = entry["id"].get<std::string>();
+        if (id.rfind("broken", 0) == 0) {
+            entries.push_back(Json{{"id", id}, {"ok", false}, {"error", Json{{"code", "export_failed"}, {"message", "Fake export failure of " + id + "."}}}});
+            continue;
+        }
+        Json output = Json{{"mesh_file", nullptr}, {"meshes", Json::array()}, {"texture_files", Json::array()}};
+        if (entry["kind"] == "asset") {
+            const std::string name = entry["mesh_name"].get<std::string>();
+            writeFile(pathFrom(entry["output_folder"].get<std::string>()) / pathFrom(name + ".fbx"), "FAKEFBX");
+            output["mesh_file"] = name + ".fbx";
+            output["meshes"].push_back(Json{{"name", name}, {"slots", 1}, {"triangles", 12}, {"translucent", false}});
+        }
+        entries.push_back(Json{{"id", id}, {"ok", true}, {"output", output}});
+    }
+    return Json{{"entries", entries}};
+}
+
 // What the fake export task writes and reports: every group's file and Textures/T_Fake_BaseColor.png when the job
 // writes and no scene check fails (or it is forced).
 Json exportOutput(const Json& params, const std::string& mode)
@@ -578,7 +602,10 @@ Json exportOutput(const Json& params, const std::string& mode)
             writeFile(folder / pathFrom(kitJob["file"].get<std::string>()), "FAKEKIT");
             kitOutput = Json{{"file", kitJob["file"]}, {"pieces", pieces}, {"objects", pieces * 2}, {"triangles", 100 * pieces}};
         }
-        writeFile(folder / pathFrom(params["textures_folder"].get<std::string>()) / "T_Fake_BaseColor.png", tinyPng());
+        // A job that puts the textures inside the files (issues 183 and 184) leaves no Textures folder behind.
+        if (!params.value("embed_textures", false)) {
+            writeFile(folder / pathFrom(params["textures_folder"].get<std::string>()) / "T_Fake_BaseColor.png", tinyPng());
+        }
         textures.push_back("T_Fake_BaseColor.png");
         textureFiles.push_back(Json{{"file", "T_Fake_BaseColor.png"},
                                     {"width", 2048},
@@ -614,6 +641,8 @@ Json exportOutput(const Json& params, const std::string& mode)
                            Json::array({Json{{"object", "SM_Bad Name"}, {"plan_id", "w1"}, {"message", "The name has a space in it."}}}));
     } else if (warning) {
         naming = fakeCheck("naming", "Naming", "scene", "warning", "One name is unusual.");
+    } else if (mode == "quality_error") {
+        naming = fakeCheck("naming", "Naming", "scene", "error", "The check Naming broke while it ran. See blender.log.");
     }
     Json checks = Json::array();
     checks.push_back(fakeCheck("build_current", "Build is up to date", "scene", "pass", "The build matches the plan."));
@@ -669,6 +698,17 @@ Json exportOutput(const Json& params, const std::string& mode)
     out["kit"] = kitOutput;
     out["checks"] = checks;
     out["steps"] = steps;
+    // Mode weight: the weight of issue 182 and the names and values the materials file takes from the cuts.
+    if (mode == "weight" && write) {
+        const Json before = Json{{"meshes", 14}, {"objects", 12}, {"stored_triangles", 200}, {"slots", 30}, {"textures", 6},
+                                 {"texture_bytes", 9000}, {"texture_memory", 40000}};
+        const Json after = Json{{"meshes", 10}, {"objects", 12}, {"stored_triangles", 144}, {"slots", 24}, {"textures", 1},
+                                {"texture_bytes", static_cast<long long>(tinyPng().size())}, {"texture_memory", 64}};
+        out["weight"] = Json{{"before", before}, {"after", after},
+                             {"cuts", Json{{"shared_meshes", 4}, {"merged_slots", 6}, {"constant_textures", 3}, {"duplicate_textures", 2}}}};
+        out["texture_names"] = Json{{"T_Fake_Roughness", "T_Fake_BaseColor.png"}};
+        out["texture_values"] = Json{{"T_Fake_BaseColor.png", Json::array({0.5, 0.5, 0.5})}};
+    }
     return out;
 }
 
@@ -932,6 +972,8 @@ int main()
                                    {"engine", "eevee"},
                                    {"error", nullptr}};
         result["output"] = output;
+    } else if (task == "export_library_many") {
+        result["output"] = libraryManyOutput(params);
     } else {
         result["ok"] = false;
         result["error"] = Json{{"code", "unknown_task"}, {"message", "The fake does not know this task."}};

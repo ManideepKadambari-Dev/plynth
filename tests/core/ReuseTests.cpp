@@ -496,3 +496,18 @@ TEST_CASE("the files record and the export prints are written and read back", "[
     removeExportPrints(tmp.path());
     REQUIRE_FALSE(readExportPrints(tmp.path()));
 }
+
+TEST_CASE("records left by 0.4.4 are not read, so its builds and exports are made again", "[core][reuse]") {
+    REQUIRE(kKeptVersion == 2);
+    REQUIRE(kBuildPrintsVersion == 2);
+    TempDir tmp("reuse-old-records");
+    std::ofstream(tmp.path() / "build-files.json")
+        << R"({"format":"plynth-build-files","version":1,"job_id":"b","inputs":"x","files":[{"name":"building.blend","size":1,"time":2}]})";
+    REQUIRE_FALSE(readBuildFiles(tmp.path()));
+    std::ofstream(tmp.path() / "export-prints.json")
+        << R"({"format":"plynth-export-prints","version":1,"job":"j","blend":{"size":1,"time":2,"hash":"h"},"files":[]})";
+    REQUIRE_FALSE(readExportPrints(tmp.path()));
+    std::ofstream(tmp.path() / "build-prints.json")
+        << R"({"format":"plynth-build-prints","version":1,"job_id":"a","blender_version":"","shared":"x","floors":[]})";
+    REQUIRE_FALSE(readBuildPrints(tmp.path()));
+}

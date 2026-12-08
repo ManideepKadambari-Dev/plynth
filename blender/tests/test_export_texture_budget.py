@@ -13,13 +13,19 @@ from plynth.exporting import texture_budget
 
 class TextureBudgetTests(ExportTest):
     # Writes the maps of a material into a folder of its own and returns them as {channel: path}. sizes gives the
-    # (width, height) of each channel and values the gray value of each.
+    # (width, height) of each channel and values the red value of each. Green has stripes a few steps lighter, a
+    # different width for each channel, so no map is one colour or grey (the export makes those lighter, issue 182)
+    # and no two channels hold the same pixels. Red, which the ORM pack reads, is the value everywhere.
     def make_maps(self, name, sizes, values=None):
         maps = {}
-        for channel, (width, height) in sizes.items():
+        for index, (channel, (width, height)) in enumerate(sizes.items()):
             path = self.path("maps", name, channel + ".png")
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            scenes.write_gray(path, width, height, (values or {}).get(channel, 0.5))
+            level = int(round((values or {}).get(channel, 0.5) * 255))
+            samples = np.full((height, width, 3), level, dtype=np.uint8)
+            stripes = (np.arange(width) // (index + 1)) % 2 == 1
+            samples[:, stripes, 1] = level + 16 if level < 240 else level - 16
+            texture_budget.write_png(path, samples)
             maps[channel] = path
         return maps
 

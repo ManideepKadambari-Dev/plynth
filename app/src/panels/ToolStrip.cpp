@@ -5,6 +5,8 @@
 
 #include <QPainter>
 #include <QPolygonF>
+#include <QFrame>
+#include <QScrollArea>
 #include <QVBoxLayout>
 
 namespace plynth::app {
@@ -256,14 +258,31 @@ ToolStrip::ToolStrip(ToolController* controller, QWidget* parent)
     const Theme& t = Theme::instance();
     setFixedWidth(t.toolStripWidth());
 
-    auto* layout = new QVBoxLayout(this);
+    // The buttons sit in a scroll area with hidden bars, so the number of tools never sets the window's smallest
+    // height; the wheel scrolls them when the window is short (issue 196).
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
+    auto* scroll = new QScrollArea(this);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setWidgetResizable(true);
+    scroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; }"));
+    scroll->viewport()->setAutoFillBackground(false);
+    auto* host = new QWidget(scroll);
+    host->setAutoFillBackground(false);
+    scroll->setWidget(host);
+    outer->addWidget(scroll);
+
+    auto* layout = new QVBoxLayout(host);
     layout->setContentsMargins((t.toolStripWidth() - kBorderWidth - t.toolButton()) / 2, t.unit() * 2,
                                (t.toolStripWidth() - kBorderWidth - t.toolButton()) / 2 + kBorderWidth, t.unit() * 2);
     layout->setSpacing(t.unit());
 
     const std::array<ToolId, kToolCount>& ids = kStripTools;
     for (size_t i = 0; i < ids.size(); ++i) {
-        auto* button = new ToolButton(ids[i], this);
+        auto* button = new ToolButton(ids[i], host);
         button->setFixedSize(button->sizeHint());
         connect(button, &QAbstractButton::clicked, this, [this, id = ids[i]]() {
             controller_->setActive(id);

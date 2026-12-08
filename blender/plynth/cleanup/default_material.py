@@ -26,13 +26,14 @@ def default_material():
     return material
 
 
-# Says whether an object has no material at all: no slot, or only empty slots.
+# Says whether an object has a slot without a material, or no slot at all.
 def has_none(obj):
-    return not any(slot.material is not None for slot in obj.material_slots)
+    return not obj.material_slots or any(slot.material is None for slot in obj.material_slots)
 
 
-# Gives every mesh piece that has no material the material Default, so it looks in the library as it did in the
-# source and no slot is left empty. Pieces that have a material are left alone.
+# Gives every empty slot of a mesh piece, and every piece without a slot, the material Default, so the faces
+# on an empty slot look in the library as they did in the source and no slot is left empty. Slots that have a
+# material are left alone.
 def run(ctx):
     bare = [obj for obj in scene.mesh_objects(scene.scene_objects()) if has_none(obj)]
     if not bare:
@@ -41,7 +42,8 @@ def run(ctx):
     for obj in bare:
         if obj.material_slots:
             for slot in obj.material_slots:
-                slot.material = material
+                if slot.material is None:
+                    slot.material = material
         else:
             obj.data.materials.append(material)
     names = ", ".join(sorted(obj.name for obj in bare))

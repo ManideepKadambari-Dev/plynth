@@ -4,6 +4,9 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace plynth {
 
@@ -63,12 +66,13 @@ long long textureMemoryBytes(long long pixels)
     return pixels * 4 + (pixels * 4) / 3;
 }
 
-// The textures written smaller than their source.
+// The textures a cap wrote smaller than their source. A one colour picture written as 4 by 4 is a lossless cut
+// and is left out.
 std::vector<ExportTextureReduction> reducedTextures(const ExportBudgetReport& report)
 {
     std::vector<ExportTextureReduction> out;
     for (const ExportTextureOutput& t : report.textures) {
-        if (t.sourceWidth <= 0 || t.sourceHeight <= 0) continue;
+        if (t.constant || t.sourceWidth <= 0 || t.sourceHeight <= 0) continue;
         if (t.width >= t.sourceWidth && t.height >= t.sourceHeight) continue;
         out.push_back({t.file, t.sourceWidth, t.sourceHeight, t.width, t.height});
     }
@@ -87,6 +91,29 @@ std::string reductionWords(const ExportTextureReduction& r)
         if (factor > 1) out += " (each side divided by " + std::to_string(factor) + ")";
     }
     return out;
+}
+
+// What the export did with its pictures of one colour, as a sentence that starts with a space, or nothing when there
+// were none: the file carries some as material values (a GLB) and writes the others as 4 by 4 pictures.
+static std::string constantPicturesWords(const ExportBudgetReport& report)
+{
+    long long values = 0;
+    long long pictures = 0;
+    for (const ExportTextureOutput& t : report.textures) {
+        if (!t.constant) continue;
+        if (t.value) {
+            ++values;
+        } else {
+            ++pictures;
+        }
+    }
+    if (values + pictures == 0) return {};
+    const std::string subject = values + pictures == 1 ? " 1 picture of one colour was written as " :
+                                " " + std::to_string(values + pictures) + " pictures of one colour were written as ";
+    if (pictures == 0) return subject + (values == 1 ? "a material value" : "material values") + ", with nothing lost.";
+    if (values == 0) return subject + "4 by 4 pixels, with nothing lost.";
+    return " " + std::to_string(values + pictures) + " pictures of one colour were written without loss: " + std::to_string(values) +
+           (values == 1 ? " as a material value and " : " as material values and ") + std::to_string(pictures) + " as 4 by 4 pixels.";
 }
 
 // Measures one export against the budget.
@@ -209,6 +236,7 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
     } else if (reduced > 1) {
         check.message += " The texture caps made " + std::to_string(reduced) + " textures smaller.";
     }
+    check.message += constantPicturesWords(report);
     return check;
 }
 
@@ -226,6 +254,8 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
                           {"bytes", t.bytes},
                           {"packed", t.packed}};
         if (!t.packed.empty() && t.packedSourcePixels > 0) entry["source_pixels"] = t.packedSourcePixels;
+        if (t.constant) entry["constant"] = true;
+        if (t.value) entry["value"] = true;
         textures.push_back(std::move(entry));
     }
     Json items = Json::array();
@@ -344,6 +374,8 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
                 t.packed.push_back(channel.get<std::string>());
             }
             if (textures[i].contains("source_pixels")) t.packedSourcePixels = whole(textures[i], "source_pixels", where);
+            if (textures[i].contains("constant")) t.constant = flag(textures[i], "constant", where);
+            if (textures[i].contains("value")) t.value = flag(textures[i], "value", where);
             report.textures.push_back(std::move(t));
         }
         report.textureBytes = whole(json, "texture_bytes", "/budget");
@@ -418,6 +450,108 @@ Json exportInstancesToJson(const ExportInstancesOutput& instances, std::string_v
     json["frame"] = Json{{"units", "metres"}, {"up", "z"}};
     json["meshes"] = std::move(list);
     return json;
+}
+
+namespace {
+
+// The counts keys of one side of an export's weight, in file order, with the field each fills.
+std::vector<std::pair<const char*, long long>> weightCountValues(const ExportWeightCounts& c)
+{
+    return {{"meshes", c.meshes}, {"objects", c.objects}, {"stored_triangles", c.storedTriangles}, {"slots", c.materialSlots},
+            {"textures", c.textures}, {"texture_bytes", c.textureBytes}, {"texture_memory", c.textureMemory}};
+}
+
+// The cuts keys of an export's weight, in file order, with their numbers.
+std::vector<std::pair<const char*, long long>> weightCutValues(const ExportWeightCuts& c)
+{
+    return {{"shared_meshes", c.sharedMeshes}, {"merged_slots", c.mergedSlots},
+            {"constant_textures", c.constantTextures}, {"grey_textures", c.greyTextures},
+            {"opaque_alpha_dropped", c.opaqueAlphaDropped}, {"duplicate_textures", c.duplicateTextures},
+            {"duplicate_faces", c.duplicateFaces}, {"unused_uv_layers", c.unusedUvLayers},
+            {"unused_colour_layers", c.unusedColourLayers}, {"packed_orm", c.packedOrm}};
+}
+
+// Reads a whole number of at least 0, throwing where it is when it is not one.
+long long weightNumber(const Json& object, const char* key, const std::string& where, bool required)
+{
+    if (!object.contains(key)) {
+        if (required) throw std::string(where + "/" + key);
+        return 0;
+    }
+    const Json& v = object[key];
+    if (!v.is_number_integer() || v.get<long long>() < 0) throw std::string(where + "/" + key);
+    return v.get<long long>();
+}
+
+// Reads one side of the weight.
+ExportWeightCounts weightCountsFromJson(const Json& json, const std::string& where)
+{
+    if (!json.is_object()) throw where;
+    ExportWeightCounts c;
+    c.meshes = static_cast<int>(weightNumber(json, "meshes", where, true));
+    c.objects = static_cast<int>(weightNumber(json, "objects", where, true));
+    c.storedTriangles = weightNumber(json, "stored_triangles", where, true);
+    c.materialSlots = static_cast<int>(weightNumber(json, "slots", where, true));
+    c.textures = static_cast<int>(weightNumber(json, "textures", where, true));
+    c.textureBytes = weightNumber(json, "texture_bytes", where, true);
+    c.textureMemory = weightNumber(json, "texture_memory", where, true);
+    return c;
+}
+
+}
+
+// Writes an export's weight.
+Json exportWeightToJson(const ExportWeight& weight)
+{
+    const auto counts = [](const ExportWeightCounts& c) {
+        Json json = Json::object();
+        for (const auto& [key, value] : weightCountValues(c)) json[key] = value;
+        return json;
+    };
+    Json cuts = Json::object();
+    for (const auto& [key, value] : weightCutValues(weight.cuts)) cuts[key] = value;
+    Json json = Json::object();
+    json["before"] = counts(weight.before);
+    json["after"] = counts(weight.after);
+    json["cuts"] = std::move(cuts);
+    json["file_bytes"] = weight.fileBytes;
+    return json;
+}
+
+// Reads an export's weight back.
+std::optional<ExportWeight> exportWeightFromJson(const Json& json, Status& status)
+{
+    status = {};
+    if (json.is_null() || json.is_discarded()) return std::nullopt;
+    try {
+        if (!json.is_object()) throw std::string("");
+        ExportWeight weight;
+        if (!json.contains("before")) throw std::string("/before");
+        if (!json.contains("after")) throw std::string("/after");
+        weight.before = weightCountsFromJson(json["before"], "/before");
+        weight.after = weightCountsFromJson(json["after"], "/after");
+        if (json.contains("cuts")) {
+            const Json& cuts = json["cuts"];
+            if (!cuts.is_object()) throw std::string("/cuts");
+            ExportWeightCuts& c = weight.cuts;
+            c.sharedMeshes = static_cast<int>(weightNumber(cuts, "shared_meshes", "/cuts", false));
+            c.mergedSlots = static_cast<int>(weightNumber(cuts, "merged_slots", "/cuts", false));
+            c.constantTextures = static_cast<int>(weightNumber(cuts, "constant_textures", "/cuts", false));
+            c.greyTextures = static_cast<int>(weightNumber(cuts, "grey_textures", "/cuts", false));
+            c.opaqueAlphaDropped = static_cast<int>(weightNumber(cuts, "opaque_alpha_dropped", "/cuts", false));
+            c.duplicateTextures = static_cast<int>(weightNumber(cuts, "duplicate_textures", "/cuts", false));
+            c.duplicateFaces = weightNumber(cuts, "duplicate_faces", "/cuts", false);
+            c.unusedUvLayers = static_cast<int>(weightNumber(cuts, "unused_uv_layers", "/cuts", false));
+            c.unusedColourLayers = static_cast<int>(weightNumber(cuts, "unused_colour_layers", "/cuts", false));
+            c.packedOrm = static_cast<int>(weightNumber(cuts, "packed_orm", "/cuts", false));
+        }
+        weight.fileBytes = weightNumber(json, "file_bytes", "", false);
+        return weight;
+    } catch (const std::string& where) {
+        status = fail(ErrorCode::BadFile, "The export weight is not valid: the field " + (where.empty() ? std::string("weight") : where) +
+                                              " is missing or has the wrong type.", where);
+        return std::nullopt;
+    }
 }
 
 }

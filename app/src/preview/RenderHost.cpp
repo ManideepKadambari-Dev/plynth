@@ -15,7 +15,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -75,130 +77,195 @@ bool showsSomething(const QImage& picture, const QColor& ground)
     return false;
 }
 
+// One picture drawn by a hidden view while the event loop of the program runs. It answers once, then removes
+// itself.
+class ShotRun : public QObject {
+public:
+    ShotRun(const plynth::RenderShot& shot, std::stop_token stop, std::function<void(const plynth::Status&)> done,
+            QObject* parent)
+        : QObject(parent), plan_(shot.plan), png_(shot.temporaryPng), timeout_(shot.timeout), stop_(std::move(stop)),
+          done_(std::move(done))
+    {
+    }
+
+    // Loads the build into a hidden view of the shot's size and waits, without blocking, until it has been drawn.
+    void start()
+    {
+        const plynth::GraphicsProbe& graphics = appGraphics();
+        if (!graphics.ok) {
+            answer(plynth::fail(plynth::ErrorCode::GraphicsUnavailable,
+                                graphics.problem.empty() ? std::string("The 3D view cannot start.") : graphics.problem));
+            return;
+        }
+        const int width = plan_.options.width;
+        const int height = plan_.options.height;
+        view_ = std::make_unique<ModelView>(false, true);
+        if (view_->status() == QQuickWidget::Error) {
+            answer(plynth::fail(plynth::ErrorCode::GraphicsUnavailable, toCore(view_->errorText())));
+            return;
+        }
+        ModelView* view = view_.get();
+        view->useBuiltMaterials(true);
+        view->setAttribute(Qt::WA_DontShowOnScreen);
+        view->setFixedSize(width, height);
+        view->show();
+
+        std::vector<std::string> floorIds;
+        for (const plynth::Floor& floor : plan_.built.floors)
+            floorIds.push_back(floor.id);
+        QVector3D low;
+        QVector3D high;
+        PreviewView::buildingBounds(plan_.built, &low, &high);
+        QVector3D frameHigh = high;
+        if (plan_.cutFloorIndex >= 0) {
+            QVector3D cutLow;
+            QVector3D cutHigh;
+            PreviewView::buildingBounds(plan_.built, &cutLow, &cutHigh, plan_.cutFloorIndex, false);
+            frameHigh = QVector3D(high.x(), cutHigh.y(), high.z());
+        }
+        QList<ModelView::Part> parts = PreviewView::readParts(plan_.fbx, floorIds);
+        if (parts.isEmpty())
+            parts.append(ModelView::Part{QUrl::fromLocalFile(QString::fromStdWString(plan_.fbx.wstring())), 0, false});
+
+        view->setLighting(plan_.lighting);
+        view->setAngle(plan_.options.yaw.value_or(45.0), plan_.options.pitch.value_or(25.0));
+        view->setParts(parts, low, high);
+        QSet<int> hidden;
+        for (int index : plan_.hiddenFloorIndexes)
+            hidden.insert(index);
+        view->setPartFilter(plan_.options.showRoofs, plan_.cutFloorIndex, low, frameHigh, hidden);
+        if (plan_.camera) {
+            const plynth::RenderCamera& camera = *plan_.camera;
+            view->setCamera(ModelView::fromBuildWorld(camera.position.x, camera.position.y, camera.position.z),
+                            ModelView::fromBuildWorld(camera.target.x, camera.target.y, camera.target.z),
+                            camera.fieldOfView);
+        }
+        if (!plan_.showOnly.empty()) {
+            QStringList names;
+            for (const std::string& name : plan_.showOnly)
+                names.append(QString::fromStdString(name));
+            view->setShowOnly(names);
+        }
+
+        QObject::connect(view, &ModelView::pictureDrawn, this,
+                         [this]() { QTimer::singleShot(0, this, [this]() { finish(End::Drawn); }); });
+        QObject::connect(view, &ModelView::stateChanged, this, [this]() {
+            if (view_ && view_->state() == ModelView::State::Failed)
+                finish(End::Failed);
+        });
+        clock_.start();
+        poll_ = new QTimer(this);
+        poll_->setInterval(kPollMs);
+        const qint64 limitMs = std::chrono::duration_cast<std::chrono::milliseconds>(timeout_).count();
+        QObject::connect(poll_, &QTimer::timeout, this, [this, limitMs]() {
+            if (stop_.stop_requested())
+                finish(End::Stopped);
+            else if (clock_.elapsed() > limitMs)
+                finish(End::TimedOut);
+        });
+        poll_->start();
+        if (view->state() == ModelView::State::Failed)
+            QTimer::singleShot(0, this, [this]() { finish(End::Failed); });
+    }
+
+private:
+    enum class End { Drawn, Failed, TimedOut, Stopped };
+
+    // Saves the picture or works out why there is none, then answers.
+    void finish(End end)
+    {
+        if (answered_ || !view_)
+            return;
+        ModelView* view = view_.get();
+        const int width = plan_.options.width;
+        const int height = plan_.options.height;
+        plynth::Status result;
+        if (end == End::Stopped) {
+            result = plynth::fail(plynth::ErrorCode::Cancelled, "The render was stopped.");
+        } else if (end == End::TimedOut) {
+            result = plynth::fail(plynth::ErrorCode::RenderFailed, "The 3D view did not finish the picture within " +
+                                                                       std::to_string(timeout_.count()) + " seconds.");
+        } else if (end == End::Failed) {
+            result = plynth::fail(plynth::ErrorCode::RenderFailed, toCore(view->errorText()));
+        } else if (!plan_.showOnly.empty() && view->showOnlyMatched() == 0) {
+            // Qt Quick 3D's loader may not carry the FBX object names. Hiding by name then has nothing to work on,
+            // and a picture of the whole building would be wrong for a render of one item.
+            result = plynth::fail(plynth::ErrorCode::RenderFailed,
+                                  "The 3D view could not find the object names of the build in the loaded model, so "
+                                  "it cannot show one item alone.");
+        } else {
+            QImage image = view->grabFramebuffer();
+            if (!image.isNull() && image.size() != QSize(width, height))
+                image = image.scaled(width, height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            if (image.isNull()) {
+                result = plynth::fail(plynth::ErrorCode::RenderFailed, "The 3D view gave no picture.");
+            } else if (!showsSomething(image, Theme::instance().ground())) {
+                result = plynth::fail(plynth::ErrorCode::RenderFailed,
+                                      "The 3D view drew only the background. The building may be empty or the "
+                                      "graphics driver may have failed.");
+            } else {
+                QImage flat = image.convertToFormat(QImage::Format_RGB32);
+                flat.setDevicePixelRatio(1.0);
+                if (!flat.save(QString::fromStdWString(png_.wstring()), "PNG"))
+                    result = plynth::fail(plynth::ErrorCode::CannotWrite, "The picture could not be written.");
+            }
+        }
+        answer(result);
+    }
+
+    // Removes the hidden view and gives the status to the caller once, on a later turn of the event loop.
+    void answer(const plynth::Status& status)
+    {
+        if (answered_)
+            return;
+        answered_ = true;
+        if (poll_ != nullptr)
+            poll_->stop();
+        QTimer::singleShot(0, this, [this, status]() {
+            view_.reset();
+            const std::function<void(const plynth::Status&)> done = std::move(done_);
+            deleteLater();
+            if (done)
+                done(status);
+        });
+    }
+
+    plynth::RenderPlan plan_;
+    std::filesystem::path png_;
+    std::chrono::seconds timeout_;
+    std::stop_token stop_;
+    std::function<void(const plynth::Status&)> done_;
+    std::unique_ptr<ModelView> view_;
+    QTimer* poll_ = nullptr;
+    QElapsedTimer clock_;
+    bool answered_ = false;
+};
+
 }
 
-// Loads the build into a hidden view of the shot's size, waits until it has been drawn and saves the picture.
+// Starts a ShotRun that belongs to context, so it goes away with it.
+void startShot(const plynth::RenderShot& shot, std::stop_token stop, QObject* context,
+               std::function<void(const plynth::Status&)> done)
+{
+    auto* run = new ShotRun(shot, std::move(stop), std::move(done), context);
+    run->start();
+}
+
+// Draws one shot and waits for it in a local event loop. Only the command line uses this; the window uses
+// startShot, so it never runs a nested event loop.
 plynth::Status renderShot(const plynth::RenderShot& shot, std::stop_token stop)
 {
     const std::unique_ptr<QApplication> ownApp = startApplication();
-    const plynth::GraphicsProbe& graphics = appGraphics();
-    if (!graphics.ok)
-        return plynth::fail(plynth::ErrorCode::GraphicsUnavailable,
-                            graphics.problem.empty() ? std::string("The 3D view cannot start.") : graphics.problem);
-
-    const plynth::RenderPlan& plan = shot.plan;
-    const int width = plan.options.width;
-    const int height = plan.options.height;
-    auto view = std::make_unique<ModelView>(false, true);
-    if (view->status() == QQuickWidget::Error)
-        return plynth::fail(plynth::ErrorCode::GraphicsUnavailable, toCore(view->errorText()));
-    view->useBuiltMaterials(true);
-    view->setAttribute(Qt::WA_DontShowOnScreen);
-    view->setFixedSize(width, height);
-    view->show();
-
-    std::vector<std::string> floorIds;
-    for (const plynth::Floor& floor : plan.built.floors)
-        floorIds.push_back(floor.id);
-    QVector3D low;
-    QVector3D high;
-    PreviewView::buildingBounds(plan.built, &low, &high);
-    QVector3D frameHigh = high;
-    if (plan.cutFloorIndex >= 0) {
-        QVector3D cutLow;
-        QVector3D cutHigh;
-        PreviewView::buildingBounds(plan.built, &cutLow, &cutHigh, plan.cutFloorIndex, false);
-        frameHigh = QVector3D(high.x(), cutHigh.y(), high.z());
-    }
-    QList<ModelView::Part> parts = PreviewView::readParts(plan.fbx, floorIds);
-    if (parts.isEmpty())
-        parts.append(ModelView::Part{QUrl::fromLocalFile(QString::fromStdWString(plan.fbx.wstring())), 0, false});
-
-    view->setLighting(plan.lighting);
-    view->setAngle(plan.options.yaw.value_or(45.0), plan.options.pitch.value_or(25.0));
-    view->setParts(parts, low, high);
-    QSet<int> hidden;
-    for (int index : plan.hiddenFloorIndexes)
-        hidden.insert(index);
-    view->setPartFilter(plan.options.showRoofs, plan.cutFloorIndex, low, frameHigh, hidden);
-    if (plan.camera) {
-        const plynth::RenderCamera& camera = *plan.camera;
-        view->setCamera(ModelView::fromBuildWorld(camera.position.x, camera.position.y, camera.position.z),
-                        ModelView::fromBuildWorld(camera.target.x, camera.target.y, camera.target.z), camera.fieldOfView);
-    }
-    if (!plan.showOnly.empty()) {
-        QStringList names;
-        for (const std::string& name : plan.showOnly)
-            names.append(QString::fromStdString(name));
-        view->setShowOnly(names);
-    }
-
-    enum class End { Waiting, Drawn, Failed, TimedOut, Stopped };
-    End end = End::Waiting;
+    std::optional<plynth::Status> result;
     QEventLoop loop;
-    const auto finish = [&](End how) {
-        if (end != End::Waiting)
-            return;
-        end = how;
+    startShot(shot, stop, nullptr, [&result, &loop](const plynth::Status& status) {
+        result = status;
         loop.quit();
-    };
-    QObject::connect(view.get(), &ModelView::pictureDrawn, &loop,
-                     [&]() { QTimer::singleShot(0, &loop, [&]() { finish(End::Drawn); }); });
-    QObject::connect(view.get(), &ModelView::stateChanged, &loop, [&]() {
-        if (view->state() == ModelView::State::Failed)
-            finish(End::Failed);
     });
-    QElapsedTimer clock;
-    clock.start();
-    const qint64 limitMs = std::chrono::duration_cast<std::chrono::milliseconds>(shot.timeout).count();
-    QTimer poll;
-    poll.setInterval(kPollMs);
-    QObject::connect(&poll, &QTimer::timeout, &loop, [&]() {
-        if (stop.stop_requested())
-            finish(End::Stopped);
-        else if (clock.elapsed() > limitMs)
-            finish(End::TimedOut);
-    });
-    poll.start();
-    if (view->state() == ModelView::State::Failed)
-        end = End::Failed;
-    else
+    if (!result)
         loop.exec();
-    poll.stop();
-
-    plynth::Status result;
-    if (end == End::Stopped) {
-        result = plynth::fail(plynth::ErrorCode::Cancelled, "The render was stopped.");
-    } else if (end == End::TimedOut) {
-        result = plynth::fail(plynth::ErrorCode::RenderFailed, "The 3D view did not finish the picture within " +
-                                                                   std::to_string(shot.timeout.count()) + " seconds.");
-    } else if (end == End::Failed) {
-        result = plynth::fail(plynth::ErrorCode::RenderFailed, toCore(view->errorText()));
-    } else if (!plan.showOnly.empty() && view->showOnlyMatched() == 0) {
-        // Qt Quick 3D's loader may not carry the FBX object names. Hiding by name then has nothing to work on, and
-        // a picture of the whole building would be wrong for a render of one item.
-        result = plynth::fail(plynth::ErrorCode::RenderFailed,
-                              "The 3D view could not find the object names of the build in the loaded model, so it "
-                              "cannot show one item alone.");
-    } else {
-        QImage image = view->grabFramebuffer();
-        if (!image.isNull() && image.size() != QSize(width, height))
-            image = image.scaled(width, height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-        if (image.isNull()) {
-            result = plynth::fail(plynth::ErrorCode::RenderFailed, "The 3D view gave no picture.");
-        } else if (!showsSomething(image, Theme::instance().ground())) {
-            result = plynth::fail(plynth::ErrorCode::RenderFailed,
-                                  "The 3D view drew only the background. The building may be empty or the graphics "
-                                  "driver may have failed.");
-        } else {
-            QImage flat = image.convertToFormat(QImage::Format_RGB32);
-            flat.setDevicePixelRatio(1.0);
-            if (!flat.save(QString::fromStdWString(shot.temporaryPng.wstring()), "PNG"))
-                result = plynth::fail(plynth::ErrorCode::CannotWrite, "The picture could not be written.");
-        }
-    }
-    view.reset();
-    return result;
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    return result.value_or(plynth::fail(plynth::ErrorCode::RenderFailed, "The 3D view gave no picture."));
 }
 
 }

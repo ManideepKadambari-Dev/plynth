@@ -214,14 +214,21 @@ class SourceTests(MaterialTest):
         self.assertEqual(result["output"]["maps"]["roughness"]["detail"], "plain.png")
         self.assertEqual(result["output"]["maps"]["base_color"]["detail"], "x_col.png")
 
-    # Two base color candidates give ambiguous_map naming the one used, the larger.
+    # Two base color candidates of the same word rank give ambiguous_map naming the one used, the larger.
     def test_ambiguous_map(self):
-        folder = self.make_set("amb", {"a_col.png": noise_image(32, 1), "b_diffuse.png": noise_image(64, 2)})
+        folder = self.make_set("amb", {"a_col.png": noise_image(32, 1), "b_albedo.png": noise_image(64, 2)})
         result = self.clean_ok(folder)
         self.assertEqual(self.codes(result), ["ambiguous_map"])
         message = result["warnings"][0]["message"]
-        self.assertIn("b_diffuse.png", message)
-        self.assertEqual(result["output"]["maps"]["base_color"]["detail"], "b_diffuse.png")
+        self.assertIn("b_albedo.png", message)
+        self.assertEqual(result["output"]["maps"]["base_color"]["detail"], "b_albedo.png")
+
+    # A base color is taken over a larger diffuse map, with no warning: the word decides, not the size.
+    def test_word_rank_beats_size(self):
+        folder = self.make_set("rank", {"a_col.png": noise_image(32, 1), "b_diffuse.png": noise_image(64, 2)})
+        result = self.clean_ok(folder)
+        self.assertEqual(self.codes(result), [])
+        self.assertEqual(result["output"]["maps"]["base_color"]["detail"], "a_col.png")
 
     # A stray notes.png gives unused_image, but a height map is quietly left out.
     def test_unused_image(self):

@@ -85,6 +85,13 @@ def run(ctx):
         "checks": ctx.state.get("check_results", []),
         "steps": timings,
     }
+    # Issue 182: the weight before and after the lossless cuts, and what the materials file needs to know of them.
+    if written and ctx.state.get("weight"):
+        ctx.output["weight"] = ctx.state["weight"]
+    if written and ctx.state.get("texture_names"):
+        ctx.output["texture_names"] = dict(sorted(ctx.state["texture_names"].items()))
+    if written and ctx.state.get("texture_values"):
+        ctx.output["texture_values"] = dict(sorted(ctx.state["texture_values"].items()))
 
 
 # Describes one written file for the output: its group, name, object and triangle counts, the material slots over

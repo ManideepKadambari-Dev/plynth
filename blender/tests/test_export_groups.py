@@ -13,9 +13,11 @@ from plynth.quality import collision
 from schema_check import load_schema, validate
 
 SURFACES = {"f1_r1_Floor", "f1_r1_Ceiling", "f1_Thresholds"}
-STEPS = ["open_blend", "parts", "instances", "prepare", "hidden_faces", "part_slots", "opening_pieces", "name_objects", "kit_pieces",
-         "textures", "fix_uvs", "fill_slots", "checks", "opening_pieces_apart", "finish_objects", "lods", "lightmap_uvs",
-         "opening_pivots", "write_fbx", "write_parts_fbx", "write_parts_file", "write_kit", "write_openings", "write_instances", "write_lods", "file_checks"]
+STEPS = ["open_blend", "parts", "instances", "prepare", "hidden_faces", "part_slots", "opening_pieces", "lighten",
+         "name_objects", "kit_pieces", "textures", "fix_uvs", "fill_slots", "checks", "opening_pieces_apart",
+         "finish_objects", "lods", "share_repeats", "lightmap_uvs", "opening_pivots", "texture_values", "write_fbx",
+         "write_parts_fbx", "write_parts_file", "write_kit", "write_openings", "write_instances", "write_lods",
+         "file_checks", "weight", "embedded_textures"]
 
 
 # Reads an FBX file into an empty scene and returns the sorted names of its mesh objects and the objects.
@@ -128,7 +130,8 @@ class ExportGroupsTests(ExportTest):
             names, objects = self.read(entry["file"])
             seen += names
             for obj in objects:
-                if obj.name.endswith(("_Leaf", "_Sash")):
+                # Issue 182: repeated items (the two sofas) share one mesh and keep their placement as transform.
+                if obj.name.endswith(("_Leaf", "_Sash")) or obj.name.startswith("sofa_"):
                     continue
                 for row in range(4):
                     for column in range(4):

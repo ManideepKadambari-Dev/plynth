@@ -181,8 +181,11 @@ def small_flag(obj, budget):
     return max(obj.dimensions) <= float(budget.get("small_item_size", 0.5))
 
 
-# Writes the textures of the plan into Textures/ of the output folder and returns the texture_files entries.
-def write_textures(params, plan, small):
+# Writes the textures of the plan into Textures/ of the output folder and returns the texture_files entries. Each
+# picture gets the same lossless cuts as a plain export (issue 182): one colour pictures written 4 by 4, grey and
+# opaque PNGs with fewer channels. With values (the channels the mesh file keeps as numbers, ExporterEntry.values)
+# a one colour picture of such a channel also becomes the number on the shader, as the plain export does.
+def write_textures(ctx, params, plan, small, values=()):
     budget = params["texture_budget"]
     prefix = params.get("texture_prefix") or DEFAULT_PREFIX
     folder = os.path.join(params["output_folder"], TEXTURES_FOLDER)
@@ -197,41 +200,47 @@ def write_textures(params, plan, small):
         for entry in textures.plan_orm(plan, entries, prefix):
             entry["small"] = small
     textures.fit_names(entries, folder)
-    files = []
+    ctx.state["texture_constants"] = []
     try:
-        os.makedirs(folder, exist_ok=True)
-        for entry in entries:
-            size, source = textures.entry_sizes(entry, budget)
-            files.append(textures.write_entry(entry, folder, size, source))
+        files = textures.write_plan(ctx, entries, folder, budget, True, tuple(values))
     except OSError as error:
         raise WorkerError("export_failed", "The textures could not be copied: %s" % error)
+    for entry, value, channels in ctx.state["texture_constants"]:
+        textures.put_values(plan, entry, value, channels)
     return sorted(files, key=lambda item: item["file"])
 
 
 # Exports one library asset as one variant, or one library material, into the output folder.
 def run(ctx):
+    export_one(ctx, progress)
+
+
+# Does the work of one library export, telling each step to report. export_library_many runs this for each of its
+# entries with its own report.
+def export_one(ctx, report):
     registry.discover(profiles_package)
     params = ctx.params
     check_params(params)
     os.makedirs(params["output_folder"], exist_ok=True)
     clear_scene()
-    progress("scene", 1, len(STEPS), STEPS[0][1])
+    report("scene", 1, len(STEPS), STEPS[0][1])
     ctx.output = {"mesh_file": None, "meshes": [], "texture_files": []}
     if params["kind"] == "material":
         base = pascal(params["id"]) or sanitize(params["id"])
         mat = made_material(base, params["maps"], None)
         plan = {base: {"material": mat, "entry": {"asset": None, "material": params["id"]}, "base": None}}
-        progress("textures", 2, len(STEPS), STEPS[1][1])
-        ctx.output["texture_files"] = write_textures(params, plan, False)
+        report("textures", 2, len(STEPS), STEPS[1][1])
+        ctx.output["texture_files"] = write_textures(ctx, params, plan, False)
         return
 
     target = bpy.data.collections.new("Library")
     bpy.context.scene.collection.children.link(target)
     obj, plan, translucent = asset_object(params, target)
-    progress("textures", 2, len(STEPS), STEPS[1][1])
-    ctx.output["texture_files"] = write_textures(params, plan, small_flag(obj, params["texture_budget"]))
+    report("textures", 2, len(STEPS), STEPS[1][1])
+    ctx.output["texture_files"] = write_textures(ctx, params, plan, small_flag(obj, params["texture_budget"]),
+                                                 registry.EXPORTERS.get("fbx").values)
 
-    progress("mesh", 3, len(STEPS), STEPS[2][1])
+    report("mesh", 3, len(STEPS), STEPS[2][1])
     main, glass = split_meshes.split_translucent(obj, translucent, "%s_%s" % (params["mesh_name"], GLASS_WORD))
     objects = [o for o in (main, glass) if o is not None]
     written = []

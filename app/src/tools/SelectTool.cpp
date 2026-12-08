@@ -38,7 +38,7 @@ constexpr double kBendRound = 0.01;
 // The status bar hint for this tool.
 QString SelectTool::hint() const
 {
-    return QObject::tr("Click to select. Drag a point, opening, item, light, light strip, railing, deck, dormer, site element or canopy corner to move it; drop a point on a point or wall to join it. Drag the round handle of an item to turn it, the middle handle of a wall to bend it, a corner of a deck to reshape it, or the side handles of a dormer to change its width. Right click a wall to split it, or an item to stack it on the item below. Esc clears.");
+    return QObject::tr("Click to select, drag to move, right click for more. Esc clears.");
 }
 
 // Forgets a drag that was in progress.

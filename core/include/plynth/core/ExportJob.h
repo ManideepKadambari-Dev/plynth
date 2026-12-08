@@ -80,9 +80,11 @@ using Json = nlohmann::ordered_json;
 //                "translucent_apart": false, "max_mesh_slots": 0, "pack_orm": false,
 //                "instances_file": null or "Flat_Instances.fbx",
 //                "floors": [{"id": "f1", "bottom": 0.0, "top": 3.0}],
-//                "translucent_slots": ["Living_Glass", "Glass_o3"]},
+//                "translucent_slots": ["Living_Glass", "Glass_o3"],
+//                "lighten": false, "share_repeats": false (each only when off)},
 //    "texture_budget": {"max_size": 2048 or null, "small_item_max_size": 1024 or null, "small_item_size": 0.5},
 //    "force": false, "write": true,
+//    "format": "glb" (only when not "fbx"), "embed_textures": true (only when true),
 //    "kit": null or {"file": "Flat_Kit.fbx", "fill_openings": true,
 //                    "bevel": {"width": 0.01, "segments": 2},
 //                    "pieces": [{"id": "Wall_50x300x20_3f9a07", "mesh": "SM_Kit_Wall_50x300x20_3f9a07",
@@ -175,7 +177,7 @@ using Json = nlohmann::ordered_json;
 //   write_instances (order 66) when instance meshes were made and write_fbx wrote: every instance mesh and its
 //                   collision into shaping.instances_file in output_folder, each at the origin
 //
-// A check never stops the job: it reports pass, warning, fail or skipped. The job fails only for errors such as
+// A check never stops the job: it reports pass, warning, fail, skipped or error (it raised). The job fails only for errors such as
 // a missing blend file (import_failed), no_geometry or export_failed.
 //
 // Quality checks (blender/plynth/quality/, one registered file each, in this order). Each names the profiles it
@@ -198,8 +200,9 @@ using Json = nlohmann::ordered_json;
 //                   for furniture whose UVs overlap (building surfaces tile on purpose, so they are not
 //                   checked for overlap)
 //   texel_density   "Texture sharpness": pixels per metre of each material's base color on the surfaces it
-//                   covers; warning below low_texel_density or below texel_warning_ratio of the median, fail
-//                   below texel_fail_ratio of the median; constant images (kConstantMapSize) are skipped
+//                   covers; warning below low_texel_density, below texel_warning_ratio of the median, and
+//                   also (worded as far blurrier) below texel_fail_ratio of the median; it never fails;
+//                   constant images (kConstantMapSize) are skipped
 //                   (part slot copies count as their shared slot, plynth_base_slot, so the median is the same as
 //                   before)
 //   triangles       "Triangle counts": fail for a mesh with no triangles; warning above object_triangles for
@@ -248,7 +251,8 @@ using Json = nlohmann::ordered_json;
 //                                      "asset": "chair_oak", "kind": "item", "mirrored": false,
 //                                      "placements": [{"id": "i3", "group": "furniture_r4",
 //                                                      "matrix": [16 numbers]}]}]},
-//    "hidden_faces_removed": 1340}
+//    "hidden_faces_removed": 1340,
+//    "weight": {"before": counts, "after": counts, "cuts": {...}} (optional, ExportBudgetReport.h)}
 // files items also hold optional "slots" (the material slots over the file) and "meshes" (each mesh with its
 // "name", "slots", "triangles" and "translucent"). texture_files, items, instances, hidden_faces_removed, slots
 // and meshes are optional in the schema; missing reads as none or zero. texture_files is empty when written is
@@ -276,6 +280,7 @@ enum class QualityStatus {
     Warning, // "warning": does not block
     Fail,    // "fail": blocks the export unless it is forced
     Skipped, // "skipped": did not run (a file check when nothing was written)
+    Error,   // "error": the check itself broke (issue 186); never blocks, the message names the check and the log
 };
 
 std::string_view qualityStatusName(QualityStatus status);
@@ -341,6 +346,11 @@ struct ExportSettings {
     ExportProfile profile = ExportProfile::Plain;
     ExportShaping shaping;  // hidden faces only by default; an engine link fills the rest (UnrealLink.h)
     ExportBudget budget;    // runExport overwrites it with the project's budget; the job's texture_budget
+    // Issues 183 and 184, plain profile only (an engine link sets neither). The file format by its ExportFormat id
+    // (ExportFormat.h), job "format", written only when not "fbx"; and the textures inside the file, job
+    // "embed_textures": true, written only when true and ignored for a format that always embeds.
+    std::string format = "fbx";
+    bool embedTextures = false;
 
     bool operator==(const ExportSettings&) const = default;
 };
@@ -443,6 +453,14 @@ struct ExportWorkerOutput {
     std::optional<ExportPartsOutput> parts;         // empty unless the job had parts_apart (issue 169)
     long long hiddenFacesRemoved = 0;
     std::optional<ExportOpeningsOutput> openings; // empty unless the moving pieces were written
+    // Issue 182. The result's "weight" (exportWeightToJson without "file_bytes", which core adds); empty when the
+    // result has none.
+    std::optional<ExportWeight> weight;
+    // Issue 182. "texture_names": pictures of equal content written once, the file name stem a material's channel
+    // wanted to the file inside Textures/ that holds it. "texture_values": pictures of one colour by file, with that
+    // colour as the file stores it (3 or 4 numbers from 0 to 1). Both empty when the result has none.
+    std::map<std::string, std::string> textureNames;
+    std::map<std::string, std::vector<double>> textureValues;
 };
 
 ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId);

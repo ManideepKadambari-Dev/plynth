@@ -8,15 +8,16 @@ import unittest
 import zipfile
 
 import bpy
+import numpy as np
 
 import fab_helpers
 import helpers  # noqa: F401
 from cleanup_helpers import CleanupTest
-from material_helpers import MaterialTest
-from plynth import jobs, registry, shading
+from material_helpers import MaterialTest, flat_image, noise_image
+from plynth import jobs, registry
 from plynth.importers import gltf as gltf_importer
 from plynth.importers import hints, mtl
-from plynth.materials import names
+from plynth.materials import names, read_pixels
 from plynth.stores import fab_materials, fab_names
 
 SAMPLES_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "import_samples")
@@ -235,11 +236,6 @@ class ImporterTests(CleanupTest):
         self.assertTrue(node.image.filepath.endswith("nothing.png"))
 
 
-# Returns True when the capture of issue 167 (stream S1) is part of this build: a result carries extra maps.
-def has_capture(item):
-    return any(channel in item["maps"] for channel in shading.EXTRA_CHANNELS)
-
-
 class AssetSampleTests(CleanupTest):
     # Cleans one asset sample and checks that its channels are kept and nothing is flagged as changed. A sample with
     # glass has its transmission carried as an opacity map (see material_maps.GLASS_OPACITY), which renders darker
@@ -248,8 +244,6 @@ class AssetSampleTests(CleanupTest):
         result = self.cleanup(samples()[source], fmt)
         self.assertTrue(result["ok"], result["error"])
         items = result["output"]["material_maps"]
-        if not any(has_capture(item) for item in items):
-            self.skipTest("the capture of extra channels is not in this build")
         wanted = [c for c in make_samples.CHANNELS[source] if c != "base_color"]
         for channel in wanted:
             self.assertTrue(any((item["maps"].get(channel) or {}).get("file") for item in items),
@@ -286,8 +280,6 @@ class FabSampleTests(fab_helpers.FabTest):
         result = self.cleanup_fab(source)
         self.assertTrue(result["ok"], result["error"])
         items = result["output"]["material_maps"]
-        if not any(has_capture(item) for item in items):
-            self.skipTest("the capture of extra channels is not in this build")
         for channel in ("emission", "coat"):
             self.assertTrue(any((item["maps"].get(channel) or {}).get("file") for item in items), channel)
         self.assertNotIn("unused_image", self.codes(result))
@@ -302,8 +294,6 @@ class MaterialSampleTests(MaterialTest):
     def test_texture_set(self):
         result = self.run_source(samples()["texture_set"], "texture_set")
         maps = result["output"]["maps"]
-        if not any(channel in maps for channel in shading.EXTRA_CHANNELS):
-            self.skipTest("the capture of extra channels is not in this build")
         for channel in ("emission", "height", "sheen", "coat"):
             self.assertTrue(maps[channel]["file"], channel)
         self.assertNotIn("unused_image", self.codes(result))
@@ -317,8 +307,6 @@ class MaterialSampleTests(MaterialTest):
         source = self.write_fab_material_source(zip_file, files, textures)
         result = self.run_source(source, "fab")
         maps = result["output"]["maps"]
-        if not any(channel in maps for channel in shading.EXTRA_CHANNELS):
-            self.skipTest("the capture of extra channels is not in this build")
         for channel in ("height", "subsurface", "specular", "emission"):
             self.assertTrue(maps[channel]["file"], channel)
         self.assertNotIn("transmission", {c for c, m in maps.items() if m.get("file")})
@@ -347,6 +335,94 @@ class MaterialSampleTests(MaterialTest):
         self.assertEqual(loaded.plans["emission"].node, {"emission_strength": 1.0})
         self.assertEqual(loaded.plans["height"].node["displacement"], "both")
         self.assertNotIn("specular", loaded.plans)
+
+
+
+# Returns the bit depth a PNG file says in its header.
+def png_depth(path):
+    with open(path, "rb") as handle:
+        head = handle.read(25)
+    return head[24]
+
+
+class NameSampleTests(MaterialTest):
+    # A base color named with Alpha keeps its colour and gives the opacity from its alpha; a cavity map is not
+    # metallic; a smoothness map becomes roughness; displacement is taken over a larger bump map.
+    def test_two_channels_cavity_smoothness_rank(self):
+        leaf = noise_image(32, 4)
+        alpha = np.full((32, 32, 1), 255, dtype=np.uint8)
+        alpha[:16] = 0
+        folder = self.make_set("names", {
+            "Leaf_BaseColor_Alpha.png": np.concatenate([leaf, alpha], axis=2),
+            "Rusty_Metal_Sheet_4K_Cavity.png": noise_image(32, 5),
+            "Leaf_Smoothness.png": flat_image((200, 200, 200)),
+            "Leaf_Bump.png": noise_image(64, 6),
+            "Leaf_Displacement.png": noise_image(32, 7)})
+        result = self.clean_ok(folder)
+        maps = result["output"]["maps"]
+        self.assertEqual(maps["base_color"]["detail"], "Leaf_BaseColor_Alpha.png")
+        self.assertEqual(maps["opacity"]["detail"], "Leaf_BaseColor_Alpha.png")
+        self.assertEqual(maps["metallic"]["from"], "value")
+        self.assertEqual(maps["roughness"]["detail"], "Leaf_Smoothness.png")
+        self.assertEqual(int(self.pixels(self.map_path(result, "roughness"))[0, 0, 0]), 55)
+        self.assertEqual(maps["height"]["detail"], "Leaf_Displacement.png")
+        self.assertNotIn("unused_image", self.codes(result))
+
+    # Unreal style short names and an MRA map land on their channels, each colour of the MRA on its own.
+    def test_short_names_and_mra(self):
+        mra = np.zeros((32, 32, 3), dtype=np.uint8)
+        mra[:, :, 0], mra[:, :, 1], mra[:, :, 2] = 250, 120, 60
+        folder = self.make_set("short", {"T_Rock_BC.png": noise_image(32, 1), "T_Rock_N.png": flat_image((128, 128, 255)),
+                                         "T_Rock_MRA.png": mra})
+        result = self.clean_ok(folder)
+        maps = result["output"]["maps"]
+        self.assertEqual(maps["base_color"]["detail"], "T_Rock_BC.png")
+        self.assertEqual(maps["normal"]["detail"], "T_Rock_N.png")
+        for channel, level in (("metallic", 250), ("roughness", 120), ("occlusion", 60)):
+            self.assertEqual(maps[channel]["detail"], "T_Rock_MRA.png", channel)
+            self.assertEqual(int(self.pixels(self.map_path(result, channel))[0, 0, 0]), level, channel)
+
+
+class DeepSampleTests(MaterialTest):
+    # Cleans the deep set once and returns the result.
+    def deep(self):
+        return self.clean_ok(samples()["deep_set"])
+
+    # The EXR base colour holds linear values and comes out as the sRGB picture it was drawn from, not darker.
+    def test_exr_base_color(self):
+        result = self.deep()
+        made = self.pixels(self.map_path(result, "base_color"))[:, :, :3].astype(np.int32)
+        drawn = make_samples.drawn("base_color").astype(np.int32)
+        self.assertLessEqual(int(np.abs(made - drawn).max()), 2)
+
+    # 16 bit sources stay 16 bit and keep their fine steps.
+    def test_16_bit_kept(self):
+        result = self.deep()
+        for channel in ("normal", "roughness"):
+            path = self.map_path(result, channel)
+            self.assertEqual(png_depth(path), 16, channel)
+            values = np.rint(read_pixels(path)[:, :, 0] * 65535.0).astype(np.int64)
+            drawn = make_samples.drawn_deep(channel)[:, :, 0].astype(np.int64)
+            self.assertLessEqual(int(np.abs(values - drawn).max()), 1, channel)
+
+    # An EXR height outside 0 to 1 is brought into 0 to 1 with its scale and midlevel set so the depth in metres
+    # stays the same.
+    def test_exr_height_keeps_depth(self):
+        result = self.deep()
+        plane = read_pixels(self.map_path(result, "height"))[:, :, 0]
+        self.assertGreaterEqual(float(plane.min()), 0.0)
+        self.assertLessEqual(float(plane.max()), 1.0)
+        low, high = make_samples.DEEP_HEIGHT
+        given = fab_materials.surface_for({"height": "x_height.png"})
+        surface = result["output"]["surface"]
+        self.assertAlmostEqual(surface["height_scale"], given["height_scale"] * (high - low), places=4)
+        self.assertAlmostEqual(surface["height_midlevel"], (given["height_midlevel"] - low) / (high - low), places=4)
+
+    # Every channel of the set is kept and the occlusion map is used.
+    def test_channels(self):
+        maps = self.deep()["output"]["maps"]
+        for channel in make_samples.CHANNELS["deep_set"]:
+            self.assertEqual(maps[channel]["from"], "file", channel)
 
 
 if __name__ == "__main__":
