@@ -5,6 +5,7 @@
 #include "plynth/core/UnrealLink.h"
 #include "plynth/core/UnrealRemote.h"
 
+#include <algorithm>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -30,6 +31,19 @@ std::string lastLines(const std::vector<std::string>& output)
         out += output[i];
     }
     return out.empty() ? std::string("It printed nothing.") : "Its last output: " + out;
+}
+
+// The engine limits the result says once for the send (issue 189), each once and in order. A missing or broken
+// list reads as none, since notes only explain and never decide anything.
+std::vector<std::string> resultNotes(const Json& answer)
+{
+    std::vector<std::string> out;
+    if (!answer.is_object() || !answer.contains("notes") || !answer["notes"].is_array()) return out;
+    for (const Json& note : answer["notes"]) {
+        if (!note.is_string() || note.get<std::string>().empty()) continue;
+        if (std::find(out.begin(), out.end(), note.get<std::string>()) == out.end()) out.push_back(note.get<std::string>());
+    }
+    return out;
 }
 
 // The Unreal Engine link: finds editors through remote execution and runs the Plynth script inside one.
@@ -186,6 +200,7 @@ public:
         report.checks.clear();
         for (const UnrealCheck& c : result.checks) report.checks.push_back({c.id, c.status, c.message});
         report.materialNotExact = result.materialNotExact;
+        report.notes = resultNotes(answer);
         report.screenshot = result.screenshot;
         if (!result.ok) {
             return fail(ErrorCode::EngineFailed, result.errorMessage.empty() ? "The import in Unreal Engine failed." : result.errorMessage);

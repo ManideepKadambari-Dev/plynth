@@ -21,18 +21,35 @@ def run(ctx):
         return
     made = {}
     present = present_textures(ctx)
+    plan = []
     for texture in ctx.texture_list:
         filename = building_file(ctx, texture["file"])
-        texture["asset"] = bring_in(ctx, made, present, index, filename, texture["channel"])
+        texture["asset"] = bring_in(ctx, made, present, index, filename, texture["channel"], plan)
     ctx.texture_assets = dict((texture["file"], texture["asset"]) for texture in ctx.texture_list)
     ctx.texture_folder = ctx.library_textures_folder
     for item in ctx.library["assets"] + ctx.library["materials"]:
         doc = materials_file.read(os.path.join(item["folder"], item["materials_file"]))
         textures = materials_file.texture_list(doc)
         for texture in textures:
-            texture["asset"] = bring_in(ctx, made, present, index, os.path.join(item["folder"], texture["file"]), texture["channel"])
+            texture["asset"] = bring_in(ctx, made, present, index, os.path.join(item["folder"], texture["file"]),
+                                        texture["channel"], plan)
         assets = dict((texture["file"], texture["asset"]) for texture in textures)
         ctx.library_docs.append({"item": item, "doc": doc, "texture_assets": assets})
+    finish(ctx, plan)
+
+
+# Imports every texture the plan holds in one call for each batch (issue 175), gives each its settings and tags,
+# then records every texture of the plan in the result in the order they were met.
+def finish(ctx, plan):
+    wanted = [entry for entry in plan if entry["import"]]
+    textures = importing.import_textures(ctx.library_textures_folder, [(entry["file"], entry["name"]) for entry in wanted])
+    for entry, asset in zip(wanted, textures):
+        texture_settings.apply(asset, entry["role"])
+        ue.set_tag(asset, library_manifest.TAG_LIBRARY, SOURCE_PREFIX + entry["content"])
+        ue.set_tag(asset, ue.TAG_SOURCE, entry["source"])
+        entry["kind"] = ue.kind_of(asset)
+    for entry in plan:
+        ctx.result.asset(entry["path"], entry["kind"], entry["action"])
 
 
 # Returns the file of a building texture: its own file, or the file of the cached export of the library material the
@@ -51,9 +68,9 @@ def building_file(ctx, relative):
     raise LinkError("material_failed", "The texture file %s is missing." % filename)
 
 
-# Imports one texture file unless an asset of its content is there, and returns the asset name. Two roles that share
-# a content get two assets, since their settings differ.
-def bring_in(ctx, made, present, index, filename, channel):
+# Plans one texture file: an asset of its content that is there is kept, anything else is added to the plan for
+# import. Returns the asset name. Two roles that share a content get two assets, since their settings differ.
+def bring_in(ctx, made, present, index, filename, channel, plan):
     if not os.path.isfile(filename):
         raise LinkError("material_failed", "The texture file %s is missing." % filename)
     content = library_manifest.texture_hash(index, filename)
@@ -65,7 +82,8 @@ def bring_in(ctx, made, present, index, filename, channel):
     source = "%s%s:%s" % (SOURCE_PREFIX, content, role)
     if source in present:
         name = present[source]
-        ctx.result.asset(ctx.library_textures_folder + "/" + name, "texture", "unchanged")
+        plan.append({"import": False, "path": ctx.library_textures_folder + "/" + name, "kind": "texture",
+                     "action": "unchanged"})
         made[key] = name
         return name
     name = library_manifest.texture_name(filename, content)
@@ -74,14 +92,10 @@ def bring_in(ctx, made, present, index, filename, channel):
     path = ctx.library_textures_folder + "/" + name
     asset = ue.load(path)
     if asset is not None and ue.get_tag(asset, ue.TAG_SOURCE) == source:
-        ctx.result.asset(path, ue.kind_of(asset), "unchanged")
+        plan.append({"import": False, "path": path, "kind": ue.kind_of(asset), "action": "unchanged"})
     else:
-        action = "created" if asset is None else "updated"
-        asset = importing.import_texture(filename, ctx.library_textures_folder, name)
-        texture_settings.apply(asset, role)
-        ue.set_tag(asset, library_manifest.TAG_LIBRARY, SOURCE_PREFIX + content)
-        ue.set_tag(asset, ue.TAG_SOURCE, source)
-        ctx.result.asset(path, ue.kind_of(asset), action)
+        plan.append({"import": True, "path": path, "kind": None, "action": "created" if asset is None else "updated",
+                     "file": filename, "name": name, "role": role, "content": content, "source": source})
     made[key] = name
     present[source] = name
     return name

@@ -534,6 +534,29 @@ Json fakeCheck(const char* id, const char* name, const char* phase, const char* 
     return Json{{"id", id}, {"name", name}, {"phase", phase}, {"status", status}, {"message", message}, {"findings", std::move(findings)}};
 }
 
+// What the fake export_library_many task writes and reports: an asset entry gets <mesh_name>.fbx and one mesh, a
+// material entry nothing, and an entry whose id starts with "broken" fails without stopping the others.
+Json libraryManyOutput(const Json& params)
+{
+    Json entries = Json::array();
+    for (const Json& entry : params["entries"]) {
+        const std::string id = entry["id"].get<std::string>();
+        if (id.rfind("broken", 0) == 0) {
+            entries.push_back(Json{{"id", id}, {"ok", false}, {"error", Json{{"code", "export_failed"}, {"message", "Fake export failure of " + id + "."}}}});
+            continue;
+        }
+        Json output = Json{{"mesh_file", nullptr}, {"meshes", Json::array()}, {"texture_files", Json::array()}};
+        if (entry["kind"] == "asset") {
+            const std::string name = entry["mesh_name"].get<std::string>();
+            writeFile(pathFrom(entry["output_folder"].get<std::string>()) / pathFrom(name + ".fbx"), "FAKEFBX");
+            output["mesh_file"] = name + ".fbx";
+            output["meshes"].push_back(Json{{"name", name}, {"slots", 1}, {"triangles", 12}, {"translucent", false}});
+        }
+        entries.push_back(Json{{"id", id}, {"ok", true}, {"output", output}});
+    }
+    return Json{{"entries", entries}};
+}
+
 // What the fake export task writes and reports: every group's file and Textures/T_Fake_BaseColor.png when the job
 // writes and no scene check fails (or it is forced).
 Json exportOutput(const Json& params, const std::string& mode)
@@ -946,6 +969,8 @@ int main()
                                    {"engine", "eevee"},
                                    {"error", nullptr}};
         result["output"] = output;
+    } else if (task == "export_library_many") {
+        result["output"] = libraryManyOutput(params);
     } else {
         result["ok"] = false;
         result["error"] = Json{{"code", "unknown_task"}, {"message", "The fake does not know this task."}};

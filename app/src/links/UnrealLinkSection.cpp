@@ -664,6 +664,12 @@ void UnrealLinkSection::addLastSend()
                 ++pass;
         addRow(grid, tr("Unreal checks"), tr("%1 of %2 passed").arg(pass).arg(r.checks.size()), false);
     }
+    if (!r.notes.empty()) {
+        QStringList notes;
+        for (const std::string& note : r.notes)
+            notes.append(fromCore(note));
+        addRow(grid, tr("Notes"), notes.join(QStringLiteral(" ")), false);
+    }
     if (!r.reportFile.empty())
         addRow(grid, tr("Report"), nativePath(r.reportFile), true);
     if (blocked) {
