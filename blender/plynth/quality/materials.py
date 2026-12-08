@@ -40,19 +40,26 @@ def content_print(path):
 
 
 # Says whether an image file is mostly magenta. The answer depends only on the bytes of the file, so a file with
-# the content of one seen in an earlier export is not decoded again, whatever its name or change time.
+# the content of one seen in an earlier export is not decoded again, whatever its name or change time. A file whose
+# path, size and change time match one seen before is not even read again: its answer is kept under those too.
 def is_magenta_file(ctx, path):
     if cache.folder_of(ctx) is None:
         return file_is_magenta(path)
+    by_file = ["magenta_file", MAGENTA_SHARE, bpy.app.version_string, cache.file_part(path)]
+    stored = cache.lookup(ctx, "magenta", by_file)
+    if isinstance(stored, dict) and isinstance(stored.get("magenta"), bool):
+        return stored["magenta"]
     try:
         parts = ["magenta", MAGENTA_SHARE, bpy.app.version_string, content_print(path)]
     except OSError:
         return file_is_magenta(path)
     stored = cache.lookup(ctx, "magenta", parts)
     if isinstance(stored, dict) and isinstance(stored.get("magenta"), bool):
-        return stored["magenta"]
-    found = file_is_magenta(path)
-    cache.store(ctx, "magenta", parts, {"magenta": found})
+        found = stored["magenta"]
+    else:
+        found = file_is_magenta(path)
+        cache.store(ctx, "magenta", parts, {"magenta": found})
+    cache.store(ctx, "magenta", by_file, {"magenta": found})
     return found
 
 
