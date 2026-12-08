@@ -28,9 +28,9 @@
 </p>
 
 <p align="center">
-  <img src=".github/readme/plynth.gif" alt="The Plynth window working on the House sample: the plan image, the detected walls, both floors with rooms and furniture, the built house in the 3D view with and without its roof, and the Export window" width="100%">
+  <img src=".github/readme/hero-cottage.jpg" alt="A charcoal grey cottage with white trim, grid windows, a dormer, a front porch with white columns and railings, set in a garden in front of a wooded hill" width="100%">
   <br>
-  <sub>The House sample in Plynth 0.5.0: the plan image, walls detected, rooms and furniture on both floors, the built house in the 3D view, and the Export window.</sub>
+  <sub>A cottage drawn, furnished and built with Plynth, with BlenderKit furniture, doors and windows. The garden, porch roof, deck and steps were added in Blender for this picture.</sub>
 </p>
 
 ## How it works
@@ -62,12 +62,6 @@ The plan is kept in metres in a plain JSON project. You install Blender once. Pl
 - **A shared Unreal library.** One master material, material instances, and every shared asset and texture go once into `Content/Plynth/Library/`. A second building sends only what is new.
 - **Nanite ready.** Building meshes are split by floor and arrive in Unreal with Nanite on, at full detail.
 
-<p align="center">
-  <img src=".github/readme/hero-cottage.jpg" alt="A charcoal grey cottage with white trim, grid windows, a dormer, a front porch with white columns and railings, set in a garden in front of a wooded hill" width="100%">
-  <br>
-  <sub>A cottage drawn, furnished and built with Plynth, with BlenderKit furniture, doors and windows. The garden, porch roof, deck and steps were added in Blender for this picture.</sub>
-</p>
-
 ## Features
 
 | Area | What you get |
@@ -91,6 +85,12 @@ The plan is kept in metres in a plain JSON project. You install Blender once. Pl
 | The assets catalog. | Quality checks before the file is written. |
 
 The rooms were rendered in Blender from Plynth's build. Only the camera, the lights and the world outside were added for the pictures.
+
+<p align="center">
+  <img src=".github/readme/plynth.gif" alt="The Plynth window working on the House sample: the plan image, the detected walls, both floors with rooms and furniture, the built house in the 3D view with and without its roof, and the Export window" width="100%">
+  <br>
+  <sub>The House sample in Plynth 0.5.0: the plan image, walls detected, rooms and furniture on both floors, the built house in the 3D view, and the Export window.</sub>
+</p>
 
 ## Install
 
