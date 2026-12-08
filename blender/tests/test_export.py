@@ -13,9 +13,10 @@ from export_helpers import ExportTest, fixture_project
 from plynth import quality, registry, scene
 from schema_check import load_schema, validate
 
-STEPS = ["open_blend", "parts", "instances", "prepare", "hidden_faces", "part_slots", "opening_pieces", "name_objects", "kit_pieces",
-         "textures", "fix_uvs", "fill_slots", "checks", "opening_pieces_apart", "finish_objects", "lods", "lightmap_uvs",
-         "opening_pivots", "write_fbx", "write_parts_fbx", "write_parts_file", "write_kit", "write_openings", "write_instances", "write_lods", "file_checks"]
+STEPS = ["open_blend", "parts", "instances", "prepare", "hidden_faces", "part_slots", "opening_pieces", "lighten", "name_objects",
+         "kit_pieces", "textures", "fix_uvs", "fill_slots", "checks", "opening_pieces_apart", "finish_objects", "lods",
+         "share_repeats", "lightmap_uvs", "opening_pivots", "texture_values", "write_fbx", "write_parts_fbx", "write_parts_file", "write_kit",
+         "write_openings", "write_instances", "write_lods", "file_checks", "weight", "embedded_textures"]
 PROFILES = ("plain", "unreal")
 
 
@@ -95,13 +96,15 @@ class ExportTests(ExportTest):
         self.assertEqual(len(objects), len(names))
         for obj in objects:
             self.assertIsNone(obj.parent)
-            if obj.name.endswith(("_Leaf", "_Sash")):
+            # Issue 182: the two sofas share one mesh and keep their placement as their transform.
+            if obj.name.endswith(("_Leaf", "_Sash")) or obj.name.startswith("sofa_"):
                 continue
             for row in range(4):
                 for column in range(4):
                     self.assertAlmostEqual(obj.matrix_world[row][column], Matrix.Identity(4)[row][column], delta=1e-6)
         self.assertEqual(len([o for o in names if o.startswith("sofa_")]), 2)
-        self.assertIsNot(bpy.data.objects["sofa_i1"].data, bpy.data.objects["sofa_i2"].data)
+        self.assertIs(bpy.data.objects["sofa_i1"].data, bpy.data.objects["sofa_i2"].data)
+        self.assertEqual(output["weight"]["cuts"]["shared_meshes"], 1)
         written = export_helpers.read_names(self.path("export", ".staging", "Square.fbx"))
         self.assertEqual(sorted(written), names)
 

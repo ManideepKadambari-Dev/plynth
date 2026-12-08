@@ -1,7 +1,7 @@
 import bpy
 from mathutils import Matrix
 
-from . import COLLISION_KIND, Step, unique_name
+from . import COLLISION_KIND, Step, share_repeats, unique_name
 from .. import scene
 from ..building import weathering
 from ..jobs import WorkerError
@@ -40,7 +40,9 @@ def show_everything():
 
 
 # Replaces an item's instance with real objects and joins its parts into one mesh named after the item.
-# Returns the new mesh, or None when the asset has no mesh.
+# Returns the new mesh, or None when the asset has no mesh. The mesh keeps the collection it came from and its
+# placement as marks, so the share_repeats step can let repeated placements share one mesh (issue 182); that step
+# takes the marks off again.
 def realize_item(empty):
     collection = empty.instance_collection
     target_collections = list(empty.users_collection) or [bpy.context.scene.collection]
@@ -72,6 +74,8 @@ def realize_item(empty):
     joined.data.name = name
     for key, value in properties.items():
         joined[key] = value
+    joined[share_repeats.SOURCE_PROPERTY] = collection.name
+    joined[share_repeats.MATRIX_PROPERTY] = [float(v) for row in placement for v in row]
     return joined
 
 

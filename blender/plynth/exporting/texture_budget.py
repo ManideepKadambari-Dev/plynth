@@ -60,8 +60,27 @@ def small_assets(sides, limit):
     return {asset for asset, side in largest.items() if side <= limit}
 
 
-# Returns the hash of a file's bytes, so two files with the same content compare equal whatever their names.
+_HASHES = {}
+
+
+# Returns the hash of a file's bytes, so two files with the same content compare equal whatever their names. A file
+# read before with the same size and change time is not read again.
 def content_hash(path):
+    try:
+        stat = os.stat(path)
+        key = (os.path.abspath(path), stat.st_size, stat.st_mtime_ns)
+    except OSError:
+        key = None
+    if key is not None and key in _HASHES:
+        return _HASHES[key]
+    found = _file_hash(path)
+    if key is not None:
+        _HASHES[key] = found
+    return found
+
+
+# Returns the sha1 of a file's bytes as hex.
+def _file_hash(path):
     digest = hashlib.sha1()
     with open(path, "rb") as handle:
         for block in iter(lambda: handle.read(1 << 20), b""):
@@ -241,10 +260,10 @@ def read_plane(source, width, height):
     return pixels.reshape(height, width, 4)[:, :, 0].copy(), bits
 
 
-# Writes one ORM PNG from the maps (a path or None for each of the three channels) and the values a missing
-# map takes, without loss: 16 bits a channel when a map has more than 8, else 8, and no further compression
-# than the PNG's own, which loses nothing.
-def write_orm(target, sources, constants, width, height):
+# Reads the maps of an ORM image (a path or None for each of the three channels) and returns its samples as
+# write_png takes them, the first row at the top: 16 bits a channel when a map has more than 8, else 8. Needs
+# Blender; the encoding that follows does not, so it can run on another thread (issue 173).
+def orm_pixels(sources, constants, width, height):
     planes = {}
     bits = []
     for channel, path in sources.items():
@@ -253,8 +272,13 @@ def write_orm(target, sources, constants, width, height):
             bits.append(depth)
         else:
             planes[channel] = None
-    samples = orm_samples(planes, constants, width, height, orm_bits(bits))
-    write_png(target, samples[::-1])
+    return orm_samples(planes, constants, width, height, orm_bits(bits))[::-1]
+
+
+# Writes one ORM PNG from the maps (a path or None for each of the three channels) and the values a missing
+# map takes, without loss, and no further compression than the PNG's own, which loses nothing.
+def write_orm(target, sources, constants, width, height):
+    write_png(target, orm_pixels(sources, constants, width, height))
 
 
 # Returns the entry of the result's texture_files for one written file. source_pixels is given for a packed

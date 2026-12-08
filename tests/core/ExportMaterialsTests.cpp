@@ -12,6 +12,7 @@
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/QualityTargets.h>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
@@ -922,4 +923,74 @@ TEST_CASE("extra channels get their textures, numbers and glow, and a material w
             CHECK_FALSE(entry.contains("description"));
         }
     }
+}
+
+TEST_CASE("one colour pictures become values and merged pictures are found by each material", "[core][export][exportmaterials]")
+{
+    // Issue 182: the glass base colour and opacity pictures hold one colour, the oak roughness was written once as
+    // the oak normal's file (equal content), and a white occlusion picture shows nothing.
+    std::vector<BuiltMaterial> list = house();
+    list.push_back(built("Hall_Floor", "slate", "", "", {0, 5}));
+    ExportTextureFacts facts;
+    facts.names["T_OakPlanks_Roughness"] = "T_OakPlanks_Normal.png";
+    facts.values["T_Glass_BaseColor.png"] = {0.8, 0.88, 0.92};
+    facts.values["T_Glass_Opacity.png"] = {0.25, 0.25, 0.25};
+    facts.values["T_Slate_Occlusion.png"] = {1.0, 1.0, 1.0};
+    std::vector<std::string> textures{"T_OakPlanks_BaseColor.png", "T_OakPlanks_Normal.png", "T_Glass_BaseColor.png",
+                                      "T_Glass_Opacity.png", "T_Slate_BaseColor.png", "T_Slate_Occlusion.png"};
+    const ExportMaterialSet set = exportMaterialSet(list, {}, {}, textures, "T_", std::nullopt, facts);
+
+    const ExportMaterial* oak = materialOf(set, "OakPlanks");
+    REQUIRE(oak);
+    CHECK(oak->textures[2] == "Textures/T_OakPlanks_Normal.png");
+    CHECK(oak->textures[1] == "Textures/T_OakPlanks_Normal.png");
+
+    const ExportMaterial* glass = materialOf(set, "Neutral_Glass");
+    REQUIRE(glass);
+    CHECK(glass->textures[0].empty());
+    CHECK(glass->textures[4].empty());
+    CHECK(glass->baseColour[0] == Catch::Approx(0.6038).margin(0.001));
+    CHECK(glass->opacity == Catch::Approx(0.25));
+    CHECK(glass->blend == MaterialBlend::Translucent);
+
+    const ExportMaterial* slate = materialOf(set, "Slate");
+    REQUIRE(slate);
+    CHECK(slate->textures[0] == "Textures/T_Slate_BaseColor.png");
+    CHECK(slate->textures[5].empty());
+    CHECK(fileProblem(set).empty());
+
+    // Without facts nothing changes.
+    const ExportMaterialSet plain = exportMaterialSet(list, {}, {}, textures, "T_", std::nullopt);
+    CHECK(materialOf(plain, "Neutral_Glass")->textures[4] == "Textures/T_Glass_Opacity.png");
+    CHECK(materialOf(plain, "OakPlanks")->textures[2].empty());
+}
+
+TEST_CASE("glass is known by its mark or transmission, never by an asset material's name", "[core][export][exportmaterials]")
+{
+    // Issues 185 and 191.
+    BuiltMaterial marked = built("Material.002", "", "", "cabinet", {0, 4});
+    marked.glass = true;
+    BuiltMaterial named = built("Glass", "", "", "lamp", {0, 4});
+    BuiltMaterial clear = built("Pane", "", "", "door", {0});
+    clear.extraMaps[MapChannel::Transmission] = fs::path("D:/Images/Pane_transmission.png");
+    const std::vector<std::string> textures{"Cabinet_Material_BaseColor.png", "Cabinet_Material_Opacity.png",
+                                            "Lamp_Glass_BaseColor.png", "Lamp_Glass_Opacity.png", "Door_Pane_BaseColor.png"};
+    const ExportMaterialSet set = exportMaterialSet({marked, named, clear}, {}, {}, textures, "", std::nullopt);
+
+    const ExportMaterial* cabinet = materialOf(set, "Cabinet_Material");
+    REQUIRE(cabinet);
+    CHECK(cabinet->materialClass == MaterialClass::Glass);
+    CHECK(cabinet->blend == MaterialBlend::Translucent);
+    CHECK(cabinet->twoSided);
+
+    const ExportMaterial* lamp = materialOf(set, "Lamp_Glass");
+    REQUIRE(lamp);
+    CHECK(lamp->materialClass != MaterialClass::Glass);
+    CHECK(lamp->blend == MaterialBlend::Masked);
+    CHECK_FALSE(lamp->twoSided);
+
+    const ExportMaterial* door = materialOf(set, "Door_Pane");
+    REQUIRE(door);
+    CHECK(door->materialClass == MaterialClass::Glass);
+    CHECK(door->blend == MaterialBlend::Translucent);
 }

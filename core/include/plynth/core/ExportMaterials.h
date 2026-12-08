@@ -138,6 +138,14 @@ struct ExportMaterialSet {
     bool operator==(const ExportMaterialSet&) const = default;
 };
 
+// Issue 182. What the export did with its pictures, from the worker's result (ExportWorkerOutput): pictures of
+// equal content written once, by the file name stem a material's channel wanted (with the profile's prefix), and
+// pictures of one colour by file inside Textures/, with that colour as the file stores it.
+struct ExportTextureFacts {
+    std::map<std::string, std::string> names;
+    std::map<std::string, std::vector<double>> values;
+};
+
 // Works out the set: each built material (build/materials.json) whose slot, or a part slot of it, is in the
 // export, with its class (the library's info.json class when the library is given and has the material, else
 // guessMaterialClass of the catalog id, the asset material name, or neutralSurfaceClass), its textures as the
@@ -145,12 +153,17 @@ struct ExportMaterialSet {
 // size as worldTileSize, emission for the light strip). Slots of the same material share one entry. A worker
 // texture named <prefix><owner>_ORM.<ext> fills ormTexture and empties the occlusion, roughness and metallic maps.
 // partSlots is the worker's used part slots; textures its texture list. A slot whose material is not found gets
-// a neutral entry of class other.
+// a neutral entry of class other. facts names the merged pictures, so every material finds its file, and turns a
+// one colour picture of base colour, roughness, metallic or opacity into the entry's value (base colour made linear)
+// and drops a one colour occlusion picture of full white, which shows nothing. A material is glass by its glass mark
+// (BuiltMaterial::glass), its neutral surface, its catalog class or a transmission map, never by an asset
+// material's name (issues 185 and 191); glass without a base colour picture takes the linear colour of the neutral
+// glass look, as Blender shows it.
 ExportMaterialSet exportMaterialSet(const std::vector<BuiltMaterial>& built,
                                     const std::vector<UsedPartSlot>& partSlots,
                                     const std::vector<PartSlot>& partInfo,
                                     const std::vector<std::string>& textures, std::string_view texturePrefix,
-                                    const std::optional<LibraryPaths>& library);
+                                    const std::optional<LibraryPaths>& library, const ExportTextureFacts& facts = {});
 
 // True when a material takes tiling breakup: an opaque building surface that does not glow and is not glass, so
 // not furniture or other placed assets.

@@ -455,6 +455,11 @@ struct ExportWorkerOutput {
     // Issue 182. The result's "weight" (exportWeightToJson without "file_bytes", which core adds); empty when the
     // result has none.
     std::optional<ExportWeight> weight;
+    // Issue 182. "texture_names": pictures of equal content written once, the file name stem a material's channel
+    // wanted to the file inside Textures/ that holds it. "texture_values": pictures of one colour by file, with that
+    // colour as the file stores it (3 or 4 numbers from 0 to 1). Both empty when the result has none.
+    std::map<std::string, std::string> textureNames;
+    std::map<std::string, std::vector<double>> textureValues;
 };
 
 ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId);

@@ -8,8 +8,11 @@ from ..registry import EXPORTERS
 
 
 # Exports objects (or the whole scene when None) to an FBX file with the one Plynth profile: metres, Y up,
-# meshes, empties and lights only, modifiers applied, face smoothing. embed puts the textures inside the file.
+# meshes, empties and lights only, modifiers applied, face smoothing. embed puts the textures inside the file, which
+# Blender's FBX writer does only with the path mode COPY; the file names inside stay relative either way.
 def export(objects, filepath, path_mode, embed=False):
+    if embed:
+        path_mode = "COPY"
     options = dict(
         filepath=filepath,
         use_selection=False,
@@ -41,12 +44,12 @@ def export(objects, filepath, path_mode, embed=False):
 
 # While active, the FBX exporter writes the relative texture path in both the absolute and the relative file
 # name fields. Its absolute field would otherwise name the folder the file was written into, which is a
-# staging folder that is renamed afterwards. When the path mode is not RELATIVE or this Blender has no such
-# function to wrap, nothing is changed and a line is printed.
+# staging folder that is renamed afterwards. When the path mode is not RELATIVE or COPY (used for textures inside
+# the file) or this Blender has no such function to wrap, nothing is changed and a line is printed.
 @contextlib.contextmanager
 def relative_texture_names(path_mode="RELATIVE"):
     module = None
-    if path_mode == "RELATIVE":
+    if path_mode in ("RELATIVE", "COPY"):
         try:
             package = bpy.types.EXPORT_SCENE_OT_fbx.__module__
             module = importlib.import_module(package + ".export_fbx_bin")
@@ -103,4 +106,6 @@ def blank_native_file():
         module.elem_props_compound = original
 
 
-EXPORTERS.register("fbx", ExporterEntry(".fbx", export, fbx_read.inspect))
+# FBX keeps the opacity of a material as a number (Opacity and TransparencyFactor), so a one colour opacity picture
+# becomes that number; base colour, roughness and metallic stay pictures (issues 182 and 185).
+EXPORTERS.register("fbx", ExporterEntry(".fbx", export, fbx_read.inspect, ("opacity",)))

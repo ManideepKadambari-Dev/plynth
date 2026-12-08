@@ -17,7 +17,11 @@ public:
     // What common tools read from a GLB file.
     std::vector<std::string> readerNotes(bool) const override
     {
-        return {"The textures are inside each GLB file, so one file holds everything."};
+        return {"The textures are inside each GLB file, so one file holds everything.",
+                "glTF viewers, Blender, Godot and web engines read the base colour, metallic and roughness, occlusion, normal "
+                "map, glow and opacity of each material from the file.",
+                "Glass made with transmission uses the glTF transmission extension; a viewer without it shows the glass by "
+                "its opacity."};
     }
 };
 
