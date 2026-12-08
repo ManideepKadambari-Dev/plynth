@@ -1202,7 +1202,7 @@ void ExportPanel::addWeightReport(const plynth::ExportReport& report)
     addRow(section, tr("Meshes"), both(weight.before.meshes, weight.after.meshes), true);
     addRow(section, tr("Objects"), both(weight.before.objects, weight.after.objects), true);
     addRow(section, tr("Triangles stored"), both(weight.before.storedTriangles, weight.after.storedTriangles), true);
-    addRow(section, tr("Material slots"), both(weight.before.slots, weight.after.slots), true);
+    addRow(section, tr("Material slots"), both(weight.before.materialSlots, weight.after.materialSlots), true);
     addRow(section, tr("Textures"), both(weight.before.textures, weight.after.textures), true);
     addRow(section, tr("Texture files"), bytes(weight.before.textureBytes, weight.after.textureBytes), true);
     addRow(section, tr("Texture memory"), bytes(weight.before.textureMemory, weight.after.textureMemory), true);

@@ -90,7 +90,7 @@ struct ExportWeightCounts {
     int meshes = 0;                // mesh data written (a shared mesh once)
     int objects = 0;               // placed objects
     long long storedTriangles = 0; // triangles written into files (a shared mesh once)
-    int slots = 0;                 // material slots over every placed object, the draw calls
+    int materialSlots = 0;         // material slots over every placed object, the draw calls
     int textures = 0;              // unique pictures, embedded ones included
     long long textureBytes = 0;    // on disk
     long long textureMemory = 0;   // in an engine before compression: pixels times channels, a third more for mips

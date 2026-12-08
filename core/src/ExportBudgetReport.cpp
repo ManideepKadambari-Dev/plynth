@@ -428,7 +428,7 @@ namespace {
 // The counts keys of one side of an export's weight, in file order, with the field each fills.
 std::vector<std::pair<const char*, long long>> weightCountValues(const ExportWeightCounts& c)
 {
-    return {{"meshes", c.meshes}, {"objects", c.objects}, {"stored_triangles", c.storedTriangles}, {"slots", c.slots},
+    return {{"meshes", c.meshes}, {"objects", c.objects}, {"stored_triangles", c.storedTriangles}, {"slots", c.materialSlots},
             {"textures", c.textures}, {"texture_bytes", c.textureBytes}, {"texture_memory", c.textureMemory}};
 }
 
@@ -462,7 +462,7 @@ ExportWeightCounts weightCountsFromJson(const Json& json, const std::string& whe
     c.meshes = static_cast<int>(weightNumber(json, "meshes", where, true));
     c.objects = static_cast<int>(weightNumber(json, "objects", where, true));
     c.storedTriangles = weightNumber(json, "stored_triangles", where, true);
-    c.slots = static_cast<int>(weightNumber(json, "slots", where, true));
+    c.materialSlots = static_cast<int>(weightNumber(json, "slots", where, true));
     c.textures = static_cast<int>(weightNumber(json, "textures", where, true));
     c.textureBytes = weightNumber(json, "texture_bytes", where, true);
     c.textureMemory = weightNumber(json, "texture_memory", where, true);

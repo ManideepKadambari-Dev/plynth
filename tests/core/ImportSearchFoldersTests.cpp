@@ -19,7 +19,6 @@
 
 using namespace plynth;
 namespace fs = std::filesystem;
-using Json = nlohmann::json;
 
 namespace {
 
