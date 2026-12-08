@@ -1,7 +1,7 @@
 import numpy as np
 
 from . import QualityCheck, finding, result
-from ._common import base_color_source, plan_id, polygon_areas
+from ._common import base_color_source, plan_id, polygon_areas, read_ints, read_uvs
 from ..registry import QUALITY_CHECKS
 
 ORDER = 60
@@ -28,11 +28,8 @@ def uv_triangles(mesh):
     count = len(mesh.loop_triangles)
     if count == 0:
         return None
-    loops = np.empty(count * 3, dtype=np.int64)
-    mesh.loop_triangles.foreach_get("loops", loops)
-    uv = np.empty(len(mesh.loops) * 2, dtype=np.float64)
-    layer.uv.foreach_get("vector", uv)
-    return uv.reshape(-1, 2)[loops.reshape(-1, 3)]
+    loops = read_ints(mesh.loop_triangles, "loops", count * 3)
+    return read_uvs(mesh, layer)[loops.reshape(-1, 3)]
 
 
 # Says whether two UV triangles cover the same spot. Each triangle is tested at the centre of the pixels of a
