@@ -1,4 +1,5 @@
 import bpy
+import numpy as np
 from mathutils import Euler, Matrix, Vector
 
 from . import Step, count, report
@@ -63,7 +64,9 @@ def make_hull(ctx, floor, stair, obj):
     name = collision.collision_name(obj.name, 0)
     mesh = None
     if len(obj.data.vertices) >= MINIMUM_POINTS:
-        mesh = collision.hull_points_mesh(name, [tuple(v.co) for v in obj.data.vertices])
+        corners = np.empty(len(obj.data.vertices) * 3, dtype=np.float64)
+        obj.data.vertices.foreach_get("co", corners)
+        mesh = collision.hull_points_mesh(name, corners.reshape(-1, 3))
     if mesh is None:
         report(ctx, "collision_failed", "warning", "The stair %s has no collision hull." % stair["id"],
                floor["id"], stair["id"])
