@@ -52,14 +52,18 @@ def map_entry(channel, origin, detail, suffix=".png"):
     return {"file": "textures/%s%s" % (channel, suffix), "from": origin, "detail": detail}
 
 
-# Writes an 8 bit PNG without colour management. data is rows of pixels, shape (height, width, 1, 3 or 4),
-# top row first. Each row gets the cheapest of three filters.
+# Writes a PNG without colour management. data is rows of pixels, shape (height, width, 1, 3 or 4), top row
+# first. A uint16 array is written as a 16 bit PNG, anything else as 8 bit. Each row gets the cheapest of three
+# filters.
 def write_png(path, data):
-    data = np.ascontiguousarray(data, dtype=np.uint8)
+    depth = 16 if getattr(data, "dtype", None) == np.uint16 else 8
+    data = np.ascontiguousarray(data, dtype=np.uint16 if depth == 16 else np.uint8)
     height, width, channels = data.shape
-    flat = data.reshape(height, width * channels).astype(np.int16)
+    step = channels * depth // 8
+    raw = data.astype(">u2").view(np.uint8) if depth == 16 else data
+    flat = raw.reshape(height, width * step).astype(np.int16)
     left = np.zeros_like(flat)
-    left[:, channels:] = flat[:, :-channels]
+    left[:, step:] = flat[:, :-step]
     up = np.zeros_like(flat)
     up[1:] = flat[:-1]
     options = [(flat & 255).astype(np.uint8), ((flat - left) & 255).astype(np.uint8),
@@ -76,7 +80,7 @@ def write_png(path, data):
         block = kind + body
         return struct.pack(">I", len(body)) + block + struct.pack(">I", zlib.crc32(block) & 0xFFFFFFFF)
 
-    header = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", width, height, depth, color_type, 0, 0, 0)
     with open(path, "wb") as handle:
         handle.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(bytes(rows), 6))
                      + chunk(b"IEND", b""))
@@ -120,6 +124,35 @@ def read_size(path):
 # Converts floats from 0 to 1 to bytes.
 def to_bytes(values):
     return np.clip(np.rint(np.asarray(values) * 255.0), 0, 255).astype(np.uint8)
+
+
+# Converts floats from 0 to 1 to 16 bit words, for maps whose source has more than 8 bits.
+def to_words(values):
+    return np.clip(np.rint(np.asarray(values, dtype=np.float64) * 65535.0), 0, 65535).astype(np.uint16)
+
+
+# Converts linear colour values, as EXR and HDR files hold them, to sRGB values from 0 to 1. Values above 1 are
+# cut to 1 and below 0 to 0.
+def linear_to_srgb(values):
+    linear = np.clip(np.asarray(values, dtype=np.float64), 0.0, 1.0)
+    return np.where(linear <= 0.0031308, linear * 12.92, 1.055 * np.power(linear, 1.0 / 2.4) - 0.055)
+
+
+# Converts sRGB values from 0 to 1 to linear values.
+def srgb_to_linear(values):
+    srgb = np.clip(np.asarray(values, dtype=np.float64), 0.0, 1.0)
+    return np.where(srgb <= 0.04045, srgb / 12.92, np.power((srgb + 0.055) / 1.055, 2.4))
+
+
+# Turns a specular map that holds the reflectance at straight view (F0, as linear values) into Principled's
+# Specular IOR Level for a material of the given IOR: 0.5 keeps the IOR's own reflectance, 1 doubles it.
+# Returns (levels, exact): exact is False when some reflectance is higher than the level can reach, as the
+# coloured specular of a metal is.
+def specular_level(f0, ior=1.5):
+    reflectance = ((ior - 1.0) / (ior + 1.0)) ** 2
+    levels = np.asarray(f0, dtype=np.float64) / (2.0 * reflectance)
+    exact = bool(np.all(levels <= 1.0 + 1e-6))
+    return np.clip(levels, 0.0, 1.0), exact
 
 
 # Writes a grey map from one 2D array of floats from 0 to 1, as a grey PNG with three equal channels.

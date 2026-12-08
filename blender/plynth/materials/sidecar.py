@@ -12,6 +12,10 @@ MAP_CHANNELS = ("base_color", "normal", "roughness", "metallic", "opacity", "occ
 LISTED_ONLY = ()
 VALUE_CHANNELS = ("roughness", "metallic", "opacity", "occlusion")
 SURFACE_VALUES = ("emission_strength", "height_scale", "height_midlevel", "ior", "subsurface_scale", "coat_ior")
+# The range core accepts for each surface number (MapExtras.h). material.json may say more, up to 1000, and
+# the number is then cut to this range.
+SURFACE_RANGES = {"emission_strength": (0.0, 1000.0), "height_scale": (0.0, 100.0), "height_midlevel": (0.0, 1.0),
+                  "ior": (1.0, 100.0), "subsurface_scale": (0.0, 100.0), "coat_ior": (1.0, 100.0)}
 FIELDS = ("format", "version", "id", "name", "groups", "tags", "license", "tile_size", "maps", "values",
           "base_color_value", "normal", "class")
 CLASSES = ("metal", "wood", "stone", "brick", "concrete", "plaster", "ceramic", "glass", "fabric", "plastic",
@@ -68,6 +72,22 @@ def check(data, label):
             bad("base_color_value must be three numbers from 0 to 1")
     if "normal" in data and data["normal"] not in ("auto", "opengl", "directx"):
         bad("normal must be auto, opengl or directx")
+
+
+# Cuts the surface numbers of a values object to the ranges core accepts. Returns (values, changes) where
+# changes lists (key, given, used) for each number that was cut, in key order.
+def clamp_surface(values):
+    kept = dict(values)
+    changes = []
+    for key in sorted(kept):
+        if key not in SURFACE_RANGES or not is_number(kept[key], float("-inf"), float("inf")):
+            continue
+        low, high = SURFACE_RANGES[key]
+        used = min(max(kept[key], low), high)
+        if used != kept[key]:
+            changes.append((key, kept[key], used))
+            kept[key] = used
+    return kept, changes
 
 
 # Reads and checks a material.json. Raises import_failed.
