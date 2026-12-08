@@ -273,7 +273,9 @@ long long exportedBytes(const ExportReport& report, const fs::path& exportDir)
                                  report.licenses.textFile}) {
         if (!file.empty()) files.insert(file);
     }
-    for (const fs::directory_entry& entry : fs::directory_iterator(exportDir, ec)) {
+    std::error_code exportWalk;
+    for (fs::directory_iterator it(exportDir, exportWalk), end; !exportWalk && it != end; it.increment(exportWalk)) {
+        const fs::directory_entry& entry = *it;
         const std::string name = pathToUtf8(entry.path().filename());
         const auto ends = [&](std::string_view tail) {
             return name.size() > tail.size() && name.compare(name.size() - tail.size(), tail.size(), tail) == 0;
@@ -287,7 +289,10 @@ long long exportedBytes(const ExportReport& report, const fs::path& exportDir)
     }
     const fs::path textures = exportDir / pathFromUtf8(kExportTexturesFolder);
     if (fs::is_directory(textures, ec)) {
-        for (const fs::directory_entry& entry : fs::recursive_directory_iterator(textures, ec)) {
+        std::error_code texturesWalk;
+        for (fs::recursive_directory_iterator it(textures, texturesWalk), end; !texturesWalk && it != end;
+             it.increment(texturesWalk)) {
+            const fs::directory_entry& entry = *it;
             if (!entry.is_regular_file(ec)) continue;
             const auto size = entry.file_size(ec);
             if (!ec) total += static_cast<long long>(size);
@@ -727,7 +732,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
     // The moving pieces of an earlier export go too, even when this one has none, so the engine never reads old ones.
-    for (const fs::directory_entry& entry : fs::directory_iterator(exportDir, ec)) {
+    std::error_code exportWalk;
+    for (fs::directory_iterator it(exportDir, exportWalk), end; !exportWalk && it != end; it.increment(exportWalk)) {
+        const fs::directory_entry& entry = *it;
         const std::string name = pathToUtf8(entry.path().filename());
         const auto ends = [&](const std::string& tail) { return name.size() > tail.size() && name.compare(name.size() - tail.size(), tail.size(), tail) == 0; };
         if (entry.is_regular_file(ec) && (ends(std::string(kOpeningsFileSuffix)) || ends(std::string(kOpeningsDataSuffix)))) fs::remove(entry.path(), ec);

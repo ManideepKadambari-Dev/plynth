@@ -342,7 +342,9 @@ public:
         add(folder / L"blender.exe", source);
         std::error_code ec;
         std::vector<fs::path> subs;
-        for (const auto& entry : fs::directory_iterator(folder, ec)) {
+        std::error_code folderWalk;
+        for (fs::directory_iterator it(folder, folderWalk), end; !folderWalk && it != end; it.increment(folderWalk)) {
+            const fs::directory_entry& entry = *it;
             if (entry.is_directory(ec)) subs.push_back(entry.path());
         }
         std::sort(subs.begin(), subs.end());

@@ -298,7 +298,10 @@ void collectInputs(const Json& value, std::set<std::string>& paths)
         std::string extension = pathToUtf8(path.extension());
         std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (extension != ".blend") return;
-        for (const fs::directory_entry& entry : fs::recursive_directory_iterator(path.parent_path(), ec)) {
+        std::error_code parentWalk;
+        for (fs::recursive_directory_iterator it(path.parent_path(), parentWalk), end; !parentWalk && it != end;
+             it.increment(parentWalk)) {
+            const fs::directory_entry& entry = *it;
             if (entry.is_regular_file(ec)) paths.insert(pathToUtf8(entry.path()));
         }
     } else if (value.is_array() || value.is_object()) {
@@ -319,7 +322,9 @@ std::vector<FileStamp> stampFiles(const fs::path& root, const std::vector<std::s
     for (const std::string& folder : folders) {
         const fs::path base = root / pathFromUtf8(folder);
         if (!fs::is_directory(base, ec)) continue;
-        for (const fs::directory_entry& entry : fs::recursive_directory_iterator(base, ec)) {
+        std::error_code baseWalk;
+        for (fs::recursive_directory_iterator it(base, baseWalk), end; !baseWalk && it != end; it.increment(baseWalk)) {
+            const fs::directory_entry& entry = *it;
             if (!entry.is_regular_file(ec)) continue;
             std::string name = pathToUtf8(fs::relative(entry.path(), root, ec));
             std::replace(name.begin(), name.end(), '\\', '/');
@@ -509,7 +514,10 @@ ExportPrints exportPrintsNow(std::string job, const fs::path& blendFile, const f
     prints.blendHash = fileContentPrint(blendFile);
     std::error_code ec;
     std::vector<std::string> names;
-    for (const fs::directory_entry& entry : fs::recursive_directory_iterator(folder, ec)) {
+    std::error_code folderWalk;
+    for (fs::recursive_directory_iterator it(folder, folderWalk), end; !folderWalk && it != end;
+         it.increment(folderWalk)) {
+        const fs::directory_entry& entry = *it;
         if (!entry.is_regular_file(ec)) continue;
         std::string name = pathToUtf8(fs::relative(entry.path(), folder, ec));
         std::replace(name.begin(), name.end(), '\\', '/');

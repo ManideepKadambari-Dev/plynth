@@ -42,9 +42,11 @@ struct RescanOptions {
 
 // How many folders and files a folder holds directly. Zero when it does not exist.
 int countEntries(const std::filesystem::path& folder) {
-    std::error_code ignored;
     int count = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(folder, ignored)) {
+    std::error_code folderWalk;
+    for (std::filesystem::directory_iterator it(folder, folderWalk), end; !folderWalk && it != end;
+         it.increment(folderWalk)) {
+        const std::filesystem::directory_entry& entry = *it;
         const std::string name = pathToUtf8(entry.path().filename());
         if (name.empty() || name.front() == '.' || name.front() == '~') {
             continue;

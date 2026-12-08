@@ -174,7 +174,10 @@ std::vector<fs::path> storeBlenders()
             out.push_back(folder / L"blender.exe");
             out.push_back(folder / L"Blender" / L"blender.exe");
             std::error_code ec;
-            for (const auto& sub : fs::directory_iterator(folder, ec)) {
+            std::error_code folderWalk;
+            for (fs::directory_iterator it(folder, folderWalk), end; !folderWalk && it != end;
+                 it.increment(folderWalk)) {
+                const fs::directory_entry& sub = *it;
                 if (sub.is_directory(ec)) out.push_back(sub.path() / L"blender.exe");
             }
         }
@@ -185,7 +188,9 @@ std::vector<fs::path> storeBlenders()
     if (got > 0 && got < std::size(local)) {
         std::error_code ec;
         const fs::path apps = fs::path(local) / L"Microsoft" / L"WindowsApps";
-        for (const auto& entry : fs::directory_iterator(apps, ec)) {
+        std::error_code appsWalk;
+        for (fs::directory_iterator it(apps, appsWalk), end; !appsWalk && it != end; it.increment(appsWalk)) {
+            const fs::directory_entry& entry = *it;
             const std::wstring file = lower(entry.path().filename().wstring());
             if (file.rfind(L"blender", 0) == 0 && file.size() > 4 && file.compare(file.size() - 4, 4, L".exe") == 0 &&
                 file.find(L"launcher") == std::wstring::npos) {
@@ -203,7 +208,9 @@ std::vector<fs::path> downloadedBlenders(const fs::path& root)
     std::vector<fs::path> out;
     std::error_code ec;
     if (root.empty() || !fs::is_directory(root, ec)) return out;
-    for (const auto& entry : fs::directory_iterator(root, ec)) {
+    std::error_code rootWalk;
+    for (fs::directory_iterator it(root, rootWalk), end; !rootWalk && it != end; it.increment(rootWalk)) {
+        const fs::directory_entry& entry = *it;
         std::error_code entryEc;
         if (entry.is_symlink(entryEc) || !entry.is_directory(entryEc)) continue;
         const DWORD attributes = GetFileAttributesW(entry.path().c_str());

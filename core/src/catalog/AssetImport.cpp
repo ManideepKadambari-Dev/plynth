@@ -583,7 +583,10 @@ std::vector<fs::path> inboxEntries(const LibraryPaths& library)
     std::vector<fs::path> out;
     const std::vector<std::string> suffixes = importableSuffixes();
     std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(library.assetInbox, ec)) {
+    std::error_code inboxWalk;
+    for (fs::directory_iterator it(library.assetInbox, inboxWalk), end; !inboxWalk && it != end;
+         it.increment(inboxWalk)) {
+        const fs::directory_entry& entry = *it;
         const std::string name = pathToUtf8(entry.path().filename());
         if (name.empty() || name.front() == '.' || name.front() == '~') continue;
         if (entry.is_directory(ec)) {

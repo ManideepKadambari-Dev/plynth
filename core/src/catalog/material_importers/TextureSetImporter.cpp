@@ -37,7 +37,9 @@ bool holdsImage(const fs::path& folder)
 {
     std::error_code ec;
     std::vector<fs::path> subfolders;
-    for (const auto& entry : fs::directory_iterator(folder, ec)) {
+    std::error_code folderWalk;
+    for (fs::directory_iterator it(folder, folderWalk), end; !folderWalk && it != end; it.increment(folderWalk)) {
+        const fs::directory_entry& entry = *it;
         if (entry.is_regular_file(ec)) {
             if (isImageFile(entry.path())) return true;
         } else if (entry.is_directory(ec)) {
@@ -45,7 +47,9 @@ bool holdsImage(const fs::path& folder)
         }
     }
     for (const fs::path& sub : subfolders) {
-        for (const auto& entry : fs::directory_iterator(sub, ec)) {
+        std::error_code subWalk;
+        for (fs::directory_iterator it(sub, subWalk), end; !subWalk && it != end; it.increment(subWalk)) {
+            const fs::directory_entry& entry = *it;
             if (entry.is_regular_file(ec) && isImageFile(entry.path())) return true;
         }
     }
