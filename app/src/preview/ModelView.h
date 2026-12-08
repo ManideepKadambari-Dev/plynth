@@ -34,6 +34,7 @@ class ModelView : public QQuickWidget {
     Q_PROPERTY(double angleYaw READ angleYaw NOTIFY presetChanged)
     Q_PROPERTY(double anglePitch READ anglePitch NOTIFY presetChanged)
     Q_PROPERTY(QString emptyText READ emptyText NOTIFY emptyTextChanged)
+    Q_PROPERTY(QString loadingText READ loadingText NOTIFY loadingTextChanged)
     Q_PROPERTY(QString failure READ failure NOTIFY stateChanged)
     Q_PROPERTY(QVariantList builtMaterials READ builtMaterials NOTIFY materialsChanged)
     Q_PROPERTY(QVector3D sunEuler READ sunEuler NOTIFY lightingChanged)
@@ -75,6 +76,9 @@ public:
     bool shadows() const { return shadows_; }
     int presetIndex() const { return static_cast<int>(preset_); }
     QString emptyText() const { return emptyText_; }
+    // The note the scene shows while files are read or parts load, empty when nothing loads.
+    QString loadingText() const { return loadingText_; }
+    void setLoadingText(const QString& text);
     QString failure() const;
 
     // Makes the view read build/materials.json from the project folder each time the model loads, and show the
@@ -160,12 +164,15 @@ public:
 
     // Called by the QML scene when the loader changes: 0 empty, 1 loaded, 2 failed.
     Q_INVOKABLE void reportStatus(int status, const QString& error);
+    // Called by the QML scene while it loads the parts one after another: how many have loaded out of all.
+    Q_INVOKABLE void reportLoadProgress(int loaded, int total);
 
 signals:
     void modelFileChanged();
     void boundsChanged();
     void presetChanged();
     void emptyTextChanged();
+    void loadingTextChanged();
     void stateChanged();
     // The loaded model has been drawn.
     void pictureDrawn();
@@ -206,6 +213,7 @@ private:
     double angleYaw_ = 45.0;
     double anglePitch_ = 25.0;
     QString emptyText_;
+    QString loadingText_;
     QString error_;
     State state_ = State::Empty;
     int framesSinceLoad_ = 0;
