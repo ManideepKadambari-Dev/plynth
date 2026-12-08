@@ -228,6 +228,8 @@ add_library(plynth_core STATIC
     src/LibraryRef.cpp
     src/MaterialDescription.cpp
     src/links/EngineLibrary.cpp
+    src/ExportFormat.cpp
+    src/CrashReport.cpp
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)
@@ -568,4 +570,14 @@ if(PLYNTH_FIXTURE_KIND_SOURCES)
     target_compile_features(plynth_fixture_kinds PUBLIC cxx_std_20)
     target_link_libraries(plynth_fixture_kinds PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_fixture_kinds>)
+endif()
+
+# Export file formats (ExportFormat.h) register themselves the same way: one file each in src/exportformats/.
+file(GLOB PLYNTH_EXPORT_FORMAT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/exportformats/*.cpp)
+if(PLYNTH_EXPORT_FORMAT_SOURCES)
+    add_library(plynth_export_formats OBJECT ${PLYNTH_EXPORT_FORMAT_SOURCES})
+    target_include_directories(plynth_export_formats PRIVATE include src)
+    target_compile_features(plynth_export_formats PUBLIC cxx_std_20)
+    target_link_libraries(plynth_export_formats PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_export_formats>)
 endif()

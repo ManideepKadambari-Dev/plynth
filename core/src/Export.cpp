@@ -8,6 +8,7 @@
 #include "plynth/core/BuildJob.h"
 #include "plynth/core/BuildPartial.h"
 #include "plynth/core/ExportBudgetReport.h"
+#include "plynth/core/ExportFormat.h"
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/GameplayData.h"
 #include "plynth/core/JobProgress.h"
@@ -244,6 +245,13 @@ int ExportReport::warningCount() const
 {
     return static_cast<int>(std::count_if(checks.begin(), checks.end(),
                                           [](const QualityCheckResult& c) { return c.status == QualityStatus::Warning; }));
+}
+
+// How many checks broke while they ran.
+int ExportReport::errorCount() const
+{
+    return static_cast<int>(std::count_if(checks.begin(), checks.end(),
+                                          [](const QualityCheckResult& c) { return c.status == QualityStatus::Error; }));
 }
 
 // Says whether no check failed.
@@ -867,6 +875,7 @@ Json exportReportToJson(const ExportReport& report)
                            {"fail_count", report.failCount()},
                            {"warning_count", report.warningCount()},
                            {"checks", std::move(checks)}};
+    if (report.errorCount() > 0) json["quality"]["error_count"] = report.errorCount();
 
     json["groups"] = Json{{"empty", report.emptyGroups}, {"notes", report.groupNotes}};
     Json kit = Json::object();
@@ -919,6 +928,10 @@ Json exportReportToJson(const ExportReport& report)
         json["parts"] = Json{{"file", pathToUtf8(report.partsData)}, {"placements", report.partsPlacements}, {"assets", std::move(assets)}};
     }
     if (report.kept) json["kept"] = true;
+    if (report.format != kFbxFormatId) json["file_format"] = report.format;
+    if (report.embedded) json["embedded"] = true;
+    if (!report.formatNotes.empty()) json["format_notes"] = report.formatNotes;
+    if (report.weight) json["weight"] = exportWeightToJson(*report.weight);
 
     Json steps = Json::array();
     for (const BuildStepTime& s : report.steps) steps.push_back(Json{{"step", s.step}, {"ms", s.ms}});
@@ -1192,6 +1205,19 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
             }
         }
         if (json.contains("kept")) report.kept = flag(json, "kept", "");
+        if (json.contains("file_format")) report.format = text(json, "file_format", "");
+        if (json.contains("embedded")) report.embedded = flag(json, "embedded", "");
+        if (json.contains("format_notes")) {
+            for (const Json& note : array(json, "format_notes", "")) {
+                if (!note.is_string()) throw std::string("/format_notes");
+                report.formatNotes.push_back(note.get<std::string>());
+            }
+        }
+        if (json.contains("weight")) {
+            Status weightStatus;
+            report.weight = exportWeightFromJson(json["weight"], weightStatus);
+            if (!weightStatus.ok()) throw std::string("/weight" + weightStatus.where);
+        }
         const Json& steps = array(json, "steps", "");
         for (std::size_t i = 0; i < steps.size(); ++i) {
             const std::string where = "/steps/" + std::to_string(i);

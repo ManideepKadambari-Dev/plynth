@@ -31,11 +31,12 @@ def has_type(value, name):
     return False
 
 
-# Follows a local reference such as #/definitions/size.
+# Follows a local reference such as #/definitions/size; "#" alone is the root.
 def resolve(root, reference):
     node = root
     for part in reference[2:].split("/"):
-        node = node[part]
+        if part:
+            node = node[part]
     return node
 
 
@@ -46,8 +47,9 @@ def validate(value, schema, root=None, path="$"):
     if "$ref" in schema:
         reference = schema["$ref"]
         if reference.startswith(URN_PREFIX):
-            other = load_schema(reference[len(URN_PREFIX):].rsplit(":", 1)[0])
-            return validate(value, other, other, path)
+            name, _, fragment = reference[len(URN_PREFIX):].partition("#")
+            other = load_schema(name.rsplit(":", 1)[0])
+            return validate(value, resolve(other, "#" + fragment), other, path)
         return validate(value, resolve(root, reference), root, path)
     if "const" in schema and (value != schema["const"] or type(value) is not type(schema["const"])):
         problems.append("%s: expected %r" % (path, schema["const"]))

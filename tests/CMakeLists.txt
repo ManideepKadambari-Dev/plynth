@@ -265,6 +265,7 @@ add_executable(plynth_core_tests
     core/Contract444Tests.cpp
     core/ImportMapsTests.cpp
     core/EngineLibraryTests.cpp
+    core/Contract050Tests.cpp
 )
 target_link_libraries(plynth_core_tests PRIVATE
     plynth::core

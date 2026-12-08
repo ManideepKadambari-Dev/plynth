@@ -256,6 +256,21 @@
       }
     },
     "kept": { "description": "Issue 170: the last export's files were kept and Blender did not run. Written only when true.", "const": true },
+    "file_format": { "description": "Issues 183 and 184: the file format by its id, for example glb. Written only when not fbx.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "embedded": { "description": "The textures are inside the files, with no Textures folder. Written only when true.", "const": true },
+    "format_notes": { "description": "Plain sentences on what common tools read from files of this format. Written only when not empty.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "weight": {
+      "description": "Issue 182: what the export costs an engine, before and after the lossless cuts. Written only when measured.",
+      "type": "object",
+      "required": ["before", "after"],
+      "additionalProperties": false,
+      "properties": {
+        "before": { "description": "As the export would have been without the lossless cuts.", "type": "object", "required": ["meshes", "objects", "stored_triangles", "slots", "textures", "texture_bytes", "texture_memory"], "additionalProperties": false, "properties": { "meshes": { "type": "integer", "minimum": 0 }, "objects": { "type": "integer", "minimum": 0 }, "stored_triangles": { "type": "integer", "minimum": 0 }, "slots": { "type": "integer", "minimum": 0 }, "textures": { "type": "integer", "minimum": 0 }, "texture_bytes": { "type": "integer", "minimum": 0 }, "texture_memory": { "type": "integer", "minimum": 0 } } },
+        "after": { "description": "What the export wrote. A shared mesh counts once in meshes and stored_triangles.", "type": "object", "required": ["meshes", "objects", "stored_triangles", "slots", "textures", "texture_bytes", "texture_memory"], "additionalProperties": false, "properties": { "meshes": { "type": "integer", "minimum": 0 }, "objects": { "type": "integer", "minimum": 0 }, "stored_triangles": { "type": "integer", "minimum": 0 }, "slots": { "type": "integer", "minimum": 0 }, "textures": { "type": "integer", "minimum": 0 }, "texture_bytes": { "type": "integer", "minimum": 0 }, "texture_memory": { "type": "integer", "minimum": 0 } } },
+        "cuts": { "description": "What each lossless cut took away. A missing key reads as 0.", "type": "object", "additionalProperties": false, "properties": { "shared_meshes": { "type": "integer", "minimum": 0 }, "merged_slots": { "type": "integer", "minimum": 0 }, "constant_textures": { "type": "integer", "minimum": 0 }, "grey_textures": { "type": "integer", "minimum": 0 }, "opaque_alpha_dropped": { "type": "integer", "minimum": 0 }, "duplicate_textures": { "type": "integer", "minimum": 0 }, "duplicate_faces": { "type": "integer", "minimum": 0 }, "unused_uv_layers": { "type": "integer", "minimum": 0 }, "unused_colour_layers": { "type": "integer", "minimum": 0 }, "packed_orm": { "type": "integer", "minimum": 0 } } },
+        "file_bytes": { "description": "Every file of the export, textures included.", "type": "integer", "minimum": 0 }
+      }
+    },
     "materials_file": { "description": "export/<Stem>_materials.json, or null unless written. May be missing in older reports.", "type": ["string", "null"] },
     "gameplay": {
       "description": "The gameplay data file (gameplay.schema.json). May be missing in older reports.",
@@ -278,6 +293,7 @@
         "passed": { "description": "No check failed.", "type": "boolean" },
         "fail_count": { "type": "integer", "minimum": 0 },
         "warning_count": { "type": "integer", "minimum": 0 },
+        "error_count": { "description": "Checks that broke while they ran (status error). Written only when above 0.", "type": "integer", "minimum": 1 },
         "checks": {
           "description": "In the order the worker ran them. Empty when Blender did not run.",
           "type": "array",
@@ -289,7 +305,7 @@
               "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
               "name": { "type": "string", "minLength": 1 },
               "phase": { "enum": ["scene", "file"] },
-              "status": { "enum": ["pass", "warning", "fail", "skipped"] },
+              "status": { "description": "error: the check itself broke; it never blocks and its message names the log file.", "enum": ["pass", "warning", "fail", "skipped", "error"] },
               "message": { "type": "string", "minLength": 1 },
               "findings": {
                 "type": "array",

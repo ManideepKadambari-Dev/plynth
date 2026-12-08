@@ -84,6 +84,11 @@
         }
       }
     },
+    "notes": {
+      "description": "Issue 189: engine limits said once per send, never as warnings, for the link report's notes. Missing means none.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
     "material_not_exact": {
       "description": "Issue 167: materials the master could not show exactly, with the neutral feature names left out. Written only when there are some.",
       "type": "array",
