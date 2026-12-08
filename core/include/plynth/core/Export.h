@@ -77,6 +77,10 @@ struct ExportRequest {
     // Issue 170: an export whose job and building.blend equal the last one keeps its files. False exports everything
     // again.
     bool reuse = true;
+    // Issues 183 and 184, "plynth export --format" and "--embed-textures": the plain export's file format by its
+    // ExportFormat id and its textures inside the file. Empty: the project's saved plain options (ExportGroups.h).
+    std::optional<std::string> format;
+    std::optional<bool> embedTextures;
 };
 
 // What happened to the modular kit in one export.
@@ -184,10 +188,20 @@ struct ExportReport {
     long long partsPlacements = 0;         // library asset placements in partsData
     std::vector<ExportPartsAsset> partsAssets; // each asset and variant partsData places
     bool kept = false;                     // issue 170: the last export's files were kept; "kept", only when true
+    // Issues 183 and 184: the file format by its ExportFormat id ("file_format", only when not "fbx", because
+    // "format" names the report's own form), whether the
+    // textures are inside the files ("embedded", only when true) and the format's reader notes ("format_notes",
+    // only when not empty).
+    std::string format = "fbx";
+    bool embedded = false;
+    std::vector<std::string> formatNotes;
+    // Issue 182: what the export costs an engine, before and after the lossless cuts ("weight", only when measured).
+    std::optional<ExportWeight> weight;
 
     bool passed() const;      // no check failed
     int failCount() const;
     int warningCount() const;
+    int errorCount() const;   // checks that broke (QualityStatus::Error); they never block
 };
 
 // Exports a project: the exporter for its export mode (findExporter(exportModeName(mode))), the project folder

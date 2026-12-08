@@ -1,14 +1,14 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:plynth:schema:export-options:4",
-  "title": "Plynth export options, version 4",
-  "description": "The export-options.json file in a project folder (core/include/plynth/core/ExportGroups.h): the user's edits to the automatic export groups, the license report switch and the settings of each engine link. Version 1 files (export-options.v1.schema.json) had no gameplay switch and read with it off. Version 2 files (export-options.v2.schema.json) had no license switch and read with it off. Version 3 files (export-options.v3.schema.json) had the kit and gameplay switches at the top; they read as links.unreal.kit and links.unreal.gameplay. It is only there once something was changed. Edits refer to group ids and plan ids; one that no longer applies is skipped with a note at export time.",
+  "$id": "urn:plynth:schema:export-options:5",
+  "title": "Plynth export options, version 5",
+  "description": "The export-options.json file in a project folder (core/include/plynth/core/ExportGroups.h): the user's edits to the automatic export groups, the license report switch, the settings of each engine link and the plain export's file format. Version 1 files (export-options.v1.schema.json) had no gameplay switch and read with it off. Version 2 files (export-options.v2.schema.json) had no license switch and read with it off. Version 3 files (export-options.v3.schema.json) had the kit and gameplay switches at the top; they read as links.unreal.kit and links.unreal.gameplay. Version 4 files (export-options.v4.schema.json) had no plain export settings and read with the defaults. It is only there once something was changed. Edits refer to group ids and plan ids; one that no longer applies is skipped with a note at export time.",
   "type": "object",
   "required": ["format", "version"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "plynth-export-options" },
-    "version": { "const": 4 },
+    "version": { "const": 5 },
     "groups": {
       "description": "Applied in this order: added, merges, moves, renames.",
       "type": "object",
@@ -86,6 +86,16 @@
       "additionalProperties": false,
       "properties": {
         "unreal": { "$ref": "#/definitions/engineLink" }
+      },
+      "default": {}
+    },
+    "plain": {
+      "description": "The plain export's file settings (Export button and plynth export). Left out when both are the defaults.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "format": { "description": "The file format by its id: fbx or glb. Engine links always send FBX.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "default": "fbx" },
+        "embed_textures": { "description": "Put the textures inside the file, with no Textures folder. Ignored for a format that always holds its textures (glb).", "type": "boolean", "default": false }
       },
       "default": {}
     }

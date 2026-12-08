@@ -90,6 +90,7 @@
               "triangle_warning": { "type": "integer", "minimum": 1 },
               "bake_size": { "description": "Pixels across a material map rendered with Eevee over the material's UV square (catalog/AssetJobs.h, step material_maps). 0 follows the largest image of each material, at least 2048 for a procedural one.", "enum": [0, 256, 512, 1024, 2048, 4096, 8192] },
               "surface_bake": { "description": "Bake materials that use object or generated coordinates over the model's own surface (UV map PlynthBake) instead of its UV square.", "type": "boolean" },
+              "search_folders": { "description": "Issue 193. Absolute folders the texture search looks in after the model's own folder, written by core when the model sits one level below the folder the user picked. Missing means none.", "type": "array", "items": { "type": "string", "minLength": 1 } },
               "missing_images": { "description": "Issue 167. Only neutral is written: an image a material uses that cannot be found gets a neutral value for its channel (warning image_missing). Missing: such an image stops the job with images_missing.", "const": "neutral" },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
             }
@@ -150,7 +151,8 @@
                 "additionalProperties": false,
                 "properties": {
                   "folder": { "type": "string", "minLength": 1 },
-                  "version": { "const": 1 }
+                  "version": { "const": 1 },
+                  "library_folder": { "description": "Issue 174. <library>/cache/build: cached step results shared by every project of the library. Written with the cache object when a library is set. Deletable with the library cache, never packed or listed.", "type": "string", "minLength": 1 }
                 }
               },
               "plan": { "description": "plan.json as saved, schema/plan.schema.json.", "type": "object" },
@@ -370,7 +372,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-                    "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.fbx$" },
+                    "file": { "description": "The file name with the extension of the job's format.", "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.(fbx|glb)$" },
                     "kinds": { "description": "plynth_kind values the group takes; empty does not narrow by kind. Not used when members is not empty.", "type": "array", "items": { "type": "string", "minLength": 1 } },
                     "ids": { "description": "plynth_id values the group takes; empty does not narrow by id. Not used when members is not empty.", "type": "array", "items": { "$ref": "#/definitions/planId" } },
                     "name": { "description": "The group's name as the user sees it.", "type": "string", "minLength": 1, "maxLength": 64 },
@@ -514,7 +516,9 @@
                       }
                     }
                   },
-                  "translucent_slots": { "description": "Shared and part slot names whose material is translucent.", "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" } }
+                  "translucent_slots": { "description": "Shared and part slot names whose material is translucent.", "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" } },
+                  "lighten": { "description": "Issue 182. false turns the lossless cuts off, for comparison tests only. Written only when false.", "const": false },
+                  "share_repeats": { "description": "Issue 182. false writes every repeated placement as its own mesh, for comparison tests only. Written only when false.", "const": false }
                 }
               },
               "cache": {
@@ -538,7 +542,9 @@
                 }
               },
               "force": { "description": "Write the files even when a scene check fails.", "type": "boolean" },
-              "write": { "description": "false runs the scene checks only and writes nothing.", "type": "boolean" }
+              "write": { "description": "false runs the scene checks only and writes nothing.", "type": "boolean" },
+              "format": { "description": "Issues 183 and 184, plain profile only. The file format by its id (blender/plynth/exporters/). Written only when not fbx.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "embed_textures": { "description": "Issue 184, plain profile only. Put the textures inside the files and write no Textures folder. Written only when true; a format that always holds its textures ignores it.", "const": true }
             }
           }
         }
@@ -605,6 +611,7 @@
               "output_folder": { "description": "An empty folder. The worker writes textures/<channel>.<ext> and thumb.png into it.", "type": "string", "minLength": 1 },
               "tile_size": { "description": "null: material.json's, otherwise 1 m square.", "oneOf": [{ "$ref": "#/definitions/tileSize" }, { "type": "null" }] },
               "bake_size": { "description": "Pixels across a channel rendered with Eevee. 0 follows the largest image the material reads, at least 2048 for a procedural one.", "enum": [0, 256, 512, 1024, 2048, 4096, 8192] },
+              "search_folders": { "description": "Issue 193. Absolute folders the texture search looks in after the model's own folder, written by core when the model sits one level below the folder the user picked. Missing means none.", "type": "array", "items": { "type": "string", "minLength": 1 } },
               "missing_images": { "description": "Issue 167, as in cleanup_asset.", "const": "neutral" },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
             }
@@ -616,6 +623,10 @@
     {
       "if": { "properties": { "task": { "const": "export_library" } } },
       "then": { "properties": { "params": { "$ref": "urn:plynth:schema:blender-job-library:1" } } }
+    },
+    {
+      "if": { "properties": { "task": { "const": "export_library_many" } } },
+      "then": { "properties": { "params": { "$ref": "urn:plynth:schema:blender-job-library:1#/definitions/many" } } }
     }
   ],
   "definitions": {

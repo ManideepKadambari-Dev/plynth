@@ -3,13 +3,13 @@ import importlib
 
 import bpy
 
-from . import ExporterEntry
+from . import ExporterEntry, fbx_read
 from ..registry import EXPORTERS
 
 
 # Exports objects (or the whole scene when None) to an FBX file with the one Plynth profile: metres, Y up,
-# meshes, empties and lights only, modifiers applied, face smoothing.
-def export(objects, filepath, path_mode):
+# meshes, empties and lights only, modifiers applied, face smoothing. embed puts the textures inside the file.
+def export(objects, filepath, path_mode, embed=False):
     options = dict(
         filepath=filepath,
         use_selection=False,
@@ -25,7 +25,7 @@ def export(objects, filepath, path_mode):
         use_mesh_modifiers=True,
         add_leaf_bones=False,
         bake_anim=False,
-        embed_textures=False,
+        embed_textures=bool(embed),
         use_custom_props=True,
         path_mode=path_mode,
     )
@@ -103,4 +103,4 @@ def blank_native_file():
         module.elem_props_compound = original
 
 
-EXPORTERS.register("fbx", ExporterEntry(".fbx", export))
+EXPORTERS.register("fbx", ExporterEntry(".fbx", export, fbx_read.inspect))
