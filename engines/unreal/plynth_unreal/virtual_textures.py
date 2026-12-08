@@ -17,9 +17,10 @@ def key():
     return "vt1" if enabled() else "vt0"
 
 
-# Returns True when a texture of this many pixels on its longest side should be a virtual texture.
+# Returns True when a texture of this many pixels on its longest side should be a virtual texture. Always False
+# for now: the master reads every texture through normal samplers, so a virtual texture would not match them.
 def wants(size):
-    return enabled() and size is not None and size >= VIRTUAL_MIN_SIZE
+    return False
 
 
 # Returns the longest side of a texture in pixels, or None when this engine does not say.

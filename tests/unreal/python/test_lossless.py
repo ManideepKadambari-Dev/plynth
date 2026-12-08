@@ -59,12 +59,12 @@ class RoleTests(unittest.TestCase):
         self.assertEqual(texture_settings.wanted_compression(Texture(source="TSF_RGBA16"), "height"), "TC_HDR")
         self.assertEqual(texture_settings.wanted_compression(Texture(source="TSF_G8"), "height"), "TC_GRAYSCALE")
 
-    def test_virtual_streaming_follows_the_project_and_the_size(self):
+    def test_no_virtual_streaming_while_the_master_uses_normal_samplers(self):
         big, small = Texture(4096), Texture(2048)
         self.virtual = True
         texture_settings.apply(big, "base_color")
         texture_settings.apply(small, "base_color")
-        self.assertTrue(big.props["virtual_texture_streaming"])
+        self.assertFalse(big.props["virtual_texture_streaming"])
         self.assertFalse(small.props["virtual_texture_streaming"])
         self.virtual = False
         texture_settings.apply(big, "base_color")
