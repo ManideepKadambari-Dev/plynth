@@ -632,6 +632,7 @@ ExportOptions storedOptions(const ExportOptions& options)
     ExportOptions stored;
     stored.groups = options.groups;
     stored.licenses = options.licenses;
+    stored.plain = options.plain;
     for (const auto& [id, link] : options.links) {
         if (link != EngineLinkOptions{}) stored.links.emplace(id, link);
     }
