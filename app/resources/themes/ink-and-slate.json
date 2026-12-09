@@ -259,7 +259,10 @@
     "proposalLineAlpha": 220,
     "itemFillAlpha": 153,
     "siteFillAlpha": 46,
-    "scrollHandleAlpha": 110
+    "scrollHandleAlpha": 110,
+    "wallShadeAlpha": 48,
+    "wallHatchAlpha": 90,
+    "labelBackingAlpha": 230
   },
   "terminal": {
     "ansi": [

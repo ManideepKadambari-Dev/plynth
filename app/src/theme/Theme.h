@@ -35,7 +35,9 @@ enum class Tone { Neutral, Accent, Working, Success, Warning, Danger };
 // checked and disabled states, so widgets never write their own style sheet.
 enum class Role {
     Primary, Secondary, Ghost, Danger, Link, IconButton, ToolButton,
-    Chip, Card, SectionHeader, SegmentTab, PillTab, FieldUnit, Hint, Toolbar, Divider
+    Chip, Card, SectionHeader, SegmentTab, PillTab, FieldUnit, Hint, Toolbar, Divider,
+    // A group of controls floating over a view, such as the 3D preview's camera buttons, on the Overlay step.
+    Floating
 };
 
 // Every color, font and spacing value the UI uses, read from one JSON file.
@@ -142,7 +144,10 @@ public:
     QEasingCurve easing() const { return easing_; }
     // False when Windows has animations turned off or the app is taking a screenshot; then every change is instant.
     bool animationsOn() const;
-    void setScreenshotMode(bool on) { screenshotMode_ = on; }
+    // Marks a screenshot run, which turns every motion off, and applies that to the whole app.
+    void setScreenshotMode(bool on);
+    // Turns the app's own menu, list and tooltip effects on or off to match animationsOn().
+    void applyMotion() const;
     // True while the app takes a screenshot: clocks and moving bars hold still so pictures match every run.
     bool screenshotMode() const { return screenshotMode_; }
 
@@ -245,6 +250,13 @@ public:
     QColor groundBottomColor() const { return groundBottom_; }
     QColor terminalAnsi(int index) const { return ansi_[static_cast<size_t>(index)]; }
     QString monoFamily() const { return monoFamily_; }
+    // The fill of a checked control under the mouse, one step lighter than selection().
+    QColor selectionHover() const { return selection_.lighter(118); }
+    // How strongly the wall view shades the parts of a face outside its free span, how dark its cladding hatch
+    // is, and how solid the backing of its measure labels is (0 to 255).
+    int wallShadeAlpha() const { return wallShadeAlpha_; }
+    int wallHatchAlpha() const { return wallHatchAlpha_; }
+    int labelBackingAlpha() const { return labelBackingAlpha_; }
 
     QString styleSheet() const;
     // Rich text for a sentence, with every file name and path set in the mono font.
@@ -255,6 +267,7 @@ private:
     Theme();
     QString scrollStyleSheet() const;
     QString roleStyleSheet() const;
+    static QString expandRoles(const QString& sheet);
     void resolveTextFamilies();
 
     QColor ground_, canvas_, panel_, raised_, overlay_, hover_, divider_, line_, text_, muted_, disabled_;
@@ -358,6 +371,9 @@ private:
     QColor skyTop_ = Qt::lightGray, skyHorizon_ = Qt::lightGray;
     QColor groundHorizon_ = Qt::gray, groundBottom_ = Qt::gray;
     std::array<QColor, 16> ansi_;
+    int wallShadeAlpha_ = 48;
+    int wallHatchAlpha_ = 90;
+    int labelBackingAlpha_ = 230;
 };
 
 }

@@ -342,6 +342,14 @@ target_sources(plynth PRIVATE
     src/links/LinkRunner.cpp
     src/links/UnrealLinkSection.h
     src/links/UnrealLinkSection.cpp)
+# The keyboard focus ring, the hover fade of painted widgets and the gallery page of every look.
+target_sources(plynth PRIVATE
+    src/widgets/FocusRing.h
+    src/widgets/FocusRing.cpp
+    src/widgets/HoverFade.h
+    src/widgets/HoverFade.cpp
+    src/widgets/GalleryPage.h
+    src/widgets/GalleryPage.cpp)
 if(WIN32)
     # The stand in Unreal editor of the screenshot check flags.
     target_sources(plynth PRIVATE
