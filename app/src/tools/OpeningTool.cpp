@@ -28,6 +28,12 @@ QString fromCore(const std::string& text)
 // The status bar hint for this tool.
 QString OpeningTool::hint() const
 {
+    return QObject::tr("Click a wall to add an opening.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString OpeningTool::tooltip() const
+{
     return QObject::tr("Click a wall to add an opening. Ctrl places freely. The wall view sets the height.");
 }
 

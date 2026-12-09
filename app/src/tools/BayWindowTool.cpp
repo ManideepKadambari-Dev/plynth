@@ -23,6 +23,12 @@ namespace plynth::app {
 // The status bar hint for this tool.
 QString BayWindowTool::hint() const
 {
+    return QObject::tr("Click beside a straight wall to add a bay window.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString BayWindowTool::tooltip() const
+{
     return QObject::tr("Click beside a straight wall to put a bay window on that face. Click a bay window to select it.");
 }
 

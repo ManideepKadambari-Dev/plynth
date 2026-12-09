@@ -63,6 +63,7 @@ public:
 
     ToolId id() const override { return ToolId::Railing; }
     QString hint() const override;
+    QString tooltip() const override;
 
     void deactivate() override;
     void mousePressed(const ToolMouse& mouse) override;

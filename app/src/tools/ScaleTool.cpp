@@ -20,8 +20,15 @@ namespace plynth::app {
 QString ScaleTool::hint() const
 {
     if (first_.has_value())
-        return QObject::tr("Click the second point. Shift keeps it straight. Esc cancels.");
-    return QObject::tr("Click the first point of a length you know on the plan image.");
+        return QObject::tr("Click the second point. Esc cancels.");
+    return QObject::tr("Click the first point of a known length.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString ScaleTool::tooltip() const
+{
+    return QObject::tr("Click the first point of a length you know on the plan image, then click the second point. Shift "
+                       "keeps it straight. Esc cancels.");
 }
 
 // Drops a half made measurement.

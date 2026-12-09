@@ -34,6 +34,7 @@ public:
 
     ToolId id() const override { return ToolId::Select; }
     QString hint() const override;
+    QString tooltip() const override;
     Qt::CursorShape cursor() const override { return Qt::ArrowCursor; }
 
     void deactivate() override;

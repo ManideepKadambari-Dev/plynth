@@ -227,9 +227,15 @@ void DormerEditor::paintHandles(QPainter& painter, bool hover) const
 // The status bar hint for this tool.
 QString DormerTool::hint() const
 {
-    return QObject::tr("Click a pitched roof to place a dormer with its front there. Drag a dormer to move it along "
-                       "the eaves, Ctrl moves it freely. Drag the square handles at the ends of its front to change "
-                       "its width. Delete removes it.");
+    return QObject::tr("Click a pitched roof to add a dormer.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString DormerTool::tooltip() const
+{
+    return QObject::tr("Click a pitched roof to place a dormer with its front there. Drag a dormer to move it along the "
+                       "eaves, Ctrl moves it freely. Drag the square handles at the ends of its front to change its width. "
+                       "Delete removes it.");
 }
 
 // A new dormer with its front at a place: the values of the selected dormer of the shown floor, or the defaults.

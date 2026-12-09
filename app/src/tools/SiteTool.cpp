@@ -299,28 +299,33 @@ QString SiteTool::hint() const
 {
     if (!draft_.empty()) {
         if (mode_ == SiteMode::Path)
-            return QObject::tr("Click the next corner. A click on the first corner, Enter or a right click closes the "
-                               "outline. Ctrl places freely. Esc stops.");
-        return QObject::tr("Click the next point. Enter, a right click or a click on the last point ends the line, a "
-                           "click on the first point closes it. Ctrl places freely. Esc stops.");
+            return QObject::tr("Click the next corner, Enter to close.");
+        return QObject::tr("Click the next point, Enter to finish.");
     }
     switch (mode_) {
     case SiteMode::Path:
-        return QObject::tr("Site, Path: click the corners of a path, driveway, paving or lawn. Right click for another "
-                           "mode. Drag a site element to move it, Delete removes it.");
+        return QObject::tr("Click the corners of a path, drive or lawn.");
     case SiteMode::Fence:
-        return QObject::tr("Site, Fence: click along the line of a fence. Right click for another mode. Drag a site "
-                           "element to move it, Delete removes it.");
+        return QObject::tr("Click along the line of a fence.");
     case SiteMode::Wall:
-        return QObject::tr("Site, Wall: click along the line of a boundary wall. Right click for another mode. Drag a "
-                           "site element to move it, Delete removes it.");
+        return QObject::tr("Click along the line of a boundary wall.");
     case SiteMode::Gate:
-        return QObject::tr("Site, Gate: click on a fence or boundary wall to put a gate there. Drag a gate along its "
-                           "line to move it, Delete removes it.");
+        return QObject::tr("Click a fence or wall to add a gate.");
     case SiteMode::Ground:
-        return QObject::tr("Site, Ground: click on the plan to turn on the ground plane and show its settings.");
+        return QObject::tr("Click the plan to turn on the ground.");
     }
     return QString();
+}
+
+// The longer help shown in the tool's tooltip.
+QString SiteTool::tooltip() const
+{
+    return QObject::tr("Right click for another mode. Path: click the corners of a path, driveway, paving or lawn; a click "
+                       "on the first corner, Enter or a right click closes the outline. Fence and Wall: click along the line "
+                       "of a fence or boundary wall; Enter, a right click or a click on the last point ends the line, a "
+                       "click on the first point closes it. Gate: click on a fence or boundary wall to put a gate there. "
+                       "Ground: click on the plan to turn on the ground plane and show its settings. Drag a site element or "
+                       "gate to move it, Delete removes it. Ctrl places freely. Esc stops.");
 }
 
 // Shows the mode bar over the plan.

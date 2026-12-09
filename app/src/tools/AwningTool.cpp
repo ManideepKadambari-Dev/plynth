@@ -20,6 +20,12 @@ namespace plynth::app {
 // The status bar hint for this tool.
 QString AwningTool::hint() const
 {
+    return QObject::tr("Click beside a wall to add an awning.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString AwningTool::tooltip() const
+{
     return QObject::tr("Click beside a wall to put an awning on that face. Click an awning to select it.");
 }
 

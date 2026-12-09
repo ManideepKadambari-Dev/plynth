@@ -32,8 +32,16 @@ QPointF toView(ToolController& host, double ppm, double x, double y)
 QString FloorVoidTool::hint() const
 {
     if (corners_.size() >= 3)
-        return QObject::tr("Click the next corner. Click the first corner or press Enter to add the void. Backspace takes back a corner. Esc stops.");
-    return QObject::tr("Click each corner of the hole on the upper floor of a double height room or an atrium. Click a void to select it. Esc stops.");
+        return QObject::tr("Click the next corner, Enter to finish.");
+    return QObject::tr("Click the corners of the hole in the floor.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString FloorVoidTool::tooltip() const
+{
+    return QObject::tr("Click each corner of the hole on the upper floor of a double height room or an atrium. Click the "
+                       "first corner or press Enter to add the void. Backspace takes back a corner. Click a void to select "
+                       "it. Esc stops.");
 }
 
 // Starts with no outline.

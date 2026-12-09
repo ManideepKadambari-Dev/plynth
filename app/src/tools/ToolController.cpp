@@ -642,6 +642,12 @@ QString ToolController::hint() const
     return tool(active_)->hint();
 }
 
+// The longer help of a tool, for its tooltip.
+QString ToolController::tooltip(ToolId id) const
+{
+    return tool(id)->tooltip();
+}
+
 // Tells the status bar the hint text may have changed.
 void ToolController::hintChanged()
 {

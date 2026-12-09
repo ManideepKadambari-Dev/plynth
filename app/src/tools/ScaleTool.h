@@ -13,6 +13,7 @@ public:
 
     ToolId id() const override { return ToolId::Scale; }
     QString hint() const override;
+    QString tooltip() const override;
 
     void deactivate() override;
     void mousePressed(const ToolMouse& mouse) override;

@@ -38,6 +38,12 @@ constexpr double kBendRound = 0.01;
 // The status bar hint for this tool.
 QString SelectTool::hint() const
 {
+    return QObject::tr("Click to select, drag to move.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString SelectTool::tooltip() const
+{
     return QObject::tr("Click to select, drag to move, right click for more. Esc clears.");
 }
 

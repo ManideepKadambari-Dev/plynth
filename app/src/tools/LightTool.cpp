@@ -78,6 +78,12 @@ void LightEditor::reset()
 // The status bar hint for this tool.
 QString LightTool::hint() const
 {
+    return QObject::tr("Click to place a ceiling light.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString LightTool::tooltip() const
+{
     return QObject::tr("Click to place a ceiling light. Drag a light to move it, Delete removes it. Ctrl places freely.");
 }
 
