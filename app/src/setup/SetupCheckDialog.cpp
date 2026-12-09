@@ -873,7 +873,8 @@ bool SetupCheckDialog::checkLibraryFolder(const std::filesystem::path& folder)
 }
 
 // Checks a picked blender.exe as "plynth settings set blender" does, and saves it when it can be used.
-// Blender is started once to read its version, on a worker thread so the dialog stays usable.
+// Blender is started once to read its version, on a worker thread so the dialog stays usable; the progress line
+// at the top says so meanwhile.
 void SetupCheckDialog::pickBlender(const std::filesystem::path& file)
 {
     if (pickTask_ == nullptr)
@@ -885,8 +886,10 @@ void SetupCheckDialog::pickBlender(const std::filesystem::path& file)
         pickTask_, &BackgroundTask::finished, this,
         [this, file, check](const QVariant& done, bool cancelled) {
             QApplication::restoreOverrideCursor();
-            if (cancelled || !done.toBool())
+            if (cancelled || !done.toBool()) {
+                updateSummary();
                 return;
+            }
             if (!acceptChoice(check->status)) {
                 // Shows the Blender in use again in the list.
                 recheck();
@@ -896,6 +899,14 @@ void SetupCheckDialog::pickBlender(const std::filesystem::path& file)
         },
         Qt::SingleShotConnection);
     QApplication::setOverrideCursor(Qt::BusyCursor);
+    // The same line as a running check, in the same place, while Blender starts.
+    summary_->setState(Tone::Working, tr("Checking"), true);
+    if (!checkLineRuns_) {
+        checkLine_->start();
+        checkLineRuns_ = true;
+    }
+    checkLine_->setStep(tr("Starting the picked Blender once to read its version"));
+    top_->setCurrentWidget(checkLine_);
     pickTask_->start([file, check](std::stop_token, const std::function<void(const QString&, int)>&) {
         *check = plynth::checkBlenderChoice(file);
         return QVariant(true);

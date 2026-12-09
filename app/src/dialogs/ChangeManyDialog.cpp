@@ -116,7 +116,7 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
 
     room_ = addCombo(tr("Room"), tr("Walls and openings on a wall of this room, items standing in it, or that room"), nullptr);
 
-    side_ = addCombo(tr("Side of the house"),
+    side_ = addCombo(tr("House side"),
                      tr("Walls and openings whose outside face points this way. It uses the project's north (Lighting). "
                         "Walls between two rooms and loose walls have no side."),
                      &sideName_);
