@@ -1,6 +1,7 @@
 #include "OpeningFitGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -64,12 +65,14 @@ OpeningFitGroup::OpeningFitGroup(ToolController& controller, Selection& selectio
     : QObject(parent), controller_(controller), selection_(selection)
 {
     const Theme& t = Theme::instance();
+    grid = openSection(grid, tr("Fitting"), false, &title_);
+    title_->setToolTip(tr("How a catalog door or window sits in this opening, its frame and trim, and its depth in the wall"));
     QWidget* host = grid->parentWidget();
 
     auto addRow = [&](Row& row, const QString& text, const QString& tip, QWidget* field) {
         row.label = new QLabel(text, host);
-        row.label->setFont(t.uiFont(t.sizeSmall()));
-        row.label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        t.setText(row.label, TextRole::Label);
+        t.setRole(row.label, Role::Hint);
         row.label->setToolTip(tip);
         row.field = field;
         field->setToolTip(tip);
@@ -79,21 +82,11 @@ OpeningFitGroup::OpeningFitGroup(ToolController& controller, Selection& selectio
     };
     auto makeCombo = [&]() {
         auto* box = new QComboBox(host);
-        box->setFont(t.uiFont(t.sizeNormal()));
+        t.setText(box, TextRole::Body);
         box->setStyle(t.controlStyle());
         editors_.push_back(box);
         return box;
     };
-
-    title_ = new QLabel(tr("Fitting"), host);
-    title_->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    title_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    title_->setToolTip(tr("How a catalog door or window sits in this opening, its frame and trim, and its depth in the wall"));
-    {
-        const int at = grid->rowCount();
-        grid->addWidget(title_, at, 0, 1, 2, Qt::AlignBottom);
-        grid->setRowMinimumHeight(at, t.unit() * 6);
-    }
 
     fitBox_ = makeCombo();
     fitBox_->addItem(tr("Stretch"), QStringLiteral("stretch"));
@@ -133,7 +126,7 @@ OpeningFitGroup::OpeningFitGroup(ToolController& controller, Selection& selectio
     depthSpin_->setRange(-plynth::kMaxOpeningDepth, plynth::kMaxOpeningDepth);
     depthSpin_->setSingleStep(0.01);
     depthSpin_->setSuffix(tr(" m"));
-    depthSpin_->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(depthSpin_, TextRole::Mono);
     depthSpin_->setKeyboardTracking(false);
     depthSpin_->setStyle(t.controlStyle());
     editors_.push_back(depthSpin_);
@@ -149,7 +142,7 @@ OpeningFitGroup::OpeningFitGroup(ToolController& controller, Selection& selectio
     row->setSpacing(t.unit());
     auto makeButton = [&](const QString& text, const QString& tip) {
         auto* button = new QPushButton(text, buttons_);
-        button->setFont(t.uiFont(t.sizeSmall()));
+        t.setText(button, TextRole::Small);
         button->setToolTip(tip);
         button->setStyle(t.controlStyle());
         row->addWidget(button);
@@ -164,9 +157,9 @@ OpeningFitGroup::OpeningFitGroup(ToolController& controller, Selection& selectio
 
     problem_ = new QLabel(host);
     problem_->setTextFormat(Qt::PlainText);
-    problem_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(problem_, TextRole::Small);
     problem_->setWordWrap(true);
-    problem_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(problem_, Tone::Warning);
     problem_->setToolTip(tr("Why the last fitting change was refused"));
     problem_->hide();
     grid->addWidget(problem_, grid->rowCount(), 0, 1, 2);

@@ -3,6 +3,7 @@
 #include "canvas/RailingPaint.h"
 #include "catalog/LibraryHost.h"
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/RailingTool.h"
 #include "tools/ToolController.h"
@@ -34,25 +35,13 @@ QString fromCore(std::string_view text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-}
-
 // Adds a muted name in the left column of a new row and returns the row.
 int addName(QGridLayout* grid, const QString& text, const QString& tip, QLabel** out = nullptr)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -68,7 +57,7 @@ QLabel* addValue(QGridLayout* grid, const QString& text, const QString& tip, boo
     const int row = addName(grid, text, tip);
     auto* value = new QLabel(grid->parentWidget());
     value->setTextFormat(Qt::PlainText);
-    value->setFont(mono ? t.monoFont(t.sizeNormal()) : t.uiFont(t.sizeNormal()));
+    t.setText(value, mono ? TextRole::Mono : TextRole::Body);
     value->setWordWrap(true);
     value->setToolTip(tip);
     grid->addWidget(value, row, 1, Qt::AlignTop);
@@ -86,7 +75,7 @@ QDoubleSpinBox* addSpin(QGridLayout* grid, const QString& text, double min, doub
     spin->setRange(min, max);
     spin->setSingleStep(0.05);
     spin->setSuffix(QObject::tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -100,7 +89,7 @@ QComboBox* addCombo(QGridLayout* grid, const QString& text, const QString& tip)
     const Theme& t = Theme::instance();
     const int row = addName(grid, text, tip);
     auto* combo = new QComboBox(grid->parentWidget());
-    combo->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(combo, TextRole::Body);
     combo->setStyle(t.controlStyle());
     combo->setToolTip(tip);
     grid->addWidget(combo, row, 1);
@@ -124,7 +113,7 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
     : QObject(parent), document_(document), controller_(controller), selection_(selection)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Railing"));
+    grid = openSection(grid, tr("Railing"));
     id_ = addValue(grid, tr("Id"), tr("The id of this railing. The build names its part after it."));
     style_ = addCombo(grid, tr("Style"),
                       tr("How the railing is made: posts and rails, spindles, flat bars, glass panels, cables or a half "
@@ -143,7 +132,7 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
                     tr("Height of the foot of the railing above the floor's level, when it stands on no deck"),
                     &baseLabel_);
     closed_ = new QCheckBox(tr("Closed loop"), grid->parentWidget());
-    closed_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(closed_, TextRole::Body);
     closed_->setStyle(t.controlStyle());
     closed_->setToolTip(tr("Join the last point back to the first, round a whole balcony or terrace. Needs at least "
                            "three points."));
@@ -152,7 +141,7 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
                      tr("How many points the line has and how long it is. Drag a point on the plan to move it, or the "
                         "line to move all of it."));
 
-    addTitle(grid, tr("Your own assets"));
+    grid = openSection(grid, tr("Your own assets"), true);
     postAsset_ = addCombo(grid, tr("Post asset"),
                           tr("A catalog asset set at every post place instead of the style's posts. Rails and the shoe "
                              "stay. None keeps the style's posts."));
@@ -160,7 +149,7 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
                            tr("A catalog asset repeated between the posts instead of the style's bars, spindles, glass "
                               "or cables. It is stretched to fill each gap. None keeps the style's infill."));
 
-    addTitle(grid, tr("Materials"));
+    grid = openSection(grid, tr("Materials"));
     material_ = addValue(grid, tr("Railing"),
                          tr("The material of the posts, rails, bars and shoe. Without one, the project default for "
                             "railings shows, set on the project page."),
@@ -171,9 +160,9 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
 
     problems_ = new QLabel(grid->parentWidget());
     problems_->setTextFormat(Qt::PlainText);
-    problems_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(problems_, TextRole::Small);
     problems_->setWordWrap(true);
-    problems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(problems_, Tone::Warning);
     problems_->setToolTip(tr("What is wrong with this railing now, as the build would report it"));
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
 

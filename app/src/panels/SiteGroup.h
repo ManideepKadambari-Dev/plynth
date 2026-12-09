@@ -24,6 +24,7 @@ class Document;
 
 namespace plynth::app {
 
+class InspectorSection;
 class MaterialRow;
 class Selection;
 class ToolController;
@@ -80,7 +81,7 @@ private:
     int key_ = 0;
     std::vector<QWidget*> editors_;
 
-    QLabel* title_ = nullptr;
+    InspectorSection* title_ = nullptr;
     QLabel* id_ = nullptr;
     QComboBox* kind_ = nullptr;
     Row kindRow_;

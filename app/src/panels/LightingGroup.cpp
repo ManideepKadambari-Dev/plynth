@@ -1,5 +1,6 @@
 #include "LightingGroup.h"
 
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -34,26 +35,13 @@ void setSpin(QDoubleSpinBox* spin, double value)
     spin->setValue(value);
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-QLabel* addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-    return label;
-}
-
 // Adds a muted name in the left column of a row.
 QLabel* addName(QGridLayout* grid, const QString& text, const QString& tip, int row)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
     return name;
@@ -64,7 +52,7 @@ QCheckBox* addCheck(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* box = new QCheckBox(text, grid->parentWidget());
-    box->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(box, TextRole::Body);
     box->setStyle(t.controlStyle());
     box->setToolTip(tip);
     grid->addWidget(box, grid->rowCount(), 1);
@@ -100,7 +88,7 @@ QDoubleSpinBox* LightingGroup::addSpin(QGridLayout* grid, const QString& text, d
     spin->setRange(min, max);
     spin->setSingleStep(step);
     spin->setSuffix(suffix);
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -115,7 +103,9 @@ LightingGroup::LightingGroup(plynth::Document& document, ToolController& control
     : QObject(parent), document_(document), controller_(controller)
 {
     const Theme& t = Theme::instance();
-    title_ = addTitle(grid, tr("Sun and sky"));
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Sun and sky"), false, &section);
+    title_ = section;
     title_->setToolTip(tr("The sun and the sky light of the 3D view, the build and the renders. Game exports carry neither."));
 
     sun_ = addCheck(grid, tr("Sun"), tr("Turn the sun on or off. Without it only the sky lights the building."));
@@ -124,7 +114,7 @@ LightingGroup::LightingGroup(plynth::Document& document, ToolController& control
     const int modeRow = grid->rowCount();
     addName(grid, tr("Sun place"), modeTip, modeRow);
     mode_ = new QComboBox(grid->parentWidget());
-    mode_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(mode_, TextRole::Body);
     mode_->setStyle(t.controlStyle());
     mode_->setToolTip(modeTip);
     mode_->addItem(tr("Time of day"), QStringLiteral("time"));
@@ -146,7 +136,7 @@ LightingGroup::LightingGroup(plynth::Document& document, ToolController& control
     time_->setStyle(t.controlStyle());
     time_->setToolTip(timeTip);
     timeText_ = new QLabel(timeRow_);
-    timeText_->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(timeText_, TextRole::Mono);
     timeText_->setMinimumWidth(t.unit() * 12);
     timeText_->setToolTip(timeTip);
     timeLayout->addWidget(time_, 1);
@@ -176,9 +166,9 @@ LightingGroup::LightingGroup(plynth::Document& document, ToolController& control
 
     problems_ = new QLabel(grid->parentWidget());
     problems_->setTextFormat(Qt::PlainText);
-    problems_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(problems_, TextRole::Small);
     problems_->setWordWrap(true);
-    problems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(problems_, Tone::Warning);
     problems_->setVisible(false);
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
 

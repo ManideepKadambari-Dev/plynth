@@ -18,6 +18,7 @@ class QWidget;
 
 namespace plynth::app {
 
+class InspectorSection;
 class ToolController;
 
 // The furniture, railings and stairs group of the Detect page: a switch, the lowest match to list, a list for
@@ -56,7 +57,7 @@ private:
     QListWidget* furnitureList_ = nullptr;
     QListWidget* railingList_ = nullptr;
     QListWidget* stairList_ = nullptr;
-    QLabel* editTitle_ = nullptr;
+    InspectorSection* editTitle_ = nullptr;
     QComboBox* kindCombo_ = nullptr;
     QDoubleSpinBox* widthSpin_ = nullptr;
     QDoubleSpinBox* depthSpin_ = nullptr;

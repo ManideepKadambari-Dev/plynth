@@ -3,6 +3,7 @@
 #include "catalog/LibraryHost.h"
 #include "document/Selection.h"
 #include "furniture/AssetPreview.h"
+#include "inspector/Sections.h"
 #include "materials/MaterialPicker.h"
 #include "materials/MaterialRow.h"
 #include "theme/Theme.h"
@@ -44,26 +45,13 @@ QString fromCore(std::string_view text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-QLabel* addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-    return label;
-}
-
 // A muted name for the left column.
 QLabel* makeName(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     return name;
 }
@@ -74,7 +62,7 @@ QLabel* addValueRow(QGridLayout* grid, const QString& label, const QString& tip)
     const Theme& t = Theme::instance();
     auto* value = new QLabel(grid->parentWidget());
     value->setTextFormat(Qt::PlainText);
-    value->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(value, TextRole::Mono);
     value->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(makeName(grid, label, tip), row, 0, Qt::AlignTop);
@@ -106,14 +94,14 @@ CladdingList::CladdingList(plynth::Document& document, Selection& selection, Too
     : QObject(parent), document_(document), selection_(selection), controller_(controller)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Cladding"));
+    grid = openSection(grid, tr("Cladding"), true);
     box_ = new QWidget(grid->parentWidget());
     list_ = new QVBoxLayout(box_);
     list_->setContentsMargins(0, 0, 0, 0);
     list_->setSpacing(t.unit());
     empty_ = new QLabel(tr("No cladding on this wall"), box_);
-    empty_->setFont(t.uiFont(t.sizeSmall()));
-    empty_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(empty_, TextRole::Small);
+    t.setRole(empty_, Role::Hint);
     empty_->setToolTip(tr("Cladding covers part of a wall face with its own material, such as wood battens or stone panels"));
     list_->addWidget(empty_);
     grid->addWidget(box_, grid->rowCount(), 0, 1, 2);
@@ -154,12 +142,12 @@ void CladdingList::refresh(const plynth::Wall& wall)
     empty_->setVisible(wall.cladding.empty());
     for (const plynth::CladdingZone& zone : wall.cladding) {
         auto* button = new QPushButton(box_);
-        button->setFont(t.uiFont(t.sizeNormal()));
+        t.setText(button, TextRole::Body);
         button->setText(tr("%1, %2, %3 to %4 m")
                             .arg(materialName(controller_, zone.material), sideText(zone.side))
                             .arg(zone.start, 0, 'f', 2)
                             .arg(zone.end, 0, 'f', 2));
-        button->setStyleSheet(QStringLiteral("text-align: left; padding-left: %1px;").arg(t.unit() * 2));
+        t.setRole(button, Role::Link);
         button->setToolTip(tr("Select cladding zone %1 to change its place, size and material").arg(fromCore(zone.id)));
         const QString id = fromCore(zone.id);
         connect(button, &QPushButton::clicked, this, [this, id]() { selection_.set(SelectionKind::Cladding, id); });
@@ -201,7 +189,7 @@ QDoubleSpinBox* CladdingPage::addSpin(QGridLayout* grid, const QString& label, d
     spin->setRange(min, max);
     spin->setSingleStep(0.05);
     spin->setSuffix(tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -227,7 +215,7 @@ CladdingPage::CladdingPage(plynth::Document& document, Selection& selection, Too
 
     const QString sideTip = tr("The face of the wall the cladding covers, looking from the wall's first point to its second");
     side_ = new QComboBox(grid->parentWidget());
-    side_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(side_, TextRole::Body);
     side_->setStyle(t.controlStyle());
     side_->setToolTip(sideTip);
     side_->addItem(tr("Right side"), static_cast<int>(plynth::WallSide::Right));
@@ -255,9 +243,9 @@ CladdingPage::CladdingPage(plynth::Document& document, Selection& selection, Too
 
     problem_ = new QLabel(grid->parentWidget());
     problem_->setTextFormat(Qt::PlainText);
-    problem_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(problem_, TextRole::Small);
     problem_->setWordWrap(true);
-    problem_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(problem_, Tone::Warning);
     problem_->setToolTip(tr("What the build does with this cladding zone"));
     problem_->setVisible(false);
     grid->addWidget(problem_, grid->rowCount(), 0, 1, 2);
@@ -420,7 +408,7 @@ OpeningFillGroup::OpeningFillGroup(ToolController& controller, Selection& select
                            "by Plynth in a slim frame.");
     fillLabel_ = makeName(grid, tr("Fill"), tip);
     fill_ = new QComboBox(grid->parentWidget());
-    fill_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(fill_, TextRole::Body);
     fill_->setStyle(t.controlStyle());
     fill_->setToolTip(tip);
     const int row = grid->rowCount();
@@ -429,7 +417,7 @@ OpeningFillGroup::OpeningFillGroup(ToolController& controller, Selection& select
     editors_.push_back(fill_);
 
     corner_ = new QCheckBox(tr("Corner glass"), grid->parentWidget());
-    corner_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(corner_, TextRole::Body);
     corner_->setStyle(t.controlStyle());
     corner_->setEnabled(false);
     corner_->setToolTip(tr("On when this glass wall meets another glass wall at a corner with the same sill and "
@@ -438,7 +426,7 @@ OpeningFillGroup::OpeningFillGroup(ToolController& controller, Selection& select
     grid->addWidget(corner_, grid->rowCount(), 1);
 
     cornerWindow_ = new QCheckBox(tr("Corner window"), grid->parentWidget());
-    cornerWindow_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(cornerWindow_, TextRole::Body);
     cornerWindow_->setStyle(t.controlStyle());
     cornerWindow_->setToolTip(tr("Joins this window with the window on the other wall at the corner, so the two meet "
                                  "across it. Move this window to the corner end of its wall and give the other one "
@@ -454,7 +442,7 @@ OpeningFillGroup::OpeningFillGroup(ToolController& controller, Selection& select
     cornerPost_->setSingleStep(0.01);
     cornerPost_->setSuffix(tr(" m"));
     cornerPost_->setSpecialValueText(tr("Glass to glass"));
-    cornerPost_->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(cornerPost_, TextRole::Mono);
     cornerPost_->setKeyboardTracking(false);
     cornerPost_->setStyle(t.controlStyle());
     cornerPost_->setToolTip(postTip);

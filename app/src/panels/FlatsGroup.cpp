@@ -1,5 +1,6 @@
 #include "FlatsGroup.h"
 
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -29,26 +30,13 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title, const QString& tip)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    label->setToolTip(tip);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-}
-
 // Adds a muted name in the left column of a row.
 QLabel* addName(QGridLayout* grid, const QString& text, const QString& tip, int row)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
     return name;
@@ -63,7 +51,7 @@ QComboBox* addCombo(QGridLayout* grid, const QString& text, const QString& tip, 
     if (nameOut != nullptr)
         *nameOut = name;
     auto* combo = new QComboBox(grid->parentWidget());
-    combo->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(combo, TextRole::Body);
     combo->setStyle(t.controlStyle());
     combo->setToolTip(tip);
     grid->addWidget(combo, row, 1);
@@ -78,7 +66,7 @@ QLabel* addValue(QGridLayout* grid, const QString& text, const QString& tip)
     addName(grid, text, tip, row);
     auto* value = new QLabel(grid->parentWidget());
     value->setTextFormat(Qt::PlainText);
-    value->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(value, TextRole::Mono);
     value->setWordWrap(true);
     value->setToolTip(tip);
     grid->addWidget(value, row, 1, Qt::AlignTop);
@@ -107,9 +95,10 @@ FlatsGroup::FlatsGroup(plynth::Document& document, ToolController& controller, Q
 void FlatsGroup::buildFloorSection(QGridLayout* grid)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Flats"),
-             tr("Groups of rooms on this floor, each with one front door. A flat is exported as its own FBX when the "
-                "export is grouped. Put a room in a flat from the room's own properties."));
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Flats"), true, &section);
+    section->setToolTip(tr("Groups of rooms on this floor, each with one front door. A flat is exported as its own FBX "
+                           "when the export is grouped. Put a room in a flat from the room's own properties."));
     flatCombo_ = addCombo(grid, tr("Flat"), tr("The flats of this floor"));
     connect(flatCombo_, &QComboBox::activated, this, [this](int index) {
         if (refreshing_)
@@ -121,13 +110,14 @@ void FlatsGroup::buildFloorSection(QGridLayout* grid)
     flatRows_ = new QWidget(grid->parentWidget());
     auto* rowsGrid = new QGridLayout(flatRows_);
     rowsGrid->setContentsMargins(0, 0, 0, 0);
-    rowsGrid->setHorizontalSpacing(t.unit() * 3);
-    rowsGrid->setVerticalSpacing(t.unit() * 2);
+    rowsGrid->setHorizontalSpacing(t.gap());
+    rowsGrid->setVerticalSpacing(t.rowHeight() - t.controlHeight());
+    rowsGrid->setColumnMinimumWidth(0, t.labelColumn());
     rowsGrid->setColumnStretch(1, 1);
     const int nameRow = rowsGrid->rowCount();
     addName(rowsGrid, tr("Name"), tr("The name of the flat. It names the export group."), nameRow);
     name_ = new QLineEdit(flatRows_);
-    name_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(name_, TextRole::Body);
     name_->setStyle(t.controlStyle());
     name_->setToolTip(tr("The name of the flat. It names the export group."));
     name_->setMaxLength(static_cast<int>(plynth::kMaxFlatName));
@@ -157,9 +147,9 @@ void FlatsGroup::buildFloorSection(QGridLayout* grid)
 
     problems_ = new QLabel(grid->parentWidget());
     problems_->setTextFormat(Qt::PlainText);
-    problems_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(problems_, TextRole::Small);
     problems_->setWordWrap(true);
-    problems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(problems_, Tone::Warning);
     problems_->setToolTip(tr("What the plan check finds about this flat: its front door should open onto a corridor "
                              "(a room of type hall) that reaches a stair"));
     problems_->setVisible(false);

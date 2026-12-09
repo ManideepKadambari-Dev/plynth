@@ -1,6 +1,7 @@
 #include "ItemLookGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
@@ -46,8 +47,8 @@ QLabel* mutedLabel(const QString& text, QWidget* parent)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(text, parent);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Small);
+    t.setRole(label, Role::Hint);
     label->setWordWrap(true);
     return label;
 }
@@ -61,34 +62,31 @@ ItemLookGroup::ItemLookGroup(plynth::Document& document, ToolController& control
       materials_(std::move(materials))
 {
     const Theme& t = Theme::instance();
-    box_ = new QWidget(grid->parentWidget());
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Look"), false, &section);
+    box_ = section;
     box_->setToolTip(tr("How this placed asset looks: a library material on each of its material slots, and which of "
                         "its parts are shown. Changes show in the 3D view after the next build."));
-    auto* content = new QVBoxLayout(box_);
+    auto* inner = new QWidget(grid->parentWidget());
+    auto* content = new QVBoxLayout(inner);
     content->setContentsMargins(0, 0, 0, 0);
     content->setSpacing(t.unit() * 2);
 
-    auto* title = new QLabel(tr("Look"), box_);
-    title->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    title->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    title->setToolTip(box_->toolTip());
-    content->addWidget(title);
-
-    dynamic_ = new QWidget(box_);
+    dynamic_ = new QWidget(inner);
     auto* dynamicLayout = new QVBoxLayout(dynamic_);
     dynamicLayout->setContentsMargins(0, 0, 0, 0);
     dynamicLayout->setSpacing(t.unit() * 2);
     content->addWidget(dynamic_);
 
-    note_ = mutedLabel(QString(), box_);
+    note_ = mutedLabel(QString(), inner);
     content->addWidget(note_);
 
-    resetAll_ = new QPushButton(tr("Reset look"), box_);
+    resetAll_ = new QPushButton(tr("Reset look"), inner);
     resetAll_->setToolTip(tr("Take every material and every hidden part off this item, so it looks like the asset "
                              "in the library"));
     content->addWidget(resetAll_);
 
-    grid->addWidget(box_, grid->rowCount(), 0, 1, 2);
+    grid->addWidget(inner, grid->rowCount(), 0, 1, -1);
     box_->setVisible(false);
 
     connect(resetAll_, &QPushButton::clicked, this, [this]() {
@@ -154,7 +152,7 @@ void ItemLookGroup::rebuild(const std::string& key, const std::vector<std::strin
         column->addWidget(mutedLabel(tr("Materials"), dynamic_));
         for (const std::string& slotName : slotNames) {
             auto* name = new QLabel(fromCore(slotName), dynamic_);
-            name->setFont(t.uiFont(t.sizeNormal()));
+            t.setText(name, TextRole::Body);
             name->setToolTip(tr("The material slot %1 of the asset. Pick a library material to put on it.")
                                  .arg(fromCore(slotName)));
             auto* line = new QWidget(dynamic_);
@@ -193,7 +191,7 @@ void ItemLookGroup::rebuild(const std::string& key, const std::vector<std::strin
                 text += QStringLiteral("  (%1)").arg(names.join(QStringLiteral(", ")));
             }
             auto* shown = new QCheckBox(text, dynamic_);
-            shown->setFont(t.uiFont(t.sizeNormal()));
+            t.setText(shown, TextRole::Body);
             shown->setStyle(t.controlStyle());
             shown->setToolTip(tr("Show or hide the part %1 of this item. The materials it uses are in brackets.")
                                   .arg(fromCore(part)));

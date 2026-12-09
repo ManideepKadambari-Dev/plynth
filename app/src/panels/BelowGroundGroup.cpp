@@ -1,5 +1,6 @@
 #include "BelowGroundGroup.h"
 
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -30,25 +31,13 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-}
-
 // Adds a muted name in the left column of a new row and returns the row.
 int addName(QGridLayout* grid, const QString& text, const QString& tip, QWidget** nameOut = nullptr)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -69,7 +58,7 @@ QDoubleSpinBox* addSpin(QGridLayout* grid, const QString& text, double min, doub
     spin->setRange(min, max);
     spin->setSingleStep(0.05);
     spin->setSuffix(QObject::tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -124,21 +113,21 @@ BelowGroundGroup::BelowGroundGroup(plynth::Document& document, ToolController& c
     : QObject(parent), document_(document), controller_(controller)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Light wells"));
+    grid = openSection(grid, tr("Light wells"), true);
     QWidget* name = nullptr;
     const int pick = addName(grid, tr("Light well"),
                              tr("An area beside a floor below ground, dug from ground level down to that floor, with retaining "
                                 "walls round it."),
                              &name);
     well_ = new QComboBox(grid->parentWidget());
-    well_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(well_, TextRole::Body);
     well_->setStyle(t.controlStyle());
     grid->addWidget(well_, pick, 1);
     add_ = new QPushButton(tr("Add light well"), grid->parentWidget());
-    add_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(add_, TextRole::Body);
     add_->setToolTip(tr("Add a 2 by 2 metre light well to the right of the shown floor. The shown floor must be below ground."));
     remove_ = new QPushButton(tr("Remove light well"), grid->parentWidget());
-    remove_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(remove_, TextRole::Body);
     const int buttons = grid->rowCount();
     grid->addWidget(add_, buttons, 0);
     grid->addWidget(remove_, buttons, 1);
@@ -153,7 +142,7 @@ BelowGroundGroup::BelowGroundGroup(plynth::Document& document, ToolController& c
     thickness_ = addSpin(grid, tr("Wall thickness"), plynth::kMinLightWellWall, plynth::kMaxLightWellWall,
                          tr("The thickness of the retaining walls round the well."), valueRows_);
     grating_ = new QCheckBox(tr("Grating"), grid->parentWidget());
-    grating_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(grating_, TextRole::Body);
     grating_->setStyle(t.controlStyle());
     grating_->setToolTip(tr("Bars across the top of the well, so it can be walked on."));
     grid->addWidget(grating_, grid->rowCount(), 1);
@@ -161,9 +150,9 @@ BelowGroundGroup::BelowGroundGroup(plynth::Document& document, ToolController& c
 
     problems_ = new QLabel(grid->parentWidget());
     problems_->setTextFormat(Qt::PlainText);
-    problems_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(problems_, TextRole::Small);
     problems_->setWordWrap(true);
-    problems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(problems_, Tone::Warning);
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
     valueRows_.push_back(problems_);
 

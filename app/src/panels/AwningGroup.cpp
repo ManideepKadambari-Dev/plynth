@@ -2,6 +2,7 @@
 
 #include "canvas/OverlayBuilder.h"
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -33,25 +34,13 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-}
-
 // Adds a muted name in the left column of a new row and returns the row.
 int addName(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -65,7 +54,7 @@ QLabel* addValue(QGridLayout* grid, const QString& text, const QString& tip, boo
     const int row = addName(grid, text, tip);
     auto* value = new QLabel(grid->parentWidget());
     value->setTextFormat(Qt::PlainText);
-    value->setFont(mono ? t.monoFont(t.sizeNormal()) : t.uiFont(t.sizeNormal()));
+    t.setText(value, mono ? TextRole::Mono : TextRole::Body);
     value->setWordWrap(true);
     value->setToolTip(tip);
     grid->addWidget(value, row, 1, Qt::AlignTop);
@@ -83,7 +72,7 @@ QDoubleSpinBox* addSpin(QGridLayout* grid, const QString& text, double min, doub
     spin->setRange(min, max);
     spin->setSingleStep(0.01);
     spin->setSuffix(suffix);
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -97,7 +86,7 @@ QComboBox* addCombo(QGridLayout* grid, const QString& text, const QString& tip)
     const Theme& t = Theme::instance();
     const int row = addName(grid, text, tip);
     auto* combo = new QComboBox(grid->parentWidget());
-    combo->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(combo, TextRole::Body);
     combo->setStyle(t.controlStyle());
     combo->setToolTip(tip);
     grid->addWidget(combo, row, 1);
@@ -109,7 +98,7 @@ QCheckBox* addCheck(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* box = new QCheckBox(text, grid->parentWidget());
-    box->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(box, TextRole::Body);
     box->setStyle(t.controlStyle());
     box->setToolTip(tip);
     grid->addWidget(box, grid->rowCount(), 1);
@@ -133,7 +122,7 @@ AwningGroup::AwningGroup(plynth::Document& document, ToolController& controller,
     : QObject(parent), document_(document), controller_(controller), selection_(selection)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Awning"));
+    grid = openSection(grid, tr("Awning"));
     id_ = addValue(grid, tr("Id"), tr("The id of this awning. The build names its part after it."));
     wall_ = addValue(grid, tr("Wall"), tr("The wall the awning is fixed to."));
     side_ = addCombo(grid, tr("Side"),
@@ -144,7 +133,7 @@ AwningGroup::AwningGroup(plynth::Document& document, ToolController& controller,
     start_ = addSpin(grid, tr("Start"), 0.0, 1000.0, tr("Where the awning starts along the wall."));
     end_ = addSpin(grid, tr("End"), 0.0, 1000.0, tr("Where the awning ends along the wall."));
 
-    addTitle(grid, tr("Shape"));
+    grid = openSection(grid, tr("Shape"));
     style_ = addCombo(grid, tr("Style"), tr("The kind of awning."));
     for (const plynth::AwningStyle* style : plynth::allAwningStyles())
         style_->addItem(fromCore(std::string(style->name())), fromCore(std::string(style->id())));
@@ -157,15 +146,15 @@ AwningGroup::AwningGroup(plynth::Document& document, ToolController& controller,
     valance_ = addSpin(grid, tr("Valance"), 0.0, plynth::kMaxAwningValance,
                        tr("The depth of the strip that hangs from the front edge. Zero for none."));
 
-    addTitle(grid, tr("Materials"));
+    grid = openSection(grid, tr("Materials"));
     material_ = addValue(grid, tr("Cloth"), tr("The material of the cloth. Without one, a neutral red shows."), false);
     frameMaterial_ = addValue(grid, tr("Frame"), tr("The material of the frame. Without one, the project's frame default shows."), false);
 
     problems_ = new QLabel(grid->parentWidget());
     problems_->setTextFormat(Qt::PlainText);
-    problems_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(problems_, TextRole::Small);
     problems_->setWordWrap(true);
-    problems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(problems_, Tone::Warning);
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
 
     editors_ = {side_, wholeLength_, start_, end_, style_, height_, projection_, pitch_, valance_};
