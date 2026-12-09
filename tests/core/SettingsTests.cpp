@@ -131,6 +131,8 @@ TEST_CASE("settings data files", "[core][settings]") {
         REQUIRE(l.settings.bottomPanelHeight == 300);
         REQUIRE(l.settings.bottomPanelTab == "build_log");
         REQUIRE(l.settings.railPinned);
+        REQUIRE(l.settings.sectionFolds == std::map<std::string, bool>{{"Advanced", false}, {"Asset", true}});
+        REQUIRE(l.settings.exportInOwnWindow);
     }
     SECTION("only the required fields takes the defaults") {
         const SettingsLoad l = loadSettings(dataFile("settings-minimal.json"));
@@ -449,6 +451,8 @@ TEST_CASE("a version 6 settings file reads the panel defaults and is written as 
     CHECK(l.settings.bottomPanelHeight == 0);
     CHECK(l.settings.bottomPanelTab == "terminal");
     CHECK_FALSE(l.settings.railPinned);
+    CHECK(l.settings.sectionFolds.empty());
+    CHECK_FALSE(l.settings.exportInOwnWindow);
 
     const auto v6 = nlohmann::json::parse(plynth::test::readTextFile(dataFile("settings-v6.json")));
     CHECK(plynth::test::schemaProblem("settings.v6.schema.json", v6).empty());
@@ -463,6 +467,8 @@ TEST_CASE("a version 6 settings file reads the panel defaults and is written as 
     CHECK(saved.at("bottom_panel").at("height") == 0);
     CHECK(saved.at("bottom_panel").at("tab") == "terminal");
     CHECK(saved.at("rail").at("pinned") == false);
+    CHECK(saved.at("side_panel").at("folds").empty());
+    CHECK(saved.at("export_page").at("own_window") == false);
     CHECK(plynth::test::schemaProblem("settings.schema.json", saved).empty());
 }
 
@@ -477,6 +483,8 @@ TEST_CASE("every inspector and bottom panel tab and the rail pin survive a save 
         s.bottomPanelOpen = i % 2 == 0;
         s.bottomPanelHeight = 120 + static_cast<int>(i) * 50;
         s.railPinned = i % 2 == 1;
+        s.exportInOwnWindow = i % 2 == 0;
+        s.sectionFolds["Section " + std::to_string(i)] = i % 2 == 1;
         INFO(s.sidePanelTab << " " << s.bottomPanelTab);
         plynth::test::requireOk(saveSettings(s, file));
         const SettingsLoad l = loadSettings(file);
@@ -503,9 +511,21 @@ TEST_CASE("bad panel tabs, heights and rail values are refused with their pointe
     CHECK(where(R"({"format": "plynth-settings", "version": 6, "bottom_panel": {"open": true}})") == "/bottom_panel");
     CHECK(where(R"({"format": "plynth-settings", "version": 6, "rail": {"pinned": true}})") == "/rail");
     CHECK(where(R"({"format": "plynth-settings", "version": 6, "side_panel": {"tab": "floor"}})") == "/side_panel/tab");
+    CHECK(where(R"({"format": "plynth-settings", "version": 6, "side_panel": {"folds": {}}})") == "/side_panel/folds");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "side_panel": {"folds": []}})") == "/side_panel/folds");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "side_panel": {"folds": {"Asset": 1}}})") ==
+          "/side_panel/folds/Asset");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "side_panel": {"folds": {"": true}}})") == "/side_panel/folds/");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "export_page": {"own_window": "yes"}})") ==
+          "/export_page/own_window");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "export_page": {"width": 1}})") == "/export_page/width");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "export_page": true})") == "/export_page");
+    CHECK(where(R"({"format": "plynth-settings", "version": 6, "export_page": {"own_window": true}})") == "/export_page");
 
     const auto badTab = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 7, "side_panel": {"tab": "assets"}})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badTab).empty());
     const auto badHeight = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 7, "bottom_panel": {"height": 20000}})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badHeight).empty());
+    const auto badFold = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 7, "side_panel": {"folds": {"Asset": 1}}})");
+    CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badFold).empty());
 }
