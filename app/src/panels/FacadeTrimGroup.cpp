@@ -4,6 +4,7 @@
 #include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
+#include "widgets/EmptyState.h"
 
 #include <plynth/core/Document.h>
 #include <plynth/core/FacadeTrim.h>
@@ -205,6 +206,10 @@ void FacadeTrimGroup::buildPlanFrames(QGridLayout* grid)
     planFrameList_->setMaximumHeight(t.unit() * 30);
     planFrameList_->setToolTip(tr("The projecting frames of this plan. Pick one to edit it."));
     grid->addWidget(planFrameList_, grid->rowCount(), 0, 1, 2);
+    planFramesEmpty_ = new EmptyState("opening", tr("No frames in this plan yet."), grid->parentWidget());
+    planFramesEmpty_->setToolTip(planFrameList_->toolTip());
+    planFramesEmpty_->setVisible(false);
+    grid->addWidget(planFramesEmpty_, grid->rowCount(), 0, 1, 2);
     addPlanFrame_ = addButton(grid, tr("Add frame on this wall"),
                               tr("Add a projecting frame on the outside face of the selected wall."));
     removePlanFrame_ = addButton(grid, tr("Remove frame"), tr("Remove the picked frame."));
@@ -351,6 +356,8 @@ void FacadeTrimGroup::refreshPlanFrames()
                 planFrameList_->setCurrentItem(item);
         }
     }
+    planFrameList_->setVisible(!plan.frames.empty());
+    planFramesEmpty_->setVisible(plan.frames.empty());
     addPlanFrame_->setVisible(selection_.kind() == SelectionKind::Wall);
     removePlanFrame_->setVisible(picked != nullptr);
     for (QWidget* row : planFrameRows_)
@@ -452,6 +459,10 @@ void FacadeTrimGroup::buildBandList(QGridLayout* grid)
     list_->setMaximumHeight(t.unit() * 30);
     list_->setToolTip(tr("The bands and cornices of this floor. Pick one to edit it."));
     grid->addWidget(list_, grid->rowCount(), 0, 1, 2);
+    listEmpty_ = new EmptyState("wall", tr("No bands or cornices on this floor yet."), grid->parentWidget());
+    listEmpty_->setToolTip(list_->toolTip());
+    listEmpty_->setVisible(false);
+    grid->addWidget(listEmpty_, grid->rowCount(), 0, 1, 2);
     addAlongBand_ = addButton(grid, tr("Add band along this wall"),
                               tr("Add a band along the outside face of the selected wall."));
     addAlongCornice_ = addButton(grid, tr("Add cornice along this wall"),
@@ -693,6 +704,8 @@ void FacadeTrimGroup::refreshBands()
         if (picked != nullptr && band.id == picked->id)
             list_->setCurrentItem(item);
     }
+    list_->setVisible(!floor->bands.empty());
+    listEmpty_->setVisible(floor->bands.empty());
     const bool wallSelected = selection_.kind() == SelectionKind::Wall;
     addAlongBand_->setVisible(wallSelected);
     addAlongCornice_->setVisible(wallSelected);
