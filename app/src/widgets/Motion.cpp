@@ -2,9 +2,12 @@
 
 #include "theme/Theme.h"
 
+#include <algorithm>
+
 #include <QGraphicsOpacityEffect>
 #include <QPointer>
 #include <QPropertyAnimation>
+#include <QSplitter>
 #include <QVariantAnimation>
 #include <QWidget>
 
@@ -47,12 +50,38 @@ void slide(QWidget* panel, int from, int to, const std::function<void(int)>& set
 
 }
 
+// Gives a panel in a splitter its new width there and the rest of the splitter to its neighbour. A splitter
+// does not hand back the room a panel gives up, so a folded panel would leave an empty band.
+void fitInSplitter(QWidget* panel, int width)
+{
+    auto* splitter = qobject_cast<QSplitter*>(panel->parentWidget());
+    if (splitter == nullptr || splitter->orientation() != Qt::Horizontal)
+        return;
+    const int index = splitter->indexOf(panel);
+    if (index < 0 || splitter->count() < 2)
+        return;
+    QList<int> sizes = splitter->sizes();
+    // The whole room of the splitter, not the sum of the sizes, which leaves out a band already left empty.
+    const int total = std::max(0, splitter->width() - splitter->handleWidth() * (splitter->count() - 1));
+    const int neighbour = index > 0 ? index - 1 : index + 1;
+    int others = 0;
+    for (int i = 0; i < sizes.size(); ++i)
+        if (i != index && i != neighbour)
+            others += sizes[i];
+    sizes[index] = width;
+    sizes[neighbour] = std::max(0, total - width - others);
+    splitter->setSizes(sizes);
+}
+
 // Slides the width.
 void slideWidth(QWidget* panel, int to, std::function<void()> done)
 {
     if (!panel)
         return;
-    slide(panel, panel->width(), to, [panel](int w) { panel->setFixedWidth(w); }, std::move(done));
+    slide(panel, panel->width(), to, [panel](int w) {
+        panel->setFixedWidth(w);
+        fitInSplitter(panel, w);
+    }, std::move(done));
 }
 
 // Slides the height.

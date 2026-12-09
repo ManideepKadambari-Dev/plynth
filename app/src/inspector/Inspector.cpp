@@ -163,6 +163,7 @@ void Inspector::applyLimits()
         setMaximumWidth(maximumOpenWidth());
     } else {
         setFixedWidth(Theme::instance().inspectorGrip() + 1);
+        motion::fitInSplitter(this, Theme::instance().inspectorGrip() + 1);
     }
 }
 
