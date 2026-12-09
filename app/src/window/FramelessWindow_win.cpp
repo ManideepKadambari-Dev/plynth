@@ -185,9 +185,9 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         RECT work{};
         RECT full{};
         RECT now{};
-        const auto* done = reinterpret_cast<const WINDOWPOS*>(msg->lParam);
-        const bool placed = placesWindow(done->flags);
-        if (placed && IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && IsWindowVisible(msg->hwnd) && monitorAreas(msg->hwnd, work, full)
+        // Whatever placed it, a maximised window that is not exactly on the work area goes back there. This
+        // moves the window only when it is off, so a change of focus alone does nothing here.
+        if (IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && IsWindowVisible(msg->hwnd) && monitorAreas(msg->hwnd, work, full)
             && GetWindowRect(msg->hwnd, &now) && !EqualRect(&now, &work)) {
             SetWindowPos(msg->hwnd, nullptr, work.left, work.top, work.right - work.left, work.bottom - work.top,
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
