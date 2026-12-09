@@ -6134,14 +6134,20 @@ plynth update --status
 
 Options (`--check` and `--status` cannot be used together):
 
-- `--check`: ask GitHub for the newest release and say what it found. Nothing is downloaded.
+- `--check`: ask GitHub for the newest release and say what it found. When GitHub cannot be reached, the mirror's note of the newest release is used. Nothing is downloaded.
 - `--status`: show what is known on this machine. It sends nothing.
 
-Without an option the command checks, downloads the installer, verifies it and starts it. It then ends, because the installer must replace the program files and cannot do that while the command runs. The command itself is the consent, so it asks nothing. Progress lines go to standard error as `{"progress":{"stage","done","total","message"}}` with the stages `check`, `download` and `start`. The installer shows its own progress window. The answer is printed before the installer starts.
+Without an option the command checks, downloads the installer, verifies it and starts it. It then ends, because the installer must replace the program files and cannot do that while the command runs. The command itself is the consent, so it asks nothing. Progress lines go to standard error as `{"progress":{"stage","done","total","message"}}` with the stages `check`, `download` and `start`. A `download` line comes about once a second and also has `bytes_per_second`, `source` (`mirror` or `github`) and `host`, the server it comes from:
+
+```json
+{"progress":{"stage":"download","done":41943040,"total":84934656,"message":"Downloading Plynth 0.5.1 from the Cloudflare mirror (pub-caedf9e5942e4ab1a2b305de23b4a221.r2.dev)","bytes_per_second":13107200,"source":"mirror","host":"pub-caedf9e5942e4ab1a2b305de23b4a221.r2.dev"}}
+```
+
+The installer is downloaded from a Cloudflare mirror of the releases first and from GitHub when the mirror fails. A cut download goes on from where it stopped. A server that sends nothing for 15 seconds, or starts very slowly, is left for the other one, and a few attempts are made in all. Ctrl+C stops the download. Whatever server the installer comes from, its signature is checked last, before anything runs, and a file that fails is deleted. The installer shows its own progress window. The answer is printed before the installer starts.
 
 A new terminal is needed afterwards to see the new version. The command does not open the app.
 
-A check sends one request for the release list and then, for versions newer than this one, one for each signature file, newest first, until one verifies. It sends no version, user, machine or project information. The setting `update_check` (see `settings set`) only controls the check the app makes by itself at start. A check or update asked for by hand always works.
+A check sends one request for the release list and then, for versions newer than this one, one for each signature file, newest first, until one verifies. Each signature file is asked of the mirror first and of GitHub when the mirror does not have it or its copy does not verify. When the release list cannot be read, one request goes to the mirror's `latest.json` instead. It sends no version, user, machine or project information. The setting `update_check` (see `settings set`) only controls the check the app makes by itself at start. A check or update asked for by hand always works.
 
 Only a release whose installer signature verifies with the keys built into the program is offered. A release is never offered when it is older than the highest signed one this machine has seen.
 
@@ -6176,7 +6182,7 @@ Refusals:
 | `update_blocked` | Something prevents the install, such as an active edit session, another Plynth window or command running from the install folder, or an installer that cannot leave the job it was started in. The message says what to close. Nothing is closed for you. |
 | `update_in_progress` | An update is being installed. Any command answers this until it ends. |
 | `signature_invalid` | The installer or its signature did not verify. Nothing was started. |
-| `network_failed` | GitHub could not be reached, or the download stopped, was too large or ran out of space. Nothing was started. |
+| `network_failed` | Neither GitHub nor the mirror could be reached, or the download failed on every attempt or was too large. Nothing was started. |
 
 ```json
 {"ok":false,"command":"update","error":{"code":"update_not_installed","message":"This copy of Plynth was not installed, so it cannot update itself. Build it again from the source, or install Plynth with PlynthSetup.exe from the Releases page. https://github.com/ManideepKadambari-Dev/plynth/releases"}}
