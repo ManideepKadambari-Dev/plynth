@@ -58,6 +58,13 @@ QVBoxLayout* DialogFrame::content()
     return content_;
 }
 
+// Sets the help line and shows it only when it has text.
+void DialogFrame::setHelp(const QString& help)
+{
+    help_->setText(help);
+    help_->setVisible(!help.isEmpty());
+}
+
 // Makes or renames the main action; it is the default button, so Enter runs it.
 QPushButton* DialogFrame::setMainAction(const QString& text)
 {
@@ -81,11 +88,24 @@ QPushButton* DialogFrame::setCancel(const QString& text)
         cancel_ = new QPushButton(this);
         Theme::setRole(cancel_, Role::Secondary);
         cancel_->setAutoDefault(false);
-        right_->insertWidget(0, cancel_);
+        right_->insertWidget(secondary_ ? 1 : 0, cancel_);
         connect(cancel_, &QPushButton::clicked, this, &QDialog::reject);
     }
     cancel_->setText(text.isEmpty() ? tr("Cancel") : text);
     return cancel_;
+}
+
+// Makes or renames the third button, which stays left of Cancel and the main action.
+QPushButton* DialogFrame::setSecondaryAction(const QString& text)
+{
+    if (!secondary_) {
+        secondary_ = new QPushButton(this);
+        Theme::setRole(secondary_, Role::Secondary);
+        secondary_->setAutoDefault(false);
+        right_->insertWidget(0, secondary_);
+    }
+    secondary_->setText(text);
+    return secondary_;
 }
 
 // Makes or renames the destructive action at the bottom left.
