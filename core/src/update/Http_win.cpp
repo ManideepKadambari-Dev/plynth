@@ -10,10 +10,13 @@
 #include <algorithm>
 #include <atomic>
 #include <charconv>
+#include <chrono>
+#include <condition_variable>
 #include <mutex>
 #include <optional>
 #include <string_view>
 #include <system_error>
+#include <thread>
 
 namespace plynth::update_detail {
 
@@ -110,6 +113,8 @@ struct Canceller {
     std::mutex lock;
     HINTERNET request = nullptr;
     bool stopped = false;
+    bool stalled = false;
+    std::chrono::steady_clock::time_point lastBytes = std::chrono::steady_clock::now();
 
     // Starts watching a request. False when a stop came first; the request is then closed here.
     bool watch(HINTERNET handle)
@@ -120,7 +125,30 @@ struct Canceller {
             return false;
         }
         request = handle;
+        lastBytes = std::chrono::steady_clock::now();
         return true;
+    }
+    // Notes that bytes came in just now.
+    void tick()
+    {
+        std::lock_guard guard(lock);
+        lastBytes = std::chrono::steady_clock::now();
+    }
+    // Closes the watched request when no bytes came for longer than limit. WinHTTP's own receive timeout does not
+    // always end a read that waits in the middle of a body, so a stalled server could otherwise hold the download.
+    void closeIfQuiet(std::chrono::milliseconds limit)
+    {
+        std::lock_guard guard(lock);
+        if (!request || stopped || std::chrono::steady_clock::now() - lastBytes <= limit) return;
+        stalled = true;
+        WinHttpCloseHandle(request);
+        request = nullptr;
+    }
+    // Says whether the request was closed because it stalled.
+    bool wasStalled()
+    {
+        std::lock_guard guard(lock);
+        return stalled;
     }
     // Stops the request being watched.
     void stop()
@@ -300,6 +328,15 @@ HttpResult httpGet(const HttpRequest& request, const HttpSink& sink, const HttpS
     HttpResult result;
     Canceller canceller;
     std::stop_callback onStop(stop, [&canceller] { canceller.stop(); });
+    std::jthread watchdog([&canceller, stallLimit](std::stop_token quit) {
+        std::mutex quiet;
+        std::condition_variable_any wake;
+        std::unique_lock hold(quiet);
+        while (!quit.stop_requested()) {
+            wake.wait_for(hold, quit, std::chrono::milliseconds(100), [] { return false; });
+            canceller.closeIfQuiet(stallLimit);
+        }
+    });
 
     const std::vector<std::string>& hosts = request.allowedHosts.empty() ? env.allowedHosts : request.allowedHosts;
     std::string url = request.url;
@@ -346,8 +383,9 @@ HttpResult httpGet(const HttpRequest& request, const HttpSink& sink, const HttpS
 
         // Every failure below is a cancel when a stop came, since the stop closed the request.
         auto failed = [&](DWORD error) {
-            result.status = canceller.wasStopped() ? fail(ErrorCode::Cancelled, "The update was stopped.")
-                                                   : networkError(error, stallLimit);
+            result.status = canceller.wasStopped()   ? fail(ErrorCode::Cancelled, "The update was stopped.")
+                            : canceller.wasStalled() ? networkError(ERROR_WINHTTP_TIMEOUT, stallLimit)
+                                                     : networkError(error, stallLimit);
             return result;
         };
         ++connections;
@@ -419,6 +457,7 @@ HttpResult httpGet(const HttpRequest& request, const HttpSink& sink, const HttpS
                 return failed(GetLastError());
             }
             if (read == 0) break;
+            canceller.tick();
             result.received += read;
             if (result.received > request.maxBytes) {
                 result.status = fail(ErrorCode::NetworkFailed, "The answer of the release server is too big.");
