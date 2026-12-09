@@ -74,6 +74,12 @@ def content_folder_on_disk():
     return str(folder).replace("\\", "/").rstrip("/")
 
 
+# Returns the project's own folder on disk, the one that holds Content, with forward slashes and no trailing slash.
+def project_folder_on_disk():
+    folder = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
+    return str(folder).replace("\\", "/").rstrip("/")
+
+
 # Returns the folder on disk that a /Game path stands for.
 def disk_path(game_path):
     relative = game_path[len("/Game"):].lstrip("/")

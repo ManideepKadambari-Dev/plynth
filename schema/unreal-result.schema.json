@@ -35,7 +35,7 @@
         "required": ["path", "kind", "action"],
         "additionalProperties": false,
         "properties": {
-          "path": { "type": "string", "pattern": "^/Game/" },
+          "path": { "type": "string", "pattern": "^(/Game/|Plynth/)" },
           "kind": { "enum": ["static_mesh", "texture", "material", "material_instance", "file"] },
           "action": { "enum": ["created", "updated", "unchanged", "removed"] }
         }

@@ -6,11 +6,13 @@ from ..errors import LinkError
 from ..registry import step
 
 
-# Copies the gameplay data and license files as they are into Content/Plynth/<building>/Data/ on disk, and
-# removes files there that the job no longer lists.
+# Copies the gameplay data and license files as they are into Plynth/<building>/Data/ in the project folder, beside
+# Content and not in it, so the editor never offers to import them as assets, and removes files there that the
+# job no longer lists. Copies an older send left in Content/Plynth/<building>/Data/ are removed.
 @step("data_files", 90, "import_failed")
 def run(ctx):
-    folder = ue.disk_path(ctx.data_folder)
+    relative = ctx.content_path[len("/Game/"):]
+    folder = ue.project_folder_on_disk() + "/" + relative + "/Data"
     listed = set()
     for name in ctx.job["data_files"]:
         source = ctx.source(name)
@@ -27,14 +29,29 @@ def run(ctx):
             action = "updated"
         if action != "unchanged":
             shutil.copyfile(source, target)
-        ctx.result.asset(ctx.data_folder + "/" + name, "file", action)
-    if not os.path.isdir(folder):
+        ctx.result.asset(relative + "/Data/" + name, "file", action)
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder)):
+            target = folder + "/" + name
+            if os.path.isfile(target) and name.lower() not in listed:
+                os.remove(target)
+                ctx.result.asset(relative + "/Data/" + name, "file", "removed")
+    remove_old_copies(ctx)
+
+
+# Removes the data files an older version copied into Content/Plynth/<building>/Data/, and the folder when it is
+# then empty.
+def remove_old_copies(ctx):
+    old = ue.disk_path(ctx.data_folder)
+    if not os.path.isdir(old):
         return
-    for name in sorted(os.listdir(folder)):
-        target = folder + "/" + name
-        if os.path.isfile(target) and name.lower() not in listed:
+    for name in sorted(os.listdir(old)):
+        target = old + "/" + name
+        if os.path.isfile(target):
             os.remove(target)
             ctx.result.asset(ctx.data_folder + "/" + name, "file", "removed")
+    if not os.listdir(old):
+        os.rmdir(old)
 
 
 # Returns True when two files hold the same bytes.

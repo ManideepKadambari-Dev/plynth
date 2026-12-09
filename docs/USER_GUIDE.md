@@ -2274,7 +2274,7 @@ A build, an export and a send reuse the work that did not change, and give the s
 - **Pack with materials.** On by default. The materials and textures go to Unreal as ready material assets, already set on the meshes. Off: only the meshes go, with their named material slots and Unreal's default material, so you can assign your own. Switching it off removes the texture and material assets of an earlier send.
 - **Grouped.** Off: one building asset. On: the furniture, walls and floors arrive as separate assets, each placed in the level, so you can move them in Unreal. It starts from the project's export mode (see "Export mode") and you can change it here without changing the project. See "Grouped export" for how the groups are made.
 
-Two more switches are in the section, for the **Modular kit** (see "Modular kit") and the **Gameplay data** files. They are off until you turn them on. The kit pieces go to `Kit/`. The gameplay data files are copied into `Data/` as files, next to the assets.
+Two more switches are in the section, for the **Modular kit** (see "Modular kit") and the **Gameplay data** files. They are off until you turn them on. The kit pieces go to `Kit/`. The gameplay data and license report files are copied as plain files into `Plynth/<Building>/Data/` in the Unreal project folder, beside `Content` and not in it, so Unreal never asks to import them. Copies an older Plynth put in `Content` are removed on the next send.
 
 ### Updates after a build
 
