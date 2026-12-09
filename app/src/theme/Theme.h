@@ -98,10 +98,9 @@ public:
 
     QFont uiFont(int pixelSize = 0, int weight = QFont::Normal) const;
     QFont monoFont(int pixelSize = 0) const;
-    // Older size names, kept until every caller uses a text role: Small, Body and Heading.
+    // Older size names, kept until every caller uses a text role: Small and Body.
     int sizeSmall() const { return textStyle(TextRole::Small).pixelSize; }
     int sizeNormal() const { return textStyle(TextRole::Body).pixelSize; }
-    int sizeLarge() const { return textStyle(TextRole::Heading).pixelSize; }
 
     int gapTight() const { return gapTight_; }
     int gap() const { return gap_; }
@@ -175,13 +174,7 @@ public:
     int proposalFillAlpha() const { return proposalFillAlpha_; }
     int proposalLineAlpha() const { return proposalLineAlpha_; }
     int proposalDash() const { return proposalDash_; }
-    int toolButton() const { return toolButton_; }
-    int toolStripWidth() const { return toolStripWidth_; }
-    int propertiesWidth() const { return propertiesWidth_; }
     int assetsWidth() const { return assetsWidth_; }
-    int sidePanelWidth() const { return sidePanelWidth_; }
-    int sidePanelMinWidth() const { return sidePanelMinWidth_; }
-    int sidePanelMaxWidth() const { return sidePanelMaxWidth_; }
     int toolWindowWidth() const { return toolWindowWidth_; }
     int toolWindowHeight() const { return toolWindowHeight_; }
     // The smallest size of the main window. Content that does not fit elides, wraps or scrolls.
@@ -220,10 +213,6 @@ public:
     int rotationHandle() const { return rotationHandle_; }
     int itemLabelMinPixels() const { return itemLabelMinPixels_; }
     int itemFillAlpha() const { return itemFillAlpha_; }
-    int terminalButton() const { return terminalButton_; }
-    int terminalPanelWidth() const { return terminalPanelWidth_; }
-    int terminalPanelHeight() const { return terminalPanelHeight_; }
-    int buildBarHeight() const { return buildBarHeight_; }
     int problemMarker() const { return problemMarker_; }
     int lightMarker() const { return lightMarker_; }
     // A light strip on the plan: the width of its bright line and of the glow round it, in canvas pixels.
@@ -307,13 +296,7 @@ private:
     int proposalFillAlpha_ = 40;
     int proposalLineAlpha_ = 220;
     int proposalDash_ = 4;
-    int toolButton_ = 32;
-    int toolStripWidth_ = 44;
-    int propertiesWidth_ = 280;
     int assetsWidth_ = 372;
-    int sidePanelWidth_ = 372;
-    int sidePanelMinWidth_ = 280;
-    int sidePanelMaxWidth_ = 640;
     int toolWindowWidth_ = 1120;
     int toolWindowHeight_ = 760;
     int windowMinWidth_ = 960;
@@ -347,10 +330,6 @@ private:
     int rotationHandle_ = 10;
     int itemLabelMinPixels_ = 48;
     int itemFillAlpha_ = 153;
-    int terminalButton_ = 44;
-    int terminalPanelWidth_ = 760;
-    int terminalPanelHeight_ = 420;
-    int buildBarHeight_ = 40;
     int problemMarker_ = 12;
     int lightMarker_ = 14;
     int stripLine_ = 2;

@@ -223,16 +223,7 @@ bool Theme::load(const QString& resourcePath)
     logoSize_ = spacing["logoSize"].toInt(logoSize_);
     sheetPadding_ = spacing["sheetPadding"].toInt(sheetPadding_);
     pointDot_ = spacing["pointDot"].toInt(pointDot_);
-    terminalButton_ = spacing["terminalButton"].toInt(terminalButton_);
-    terminalPanelWidth_ = spacing["terminalPanelWidth"].toInt(terminalPanelWidth_);
-    terminalPanelHeight_ = spacing["terminalPanelHeight"].toInt(terminalPanelHeight_);
-    toolButton_ = spacing["toolButton"].toInt(toolButton_);
-    toolStripWidth_ = spacing["toolStripWidth"].toInt(toolStripWidth_);
-    propertiesWidth_ = spacing["propertiesWidth"].toInt(propertiesWidth_);
     assetsWidth_ = spacing["assetsWidth"].toInt(assetsWidth_);
-    sidePanelWidth_ = spacing["sidePanelWidth"].toInt(sidePanelWidth_);
-    sidePanelMinWidth_ = spacing["sidePanelMinWidth"].toInt(sidePanelMinWidth_);
-    sidePanelMaxWidth_ = spacing["sidePanelMaxWidth"].toInt(sidePanelMaxWidth_);
     toolWindowWidth_ = spacing["toolWindowWidth"].toInt(toolWindowWidth_);
     toolWindowHeight_ = spacing["toolWindowHeight"].toInt(toolWindowHeight_);
     windowMinWidth_ = spacing["windowMinWidth"].toInt(windowMinWidth_);
@@ -265,7 +256,6 @@ bool Theme::load(const QString& resourcePath)
     previewWidth_ = spacing["previewWidth"].toInt(previewWidth_);
     rotationHandle_ = spacing["rotationHandle"].toInt(rotationHandle_);
     itemLabelMinPixels_ = spacing["itemLabelMinPixels"].toInt(itemLabelMinPixels_);
-    buildBarHeight_ = spacing["buildBarHeight"].toInt(buildBarHeight_);
     problemMarker_ = spacing["problemMarker"].toInt(problemMarker_);
     lightMarker_ = spacing["lightMarker"].toInt(lightMarker_);
     stripLine_ = spacing["stripLine"].toInt(stripLine_);
