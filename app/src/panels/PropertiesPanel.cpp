@@ -125,6 +125,20 @@ namespace plynth::app {
 
 namespace {
 
+// Hides a label row whose value the inspector header already shows, such as the id of the selected part. The
+// value keeps its text, so nothing that reads it changes.
+void hideHeaderRow(QGridLayout* grid, QWidget* value)
+{
+    const int index = grid->indexOf(value);
+    if (index < 0)
+        return;
+    int row = 0, column = 0, rowSpan = 0, columnSpan = 0;
+    grid->getItemPosition(index, &row, &column, &rowSpan, &columnSpan);
+    if (QLayoutItem* name = grid->itemAtPosition(row, 0); name != nullptr && name->widget() != nullptr)
+        name->widget()->hide();
+    value->hide();
+}
+
 // The roof settings the plain roof rows give, with the covering, eave lift and rafters of the settings shown kept,
 // since the roof shape group edits those.
 plynth::RoofSettings keepRoofShape(plynth::RoofSettings values, const plynth::RoofSettings& shown)
@@ -688,6 +702,7 @@ void PropertiesPanel::buildStairPage()
     QGridLayout* grid = nullptr;
     makePage(&grid);
     stairId_ = addLabelRow(grid, tr("Stair"));
+    hideHeaderRow(grid, stairId_);
     stairFloors_ = addLabelRow(grid, tr("Goes"));
     stairFloors_->setToolTip(tr("The floor the stair starts on and the floor it reaches"));
     stairAssetGroup_ = new StairAssetGroup(document_, controller_, selection_, grid, materialHooks(), this);
@@ -1001,6 +1016,7 @@ void PropertiesPanel::buildDeckPage()
     grid = addSection(grid, tr("Deck"));
     deckId_ = addLabelRow(grid, tr("Id"));
     deckId_->setToolTip(tr("The id of this deck, porch or terrace"));
+    hideHeaderRow(grid, deckId_);
     deckCorners_ = addLabelRow(grid, tr("Corners"));
     deckCorners_->setToolTip(tr("How many corners the outline has. Select the deck and drag a corner on the plan to "
                                 "move it, or drag the deck to move all of it."));
@@ -1460,6 +1476,7 @@ void PropertiesPanel::buildPointPage()
     QGridLayout* grid = nullptr;
     makePage(&grid);
     pointId_ = addLabelRow(grid, tr("Point"));
+    hideHeaderRow(grid, pointId_);
     pointX_ = addSpinRow(grid, tr("X"), -100000.0, 100000.0, 0.05, tr("Position of the point, from the left edge of the image"));
     pointY_ = addSpinRow(grid, tr("Y"), -100000.0, 100000.0, 0.05, tr("Position of the point, from the top edge of the image"));
     pointWalls_ = addLabelRow(grid, tr("Walls"));
@@ -1500,6 +1517,7 @@ void PropertiesPanel::buildWallPage()
     QGridLayout* grid = nullptr;
     makePage(&grid);
     wallId_ = addLabelRow(grid, tr("Wall"));
+    hideHeaderRow(grid, wallId_);
     wallFrom_ = addLabelRow(grid, tr("From"));
     wallTo_ = addLabelRow(grid, tr("To"));
     wallLength_ = addLabelRow(grid, tr("Length"));
@@ -1649,6 +1667,7 @@ void PropertiesPanel::buildRoomPage()
     QGridLayout* grid = nullptr;
     makePage(&grid);
     roomId_ = addLabelRow(grid, tr("Room"));
+    hideHeaderRow(grid, roomId_);
 
     auto* name = new QLabel(tr("Type"), grid->parentWidget());
     t.setText(name, TextRole::Label);
@@ -2853,6 +2872,7 @@ void PropertiesPanel::buildOpeningPage()
     QGridLayout* grid = nullptr;
     makePage(&grid);
     openingId_ = addLabelRow(grid, tr("Opening"));
+    hideHeaderRow(grid, openingId_);
     openingWall_ = addLabelRow(grid, tr("Wall"));
     openingType_ = addComboRow(grid, tr("Type"), tr("Door, window or plain opening"));
     fillTypeCombo(openingType_);
