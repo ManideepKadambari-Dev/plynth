@@ -22,7 +22,8 @@ class BuildLogView : public QWidget {
 public:
     explicit BuildLogView(QWidget* parent = nullptr);
 
-    // Shows the text of a log file. A file that cannot be read leaves the lines that are there.
+    // Shows the text of a log file. A file that cannot be read leaves the lines that are there, unless it is
+    // another file than before.
     void setLogFile(const QString& file);
     // Adds one line at the end, as a running build sends them.
     void appendLine(const QString& line);

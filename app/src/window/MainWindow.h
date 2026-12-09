@@ -543,6 +543,7 @@ private:
     void updateToolActions();
     void updateCursorText(const QPointF* scene);
     void syncWatcher();
+    void showProjectBuildLog();
     void handleCheck();
     bool reloadFromDisk();
     void reloadOrAsk();

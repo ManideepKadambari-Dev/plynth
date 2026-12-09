@@ -3404,6 +3404,7 @@ void MainWindow::syncWatcher()
     outsideJob_->setFolder(doc_.hasFolder() ? doc_.folder() : std::filesystem::path());
     reloadPending_ = false;
     handleCheck();
+    showProjectBuildLog();
 }
 
 // Reads the project files again after an outside change. Keeps trying while the files cannot be read.

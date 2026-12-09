@@ -125,8 +125,7 @@ void MainWindow::showBuildStep(const QString& message, int index, int count, int
 void MainWindow::showBuildLog()
 {
     showWork();
-    if (doc_.hasFolder() && !builder_->running())
-        bottomPanel_->setLogFile(QString::fromStdWString((plynth::buildFolder(doc_.folder()) / "blender.log").wstring()));
+    showProjectBuildLog();
     bottomPanel_->open(BottomPanel::Tab::BuildLog);
 }
 
@@ -285,8 +284,7 @@ void MainWindow::buildFinished(const plynth::BuildReport& report)
     exportAfterBuild_ = false;
     bottomPanel_->setBuildCancel({});
     bottomPanel_->endBuildProgress();
-    if (doc_.hasFolder())
-        bottomPanel_->setLogFile(QString::fromStdWString((plynth::buildFolder(doc_.folder()) / "blender.log").wstring()));
+    showProjectBuildLog();
     if (report.status.code == plynth::ErrorCode::Cancelled) {
         statusBar_->showMessage(tr("The build was cancelled. The last building stays as it was."), false);
     } else {
@@ -321,6 +319,7 @@ void MainWindow::outsideJobEnded(const QString& kind, const QString& jobId)
     const QString lastBuild = report_ ? fromCore(report_->jobId) : QString();
     if (kind != QStringLiteral("export")) {
         refreshPreview();
+        showProjectBuildLog();
         const QString newBuild = report_ ? fromCore(report_->jobId) : QString();
         const bool fresh = report_ && (jobId.isEmpty() ? newBuild != lastBuild : newBuild == jobId);
         if (fresh && report_->status.ok()) {
@@ -794,6 +793,18 @@ void MainWindow::showBuildTab()
 {
     showWork();
     bottomPanel_->open(BottomPanel::Tab::Problems);
+}
+
+// Shows the Build log of the open project, or an empty log when no project is open, unless a build of the app
+// is running and sending its lines.
+void MainWindow::showProjectBuildLog()
+{
+    if (bottomPanel_ == nullptr || builder_ == nullptr || builder_->running())
+        return;
+    if (doc_.hasFolder())
+        bottomPanel_->setLogFile(QString::fromStdWString((plynth::buildFolder(doc_.folder()) / "blender.log").wstring()));
+    else
+        bottomPanel_->clearLog();
 }
 
 }

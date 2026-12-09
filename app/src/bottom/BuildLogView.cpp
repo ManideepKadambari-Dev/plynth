@@ -99,11 +99,15 @@ BuildLogView::BuildLogView(QWidget* parent) : QWidget(parent)
 // Loads a log file and scrolls to its end.
 void BuildLogView::setLogFile(const QString& file)
 {
+    const bool otherFile = file != file_;
     file_ = file;
     QFile in(file);
     if (in.open(QIODevice::ReadOnly | QIODevice::Text)) {
         log_->setPlainText(QString::fromUtf8(in.readAll()));
         log_->moveCursor(QTextCursor::End);
+    } else if (otherFile) {
+        // Another project with no log yet: the lines of the project before must not stay.
+        log_->clear();
     }
     updateState();
 }
