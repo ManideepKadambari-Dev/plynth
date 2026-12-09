@@ -186,8 +186,6 @@ add_executable(plynth WIN32
     src/panels/PartAssetGroup.cpp
     src/panels/RightPanel.h
     src/panels/RightPanel.cpp
-    src/panels/ToolStrip.h
-    src/panels/ToolStrip.cpp
     src/panels/SurfaceUvGroup.h
     src/panels/SurfaceUvGroup.cpp
     src/panels/FloorVoidGroup.h
