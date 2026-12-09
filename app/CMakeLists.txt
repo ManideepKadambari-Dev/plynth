@@ -14,6 +14,7 @@ add_executable(plynth WIN32
     src/building/OutsideJobWatch.h
     src/building/OutsideJobWatch.cpp
     src/building/ProblemMark.h
+    src/catalog/CatalogLook.h
     src/catalog/FabImportDialog.h
     src/catalog/FabImportDialog.cpp
     src/catalog/ImportQueue.h
@@ -30,6 +31,8 @@ add_executable(plynth WIN32
     src/catalog/StoreImports.cpp
     src/canvas/Compass.h
     src/canvas/Compass.cpp
+    src/canvas/ZoomPill.h
+    src/canvas/ZoomPill.cpp
     src/canvas/OpeningPaint.h
     src/canvas/OpeningPaint.cpp
     src/canvas/LightPaint.h
@@ -184,8 +187,6 @@ add_executable(plynth WIN32
     src/panels/StairAssetGroup.cpp
     src/panels/PartAssetGroup.h
     src/panels/PartAssetGroup.cpp
-    src/panels/RightPanel.h
-    src/panels/RightPanel.cpp
     src/panels/SurfaceUvGroup.h
     src/panels/SurfaceUvGroup.cpp
     src/panels/FloorVoidGroup.h
@@ -269,8 +270,6 @@ add_executable(plynth WIN32
     src/widgets/DialogFrame.cpp
     src/widgets/EmptyState.h
     src/widgets/EmptyState.cpp
-    src/widgets/GalleryPage.h
-    src/widgets/GalleryPage.cpp
     src/widgets/InspectorSection.h
     src/widgets/InspectorSection.cpp
     src/widgets/Motion.h
@@ -302,8 +301,6 @@ add_executable(plynth WIN32
     src/wallview/WallViewData.cpp
     src/window/FloorTabs.h
     src/window/FloorTabs.cpp
-    src/window/BuildBar.h
-    src/window/BuildBar.cpp
     src/window/MainWindow.h
     src/window/MainWindow.cpp
     src/window/MainWindowBuild.cpp

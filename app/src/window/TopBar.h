@@ -27,6 +27,10 @@ public:
         QString time;        // when it was built, such as "12:04"
         int problems = 0;
         bool canCancel = false;
+        QString step;        // while building: the current step in words
+        int index = 0;       // while building: step N of count, 1 based; 0 when not known
+        int count = 0;
+        QString buildTip;    // the Build button's tooltip, which says why it waits when it cannot build now
     };
 
     explicit TopBar(QWidget* parent = nullptr);
@@ -57,6 +61,7 @@ private:
     SideMenu* menu_ = nullptr;
     QAction* cancel_ = nullptr;
     bool settingStep_ = false;
+    bool building_ = false;
 };
 
 }

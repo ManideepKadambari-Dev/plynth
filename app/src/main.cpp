@@ -374,7 +374,7 @@ int main(int argc, char* argv[])
                                     QStringLiteral("Export the last build after opening the project and wait for the end. For checks only."));
     QCommandLineOption exportCheckOption(QStringLiteral("export-check"),
                                          QStringLiteral("Run the export quality checks after opening the project and wait for the end. For checks only."));
-    QCommandLineOption exportTabOption(QStringLiteral("export-tab"), QStringLiteral("Open the Export window. For checks only."));
+    QCommandLineOption exportTabOption(QStringLiteral("export-tab"), QStringLiteral("Show the Export page. For checks only."));
     QCommandLineOption packDialogOption(QStringLiteral("pack-dialog"),
                                         QStringLiteral("Show the pack or the unpack dialog, the clean library cache question or the missing images question: "
                                                        "pack, unpack, clean-cache or missing-images. For checks only."),
@@ -1113,8 +1113,9 @@ int main(int argc, char* argv[])
     plynth::app::Theme& theme = plynth::app::Theme::instance();
     theme.load(QStringLiteral(":/themes/ink-and-slate.json"));
     theme.loadBundledFonts();
-    theme.setScreenshotMode(parser.isSet(screenshotOption));
     theme.apply();
+    // After apply, so motion, progress bars and clocks hold still in every picture.
+    theme.setScreenshotMode(quiet);
 
     // A packaged program marks itself running, and refuses to start while its installer replaces it.
     const plynth::Status packaged = plynth::beginPackagedRun();
@@ -1203,6 +1204,9 @@ int main(int argc, char* argv[])
         if (!parseSize(parser.value(windowSizeOption), windowSize))
             return kExitBadArguments;
         window.setScreenshotSize(windowSize);
+    } else if (pictureWindow == QStringLiteral("gallery") && hasSize) {
+        // The gallery is a page for checks only, so its picture takes the size asked for.
+        window.setScreenshotSize(size);
     }
     if (parser.isSet(panelOption))
         window.showSidePanel(parser.value(panelOption).toLower() == QStringLiteral("open"), false);
@@ -1579,12 +1583,17 @@ int main(int argc, char* argv[])
             for (int pass = 0; pass < 4; ++pass)
                 QApplication::processEvents();
             // A focus order check presses Tab the asked number of times, then the picture shows where focus is.
+            // Each step gives the focus to the next widget in the chain that Tab would reach, with the Tab reason, so
+            // the focus ring shows as it does for a user; a widget that keeps Tab for itself is passed over.
             for (int press = 0; press < focusTabs; ++press) {
-                QWidget* target = QApplication::focusWidget() != nullptr ? QApplication::focusWidget() : &window;
-                QKeyEvent down(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
-                QApplication::sendEvent(target, &down);
-                QKeyEvent up(QEvent::KeyRelease, Qt::Key_Tab, Qt::NoModifier);
-                QApplication::sendEvent(target, &up);
+                QWidget* from = QApplication::focusWidget() != nullptr ? QApplication::focusWidget() : &window;
+                QWidget* next = from->nextInFocusChain();
+                while (next != nullptr && next != from &&
+                       (!(next->focusPolicy() & Qt::TabFocus) || !next->isVisible() || !next->isEnabled()))
+                    next = next->nextInFocusChain();
+                if (next == nullptr || next == from)
+                    break;
+                next->setFocus(Qt::TabFocusReason);
                 QApplication::processEvents();
             }
             const bool ok = saveScreenshot(window, file, target);

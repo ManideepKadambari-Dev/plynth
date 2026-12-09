@@ -1,6 +1,9 @@
 #include "MainWindow.h"
 
 #include "StatusBar.h"
+#include "TopBar.h"
+#include "dialogs/Prompts.h"
+#include "export/ExportPage.h"
 #include "building/BuildController.h"
 #include "building/ExportController.h"
 #include "building/OutsideJobWatch.h"
@@ -136,12 +139,10 @@ void MainWindow::exportAnyway()
     for (const plynth::QualityCheckResult& check : exportReport_->checks)
         if (check.status == plynth::QualityStatus::Fail)
             failed.append(fromCore(check.name));
-    const QMessageBox::StandardButton answer = QMessageBox::question(
-        this, tr("Export anyway"),
-        tr("These checks failed: %1.\n\nThe export will go past them and the report will say so. Export anyway?")
-            .arg(failed.join(QStringLiteral(", "))),
-        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-    if (answer == QMessageBox::Yes)
+    if (parts::confirmAction(dialogParent(), tr("Export anyway"),
+                             tr("These checks failed: %1. The export will go past them and the report will say so. Export anyway?")
+                                 .arg(failed.join(QStringLiteral(", "))),
+                             tr("Export anyway"), tr("Export with the failed checks left as they are")))
         startExport(true, true);
 }
 
@@ -289,10 +290,15 @@ void MainWindow::cancelWork()
         statusBar_->showMessage(tr("The work from the command line could not be asked to stop."));
 }
 
-// Shows the export after an export ended and for checks.
+// Shows the Export page, or the Export window when the user chose to have the export in its own window.
 void MainWindow::showExportTab()
 {
-    openToolWindow(QStringLiteral("export"));
+    if (exportPage_->inOwnWindow()) {
+        openToolWindow(QStringLiteral("export"));
+        return;
+    }
+    showWork();
+    showPage(Step::Export);
 }
 
 }

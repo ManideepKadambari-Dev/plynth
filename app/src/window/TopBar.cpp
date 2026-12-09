@@ -2,12 +2,14 @@
 
 #include "theme/Icons.h"
 #include "theme/Theme.h"
+#include "widgets/ProgressLine.h"
 #include "widgets/SegmentedTabs.h"
 #include "widgets/SideMenu.h"
 #include "widgets/StateChip.h"
 
 #include <QAction>
 #include <QHBoxLayout>
+#include <QKeySequence>
 #include <QPainter>
 #include <QPushButton>
 #include <QStyle>
@@ -30,10 +32,11 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent)
     steps_ = new SegmentedTabs(this);
     steps_->addTab(tr("Plan"), QStringLiteral("1"));
     steps_->addTab(tr("3D"), QStringLiteral("2"));
-    steps_->addTab(tr("Export"), QStringLiteral("3"));
+    // Key 3 has shown the 3D view since 0.4, so the Export page keeps Ctrl+Shift+X and shows no key here.
+    steps_->addTab(tr("Export"));
     steps_->setTabToolTip(0, tr("Show the plan (1)"));
     steps_->setTabToolTip(1, tr("Show the 3D view of the last build (2)"));
-    steps_->setTabToolTip(2, tr("Show the Export page (3)"));
+    steps_->setTabToolTip(2, tr("Show the Export page (Ctrl+Shift+X)"));
     row->addWidget(steps_);
     row->addStretch(1);
     connect(steps_, &SegmentedTabs::currentChanged, this, [this](int index) {
@@ -43,7 +46,13 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent)
 
     chip_ = new StateChip(this);
     chip_->setToolTip(tr("Show the problems of the last build (Ctrl+Shift+B)"));
-    connect(chip_, &QPushButton::clicked, this, &TopBar::problemsRequested);
+    // While a build runs the chip opens its log, where the steps show; otherwise the problems of the last build.
+    connect(chip_, &QPushButton::clicked, this, [this]() {
+        if (building_)
+            emit buildLogRequested();
+        else
+            emit problemsRequested();
+    });
     row->addWidget(chip_);
 
     build_ = new QPushButton(tr("Build"), this);
@@ -60,7 +69,8 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent)
     row->addWidget(more_);
 
     menu_ = new SideMenu(this);
-    connect(menu_->addEntry("build", tr("Build")), &QAction::triggered, this, &TopBar::buildRequested);
+    connect(menu_->addEntry("build", tr("Build"), QKeySequence(Qt::CTRL | Qt::Key_B)), &QAction::triggered, this,
+            &TopBar::buildRequested);
     connect(menu_->addEntry("export", tr("Build and export")), &QAction::triggered, this, &TopBar::buildAndExportRequested);
     connect(menu_->addEntry("build-log", tr("Open build log")), &QAction::triggered, this, &TopBar::buildLogRequested);
     cancel_ = menu_->addEntry("close", tr("Cancel"));
@@ -111,8 +121,12 @@ void TopBar::setBuildState(const BuildState& state)
         chip_->setState(Tone::Warning, tr("Plan changed since the build"));
         break;
     }
+    building_ = state.kind == Kind::Building;
+    chip_->setToolTip(building_ ? tr("%1. Show the build log").arg(ProgressLine::summary(state.step, state.index, state.count, state.percent))
+                                : tr("Show the problems of the last build (Ctrl+Shift+B)"));
     cancel_->setEnabled(state.canCancel);
     build_->setEnabled(state.kind != Kind::Building);
+    build_->setToolTip(state.buildTip.isEmpty() ? tr("Build the building in Blender (Ctrl+B)") : state.buildTip);
 }
 
 // Opens the Build menu, for a picture of it.
