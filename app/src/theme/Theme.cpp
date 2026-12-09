@@ -538,6 +538,7 @@ QString Theme::styleSheet() const
         QCheckBox::indicator:checked, QRadioButton::indicator:checked, QListView::indicator:checked, QTreeView::indicator:checked {
             background: {accent}; border-color: {accent};
         }
+        QCheckBox::indicator:checked, QListView::indicator:checked, QTreeView::indicator:checked { image: url(:/icons/check.svg); }
         QCheckBox::indicator:checked:hover, QRadioButton::indicator:checked:hover { background: {focus}; border-color: {focus}; }
         QCheckBox::indicator:indeterminate { background: {selection}; border-color: {accent}; }
         QCheckBox::indicator:disabled, QRadioButton::indicator:disabled, QListView::indicator:disabled, QTreeView::indicator:disabled {
