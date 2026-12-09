@@ -6,7 +6,6 @@
 #include <QGridLayout>
 #include <QObject>
 #include <QString>
-#include <QToolButton>
 #include <QVariant>
 #include <QWidget>
 
@@ -25,14 +24,9 @@ inline QGridLayout* sectionPage(QGridLayout* grid)
     return grid;
 }
 
-// The label grid inside a section, where its rows go.
-inline QGridLayout* sectionRows(InspectorSection* section)
-{
-    return section->findChild<QGridLayout*>();
-}
-
-// Starts a folding section below everything on the page and gives back the grid its rows go on. An advanced section
-// starts folded and keeps its open state for the session. The section itself is given back through out when asked.
+// Starts a folding section below everything on the page and gives back the grid its rows go on. A section takes the
+// fold the user last left a section of its title in, kept between runs; an advanced one starts folded. The section
+// itself is given back through out when asked.
 inline QGridLayout* openSection(QGridLayout* grid, const QString& title, bool advanced = false,
                                 InspectorSection** out = nullptr)
 {
@@ -42,12 +36,12 @@ inline QGridLayout* openSection(QGridLayout* grid, const QString& title, bool ad
     const int above = page->count() == 0 ? 0 : std::max(0, t.sectionGap() - page->verticalSpacing());
     section->setContentsMargins(0, above, 0, 0);
     page->addWidget(section, page->rowCount(), 0, 1, -1);
-    QGridLayout* rows = sectionRows(section);
-    if (rows == nullptr)
-        rows = page;
+    QGridLayout* rows = section->grid();
     page->parentWidget()->setProperty("plynthSectionRows", QVariant::fromValue(static_cast<QObject*>(rows)));
     if (advanced)
         section->setAdvanced(true);
+    else
+        section->keepFold();
     if (out != nullptr)
         *out = section;
     return rows;
@@ -65,8 +59,7 @@ inline QGridLayout* lastSection(QGridLayout* grid)
 // Changes the title shown in a section's header, for sections named after what is selected.
 inline void setSectionTitle(InspectorSection* section, const QString& title)
 {
-    if (auto* header = section->findChild<QToolButton*>(QString(), Qt::FindDirectChildrenOnly))
-        header->setText(title);
+    section->setTitle(title);
 }
 
 // The section a widget sits in, or null.

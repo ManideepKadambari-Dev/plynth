@@ -16,11 +16,18 @@ namespace plynth::app {
 
 namespace {
 
-// The open state of advanced sections in this run of the app, by title.
-QHash<QString, bool>& advancedFolds()
+// The fold of each section the user changed, by title: true when folded. Filled from the settings at start.
+QHash<QString, bool>& keptFolds()
 {
     static QHash<QString, bool> folds;
     return folds;
+}
+
+// What to call when a kept fold changes, so the app saves it.
+std::function<void(const QHash<QString, bool>&)>& foldsChanged()
+{
+    static std::function<void(const QHash<QString, bool>&)> changed;
+    return changed;
 }
 
 // Keeps a unit label at the right end inside its line edit when the edit changes size.
@@ -81,7 +88,14 @@ InspectorSection::InspectorSection(const QString& title, QWidget* parent) : QWid
     grid_->setColumnStretch(1, 1);
     layout->addWidget(body_);
 
-    connect(header_, &QToolButton::clicked, this, [this] { setFolded(!folded()); });
+    connect(header_, &QToolButton::clicked, this, [this] {
+        setFolded(!folded());
+        if (kept_) {
+            keptFolds().insert(title_, folded());
+            if (foldsChanged())
+                foldsChanged()(keptFolds());
+        }
+    });
     updateHeader();
 }
 
@@ -128,8 +142,6 @@ void InspectorSection::setFolded(bool folded)
     if (folded == this->folded())
         return;
     body_->setVisible(!folded);
-    if (advanced_)
-        advancedFolds().insert(title_, folded);
     updateHeader();
     emit foldedChanged(folded);
 }
@@ -140,19 +152,45 @@ bool InspectorSection::folded() const
     return body_->isHidden();
 }
 
-// Marks the section as advanced and gives it the fold it had earlier in this run, or folded the first time.
+// Marks the section as advanced and gives it the fold the user left it in, or folded the first time.
 void InspectorSection::setAdvanced(bool advanced)
 {
     advanced_ = advanced;
-    if (advanced)
-        setFolded(advancedFolds().value(title_, true));
+    if (!advanced)
+        return;
+    setFolded(true);
+    keepFold();
+}
+
+// Applies the kept fold of this title, if the user ever changed one, and keeps the user's changes from now on.
+void InspectorSection::keepFold()
+{
+    kept_ = true;
+    const auto it = keptFolds().constFind(title_);
+    if (it != keptFolds().cend())
+        setFolded(it.value());
+}
+
+// Shows another title in the header and its tooltip.
+void InspectorSection::setTitle(const QString& title)
+{
+    header_->setText(title);
+    updateHeader();
+}
+
+// Takes the folds saved by earlier runs and the call that saves a change.
+void InspectorSection::setKeptFolds(const QHash<QString, bool>& folds,
+                                    std::function<void(const QHash<QString, bool>&)> changed)
+{
+    keptFolds() = folds;
+    foldsChanged() = std::move(changed);
 }
 
 // Points the chevron down when open and right when folded.
 void InspectorSection::updateHeader()
 {
     header_->setIcon(icon(folded() ? "chevron-right" : "chevron-down"));
-    header_->setToolTip(folded() ? tr("Show %1").arg(title_) : tr("Hide %1").arg(title_));
+    header_->setToolTip(folded() ? tr("Show %1").arg(header_->text()) : tr("Hide %1").arg(header_->text()));
 }
 
 }

@@ -1,7 +1,10 @@
 #pragma once
 
+#include <QHash>
 #include <QString>
 #include <QWidget>
+
+#include <functional>
 
 class QGridLayout;
 class QToolButton;
@@ -21,8 +24,20 @@ public:
     void addWide(QWidget* widget);
     void setFolded(bool folded);
     bool folded() const;
-    // Marks the section as advanced: folded by default, its open state kept for the session.
+    // Marks the section as advanced: folded by default, its open state kept like keepFold().
     void setAdvanced(bool advanced);
+    // Gives the section the fold the user last left a section of this title in, and remembers the user's changes.
+    void keepFold();
+    // The label grid the rows go on.
+    QGridLayout* grid() const { return grid_; }
+    // Changes the title in the header, for sections named after what is selected. The kept fold stays with the
+    // title the section was made with.
+    void setTitle(const QString& title);
+
+    // The folds kept from earlier runs, by title, and what to call when the user changes one, so the app can
+    // save them. Set once at start, before any section is made.
+    static void setKeptFolds(const QHash<QString, bool>& folds,
+                             std::function<void(const QHash<QString, bool>&)> changed);
 
 signals:
     void foldedChanged(bool folded);
@@ -36,6 +51,7 @@ private:
     QGridLayout* grid_ = nullptr;
     int rows_ = 0;
     bool advanced_ = false;
+    bool kept_ = false;
 };
 
 }
