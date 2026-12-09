@@ -35,9 +35,17 @@ Nothing was removed. Every action is still in a menu, and every shortcut works e
 - The settings file is version 7. A version 6 file reads with defaults and is written as 7. `plynth settings show` prints the new keys. 0.5.1 cannot read a version 7 settings file.
 - The picture `plynth` draws of a plan uses the new plan sheet colors, so it matches the app. Shapes are the same.
 
-## Nothing changed in what the app does
+## Fixes
 
-This release is design only. Plans, projects, builds, exports, the Unreal link, the library and the command line do the same as in 0.5.1. The plan file stays at format 13 and the project file at format 9.
+- **Maximized window.** A maximized Plynth window fills the screen exactly, on every monitor. It no longer jumps when a window opens or when you click back into Plynth, and no black strip is left at the right and bottom.
+- **Send anyway.** After Send shell or Send parts was stopped by a quality check, Send anyway sends only that part, not the whole building.
+- **Unreal data files.** The gameplay data and license report files go to `Plynth/<Building>/Data/` in the Unreal project folder, beside `Content`, so Unreal no longer asks to import them. Copies in `Content` from an earlier send are removed on the next send.
+- **Build log.** The Build log shows the log of the open project, also after you switch projects or build from the command line.
+- **Quitting** with the export in its own window no longer fails on the way out.
+
+## Nothing else changed in what the app does
+
+Apart from the fixes above, this release is design only. Plans, projects, builds, exports, the Unreal link, the library and the command line do the same as in 0.5.1. The plan file stays at format 13 and the project file at format 9.
 
 ## Safety
 
