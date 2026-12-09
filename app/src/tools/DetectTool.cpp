@@ -10,6 +10,12 @@ namespace plynth::app {
 // The status bar hint for this tool.
 QString DetectTool::hint() const
 {
+    return QObject::tr("Move the sliders, then press Enter to accept.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString DetectTool::tooltip() const
+{
     return QObject::tr("Move the sliders to tune the result. Enter accepts. Leave the tool to discard.");
 }
 

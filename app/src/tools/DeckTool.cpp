@@ -234,14 +234,16 @@ void DeckEditor::paintHandles(QPainter& painter, bool hover) const
 QString DeckTool::hint() const
 {
     if (corners_.size() >= 3)
-        return QObject::tr("Click the next corner. Click the first corner or press Enter to add the deck. Backspace takes back a corner. Esc stops.");
-    return QObject::tr("Click each corner of the deck or porch. Shift keeps an edge straight. Ctrl places freely. Esc stops.");
+        return QObject::tr("Click the next corner, Enter to finish.");
+    return QObject::tr("Click the corners of the deck or porch.");
 }
 
-// The tooltip of the tool strip button.
-QString DeckTool::tooltipText()
+// The longer help shown in the tool's tooltip.
+QString DeckTool::tooltip() const
 {
-    return QObject::tr("Deck: click the corners of a deck, porch or terrace outside the walls, then click the first corner again");
+    return QObject::tr("Click each corner of a deck, porch or terrace outside the walls, then click the first corner or "
+                       "press Enter to add the deck. Backspace takes back a corner. Shift keeps an edge straight. Ctrl "
+                       "places freely. Esc stops.");
 }
 
 // Starts with no outline.

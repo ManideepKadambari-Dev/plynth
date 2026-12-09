@@ -152,10 +152,16 @@ void LightStripEditor::reset()
 QString LightStripTool::hint() const
 {
     if (!draft_.empty())
-        return QObject::tr("Click the next point. Enter, a right click or a click on the last point ends the strip. "
-                           "Ctrl places freely. Esc stops.");
-    return QObject::tr("Click along a ceiling edge, cabinet, shelf or wall to draw a light strip, or click a stair for "
-                       "step lights. Drag a strip or its points to move them, Delete removes it.");
+        return QObject::tr("Click the next point, Enter to finish.");
+    return QObject::tr("Click along an edge to draw a light strip.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString LightStripTool::tooltip() const
+{
+    return QObject::tr("Click along a ceiling edge, cabinet, shelf or wall to draw a light strip, or click a stair for step "
+                       "lights. Enter, a right click or a click on the last point ends the strip. Drag a strip or its points "
+                       "to move them, Delete removes it. Ctrl places freely. Esc stops.");
 }
 
 // Drops the line and any drag when another tool takes over.

@@ -21,6 +21,12 @@ namespace plynth::app {
 // The status bar hint for this tool.
 QString FurnitureTool::hint() const
 {
+    return QObject::tr("Click to place furniture.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString FurnitureTool::tooltip() const
+{
     return QObject::tr("Click to place furniture. Hover an asset to see it.");
 }
 

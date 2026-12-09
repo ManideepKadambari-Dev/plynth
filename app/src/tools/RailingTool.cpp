@@ -190,11 +190,17 @@ void RailingEditor::reset()
 QString RailingTool::hint() const
 {
     if (!draft_.empty())
-        return QObject::tr("Click the next point. Enter, a right click or a click on the last point ends the railing, "
-                           "a click on the first point closes it. Ctrl places freely. Esc stops.");
-    return QObject::tr("Click along a balcony, terrace or porch edge to draw a railing, or click a deck for railings "
-                       "along its open edges. Ctrl click on a deck starts a line there. Drag a railing or its points to move them, "
-                       "Delete removes it.");
+        return QObject::tr("Click the next point, Enter to finish.");
+    return QObject::tr("Click along an edge to draw a railing.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString RailingTool::tooltip() const
+{
+    return QObject::tr("Click along a balcony, terrace or porch edge to draw a railing, or click a deck for railings along "
+                       "its open edges. Ctrl click on a deck starts a line there. Enter, a right click or a click on the "
+                       "last point ends the railing, a click on the first point closes it. Drag a railing or its points to "
+                       "move them, Delete removes it. Ctrl places freely. Esc stops.");
 }
 
 // Drops the line and any drag when another tool takes over.

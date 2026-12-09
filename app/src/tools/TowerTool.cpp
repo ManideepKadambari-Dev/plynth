@@ -52,9 +52,14 @@ int steppedArcs(int arcs, bool up)
 // The status bar hint for this tool.
 QString TowerTool::hint() const
 {
-    return QObject::tr("Press at the centre of a round tower and drag out its radius. + and - change the number of "
-                       "curved walls (%1). Ctrl places freely.")
-        .arg(arcs_);
+    return QObject::tr("Drag out a round tower from its centre. Walls: %1").arg(arcs_);
+}
+
+// The longer help shown in the tool's tooltip.
+QString TowerTool::tooltip() const
+{
+    return QObject::tr("Press at the centre of a round tower and drag out its radius. + and - change the number of curved "
+                       "walls. Ctrl places freely.");
 }
 
 // Drops a drag when another tool takes over.

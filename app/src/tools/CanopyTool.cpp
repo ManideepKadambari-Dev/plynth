@@ -194,6 +194,12 @@ void CanopyEditor::paintHandles(QPainter& painter, bool hover) const
 // The status bar hint for this tool.
 QString CanopyTool::hint() const
 {
+    return QObject::tr("Click the corners of the canopy, Enter to finish.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString CanopyTool::tooltip() const
+{
     return QObject::tr("Click the corners of the canopy, then click the first corner or press Enter and pick the roof type. "
                        "Backspace takes back a corner. Shift keeps it straight, Ctrl places freely. Esc stops.");
 }

@@ -48,7 +48,10 @@ public:
     virtual ~Tool() = default;
 
     virtual ToolId id() const = 0;
+    // One short sentence for the status bar, the main action first.
     virtual QString hint() const = 0;
+    // The longer help shown in the tool's tooltip.
+    virtual QString tooltip() const = 0;
     virtual Qt::CursorShape cursor() const { return Qt::CrossCursor; }
 
     virtual void activate() {}

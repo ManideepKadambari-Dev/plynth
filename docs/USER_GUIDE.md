@@ -235,7 +235,7 @@ An opening is a cut through a wall: a door, a window, or a plain opening with no
 
 If the opening would not fit where the outline is, the outline is dashed and the status bar says why, for example "The opening overlaps o1 on wall w2." A click then does nothing. Move along the wall until the outline is solid.
 
-The status bar hint reads "Click a wall to add an opening. Ctrl places freely. The wall view sets the height."
+The status bar hint reads "Click a wall to add an opening." Hold **Ctrl** to place it freely. The wall view sets the height.
 
 You can also add an opening from the wall view. Press O, then click on the wall face. See "The wall view".
 
@@ -320,7 +320,7 @@ The plan sets where an opening is along the floor, the wall view sets how high a
 
 Furniture comes from the library, so import some models first. See "The assets catalog". You need a library folder, a plan image and a scale.
 
-1. Press **P**, or click the Furniture tool. The hint reads "Click to place furniture. Hover an asset to see it."
+1. Press **P**, or click the Furniture tool. The hint reads "Click to place furniture."
 2. Click on the plan where you want the item. A small amber cross marks the spot, and the picker opens next to it.
 3. In the picker, pick from the lists, left to right. Each list opens to the right of the one before, or to the left when the window edge is near.
 4. Click an asset. It is placed at the cross, selected, and the picker closes.

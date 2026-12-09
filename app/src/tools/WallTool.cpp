@@ -18,7 +18,14 @@ namespace plynth::app {
 // The status bar hint for this tool.
 QString WallTool::hint() const
 {
-    return QObject::tr("Click to place points. Points line up with nearby points. Shift keeps it straight. Ctrl places freely. Esc stops.");
+    return QObject::tr("Click to place wall points, Esc stops.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString WallTool::tooltip() const
+{
+    return QObject::tr("Click to place points. Points line up with nearby points. Shift keeps it straight. Ctrl places "
+                       "freely. Esc stops.");
 }
 
 // Starts with no chain.

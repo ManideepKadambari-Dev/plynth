@@ -21,6 +21,12 @@ namespace plynth::app {
 // The status bar hint for this tool.
 QString CornerWindowTool::hint() const
 {
+    return QObject::tr("Click a wall corner to add a corner window.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString CornerWindowTool::tooltip() const
+{
     return QObject::tr("Click a corner where two walls meet to put a corner window there.");
 }
 

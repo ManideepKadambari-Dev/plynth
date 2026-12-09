@@ -42,6 +42,7 @@ public:
 
     ToolId id() const override { return ToolId::Light; }
     QString hint() const override;
+    QString tooltip() const override;
 
     void deactivate() override;
     void mousePressed(const ToolMouse& mouse) override;

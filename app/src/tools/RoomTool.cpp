@@ -25,6 +25,12 @@ QString fromCore(std::string_view text)
 // The status bar hint for this tool.
 QString RoomTool::hint() const
 {
+    return QObject::tr("Click inside closed walls to make a room.");
+}
+
+// The longer help shown in the tool's tooltip.
+QString RoomTool::tooltip() const
+{
     return QObject::tr("Click inside a closed area to make a room, or inside a room to change its type.");
 }
 

@@ -260,13 +260,14 @@ void StairEditor::paintHandles(QPainter& painter, bool hover) const
 // The status bar hint for this tool.
 QString StairTool::hint() const
 {
-    return QObject::tr("Click the bottom step and drag toward the top, onto a deck for outside steps. Alt turns freely. Esc stops.");
+    return QObject::tr("Drag from the bottom step toward the top.");
 }
 
-// The tooltip of the tool strip button.
-QString StairTool::tooltipText()
+// The longer help shown in the tool's tooltip.
+QString StairTool::tooltip() const
 {
-    return QObject::tr("Stair: click the bottom step and drag toward the top, then pick the type or outside steps");
+    return QObject::tr("Click the bottom step and drag toward the top, onto a deck for outside steps, then pick the type or "
+                       "outside steps. Alt turns freely. Esc stops.");
 }
 
 // Starts with nothing being dragged.
