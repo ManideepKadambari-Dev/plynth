@@ -952,6 +952,15 @@ void MainWindow::makeBottomPanel()
         saveBottomPanel();
     });
     connect(bottomPanel_, &BottomPanel::tabChanged, this, &MainWindow::saveBottomPanel);
+    // The status bar's toggles show which tab of the panel is open.
+    const auto syncToggles = [this]() {
+        const bool open = bottomPanel_->isOpen();
+        statusBar_->setTerminalOpen(open && bottomPanel_->tab() == BottomPanel::Tab::Terminal);
+        statusBar_->setProblemsOpen(open && bottomPanel_->tab() == BottomPanel::Tab::Problems);
+    };
+    connect(bottomPanel_, &BottomPanel::openChanged, this, syncToggles);
+    connect(bottomPanel_, &BottomPanel::tabChanged, this, syncToggles);
+    syncToggles();
     connect(bottomSplitter_, &QSplitter::splitterMoved, this, [this]() {
         if (bottomPanel_->isOpen())
             bottomPanelTimer_->start();
