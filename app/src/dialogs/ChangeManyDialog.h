@@ -4,7 +4,7 @@
 #include <plynth/core/Selection.h>
 #include <plynth/core/Status.h>
 
-#include <QDialog>
+#include "widgets/DialogFrame.h"
 
 #include <functional>
 #include <memory>
@@ -25,13 +25,14 @@ class Document;
 
 namespace plynth::app {
 
+class InspectorSection;
 class LibraryHost;
 
 // Edit > Change many: picks walls, openings, items or rooms by floor, room, side of the house, type or asset, shows
 // how many match, and changes all of them as one undo step (BulkChangeCommand). Only a ticked change is applied.
-// Walls and rooms also take the texture placement of their surfaces. The plan changes only through the command
-// handed to the runner.
-class ChangeManyDialog : public QDialog {
+// Walls and rooms also take the texture placement of their surfaces, in a section that starts folded. The plan
+// changes only through the command handed to the runner.
+class ChangeManyDialog : public DialogFrame {
     Q_OBJECT
 public:
     using Runner = std::function<plynth::Status(std::unique_ptr<plynth::Command>)>;
@@ -49,6 +50,7 @@ private:
     struct ChangeRow {
         QCheckBox* use = nullptr;
         QWidget* editor = nullptr;
+        QWidget* line = nullptr;
     };
 
     // The texture placement rows of the wall and room pages, with the two offset boxes.
@@ -64,6 +66,7 @@ private:
 
     QWidget* makePage(QVBoxLayout** layoutOut);
     TextureRows addTextureRows(QVBoxLayout* page, bool wall);
+    void say(const QString& text, bool refused = false);
     void readTextureRows(const TextureRows& rows, plynth::PartChange& change) const;
     ChangeRow addChangeRow(QVBoxLayout* page, const QString& name, QWidget* editor, const QString& tip);
     QDoubleSpinBox* makeSpin(double min, double max, double value, const QString& tip);

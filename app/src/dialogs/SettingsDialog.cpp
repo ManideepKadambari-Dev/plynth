@@ -1,18 +1,21 @@
 #include "SettingsDialog.h"
 
+#include "dialogs/DialogParts.h"
+#include "dialogs/Prompts.h"
+#include "theme/Icons.h"
 #include "theme/Theme.h"
+#include "widgets/InspectorSection.h"
 
 #include <plynth/core/AgentFiles.h>
 
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QMessageBox>
-#include <QPainter>
+#include <QListWidget>
 #include <QPushButton>
 #include <QSizePolicy>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 
 #include <filesystem>
@@ -42,79 +45,81 @@ QString fromCore(const std::string& text)
 
 }
 
-// Builds the window: the coding assistant section with its text, its button and the line for the result.
+// Builds the window: the side list of sections, the page of each and the Done button.
 SettingsDialog::SettingsDialog(QWidget* parent)
-    : QDialog(parent, Qt::Dialog | Qt::MSWindowsFixedSizeDialogHint)
+    : DialogFrame(tr("Settings"), tr("How Plynth works on this computer. Every change is saved at once."), parent, true)
 {
     const Theme& t = Theme::instance();
-    setWindowTitle(tr("Settings"));
     setModal(true);
-    setMinimumWidth(t.unit() * 140);
     lastFolder_ = QDir::homePath();
-
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(t.dialogMargin(), t.dialogMargin(), t.dialogMargin(), t.dialogMargin());
-    layout->setSpacing(t.unit() * 2);
-
-    auto* title = new QLabel(tr("Settings"), this);
-    title->setFont(t.uiFont(t.sizeLarge(), QFont::DemiBold));
-    title->setStyleSheet(QStringLiteral("color: %1;").arg(t.text().name()));
-    layout->addWidget(title);
-    layout->addSpacing(t.unit() * 2);
-
-    auto* heading = new QLabel(tr("Coding assistant"), this);
-    heading->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-    heading->setStyleSheet(QStringLiteral("color: %1;").arg(t.text().name()));
-    layout->addWidget(heading);
-
-    auto* intro = new QLabel(tr("Give a coding assistant you run yourself the steps to make a Plynth project from a "
-                                "plan image. Choose the skills folder that your assistant's documentation names."),
-                             this);
-    intro->setTextFormat(Qt::PlainText);
-    intro->setWordWrap(true);
-    intro->setFont(t.uiFont(t.sizeNormal()));
-    intro->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    intro->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    layout->addWidget(intro);
 
     auto* row = new QHBoxLayout();
     row->setContentsMargins(0, 0, 0, 0);
-    setUp_ = new QPushButton(tr("Set up my coding assistant..."), this);
-    setUp_->setToolTip(tr("Choose the skills folder of your coding assistant. Plynth writes plynth\\SKILL.md in it"));
+    row->setSpacing(t.sectionGap());
+    sections_ = new QListWidget(this);
+    sections_->setStyle(t.controlStyle());
+    sections_->setFont(t.font(TextRole::Label));
+    sections_->setIconSize(QSize(t.iconSizeSmall(), t.iconSizeSmall()));
+    sections_->setFixedWidth(t.helpListWidth());
+    sections_->setToolTip(tr("The sections of the settings. Up and Down move between them"));
+    row->addWidget(sections_);
+    pages_ = new QStackedWidget(this);
+    row->addWidget(pages_, 1);
+    content()->addLayout(row, 1);
+
+    QWidget* assistant = addSection("terminal", tr("Coding assistant"), tr("Set up a coding assistant you run yourself"));
+    auto* assistantColumn = new QVBoxLayout(assistant);
+    assistantColumn->setContentsMargins(0, 0, 0, 0);
+    assistantColumn->addWidget(buildAssistantPage());
+    assistantColumn->addStretch(1);
+
+    connect(sections_, &QListWidget::currentRowChanged, pages_, &QStackedWidget::setCurrentIndex);
+    sections_->setCurrentRow(0);
+
+    setMainAction(tr("Done"))->setToolTip(tr("Close the settings (Enter)"));
+    resize(width(), t.rowHeight() * 13);
+    setMinimumWidth(width());
+}
+
+// Adds a section to the side list and returns its empty page.
+QWidget* SettingsDialog::addSection(std::string_view iconName, const QString& name, const QString& tip)
+{
+    auto* item = new QListWidgetItem(icon(iconName), name, sections_);
+    item->setToolTip(tip);
+    auto* page = new QWidget(pages_);
+    pages_->addWidget(page);
+    return page;
+}
+
+// The coding assistant section: what it does, its one button and the line for the result.
+QWidget* SettingsDialog::buildAssistantPage()
+{
+    const Theme& t = Theme::instance();
+    auto* section = new InspectorSection(tr("Coding assistant"), this);
+    section->addWide(parts::hint(tr("Give a coding assistant you run yourself the steps to make a Plynth project from a "
+                                    "plan image. Choose the skills folder that your assistant's documentation names."),
+                                 TextRole::Body, this));
+
+    auto* line = new QWidget(this);
+    auto* lineRow = new QHBoxLayout(line);
+    lineRow->setContentsMargins(0, t.unit(), 0, 0);
+    setUp_ = parts::button(tr("Set up my coding assistant..."), Role::Secondary,
+                           tr("Choose the skills folder of your coding assistant. Plynth writes plynth\\SKILL.md in it"),
+                           line);
     connect(setUp_, &QPushButton::clicked, this, &SettingsDialog::chooseSkillsFolder);
-    row->addWidget(setUp_);
-    row->addStretch(1);
-    layout->addLayout(row);
+    lineRow->addWidget(setUp_);
+    lineRow->addStretch(1);
+    section->addWide(line);
 
     result_ = new QLabel(this);
     result_->setTextFormat(Qt::RichText);
     result_->setWordWrap(true);
-    result_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(result_, TextRole::Body);
     result_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     result_->setToolTip(tr("What the last set up did, or why it could not"));
     result_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    result_->hide();
-    layout->addWidget(result_);
-
-    auto* buttons = new QDialogButtonBox(this);
-    QPushButton* close = buttons->addButton(tr("Close"), QDialogButtonBox::RejectRole);
-    close->setToolTip(tr("Close the settings"));
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    layout->addSpacing(t.unit() * 2);
-    layout->addWidget(buttons);
-    adjustSize();
-}
-
-// Paints the Raised panel with the theme's border and corner radius.
-void SettingsDialog::paintEvent(QPaintEvent*)
-{
-    const Theme& t = Theme::instance();
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    p.fillRect(rect(), t.ground());
-    p.setPen(t.divider());
-    p.setBrush(t.raised());
-    p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), t.radius(), t.radius());
+    section->addWide(result_);
+    return section;
 }
 
 // Asks for the skills folder, then writes the skill file there.
@@ -152,31 +157,20 @@ bool SettingsDialog::installInto(const QString& skillsFolder, bool askBeforeRepl
 // Asks whether to replace the skill file that is there. True when the user chose Replace.
 bool SettingsDialog::askReplace(const QString& file)
 {
-    QMessageBox box(this);
-    box.setIcon(QMessageBox::NoIcon);
-    box.setTextFormat(Qt::PlainText);
-    box.setWindowTitle(tr("Replace the skill file"));
-    box.setText(tr("%1 is there already. Replace it with the one from this version of Plynth? Changes made to it "
-                   "are lost.")
-                    .arg(file));
-    QPushButton* replace = box.addButton(tr("Replace"), QMessageBox::DestructiveRole);
-    QPushButton* keep = box.addButton(tr("Keep"), QMessageBox::RejectRole);
-    replace->setToolTip(tr("Write the skill file of this version over the one that is there"));
-    keep->setToolTip(tr("Leave the skill file as it is"));
-    box.setDefaultButton(keep);
-    box.setEscapeButton(keep);
-    box.exec();
-    return box.clickedButton() == replace;
+    return parts::confirmDanger(this, tr("Replace the skill file"),
+                                tr("%1 is there already. Replace it with the one from this version of Plynth? Changes "
+                                   "made to it are lost.")
+                                    .arg(file),
+                                tr("Replace"), tr("Write the skill file of this version over the one that is there"),
+                                tr("Keep"));
 }
 
-// Shows the result under the button: in the text color when it worked or kept the file, in amber when refused.
+// Shows the result under the button: in the text colour when it worked or kept the file, in the danger colour
+// when it was refused.
 void SettingsDialog::showResult(const QString& text, bool refused)
 {
-    const Theme& t = Theme::instance();
-    result_->setStyleSheet(QStringLiteral("color: %1;").arg((refused ? t.signalAmber() : t.text()).name()));
-    result_->setText(t.withMonoPaths(text));
-    result_->show();
-    adjustSize();
+    Theme::setTone(result_, refused ? Tone::Danger : Tone::Neutral);
+    result_->setText(Theme::instance().withMonoPaths(text));
 }
 
 }

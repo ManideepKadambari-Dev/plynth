@@ -1,16 +1,20 @@
 #include "UpdateDialog.h"
 
 #include "UpdateController.h"
+#include "dialogs/DialogParts.h"
 #include "theme/Theme.h"
+#include "widgets/InspectorSection.h"
+#include "widgets/ProgressLine.h"
 
 #include <plynth/core/Update.h>
 
 #include <QCoreApplication>
 #include <QDesktopServices>
-#include <QHBoxLayout>
 #include <QLabel>
-#include <QProgressBar>
 #include <QPushButton>
+#include <QSizePolicy>
+#include <QStackedWidget>
+#include <QStringList>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -20,8 +24,6 @@ namespace plynth::app {
 
 namespace {
 
-constexpr int kDialogWidth = 560;
-constexpr int kMinWidth = 360;
 constexpr double kMegabyte = 1024.0 * 1024.0;
 
 // A size in megabytes with one decimal.
@@ -38,84 +40,92 @@ QString speedText(long long bytesPerSecond)
     return QCoreApplication::translate("UpdateDialog", "%1 KB/s").arg(std::max<long long>(1, bytesPerSecond / 1024));
 }
 
-// Makes a wrapped plain text label with a font and a color.
-QLabel* textLabel(const QFont& font, const QColor& color, QWidget* parent)
+// A value of the release rows, in the mono font.
+QLabel* valueLabel(const QString& tip, QWidget* parent)
 {
-    auto* label = new QLabel(parent);
-    label->setTextFormat(Qt::PlainText);
-    label->setWordWrap(true);
-    label->setFont(font);
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
+    QLabel* label = parts::text(QString(), TextRole::Mono, parent);
+    label->setWordWrap(false);
+    label->setToolTip(tip);
     return label;
 }
 
+// Lets a widget keep its place while hidden, so the rows under it never move.
+void keepPlace(QWidget* widget)
+{
+    QSizePolicy policy = widget->sizePolicy();
+    policy.setRetainSizeWhenHidden(true);
+    widget->setSizePolicy(policy);
 }
 
-// Builds the labels, the progress bar and the buttons, then shows the controller's state.
-UpdateDialog::UpdateDialog(UpdateController& updates, QWidget* parent) : QDialog(parent), updates_(updates)
+}
+
+// Builds the headline, the release rows, the progress line and the buttons, then shows the controller's state.
+UpdateDialog::UpdateDialog(UpdateController& updates, QWidget* parent)
+    : DialogFrame(tr("Update Plynth"),
+                  tr("Updates are downloaded, checked against their signature and installed only when you ask."), parent),
+      updates_(updates)
 {
     const Theme& t = Theme::instance();
-    setWindowTitle(tr("Update Plynth"));
     setModal(false);
 
-    auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(t.dialogMargin(), t.dialogMargin(), t.dialogMargin(), t.dialogMargin());
-    outer->setSpacing(t.unit() * 3);
+    headline_ = parts::text(QString(), TextRole::Heading, this);
+    content()->addWidget(headline_);
+    body_ = parts::text(QString(), TextRole::Body, this);
+    body_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    body_->setMinimumHeight(t.textStyle(TextRole::Body).lineHeight * 2);
+    content()->addWidget(body_);
 
-    title_ = textLabel(t.uiFont(t.sizeLarge(), QFont::DemiBold), t.text(), this);
-    outer->addWidget(title_);
-    versions_ = textLabel(t.monoFont(t.sizeNormal()), t.text(), this);
-    outer->addWidget(versions_);
-    body_ = textLabel(t.uiFont(t.sizeNormal()), t.text(), this);
-    outer->addWidget(body_);
-    warnings_ = textLabel(t.uiFont(t.sizeSmall()), t.muted(), this);
-    outer->addWidget(warnings_);
-
-    bar_ = new QProgressBar(this);
-    bar_->setTextVisible(false);
-    bar_->setFixedHeight(t.unit() * 2);
-    bar_->setStyleSheet(QStringLiteral("QProgressBar { background: %1; border: none; border-radius: %3px; }"
-                                       "QProgressBar::chunk { background: %2; border-radius: %3px; }")
-                            .arg(t.ground().name(), t.signalBlue().name())
-                            .arg(t.radius() / 2));
-    outer->addWidget(bar_);
-    progress_ = textLabel(t.monoFont(t.sizeSmall()), t.muted(), this);
-    outer->addWidget(progress_);
-
-    note_ = textLabel(t.uiFont(t.sizeSmall()), t.muted(), this);
-    note_->setText(tr("Plynth closes while the installer runs and opens again at Home. Settings, libraries and "
-                      "projects are kept."));
-    outer->addWidget(note_);
-    problem_ = textLabel(t.uiFont(t.sizeNormal()), t.signalAmber(), this);
-    outer->addWidget(problem_);
-    outer->addStretch(1);
-
-    auto* buttons = new QHBoxLayout();
-    buttons->setSpacing(t.unit() * 3);
-    releases_ = new QPushButton(tr("Open Releases page"), this);
-    releases_->setToolTip(tr("Open the Plynth Releases page on GitHub in your browser"));
-    releases_->setAutoDefault(false);
+    auto* release = new InspectorSection(tr("Release"), this);
+    current_ = valueLabel(tr("The version of Plynth that runs now"), this);
+    release->addRow(tr("This version"), current_);
+    next_ = valueLabel(tr("The newest signed release"), this);
+    release->addRow(tr("New version"), next_);
+    size_ = valueLabel(tr("The size of the installer, known once the download starts"), this);
+    release->addRow(tr("Size"), size_);
+    releases_ = parts::button(tr("Open release page"), Role::Link,
+                              tr("Read what is new on the Plynth Releases page on GitHub, in your browser"), this);
+    releases_->setCursor(Qt::PointingHandCursor);
     connect(releases_, &QPushButton::clicked, this, &UpdateDialog::openReleases);
-    buttons->addWidget(releases_);
-    buttons->addStretch(1);
-    secondary_ = new QPushButton(this);
-    secondary_->setAutoDefault(false);
-    connect(secondary_, &QPushButton::clicked, this, &UpdateDialog::secondaryPressed);
-    buttons->addWidget(secondary_);
-    primary_ = new QPushButton(this);
-    primary_->setDefault(true);
-    connect(primary_, &QPushButton::clicked, this, &UpdateDialog::primaryPressed);
-    buttons->addWidget(primary_);
-    outer->addLayout(buttons);
+    release->addRow(tr("Release notes"), releases_);
+    content()->addWidget(release);
 
-    const int room = parent != nullptr ? parent->width() - t.dialogMargin() * 2 : kDialogWidth;
-    setFixedWidth(std::max(kMinWidth, std::min(kDialogWidth, room)));
+    // A problem and the progress share one place, so the line never moves or pops up elsewhere.
+    status_ = new QStackedWidget(this);
+    problem_ = parts::text(QString(), TextRole::Body, status_);
+    problem_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    problem_->setMinimumHeight(t.textStyle(TextRole::Body).lineHeight * 2);
+    problem_->setToolTip(tr("Why the last step did not go through"));
+    Theme::setTone(problem_, Tone::Danger);
+    status_->addWidget(problem_);
+    progress_ = new ProgressLine(status_);
+    status_->addWidget(progress_);
+    status_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    content()->addWidget(status_);
+
+    warnings_ = parts::hint(QString(), TextRole::Small, this);
+    warnings_->setToolTip(tr("Releases that were skipped and why"));
+    content()->addWidget(warnings_);
+    note_ = parts::hint(tr("Plynth closes while the installer runs and opens again at Home. Settings, libraries and "
+                           "projects are kept."),
+                        TextRole::Small, this);
+    keepPlace(note_);
+    content()->addWidget(note_);
+    content()->addStretch(1);
+
+    secondary_ = setCancel();
+    disconnect(secondary_, &QPushButton::clicked, this, &QDialog::reject);
+    connect(secondary_, &QPushButton::clicked, this, &UpdateDialog::secondaryPressed);
+    keepPlace(secondary_);
+    primary_ = setMainAction(tr("Close"));
+    disconnect(primary_, &QPushButton::clicked, this, &QDialog::accept);
+    connect(primary_, &QPushButton::clicked, this, &UpdateDialog::primaryPressed);
 
     connect(&updates_, &UpdateController::changed, this, &UpdateDialog::refresh);
     refresh();
+    parts::fitHeight(this);
 }
 
-// Fills the labels and the buttons for the controller's state.
+// Fills the labels, the progress line and the buttons for the controller's state.
 void UpdateDialog::refresh()
 {
     using State = UpdateController::State;
@@ -130,23 +140,24 @@ void UpdateDialog::refresh()
     QString primary;
     QString primaryTip;
     QString secondary = tr("Close");
-    QString secondaryTip = tr("Close this window. A download goes on, and Help, Update shows it again");
+    QString secondaryTip = tr("Close this window (Esc). A download goes on, and Help, Update shows it again");
     bool showNote = false;
-    bool showBar = false;
     bool showReleases = false;
+    // The step of the progress line; empty when nothing runs.
+    QString step;
+    int percent = -1;
 
     switch (state) {
     case State::Idle:
         title = tr("No update is known");
         body = tr("Check for updates asks GitHub for the newest signed release.");
         primary = tr("Check for updates");
-        primaryTip = tr("Ask GitHub for the newest signed release now");
+        primaryTip = tr("Ask GitHub for the newest signed release now (Enter)");
         break;
     case State::Checking:
         title = tr("Checking for updates");
         body = tr("Asking GitHub for the newest signed release.");
-        secondary = tr("Cancel");
-        secondaryTip = tr("Stop the check");
+        step = tr("Asking GitHub");
         break;
     case State::UpToDate:
         title = tr("Plynth is up to date");
@@ -156,31 +167,37 @@ void UpdateDialog::refresh()
         title = tr("The check failed");
         problem = updates_.message();
         primary = tr("Check again");
-        primaryTip = tr("Ask GitHub for the newest signed release again");
+        primaryTip = tr("Ask GitHub for the newest signed release again (Enter)");
         break;
     case State::Offer:
         title = tr("Plynth %1 is available").arg(next);
         body = (updates_.offer() && updates_.offer()->earlyPreview ? tr("This is an early preview. ") : QString()) +
                tr("Update downloads the installer and checks its signature. You can keep working while it downloads.");
         primary = tr("Update");
-        primaryTip = tr("Download and verify the installer of Plynth %1").arg(next);
+        primaryTip = tr("Download and verify the installer of Plynth %1 (Enter)").arg(next);
         showNote = true;
         showReleases = true;
         break;
-    case State::Downloading:
+    case State::Downloading: {
         title = tr("Downloading Plynth %1").arg(next);
         body = tr("You can keep working. The installer runs only when its signature is verified.");
-        secondary = tr("Cancel");
-        secondaryTip = tr("Stop the download. Nothing is installed");
         showNote = true;
-        showBar = true;
+        const long long done = updates_.downloaded();
+        step = total > 0 ? tr("%1 of %2 MB").arg(megabytes(done), megabytes(total)) : tr("%1 MB").arg(megabytes(done));
+        if (updates_.downloadSpeed() > 0)
+            step += QStringLiteral(", ") + speedText(updates_.downloadSpeed());
+        if (!updates_.downloadSource().isEmpty())
+            step += QStringLiteral(", ") + tr("from %1").arg(updates_.downloadSource());
+        if (total > 0)
+            percent = static_cast<int>(std::clamp<long long>(done * 100 / total, 0, 100));
         break;
+    }
     case State::Verified:
         title = tr("Ready to install Plynth %1").arg(next);
         body = tr("The installer is downloaded and its signature is verified.");
         problem = updates_.message();
         primary = tr("Install now");
-        primaryTip = tr("Ask about unsaved changes, start the installer and close Plynth");
+        primaryTip = tr("Ask about unsaved changes, start the installer and close Plynth (Enter)");
         secondary = tr("Cancel");
         secondaryTip = tr("Let the installer go. Nothing is installed");
         showNote = true;
@@ -190,12 +207,12 @@ void UpdateDialog::refresh()
         problem = updates_.message();
         if (updates_.hasInstaller()) {
             primary = tr("Install now");
-            primaryTip = tr("Check again and start the installer when nothing is busy");
+            primaryTip = tr("Check again and start the installer when nothing is busy (Enter)");
             secondary = tr("Cancel");
             secondaryTip = tr("Let the installer go. Nothing is installed");
         } else {
             primary = tr("Try again");
-            primaryTip = tr("Check again and start the download when nothing is busy");
+            primaryTip = tr("Check again and start the download when nothing is busy (Enter)");
         }
         showNote = true;
         break;
@@ -204,12 +221,11 @@ void UpdateDialog::refresh()
         problem = updates_.message();
         body = tr("Nothing was installed.");
         primary = tr("Try again");
-        primaryTip = tr("Check and download again");
+        primaryTip = tr("Check and download again (Enter)");
         break;
     case State::Starting:
         title = tr("Starting the installer");
         body = tr("Plynth closes now and opens again at Home when the installer is done.");
-        secondary.clear();
         break;
     case State::NotInstalled:
         title = tr("This copy cannot update itself");
@@ -219,56 +235,53 @@ void UpdateDialog::refresh()
         break;
     }
 
-    title_->setText(title);
-    QString versions;
-    if (!next.isEmpty() && state != State::NotInstalled)
-        versions = tr("This version %1    New version %2").arg(current, next);
-    if (total > 0 && !versions.isEmpty())
-        versions += tr("    Size %1 MB").arg(megabytes(total));
-    versions_->setText(versions);
-    versions_->setVisible(!versions.isEmpty());
+    headline_->setText(title);
     body_->setText(body);
-    body_->setVisible(!body.isEmpty());
+    const bool offered = !next.isEmpty() && state != State::NotInstalled;
+    current_->setText(current);
+    next_->setText(offered ? next : tr("None known"));
+    size_->setText(offered && total > 0 ? tr("%1 MB").arg(megabytes(total)) : tr("Not known yet"));
+    releases_->setEnabled(showReleases);
+
     const QStringList warnings = updates_.warnings();
-    warnings_->setText(warnings.join(QLatin1Char('\n')));
-    warnings_->setVisible(!warnings.isEmpty() && state != State::NotInstalled);
+    const bool showWarnings = !warnings.isEmpty() && state != State::NotInstalled;
+    warnings_->setText(showWarnings ? warnings.join(QLatin1Char('\n')) : QString());
+    warnings_->setVisible(showWarnings);
 
-    bar_->setVisible(showBar);
-    progress_->setVisible(showBar);
-    if (showBar) {
-        QString text;
-        if (total > 0) {
-            bar_->setRange(0, 1000);
-            bar_->setValue(static_cast<int>(std::min<long long>(1000, updates_.downloaded() * 1000 / total)));
-            text = tr("%1 of %2 MB").arg(megabytes(updates_.downloaded()), megabytes(total));
-        } else {
-            bar_->setRange(0, 0);
-            text = tr("%1 MB").arg(megabytes(updates_.downloaded()));
+    const bool runs = !step.isEmpty();
+    if (runs) {
+        if (!lineRuns_) {
+            progress_->start(state == State::Checking ? tr("Check") : tr("Download"));
+            progress_->setCancel([this]() { updates_.cancel(); });
         }
-        if (updates_.downloadSpeed() > 0)
-            text += QStringLiteral("    ") + speedText(updates_.downloadSpeed());
-        if (!updates_.downloadSource().isEmpty())
-            text += tr("    from %1").arg(updates_.downloadSource());
-        progress_->setText(text);
+        progress_->setStep(step, 0, 0, percent);
+        status_->setCurrentWidget(progress_);
+    } else {
+        if (lineRuns_)
+            progress_->finish();
+        problem_->setText(problem);
+        status_->setCurrentWidget(problem_);
     }
+    lineRuns_ = runs;
     note_->setVisible(showNote);
-    problem_->setText(problem);
-    problem_->setVisible(!problem.isEmpty());
 
-    primary_->setText(primary);
-    primary_->setToolTip(primaryTip);
-    primary_->setVisible(!primary.isEmpty());
+    // The main button is always there, bottom right. A state with nothing else to do makes it Close.
+    mainCloses_ = primary.isEmpty();
+    primary_->setText(mainCloses_ ? tr("Close") : primary);
+    primary_->setToolTip(mainCloses_ ? tr("Close this window (Enter). A check or a download goes on") : primaryTip);
     secondary_->setText(secondary);
     secondary_->setToolTip(secondaryTip);
-    secondary_->setVisible(!secondary.isEmpty());
-    releases_->setVisible(showReleases);
-    adjustSize();
+    secondary_->setVisible(!mainCloses_);
 }
 
-// Sends the main button to the controller.
+// Sends the main button to the controller, or hides the window when the state has nothing else to press.
 void UpdateDialog::primaryPressed()
 {
     using State = UpdateController::State;
+    if (mainCloses_) {
+        hide();
+        return;
+    }
     switch (updates_.state()) {
     case State::Idle:
     case State::CheckFailed:
@@ -292,7 +305,7 @@ void UpdateDialog::primaryPressed()
     }
 }
 
-// Cancel stops the work. Close only hides the window, so a download goes on.
+// Cancel lets a verified installer go. Close only hides the window, so a download goes on.
 void UpdateDialog::secondaryPressed()
 {
     using State = UpdateController::State;

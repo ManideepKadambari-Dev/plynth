@@ -4,7 +4,7 @@
 #include <plynth/core/Status.h>
 #include <plynth/core/Styles.h>
 
-#include <QDialog>
+#include "widgets/DialogFrame.h"
 
 #include <functional>
 #include <memory>
@@ -26,7 +26,7 @@ class LibraryHost;
 // it to the whole project as one undo step (with the choice to keep what single objects name themselves), saves the
 // project's current look as a style of the user's and removes a user style. It never edits the plan itself: the
 // project changes only through the command it hands to the runner.
-class StyleDialog : public QDialog {
+class StyleDialog : public DialogFrame {
     Q_OBJECT
 public:
     using Runner = std::function<plynth::Status(std::unique_ptr<plynth::Command>)>;
@@ -44,6 +44,7 @@ private:
     void apply();
     void saveCurrent();
     void removeChosen();
+    void say(const QString& text, bool refused = false);
     const plynth::Style* chosen() const;
     plynth::StyleEntry chosenEntry() const;
 
