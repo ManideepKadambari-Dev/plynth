@@ -1,8 +1,6 @@
 #pragma once
 
 #include "dialogs/DialogParts.h"
-#include "widgets/DialogFrame.h"
-#include "widgets/InspectorSection.h"
 
 #include <QLineEdit>
 #include <QPushButton>

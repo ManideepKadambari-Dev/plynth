@@ -1,6 +1,8 @@
 #include "StyleDialog.h"
 
 #include "catalog/LibraryHost.h"
+#include "dialogs/DialogParts.h"
+#include "dialogs/Prompts.h"
 #include "theme/Theme.h"
 
 #include <plynth/core/Document.h>
@@ -8,12 +10,9 @@
 #include <plynth/core/commands/StyleCommands.h>
 
 #include <QCheckBox>
-#include <QDialogButtonBox>
-#include <QInputDialog>
+#include <QHBoxLayout>
 #include <QLabel>
-#include <QLineEdit>
 #include <QListWidget>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QStringList>
 #include <QVBoxLayout>
@@ -89,76 +88,84 @@ QString describeSets(const plynth::Style& style)
 
 // Builds the list, the description, the keep overrides box and the buttons, then reads the styles.
 StyleDialog::StyleDialog(LibraryHost& host, plynth::Document& document, Runner runner, QWidget* parent)
-    : QDialog(parent, Qt::Dialog | Qt::MSWindowsFixedSizeDialogHint), host_(host), document_(document), runner_(std::move(runner))
+    : DialogFrame(tr("Style"),
+                  tr("A style changes the look of the whole house together: materials, trim, roof, railings and "
+                     "window frames. What a style leaves out stays as it is."),
+                  parent),
+      host_(host), document_(document), runner_(std::move(runner))
 {
     const Theme& t = Theme::instance();
-    setWindowTitle(tr("Style"));
     setModal(true);
-    setMinimumWidth(t.unit() * 130);
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(t.unit() * 5, t.unit() * 5, t.unit() * 5, t.unit() * 4);
-    layout->setSpacing(t.unit() * 3);
-
-    auto* intro = new QLabel(tr("A style changes the look of the whole house together: the default materials, the trim, "
-                                "the roof, the railings and the window frames. What a style leaves out stays as it is."),
-                             this);
-    intro->setWordWrap(true);
-    intro->setFont(t.uiFont(t.sizeNormal()));
-    layout->addWidget(intro);
-
+    auto* stylesTitle = parts::hint(tr("Styles"), TextRole::Caption, this);
+    content()->addWidget(stylesTitle);
     styles_ = new QListWidget(this);
-    styles_->setFont(t.uiFont(t.sizeNormal()));
-    styles_->setMinimumHeight(t.unit() * 36);
+    styles_->setStyle(t.controlStyle());
+    styles_->setMinimumHeight(t.rowHeight() * 5);
     styles_->setToolTip(tr("The styles that come with Plynth and the ones you saved. Choose one to see what it sets."));
-    layout->addWidget(styles_);
+    content()->addWidget(styles_, 1);
 
-    description_ = new QLabel(this);
-    description_->setWordWrap(true);
-    description_->setFont(t.uiFont(t.sizeNormal()));
+    auto* listRow = new QHBoxLayout();
+    listRow->setContentsMargins(0, 0, 0, 0);
+    listRow->addStretch(1);
+    save_ = parts::button(tr("Save current as style..."), Role::Secondary,
+                          tr("Keep the look of this project as a style of your own, to use on other projects"), this);
+    listRow->addWidget(save_);
+    content()->addLayout(listRow);
+
+    // The description keeps room for a few lines, so the rows under it stay put from one style to the next.
+    auto* about = new QWidget(this);
+    auto* aboutColumn = new QVBoxLayout(about);
+    aboutColumn->setContentsMargins(0, 0, 0, 0);
+    aboutColumn->setSpacing(t.unit());
+    auto* aboutTitle = parts::hint(tr("What it sets"), TextRole::Caption, about);
+    aboutColumn->addWidget(aboutTitle);
+    description_ = parts::text(QString(), TextRole::Body, about);
     description_->setToolTip(tr("What the chosen style is for"));
-    layout->addWidget(description_);
-
-    sets_ = new QLabel(this);
-    sets_->setWordWrap(true);
-    sets_->setTextFormat(Qt::PlainText);
-    sets_->setFont(t.monoFont(t.sizeSmall()));
-    sets_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    aboutColumn->addWidget(description_);
+    sets_ = parts::hint(QString(), TextRole::Mono, about);
     sets_->setToolTip(tr("What the chosen style puts on the project"));
-    layout->addWidget(sets_);
+    aboutColumn->addWidget(sets_);
+    aboutColumn->addStretch(1);
+    about->setMinimumHeight(t.textStyle(TextRole::Caption).lineHeight + t.textStyle(TextRole::Body).lineHeight * 2 +
+                            t.textStyle(TextRole::Mono).lineHeight * 5 + t.unit() * 3);
+    content()->addWidget(about);
 
     keepOverrides_ = new QCheckBox(tr("Keep materials set on single objects"), this);
-    keepOverrides_->setFont(t.uiFont(t.sizeNormal()));
+    keepOverrides_->setStyle(t.controlStyle());
     keepOverrides_->setToolTip(tr("Off: the style also clears the materials set on single walls, rooms, roof sections, "
                                   "stairs, decks and railings, so the whole house follows it. On: only the project "
                                   "defaults change, and a material you set on an object keeps winning there."));
-    layout->addWidget(keepOverrides_);
+    content()->addWidget(keepOverrides_);
 
-    result_ = new QLabel(this);
-    result_->setWordWrap(true);
-    result_->setFont(t.uiFont(t.sizeNormal()));
+    // The line for what the last action did is always there, so nothing moves when it shows.
+    result_ = parts::text(QString(), TextRole::Body, this);
+    result_->setMinimumHeight(t.textStyle(TextRole::Body).lineHeight);
     result_->setToolTip(tr("What the last action did"));
-    layout->addWidget(result_);
+    content()->addWidget(result_);
 
-    auto* buttons = new QDialogButtonBox(this);
-    apply_ = buttons->addButton(tr("Apply"), QDialogButtonBox::ActionRole);
-    apply_->setDefault(true);
-    apply_->setToolTip(tr("Put the chosen style on the whole project as one undo step"));
-    save_ = buttons->addButton(tr("Save current as style..."), QDialogButtonBox::ActionRole);
-    save_->setToolTip(tr("Keep the look of this project as a style of your own, to use on other projects"));
-    remove_ = buttons->addButton(tr("Remove"), QDialogButtonBox::ActionRole);
-    remove_->setToolTip(tr("Delete the chosen style of your own. The styles that come with Plynth stay"));
-    QPushButton* close = buttons->addButton(tr("Close"), QDialogButtonBox::RejectRole);
-    close->setToolTip(tr("Close this window"));
-    layout->addWidget(buttons);
+    remove_ = setDangerAction(tr("Remove"));
+    remove_->setToolTip(tr("Delete the chosen style of your own after asking. The styles that come with Plynth stay"));
+    setCancel(tr("Close"))->setToolTip(tr("Close this window (Esc)"));
+    apply_ = setMainAction(tr("Apply"));
+    apply_->setToolTip(tr("Put the chosen style on the whole project as one undo step (Enter)"));
+    disconnect(apply_, &QPushButton::clicked, this, &QDialog::accept);
 
     connect(styles_, &QListWidget::currentRowChanged, this, &StyleDialog::showChosen);
     connect(styles_, &QListWidget::itemDoubleClicked, this, &StyleDialog::apply);
     connect(apply_, &QPushButton::clicked, this, &StyleDialog::apply);
     connect(save_, &QPushButton::clicked, this, &StyleDialog::saveCurrent);
     connect(remove_, &QPushButton::clicked, this, &StyleDialog::removeChosen);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     reload();
+    parts::fitHeight(this);
+    styles_->setFocus();
+}
+
+// Shows what the last action did, in the danger colour when it was refused.
+void StyleDialog::say(const QString& text, bool refused)
+{
+    Theme::setTone(result_, refused ? Tone::Danger : Tone::Neutral);
+    result_->setText(text);
 }
 
 // Reads the style files again and fills the list, keeping the choice when it is still there.
@@ -223,10 +230,7 @@ void StyleDialog::showChosen()
     if (haveStyle) {
         const plynth::Status references = plynth::checkStyleReferences(*style);
         usable = references.ok();
-        if (!usable)
-            result_->setText(fromCore(references.message));
-        else
-            result_->clear();
+        say(usable ? QString() : fromCore(references.message), !usable);
     }
     apply_->setEnabled(usable && !document_.isReadOnly());
     remove_->setEnabled(haveStyle && !chosenEntry().sample && host_.hasLibrary());
@@ -245,22 +249,23 @@ void StyleDialog::apply()
     options.clearOverrides = !keepOverrides_->isChecked();
     const QString name = fromCore(style->name);
     const plynth::Status status = runner_(std::make_unique<plynth::ApplyStyleCommand>(*style, options));
-    result_->setText(status.ok() ? tr("Applied %1. Undo (Ctrl+Z) takes it back.").arg(name) : fromCore(status.message));
+    say(status.ok() ? tr("Applied %1. Undo (Ctrl+Z) takes it back.").arg(name) : fromCore(status.message), !status.ok());
 }
 
 // Asks for a name and a description, then saves the project's current look as a style in the library.
 void StyleDialog::saveCurrent()
 {
-    bool accepted = false;
-    const QString name = QInputDialog::getText(this, tr("Save current as style"), tr("Name of the style"), QLineEdit::Normal,
-                                               QString(), &accepted)
-                             .trimmed();
-    if (!accepted || name.isEmpty())
-        return;
-    const QString description = QInputDialog::getText(this, tr("Save current as style"), tr("What it is for (optional)"),
-                                                      QLineEdit::Normal, QString(), &accepted)
-                                    .trimmed();
-    if (!accepted)
+    parts::NamePrompt prompt;
+    prompt.title = tr("Save current as style");
+    prompt.help = tr("Keeps the look of this project as a style of your own, saved in the library.");
+    prompt.group = tr("Style");
+    prompt.label = tr("Name");
+    prompt.action = tr("Save");
+    prompt.actionTip = tr("Save the style under this name (Enter)");
+    prompt.noteLabel = tr("What it is for");
+    QString name;
+    QString description;
+    if (!parts::askName(this, prompt, &name, &description))
         return;
     const std::string id = idFromName(name);
     const std::filesystem::path samples = plynth::sampleStylesFolder();
@@ -272,11 +277,12 @@ void StyleDialog::saveCurrent()
             if (entry.style.id == id)
                 sample = entry.sample;
         if (sample) {
-            result_->setText(tr("A style that comes with Plynth already uses that name. Choose another name."));
+            say(tr("A style that comes with Plynth already uses that name. Choose another name."), true);
             return;
         }
-        if (QMessageBox::question(this, tr("Save current as style"), tr("You already have a style named %1. Replace it?").arg(fromCore(existing->name))) !=
-            QMessageBox::Yes)
+        if (!parts::confirmDanger(this, tr("Save current as style"),
+                                  tr("You already have a style named %1. Replace it?").arg(fromCore(existing->name)),
+                                  tr("Replace"), tr("Write the new style over the one with this name")))
             return;
         overwrite = true;
     }
@@ -284,14 +290,14 @@ void StyleDialog::saveCurrent()
         plynth::styleFromProject(document_.project(), id, name.toStdString(), description.toStdString());
     const plynth::Status status = plynth::saveUserStyle(user, samples, made, overwrite);
     if (!status.ok()) {
-        result_->setText(fromCore(status.message));
+        say(fromCore(status.message), true);
         return;
     }
     reload();
     for (int row = 0; row < styles_->count(); ++row)
         if (styles_->item(row)->data(kIdRole).toString().toStdString() == id)
             styles_->setCurrentRow(row);
-    result_->setText(tr("Saved the style %1.").arg(name));
+    say(tr("Saved the style %1.").arg(name));
 }
 
 // Removes the chosen user style after asking.
@@ -302,17 +308,18 @@ void StyleDialog::removeChosen()
         return;
     const QString name = fromCore(style->name);
     const std::string id = style->id;
-    if (QMessageBox::question(this, tr("Remove style"), tr("Remove the style %1? Projects that used it keep their look.").arg(name)) !=
-        QMessageBox::Yes)
+    if (!parts::confirmDanger(this, tr("Remove style"),
+                              tr("Remove the style %1? Projects that used it keep their look.").arg(name), tr("Remove"),
+                              tr("Delete this style of your own")))
         return;
     const plynth::Status status =
         plynth::removeUserStyle(plynth::libraryStylesFolder(host_.paths().root), plynth::sampleStylesFolder(), id);
     if (!status.ok()) {
-        result_->setText(fromCore(status.message));
+        say(fromCore(status.message), true);
         return;
     }
     reload();
-    result_->setText(tr("Removed the style %1.").arg(name));
+    say(tr("Removed the style %1.").arg(name));
 }
 
 // For checks only: chooses a style by id.

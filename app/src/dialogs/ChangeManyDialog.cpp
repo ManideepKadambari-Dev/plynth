@@ -1,6 +1,7 @@
 #include "ChangeManyDialog.h"
 
 #include "catalog/LibraryHost.h"
+#include "dialogs/DialogParts.h"
 #include "theme/Theme.h"
 
 #include <plynth/core/Document.h>
@@ -14,13 +15,11 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCompleter>
-#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
-#include <QFrame>
-#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QList>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QStackedWidget>
@@ -47,15 +46,14 @@ QString fromCore(std::string_view text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// A muted label for a name column.
-QLabel* makeName(const QString& text, const QString& tip, QWidget* parent)
+// The label a section made for a field, so a filter that does not apply can be greyed with its name.
+QLabel* rowLabel(InspectorSection* section, QWidget* field)
 {
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(text, parent);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    label->setToolTip(tip);
-    return label;
+    const QList<QLabel*> labels = section->findChildren<QLabel*>();
+    for (QLabel* label : labels)
+        if (label->buddy() == field)
+            return label;
+    return nullptr;
 }
 
 // The name of the parts of a kind, as a count text.
@@ -74,23 +72,14 @@ QString countPhrase(plynth::SelectKind kind, int count)
 
 // Builds the filter rows, the change pages, the match count and the buttons.
 ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document, Runner runner, QWidget* parent)
-    : QDialog(parent, Qt::Dialog | Qt::MSWindowsFixedSizeDialogHint), host_(host), document_(document), runner_(std::move(runner))
+    : DialogFrame(tr("Change many"),
+                  tr("Pick the parts by rule, see how many match, then change them all at once. One Undo takes the "
+                     "whole change back."),
+                  parent),
+      host_(host), document_(document), runner_(std::move(runner))
 {
     const Theme& t = Theme::instance();
-    setWindowTitle(tr("Change many"));
     setModal(true);
-    setMinimumWidth(t.unit() * 130);
-
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(t.unit() * 5, t.unit() * 5, t.unit() * 5, t.unit() * 4);
-    layout->setSpacing(t.unit() * 3);
-
-    auto* intro = new QLabel(tr("Pick the parts by rule, see how many match, then change them all at once. "
-                                "One Undo takes the whole change back."),
-                             this);
-    intro->setWordWrap(true);
-    intro->setFont(t.uiFont(t.sizeNormal()));
-    layout->addWidget(intro);
 
     const plynth::BuildChoices choices = plynth::buildChoicesFrom(host_.catalog(), host_.materialCatalog());
     std::vector<std::string> assetIds;
@@ -100,22 +89,17 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
     for (const plynth::MaterialChoice& material : choices.materials)
         materialIds.push_back(material.id);
 
-    auto* grid = new QGridLayout();
-    grid->setHorizontalSpacing(t.unit() * 3);
-    grid->setVerticalSpacing(t.unit() * 2);
-    grid->setColumnStretch(1, 1);
-    int row = 0;
+    auto* pick = new InspectorSection(tr("Pick"), this);
     auto addCombo = [&](const QString& name, const QString& tip, QLabel** nameOut) {
         auto* combo = new QComboBox(this);
-        combo->setFont(t.uiFont(t.sizeNormal()));
         combo->setStyle(t.controlStyle());
         combo->setToolTip(tip);
-        QLabel* label = makeName(name, tip, this);
-        if (nameOut != nullptr)
-            *nameOut = label;
-        grid->addWidget(label, row, 0);
-        grid->addWidget(combo, row, 1);
-        ++row;
+        pick->addRow(name, combo);
+        if (QLabel* label = rowLabel(pick, combo); label != nullptr) {
+            label->setToolTip(tip);
+            if (nameOut != nullptr)
+                *nameOut = label;
+        }
         return combo;
     };
 
@@ -154,21 +138,13 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
     asset_->setCurrentIndex(0);
     asset_->lineEdit()->setPlaceholderText(tr("Any asset"));
     asset_->setCompleter(new QCompleter(asset_->model(), asset_));
-    layout->addLayout(grid);
+    content()->addWidget(pick);
 
-    count_ = new QLabel(this);
-    count_->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
+    count_ = parts::text(QString(), TextRole::Heading, this);
     count_->setToolTip(tr("How many parts the rules above pick. Nothing changes until you press Apply"));
-    layout->addWidget(count_);
+    content()->addWidget(count_);
 
-    auto* line = new QFrame(this);
-    line->setFrameShape(QFrame::HLine);
-    layout->addWidget(line);
-
-    auto* changeTitle = new QLabel(tr("Tick what to change"), this);
-    changeTitle->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-    layout->addWidget(changeTitle);
-
+    auto* changeSection = new InspectorSection(tr("Tick what to change"), this);
     changes_ = new QStackedWidget(this);
     QVBoxLayout* page = nullptr;
 
@@ -177,7 +153,8 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
                                   tr("Set the thickness of every picked wall"));
     wallHeight_ = addChangeRow(page, tr("Height"), makeSpin(0.1, 20.0, 2.6, tr("The new height of every picked wall, in metres")),
                                tr("Set the height of every picked wall"));
-    wallClearHeight_ = addChangeRow(page, tr("Reset height"), new QLabel(tr("back to the floor's ceiling height"), this),
+    wallClearHeight_ = addChangeRow(page, tr("Reset height"),
+                                    parts::hint(tr("back to the floor's ceiling height"), TextRole::Body, this),
                                     tr("Take the picked walls back to the ceiling height of their floor"));
     wallInside_ = addChangeRow(page, tr("Inside material"), makeIdCombo(materialIds, tr("The material of the wall face that looks into a room. Empty clears it")),
                                tr("Set the material of the inside face of every picked wall"));
@@ -195,7 +172,6 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
 
     makePage(&page);
     auto* openingType = new QComboBox(this);
-    openingType->setFont(t.uiFont(t.sizeNormal()));
     openingType->setStyle(t.controlStyle());
     openingType->setToolTip(tr("The new type of every picked opening"));
     openingType->addItem(tr("Door"), QStringLiteral("door"));
@@ -203,7 +179,6 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
     openingType->addItem(tr("Plain opening"), QStringLiteral("plain"));
     openingType_ = addChangeRow(page, tr("Type"), openingType, tr("Set the type of every picked opening"));
     auto* shape = new QComboBox(this);
-    shape->setFont(t.uiFont(t.sizeNormal()));
     shape->setStyle(t.controlStyle());
     shape->setToolTip(tr("The new shape of every picked opening. A shape that cannot take an opening's size refuses the whole change"));
     for (const plynth::OpeningShape* entry : plynth::allOpeningShapes())
@@ -224,7 +199,6 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
 
     makePage(&page);
     auto* roomType = new QComboBox(this);
-    roomType->setFont(t.uiFont(t.sizeNormal()));
     roomType->setStyle(t.controlStyle());
     roomType->setToolTip(tr("The new type of every picked room"));
     for (const plynth::RoomType& type : plynth::roomTypes())
@@ -238,21 +212,20 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
     roomCeiling_ = addChangeRow(page, tr("Ceiling material"), makeIdCombo(materialIds, tr("The ceiling material. Empty clears it")),
                                 tr("Set the ceiling material of every picked room"));
     roomTexture_ = addTextureRows(page, false);
-    layout->addWidget(changes_);
+    changeSection->addWide(changes_);
+    content()->addWidget(changeSection);
+    content()->addStretch(1);
 
-    result_ = new QLabel(this);
-    result_->setWordWrap(true);
-    result_->setFont(t.uiFont(t.sizeNormal()));
+    // The line for what the last Apply did is always there, so nothing moves when it shows.
+    result_ = parts::text(QString(), TextRole::Body, this);
+    result_->setMinimumHeight(t.textStyle(TextRole::Body).lineHeight);
     result_->setToolTip(tr("What the last Apply did"));
-    layout->addWidget(result_);
+    content()->addWidget(result_);
 
-    auto* buttons = new QDialogButtonBox(this);
-    apply_ = buttons->addButton(tr("Apply"), QDialogButtonBox::ActionRole);
-    apply_->setDefault(true);
-    apply_->setToolTip(tr("Change every part that matches, as one undo step. If one part is refused, none changes"));
-    QPushButton* close = buttons->addButton(tr("Close"), QDialogButtonBox::RejectRole);
-    close->setToolTip(tr("Close this window"));
-    layout->addWidget(buttons);
+    setCancel(tr("Close"))->setToolTip(tr("Close this window (Esc)"));
+    apply_ = setMainAction(tr("Apply"));
+    apply_->setToolTip(tr("Change every part that matches, as one undo step. If one part is refused, none changes (Enter)"));
+    disconnect(apply_, &QPushButton::clicked, this, &QDialog::accept);
 
     connect(kind_, &QComboBox::currentIndexChanged, this, &ChangeManyDialog::kindChanged);
     connect(floor_, &QComboBox::currentIndexChanged, this, [this]() {
@@ -268,10 +241,18 @@ ChangeManyDialog::ChangeManyDialog(LibraryHost& host, plynth::Document& document
           &roomWalls_, &roomCeiling_})
         connect(changeRow->use, &QCheckBox::toggled, this, [this]() { refreshMatches(); });
     connect(apply_, &QPushButton::clicked, this, &ChangeManyDialog::apply);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     fillRooms();
     kindChanged();
+    parts::fitHeight(this);
+    kind_->setFocus();
+}
+
+// Shows what the last Apply did, in the danger colour when it was refused.
+void ChangeManyDialog::say(const QString& text, bool refused)
+{
+    Theme::setTone(result_, refused ? Tone::Danger : Tone::Neutral);
+    result_->setText(text);
 }
 
 // Adds an empty page to the change stack and returns its layout.
@@ -280,63 +261,71 @@ QWidget* ChangeManyDialog::makePage(QVBoxLayout** layoutOut)
     auto* page = new QWidget(changes_);
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(Theme::instance().unit() * 2);
+    layout->setSpacing(Theme::instance().rowHeight() - Theme::instance().controlHeight());
     layout->addStretch(1);
     changes_->addWidget(page);
     *layoutOut = layout;
     return page;
 }
 
-// Adds a row to a page: a check box with the name, and the editor that is on only while the box is ticked.
+// Makes a row: a check box with the name, and the editor that is on only while the box is ticked. With a page it
+// goes at the end of that page; without one the caller places the row's line itself.
 ChangeManyDialog::ChangeRow ChangeManyDialog::addChangeRow(QVBoxLayout* page, const QString& name, QWidget* editor,
                                                           const QString& tip)
 {
     const Theme& t = Theme::instance();
-    auto* line = new QWidget(page->parentWidget());
+    auto* line = new QWidget(this);
     auto* row = new QHBoxLayout(line);
     row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(t.unit() * 3);
+    row->setSpacing(t.gap());
     auto* use = new QCheckBox(name, line);
-    use->setFont(t.uiFont(t.sizeNormal()));
+    use->setStyle(t.controlStyle());
     use->setToolTip(tip);
-    use->setMinimumWidth(t.unit() * 36);
+    use->setFixedWidth(t.labelColumn() + t.rowHeight());
+    line->setMinimumHeight(t.controlHeight());
     editor->setParent(line);
     editor->setEnabled(false);
     row->addWidget(use);
     row->addWidget(editor, 1);
-    page->insertWidget(page->count() - 1, line);
+    if (page != nullptr)
+        page->insertWidget(page->count() - 1, line);
     connect(use, &QCheckBox::toggled, editor, &QWidget::setEnabled);
-    return {use, editor};
+    // The editor was made first, so Tab is told to reach the box before it.
+    QWidget::setTabOrder(use, editor);
+    return {use, editor, line};
 }
 
-// Adds the texture placement rows to the wall or room page: offset, rotation, tile size, reset and the one surface
-// they change.
+// Adds the texture placement rows to the wall or room page, in a section that starts folded: offset, rotation,
+// tile size, reset and the one surface they change.
 ChangeManyDialog::TextureRows ChangeManyDialog::addTextureRows(QVBoxLayout* page, bool wall)
 {
     const Theme& t = Theme::instance();
     TextureRows rows;
+    auto* section = new InspectorSection(tr("Texture placement"), this);
+    page->insertWidget(page->count() - 1, section);
     auto* pair = new QWidget(this);
     auto* pairLayout = new QHBoxLayout(pair);
     pairLayout->setContentsMargins(0, 0, 0, 0);
-    pairLayout->setSpacing(t.unit() * 2);
+    pairLayout->setSpacing(t.gapTight());
     rows.offsetU = makeSpin(-plynth::kMaxSurfaceUvOffset, plynth::kMaxSurfaceUvOffset, 0.0, tr("Metres to move the texture along the surface"));
     rows.offsetV = makeSpin(-plynth::kMaxSurfaceUvOffset, plynth::kMaxSurfaceUvOffset, 0.0,
                             tr("Metres to move the texture up the surface, or across a floor"));
     pairLayout->addWidget(rows.offsetU, 1);
     pairLayout->addWidget(rows.offsetV, 1);
-    rows.offset = addChangeRow(page, tr("Texture offset"), pair, tr("Move the texture on the surfaces of every picked part"));
+    rows.offset = addChangeRow(nullptr, tr("Offset"), pair, tr("Move the texture on the surfaces of every picked part"));
+    QWidget::setTabOrder(rows.offset.use, rows.offsetU);
+    QWidget::setTabOrder(rows.offsetU, rows.offsetV);
     QDoubleSpinBox* turn = makeSpin(-plynth::kMaxSurfaceUvRotation, plynth::kMaxSurfaceUvRotation, 0.0,
                                     tr("Degrees to turn the texture counter clockwise"));
     turn->setSuffix(tr(" deg"));
-    rows.rotation = addChangeRow(page, tr("Texture rotation"), turn, tr("Turn the texture on the surfaces of every picked part"));
+    rows.rotation = addChangeRow(nullptr, tr("Rotation"), turn, tr("Turn the texture on the surfaces of every picked part"));
     QDoubleSpinBox* tile = makeSpin(0.0, plynth::kMaxSurfaceTileSize, 0.0,
                                     tr("Metres per texture repeat. Material's uses the tile size of the material"));
     tile->setSpecialValueText(tr("Material's"));
-    rows.tileSize = addChangeRow(page, tr("Texture tile size"), tile, tr("Set the texture tile size on the surfaces of every picked part"));
-    rows.reset = addChangeRow(page, tr("Reset texture"), new QLabel(tr("take the texture placement off"), this),
+    rows.tileSize = addChangeRow(nullptr, tr("Tile size"), tile, tr("Set the texture tile size on the surfaces of every picked part"));
+    rows.reset = addChangeRow(nullptr, tr("Reset"), parts::hint(tr("take the texture placement off"), TextRole::Body, this),
                               tr("Take the texture placement off the surfaces of every picked part"));
     auto* surface = new QComboBox(this);
-    surface->setFont(t.uiFont(t.sizeNormal()));
     surface->setStyle(t.controlStyle());
     if (wall) {
         surface->addItem(tr("Left side"), QStringLiteral("left"));
@@ -347,8 +336,11 @@ ChangeManyDialog::TextureRows ChangeManyDialog::addTextureRows(QVBoxLayout* page
         surface->addItem(tr("Ceiling"), QStringLiteral("ceiling"));
         surface->setToolTip(tr("The floor or the ceiling of each picked room"));
     }
-    rows.surface = addChangeRow(page, tr("Only one surface"), surface,
+    rows.surface = addChangeRow(nullptr, tr("Only one surface"), surface,
                                 tr("Change the texture of one surface of each picked part instead of both"));
+    for (const ChangeRow& row : {rows.offset, rows.rotation, rows.tileSize, rows.reset, rows.surface})
+        section->addWide(row.line);
+    section->setAdvanced(true);
     const ChangeRow reset = rows.reset;
     const std::array<ChangeRow, 3> values{rows.offset, rows.rotation, rows.tileSize};
     connect(reset.use, &QCheckBox::toggled, this, [values](bool on) {
@@ -393,7 +385,7 @@ QDoubleSpinBox* ChangeManyDialog::makeSpin(double min, double max, double value,
     spin->setSingleStep(0.01);
     spin->setValue(value);
     spin->setSuffix(tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    spin->setFont(t.font(TextRole::Mono));
     spin->setStyle(t.controlStyle());
     spin->setKeyboardTracking(false);
     spin->setToolTip(tip);
@@ -406,7 +398,6 @@ QComboBox* ChangeManyDialog::makeIdCombo(const std::vector<std::string>& ids, co
     const Theme& t = Theme::instance();
     auto* combo = new QComboBox(this);
     combo->setEditable(true);
-    combo->setFont(t.uiFont(t.sizeNormal()));
     combo->setStyle(t.controlStyle());
     combo->setToolTip(tip);
     combo->addItem(QString());
@@ -525,11 +516,14 @@ void ChangeManyDialog::kindChanged()
     const bool usesType = chosen == plynth::SelectKind::Opening || chosen == plynth::SelectKind::Room;
     const bool usesAsset = chosen == plynth::SelectKind::Item || chosen == plynth::SelectKind::Opening;
     side_->setEnabled(usesSide);
-    sideName_->setEnabled(usesSide);
     type_->setEnabled(usesType);
-    typeName_->setEnabled(usesType);
     asset_->setEnabled(usesAsset);
-    assetName_->setEnabled(usesAsset);
+    if (sideName_ != nullptr)
+        sideName_->setEnabled(usesSide);
+    if (typeName_ != nullptr)
+        typeName_->setEnabled(usesType);
+    if (assetName_ != nullptr)
+        assetName_->setEnabled(usesAsset);
     {
         const QSignalBlocker blocker(type_);
         type_->clear();
@@ -548,7 +542,7 @@ void ChangeManyDialog::kindChanged()
                      : chosen == plynth::SelectKind::Item    ? kItemPage
                                                            : kRoomPage;
     changes_->setCurrentIndex(page);
-    result_->clear();
+    say(QString());
     refreshMatches();
 }
 
@@ -574,12 +568,12 @@ void ChangeManyDialog::apply()
     if (kind() == plynth::SelectKind::Item && wanted.asset.has_value() && !wanted.asset->empty()) {
         plynth::AssetCatalog* catalog = host_.catalog();
         if (catalog == nullptr) {
-            result_->setText(tr("Open a library first. The new size comes from the asset."));
+            say(tr("Open a library first. The new size comes from the asset."), true);
             return;
         }
         const plynth::ItemAsset asset = plynth::itemAssetFor(*catalog, *wanted.asset);
         if (!asset.status.ok()) {
-            result_->setText(fromCore(asset.status.message));
+            say(fromCore(asset.status.message), true);
             return;
         }
         wanted.assetSize = asset.size;
@@ -587,8 +581,8 @@ void ChangeManyDialog::apply()
     const int count = static_cast<int>(matches_.parts.size());
     const plynth::Status status =
         runner_(std::make_unique<plynth::BulkChangeCommand>(kind(), matches_.parts, std::move(wanted)));
-    result_->setText(status.ok() ? tr("Changed %n part(s). Undo (Ctrl+Z) takes them all back.", nullptr, count)
-                                 : fromCore(status.message));
+    say(status.ok() ? tr("Changed %n part(s). Undo (Ctrl+Z) takes them all back.", nullptr, count) : fromCore(status.message),
+        !status.ok());
     refreshMatches();
 }
 

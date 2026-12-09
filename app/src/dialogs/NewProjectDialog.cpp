@@ -3,7 +3,6 @@
 #include "dialogs/DialogParts.h"
 #include "theme/ElideLabel.h"
 #include "theme/Theme.h"
-#include "widgets/InspectorSection.h"
 
 #include <plynth/core/NewProject.h>
 

@@ -3,7 +3,7 @@
 #include <plynth/core/Project.h>
 #include <plynth/core/VariationCopies.h>
 
-#include <QDialog>
+#include "widgets/DialogFrame.h"
 
 #include <filesystem>
 
@@ -11,15 +11,18 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
+class QStackedWidget;
 
 namespace plynth::app {
 
 class BackgroundTask;
+class ProgressLine;
 class RunningWork;
 
 // Build > Make variations: saves the project once per seed as <Stem>_v<seed> folders in an output folder, so a
-// street of houses can be built from one plan. Lists the folders made, with Open folder.
-class VariationsDialog : public QDialog {
+// street of houses can be built from one plan. Shows a progress line while the copies are saved, then lists the
+// folders made, with Open folder.
+class VariationsDialog : public DialogFrame {
     Q_OBJECT
 public:
     VariationsDialog(const plynth::Project& project, const std::filesystem::path& projectFolder, QWidget* parent = nullptr);
@@ -40,10 +43,12 @@ private:
     QLineEdit* seeds_ = nullptr;
     QLineEdit* folder_ = nullptr;
     QPushButton* make_ = nullptr;
+    QStackedWidget* status_ = nullptr;
     QLabel* result_ = nullptr;
+    ProgressLine* progress_ = nullptr;
+    QStackedWidget* madeStack_ = nullptr;
     QListWidget* made_ = nullptr;
     QPushButton* open_ = nullptr;
-    bool seedsProblemShown_ = false;
     RunningWork* runningWork_ = nullptr;
     BackgroundTask* task_ = nullptr;
 };

@@ -1,6 +1,7 @@
 #include "SettingsDialog.h"
 
 #include "dialogs/DialogParts.h"
+#include "dialogs/Prompts.h"
 #include "theme/Icons.h"
 #include "theme/Theme.h"
 #include "widgets/InspectorSection.h"
@@ -12,7 +13,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QSizePolicy>
 #include <QStackedWidget>
@@ -157,21 +157,12 @@ bool SettingsDialog::installInto(const QString& skillsFolder, bool askBeforeRepl
 // Asks whether to replace the skill file that is there. True when the user chose Replace.
 bool SettingsDialog::askReplace(const QString& file)
 {
-    QMessageBox box(this);
-    box.setIcon(QMessageBox::NoIcon);
-    box.setTextFormat(Qt::PlainText);
-    box.setWindowTitle(tr("Replace the skill file"));
-    box.setText(tr("%1 is there already. Replace it with the one from this version of Plynth? Changes made to it "
-                   "are lost.")
-                    .arg(file));
-    QPushButton* replace = box.addButton(tr("Replace"), QMessageBox::DestructiveRole);
-    QPushButton* keep = box.addButton(tr("Keep"), QMessageBox::RejectRole);
-    replace->setToolTip(tr("Write the skill file of this version over the one that is there"));
-    keep->setToolTip(tr("Leave the skill file as it is"));
-    box.setDefaultButton(keep);
-    box.setEscapeButton(keep);
-    box.exec();
-    return box.clickedButton() == replace;
+    return parts::confirmDanger(this, tr("Replace the skill file"),
+                                tr("%1 is there already. Replace it with the one from this version of Plynth? Changes "
+                                   "made to it are lost.")
+                                    .arg(file),
+                                tr("Replace"), tr("Write the skill file of this version over the one that is there"),
+                                tr("Keep"));
 }
 
 // Shows the result under the button: in the text colour when it worked or kept the file, in the danger colour
