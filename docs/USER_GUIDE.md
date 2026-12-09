@@ -2095,7 +2095,7 @@ You choose the mode when you make the project, and you can change it at any time
 
 From the command line the same change is `plynth project set --export grouped` (or `single`).
 
-A single project shows one line on the Export page: "Single FBX: one file. Switch to grouped in the inspector, Project tab."
+A single project shows one line on the Export page: "Single: one file for the whole building. Switch to grouped in the inspector's Project tab."
 
 ### Grouped export
 

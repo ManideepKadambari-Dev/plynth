@@ -834,7 +834,7 @@ void ExportPanel::addGroups(InspectorSection* section, const ExportPanelState& s
         return;
     }
     if (!state.grouped) {
-        auto* line = new QLabel(tr("Single FBX: one file. Switch to grouped in the inspector's Project tab."), section);
+        auto* line = new QLabel(tr("Single: one file for the whole building. Switch to grouped in the inspector's Project tab."), section);
         line->setWordWrap(true);
         t.setText(line, TextRole::Small);
         line->setToolTip(tr("This project exports one FBX. Choose Grouped FBX under Export mode in the inspector's "
