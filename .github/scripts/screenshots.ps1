@@ -115,7 +115,7 @@ if ($r.Code -ne 0) { Write-Host "::warning::plynth settings set --projects ended
 $r = Invoke-Plynth $cli @('samples', 'add', '--library', $library) @{} 600
 if ($r.Code -ne 0) { Write-Host "::warning::plynth samples add ended with $($r.Code): $($r.Output)" }
 
-# A second copy of the project, built and exported with the fake Blender, for the Build report and Export
+# A second copy of the project, built and exported with the fake Blender, for the Problems tab and the Export page
 # pictures. {built} in screens.txt names it. The first project stays unbuilt, so the other pictures do not
 # change. When the fake build or export fails, {built} falls back to the unbuilt project.
 $built = Join-Path $scratch 'projects/apartment-01-built'
