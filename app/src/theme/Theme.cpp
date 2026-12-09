@@ -525,6 +525,7 @@ QString Theme::styleSheet() const
             selection-background-color: {overlayHover}; selection-color: {text}; outline: 0px;
         }
 
+        QAbstractButton, QTabBar, QTabBar::tab { outline: 0px; }
         QCheckBox, QRadioButton { spacing: {gapTight}; background: transparent; }
         QCheckBox:disabled, QRadioButton:disabled { color: {disabled}; }
         QCheckBox::indicator, QListView::indicator, QTreeView::indicator {
