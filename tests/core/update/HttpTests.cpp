@@ -249,7 +249,8 @@ TEST_CASE("the shipped rules refuse plain http and every host off the list befor
     CHECK(httpConnectionCount() == connections);
     CHECK(server.seen().empty());
     CHECK(defaultAllowedHosts() == std::vector<std::string>{"api.github.com", "github.com", "objects.githubusercontent.com",
-                                                            "release-assets.githubusercontent.com"});
+                                                            "release-assets.githubusercontent.com",
+                                                            "pub-caedf9e5942e4ab1a2b305de23b4a221.r2.dev"});
 }
 
 TEST_CASE("the test rules still refuse a host off their list", "[update][http]") {
