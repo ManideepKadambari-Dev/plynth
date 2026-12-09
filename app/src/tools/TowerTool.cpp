@@ -214,7 +214,7 @@ void TowerTool::paint(QPainter& painter)
     const double r = radius_ * scale;
     const double half = std::max(1.0, host_.newWallThickness() * scale / 2.0);
     const bool fits = radius_ >= plynth::kMinTowerRadius;
-    const QColor accent = fits ? t.signalAmber() : t.muted();
+    const QColor accent = fits ? t.planSelection() : t.sheetInk();
     painter.setRenderHint(QPainter::Antialiasing, true);
 
     QPainterPath band;
@@ -241,7 +241,7 @@ void TowerTool::paint(QPainter& painter)
         painter.drawEllipse(at, 3.0, 3.0);
     }
     painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(t.text(), 1));
+    painter.setPen(QPen(t.sheetInk(), 1));
     painter.drawText(centre + QPointF(r + half + 6.0, -4.0), QObject::tr("%1 m").arg(radius_, 0, 'f', 2));
 }
 

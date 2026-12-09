@@ -340,7 +340,7 @@ void RailingTool::paint(QPainter& painter)
         for (const plynth::PlanXY& p : deck.outline)
             outline << viewOf(p.x, p.y);
         const bool over = draft_.empty() && deck.id == hoverDeck_;
-        painter.setPen(QPen(over ? t.signalAmber() : t.muted(), over ? t.railingLine() : 1.0));
+        painter.setPen(QPen(over ? t.planSelection() : t.sheetInk(), over ? t.railingLine() : 1.0));
         painter.drawPolygon(outline);
     }
     painter.restore();

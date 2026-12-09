@@ -251,7 +251,7 @@ void FloorVoidTool::paint(QPainter& painter)
             ring << toView(host_, *ppm, p.x, p.y);
         const bool selected = host_.selection().kind() == SelectionKind::FloorVoid &&
                               host_.selection().id() == QString::fromStdString(v.id);
-        const QColor edge = selected ? t.signalAmber() : t.signalBlue();
+        const QColor edge = selected ? t.planSelection() : t.planLine();
         QColor fill = edge;
         fill.setAlpha(static_cast<int>(std::lround(t.deckAreaOpacity() * 255.0)));
         painter.setPen(QPen(edge, selected ? 2.0 : 1.5));
@@ -267,18 +267,18 @@ void FloorVoidTool::paint(QPainter& painter)
     if (preview_.has_value() && !corners_.empty() && !closing)
         outline << toView(host_, *ppm, preview_->position.x, preview_->position.y);
     if (outline.size() >= 3) {
-        QColor fill = t.signalAmber();
+        QColor fill = t.planSelection();
         fill.setAlpha(static_cast<int>(std::lround(t.deckAreaOpacity() * 255.0)));
         painter.setPen(Qt::NoPen);
         painter.setBrush(fill);
         painter.drawPolygon(outline);
     }
     if (outline.size() >= 2) {
-        painter.setPen(QPen(t.signalAmber(), 1.5));
+        painter.setPen(QPen(t.planSelection(), 1.5));
         painter.setBrush(Qt::NoBrush);
         painter.drawPolyline(outline);
         if (closing || outline.size() >= 3) {
-            QPen back(t.signalAmber(), 1);
+            QPen back(t.planSelection(), 1);
             back.setDashPattern({static_cast<qreal>(t.proposalDash()), static_cast<qreal>(t.proposalDash())});
             painter.setPen(back);
             painter.drawLine(outline.last(), outline.first());
@@ -286,11 +286,11 @@ void FloorVoidTool::paint(QPainter& painter)
     }
     const double radius = t.pointDot() / 2.0;
     painter.setPen(Qt::NoPen);
-    painter.setBrush(t.signalAmber());
+    painter.setBrush(t.planSelection());
     for (const plynth::Vec2& c : corners_)
         painter.drawEllipse(toView(host_, *ppm, c.x, c.y), radius, radius);
     if (corners_.size() >= 3) {
-        painter.setPen(QPen(closing ? t.signalAmber() : t.muted(), 2));
+        painter.setPen(QPen(closing ? t.planSelection() : t.sheetInk(), 2));
         painter.setBrush(Qt::NoBrush);
         painter.drawEllipse(toView(host_, *ppm, corners_.front().x, corners_.front().y), radius + 4, radius + 4);
     }

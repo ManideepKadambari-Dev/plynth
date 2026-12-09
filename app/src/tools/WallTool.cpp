@@ -216,7 +216,7 @@ void WallTool::paint(QPainter& painter)
         const QPointF delta = at - from;
         const double length = std::hypot(delta.x(), delta.y());
         if (length > 0.5) {
-            QColor band = t.signalAmber();
+            QColor band = t.planSelection();
             band.setAlpha(t.overlayAlpha());
             const QPointF dir = delta / length;
             const QPointF normal(-dir.y(), dir.x());
@@ -226,7 +226,7 @@ void WallTool::paint(QPainter& painter)
             painter.setPen(Qt::NoPen);
             painter.setBrush(band);
             painter.drawPolygon(QPolygonF({a + normal * half, b + normal * half, b - normal * half, a - normal * half}));
-            painter.setPen(QPen(t.signalAmber(), 1));
+            painter.setPen(QPen(t.planSelection(), 1));
             painter.drawLine(from, at);
         }
     }

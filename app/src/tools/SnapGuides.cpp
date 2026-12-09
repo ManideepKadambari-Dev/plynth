@@ -18,7 +18,7 @@ void paintSnap(QPainter& painter, PlanCanvas& canvas, double pixelsPerMetre, con
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setBrush(Qt::NoBrush);
 
-    QPen guide(t.signalAmber(), 1);
+    QPen guide(t.planSelection(), 1);
     guide.setDashPattern({static_cast<qreal>(t.proposalDash()), static_cast<qreal>(t.proposalDash())});
     painter.setPen(guide);
     for (const std::optional<plynth::Vec2>& from : {snap.alignedX, snap.alignedY}) {
@@ -26,7 +26,7 @@ void paintSnap(QPainter& painter, PlanCanvas& canvas, double pixelsPerMetre, con
             painter.drawLine(toView(*from), at);
     }
 
-    painter.setPen(QPen(t.signalAmber(), 2));
+    painter.setPen(QPen(t.planSelection(), 2));
     const double r = t.pointDot() / 2.0;
     switch (snap.kind) {
     case plynth::SnapKind::Point:

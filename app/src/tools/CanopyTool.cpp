@@ -185,8 +185,8 @@ void CanopyEditor::paintHandles(QPainter& painter, bool hover) const
         const plynth::PlanXY& p = canopy->outline[i];
         const QPointF at = host_.canvas().sceneToView(QPointF(p.x * *ppm, p.y * *ppm));
         const bool active = static_cast<int>(i) == corner_ || static_cast<int>(i) == hovered;
-        painter.setPen(QPen(active ? t.signalAmber() : t.signalBlue(), 2));
-        painter.setBrush(t.ground());
+        painter.setPen(QPen(active ? t.planSelection() : t.planLine(), 2));
+        painter.setBrush(t.sheet());
         painter.drawRect(QRectF(at.x() - half, at.y() - half, half * 2.0, half * 2.0));
     }
 }
@@ -439,28 +439,28 @@ void CanopyTool::paint(QPainter& painter)
         ring << canvas.sceneToView(QPointF(preview_->position.x * *ppm, preview_->position.y * *ppm));
     painter.setRenderHint(QPainter::Antialiasing, true);
     if (ring.size() >= 3) {
-        QColor fill = t.signalAmber();
+        QColor fill = t.planSelection();
         fill.setAlpha(t.roomFillAlpha());
         painter.setPen(Qt::NoPen);
         painter.setBrush(fill);
         painter.drawPolygon(ring);
     }
-    painter.setPen(QPen(t.signalAmber(), 1.5));
+    painter.setPen(QPen(t.planSelection(), 1.5));
     painter.setBrush(Qt::NoBrush);
     painter.drawPolyline(ring);
     if (ring.size() >= 3) {
-        QPen closing(t.signalAmber(), 1.0, Qt::CustomDashLine);
+        QPen closing(t.planSelection(), 1.0, Qt::CustomDashLine);
         closing.setDashPattern({static_cast<qreal>(t.proposalDash()), static_cast<qreal>(t.proposalDash())});
         painter.setPen(closing);
         painter.drawLine(ring.last(), ring.first());
     }
     const double dot = t.pointDot() / 2.0;
     painter.setPen(Qt::NoPen);
-    painter.setBrush(t.signalAmber());
+    painter.setBrush(t.planSelection());
     for (std::size_t i = 0; i < corners_.size(); ++i)
         painter.drawEllipse(ring[static_cast<qsizetype>(i)], dot, dot);
     if (corners_.size() >= 3) {
-        painter.setPen(QPen(t.signalAmber(), 2));
+        painter.setPen(QPen(t.planSelection(), 2));
         painter.setBrush(Qt::NoBrush);
         painter.drawEllipse(ring.first(), dot + 4, dot + 4);
     }

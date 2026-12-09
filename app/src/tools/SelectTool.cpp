@@ -660,11 +660,11 @@ void SelectTool::paint(QPainter& painter)
             const QPointF edge = host_.canvas().sceneToView(
                 QPointF((footprint.corners[2].x + footprint.corners[3].x) / 2.0 * *ppm,
                         (footprint.corners[2].y + footprint.corners[3].y) / 2.0 * *ppm));
-            painter.setPen(QPen(t.signalAmber(), 1.5));
+            painter.setPen(QPen(t.planSelection(), 1.5));
             painter.drawLine(edge, *turn);
         }
-        painter.setPen(QPen(active ? t.signalAmber() : t.muted(), 2));
-        painter.setBrush(t.ground());
+        painter.setPen(QPen(active ? t.planSelection() : t.sheetInk(), 2));
+        painter.setBrush(t.sheet());
         painter.drawEllipse(*turn, t.rotationHandle() / 2.0, t.rotationHandle() / 2.0);
     }
     const std::optional<QPointF> at = bendHandleView();
@@ -673,8 +673,8 @@ void SelectTool::paint(QPainter& painter)
     const Theme& t = Theme::instance();
     const bool active = handleHover_ || !bendWall_.empty();
     painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setPen(QPen(active ? t.signalAmber() : t.signalBlue(), 2));
-    painter.setBrush(t.ground());
+    painter.setPen(QPen(active ? t.planSelection() : t.planLine(), 2));
+    painter.setBrush(t.sheet());
     painter.drawEllipse(*at, t.bendHandle() / 2.0, t.bendHandle() / 2.0);
 }
 

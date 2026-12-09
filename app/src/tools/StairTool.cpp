@@ -241,17 +241,17 @@ void StairEditor::paintHandles(QPainter& painter, bool hover) const
         const std::optional<double> ppm = host_.pixelsPerMetre();
         if (stair != nullptr && floor != nullptr && ppm.has_value()) {
             const plynth::StairLayout layout = plynth::stairLayout(host_.document().plan(), *floor, *stair);
-            painter.setPen(QPen(t.signalAmber(), 1.5));
+            painter.setPen(QPen(t.planSelection(), 1.5));
             painter.drawLine(host_.canvas().sceneToView(QPointF(layout.arrival.x * *ppm, layout.arrival.y * *ppm)),
                              *turn);
         }
-        painter.setPen(QPen(hover || mode_ == Mode::Rotate ? t.signalAmber() : t.muted(), 2));
-        painter.setBrush(t.ground());
+        painter.setPen(QPen(hover || mode_ == Mode::Rotate ? t.planSelection() : t.sheetInk(), 2));
+        painter.setBrush(t.sheet());
         painter.drawEllipse(*turn, t.rotationHandle() / 2.0, t.rotationHandle() / 2.0);
     }
     if (const std::optional<QPointF> move = moveHandleView()) {
-        painter.setPen(QPen(active ? t.signalAmber() : t.signalBlue(), 2));
-        painter.setBrush(t.ground());
+        painter.setPen(QPen(active ? t.planSelection() : t.planLine(), 2));
+        painter.setBrush(t.sheet());
         const double half = t.rotationHandle() / 2.0;
         painter.drawRect(QRectF(move->x() - half, move->y() - half, half * 2.0, half * 2.0));
     }

@@ -140,9 +140,9 @@ void CornerWindowTool::paint(QPainter& painter)
     if (!preview_.has_value())
         return;
     const Theme& t = Theme::instance();
-    QColor fill = t.signalAmber();
+    QColor fill = t.planSelection();
     fill.setAlpha(t.overlayAlpha());
-    painter.setPen(QPen(t.signalAmber(), 1.5));
+    painter.setPen(QPen(t.planSelection(), 1.5));
     painter.setBrush(fill);
     const QPointF centre = host_.canvas().viewportTransform().map(previewAt_);
     const double radius = t.pointDot() * 1.5;

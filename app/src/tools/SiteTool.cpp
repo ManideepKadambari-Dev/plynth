@@ -483,7 +483,7 @@ void SiteTool::paint(QPainter& painter)
         const double centre = std::clamp(place.offset, place.pieceStart + half, place.pieceEnd - half);
         painter.save();
         painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.setPen(QPen(t.signalAmber(), t.siteWallLine(), Qt::SolidLine, Qt::FlatCap));
+        painter.setPen(QPen(t.planSelection(), t.siteWallLine(), Qt::SolidLine, Qt::FlatCap));
         painter.drawLine(viewOf(plynth::linePointAt(line, centre - half)), viewOf(plynth::linePointAt(line, centre + half)));
         painter.restore();
         return;
@@ -501,7 +501,7 @@ void SiteTool::paint(QPainter& painter)
         if (line.size() < 3) {
             painter.save();
             painter.setRenderHint(QPainter::Antialiasing, true);
-            painter.setPen(QPen(t.signalAmber(), t.siteLine()));
+            painter.setPen(QPen(t.planSelection(), t.siteLine()));
             painter.drawPolyline(line);
             painter.restore();
         }
