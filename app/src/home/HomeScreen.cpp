@@ -22,9 +22,6 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
-#include <QDragEnterEvent>
-#include <QDragLeaveEvent>
-#include <QDropEvent>
 #include <QEvent>
 #include <QFileInfo>
 #include <QFontMetrics>
@@ -32,11 +29,9 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
-#include <QImageReader>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMimeData>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
@@ -319,81 +314,11 @@ private:
     QString second_;
 };
 
-// The place a plan image is dropped to start a project with it: a dashed frame with an icon and two lines.
-// It lights up while a picture is held over the home screen.
-class DropArea : public QWidget {
-public:
-    explicit DropArea(QWidget* parent) : QWidget(parent)
-    {
-        const Theme& t = Theme::instance();
-        setFixedHeight(t.unit() * 24);
-        setToolTip(QObject::tr("Drop a plan image from the file explorer here. Plynth asks for the project's name and "
-                               "place, then opens it with the image as the plan of floor 1"));
-    }
-
-    // Shows or ends the look of a picture held over the page.
-    void setActive(bool active)
-    {
-        if (active_ == active)
-            return;
-        active_ = active;
-        update();
-    }
-
-protected:
-    // Paints the dashed frame, the icon and the two lines, centred.
-    void paintEvent(QPaintEvent*) override
-    {
-        const Theme& t = Theme::instance();
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing, true);
-        const QRectF frame = QRectF(rect()).adjusted(1, 1, -1, -1);
-        p.setPen(QPen(active_ ? t.accent() : t.line(), active_ ? qreal(t.focusRing()) : 1.0, Qt::DashLine));
-        p.setBrush(active_ ? t.selection() : t.panel());
-        p.drawRoundedRect(frame, t.radiusCard(), t.radiusCard());
-
-        const TextStyle& first = t.textStyle(TextRole::Label);
-        const TextStyle& quiet = t.textStyle(TextRole::Small);
-        const int side = t.iconSize();
-        const qreal top = (height() - side - t.gapTight() - first.lineHeight - quiet.lineHeight) / 2.0;
-        const QPixmap mark = iconPixmap("plan", side, active_ ? t.accent() : t.muted(), devicePixelRatioF());
-        p.drawPixmap(QPointF((width() - side) / 2.0, top), mark);
-        p.setFont(t.font(TextRole::Label));
-        p.setPen(t.text());
-        p.drawText(QRectF(0, top + side + t.gapTight(), width(), first.lineHeight), Qt::AlignHCenter | Qt::AlignVCenter,
-                   active_ ? QObject::tr("Drop to start a project") : QObject::tr("Drop a plan image here"));
-        p.setFont(t.font(TextRole::Small));
-        p.setPen(t.muted());
-        p.drawText(QRectF(0, top + side + t.gapTight() + first.lineHeight, width(), quiet.lineHeight),
-                   Qt::AlignHCenter | Qt::AlignVCenter, QObject::tr("It becomes the plan of floor 1 in a new project"));
-    }
-
-private:
-    bool active_ = false;
-};
-
-// The first picture file in what is being dragged, or nothing when there is none Plynth can read.
-QString draggedImage(const QMimeData* data)
-{
-    if (data == nullptr || !data->hasUrls())
-        return QString();
-    const QList<QByteArray> formats = QImageReader::supportedImageFormats();
-    for (const QUrl& url : data->urls()) {
-        if (!url.isLocalFile())
-            continue;
-        const QFileInfo info(url.toLocalFile());
-        if (info.isFile() && formats.contains(info.suffix().toLower().toLatin1()))
-            return info.absoluteFilePath();
-    }
-    return QString();
-}
-
 }
 
 // Builds the main column and the right column. Nothing is filled until refresh.
 HomeScreen::HomeScreen(LibraryHost& host, QWidget* parent) : QWidget(parent), host_(host)
 {
-    setAcceptDrops(true);
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(0);
@@ -443,39 +368,7 @@ bool HomeScreen::eventFilter(QObject* watched, QEvent* event)
     return QWidget::eventFilter(watched, event);
 }
 
-// Takes a picture file held over the page and lights the drop area.
-void HomeScreen::dragEnterEvent(QDragEnterEvent* event)
-{
-    if (draggedImage(event->mimeData()).isEmpty()) {
-        event->ignore();
-        return;
-    }
-    static_cast<DropArea*>(dropArea_)->setActive(true);
-    event->acceptProposedAction();
-}
-
-// Ends the lit look when the picture leaves the page.
-void HomeScreen::dragLeaveEvent(QDragLeaveEvent* event)
-{
-    static_cast<DropArea*>(dropArea_)->setActive(false);
-    QWidget::dragLeaveEvent(event);
-}
-
-// Starts a new project with the dropped picture, the way a sample plan does. The request goes out after the
-// drop has ended, so the file explorer is not held while the New project dialog is open.
-void HomeScreen::dropEvent(QDropEvent* event)
-{
-    static_cast<DropArea*>(dropArea_)->setActive(false);
-    const QString file = draggedImage(event->mimeData());
-    if (file.isEmpty()) {
-        event->ignore();
-        return;
-    }
-    event->acceptProposedAction();
-    QTimer::singleShot(0, this, [this, file]() { emit openSampleRequested(file); });
-}
-
-// The main column: the heading with its line, the two buttons, the drop area and the recent projects as cards
+// The main column: the heading with its line, the two buttons and the recent projects as cards
 // under their search box. The whole column scrolls when the window is short.
 QWidget* HomeScreen::buildMain()
 {
@@ -489,7 +382,7 @@ QWidget* HomeScreen::buildMain()
     auto* titles = new QVBoxLayout();
     titles->setSpacing(t.unit());
     titles->addWidget(roleLabel(tr("Start a project"), TextRole::Display, page));
-    auto* line = new ElideLabel(tr("Open a recent project, drop a floor plan image or begin with a sample."), page);
+    auto* line = new ElideLabel(tr("Open a recent project or begin with a sample."), page);
     t.setText(line, TextRole::Body);
     Theme::setRole(line, Role::Hint);
     line->setToolTip(line->text());
@@ -511,10 +404,6 @@ QWidget* HomeScreen::buildMain()
     actions->addWidget(back_);
     actions->addStretch(1);
     column->addLayout(actions);
-
-    dropArea_ = new DropArea(page);
-    column->addWidget(dropArea_);
-    column->addSpacing(t.gapTight());
 
     auto* head = new QHBoxLayout();
     head->setSpacing(t.gapWide());

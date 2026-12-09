@@ -22,8 +22,7 @@ class BackgroundTask;
 class LibraryHost;
 
 // The page shown when no project is open (DESIGN.md section 7.19e). The main column has the heading, the buttons
-// to start or open a project, a place to drop a plan image and the recent projects as cards with their plan
-// pictures. The right column has the sample projects and plans, the help pages and, at the bottom, the setup
+// to start or open a project and the recent projects as cards with their plan pictures. The right column has the sample projects and plans, the help pages and, at the bottom, the setup
 // state, the projects folder and the version. It asks the window to do things through signals and reads the
 // recent list from the library host.
 class HomeScreen : public QWidget {
@@ -52,9 +51,6 @@ protected:
     void paintEvent(QPaintEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
-    void dragEnterEvent(QDragEnterEvent* event) override;
-    void dragLeaveEvent(QDragLeaveEvent* event) override;
-    void dropEvent(QDropEvent* event) override;
 
 private:
     QWidget* buildSide();
@@ -68,7 +64,6 @@ private:
 
     LibraryHost& host_;
     QScrollArea* mainScroll_ = nullptr;
-    QWidget* dropArea_ = nullptr;
     QLineEdit* search_ = nullptr;
     QWidget* recentBody_ = nullptr;
     QGridLayout* recentGrid_ = nullptr;

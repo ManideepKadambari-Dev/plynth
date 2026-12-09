@@ -32,7 +32,6 @@ The heading says **Start a project**. Under it are **New project** and **Open pr
 - Type in **Search projects** to filter the list by name or folder. When nothing matches, **Clear search** shows every project again.
 - A project whose folder is gone shows as **Missing**, in amber, with "Folder not found". It cannot be opened. Press **Remove** to clear it, or put the folder back and it opens again.
 - With no projects yet, the list says "Projects you open or save show up here." and has a **New project** button.
-- **Drop a plan image here** is a drop area. Drop a PNG, JPEG or BMP file on it and Plynth asks for the project's name, then starts a project with the image as the plan of floor 1.
 
 Projects join the list when you open or save them in the app. The list keeps the last 30. It belongs to this computer and is kept in the settings file, not in the project. `plynth project recent` prints the same list for scripts.
 
