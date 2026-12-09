@@ -178,7 +178,7 @@ void ExportSlotsList::rebuild()
             if (!guard)
                 return;
             guard->setText(tr("Copied"));
-            QTimer::singleShot(1500, guard.data(), [guard]() {
+            QTimer::singleShot(Theme::instance().noticeMs(), guard.data(), [guard]() {
                 if (guard)
                     guard->setText(tr("Copy"));
             });
