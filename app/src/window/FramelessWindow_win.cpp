@@ -79,6 +79,17 @@ LRESULT hitTest(QWidget& window, TitleBar& titleBar, HWND hwnd, LPARAM lParam)
     return HTCLIENT;
 }
 
+// Says whether a window position change can move or size the window: a move or a resize, a new frame, or a
+// change of state such as maximize, which Windows sends with the no move and no size flags set and still places
+// the window. A change of order or focus alone does not.
+bool placesWindow(UINT flags)
+{
+    constexpr UINT kStateChanged = 0x8000; // SWP_STATECHANGED, sent by ShowWindow; not in the public headers
+    if ((flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE))
+        return true;
+    return (flags & (SWP_FRAMECHANGED | kStateChanged)) != 0;
+}
+
 // Gives the work area and the whole area of the monitor the window is on, in physical pixels.
 bool monitorAreas(HWND hwnd, RECT& work, RECT& full)
 {
@@ -128,7 +139,7 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
         RECT work{};
         RECT full{};
-        if (isMaximizedNow(msg->hwnd) && monitorAreas(msg->hwnd, work, full))
+        if ((IsZoomed(msg->hwnd) || isMaximizedNow(msg->hwnd)) && monitorAreas(msg->hwnd, work, full))
             params->rgrc[0] = work;
         *result = 0;
         return true;
@@ -160,7 +171,7 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         const bool hides = (pos->flags & SWP_HIDEWINDOW) != 0;
         // Only a move or resize is held to the work area. A change of order or focus alone, as when another
         // window opens or the user clicks back into the app, is left as it is, so the window does not jump.
-        const bool placing = (pos->flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE);
+        const bool placing = placesWindow(pos->flags);
         if (!hides && placing && IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && monitorAreas(msg->hwnd, work, full)) {
             pos->x = work.left;
             pos->y = work.top;
@@ -175,7 +186,7 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         RECT full{};
         RECT now{};
         const auto* done = reinterpret_cast<const WINDOWPOS*>(msg->lParam);
-        const bool placed = (done->flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE);
+        const bool placed = placesWindow(done->flags);
         if (placed && IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && IsWindowVisible(msg->hwnd) && monitorAreas(msg->hwnd, work, full)
             && GetWindowRect(msg->hwnd, &now) && !EqualRect(&now, &work)) {
             SetWindowPos(msg->hwnd, nullptr, work.left, work.top, work.right - work.left, work.bottom - work.top,
