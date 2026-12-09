@@ -332,6 +332,9 @@ void Theme::loadBundledFonts()
         uiFamily_ = fallbackUi_;
     if (!families.contains(monoFamily_))
         monoFamily_ = fallbackMono_;
+    // Some font engines list a static cut under its legacy name, such as "Inter Display SemiBold".
+    if (!families.contains(displayFamily_) && families.contains(displayFamily_ + QStringLiteral(" SemiBold")))
+        displayFamily_ += QStringLiteral(" SemiBold");
     if (!families.contains(displayFamily_))
         displayFamily_ = uiFamily_;
     resolveTextFamilies();
