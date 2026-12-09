@@ -216,7 +216,7 @@ public:
     // The Help window.
     GuideHost* guide() const { return guide_; }
 
-    // Opens one of the app's own windows by name (assets, materials, sources, material-import, build or export),
+    // Opens one of the app's own windows by name (assets, materials, sources, material-import, export or gallery; build opens the Problems tab),
     // or brings it to the front when it is open. False for an unknown name.
     bool openToolWindow(const QString& name);
     ToolWindow* toolWindow(const QString& name) const;
@@ -310,7 +310,7 @@ public:
     void startScratchBuild();
     void beginBuild(bool full, bool reuse = true);
     // Lists the problems a build of the project in memory would have, as "plynth build --check" does, in the
-    // Build report window. Runs no Blender and writes nothing.
+    // Problems tab. Runs no Blender and writes nothing.
     void checkBuild();
     // For checks only: marks build/building.blend as written now, as a new build does, so the last export dates
     // from an older build. Only the file time changes.
@@ -321,7 +321,7 @@ public:
     void setActualSize();
     // For checks only: turns the 3D overlay on the plan on or off.
     void setOverlay3d(bool on);
-    // For checks only: shows the Build report window.
+    // For checks only: shows the Problems tab of the bottom panel.
     void showBuildTab();
     // Starts an export of the last build, or only its quality checks when write is false. Force goes past failed checks.
     void startExport(bool write, bool force);

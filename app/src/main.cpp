@@ -343,10 +343,10 @@ int main(int argc, char* argv[])
                                                      "look, move or frame. For checks only."),
                                       QStringLiteral("mode"));
     parser.addOption(flyCheckOption);
-    QCommandLineOption buildTabOption(QStringLiteral("build-tab"), QStringLiteral("Open the Build report window. For checks only."));
+    QCommandLineOption buildTabOption(QStringLiteral("build-tab"), QStringLiteral("Open the bottom panel on Problems. For checks only."));
     QCommandLineOption checkBuildOption(QStringLiteral("check-build"),
                                         QStringLiteral("Run Build > Check build after opening the project and show what it found "
-                                                       "in the Build report window. For checks only."));
+                                                       "in the Problems tab. For checks only."));
     QCommandLineOption touchBuildOption(QStringLiteral("touch-build"),
                                         QStringLiteral("Give build/building.blend the time of now, as a new build would, so the last "
                                                        "export dates from an older build. Only the file time changes. For checks only."));
@@ -669,7 +669,8 @@ int main(int argc, char* argv[])
     parser.addOption(terminalOption);
     QCommandLineOption screenshotWindowOption(QStringLiteral("screenshot-window"),
                                               QStringLiteral("With --screenshot, open one of the app's own windows and save its picture instead: "
-                                                             "assets, materials, sources, material-import, build or export."),
+                                                             "assets, materials, sources, material-import, export or gallery. build shows the main window with the "
+                                                             "bottom panel on Problems."),
                                               QStringLiteral("name"));
     QCommandLineOption panelOption(QStringLiteral("panel"),
                                    QStringLiteral("Open or close the side panel, without saving it: open or closed. For checks only."),

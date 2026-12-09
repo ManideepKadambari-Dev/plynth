@@ -21,7 +21,7 @@ SideMenu::SideMenu(QWidget* parent) : QMenu(parent)
 // Adds a row with an icon, a name and a key.
 QAction* SideMenu::addEntry(std::string_view iconName, const QString& name, const QKeySequence& key)
 {
-    QAction* action = addAction(icon(iconName), name);
+    QAction* action = addAction(plynth::app::icon(iconName), name);
     if (!key.isEmpty()) {
         action->setShortcut(key);
         // The key is shown here; the window's own action keeps owning the shortcut.

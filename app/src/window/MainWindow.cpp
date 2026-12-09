@@ -862,11 +862,11 @@ void MainWindow::saveWindowPlace(const ToolWindow* window)
     });
 }
 
-// Builds View > Properties panel and the side panel's close button, and opens the panel as the settings left it.
+// Builds View > Inspector and the inspector's grip, and opens the inspector as the settings left it.
 void MainWindow::makeSidePanelToggle()
 {
-    panelAction_ = addMenuAction(titleBar_->viewMenu(), tr("&Properties panel"),
-                                 tr("Open or close the side panel with the properties of what is selected (Ctrl+Shift+P)"),
+    panelAction_ = addMenuAction(titleBar_->viewMenu(), tr("&Inspector"),
+                                 tr("Open or close the inspector with the selection, the project and the floor (Ctrl+Shift+P)"),
                                  {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P)});
     panelAction_->setCheckable(true);
     connect(panelAction_, &QAction::triggered, this, [this](bool open) { showSidePanel(open, true); });

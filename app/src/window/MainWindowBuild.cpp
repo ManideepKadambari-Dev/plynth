@@ -189,7 +189,7 @@ void MainWindow::beginBuild(bool full, bool reuse)
 }
 
 // Runs core's build check on the project in memory with the open library, keeps what it found and shows it in the
-// Build report window. A project never saved can be checked too.
+// Problems tab. A project never saved can be checked too.
 void MainWindow::checkBuild()
 {
     std::optional<plynth::LibraryPaths> library;
@@ -211,7 +211,7 @@ void MainWindow::checkBuild()
         false);
 }
 
-// Says what the build check found and shows it in the Build report window.
+// Says what the build check found and shows it in the Problems tab.
 void MainWindow::showBuildCheck()
 {
     if (!buildCheck_)
@@ -221,7 +221,7 @@ void MainWindow::showBuildCheck()
     else if (buildCheck_->problems.empty())
         statusBar_->showMessage(tr("Check build found no problems."), false);
     else
-        statusBar_->showMessage(tr("Check build found problems. Errors: %1. Warnings: %2. See the Build report window.")
+        statusBar_->showMessage(tr("Check build found problems. Errors: %1. Warnings: %2. See the Problems tab.")
                                     .arg(buildCheck_->errors)
                                     .arg(buildCheck_->warnings),
                                 buildCheck_->errors > 0);
@@ -402,7 +402,7 @@ void MainWindow::loadBuildReport()
     updateBuildUi();
 }
 
-// Shows the state of the last build and of the Build button in the bar, the menu and the Build report window.
+// Shows the state of the last build and of the Build button in the bars, the menu and the Problems tab.
 void MainWindow::updateBuildUi()
 {
     const bool outside = outsideJob_ != nullptr && outsideJob_->active();
@@ -425,7 +425,7 @@ void MainWindow::updateBuildUi()
     } else if (!report_) {
         buildBar_->setStatus(tr("Not built yet"));
     } else if (!report_->status.ok()) {
-        buildBar_->setStatus(tr("The last build failed. See the Build report window."));
+        buildBar_->setStatus(tr("The last build failed. See the Problems tab."));
     } else if (stale) {
         buildBar_->setStatus(tr("The plan changed since this build"));
     } else {
@@ -753,7 +753,7 @@ void MainWindow::openInBlender()
         false);
 }
 
-// For checks only: shows the Build report window.
+// For checks only: shows the Problems tab of the bottom panel.
 void MainWindow::showBuildTab()
 {
     openToolWindow(QStringLiteral("build"));

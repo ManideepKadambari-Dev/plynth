@@ -14,7 +14,7 @@ class QVBoxLayout;
 
 namespace plynth::app {
 
-// The Build report window: the Check build button and what the last check found, then what the last build did,
+// The Problems tab of the bottom panel: the Check build button and what the last check found, then what the last build did,
 // where its files are, how long each step took and its problems.
 class BuildPanel : public QWidget {
     Q_OBJECT
