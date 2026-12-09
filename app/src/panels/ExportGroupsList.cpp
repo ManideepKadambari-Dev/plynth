@@ -143,19 +143,19 @@ ExportGroupsList::ExportGroupsList(plynth::ExportEditGuard& guard, QWidget* pare
 
     auto* column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(t.unit());
+    column->setSpacing(t.gapTight());
 
     notes_ = new QLabel(this);
     notes_->setWordWrap(true);
-    notes_->setFont(t.uiFont(t.sizeSmall()));
-    notes_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setText(notes_, TextRole::Small);
+    Theme::setTone(notes_, Tone::Warning);
     notes_->setToolTip(tr("Edits that no longer apply to the plan and were skipped"));
     column->addWidget(notes_);
 
     empty_ = new QLabel(tr("Build the project to see its groups."), this);
     empty_->setWordWrap(true);
-    empty_->setFont(t.uiFont(t.sizeNormal()));
-    empty_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(empty_, TextRole::Body);
+    Theme::setRole(empty_, Role::Hint);
     column->addWidget(empty_);
 
     auto* tree = new GroupsTree(guard_, this);
@@ -177,24 +177,26 @@ ExportGroupsList::ExportGroupsList(plynth::ExportEditGuard& guard, QWidget* pare
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     tree_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-    tree_->setFont(t.uiFont(t.sizeNormal()));
+    tree_->setFont(t.font(TextRole::Body));
     tree_->setToolTip(tr("One row for each file the export writes. Double click or press F2 to rename a group. "
                          "Right click for Merge into and Move to, or drag a member onto a group."));
     column->addWidget(tree_);
 
     message_ = new QLabel(this);
     message_->setWordWrap(true);
-    message_->setFont(t.uiFont(t.sizeSmall()));
-    message_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setText(message_, TextRole::Small);
+    Theme::setTone(message_, Tone::Warning);
     message_->setToolTip(tr("Why editing is locked, or why the last edit was not saved"));
     message_->hide();
     column->addWidget(message_);
 
     auto* buttons = new QHBoxLayout();
-    buttons->setSpacing(t.unit() * 2);
+    buttons->setSpacing(t.gapTight());
     newButton_ = new QPushButton(tr("New group..."), this);
+    Theme::setRole(newButton_, Role::Secondary);
     newButton_->setToolTip(tr("Add an empty group. Move members into it to make a file"));
     resetButton_ = new QPushButton(tr("Reset groups"), this);
+    Theme::setRole(resetButton_, Role::Danger);
     resetButton_->setToolTip(tr("Throw away every group edit and go back to the automatic groups"));
     buttons->addWidget(newButton_);
     buttons->addWidget(resetButton_);
@@ -323,9 +325,9 @@ void ExportGroupsList::rebuild()
         row->setText(1, fromCore(group.file));
         row->setText(2, QString::number(group.members.size()));
         row->setData(0, kRoleGroup, fromCore(group.id));
-        row->setFont(0, t.uiFont(t.sizeNormal(), QFont::DemiBold));
-        row->setFont(1, t.monoFont(t.sizeSmall()));
-        row->setFont(2, t.monoFont(t.sizeSmall()));
+        row->setFont(0, t.font(TextRole::Label));
+        row->setFont(1, t.font(TextRole::Mono));
+        row->setFont(2, t.font(TextRole::Mono));
         row->setForeground(1, muted);
         if (closed) {
             row->setForeground(0, muted);
@@ -349,8 +351,8 @@ void ExportGroupsList::rebuild()
             child->setData(0, kRoleGroup, fromCore(group.id));
             child->setData(0, kRoleKind, fromCore(member.kind));
             child->setData(0, kRoleMember, fromCore(member.id));
-            child->setFont(0, t.uiFont(t.sizeSmall()));
-            child->setFont(1, t.monoFont(t.sizeSmall()));
+            child->setFont(0, t.font(TextRole::Small));
+            child->setFont(1, t.font(TextRole::Mono));
             child->setForeground(0, muted);
             child->setForeground(1, muted);
             Qt::ItemFlags childFlags = Qt::ItemIsEnabled | Qt::ItemIsSelectable;
@@ -376,7 +378,7 @@ void ExportGroupsList::addNote(QTreeWidgetItem* row, const QString& text)
     const Theme& t = Theme::instance();
     auto* note = new QTreeWidgetItem(row);
     note->setText(0, text);
-    note->setFont(0, t.uiFont(t.sizeSmall()));
+    note->setFont(0, t.font(TextRole::Small));
     note->setForeground(0, t.muted());
     note->setFlags(Qt::ItemIsEnabled);
     note->setData(0, kRoleGroup, row->data(0, kRoleGroup));

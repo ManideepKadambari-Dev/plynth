@@ -3,6 +3,7 @@
 #include "theme/ElideLabel.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
+#include "widgets/InspectorSection.h"
 
 #include <plynth/core/QualityTargets.h>
 
@@ -54,61 +55,46 @@ std::optional<int> sizeOf(const QComboBox* box)
     return size > 0 ? std::optional<int>(size) : std::nullopt;
 }
 
-// Adds a small muted label to a layout.
+// A row label in the muted colour.
 QLabel* mutedLabel(const QString& text, QWidget* parent)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(text, parent);
-    label->setFont(t.uiFont(t.sizeNormal()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Label);
+    Theme::setRole(label, Role::Hint);
     return label;
 }
 
 }
 
+// Builds the Game budget section: the quality target, the five numbers on the label grid, Use defaults and the
+// line that says why a change was not saved.
 ExportBudgetGroup::ExportBudgetGroup(QWidget* parent) : QWidget(parent)
 {
     const Theme& t = Theme::instance();
     auto* column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(t.unit());
-
-    auto* heading = new QLabel(tr("Game budget"), this);
-    heading->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    heading->setStyleSheet(QStringLiteral("color: %1; padding-top: %2px;").arg(t.muted().name()).arg(t.unit() * 2));
-    heading->setToolTip(tr("How much one export may hold. Every export is measured against these numbers and "
+    column->setSpacing(0);
+    auto* section = new InspectorSection(tr("Game budget"), this);
+    section->setToolTip(tr("How much one export may hold. Every export is measured against these numbers and "
                            "only warns; the two texture sizes are also applied to the files"));
-    column->addWidget(heading);
+    column->addWidget(section);
 
     auto* hint = new QLabel(tr("Every export is measured against these limits. They only warn, except the "
                                "texture sizes: no exported texture is larger than a size that is set. Full size "
                                "keeps every texture as it is."),
-                            this);
+                            section);
     hint->setWordWrap(true);
-    hint->setFont(t.uiFont(t.sizeSmall()));
-    hint->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(hint, TextRole::Small);
     hint->setToolTip(tr("What the game budget does"));
-    column->addWidget(hint);
+    section->addWide(hint);
 
-    auto* host = new QWidget(this);
-    auto* grid = new QGridLayout(host);
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(t.unit() * 3);
-    grid->setVerticalSpacing(t.unit());
-    grid->setColumnStretch(1, 1);
-    column->addWidget(host);
-
-    auto addLabel = [&](int row, const QString& text, const QString& tip) {
-        QLabel* label = mutedLabel(text, host);
-        label->setToolTip(tip);
-        grid->addWidget(label, row, 0);
-    };
     auto prepareSpin = [&](QSpinBox* box, int low, int high, int step, const QString& tip) {
         box->setRange(low, high);
         box->setSingleStep(step);
         box->setKeyboardTracking(false);
         box->setGroupSeparatorShown(true);
-        box->setFont(t.monoFont(t.sizeNormal()));
+        t.setText(box, TextRole::Mono);
         box->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         box->setToolTip(tip);
     };
@@ -116,71 +102,63 @@ ExportBudgetGroup::ExportBudgetGroup(QWidget* parent) : QWidget(parent)
     const QString targetTip = tr("What the exports are made for. Full quality keeps every texture and mesh as it is. "
                                  "Another target writes its texture sizes and counts into the numbers below and sets "
                                  "Nanite, distance versions, collision and packing for the engine");
-    addLabel(0, tr("Quality target"), targetTip);
-    target_ = new QComboBox(host);
+    target_ = new QComboBox(section);
     for (const plynth::QualityTarget* target : plynth::allQualityTargets())
         target_->addItem(fromCore(target->name), fromCore(target->id));
     target_->setToolTip(targetTip);
-    grid->addWidget(target_, 0, 1);
-    targetHint_ = new QLabel(host);
+    section->addRow(tr("Quality target"), target_);
+    targetHint_ = new QLabel(section);
     targetHint_->setWordWrap(true);
-    targetHint_->setFont(t.uiFont(t.sizeSmall()));
-    targetHint_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(targetHint_, TextRole::Small);
     targetHint_->setToolTip(tr("What the chosen target does"));
-    grid->addWidget(targetHint_, 1, 0, 1, 2);
+    section->addWide(targetHint_);
 
-    const QString materialsTip = tr("The most different materials the building's parts may use. Furniture is not counted");
-    addLabel(2, tr("Materials"), materialsTip);
-    materials_ = new QSpinBox(host);
-    prepareSpin(materials_, 1, 1000, 1, materialsTip);
-    grid->addWidget(materials_, 2, 1);
+    materials_ = new QSpinBox(section);
+    prepareSpin(materials_, 1, 1000, 1,
+                tr("The most different materials the building's parts may use. Furniture is not counted"));
+    section->addRow(tr("Materials"), materials_);
 
-    const QString textureTip = tr("The largest side of any texture the export writes. Bigger pictures are made smaller. "
-                                  "Full size keeps 4K and 8K textures as they are");
-    addLabel(3, tr("Texture size"), textureTip);
-    textureSize_ = new QComboBox(host);
+    textureSize_ = new QComboBox(section);
     fillSizes(textureSize_, tr("Full size"));
-    textureSize_->setToolTip(textureTip);
-    grid->addWidget(textureSize_, 3, 1);
+    textureSize_->setToolTip(tr("The largest side of any texture the export writes. Bigger pictures are made smaller. "
+                                "Full size keeps 4K and 8K textures as they are"));
+    section->addRow(tr("Texture size"), textureSize_);
 
-    const QString smallTip = tr("The largest texture side for small items such as a cup or a lamp (half a metre or less). "
-                                "Full size gives them the texture size above");
-    addLabel(4, tr("Small item texture"), smallTip);
-    smallTextureSize_ = new QComboBox(host);
+    smallTextureSize_ = new QComboBox(section);
     fillSizes(smallTextureSize_, tr("Full size"));
-    smallTextureSize_->setToolTip(smallTip);
-    grid->addWidget(smallTextureSize_, 4, 1);
+    smallTextureSize_->setToolTip(tr("The largest texture side for small items such as a cup or a lamp (half a metre "
+                                     "or less). Full size gives them the texture size above"));
+    section->addRow(tr("Small items"), smallTextureSize_);
 
-    const QString buildingTip = tr("The most triangles the whole export may draw. A repeated item counts once for each place it stands");
-    addLabel(5, tr("Building triangles"), buildingTip);
-    buildingTriangles_ = new QSpinBox(host);
-    prepareSpin(buildingTriangles_, 1000, 1000000000, 100000, buildingTip);
-    grid->addWidget(buildingTriangles_, 5, 1);
+    buildingTriangles_ = new QSpinBox(section);
+    prepareSpin(buildingTriangles_, 1000, 1000000000, 100000,
+                tr("The most triangles the whole export may draw. A repeated item counts once for each place it stands"));
+    section->addRow(tr("Triangles"), buildingTriangles_);
 
-    const QString itemTip = tr("The most triangles one placed item may have");
-    addLabel(6, tr("Item triangles"), itemTip);
-    itemTriangles_ = new QSpinBox(host);
-    prepareSpin(itemTriangles_, 100, 1000000000, 10000, itemTip);
-    grid->addWidget(itemTriangles_, 6, 1);
+    itemTriangles_ = new QSpinBox(section);
+    prepareSpin(itemTriangles_, 100, 1000000000, 10000, tr("The most triangles one placed item may have"));
+    section->addRow(tr("Item triangles"), itemTriangles_);
 
-    auto* row = new QWidget(this);
+    // Under the fields, so a refused change is read where it was made; it blocks nothing else.
+    problem_ = new QLabel(section);
+    problem_->setTextFormat(Qt::PlainText);
+    problem_->setWordWrap(true);
+    t.setText(problem_, TextRole::Small);
+    Theme::setTone(problem_, Tone::Danger);
+    problem_->setToolTip(tr("Why the last change was not saved"));
+    problem_->hide();
+    section->addWide(problem_);
+
+    auto* row = new QWidget(section);
     auto* rowLayout = new QHBoxLayout(row);
     rowLayout->setContentsMargins(0, t.unit(), 0, 0);
     reset_ = new QPushButton(tr("Use defaults"), row);
+    Theme::setRole(reset_, Role::Secondary);
     reset_->setToolTip(tr("Put the five numbers back to 16 materials, full size textures, 3 million building "
                           "triangles and 150 000 per item"));
     rowLayout->addWidget(reset_);
     rowLayout->addStretch(1);
-    column->addWidget(row);
-
-    problem_ = new QLabel(this);
-    problem_->setTextFormat(Qt::PlainText);
-    problem_->setWordWrap(true);
-    problem_->setFont(t.uiFont(t.sizeSmall()));
-    problem_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
-    problem_->setToolTip(tr("Why the last change was not saved"));
-    problem_->hide();
-    column->addWidget(problem_);
+    section->addWide(row);
 
     fillControls(shown_);
     connect(materials_, &QSpinBox::valueChanged, this, &ExportBudgetGroup::readControls);
@@ -301,8 +279,8 @@ void ExportBudgetList::addHeading(const QString& title, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* heading = new QLabel(title, content_);
-    heading->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    heading->setStyleSheet(QStringLiteral("color: %1; padding-top: %2px;").arg(t.muted().name()).arg(t.unit() * 2));
+    t.setText(heading, TextRole::Caption);
+    heading->setContentsMargins(0, t.gapTight(), 0, 0);
     heading->setToolTip(tip);
     grid_->addWidget(heading, grid_->rowCount(), 0, 1, 2);
 }
@@ -315,8 +293,9 @@ void ExportBudgetList::addRow(const QString& name, const QString& value, const Q
     auto* label = mutedLabel(name, content_);
     label->setToolTip(tip);
     auto* shown = new ElideLabel(value, content_);
-    shown->setFont(t.monoFont(t.sizeNormal()));
-    shown->setStyleSheet(QStringLiteral("color: %1;").arg((warn ? t.signalAmber() : t.text()).name()));
+    t.setText(shown, TextRole::Mono);
+    if (warn)
+        Theme::setTone(shown, Tone::Warning);
     shown->setToolTip(plainToolTip(tip.isEmpty() ? value : value + QStringLiteral("\n") + tip));
     grid_->addWidget(label, row, 0);
     grid_->addWidget(shown, row, 1);
@@ -329,14 +308,17 @@ void ExportBudgetList::addWideRow(const QString& left, const QString& right, con
     auto* row = new QWidget(content_);
     auto* layout = new QHBoxLayout(row);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(t.unit() * 3);
+    layout->setSpacing(t.gap());
     auto* name = new ElideLabel(left, row);
-    name->setFont(t.monoFont(t.sizeSmall()));
+    t.setText(name, TextRole::Mono);
     name->setToolTip(plainToolTip(left + QStringLiteral("\n") + tip));
     auto* value = new QLabel(right, row);
     value->setTextFormat(Qt::PlainText);
-    value->setFont(t.monoFont(t.sizeSmall()));
-    value->setStyleSheet(QStringLiteral("color: %1;").arg((warn ? t.signalAmber() : t.muted()).name()));
+    t.setText(value, TextRole::Mono);
+    if (warn)
+        Theme::setTone(value, Tone::Warning);
+    else
+        Theme::setRole(value, Role::Hint);
     value->setToolTip(plainToolTip(tip));
     layout->addWidget(name, 1);
     layout->addWidget(value, 0);
@@ -364,8 +346,9 @@ void ExportBudgetList::rebuild()
     content_ = new QWidget(this);
     grid_ = new QGridLayout(content_);
     grid_->setContentsMargins(0, 0, 0, 0);
-    grid_->setHorizontalSpacing(t.unit() * 3);
+    grid_->setHorizontalSpacing(t.gap());
     grid_->setVerticalSpacing(t.unit());
+    grid_->setColumnMinimumWidth(0, t.labelColumn());
     grid_->setColumnStretch(1, 1);
     layout()->addWidget(content_);
 
@@ -450,6 +433,7 @@ void ExportBudgetList::rebuild()
             auto* layout = new QHBoxLayout(row);
             layout->setContentsMargins(0, t.unit(), 0, 0);
             auto* more = new QPushButton(showAllTextures_ ? tr("Show fewer") : tr("Show all %1").arg(total), row);
+            Theme::setRole(more, Role::Ghost);
             more->setToolTip(tr("Show every texture the export wrote, or only the first few"));
             layout->addWidget(more);
             layout->addStretch(1);

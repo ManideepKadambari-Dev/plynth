@@ -68,10 +68,10 @@ ExportSlotsList::ExportSlotsList(QWidget* parent)
     const Theme& t = Theme::instance();
     auto* column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(t.unit());
+    column->setSpacing(t.gapTight());
 
     filterEdit_ = new QLineEdit(this);
-    filterEdit_->setFont(t.uiFont(t.sizeNormal()));
+    filterEdit_->setFont(t.font(TextRole::Body));
     filterEdit_->setPlaceholderText(tr("Find a slot"));
     filterEdit_->setClearButtonEnabled(true);
     filterEdit_->setToolTip(tr("Show only the slots whose name or description holds this text"));
@@ -132,8 +132,8 @@ void ExportSlotsList::rebuild()
 
     if (slots_.empty()) {
         auto* none = new QLabel(tr("The last export made no part slots."), rows_);
-        none->setFont(t.uiFont(t.sizeNormal()));
-        none->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        t.setText(none, TextRole::Body);
+        Theme::setRole(none, Role::Hint);
         rowsLayout_->addWidget(none);
         return;
     }
@@ -141,7 +141,7 @@ void ExportSlotsList::rebuild()
     auto* grid = new QWidget(rows_);
     auto* layout = new QGridLayout(grid);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setHorizontalSpacing(t.unit() * 3);
+    layout->setHorizontalSpacing(t.gap());
     layout->setVerticalSpacing(t.unit());
     layout->setColumnStretch(0, 3);
     layout->setColumnStretch(1, 4);
@@ -162,15 +162,15 @@ void ExportSlotsList::rebuild()
             continue;
 
         auto* nameLabel = new ElideLabel(name, grid);
-        nameLabel->setFont(t.monoFont(t.sizeNormal()));
+        nameLabel->setFont(t.font(TextRole::Mono));
         nameLabel->setToolTip(plainToolTip(
             tr("%1: the slot name. Look for it in the engine's Details panel, under Materials.").arg(name)));
         auto* plain = new ElideLabel(label, grid);
-        plain->setFont(t.uiFont(t.sizeNormal()));
-        plain->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        t.setText(plain, TextRole::Body);
+        Theme::setRole(plain, Role::Hint);
         plain->setToolTip(plainToolTip(label));
         auto* copy = new QPushButton(tr("Copy"), grid);
-        copy->setFont(t.uiFont(t.sizeSmall()));
+        Theme::setRole(copy, Role::Ghost);
         copy->setToolTip(plainToolTip(tr("Copy the slot name %1 to the clipboard").arg(name)));
         const QPointer<QPushButton> guard(copy);
         connect(copy, &QPushButton::clicked, this, [guard, name]() {
@@ -193,12 +193,12 @@ void ExportSlotsList::rebuild()
 
     if (matching == 0) {
         auto* none = new QLabel(tr("No slot matches."), rows_);
-        none->setFont(t.uiFont(t.sizeNormal()));
-        none->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        t.setText(none, TextRole::Body);
+        Theme::setRole(none, Role::Hint);
         rowsLayout_->addWidget(none);
     } else if (matching > shown) {
         auto* more = new QPushButton(tr("Show all %1 slots").arg(matching), rows_);
-        more->setFont(t.uiFont(t.sizeNormal()));
+        Theme::setRole(more, Role::Ghost);
         more->setToolTip(tr("Show every slot of the last export"));
         connect(more, &QPushButton::clicked, this, [this]() {
             showAll_ = true;

@@ -14,7 +14,7 @@ class QVBoxLayout;
 
 namespace plynth::app {
 
-// The "Material slots" list of the Export window: each part slot of the last export with its plain label and a
+// The "Material slots" list of the Export page: each part slot of the last export with its plain label and a
 // button that copies the slot name, so the slot can be found in the engine's Details panel.
 class ExportSlotsList : public QWidget {
     Q_OBJECT
