@@ -261,8 +261,6 @@ add_executable(plynth WIN32
     src/update/UpdateDialog.cpp
     src/terminal/TerminalDock.h
     src/terminal/TerminalDock.cpp
-    src/terminal/TerminalWidgets.h
-    src/terminal/TerminalWidgets.cpp
     src/theme/Theme.h
     src/theme/Theme.cpp
     src/theme/Icons.h
@@ -291,6 +289,8 @@ add_executable(plynth WIN32
     src/inspector/Inspector.cpp
     src/bottom/BottomPanel.h
     src/bottom/BottomPanel.cpp
+    src/bottom/BuildLogView.h
+    src/bottom/BuildLogView.cpp
     src/export/ExportPage.h
     src/export/ExportPage.cpp
     src/wallview/WallFaceView.h

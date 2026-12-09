@@ -1,6 +1,5 @@
 #include "TerminalDock.h"
 
-#include "TerminalWidgets.h"
 #include "theme/Theme.h"
 
 #include <TerminalSession.h>
@@ -20,13 +19,11 @@ namespace plynth::app {
 
 namespace {
 
-constexpr int kMinPanelWidth = 320;
-constexpr int kMinPanelHeight = 160;
 constexpr int kQuietBeforeTypingMs = 600;
 constexpr qint64 kQuietMs = 1500;
 constexpr qint64 kPictureLimitMs = 15000;
 
-// Builds the terminal colors, font and spacing from the theme.
+// Builds the terminal colors, font and spacing from the theme. The text is the mono font at the body size.
 plynth::terminal::TerminalPalette makePalette()
 {
     const Theme& t = Theme::instance();
@@ -40,38 +37,35 @@ plynth::terminal::TerminalPalette makePalette()
     for (int i = 0; i < 16; ++i)
         palette.ansi[static_cast<size_t>(i)] = t.terminalAnsi(i);
     palette.fontFamily = t.monoFamily();
-    palette.pixelSize = t.sizeNormal();
-    palette.padding = t.unit() * 2;
+    palette.pixelSize = t.textStyle(TextRole::Body).pixelSize;
+    palette.padding = t.gapTight();
     return palette;
 }
 
 }
 
-// Creates the button over the area. The panel and the shell are made on first use.
+// Makes the empty page. The view and the shell are made the first time the page is shown.
 TerminalDock::TerminalDock(QWidget* host, QWidget* area, QObject* parent)
-    : QObject(parent), host_(host), area_(area)
+    : QObject(parent), area_(area)
 {
-    const Theme& t = Theme::instance();
-    panelSize_ = QSize(t.terminalPanelWidth(), t.terminalPanelHeight());
-
-    button_ = new TerminalButton(host_);
-    button_->setFixedSize(button_->sizeHint());
-    button_->setToolTip(tr("Show or hide the terminal (Ctrl+`)"));
-    connect(button_, &QAbstractButton::clicked, this, &TerminalDock::toggle);
-    area_->installEventFilter(this);
-    layoutOverlay();
+    page_ = new QWidget(host);
+    auto* layout = new QVBoxLayout(page_);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    page_->hide();
+    page_->installEventFilter(this);
 }
 
 // The session closes with its owner, which ends the shell and everything it started.
 TerminalDock::~TerminalDock() = default;
 
-// Says whether the panel is showing.
+// Says whether the terminal page is on screen.
 bool TerminalDock::isOpen() const
 {
-    return panel_ != nullptr && panel_->isVisible();
+    return page_ && page_->isVisible();
 }
 
-// Shows the panel when it is hidden and hides it when it is showing.
+// Shows the terminal when it is hidden and hides it when it is showing.
 void TerminalDock::toggle()
 {
     if (isOpen())
@@ -80,29 +74,25 @@ void TerminalDock::toggle()
         open();
 }
 
-// Shows the panel and gives it the keyboard. Starts the shell the first time.
+// Asks the bottom panel for the Terminal tab and gives the terminal the keyboard. Showing the page starts the
+// shell the first time.
 void TerminalDock::open()
 {
     ensureCreated();
-    panel_->show();
-    layoutOverlay();
-    panel_->layout()->activate();
-    if (!started_)
-        startShell();
-    button_->setChecked(true);
-    view_->setFocus();
-    emit openChanged(true);
+    if (!isOpen())
+        emit showRequested();
+    if (isOpen())
+        view_->setFocus();
 }
 
-// Hides the panel. The shell keeps running.
+// Asks the bottom panel to close and gives the keyboard back to the plan. The shell keeps running.
 void TerminalDock::close()
 {
-    if (panel_ == nullptr)
+    if (!isOpen())
         return;
-    panel_->hide();
-    button_->setChecked(false);
-    area_->setFocus();
-    emit openChanged(false);
+    emit hideRequested();
+    if (area_ != nullptr)
+        area_->setFocus();
 }
 
 // Remembers where the next shell should start.
@@ -117,15 +107,14 @@ bool TerminalDock::hasRunningProgram() const
     return session_ != nullptr && started_ && session_->isRunning() && session_->processCount() > 1;
 }
 
-// Ends the shell and hides the panel, so the next opening starts a new one in the right folder.
+// Ends the shell and hides the terminal, so the next opening starts a new one in the right folder.
 void TerminalDock::shutdown()
 {
     if (session_ != nullptr)
         session_->close();
     started_ = false;
     pendingText_.clear();
-    if (panel_ != nullptr && panel_->isVisible())
-        close();
+    close();
 }
 
 // Remembers text to type once the shell has printed something.
@@ -150,32 +139,29 @@ bool TerminalDock::pictureReady() const
     return typed_ && outputSinceTyped_ && sinceOutput_.isValid() && sinceOutput_.elapsed() >= kQuietMs;
 }
 
-// Builds the panel, the view and the session the first time the terminal is needed.
+// Builds the view and the session on the page the first time the terminal is needed.
 void TerminalDock::ensureCreated()
 {
-    if (panel_ != nullptr)
+    if (view_ != nullptr || !page_)
         return;
     const Theme& t = Theme::instance();
-    panel_ = new TerminalPanel(host_);
-    panel_->hide();
-
     session_ = new plynth::terminal::TerminalSession(24, 80, this);
-    view_ = new plynth::terminal::TerminalView(session_, makePalette(), panel_);
+    view_ = new plynth::terminal::TerminalView(session_, makePalette(), page_);
     view_->setToolTip(tr("Terminal: your shell, started in the project folder"));
     view_->installEventFilter(this);
+    page_->setFocusProxy(view_);
 
-    endedLabel_ = new QLabel(panel_);
-    endedLabel_->setFont(t.uiFont(t.sizeSmall()));
-    endedLabel_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    endedLabel_ = new QLabel(page_);
+    endedLabel_->setTextFormat(Qt::PlainText);
+    endedLabel_->setWordWrap(true);
+    endedLabel_->setContentsMargins(t.gap(), t.unit(), t.gap(), t.unit());
+    t.setText(endedLabel_, TextRole::Small);
     endedLabel_->hide();
 
-    auto* layout = new QVBoxLayout(panel_);
-    layout->setContentsMargins(t.unit() * 2, t.unit() * 2, t.unit() * 2, t.unit() * 2);
-    layout->setSpacing(t.unit());
+    auto* layout = static_cast<QVBoxLayout*>(page_->layout());
     layout->addWidget(view_, 1);
     layout->addWidget(endedLabel_);
 
-    connect(panel_->grip(), &TerminalGrip::sizeRequested, this, &TerminalDock::setPanelSize);
     connect(session_, &plynth::terminal::TerminalSession::finished, this, [this](int) { onFinished(); });
     connect(session_, &plynth::terminal::TerminalSession::outputReceived, this, [this]() {
         sinceOutput_.restart();
@@ -197,6 +183,23 @@ void TerminalDock::ensureCreated()
     });
 }
 
+// Starts the shell once the page has its size, when none runs yet, and gives the terminal the keyboard.
+void TerminalDock::onPageShown()
+{
+    ensureCreated();
+    if (!started_ && !startQueued_) {
+        // Queued, so the layout gives the view its size first and the shell starts with the right rows and columns.
+        startQueued_ = true;
+        QTimer::singleShot(0, this, [this]() {
+            startQueued_ = false;
+            if (!started_ && isOpen())
+                startShell();
+        });
+    }
+    view_->setFocus();
+    emit openChanged(true);
+}
+
 // Starts the shell in the project folder, or in Documents for a project that was never saved.
 bool TerminalDock::startShell()
 {
@@ -205,7 +208,7 @@ bool TerminalDock::startShell()
                                            : folder_;
     options.pathPrefix = QCoreApplication::applicationDirPath();
     const QSize cell = view_->cellSize();
-    const int pad = Theme::instance().unit() * 2;
+    const int pad = Theme::instance().gapTight();
     options.columns = std::max(2, (view_->width() - 2 * pad) / cell.width());
     options.rows = std::max(1, (view_->height() - 2 * pad) / cell.height());
 
@@ -227,45 +230,14 @@ void TerminalDock::onFinished()
     endedLabel_->show();
 }
 
-// Sets the size of the panel from a drag of the grip, within the limits of the plan area.
-void TerminalDock::setPanelSize(const QSize& size)
-{
-    panelSize_ = size;
-    layoutOverlay();
-}
-
-// Puts the button and the panel in the bottom right corner of the plan area.
-void TerminalDock::layoutOverlay()
-{
-    const Theme& t = Theme::instance();
-    const QRect area(area_->mapTo(host_, QPoint(0, 0)), area_->size());
-    const int gap = t.unit() * 4;
-    const int d = button_->width();
-    const int right = area.right() + 1 - gap;
-    const int bottom = area.bottom() + 1 - gap;
-    button_->move(right - d, bottom - d);
-    button_->raise();
-    if (panel_ == nullptr)
-        return;
-
-    panelSize_.setWidth(std::clamp(panelSize_.width(), kMinPanelWidth,
-                                   std::max(kMinPanelWidth, area.width() * 9 / 10)));
-    panelSize_.setHeight(std::clamp(panelSize_.height(), kMinPanelHeight,
-                                    std::max(kMinPanelHeight, area.height() * 9 / 10)));
-    const int w = std::min(panelSize_.width(), std::max(1, area.width() * 9 / 10));
-    const int panelBottom = bottom - d - t.unit() * 2;
-    const int h = std::min(panelSize_.height(), std::max(1, panelBottom - area.top() - gap));
-    panel_->setGeometry(right - w, panelBottom - h, w, h);
-    panel_->raise();
-    button_->raise();
-}
-
-// Keeps the overlay in the corner when the area moves, and restarts a finished shell on Enter.
+// Starts the shell when the page comes on screen, says when it goes, and restarts a finished shell on Enter.
 bool TerminalDock::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == area_) {
-        if (event->type() == QEvent::Resize || event->type() == QEvent::Move || event->type() == QEvent::Show)
-            layoutOverlay();
+    if (watched == page_.data()) {
+        if (event->type() == QEvent::Show)
+            onPageShown();
+        else if (event->type() == QEvent::Hide)
+            emit openChanged(false);
     } else if (watched == view_ && event->type() == QEvent::KeyPress && session_ != nullptr &&
                session_->hasExited()) {
         const int key = static_cast<QKeyEvent*>(event)->key();

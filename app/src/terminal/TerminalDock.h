@@ -2,14 +2,12 @@
 
 #include <QElapsedTimer>
 #include <QObject>
-#include <QSize>
+#include <QPointer>
 #include <QString>
 #include <QTimer>
-
-#include <memory>
+#include <QWidget>
 
 class QLabel;
-class QWidget;
 
 namespace plynth::terminal {
 class TerminalSession;
@@ -18,20 +16,24 @@ class TerminalView;
 
 namespace plynth::app {
 
-class TerminalButton;
-class TerminalPanel;
-
-// The built-in terminal of the window: a round button and a panel over the plan area, with the
-// shell session behind them. The panel hides without ending the shell. Ending the project does.
+// The built-in terminal of the window: the page the bottom panel shows on its Terminal tab, with the shell
+// session behind it. Hiding the page keeps the shell running. Ending the project ends it.
 class TerminalDock : public QObject {
     Q_OBJECT
 public:
-    // host holds the button and the panel. area is the widget they sit over, usually the canvas.
+    // host owns the page until the bottom panel takes it. area is the widget that gets the keyboard back when
+    // the terminal closes, usually the plan.
     TerminalDock(QWidget* host, QWidget* area, QObject* parent = nullptr);
     ~TerminalDock() override;
 
+    // The page with the terminal on it. The bottom panel puts it on its Terminal tab.
+    QWidget* page() const { return page_.data(); }
+    // The widget that gets the keyboard back when the terminal closes.
+    QWidget* area() const { return area_; }
+
+    // True while the terminal page is on screen.
     bool isOpen() const;
-    // Shows the panel, starting the shell on first use, or hides it.
+    // Shows the terminal, starting the shell on first use, or hides it.
     void toggle();
     void open();
     void close();
@@ -40,7 +42,7 @@ public:
     void setWorkingFolder(const QString& folder);
     // True while something besides the shell is running in the terminal.
     bool hasRunningProgram() const;
-    // Ends the shell and hides the panel, so the next opening starts a fresh one.
+    // Ends the shell and hides the terminal, so the next opening starts a fresh one.
     void shutdown();
 
     // For checks only: types text and Enter once the shell has printed its first output.
@@ -51,6 +53,9 @@ public:
 
 signals:
     void openChanged(bool open);
+    // The terminal wants to be seen or hidden. The bottom panel answers by showing or closing its Terminal tab.
+    void showRequested();
+    void hideRequested();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -58,21 +63,18 @@ protected:
 private:
     void ensureCreated();
     bool startShell();
-    void layoutOverlay();
+    void onPageShown();
     void onFinished();
-    void setPanelSize(const QSize& size);
 
-    QWidget* host_;
     QWidget* area_;
-    TerminalButton* button_ = nullptr;
-    TerminalPanel* panel_ = nullptr;
+    QPointer<QWidget> page_;
     plynth::terminal::TerminalSession* session_ = nullptr;
     plynth::terminal::TerminalView* view_ = nullptr;
     QLabel* endedLabel_ = nullptr;
     QString folder_;
-    QSize panelSize_;
     bool started_ = false;
     bool startFailed_ = false;
+    bool startQueued_ = false;
 
     QString pendingText_;
     bool typed_ = false;
