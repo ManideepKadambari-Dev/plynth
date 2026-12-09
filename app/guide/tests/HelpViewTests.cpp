@@ -62,19 +62,45 @@ GuideStyle testStyle()
 {
     GuideStyle style;
     style.ground = QColor(0x0E, 0x11, 0x16);
+    style.canvas = QColor(0x12, 0x15, 0x1A);
     style.panel = QColor(0x16, 0x1A, 0x21);
     style.raised = QColor(0x1E, 0x23, 0x2C);
-    style.line = QColor(0x2A, 0x31, 0x3C);
+    style.overlay = QColor(0x24, 0x2A, 0x34);
+    style.hover = QColor(0x26, 0x2C, 0x36);
+    style.divider = QColor(0x2A, 0x31, 0x3C);
+    style.line = QColor(0x4A, 0x52, 0x5E);
     style.text = QColor(0xE6, 0xEA, 0xF0);
     style.muted = QColor(0x9A, 0xA6, 0xB5);
-    style.blue = QColor(0x4C, 0x8D, 0xFF);
-    style.amber = QColor(0xFF, 0xB4, 0x54);
-    style.onBlue = QColor(0xFF, 0xFF, 0xFF);
-    style.uiFont = QFont(QStringLiteral("Segoe UI"), 10);
-    style.titleFont = QFont(QStringLiteral("Segoe UI"), 14);
-    style.monoFont = QFont(QStringLiteral("Consolas"), 10);
+    style.accent = QColor(0x4C, 0x8D, 0xFF);
+    style.onAccent = QColor(0x0B, 0x1A, 0x2E);
+    style.focus = QColor(0x7C, 0xAA, 0xFF);
+    style.selection = QColor(0x2A, 0x3F, 0x66);
+    style.success = QColor(0x7C, 0xC6, 0xA0);
+    style.warning = QColor(0xE8, 0xC4, 0x5F);
+    style.danger = QColor(0xEE, 0x7B, 0x76);
+    style.info = QColor(0x4C, 0x8D, 0xFF);
+    style.display = QFont(QStringLiteral("Segoe UI"), 18);
+    style.title = QFont(QStringLiteral("Segoe UI"), 14);
+    style.heading = QFont(QStringLiteral("Segoe UI"), 11);
+    style.body = QFont(QStringLiteral("Segoe UI"), 10);
+    style.reading = QFont(QStringLiteral("Segoe UI"), 10);
+    style.label = QFont(QStringLiteral("Segoe UI"), 10);
+    style.smallText = QFont(QStringLiteral("Segoe UI"), 9);
+    style.caption = QFont(QStringLiteral("Segoe UI"), 8);
+    style.mono = QFont(QStringLiteral("Consolas"), 10);
     style.unit = 4;
-    style.radius = 4;
+    style.gapTight = 8;
+    style.gap = 12;
+    style.gapWide = 16;
+    style.sectionGap = 24;
+    style.pagePadding = 32;
+    style.panelPadding = 16;
+    style.controlHeight = 28;
+    style.rowHeight = 32;
+    style.radiusControl = 6;
+    style.radiusCard = 10;
+    style.measure = 680;
+    style.readingLine = 24;
     style.listWidth = 240;
     return style;
 }
@@ -176,7 +202,7 @@ TEST_CASE("Help view: a page twice the size of the CLI guide is built and laid o
     REQUIRE(once.size() > 100000);
     const QString twice = once + QStringLiteral("\n\n") + once;
     const GuideStyle style = testStyle();
-    const HelpPageLook look{style.uiFont, style.monoFont, 16};
+    const HelpPageLook look{style, 16};
 
     QTextBrowser browser;
     browser.resize(1000, 700);
@@ -197,7 +223,7 @@ TEST_CASE("Help view: code is shown in the mono font", "[help-view]")
 {
     testApp();
     const GuideStyle style = testStyle();
-    const HelpPageLook look{style.uiFont, style.monoFont, 16};
+    const HelpPageLook look{style, 16};
     const std::unique_ptr<QTextDocument> document =
         renderHelpMarkdown(QStringLiteral("Run `plynth build` now.\n\n```\nplynth export\n```\n"), look);
     int mono = 0;
@@ -205,7 +231,7 @@ TEST_CASE("Help view: code is shown in the mono font", "[help-view]")
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const QTextFragment fragment = it.fragment();
             if (!fragment.charFormat().fontFixedPitch()) continue;
-            CHECK(fragment.charFormat().fontFamilies().toStringList().value(0) == style.monoFont.family());
+            CHECK(fragment.charFormat().fontFamilies().toStringList().value(0) == style.mono.family());
             ++mono;
         }
     }
