@@ -9,6 +9,11 @@
 #include "theme/ElideLabel.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
+#include "widgets/Card.h"
+#include "widgets/EmptyState.h"
+#include "widgets/InspectorSection.h"
+#include "widgets/ProgressLine.h"
+#include "widgets/StateChip.h"
 
 #include <plynth/core/EditSession.h>
 #include <plynth/core/ExportFormat.h>
@@ -20,24 +25,28 @@
 #include <QDir>
 #include <QFileSystemWatcher>
 #include <QGridLayout>
-#include <QHideEvent>
 #include <QHBoxLayout>
+#include <QHeaderView>
+#include <QHideEvent>
 #include <QLabel>
 #include <QLocale>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QShowEvent>
+#include <QStackedWidget>
+#include <QStringList>
 #include <QTimer>
-#include <QHeaderView>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <functional>
+#include <initializer_list>
 #include <utility>
 #include <vector>
 
@@ -60,26 +69,54 @@ QString nativePath(const std::filesystem::path& path)
     return QDir::toNativeSeparators(QString::fromStdWString(path.wstring()));
 }
 
-// Draws the mark of a check: a blue tick in a circle for pass, an amber outline triangle for a warning or a check
-// that broke, a filled amber triangle for a fail and a grey dash in a circle for a check that did not run.
+// True when the last export was stopped by failed checks and wrote nothing.
+bool exportBlocked(const plynth::ExportReport& report)
+{
+    return report.status.code == plynth::ErrorCode::QualityFailed || (!report.exported && report.failCount() > 0);
+}
+
+// The checks of a report that warned or could not finish. Failed checks are counted by failCount.
+int warningCount(const plynth::ExportReport& report)
+{
+    int count = 0;
+    for (const plynth::QualityCheckResult& check : report.checks)
+        if (check.status == plynth::QualityStatus::Warning || check.status == plynth::QualityStatus::Error)
+            ++count;
+    return count;
+}
+
+// Makes a state chip that only shows a state: it takes no focus and no clicks.
+void makeInert(StateChip* chip)
+{
+    chip->setFocusPolicy(Qt::NoFocus);
+    chip->setAttribute(Qt::WA_TransparentForMouseEvents);
+}
+
+// Draws the mark of a check: a tick in a filled circle for pass, an outline triangle in the warning colour for a
+// warning or a check that broke, a filled triangle in the danger colour for a fail and a grey dash in a circle for
+// a check that did not run.
 void paintQualityMark(QPainter& p, const QRectF& box, plynth::QualityStatus status)
 {
     const Theme& t = Theme::instance();
-    if (status == plynth::QualityStatus::Warning || status == plynth::QualityStatus::Fail ||
-        status == plynth::QualityStatus::Error) {
-        paintProblemMark(p, box, status == plynth::QualityStatus::Fail, t.signalAmber(), t.markStroke());
+    if (status == plynth::QualityStatus::Fail) {
+        paintProblemMark(p, box, true, t.danger(), t.markStroke());
+        return;
+    }
+    if (status == plynth::QualityStatus::Warning || status == plynth::QualityStatus::Error) {
+        paintProblemMark(p, box, false, t.warning(), t.markStroke());
         return;
     }
     const bool pass = status == plynth::QualityStatus::Pass;
-    const QColor color = pass ? t.signalBlue() : t.muted();
+    const QColor color = pass ? t.success() : t.muted();
     const double w = t.markStroke();
     const QRectF r = box.adjusted(w, w, -w, -w);
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(color, w,Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setPen(QPen(color, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.setBrush(pass ? QBrush(color) : QBrush(Qt::NoBrush));
     p.drawEllipse(r);
-    p.setPen(QPen(pass ? t.onAccent() : color, w,Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    // The tick is cut out in the card's own fill.
+    p.setPen(QPen(pass ? t.raised() : color, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     if (pass) {
         p.drawPolyline(QPolygonF() << QPointF(r.left() + r.width() * 0.27, r.top() + r.height() * 0.52)
                                    << QPointF(r.left() + r.width() * 0.44, r.top() + r.height() * 0.69)
@@ -101,13 +138,13 @@ public:
         setToolTip(clickable ? tr("Show this on the plan: select it and centre the plan on it")
                              : tr("This finding has no object on the plan"));
         auto* row = new QHBoxLayout(this);
-        row->setContentsMargins(t.unit() * 2 + t.qualityMark() + t.unit() * 2, t.unit() / 2, t.unit() * 2, t.unit() / 2);
-        row->setSpacing(t.unit() * 2);
+        row->setContentsMargins(t.qualityMark() + t.gapTight(), t.unit() / 2, 0, t.unit() / 2);
+        row->setSpacing(t.gapTight());
         auto* text = new QLabel(this);
         text->setTextFormat(Qt::PlainText);
         text->setText(fromCore(finding.message));
         text->setWordWrap(true);
-        text->setFont(t.uiFont(t.sizeSmall()));
+        t.setText(text, TextRole::Small);
         text->setAttribute(Qt::WA_TransparentForMouseEvents);
         row->addWidget(text, 1);
         const QString name = clickable ? planId_ : fromCore(finding.object);
@@ -115,8 +152,11 @@ public:
             auto* id = new QLabel(this);
             id->setTextFormat(Qt::PlainText);
             id->setText(name);
-            id->setFont(t.monoFont(t.sizeSmall()));
-            id->setStyleSheet(QStringLiteral("color: %1;").arg(clickable ? t.signalAmber().name() : t.muted().name()));
+            t.setText(id, TextRole::Mono);
+            if (clickable)
+                Theme::setTone(id, Tone::Accent);
+            else
+                Theme::setRole(id, Role::Hint);
             id->setAttribute(Qt::WA_TransparentForMouseEvents);
             row->addWidget(id, 0, Qt::AlignTop);
         }
@@ -149,36 +189,35 @@ public:
         header_->setCursor(hasFindings ? Qt::PointingHandCursor : Qt::ArrowCursor);
         header_->setToolTip(hasFindings ? tr("Show or hide what this check found") : plainToolTip(fromCore(check.message)));
         auto* row = new QHBoxLayout(header_);
-        row->setContentsMargins(t.unit() * 2 + t.qualityMark() + t.unit() * 2, t.unit(), t.unit() * 2, t.unit());
-        row->setSpacing(t.unit() * 2);
+        row->setContentsMargins(t.qualityMark() + t.gapTight(), t.unit(), 0, t.unit());
+        row->setSpacing(t.gapTight());
         auto* texts = new QVBoxLayout();
         texts->setSpacing(0);
         auto* name = new QLabel(header_);
         name->setTextFormat(Qt::PlainText);
         name->setText(fromCore(check.name));
-        name->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
+        t.setText(name, TextRole::Label);
         name->setAttribute(Qt::WA_TransparentForMouseEvents);
         auto* message = new QLabel(header_);
         message->setTextFormat(Qt::PlainText);
         message->setText(fromCore(check.message));
         message->setWordWrap(true);
-        message->setFont(t.uiFont(t.sizeSmall()));
-        message->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        t.setText(message, TextRole::Small);
         message->setAttribute(Qt::WA_TransparentForMouseEvents);
         texts->addWidget(name);
         texts->addWidget(message);
         row->addLayout(texts, 1);
         if (check.status == plynth::QualityStatus::Fail) {
             auto* failed = new QLabel(tr("Failed"), header_);
-            failed->setFont(t.uiFont(t.sizeSmall(), QFont::Bold));
-            failed->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+            t.setText(failed, TextRole::Label);
+            Theme::setTone(failed, Tone::Danger);
             failed->setAttribute(Qt::WA_TransparentForMouseEvents);
             row->addWidget(failed, 0, Qt::AlignTop);
         } else if (check.status == plynth::QualityStatus::Error) {
             // A check that broke is named, but it does not block the export (issue 186).
             auto* broke = new QLabel(tr("Error"), header_);
-            broke->setFont(t.uiFont(t.sizeSmall(), QFont::Bold));
-            broke->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+            t.setText(broke, TextRole::Label);
+            Theme::setTone(broke, Tone::Warning);
             broke->setAttribute(Qt::WA_TransparentForMouseEvents);
             row->addWidget(broke, 0, Qt::AlignTop);
             if (!hasFindings)
@@ -187,8 +226,8 @@ public:
         }
         if (hasFindings) {
             count_ = new QLabel(header_);
-            count_->setFont(t.monoFont(t.sizeSmall()));
-            count_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+            t.setText(count_, TextRole::Mono);
+            Theme::setRole(count_, Role::Hint);
             count_->setAttribute(Qt::WA_TransparentForMouseEvents);
             row->addWidget(count_, 0, Qt::AlignTop);
         }
@@ -222,7 +261,7 @@ protected:
         const Theme& t = Theme::instance();
         QPainter p(this);
         const int side = t.qualityMark();
-        paintQualityMark(p, QRectF(t.unit() * 2, t.unit() + 1, side, side), status_);
+        paintQualityMark(p, QRectF(0, t.unit() + 1, side, side), status_);
     }
 
     // Turns a click on the header into opening or closing the findings.
@@ -258,32 +297,56 @@ private:
 
 }
 
-// Builds the scrolling body.
+// Builds the scrolling page body, the kept parts and the details column.
 ExportPanel::ExportPanel(QWidget* parent) : QWidget(parent)
 {
     const Theme& t = Theme::instance();
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
-    auto* scroll = new QScrollArea(this);
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scroll->setStyleSheet(QStringLiteral("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"));
+    scroll_ = new QScrollArea(this);
+    scroll_->setWidgetResizable(true);
+    scroll_->setFrameShape(QFrame::NoFrame);
+    scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll_->viewport()->setAutoFillBackground(false);
     body_ = new QWidget();
+    body_->setAutoFillBackground(false);
     column_ = new QVBoxLayout(body_);
-    column_->setContentsMargins(t.unit() * 4, t.unit() * 3, t.unit() * 4, t.unit() * 4);
-    column_->setSpacing(t.unit() * 2);
-    scroll->setWidget(body_);
-    outer->addWidget(scroll, 1);
+    column_->setContentsMargins(t.pagePadding(), t.gapWide(), t.pagePadding(), t.pagePadding());
+    column_->setSpacing(t.gapWide());
+    scroll_->setWidget(body_);
+    outer->addWidget(scroll_, 1);
 
-    budgetGroup_ = new ExportBudgetGroup(body_);
-    budgetGroup_->hide();
+    parking_ = new QWidget(this);
+    parking_->hide();
+
+    budgetGroup_ = new ExportBudgetGroup(parking_);
     connect(budgetGroup_, &ExportBudgetGroup::budgetEdited, this, &ExportPanel::budgetEdited);
     connect(budgetGroup_, &ExportBudgetGroup::qualityTargetPicked, this, &ExportPanel::qualityTargetPicked);
-    budgetList_ = new ExportBudgetList(body_);
-    budgetList_->hide();
-    qualityCheck_ = new QualityCheckGroup(body_);
-    qualityCheck_->hide();
+    budgetList_ = new ExportBudgetList(parking_);
+    qualityCheck_ = new QualityCheckGroup(parking_);
+
+    plainStatus_ = new QStackedWidget(parking_);
+    plainStatusLine_ = new QLabel(plainStatus_);
+    plainStatusLine_->setTextFormat(Qt::PlainText);
+    plainStatusLine_->setWordWrap(true);
+    t.setText(plainStatusLine_, TextRole::Small);
+    plainStatusLine_->setToolTip(tr("How the last export or check went"));
+    exportProgress_ = new ProgressLine(plainStatus_);
+    plainStatus_->addWidget(plainStatusLine_);
+    plainStatus_->addWidget(exportProgress_);
+
+    // Not parented to the panel: the page hands it to the inspector. The panel frees it.
+    detailsScroll_ = new QScrollArea;
+    detailsScroll_->setWidgetResizable(true);
+    detailsScroll_->setFrameShape(QFrame::NoFrame);
+    detailsScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    detailsScroll_->viewport()->setAutoFillBackground(false);
+    detailsBody_ = new QWidget(body_);
+    detailsBody_->setAutoFillBackground(false);
+    detailsColumn_ = new QVBoxLayout(detailsBody_);
+    detailsColumn_->setContentsMargins(0, 0, 0, 0);
+    detailsColumn_->setSpacing(t.gapWide());
+    detailsInside_ = true;
 
     groups_ = new ExportGroupsList(guard_);
     groupsTree_ = groups_->findChild<QTreeWidget*>();
@@ -301,6 +364,7 @@ ExportPanel::ExportPanel(QWidget* parent) : QWidget(parent)
     unreal_->hide();
     connect(unreal_, &UnrealLinkSection::changed, this, &ExportPanel::afterWrite);
     connect(unreal_, &UnrealLinkSection::message, this, &ExportPanel::linkMessage);
+    connect(unreal_, &UnrealLinkSection::statusChanged, this, &ExportPanel::updateMainAction);
     connect(groups_, &ExportGroupsList::editorClosed, this, [this]() {
         if (refreshDue_ && !groups_->editing())
             askForReview();
@@ -343,11 +407,13 @@ void ExportPanel::fitGroupsColumns()
         groupsTree_->header()->resizeSection(1, width * 45 / 100);
 }
 
-// Frees the list and the Unreal Engine section, which are not always in the layout.
+// Frees the list, the Unreal Engine section and the details, which are not always inside the panel. They go first,
+// as they use the guard.
 ExportPanel::~ExportPanel()
 {
     delete unreal_;
     delete groups_;
+    delete detailsScroll_.data();
 }
 
 // Asks for a new review after the current event, once however often it is called.
@@ -405,19 +471,19 @@ void ExportPanel::updateLock()
 }
 
 // Adds the line that says why editing is locked where the list, which has its own, is not shown.
-void ExportPanel::addLockLine()
+void ExportPanel::addLockLine(InspectorSection* section)
 {
     const Theme& t = Theme::instance();
-    lockLine_ = new QLabel(body_);
+    lockLine_ = new QLabel(section);
     lockLine_->setWordWrap(true);
-    lockLine_->setFont(t.uiFont(t.sizeSmall()));
-    lockLine_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setText(lockLine_, TextRole::Small);
+    Theme::setTone(lockLine_, Tone::Warning);
     lockLine_->setToolTip(tr("Why editing is locked, or why the last edit was not saved"));
-    column_->addWidget(lockLine_);
+    section->addWide(lockLine_);
     lockLine_->hide();
 }
 
-// Asks for a fresh review each time the window is shown, and starts looking for the Unreal editor.
+// Asks for a fresh review each time the page is shown, and starts looking for the Unreal editor.
 void ExportPanel::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
@@ -425,11 +491,19 @@ void ExportPanel::showEvent(QShowEvent* event)
     askForReview();
 }
 
-// Stops looking for the Unreal editor while the window is hidden.
+// Stops looking for the Unreal editor while the page is hidden.
 void ExportPanel::hideEvent(QHideEvent* event)
 {
     QWidget::hideEvent(event);
     unreal_->setWatching(false);
+}
+
+// Puts the target cards in one or two columns when the width changes enough.
+void ExportPanel::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    if (cardsGrid_ != nullptr && cardColumns() != shownColumns_)
+        layoutCards();
 }
 
 // Hands the modular kit switch of the Unreal Engine link to the guard.
@@ -471,7 +545,7 @@ void ExportPanel::setGroupsExpanded(bool expanded)
     fitGroupsTree();
 }
 
-// Gives the groups tree the height of its visible rows, so the window scrolls instead of the tree.
+// Gives the groups tree the height of its visible rows, so the page scrolls instead of the tree.
 void ExportPanel::fitGroupsTree()
 {
     if (groupsTree_ == nullptr)
@@ -485,7 +559,7 @@ void ExportPanel::fitGroupsTree()
             ++rows;
     }
     const int hint = groupsTree_->topLevelItemCount() > 0 ? groupsTree_->sizeHintForRow(0) : 0;
-    const int rowHeight = hint > 0 ? hint : groupsTree_->fontMetrics().height() + 6;
+    const int rowHeight = hint > 0 ? hint : groupsTree_->fontMetrics().height() + Theme::instance().unit();
     groupsTree_->setFixedHeight(rows * rowHeight + groupsTree_->frameWidth() * 2 + 2);
 }
 
@@ -501,6 +575,35 @@ void ExportPanel::watchFolder(const std::filesystem::path& folder)
         watcher_->addPath(nativePath(folder));
 }
 
+// The details widget, in its scroll area, for the inspector.
+QWidget* ExportPanel::details() const
+{
+    return detailsScroll_.data();
+}
+
+// Moves the details between the bottom of the panel and their own scroll area.
+void ExportPanel::setDetailsInside(bool inside)
+{
+    if (inside == detailsInside_)
+        return;
+    const Theme& t = Theme::instance();
+    detailsInside_ = inside;
+    if (inside) {
+        if (detailsScroll_ && detailsScroll_->widget() == detailsBody_)
+            detailsScroll_->takeWidget();
+        detailsColumn_->setContentsMargins(0, 0, 0, 0);
+        detailsBody_->setParent(body_);
+        column_->insertWidget(std::max(0, column_->count() - 1), detailsBody_);
+        detailsBody_->show();
+        return;
+    }
+    column_->removeWidget(detailsBody_);
+    detailsColumn_->setContentsMargins(t.panelPadding(), t.panelPadding(), t.panelPadding(), t.panelPadding());
+    if (detailsScroll_)
+        detailsScroll_->setWidget(detailsBody_);
+    detailsBody_->show();
+}
+
 // Hands the license report switch to the guard and asks for a new review.
 void ExportPanel::setLicensesEnabled(bool enabled)
 {
@@ -512,34 +615,70 @@ void ExportPanel::setLicensesEnabled(bool enabled)
     afterWrite();
 }
 
-// Adds the checkbox that switches the license report on, with the file it writes in mono below it.
-void ExportPanel::addLicensesSwitch(const ExportPanelState& state)
+// Adds a short note in the Small role, coloured by its tone unless neutral, to a layout.
+QLabel* ExportPanel::addNote(QVBoxLayout* layout, QWidget* parent, const QString& text, Tone tone, const QString& tip)
 {
     const Theme& t = Theme::instance();
-    auto* box = new QCheckBox(tr("Also write the license report"), body_);
+    auto* label = new QLabel(parent);
+    label->setTextFormat(Qt::PlainText);
+    label->setText(text);
+    label->setWordWrap(true);
+    t.setText(label, TextRole::Small);
+    if (tone != Tone::Neutral)
+        Theme::setTone(label, tone);
+    label->setToolTip(tip);
+    layout->addWidget(label);
+    return label;
+}
+
+// A row with a muted label in the label column and a field beside it. An empty label keeps the field on the grid.
+QWidget* ExportPanel::fieldRow(QWidget* parent, const QString& label, QWidget* field, const QString& tip)
+{
+    const Theme& t = Theme::instance();
+    auto* row = new QWidget(parent);
+    auto* line = new QHBoxLayout(row);
+    line->setContentsMargins(0, 0, 0, 0);
+    line->setSpacing(t.gap());
+    auto* name = new QLabel(label, row);
+    t.setText(name, TextRole::Label);
+    Theme::setRole(name, Role::Hint);
+    name->setFixedWidth(t.labelColumn());
+    name->setMinimumHeight(t.controlHeight());
+    name->setToolTip(tip);
+    name->setBuddy(field);
+    line->addWidget(name);
+    line->addWidget(field, 1);
+    return row;
+}
+
+// Adds the checkbox that switches the license report on, with the file it writes in mono below it.
+void ExportPanel::addLicensesSwitch(InspectorSection* section, const ExportPanelState& state)
+{
+    const Theme& t = Theme::instance();
+    auto* box = new QCheckBox(tr("Also write the license report"), section);
     licensesBox_ = box;
-    box->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(box, TextRole::Body);
     box->setChecked(state.licensesEnabled);
     box->setToolTip(tr("Also write a list of every asset and material the last build used, with its source, author "
                        "and license. It is not legal advice."));
     connect(box, &QCheckBox::clicked, this, [this](bool on) { setLicensesEnabled(on); });
-    column_->addWidget(box);
+    section->addWide(box);
     if (!state.licensesFile.isEmpty()) {
-        auto* file = new QLabel(state.licensesFile, body_);
-        file->setWordWrap(true);
-        file->setFont(t.monoFont(t.sizeSmall()));
-        file->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-        file->setToolTip(tr("The license report the next export writes, beside a plain text copy"));
+        auto* file = new ElideLabel(state.licensesFile, section);
+        t.setText(file, TextRole::Mono);
+        Theme::setRole(file, Role::Hint);
+        file->setToolTip(plainToolTip(tr("The license report the next export writes, beside a plain text copy: %1")
+                                          .arg(state.licensesFile)));
         file->setEnabled(state.licensesEnabled);
-        column_->addWidget(file);
+        section->addWide(file);
     }
     if (!licensesError_.isEmpty()) {
-        auto* error = new QLabel(licensesError_, body_);
+        auto* error = new QLabel(licensesError_, section);
         error->setWordWrap(true);
-        error->setFont(t.uiFont(t.sizeSmall()));
-        error->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+        t.setText(error, TextRole::Small);
+        Theme::setTone(error, Tone::Danger);
         error->setToolTip(tr("Why the license report switch was not saved"));
-        column_->addWidget(error);
+        section->addWide(error);
     }
 }
 
@@ -553,12 +692,12 @@ void ExportPanel::setPackOrm(bool on)
 
 // Adds the box that packs each material's occlusion, roughness and metallic maps into one image for the next
 // export. When the project's quality target packs them it shows ticked and cannot be cleared.
-void ExportPanel::addPackOrmSwitch(const ExportPanelState& state)
+void ExportPanel::addPackOrmSwitch(InspectorSection* section, const ExportPanelState& state)
 {
     const Theme& t = Theme::instance();
-    auto* box = new QCheckBox(tr("Pack occlusion, roughness and metallic into one image"), body_);
+    auto* box = new QCheckBox(tr("Pack occlusion, roughness and metallic into one image"), section);
     packOrmBox_ = box;
-    box->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(box, TextRole::Body);
     const plynth::QualityTarget* target =
         state.project != nullptr ? plynth::findQualityTarget(state.project->settings.qualityTarget) : nullptr;
     const bool byTarget = target != nullptr && target->packOrm;
@@ -569,16 +708,16 @@ void ExportPanel::addPackOrmSwitch(const ExportPanelState& state)
                                   "one ORM picture, red, green and blue, without loss. Engines read one picture instead "
                                   "of three"));
     connect(box, &QCheckBox::clicked, this, [this](bool on) { packOrm_ = on; });
-    column_->addWidget(box);
+    section->addWide(box);
 }
 
-// Adds what the last export wrote as a license report, with its warnings in amber.
+// Adds what the last export wrote as a license report, with its warnings in the warning colour.
 void ExportPanel::addLicensesReport(const plynth::ExportReport& report)
 {
     const plynth::ExportLicenseReport& licenses = report.licenses;
     if (!licenses.enabled)
         return;
-    QWidget* section = addSection(tr("License report"));
+    InspectorSection* section = addSection(tr("License report"));
     if (!licenses.written) {
         addRow(section, tr("Not written"), fromCore(licenses.reason), false);
         return;
@@ -588,12 +727,12 @@ void ExportPanel::addLicensesReport(const plynth::ExportReport& report)
     addRow(section, tr("Items"), QLocale().toString(licenses.items), true);
     if (licenses.warnings > 0) {
         const Theme& t = Theme::instance();
-        auto* warn = new QLabel(tr("Warnings: %1. They are listed in the report.").arg(licenses.warnings), body_);
+        auto* warn = new QLabel(tr("Warnings: %1. They are listed in the report.").arg(licenses.warnings), section);
         warn->setWordWrap(true);
-        warn->setFont(t.uiFont(t.sizeSmall()));
-        warn->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+        t.setText(warn, TextRole::Small);
+        Theme::setTone(warn, Tone::Warning);
         warn->setToolTip(tr("Items with an unknown license, a missing author or other notes"));
-        column_->addWidget(warn);
+        section->addWide(warn);
     }
 }
 
@@ -604,41 +743,11 @@ void ExportPanel::addGameplayReport(const plynth::ExportReport& report)
     const plynth::ExportGameplayReport& gameplay = report.gameplay;
     if (gameplay.file.empty())
         return;
-    QWidget* section = addSection(tr("Gameplay data"));
+    InspectorSection* section = addSection(tr("Gameplay data"));
     addRow(section, tr("File"), nativePath(gameplay.file), true);
     addRow(section, tr("Rooms"), QLocale().toString(gameplay.rooms), true);
     addRow(section, tr("Doors"), QLocale().toString(gameplay.doors), true);
     addRow(section, tr("Lights"), QLocale().toString(gameplay.lights), true);
-}
-
-// Adds the material slots the last export made, so each can be found in the engine's Details panel.
-void ExportPanel::addSlotsReport(const plynth::ExportReport& report, const ExportPanelState& state)
-{
-    if (report.partSlots.empty())
-        return;
-    const Theme& t = Theme::instance();
-    addSection(tr("Material slots"));
-    auto* hint = new QLabel(tr("Each slot is one surface. Find its name in the engine's Details panel, under "
-                               "Materials, and put your own material on it."),
-                            body_);
-    hint->setWordWrap(true);
-    hint->setFont(t.uiFont(t.sizeSmall()));
-    hint->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    hint->setToolTip(tr("What the slot names are for"));
-    column_->addWidget(hint);
-    auto* list = new ExportSlotsList(body_);
-    list->setSlots(report.partSlots, state.slotLabels);
-    column_->addWidget(list);
-}
-
-// Adds the Game budget group with the project's numbers.
-void ExportPanel::addBudgetGroup(const ExportPanelState& state)
-{
-    const plynth::Project noProject;
-    const plynth::ProjectSettings& settings = (state.project != nullptr ? *state.project : noProject).settings;
-    budgetGroup_->setBudget(settings.budget, settings.qualityTarget, state.project != nullptr && !state.readOnly);
-    column_->addWidget(budgetGroup_);
-    budgetGroup_->show();
 }
 
 // Adds what the last export did with the kit: its files and counts, or why it was left out. A plain export has no
@@ -649,19 +758,19 @@ void ExportPanel::addKitReport(const plynth::ExportReport& report)
     const plynth::ExportKitReport& kit = report.kit;
     if (!kit.asked || (!kit.written && kit.skipped.empty()))
         return;
-    QWidget* section = addSection(tr("Modular kit"));
+    InspectorSection* section = addSection(tr("Modular kit"));
     if (kit.written) {
         addRow(section, tr("Kit"), nativePath(kit.file), true);
         addRow(section, tr("Layout"), nativePath(kit.layoutFile), true);
         addRow(section, tr("Pieces"), QLocale().toString(kit.pieces), true);
         addRow(section, tr("Placements"), QLocale().toString(kit.placements), true);
     } else if (!kit.skipped.empty()) {
-        auto* line = new QLabel(fromCore(kit.skipped), body_);
+        auto* line = new QLabel(fromCore(kit.skipped), section);
         line->setWordWrap(true);
-        line->setFont(t.uiFont(t.sizeNormal()));
-        line->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+        t.setText(line, TextRole::Small);
+        Theme::setTone(line, Tone::Warning);
         line->setToolTip(tr("Why the kit was left out of the last export"));
-        column_->addWidget(line);
+        section->addWide(line);
     }
 }
 
@@ -685,55 +794,51 @@ void ExportPanel::resetOptions()
     afterWrite();
 }
 
-// Shows why the options file cannot be read, with a button that throws it away.
-void ExportPanel::addOptionsProblem(const ExportPanelState& state)
+// Shows why the options file cannot be read, with a button that throws it away after asking.
+void ExportPanel::addOptionsProblem(InspectorSection* section, const ExportPanelState& state)
 {
     const Theme& t = Theme::instance();
     if (state.notice != state.optionsProblem) {
-        auto* line = new QLabel(state.optionsProblem, body_);
+        auto* line = new QLabel(state.optionsProblem, section);
         line->setWordWrap(true);
-        line->setFont(t.uiFont(t.sizeNormal()));
-        line->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+        t.setText(line, TextRole::Body);
+        Theme::setTone(line, Tone::Warning);
         line->setToolTip(tr("Why the groups cannot be shown"));
-        column_->addWidget(line);
+        section->addWide(line);
     }
-    addLockLine();
+    addLockLine(section);
     if (!state.optionsRepairable)
         return;
-    auto* row = new QWidget(body_);
+    auto* row = new QWidget(section);
     auto* layout = new QHBoxLayout(row);
     layout->setContentsMargins(0, 0, 0, 0);
-    QPushButton* reset = addButton(row, tr("Reset groups"),
-                                   tr("Keep a copy of the unreadable export options file and go back to the automatic groups"),
-                                   false);
+    auto* reset = new QPushButton(tr("Reset groups"), row);
+    Theme::setRole(reset, Role::Danger);
+    reset->setToolTip(tr("Keep a copy of the unreadable export options file and go back to the automatic groups"));
     repairButton_ = reset;
+    layout->addWidget(reset);
     layout->addStretch(1);
     // Queued, because a refresh can delete the button while the question is open.
     connect(reset, &QPushButton::clicked, this, &ExportPanel::resetOptions, Qt::QueuedConnection);
-    column_->addWidget(row);
+    section->addWide(row);
 }
 
-// Adds the Groups section for a grouped project, or the one line for a single project.
-void ExportPanel::addGroups(const ExportPanelState& state)
+// Fills the Groups section for a grouped project, or the one line for a single project.
+void ExportPanel::addGroups(InspectorSection* section, const ExportPanelState& state)
 {
     const Theme& t = Theme::instance();
-    auto* heading = new QLabel(tr("Groups"), body_);
-    heading->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    heading->setStyleSheet(QStringLiteral("color: %1; padding-top: %2px;").arg(t.muted().name()).arg(t.unit() * 2));
-    heading->setToolTip(tr("The files an export writes"));
-    column_->addWidget(heading);
     if (!state.optionsProblem.isEmpty()) {
-        addOptionsProblem(state);
+        addOptionsProblem(section, state);
         return;
     }
     if (!state.grouped) {
-        auto* line = new QLabel(tr("Single FBX: one file. Switch to grouped in Properties > Project."), body_);
+        auto* line = new QLabel(tr("Single FBX: one file. Switch to grouped in the inspector's Project tab."), section);
         line->setWordWrap(true);
-        line->setFont(t.uiFont(t.sizeNormal()));
-        line->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-        line->setToolTip(tr("This project exports one FBX. Choose Grouped FBX under Export mode in Properties > Project"));
-        column_->addWidget(line);
-        addLockLine();
+        t.setText(line, TextRole::Small);
+        line->setToolTip(tr("This project exports one FBX. Choose Grouped FBX under Export mode in the inspector's "
+                            "Project tab"));
+        section->addWide(line);
+        addLockLine(section);
         return;
     }
     review_ = state.review != nullptr ? *state.review : plynth::ExportGroupReview();
@@ -745,105 +850,70 @@ void ExportPanel::addGroups(const ExportPanelState& state)
         groups_->setAllExpanded(true);
         groupsExpandedDone_ = true;
     }
-    column_->addWidget(groups_);
+    section->addWide(groups_);
     groups_->show();
     fitGroupsTree();
 }
 
-// Starts a section with a title line and returns the widget to fill.
-QWidget* ExportPanel::addSection(const QString& title)
+// Starts a details section with a Caption header and returns it to fill.
+InspectorSection* ExportPanel::addSection(const QString& title)
 {
-    const Theme& t = Theme::instance();
-    auto* heading = new QLabel(title, body_);
-    heading->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    heading->setStyleSheet(QStringLiteral("color: %1; padding-top: %2px;").arg(t.muted().name()).arg(t.unit() * 2));
-    column_->addWidget(heading);
-    auto* host = new QWidget(body_);
-    auto* grid = new QGridLayout(host);
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(t.unit() * 3);
-    grid->setVerticalSpacing(t.unit());
-    grid->setColumnStretch(1, 1);
-    column_->addWidget(host);
-    return host;
+    auto* section = new InspectorSection(title, detailsBody_);
+    detailsColumn_->addWidget(section);
+    return section;
 }
 
-// Adds a name and a value in the next row of a section. Numbers and paths use the mono font.
-void ExportPanel::addRow(QWidget* host, const QString& name, const QString& value, bool mono)
+// Adds a name and a value in the next row of a section. Numbers and paths use the mono role.
+void ExportPanel::addRow(InspectorSection* section, const QString& name, const QString& value, bool mono)
 {
     const Theme& t = Theme::instance();
-    auto* grid = static_cast<QGridLayout*>(host->layout());
-    const int row = grid->rowCount();
-    auto* label = new QLabel(name, host);
-    label->setFont(t.uiFont(t.sizeNormal()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    auto* shown = new ElideLabel(value, host);
-    shown->setFont(mono ? t.monoFont(t.sizeNormal()) : t.uiFont(t.sizeNormal()));
+    auto* shown = new ElideLabel(value, section);
+    t.setText(shown, mono ? TextRole::Mono : TextRole::Body);
     shown->setToolTip(plainToolTip(value));
-    grid->addWidget(label, row, 0);
-    grid->addWidget(shown, row, 1);
+    section->addRow(name, shown);
 }
 
-// Adds a button to a row. The primary one is filled with Signal blue.
-QPushButton* ExportPanel::addButton(QWidget* row, const QString& text, const QString& tip, bool primary)
+// Hides the kept parts in the parking widget and frees everything else of the last redraw. Freed later, because a
+// button that asked for the redraw may still be in its click.
+void ExportPanel::clearBody()
 {
-    const Theme& t = Theme::instance();
-    auto* button = new QPushButton(text, row);
-    button->setToolTip(tip);
-    if (primary) {
-        button->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-        button->setStyleSheet(QStringLiteral("QPushButton { background: %1; color: %2; border: 1px solid %1; "
-                                             "border-radius: %3px; padding: %4px %5px; }"
-                                             "QPushButton:disabled { background: %6; color: %7; border-color: %8; }")
-                                  .arg(t.signalBlue().name(), t.onAccent().name())
-                                  .arg(t.radius())
-                                  .arg(t.unit())
-                                  .arg(t.unit() * 5)
-                                  .arg(t.raised().name(), t.muted().name(), t.divider().name()));
+    for (QWidget* kept : std::initializer_list<QWidget*>{groups_, unreal_, unreal_->kitPart(), plainStatus_,
+                                                        budgetGroup_, budgetList_, qualityCheck_}) {
+        if (kept == nullptr)
+            continue;
+        kept->hide();
+        kept->setParent(parking_);
     }
-    row->layout()->addWidget(button);
-    return button;
+    while (QLayoutItem* item = column_->takeAt(0)) {
+        QWidget* widget = item->widget();
+        if (widget != nullptr && widget != detailsBody_) {
+            widget->hide();
+            widget->deleteLater();
+        }
+        delete item;
+    }
+    while (QLayoutItem* item = detailsColumn_->takeAt(0)) {
+        if (QWidget* widget = item->widget()) {
+            widget->hide();
+            widget->deleteLater();
+        }
+        delete item;
+    }
+    targetCards_.clear();
+    cardsHost_ = nullptr;
+    cardsGrid_ = nullptr;
+    shownColumns_ = 0;
+    unrealCard_ = nullptr;
+    checksCard_ = nullptr;
+    exportButton_ = nullptr;
+    buildButton_ = nullptr;
+    licensesBox_ = nullptr;
+    packOrmBox_ = nullptr;
+    repairButton_ = nullptr;
+    lockLine_ = nullptr;
 }
 
-// Adds the quality list: one row per check.
-void ExportPanel::addChecks(const plynth::ExportReport& report)
-{
-    const Theme& t = Theme::instance();
-    auto* heading = new QLabel(tr("Quality checks"), body_);
-    heading->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    heading->setStyleSheet(QStringLiteral("color: %1; padding-top: %2px;").arg(t.muted().name()).arg(t.unit() * 2));
-    column_->addWidget(heading);
-    if (report.checks.empty()) {
-        auto* none = new QLabel(tr("No checks ran."), body_);
-        none->setFont(t.uiFont(t.sizeNormal()));
-        none->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-        column_->addWidget(none);
-        return;
-    }
-    // Failed checks come first, then checks that broke, then warnings, so what needs attention is at the top.
-    std::vector<const plynth::QualityCheckResult*> ordered;
-    for (const plynth::QualityCheckResult& check : report.checks)
-        ordered.push_back(&check);
-    auto rank = [](plynth::QualityStatus status) {
-        return status == plynth::QualityStatus::Fail      ? 0
-               : status == plynth::QualityStatus::Error   ? 1
-               : status == plynth::QualityStatus::Warning ? 2
-                                                          : 3;
-    };
-    std::stable_sort(ordered.begin(), ordered.end(),
-                     [&rank](const auto* a, const auto* b) { return rank(a->status) < rank(b->status); });
-    for (const plynth::QualityCheckResult* shown : ordered) {
-        const plynth::QualityCheckResult& check = *shown;
-        const QString id = fromCore(check.id);
-        const bool open = expanded_.value(id, check.status == plynth::QualityStatus::Fail);
-        auto* row = new CheckRow(check, open, body_);
-        row->onFinding = [this](const QString& planId) { emit findingActivated(planId); };
-        row->onToggled = [this, id](bool now) { expanded_.insert(id, now); };
-        column_->addWidget(row);
-    }
-}
-
-// Rebuilds the body from a report and the state around it.
+// Rebuilds the page from a report and the state around it.
 void ExportPanel::setReport(const plynth::ExportReport* report, const ExportPanelState& state)
 {
     running_ = state.running;
@@ -873,29 +943,188 @@ void ExportPanel::setReport(const plynth::ExportReport* report, const ExportPane
         return;
     }
     refreshDue_ = false;
-    while (QLayoutItem* item = column_->takeAt(0)) {
-        if (item->widget() == groups_)
-            groups_->hide();
-        else if (item->widget() == budgetGroup_ || item->widget() == budgetList_ || item->widget() == qualityCheck_)
-            item->widget()->hide();
-        else if (item->widget() != unreal_)
-            delete item->widget();
-        delete item;
-    }
+    clearBody();
     watchFolder(state.projectFolder);
     if (projectFolder_ != state.projectFolder)
         licensesError_.clear();
     projectFolder_ = state.projectFolder;
 
-    addPlainExport(report, state);
-    addUnrealLink(state);
+    addChecksLine(report, state);
+    addNotices(state);
+    addCards(report, state);
+    addChecksCard(report, state);
+    if (report != nullptr)
+        addSlotsCard(*report, state);
+    addDetails(report, state);
+    if (detailsInside_) {
+        column_->addWidget(detailsBody_);
+        detailsBody_->show();
+    }
     column_->addStretch(1);
+    updatePlainStatus(report, state);
+    updateLock();
+    updateMainAction();
     column_->activate();
 }
 
-// Adds the Unreal Engine section below the plain export, with the project and the state of the window.
-void ExportPanel::addUnrealLink(const ExportPanelState& state)
+// Adds the line of four checks: whether the plan is saved, built, free of failed checks and exported. Build and
+// Exported act when clicked where they can; Problems scrolls to the quality checks.
+void ExportPanel::addChecksLine(const plynth::ExportReport* report, const ExportPanelState& state)
 {
+    const Theme& t = Theme::instance();
+    auto* row = new QWidget(body_);
+    auto* line = new QHBoxLayout(row);
+    line->setContentsMargins(0, 0, 0, 0);
+    line->setSpacing(t.gapTight());
+    const auto chip = [&](Tone tone, const QString& text, const QString& tip, bool busy = false) {
+        auto* made = new StateChip(row);
+        made->setState(tone, text, busy);
+        made->setToolTip(tip);
+        line->addWidget(made);
+        return made;
+    };
+
+    const bool saved = !state.projectFolder.empty();
+    makeInert(chip(saved ? Tone::Success : Tone::Warning, saved ? tr("Plan saved") : tr("Plan not saved"),
+                   saved ? tr("The plan is saved in its project folder")
+                         : tr("Save the project in a folder before it can be built and exported")));
+
+    const bool building = state.running && !state.exporting;
+    if (building) {
+        makeInert(chip(Tone::Working, tr("Building"), tr("The building is being built"), true));
+    } else if (state.built) {
+        makeInert(chip(Tone::Success, tr("Built"), tr("The project has a build to export")));
+    } else {
+        StateChip* build = chip(Tone::Neutral, tr("Not built"), tr("Build the building first (Ctrl+B)"));
+        if (state.running)
+            makeInert(build);
+        else
+            connect(build, &QPushButton::clicked, this, &ExportPanel::buildRequested);
+    }
+
+    if (report == nullptr) {
+        makeInert(chip(Tone::Neutral, tr("Not checked"),
+                       tr("No quality checks ran yet. Check runs them and writes nothing (Ctrl+Shift+E)")));
+    } else {
+        const int fails = report->failCount();
+        const int warnings = warningCount(*report);
+        StateChip* problems =
+            fails > 0      ? chip(Tone::Danger, fails == 1 ? tr("1 check failed") : tr("%1 checks failed").arg(fails),
+                                  tr("Show the quality checks of the last export"))
+            : warnings > 0 ? chip(Tone::Warning, warnings == 1 ? tr("1 warning") : tr("%1 warnings").arg(warnings),
+                                  tr("Show the quality checks of the last export"))
+                           : chip(Tone::Success, tr("No problems"), tr("Show the quality checks of the last export"));
+        connect(problems, &QPushButton::clicked, this, [this]() {
+            if (checksCard_)
+                scroll_->ensureWidgetVisible(checksCard_.data());
+        });
+    }
+
+    if (state.exporting) {
+        makeInert(chip(Tone::Working, tr("Exporting"), tr("The plain export runs"), true));
+    } else if (report != nullptr && report->exported) {
+        StateChip* exported =
+            state.reportOutOfDate
+                ? chip(Tone::Warning, tr("Out of date"), tr("The last export was made from an older build. Open the export folder"))
+                : chip(Tone::Success, tr("Exported"), tr("Open the export folder in Explorer"));
+        if (state.folderExists)
+            connect(exported, &QPushButton::clicked, this, &ExportPanel::openFolderRequested);
+        else
+            makeInert(exported);
+    } else {
+        makeInert(chip(Tone::Neutral, tr("Not exported"), tr("Nothing has been exported from this build yet")));
+    }
+    line->addStretch(1);
+    column_->addWidget(row);
+}
+
+// Adds why an export cannot start, with Build beside it when a build helps, and the error of the last export.
+void ExportPanel::addNotices(const ExportPanelState& state)
+{
+    const Theme& t = Theme::instance();
+    if (!state.notice.isEmpty()) {
+        auto* row = new QWidget(body_);
+        auto* layout = new QHBoxLayout(row);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(t.gap());
+        auto* label = new QLabel(row);
+        label->setTextFormat(Qt::PlainText);
+        label->setText(state.notice);
+        label->setWordWrap(true);
+        t.setText(label, TextRole::Body);
+        if (state.notice == state.optionsProblem)
+            Theme::setTone(label, Tone::Warning);
+        label->setToolTip(tr("Why an export cannot start yet"));
+        layout->addWidget(label, 1);
+        if (state.offerBuild) {
+            auto* build = new QPushButton(tr("Build"), row);
+            Theme::setRole(build, Role::Primary);
+            build->setToolTip(tr("Build the building first (Ctrl+B)"));
+            build->setEnabled(!state.running);
+            connect(build, &QPushButton::clicked, this, &ExportPanel::buildRequested);
+            buildButton_ = build;
+            layout->addWidget(build, 0, Qt::AlignTop);
+        }
+        column_->addWidget(row);
+    }
+    if (!state.error.isEmpty()) {
+        QLabel* error = addNote(column_, body_, state.error, Tone::Danger, tr("Why the last export failed"));
+        t.setText(error, TextRole::Body);
+        Theme::setTone(error, Tone::Danger);
+    }
+}
+
+// Adds the four target cards in their grid.
+void ExportPanel::addCards(const plynth::ExportReport* report, const ExportPanelState& state)
+{
+    const Theme& t = Theme::instance();
+    cardsHost_ = new QWidget(body_);
+    cardsGrid_ = new QGridLayout(cardsHost_);
+    cardsGrid_->setContentsMargins(0, 0, 0, 0);
+    cardsGrid_->setHorizontalSpacing(t.gapWide());
+    cardsGrid_->setVerticalSpacing(t.gapWide());
+    targetCards_ = {makeUnrealCard(state), makePlainCard(report, state), makeKitCard(), makePackCard(state)};
+    layoutCards();
+    column_->addWidget(cardsHost_);
+}
+
+// How many card columns the width holds: two on a wide page, one otherwise.
+int ExportPanel::cardColumns() const
+{
+    const Theme& t = Theme::instance();
+    const QMargins margins = column_->contentsMargins();
+    const int width = scroll_->viewport()->width() - margins.left() - margins.right();
+    return width >= t.dialogWidth() * 2 ? 2 : 1;
+}
+
+// Puts the target cards on the grid in reading order: Unreal Engine and the plain export, then the kit and the pack.
+void ExportPanel::layoutCards()
+{
+    if (cardsGrid_ == nullptr)
+        return;
+    const int columns = cardColumns();
+    for (const QPointer<Card>& card : std::as_const(targetCards_))
+        if (card)
+            cardsGrid_->removeWidget(card.data());
+    int index = 0;
+    for (const QPointer<Card>& card : std::as_const(targetCards_)) {
+        if (!card)
+            continue;
+        cardsGrid_->addWidget(card.data(), index / columns, index % columns);
+        ++index;
+    }
+    cardsGrid_->setColumnStretch(0, 1);
+    cardsGrid_->setColumnStretch(1, columns > 1 ? 1 : 0);
+    shownColumns_ = columns;
+}
+
+// The Unreal Engine card: the link section with the editor's state in the header chip.
+Card* ExportPanel::makeUnrealCard(const ExportPanelState& state)
+{
+    auto* card = new Card(cardsHost_);
+    card->setTitle(tr("Unreal Engine"), "external");
+    card->setToolTip(tr("The Unreal Engine link: sends the building into the open Unreal project and keeps it up to date"));
+    unrealCard_ = card;
     UnrealSectionState link;
     link.projectFolder = state.projectFolder;
     if (state.project != nullptr)
@@ -904,138 +1133,211 @@ void ExportPanel::addUnrealLink(const ExportPanelState& state)
     link.notice = state.notice;
     link.running = state.running;
     unreal_->setState(link);
-    column_->addWidget(unreal_);
+    card->body()->addWidget(unreal_);
     unreal_->show();
-    updateLock();
+    card->setState(unreal_->statusTone(), unreal_->statusText());
+    return card;
 }
 
-// Adds the title of the plain export and the line that says what it writes.
-void ExportPanel::addIntro()
+// The plain export card: what it writes, the file format, the weight, the groups and file options folded, the
+// last export's sentence or the progress line, and Check and Export with Export anyway after a blocked export.
+Card* ExportPanel::makePlainCard(const plynth::ExportReport* report, const ExportPanelState& state)
 {
     const Theme& t = Theme::instance();
-    auto* title = new QLabel(tr("Plain export for any tool"), body_);
-    title->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-    title->setStyleSheet(QStringLiteral("color: %1;").arg(t.text().name()));
-    title->setToolTip(tr("Export writes a plain file in the chosen format that any 3D tool or game engine can open"));
-    column_->addWidget(title);
-    auto* line = new QLabel(tr("The building with its materials in the file format chosen below. Plain names, no "
-                               "collision meshes and no engine rules."),
-                            body_);
-    line->setWordWrap(true);
-    line->setFont(t.uiFont(t.sizeSmall()));
-    line->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    line->setToolTip(tr("What Export writes into the project's export folder"));
-    column_->addWidget(line);
-}
+    auto* card = new Card(cardsHost_);
+    QStringList formats;
+    for (const plynth::ExportFormat* format : plynth::allExportFormats())
+        formats.append(fromCore(std::string(format->name())));
+    card->setTitle(tr("Plain %1").arg(formats.join(tr(" or "))), "export");
+    card->setToolTip(tr("Export writes a plain file in the chosen format that any 3D tool or game engine can open"));
+    QVBoxLayout* body = card->body();
+    addNote(body, card,
+            tr("The building with its materials in the file format chosen below. Plain names, no collision meshes "
+               "and no engine rules."),
+            Tone::Neutral, tr("What Export writes into the project's export folder"));
+    addFormatRow(body, card, state);
 
-// Adds the plain export: its buttons, notices, groups, switches and the last export with its checks and files.
-void ExportPanel::addPlainExport(const plynth::ExportReport* report, const ExportPanelState& state)
-{
-    const Theme& t = Theme::instance();
-    addIntro();
-
-    auto* buttons = new QWidget(body_);
-    auto* buttonRow = new QHBoxLayout(buttons);
-    buttonRow->setContentsMargins(0, 0, 0, 0);
-    buttonRow->setSpacing(t.unit() * 2);
-    QPushButton* exportButton = addButton(buttons, tr("Export"),
-                                          tr("Write the plain export and its textures into the export folder (Ctrl+E)"),
-                                          true);
-    QPushButton* checkButton = addButton(buttons, tr("Check"),
-                                         tr("Run the quality checks and write nothing (Ctrl+Shift+E)"),
-                                         false);
-    buttonRow->addStretch(1);
-    exportButton->setEnabled(state.canRun && !state.running);
-    checkButton->setEnabled(state.canRun && !state.running);
-    connect(exportButton, &QPushButton::clicked, this, &ExportPanel::exportRequested);
-    connect(checkButton, &QPushButton::clicked, this, &ExportPanel::checkRequested);
-    column_->addWidget(buttons);
-
-    auto note = [&](const QString& text, const QColor& color) {
-        auto* label = new QLabel(body_);
-        label->setTextFormat(Qt::PlainText);
-        label->setText(text);
-        label->setWordWrap(true);
-        label->setFont(t.uiFont(t.sizeNormal()));
-        label->setStyleSheet(QStringLiteral("color: %1;").arg(color.name()));
-        column_->addWidget(label);
-    };
-    if (!state.notice.isEmpty()) {
-        note(state.notice, state.notice == state.optionsProblem ? t.signalAmber() : t.muted());
-        if (state.offerBuild) {
-            auto* row = new QWidget(body_);
-            auto* layout = new QHBoxLayout(row);
-            layout->setContentsMargins(0, 0, 0, 0);
-            QPushButton* build = addButton(row, tr("Build"), tr("Build the building first (Ctrl+B)"),
-                                           false);
-            build->setEnabled(!state.running);
-            layout->addStretch(1);
-            connect(build, &QPushButton::clicked, this, &ExportPanel::buildRequested);
-            column_->addWidget(row);
-        }
-    }
-    if (!state.error.isEmpty())
-        note(state.error, t.signalAmber());
-
-    // The weight in one row near the top, so it shows without scrolling; the Weight section below has every count.
+    // The weight in one row near the top, so it shows without scrolling; the Weight section of the details has
+    // every count.
     if (report != nullptr && report->weight) {
         const plynth::ExportWeight& weight = *report->weight;
         const QLocale locale;
         const auto span = [](const QString& before, const QString& after) {
             return before == after ? after : tr("%1 to %2").arg(before, after);
         };
-        auto* line = new QLabel(body_);
+        auto* line = new QLabel(card);
         line->setTextFormat(Qt::PlainText);
         line->setWordWrap(true);
-        line->setFont(t.uiFont(t.sizeNormal()));
+        t.setText(line, TextRole::Body);
         line->setText(tr("Weight: draw calls %1, textures %2, memory %3")
                           .arg(span(locale.toString(weight.before.materialSlots), locale.toString(weight.after.materialSlots)),
                                span(locale.toString(weight.before.textures), locale.toString(weight.after.textures)),
                                span(locale.formattedDataSize(weight.before.textureMemory),
                                     locale.formattedDataSize(weight.after.textureMemory))));
         line->setToolTip(tr("What the last export costs an engine, before and after the cuts that change nothing you "
-                            "see. The Weight section under Last export has every count"));
-        column_->addWidget(line);
+                            "see. The Weight section of the details has every count"));
+        body->addWidget(line);
     }
 
-    addGroups(state);
-    addFormatRow(state);
-    addLicensesSwitch(state);
-    addPackOrmSwitch(state);
-    addBudgetGroup(state);
-    updateLock();
+    auto* groups = new InspectorSection(tr("Groups"), card);
+    groups->setToolTip(tr("The files an export writes"));
+    addGroups(groups, state);
+    groups->setAdvanced(true);
+    if (groupsExpanded_ || !state.optionsProblem.isEmpty())
+        groups->setFolded(false);
+    body->addWidget(groups);
 
+    auto* options = new InspectorSection(tr("File options"), card);
+    options->setToolTip(tr("The license report and texture packing of the plain export"));
+    addLicensesSwitch(options, state);
+    addPackOrmSwitch(options, state);
+    options->setAdvanced(true);
+    if (state.licensesEnabled || packOrm_ || !licensesError_.isEmpty())
+        options->setFolded(false);
+    body->addWidget(options);
+
+    body->addStretch(1);
+    body->addWidget(plainStatus_);
+    plainStatus_->show();
+
+    if (report != nullptr && exportBlocked(*report)) {
+        QPushButton* anyway = card->addAction(tr("Export anyway..."), Role::Danger);
+        anyway->setToolTip(tr("Export with the failed checks left as they are. Asks first"));
+        anyway->setEnabled(state.canRun && !state.running);
+        connect(anyway, &QPushButton::clicked, this, &ExportPanel::exportAnywayRequested);
+    }
+    QPushButton* check = card->addAction(tr("Check"), Role::Secondary);
+    check->setToolTip(tr("Run the quality checks and write nothing (Ctrl+Shift+E)"));
+    check->setEnabled(state.canRun && !state.running);
+    connect(check, &QPushButton::clicked, this, &ExportPanel::checkRequested);
+    QPushButton* write = card->addAction(tr("Export"), Role::Primary);
+    write->setToolTip(tr("Write the plain export and its textures into the export folder (Ctrl+E)"));
+    write->setEnabled(state.canRun && !state.running);
+    connect(write, &QPushButton::clicked, this, &ExportPanel::exportRequested);
+    exportButton_ = write;
+    return card;
+}
+
+// The Modular kit card: what the kit is and the switch that sends it with the Unreal Engine link.
+Card* ExportPanel::makeKitCard()
+{
+    auto* card = new Card(cardsHost_);
+    card->setTitle(tr("Modular kit"), "wall");
+    card->setToolTip(tr("Wall, corner and opening pieces for building with in the engine"));
+    QWidget* kit = unreal_->kitPart();
+    card->body()->addWidget(kit);
+    kit->show();
+    card->body()->addStretch(1);
+    return card;
+}
+
+// The Project pack card: what a pack is and the button that opens the Pack project dialog.
+Card* ExportPanel::makePackCard(const ExportPanelState& state)
+{
+    auto* card = new Card(cardsHost_);
+    card->setTitle(tr("Project pack"), "folder");
+    card->setToolTip(tr("Everything the project needs, to move it to another machine"));
+    addNote(card->body(), card,
+            tr("Copies the library items the project uses into its pack folder, so the project opens on another "
+               "machine as it is here."),
+            Tone::Neutral, tr("What Pack project does"));
+    card->body()->addStretch(1);
+    QPushButton* pack = card->addAction(tr("Pack project..."), Role::Secondary);
+    pack->setToolTip(tr("Copy the library items the project uses into its pack folder, to move it to another machine"));
+    pack->setEnabled(!state.running);
+    connect(pack, &QPushButton::clicked, this, &ExportPanel::packRequested);
+    return card;
+}
+
+// Adds the Quality checks card: one row per check, failed first, or an empty state with Check when none ran.
+void ExportPanel::addChecksCard(const plynth::ExportReport* report, const ExportPanelState& state)
+{
+    auto* card = new Card(body_);
+    card->setTitle(tr("Quality checks"), "check");
+    card->setToolTip(tr("The quality checks of the last export or check"));
+    checksCard_ = card;
+    column_->addWidget(card);
     if (report == nullptr) {
-        if (state.notice.isEmpty() && state.error.isEmpty())
-            note(tr("No export yet. Press Check to run the quality checks, or Export (Ctrl+E)."), t.muted());
+        auto* empty = new EmptyState("check", tr("No checks yet. Check runs them and writes nothing."), card);
+        if (state.canRun && !state.running) {
+            QPushButton* run = empty->setAction(tr("Check"), Role::Secondary);
+            run->setToolTip(tr("Run the quality checks and write nothing (Ctrl+Shift+E)"));
+            connect(run, &QPushButton::clicked, this, &ExportPanel::checkRequested);
+        }
+        card->body()->addWidget(empty);
+        return;
+    }
+    const int fails = report->failCount();
+    const int warnings = warningCount(*report);
+    if (fails > 0)
+        card->setState(Tone::Danger, fails == 1 ? tr("1 failed") : tr("%1 failed").arg(fails));
+    else if (warnings > 0)
+        card->setState(Tone::Warning, warnings == 1 ? tr("1 warning") : tr("%1 warnings").arg(warnings));
+    else if (!report->checks.empty())
+        card->setState(Tone::Success, tr("All passed"));
+    if (report->checks.empty()) {
+        addNote(card->body(), card, tr("No checks ran."), Tone::Neutral, tr("The last export ran no quality checks"));
+        return;
+    }
+    // Failed checks come first, then checks that broke, then warnings, so what needs attention is at the top.
+    std::vector<const plynth::QualityCheckResult*> ordered;
+    for (const plynth::QualityCheckResult& check : report->checks)
+        ordered.push_back(&check);
+    auto rank = [](plynth::QualityStatus status) {
+        return status == plynth::QualityStatus::Fail      ? 0
+               : status == plynth::QualityStatus::Error   ? 1
+               : status == plynth::QualityStatus::Warning ? 2
+                                                          : 3;
+    };
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [&rank](const auto* a, const auto* b) { return rank(a->status) < rank(b->status); });
+    for (const plynth::QualityCheckResult* shown : ordered) {
+        const plynth::QualityCheckResult& check = *shown;
+        const QString id = fromCore(check.id);
+        const bool open = expanded_.value(id, check.status == plynth::QualityStatus::Fail);
+        auto* row = new CheckRow(check, open, card);
+        row->onFinding = [this](const QString& planId) { emit findingActivated(planId); };
+        row->onToggled = [this, id](bool now) { expanded_.insert(id, now); };
+        card->body()->addWidget(row);
+    }
+}
+
+// Adds the material slots the last export made, so each can be found in the engine's Details panel.
+void ExportPanel::addSlotsCard(const plynth::ExportReport& report, const ExportPanelState& state)
+{
+    if (report.partSlots.empty())
+        return;
+    auto* card = new Card(body_);
+    card->setTitle(tr("Material slots"), "materials");
+    card->setToolTip(tr("The material slots of the last export"));
+    addNote(card->body(), card,
+            tr("Each slot is one surface. Find its name in the engine's Details panel, under Materials, and put your "
+               "own material on it."),
+            Tone::Neutral, tr("What the slot names are for"));
+    auto* list = new ExportSlotsList(card);
+    list->setSlots(report.partSlots, state.slotLabels);
+    card->body()->addWidget(list);
+    column_->addWidget(card);
+}
+
+// Fills the details: the game budget, then the last export's numbers, format, weight, budget measure, quality
+// check, kit, gameplay and license reports, and its files with Open folder.
+void ExportPanel::addDetails(const plynth::ExportReport* report, const ExportPanelState& state)
+{
+    const Theme& t = Theme::instance();
+    const plynth::Project noProject;
+    const plynth::ProjectSettings& settings = (state.project != nullptr ? *state.project : noProject).settings;
+    budgetGroup_->setBudget(settings.budget, settings.qualityTarget, state.project != nullptr && !state.readOnly);
+    budgetGroup_->setParent(detailsBody_);
+    detailsColumn_->addWidget(budgetGroup_);
+    budgetGroup_->show();
+    if (report == nullptr) {
+        detailsColumn_->addStretch(1);
         return;
     }
 
-    const bool blocked = report->status.code == plynth::ErrorCode::QualityFailed || (!report->exported && report->failCount() > 0);
-    if (blocked) {
-        const int fails = report->failCount();
-        note(fails == 1 ? tr("Export blocked: 1 check failed.") : tr("Export blocked: %1 checks failed.").arg(fails),
-             t.signalAmber());
-        auto* row = new QWidget(body_);
-        auto* layout = new QHBoxLayout(row);
-        layout->setContentsMargins(0, 0, 0, 0);
-        QPushButton* anyway = addButton(row, tr("Export anyway..."),
-                                        tr("Export with the failed checks left as they are. Asks first"),
-                                        false);
-        anyway->setEnabled(state.canRun && !state.running);
-        layout->addStretch(1);
-        connect(anyway, &QPushButton::clicked, this, &ExportPanel::exportAnywayRequested);
-        column_->addWidget(row);
-    } else if (!report->status.ok() && state.error.isEmpty()) {
-        note(fromCore(report->status.message), t.signalAmber());
-    }
-    if (state.reportOutOfDate)
-        note(tr("This export was made from an older build. Export again to bring the files up to date."), t.signalAmber());
-
-    addChecks(*report);
-
     const QLocale locale;
-    QWidget* summary = addSection(tr("Last export"));
+    InspectorSection* summary = addSection(tr("Last export"));
     const QDateTime when = QDateTime::fromSecsSinceEpoch(report->startedAt.time_since_epoch().count()).toLocalTime();
     addRow(summary, tr("At"), when.toString(QStringLiteral("yyyy-MM-dd HH:mm")), true);
     addRow(summary, tr("Took"), tr("%1 s").arg(report->elapsedMs / 1000.0, 0, 'f', 1), true);
@@ -1057,34 +1359,33 @@ void ExportPanel::addPlainExport(const plynth::ExportReport* report, const Expor
         addRow(summary, tr("Triangles"), locale.toString(report->triangles), true);
         // The plain export writes no collision; a report from before it does.
         if (report->profile != plynth::ExportProfile::Plain)
-            addRow(summary, tr("Collision meshes"), locale.toString(report->collisionObjects), true);
+            addRow(summary, tr("Collision"), locale.toString(report->collisionObjects), true);
     }
-    if (report->exported) {
+    if (report->exported)
         addRow(summary, tr("Texture files"), locale.toString(report->textureCount), true);
-    }
     addFormatReport(*report);
     addWeightReport(*report);
-
 
     const bool listBudget = (report->exported || report->checkedOnly) && ExportBudgetList::worthShowing(report->budget);
     budgetList_->setReport(listBudget ? report->budget : plynth::ExportBudgetReport{});
     if (budgetList_->hasContent()) {
-        column_->addWidget(budgetList_);
+        budgetList_->setParent(detailsBody_);
+        detailsColumn_->addWidget(budgetList_);
         budgetList_->show();
     }
     if (!state.projectFolder.empty() && state.project != nullptr) {
         qualityCheck_->showCheck(state.projectFolder, state.project->settings);
-        column_->addWidget(qualityCheck_);
+        qualityCheck_->setParent(detailsBody_);
+        detailsColumn_->addWidget(qualityCheck_);
         qualityCheck_->show();
     }
 
-    addSlotsReport(*report, state);
     addKitReport(*report);
     addGameplayReport(*report);
     addLicensesReport(*report);
 
     if (report->exported || !report->reportFile.empty()) {
-        QWidget* files = addSection(tr("Files"));
+        InspectorSection* files = addSection(tr("Files"));
         const plynth::ExportFormat* written = plynth::findExportFormat(report->format);
         const QString fileKind = written != nullptr ? fromCore(std::string(written->name()))
                                                     : fromCore(report->format).toUpper();
@@ -1094,18 +1395,88 @@ void ExportPanel::addPlainExport(const plynth::ExportReport* report, const Expor
             addRow(files, tr("Textures"), nativePath(report->texturesFolder), true);
         if (!report->reportFile.empty())
             addRow(files, tr("Report"), nativePath(report->reportFile), true);
-        auto* row = new QWidget(body_);
+        auto* row = new QWidget(files);
         auto* layout = new QHBoxLayout(row);
         layout->setContentsMargins(0, t.unit(), 0, 0);
-        QPushButton* folder = addButton(row, tr("Open folder"), tr("Open the export folder in Explorer"),
-                                        false);
+        auto* folder = new QPushButton(tr("Open folder"), row);
+        Theme::setRole(folder, Role::Secondary);
+        folder->setToolTip(tr("Open the export folder in Explorer"));
         folder->setEnabled(state.folderExists);
-        layout->addStretch(1);
         connect(folder, &QPushButton::clicked, this, &ExportPanel::openFolderRequested);
-        column_->addWidget(row);
+        layout->addWidget(folder);
+        layout->addStretch(1);
+        files->addWide(row);
     }
+    detailsColumn_->addStretch(1);
 }
 
+// Shows the last export's sentence under the plain export, or its progress line while it runs.
+void ExportPanel::updatePlainStatus(const plynth::ExportReport* report, const ExportPanelState& state)
+{
+    if (state.exporting && !exportRunning_) {
+        exportRunning_ = true;
+        exportProgress_->start(tr("Export"));
+        exportProgress_->setStep(tr("Starting"));
+        exportProgress_->setCancel([this]() { emit cancelRequested(); });
+    } else if (!state.exporting && exportRunning_) {
+        exportRunning_ = false;
+        exportProgress_->finish();
+        exportProgress_->setCancel({});
+    }
+    plainStatus_->setCurrentWidget(exportRunning_ ? static_cast<QWidget*>(exportProgress_) : plainStatusLine_);
+
+    QString text;
+    Tone tone = Tone::Neutral;
+    if (report == nullptr) {
+        text = tr("No export yet. Press Check to run the quality checks, or Export (Ctrl+E).");
+    } else if (exportBlocked(*report)) {
+        const int fails = report->failCount();
+        text = fails == 1 ? tr("Export blocked: 1 check failed.") : tr("Export blocked: %1 checks failed.").arg(fails);
+        tone = Tone::Danger;
+    } else if (!report->status.ok() && state.error.isEmpty()) {
+        text = fromCore(report->status.message);
+        tone = Tone::Warning;
+    } else if (state.reportOutOfDate) {
+        text = tr("This export was made from an older build. Export again to bring the files up to date.");
+        tone = Tone::Warning;
+    } else {
+        const QDateTime when = QDateTime::fromSecsSinceEpoch(report->startedAt.time_since_epoch().count()).toLocalTime();
+        const QString at = when.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+        if (report->exported) {
+            text = report->forced ? tr("Exported anyway at %1.").arg(at) : tr("Exported at %1.").arg(at);
+            tone = Tone::Success;
+        } else if (report->checkedOnly) {
+            text = tr("Checked at %1. Nothing was written.").arg(at);
+        } else {
+            text = tr("Nothing was written.");
+        }
+    }
+    plainStatusLine_->setText(text);
+    Theme::setTone(plainStatusLine_, tone);
+}
+
+// Shows a step of the running export on its progress line, starting the line if the export began without a redraw.
+void ExportPanel::showExportStep(const QString& step, int index, int count, int percent)
+{
+    if (!exportRunning_) {
+        exportRunning_ = true;
+        exportProgress_->start(tr("Export"));
+        exportProgress_->setCancel([this]() { emit cancelRequested(); });
+        plainStatus_->setCurrentWidget(exportProgress_);
+    }
+    exportProgress_->setStep(step, index, count, percent);
+}
+
+// Keeps one main action on the page: Build when a build is needed, else Send to Unreal when an editor is open,
+// else Export. Also puts the editor's state on the Unreal Engine card.
+void ExportPanel::updateMainAction()
+{
+    const bool buildFirst = !buildButton_.isNull();
+    if (exportButton_)
+        Theme::setRole(exportButton_, !buildFirst && !unreal_->sendIsMain() ? Role::Primary : Role::Secondary);
+    if (unrealCard_)
+        unrealCard_->setState(unreal_->statusTone(), unreal_->statusText());
+}
 
 // Saves the plain export's file settings through the guard and asks for a new review, which shows what is saved.
 void ExportPanel::setPlainOptions(const plynth::PlainExportOptions& plain)
@@ -1117,22 +1488,14 @@ void ExportPanel::setPlainOptions(const plynth::PlainExportOptions& plain)
 }
 
 // Adds the File format row from the export format registry and the box that puts the textures inside the file,
-// which only a format that can embed offers. A format that always embeds shows the box ticked and fixed.
-void ExportPanel::addFormatRow(const ExportPanelState& state)
+// which only a format that can embed offers. A format that always embeds shows the box ticked and fixed. A change
+// that was not saved says why under the row.
+void ExportPanel::addFormatRow(QVBoxLayout* layout, QWidget* parent, const ExportPanelState& state)
 {
     const Theme& t = Theme::instance();
-    auto* row = new QWidget(body_);
-    auto* line = new QHBoxLayout(row);
-    line->setContentsMargins(0, 0, 0, 0);
-    line->setSpacing(t.unit() * 2);
     const QString tip = tr("The file the plain export writes. The same choice as \"plynth export --format\". It is "
                            "saved with the project");
-    auto* name = new QLabel(tr("File format"), row);
-    name->setFont(t.uiFont(t.sizeNormal()));
-    name->setToolTip(tip);
-    line->addWidget(name);
-    auto* formats = new QComboBox(row);
-    formats->setFont(t.uiFont(t.sizeNormal()));
+    auto* formats = new QComboBox(parent);
     formats->setToolTip(tip);
     const plynth::ExportFormat* chosen = plynth::findExportFormat(state.plain.format);
     for (const plynth::ExportFormat* format : plynth::allExportFormats()) {
@@ -1143,11 +1506,10 @@ void ExportPanel::addFormatRow(const ExportPanelState& state)
             formats->setCurrentIndex(formats->count() - 1);
     }
     formats->setEnabled(!state.projectFolder.empty() && !state.readOnly && !state.running);
-    line->addWidget(formats, 1);
-    column_->addWidget(row);
+    layout->addWidget(fieldRow(parent, tr("File format"), formats, tip));
 
-    auto* embed = new QCheckBox(tr("Textures inside the file"), body_);
-    embed->setFont(t.uiFont(t.sizeNormal()));
+    auto* embed = new QCheckBox(tr("Textures inside the file"), parent);
+    t.setText(embed, TextRole::Body);
     const bool always = chosen != nullptr && chosen->alwaysEmbeds();
     const bool can = chosen != nullptr && chosen->canEmbed();
     embed->setChecked(always || (can && state.plain.embedTextures));
@@ -1156,7 +1518,7 @@ void ExportPanel::addFormatRow(const ExportPanelState& state)
                       : can  ? tr("Put every texture inside the file, so the export is one file and no Textures "
                                   "folder is written. The same as \"plynth export --embed-textures\"")
                              : tr("This format cannot hold its textures inside the file"));
-    column_->addWidget(embed);
+    layout->addWidget(fieldRow(parent, QString(), embed, embed->toolTip()));
 
     connect(formats, &QComboBox::activated, this, [this, formats, embed](int index) {
         plynth::PlainExportOptions plain;
@@ -1172,12 +1534,12 @@ void ExportPanel::addFormatRow(const ExportPanelState& state)
         setPlainOptions(plain);
     });
     if (!plainError_.isEmpty()) {
-        auto* error = new QLabel(plainError_, body_);
+        auto* error = new QLabel(plainError_, parent);
         error->setWordWrap(true);
-        error->setFont(t.uiFont(t.sizeSmall()));
-        error->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+        t.setText(error, TextRole::Small);
+        Theme::setTone(error, Tone::Danger);
         error->setToolTip(tr("Why the file format was not saved"));
-        column_->addWidget(error);
+        layout->addWidget(fieldRow(parent, QString(), error, error->toolTip()));
     }
 }
 
@@ -1189,18 +1551,17 @@ void ExportPanel::addFormatReport(const plynth::ExportReport& report)
     const Theme& t = Theme::instance();
     const plynth::ExportFormat* format = plynth::findExportFormat(report.format);
     const QString name = format != nullptr ? fromCore(std::string(format->name())) : fromCore(report.format).toUpper();
-    QWidget* section = addSection(report.embedded ? tr("%1 file, textures inside").arg(name) : tr("%1 file").arg(name));
+    InspectorSection* section =
+        addSection(report.embedded ? tr("%1 file, textures inside").arg(name) : tr("%1 file").arg(name));
     section->setToolTip(tr("What common tools read from a file of this format"));
-    auto* grid = static_cast<QGridLayout*>(section->layout());
     for (const std::string& note : report.formatNotes) {
         auto* line = new QLabel(section);
         line->setTextFormat(Qt::PlainText);
         line->setText(fromCore(note));
         line->setWordWrap(true);
-        line->setFont(t.uiFont(t.sizeSmall()));
-        line->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        t.setText(line, TextRole::Small);
         line->setToolTip(tr("What common tools read from a file of this format"));
-        grid->addWidget(line, grid->rowCount(), 0, 1, 2);
+        section->addWide(line);
     }
 }
 
@@ -1211,7 +1572,7 @@ void ExportPanel::addWeightReport(const plynth::ExportReport& report)
         return;
     const plynth::ExportWeight& weight = *report.weight;
     const QLocale locale;
-    QWidget* section = addSection(tr("Weight"));
+    InspectorSection* section = addSection(tr("Weight"));
     section->setToolTip(tr("What the export costs an engine, before and after the cuts that change nothing you see"));
     const auto both = [&locale](long long before, long long after) {
         return before == after ? locale.toString(after) : tr("%1 to %2").arg(locale.toString(before), locale.toString(after));

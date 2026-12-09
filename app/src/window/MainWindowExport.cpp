@@ -1,6 +1,5 @@
 #include "MainWindow.h"
 
-#include "BuildBar.h"
 #include "StatusBar.h"
 #include "building/BuildController.h"
 #include "building/ExportController.h"
@@ -146,7 +145,7 @@ void MainWindow::exportAnyway()
         startExport(true, true);
 }
 
-// Takes the finished export: keeps its report and shows the Export window.
+// Takes the finished export: keeps its report and shows the Export page, or its own window when the user chose it.
 void MainWindow::exportFinished(const plynth::ExportReport& report)
 {
     if (report.status.code == plynth::ErrorCode::Cancelled) {
@@ -168,7 +167,7 @@ void MainWindow::exportFinished(const plynth::ExportReport& report)
     }
     updateBuildUi();
     if (report.status.code != plynth::ErrorCode::Cancelled)
-        openToolWindow(QStringLiteral("export"));
+        showExportTab();
     // An export refused because another program holds the lock leaves that job to be followed.
     outsideJob_->recheck();
 }
@@ -186,7 +185,7 @@ void MainWindow::loadExportReport()
     updateExportUi();
 }
 
-// Shows the Export window and the Export items of the Build menu from the last export and the state of the work.
+// Fills the Export page and the Export items of the Build menu from the last export and the state of the work.
 void MainWindow::updateExportUi()
 {
     if (exportPanel_ == nullptr || exportAction_ == nullptr)
@@ -194,6 +193,7 @@ void MainWindow::updateExportUi()
     const bool running = workRunning();
     ExportPanelState state;
     state.running = running;
+    state.exporting = exporter_ != nullptr && exporter_->running();
     state.notice = exportNotice(&state.offerBuild);
     state.canRun = state.notice.isEmpty();
     state.error = exportError_;
@@ -232,6 +232,11 @@ void MainWindow::updateExportUi()
         state.review = &exportReviewNow();
     }
     connect(exportPanel_, &ExportPanel::refreshRequested, this, &MainWindow::updateExportUi, Qt::UniqueConnection);
+    connect(exportPanel_, &ExportPanel::packRequested, this, &MainWindow::packProjectDialog, Qt::UniqueConnection);
+    connect(exportPanel_, &ExportPanel::cancelRequested, this, &MainWindow::cancelWork, Qt::UniqueConnection);
+    if (exporter_ != nullptr)
+        connect(exporter_, &ExportController::stepChanged, exportPanel_, &ExportPanel::showExportStep,
+                Qt::UniqueConnection);
     if (statusBar_ != nullptr)
         connect(exportPanel_, &ExportPanel::linkMessage, statusBar_, &StatusBar::showMessage, Qt::UniqueConnection);
     // The Unreal Engine section asks for the project as it is when a send or a sync starts.
@@ -284,7 +289,7 @@ void MainWindow::cancelWork()
         statusBar_->showMessage(tr("The work from the command line could not be asked to stop."));
 }
 
-// For checks only: shows the Export window.
+// Shows the export after an export ended and for checks.
 void MainWindow::showExportTab()
 {
     openToolWindow(QStringLiteral("export"));

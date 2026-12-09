@@ -13,10 +13,10 @@ class QVBoxLayout;
 
 namespace plynth::app {
 
-// The "Quality check" part of the Export window: the last export scored from 0 to 100 against the project's
+// The "Quality check" part of the Export details: the last export scored from 0 to 100 against the project's
 // quality target or another one picked here, with each finding and what to fix (core's scoreLastExport, the same
 // as "plynth check"). Picking a target here only changes what is scored, not the project. It stays across redraws
-// of the Export window so the picked target is kept.
+// of the Export page so the picked target is kept.
 class QualityCheckGroup : public QWidget {
     Q_OBJECT
 public:

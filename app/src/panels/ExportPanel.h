@@ -8,6 +8,7 @@
 #include "links/UnrealLinkSection.h"
 
 #include <QHash>
+#include <QList>
 #include <QPointer>
 #include <QString>
 #include <QWidget>
@@ -18,27 +19,36 @@
 
 class QCheckBox;
 class QFileSystemWatcher;
+class QGridLayout;
 class QHideEvent;
 class QLabel;
 class QPushButton;
+class QResizeEvent;
+class QScrollArea;
 class QShowEvent;
+class QStackedWidget;
 class QTimer;
 class QTreeWidget;
 class QVBoxLayout;
 
 namespace plynth::app {
 
+class Card;
 class ExportBudgetGroup;
 class ExportBudgetList;
 class ExportGroupsList;
 class ExportSlotsList;
+class InspectorSection;
+class ProgressLine;
 class QualityCheckGroup;
+class StateChip;
 
-// What the Export window needs to know besides the report.
+// What the Export page needs to know besides the report.
 struct ExportPanelState {
     bool running = false;      // an export or a build is running, so the buttons wait
+    bool exporting = false;    // the app's own export runs, so the plain export card shows its progress
     bool canRun = false;       // there is a build and setup is fine
-    QString notice;            // why it cannot run, shown above the report; empty when it can
+    QString notice;            // why it cannot run, shown under the checks line; empty when it can
     bool offerBuild = false;   // show the Build button beside the notice
     QString error;             // the sentence of the last export that failed before it had a report
     bool folderExists = false; // the export folder is there to open
@@ -57,8 +67,11 @@ struct ExportPanelState {
     plynth::PlainExportOptions plain;                  // the saved file format of the plain export and its textures switch
 };
 
-// The Export window. Its first part is the plain FBX export for any tool: the Export and Check buttons, the
-// groups, the last export and the list of quality checks. The Unreal Engine link section goes below it.
+// The content of the Export page. At the top a line of four checks (plan, build, problems, exported), then one card
+// per target: Unreal Engine, the plain FBX or GLB export with its file format, groups and switches, the modular
+// kit and the project pack; then the quality checks and material slots of the last export. Its details (game
+// budget, the numbers, weight and files of the last export, the quality check) are a separate widget the page
+// shows in the inspector, or inside this panel when it lives in its own window.
 class ExportPanel : public QWidget {
     Q_OBJECT
 public:
@@ -87,10 +100,18 @@ public:
     // Saves the plain export's file format and textures switch in the project's export options, as the format row
     // does. The same keys as "plynth export --format" and "--embed-textures" read when they are not given.
     void setPlainOptions(const plynth::PlainExportOptions& plain);
+    // The details of the last export for the inspector, in their own scroll area.
+    QWidget* details() const;
+    // Puts the details at the bottom of this panel (its own window) or hands them out through details() (the page).
+    void setDetailsInside(bool inside);
+    // Shows the running export's step on the plain export card: the step, its number and count (0 when not
+    // known) and the percent (-1 when not known).
+    void showExportStep(const QString& step, int index, int count, int percent);
 
 protected:
     void showEvent(QShowEvent* event) override;
     void hideEvent(QHideEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 signals:
@@ -99,6 +120,10 @@ signals:
     void exportAnywayRequested();
     void buildRequested();
     void openFolderRequested();
+    // The Project pack card asks for the Pack project dialog.
+    void packRequested();
+    // Cancel on the export's progress line.
+    void cancelRequested();
     // A finding was clicked: the plan id of its object.
     void findingActivated(const QString& planId);
     // The groups were edited, an options file appeared or changed, or the window was shown: ask for a new review.
@@ -111,37 +136,49 @@ signals:
     void linkMessage(const QString& text, bool refusal);
 
 private:
-    QWidget* addSection(const QString& title);
-    void addRow(QWidget* host, const QString& name, const QString& value, bool mono);
-    QPushButton* addButton(QWidget* row, const QString& text, const QString& tip, bool primary);
-    void addIntro();
-    void addPlainExport(const plynth::ExportReport* report, const ExportPanelState& state);
-    void addUnrealLink(const ExportPanelState& state);
-    void addChecks(const plynth::ExportReport& report);
-    void addGroups(const ExportPanelState& state);
-    void addLicensesSwitch(const ExportPanelState& state);
-    void addPackOrmSwitch(const ExportPanelState& state);
-    void addFormatRow(const ExportPanelState& state);
+    void clearBody();
+    void addChecksLine(const plynth::ExportReport* report, const ExportPanelState& state);
+    void addNotices(const ExportPanelState& state);
+    void addCards(const plynth::ExportReport* report, const ExportPanelState& state);
+    Card* makeUnrealCard(const ExportPanelState& state);
+    Card* makePlainCard(const plynth::ExportReport* report, const ExportPanelState& state);
+    Card* makeKitCard();
+    Card* makePackCard(const ExportPanelState& state);
+    void layoutCards();
+    int cardColumns() const;
+    void addChecksCard(const plynth::ExportReport* report, const ExportPanelState& state);
+    void addSlotsCard(const plynth::ExportReport& report, const ExportPanelState& state);
+    void addDetails(const plynth::ExportReport* report, const ExportPanelState& state);
+    void updatePlainStatus(const plynth::ExportReport* report, const ExportPanelState& state);
+    void updateMainAction();
+    InspectorSection* addSection(const QString& title);
+    void addRow(InspectorSection* section, const QString& name, const QString& value, bool mono);
+    QWidget* fieldRow(QWidget* parent, const QString& label, QWidget* field, const QString& tip);
+    QLabel* addNote(QVBoxLayout* layout, QWidget* parent, const QString& text, Tone tone, const QString& tip);
+    void addGroups(InspectorSection* section, const ExportPanelState& state);
+    void addLicensesSwitch(InspectorSection* section, const ExportPanelState& state);
+    void addPackOrmSwitch(InspectorSection* section, const ExportPanelState& state);
+    void addFormatRow(QVBoxLayout* layout, QWidget* parent, const ExportPanelState& state);
     void addFormatReport(const plynth::ExportReport& report);
     void addWeightReport(const plynth::ExportReport& report);
     void addLicensesReport(const plynth::ExportReport& report);
     void addGameplayReport(const plynth::ExportReport& report);
-    void addLockLine();
-    void addOptionsProblem(const ExportPanelState& state);
+    void addKitReport(const plynth::ExportReport& report);
+    void addLockLine(InspectorSection* section);
+    void addOptionsProblem(InspectorSection* section, const ExportPanelState& state);
     void resetOptions();
     void updateLock();
     void lookAgain();
     void askForReview();
     void afterWrite();
-    void addKitReport(const plynth::ExportReport& report);
-    void addBudgetGroup(const ExportPanelState& state);
-    void addSlotsReport(const plynth::ExportReport& report, const ExportPanelState& state);
     void fitGroupsTree();
     void fitGroupsColumns();
     void watchFolder(const std::filesystem::path& folder);
 
+    QScrollArea* scroll_ = nullptr;
     QVBoxLayout* column_ = nullptr;
     QWidget* body_ = nullptr;
+    QWidget* parking_ = nullptr; // hidden; holds the kept widgets between redraws, so a card going does not free them
     QHash<QString, bool> expanded_;
     plynth::ExportEditGuard guard_; // the one judge of every write to export-options.json
     ExportGroupsList* groups_ = nullptr;
@@ -149,6 +186,22 @@ private:
     ExportBudgetList* budgetList_ = nullptr;
     QualityCheckGroup* qualityCheck_ = nullptr; // kept across redraws so the target picked there is kept
     UnrealLinkSection* unreal_ = nullptr; // kept across redraws, like the groups list
+    QStackedWidget* plainStatus_ = nullptr; // kept: the last export's sentence, or the progress line while exporting
+    QLabel* plainStatusLine_ = nullptr;
+    ProgressLine* exportProgress_ = nullptr;
+    bool exportRunning_ = false;
+    QPointer<QScrollArea> detailsScroll_; // the details as the inspector shows them
+    QWidget* detailsBody_ = nullptr;
+    QVBoxLayout* detailsColumn_ = nullptr;
+    bool detailsInside_ = false;
+    QWidget* cardsHost_ = nullptr;
+    QGridLayout* cardsGrid_ = nullptr;
+    QList<QPointer<Card>> targetCards_; // Unreal Engine, plain export, modular kit, project pack
+    int shownColumns_ = 0;
+    QPointer<Card> unrealCard_;
+    QPointer<QWidget> checksCard_;
+    QPointer<QPushButton> exportButton_;
+    QPointer<QPushButton> buildButton_;
     bool stale_ = false;        // the last review was out of date, so the old body is shown greyed
     bool refreshDue_ = false;   // a refresh waits for the name editor to close
     bool refreshAsked_ = false; // a request for a new review is on its way
