@@ -18,6 +18,13 @@ public:
         setText(text);
     }
 
+    // Cuts the end of the text instead of the middle, for sentences rather than names.
+    void setElideMode(Qt::TextElideMode mode)
+    {
+        mode_ = mode;
+        update();
+    }
+
     // Lets the layout shrink the label to nothing.
     QSize minimumSizeHint() const override { return QSize(0, QLabel::minimumSizeHint().height()); }
 
@@ -28,8 +35,11 @@ protected:
         QPainter p(this);
         p.setFont(font());
         p.setPen(palette().color(foregroundRole()));
-        p.drawText(rect(), Qt::AlignLeft | Qt::AlignVCenter, fontMetrics().elidedText(text(), Qt::ElideMiddle, width()));
+        p.drawText(rect(), Qt::AlignLeft | Qt::AlignVCenter, fontMetrics().elidedText(text(), mode_, width()));
     }
+
+private:
+    Qt::TextElideMode mode_ = Qt::ElideMiddle;
 };
 
 }
