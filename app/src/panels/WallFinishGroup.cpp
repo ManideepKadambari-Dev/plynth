@@ -41,8 +41,8 @@ QLabel* addTitle(QGridLayout* grid, const QString& title)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Caption);
+    t.setRole(label, Role::Hint);
     const int row = grid->rowCount();
     grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
     grid->setRowMinimumHeight(row, t.unit() * 6);
@@ -54,8 +54,8 @@ int addName(QGridLayout* grid, const QString& text, const QString& tip, std::vec
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -80,7 +80,7 @@ QComboBox* addCombo(QGridLayout* grid, const QString& text, const QString& tip, 
     const Theme& t = Theme::instance();
     const int row = addName(grid, text, tip, rows);
     auto* combo = new QComboBox(grid->parentWidget());
-    combo->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(combo, TextRole::Body);
     combo->setStyle(t.controlStyle());
     combo->setToolTip(tip);
     grid->addWidget(combo, row, 1);
@@ -99,7 +99,7 @@ QDoubleSpinBox* addSpin(QGridLayout* grid, const QString& text, double min, doub
     spin->setRange(min, max);
     spin->setSingleStep(step);
     spin->setSuffix(QObject::tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);

@@ -49,8 +49,8 @@ QLabel* mutedLabel(const QString& text, QWidget* parent)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(text, parent);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Small);
+    t.setRole(label, Role::Hint);
     label->setWordWrap(true);
     return label;
 }
@@ -111,8 +111,8 @@ PartAssetGroup::PartAssetGroup(plynth::Document& document, ToolController& contr
     content->setContentsMargins(0, 0, 0, 0);
     content->setSpacing(t.unit() * 2);
     auto* title = new QLabel(tr("Asset"), box_);
-    title->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    title->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(title, TextRole::Caption);
+    t.setRole(title, Role::Hint);
     title->setToolTip(box_->toolTip());
     content->addWidget(title);
     dynamic_ = new QWidget(box_);
@@ -279,7 +279,7 @@ void PartAssetGroup::rebuild(const std::string& key)
         const QString label = fromCore(offer.role.label);
 
         auto* name = new QLabel(label, dynamic_);
-        name->setFont(t.uiFont(t.sizeNormal()));
+        t.setText(name, TextRole::Body);
         column->addWidget(name);
         auto* line = new QWidget(dynamic_);
         auto* lineLayout = new QHBoxLayout(line);
@@ -316,7 +316,7 @@ void PartAssetGroup::rebuild(const std::string& key)
                 lookLayout->addWidget(mutedLabel(tr("Materials"), rows.look));
                 for (const std::string& slotName : info.materials) {
                     auto* slotLabel = new QLabel(fromCore(slotName), rows.look);
-                    slotLabel->setFont(t.uiFont(t.sizeNormal()));
+                    t.setText(slotLabel, TextRole::Body);
                     auto* slotLine = new QWidget(rows.look);
                     auto* slotLayout = new QHBoxLayout(slotLine);
                     slotLayout->setContentsMargins(0, 0, 0, 0);
@@ -356,7 +356,7 @@ void PartAssetGroup::rebuild(const std::string& key)
                         text += QStringLiteral("  (%1)").arg(names.join(QStringLiteral(", ")));
                     }
                     auto* shown = new QCheckBox(text, rows.look);
-                    shown->setFont(t.uiFont(t.sizeNormal()));
+                    t.setText(shown, TextRole::Body);
                     shown->setStyle(t.controlStyle());
                     shown->setToolTip(tr("Show or hide the part %1 of the asset. The materials it uses are in brackets.")
                                           .arg(fromCore(part.name)));
@@ -403,11 +403,11 @@ void PartAssetGroup::refreshRole(RoleRows& rows)
     rows.plynth->setEnabled(has && !readOnly);
     if (has && !found.reason.isEmpty()) {
         rows.status->setText(found.reason);
-        rows.status->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+        t.setTone(rows.status, Tone::Warning);
     } else if (has) {
         rows.status->setText(tr("Fitted to the part's size. When it cannot fit, Plynth's own is built and the build "
                                 "says why."));
-        rows.status->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        t.setTone(rows.status, Tone::Neutral);
     } else {
         rows.status->clear();
     }

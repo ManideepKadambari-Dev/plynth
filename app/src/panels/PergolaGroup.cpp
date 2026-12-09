@@ -38,8 +38,8 @@ void addTitle(QGridLayout* grid, const QString& title)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Caption);
+    t.setRole(label, Role::Hint);
     const int row = grid->rowCount();
     grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
     grid->setRowMinimumHeight(row, t.unit() * 6);
@@ -50,8 +50,8 @@ int addName(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -65,7 +65,7 @@ QLabel* addValue(QGridLayout* grid, const QString& text, const QString& tip, boo
     const int row = addName(grid, text, tip);
     auto* value = new QLabel(grid->parentWidget());
     value->setTextFormat(Qt::PlainText);
-    value->setFont(mono ? t.monoFont(t.sizeNormal()) : t.uiFont(t.sizeNormal()));
+    t.setText(value, mono ? TextRole::Mono : TextRole::Body);
     value->setWordWrap(true);
     value->setToolTip(tip);
     grid->addWidget(value, row, 1, Qt::AlignTop);
@@ -83,7 +83,7 @@ QDoubleSpinBox* addSpin(QGridLayout* grid, const QString& text, double min, doub
     spin->setRange(min, max);
     spin->setSingleStep(0.01);
     spin->setSuffix(suffix);
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -97,7 +97,7 @@ QComboBox* addCombo(QGridLayout* grid, const QString& text, const QString& tip)
     const Theme& t = Theme::instance();
     const int row = addName(grid, text, tip);
     auto* combo = new QComboBox(grid->parentWidget());
-    combo->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(combo, TextRole::Body);
     combo->setStyle(t.controlStyle());
     combo->setToolTip(tip);
     grid->addWidget(combo, row, 1);
@@ -109,7 +109,7 @@ QCheckBox* addCheck(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* box = new QCheckBox(text, grid->parentWidget());
-    box->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(box, TextRole::Body);
     box->setStyle(t.controlStyle());
     box->setToolTip(tip);
     grid->addWidget(box, grid->rowCount(), 1);
@@ -173,9 +173,9 @@ PergolaGroup::PergolaGroup(plynth::Document& document, ToolController& controlle
 
     problems_ = new QLabel(grid->parentWidget());
     problems_->setTextFormat(Qt::PlainText);
-    problems_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(problems_, TextRole::Small);
     problems_->setWordWrap(true);
-    problems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(problems_, Tone::Warning);
     grid->addWidget(problems_, grid->rowCount(), 0, 1, 2);
 
     editors_ = {height_,     autoDirection_, direction_,   postShape_,    postWidth_,   postSpacing_,

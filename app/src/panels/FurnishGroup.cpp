@@ -33,8 +33,8 @@ int addName(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -49,8 +49,8 @@ FurnishGroup::FurnishGroup(ToolController& controller, Selection& selection, QGr
 {
     const Theme& t = Theme::instance();
     auto* title = new QLabel(tr("Furnish"), grid->parentWidget());
-    title->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    title->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(title, TextRole::Caption);
+    t.setRole(title, Role::Hint);
     const int titleRow = grid->rowCount();
     grid->addWidget(title, titleRow, 0, 1, 2, Qt::AlignBottom);
     grid->setRowMinimumHeight(titleRow, t.unit() * 6);
@@ -59,7 +59,7 @@ FurnishGroup::FurnishGroup(ToolController& controller, Selection& selection, QGr
         tr("The furniture set to place in this room. The first choice takes the one that suits the room's type");
     const int presetRow = addName(grid, tr("Preset"), presetTip);
     preset_ = new QComboBox(grid->parentWidget());
-    preset_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(preset_, TextRole::Body);
     preset_->setStyle(t.controlStyle());
     preset_->setToolTip(presetTip);
     grid->addWidget(preset_, presetRow, 1);
@@ -70,7 +70,7 @@ FurnishGroup::FurnishGroup(ToolController& controller, Selection& selection, QGr
     const int seedRow = addName(grid, tr("Seed"), seedTip);
     seed_ = new QSpinBox(grid->parentWidget());
     seed_->setRange(0, 999999);
-    seed_->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(seed_, TextRole::Mono);
     seed_->setStyle(t.controlStyle());
     seed_->setKeyboardTracking(false);
     seed_->setToolTip(seedTip);
@@ -89,8 +89,8 @@ FurnishGroup::FurnishGroup(ToolController& controller, Selection& selection, QGr
 
     note_ = new QLabel(grid->parentWidget());
     note_->setWordWrap(true);
-    note_->setFont(t.uiFont(t.sizeSmall()));
-    note_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(note_, TextRole::Small);
+    t.setRole(note_, Role::Hint);
     grid->addWidget(note_, grid->rowCount(), 0, 1, 2);
 
     connect(preset_, &QComboBox::currentIndexChanged, this, [this]() {

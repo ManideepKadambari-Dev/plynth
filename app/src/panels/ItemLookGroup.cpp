@@ -46,8 +46,8 @@ QLabel* mutedLabel(const QString& text, QWidget* parent)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(text, parent);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Small);
+    t.setRole(label, Role::Hint);
     label->setWordWrap(true);
     return label;
 }
@@ -69,8 +69,8 @@ ItemLookGroup::ItemLookGroup(plynth::Document& document, ToolController& control
     content->setSpacing(t.unit() * 2);
 
     auto* title = new QLabel(tr("Look"), box_);
-    title->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    title->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(title, TextRole::Caption);
+    t.setRole(title, Role::Hint);
     title->setToolTip(box_->toolTip());
     content->addWidget(title);
 
@@ -154,7 +154,7 @@ void ItemLookGroup::rebuild(const std::string& key, const std::vector<std::strin
         column->addWidget(mutedLabel(tr("Materials"), dynamic_));
         for (const std::string& slotName : slotNames) {
             auto* name = new QLabel(fromCore(slotName), dynamic_);
-            name->setFont(t.uiFont(t.sizeNormal()));
+            t.setText(name, TextRole::Body);
             name->setToolTip(tr("The material slot %1 of the asset. Pick a library material to put on it.")
                                  .arg(fromCore(slotName)));
             auto* line = new QWidget(dynamic_);
@@ -193,7 +193,7 @@ void ItemLookGroup::rebuild(const std::string& key, const std::vector<std::strin
                 text += QStringLiteral("  (%1)").arg(names.join(QStringLiteral(", ")));
             }
             auto* shown = new QCheckBox(text, dynamic_);
-            shown->setFont(t.uiFont(t.sizeNormal()));
+            t.setText(shown, TextRole::Body);
             shown->setStyle(t.controlStyle());
             shown->setToolTip(tr("Show or hide the part %1 of this item. The materials it uses are in brackets.")
                                   .arg(fromCore(part)));

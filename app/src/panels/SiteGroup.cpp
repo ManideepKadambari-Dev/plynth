@@ -52,8 +52,8 @@ QLabel* addTitle(QGridLayout* grid, const QString& title)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Caption);
+    t.setTone(label, Tone::Neutral);
     const int row = grid->rowCount();
     grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
     grid->setRowMinimumHeight(row, t.unit() * 6);
@@ -66,7 +66,7 @@ QLabel* makeValue(QWidget* parent, const QString& tip)
     const Theme& t = Theme::instance();
     auto* value = new QLabel(parent);
     value->setTextFormat(Qt::PlainText);
-    value->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(value, TextRole::Mono);
     value->setWordWrap(true);
     value->setToolTip(tip);
     return value;
@@ -77,7 +77,7 @@ QComboBox* makeCombo(QWidget* parent)
 {
     const Theme& t = Theme::instance();
     auto* combo = new QComboBox(parent);
-    combo->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(combo, TextRole::Body);
     combo->setStyle(t.controlStyle());
     return combo;
 }
@@ -87,7 +87,7 @@ QCheckBox* addCheck(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* box = new QCheckBox(text, grid->parentWidget());
-    box->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(box, TextRole::Body);
     box->setStyle(t.controlStyle());
     box->setToolTip(tip);
     grid->addWidget(box, grid->rowCount(), 1);
@@ -103,7 +103,7 @@ QDoubleSpinBox* metreSpin(QWidget* parent, double min, double max, double step)
     spin->setRange(min, max);
     spin->setSingleStep(step);
     spin->setSuffix(QObject::tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     return spin;
@@ -124,9 +124,9 @@ QLabel* addProblems(QGridLayout* grid, const QString& tip)
     const Theme& t = Theme::instance();
     auto* label = new QLabel(grid->parentWidget());
     label->setTextFormat(Qt::PlainText);
-    label->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(label, TextRole::Small);
     label->setWordWrap(true);
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(label, Tone::Warning);
     label->setToolTip(tip);
     grid->addWidget(label, grid->rowCount(), 0, 1, 2);
     return label;
@@ -163,8 +163,8 @@ SiteGroup::Row SiteGroup::addRow(QGridLayout* grid, const QString& text, QWidget
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     editor->setToolTip(tip);
     const int row = grid->rowCount();
@@ -556,8 +556,8 @@ FoundationGroup::FoundationGroup(plynth::Document& document, ToolController& con
                    tr("Build a plinth round the bottom of the outer walls of the ground floor. It stops at doorways."));
     const auto addSpinRow = [&](const QString& text, double min, double max, double step, const QString& tip) {
         auto* name = new QLabel(text, page);
-        name->setFont(t.uiFont(t.sizeSmall()));
-        name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        t.setText(name, TextRole::Label);
+        t.setRole(name, Role::Hint);
         name->setToolTip(tip);
         QDoubleSpinBox* spin = metreSpin(page, min, max, step);
         spin->setToolTip(tip);
@@ -572,8 +572,8 @@ FoundationGroup::FoundationGroup(plynth::Document& document, ToolController& con
                           tr("How far the band stands out from the outer wall faces. It is at least 5 mm, so its faces "
                              "never lie on a wall face."));
     auto* name = new QLabel(tr("Material"), page);
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     const QString tip = tr("The material of the band: stone, brick or render. Without one, the project default for "
                            "the foundation shows.");
     name->setToolTip(tip);

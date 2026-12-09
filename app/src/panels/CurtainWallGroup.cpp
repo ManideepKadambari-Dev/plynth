@@ -31,8 +31,8 @@ QLabel* addTitle(QGridLayout* grid, const QString& title)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Caption);
+    t.setRole(label, Role::Hint);
     const int row = grid->rowCount();
     grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
     grid->setRowMinimumHeight(row, t.unit() * 6);
@@ -44,8 +44,8 @@ int addName(QGridLayout* grid, const QString& text, const QString& tip, std::vec
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -60,7 +60,7 @@ QLabel* addValue(QGridLayout* grid, const QString& text, const QString& tip, std
     const int row = addName(grid, text, tip, rows);
     auto* value = new QLabel(grid->parentWidget());
     value->setTextFormat(Qt::PlainText);
-    value->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(value, TextRole::Body);
     value->setWordWrap(true);
     value->setToolTip(tip);
     grid->addWidget(value, row, 1, Qt::AlignTop);
@@ -79,7 +79,7 @@ QDoubleSpinBox* addSpin(QGridLayout* grid, const QString& text, double min, doub
     spin->setRange(min, max);
     spin->setSingleStep(0.05);
     spin->setSuffix(QObject::tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);

@@ -58,8 +58,8 @@ QLabel* addTitle(QGridLayout* grid, const QString& title)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Caption);
+    t.setRole(label, Role::Hint);
     const int row = grid->rowCount();
     grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
     grid->setRowMinimumHeight(row, t.unit() * 6);
@@ -78,19 +78,19 @@ SymbolGroup::SymbolGroup(ToolController& controller, SymbolSession& session, QGr
     addTitle(grid, tr("Furniture, railings and stairs"));
 
     enable_ = new QCheckBox(tr("Find furniture, railings and stairs"), page);
-    enable_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(enable_, TextRole::Body);
     enable_->setStyle(t.controlStyle());
     enable_->setToolTip(tr("Also look for drawn furniture, railings and stairs and list them to accept"));
     grid->addWidget(enable_, grid->rowCount(), 0, 1, 2);
 
     auto* scoreName = new QLabel(tr("Minimum match"), page);
-    scoreName->setFont(t.uiFont(t.sizeSmall()));
-    scoreName->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(scoreName, TextRole::Small);
+    t.setRole(scoreName, Role::Hint);
     minScore_ = new QDoubleSpinBox(page);
     minScore_->setRange(0.1, 1.0);
     minScore_->setSingleStep(0.05);
     minScore_->setDecimals(2);
-    minScore_->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(minScore_, TextRole::Mono);
     minScore_->setKeyboardTracking(false);
     minScore_->setStyle(t.controlStyle());
     minScore_->setToolTip(tr("How well a drawing must match a symbol to be listed. Raise it to list fewer."));
@@ -100,7 +100,7 @@ SymbolGroup::SymbolGroup(ToolController& controller, SymbolSession& session, QGr
 
     status_ = new QLabel(page);
     status_->setTextFormat(Qt::PlainText);
-    status_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(status_, TextRole::Small);
     status_->setWordWrap(true);
     status_->setToolTip(tr("What symbol detection found, or why it could not run"));
     grid->addWidget(status_, grid->rowCount(), 0, 1, 2);
@@ -111,7 +111,7 @@ SymbolGroup::SymbolGroup(ToolController& controller, SymbolSession& session, QGr
 
     editTitle_ = addTitle(grid, tr("Selected proposal"));
     kindCombo_ = new QComboBox(page);
-    kindCombo_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(kindCombo_, TextRole::Body);
     kindCombo_->setStyle(t.controlStyle());
     kindCombo_->setToolTip(tr("What the drawing is. Changing it looks for an asset of the new kind."));
     for (const std::string& kind : plynth::symbolKinds())
@@ -128,15 +128,15 @@ SymbolGroup::SymbolGroup(ToolController& controller, SymbolSession& session, QGr
     heightSpin_ = makeSpin(grid, tr("Height"), 0.3, 3.0, 0.05, tr(" m"), tr("The height of the railing"),
                            heightRow_);
     assetCombo_ = new QComboBox(page);
-    assetCombo_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(assetCombo_, TextRole::Body);
     assetCombo_->setStyle(t.controlStyle());
     assetCombo_->setToolTip(tr("The library asset this becomes. Furniture without one is not added."));
     addEditorRow(grid, tr("Asset"), assetCombo_, assetRow_);
     assetNote_ = new QLabel(page);
     assetNote_->setTextFormat(Qt::PlainText);
-    assetNote_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(assetNote_, TextRole::Small);
     assetNote_->setWordWrap(true);
-    assetNote_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+    t.setTone(assetNote_, Tone::Warning);
     grid->addWidget(assetNote_, grid->rowCount(), 0, 1, 2);
     assetRow_.push_back(assetNote_);
 
@@ -180,7 +180,7 @@ QListWidget* SymbolGroup::addList(QGridLayout* grid, const QString& title, Kind 
     const Theme& t = Theme::instance();
     addTitle(grid, title);
     auto* list = new QListWidget(grid->parentWidget());
-    list->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(list, TextRole::Body);
     list->setSelectionMode(QAbstractItemView::SingleSelection);
     list->setMaximumHeight(t.unit() * 30);
     list->setMinimumHeight(t.unit() * 12);
@@ -197,8 +197,8 @@ void SymbolGroup::addEditorRow(QGridLayout* grid, const QString& label, QWidget*
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(label, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
     grid->addWidget(field, row, 1);
@@ -215,7 +215,7 @@ QDoubleSpinBox* SymbolGroup::makeSpin(QGridLayout* grid, const QString& label, d
     spin->setRange(min, max);
     spin->setSingleStep(step);
     spin->setSuffix(suffix);
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -446,8 +446,7 @@ void SymbolGroup::refresh(bool readOnly)
     status_->setVisible(on);
     status_->setText(session_.statusText());
     const Theme& t = Theme::instance();
-    status_->setStyleSheet(QStringLiteral("color: %1;")
-                               .arg((session_.statusIsRefusal() ? t.signalAmber() : t.text()).name()));
+    t.setTone(status_, session_.statusIsRefusal() ? Tone::Warning : Tone::Neutral);
     fillList(furnitureList_, Kind::Furniture);
     fillList(railingList_, Kind::Railing);
     fillList(stairList_, Kind::Stair);

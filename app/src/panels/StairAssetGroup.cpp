@@ -57,8 +57,8 @@ QLabel* mutedLabel(const QString& text, QWidget* parent)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(text, parent);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Small);
+    t.setRole(label, Role::Hint);
     label->setWordWrap(true);
     return label;
 }
@@ -90,7 +90,7 @@ StairAssetGroup::StairAssetGroup(plynth::Document& document, ToolController& con
     builtLayout->setSpacing(t.unit() * 2);
     auto* builtName = mutedLabel(tr("Built by"), builtRow);
     builtBy_ = new QComboBox(builtRow);
-    builtBy_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(builtBy_, TextRole::Body);
     builtBy_->setStyle(t.controlStyle());
     builtBy_->addItem(tr("Plynth steps"));
     builtBy_->addItem(tr("Asset"));
@@ -127,7 +127,7 @@ StairAssetGroup::StairAssetGroup(plynth::Document& document, ToolController& con
     top_->setRange(0.05, 10.0);
     top_->setSingleStep(0.05);
     top_->setSuffix(tr(" m"));
-    top_->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(top_, TextRole::Mono);
     top_->setKeyboardTracking(false);
     top_->setStyle(t.controlStyle());
     top_->setToolTip(topTip);
@@ -148,8 +148,8 @@ StairAssetGroup::StairAssetGroup(plynth::Document& document, ToolController& con
     lookLayout->setContentsMargins(0, 0, 0, 0);
     lookLayout->setSpacing(t.unit() * 2);
     auto* lookTitle = new QLabel(tr("Look"), lookBox_);
-    lookTitle->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    lookTitle->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(lookTitle, TextRole::Caption);
+    t.setRole(lookTitle, Role::Hint);
     lookTitle->setToolTip(lookBox_->toolTip());
     lookLayout->addWidget(lookTitle);
     dynamic_ = new QWidget(lookBox_);
@@ -356,7 +356,7 @@ void StairAssetGroup::rebuild(const std::string& key, const std::vector<std::str
         column->addWidget(mutedLabel(tr("Materials"), dynamic_));
         for (const std::string& slotName : slotNames) {
             auto* name = new QLabel(fromCore(slotName), dynamic_);
-            name->setFont(t.uiFont(t.sizeNormal()));
+            t.setText(name, TextRole::Body);
             name->setToolTip(tr("The material slot %1 of the asset. Pick a library material to put on it.")
                                  .arg(fromCore(slotName)));
             auto* line = new QWidget(dynamic_);
@@ -396,7 +396,7 @@ void StairAssetGroup::rebuild(const std::string& key, const std::vector<std::str
                 text += QStringLiteral("  (%1)").arg(names.join(QStringLiteral(", ")));
             }
             auto* shown = new QCheckBox(text, dynamic_);
-            shown->setFont(t.uiFont(t.sizeNormal()));
+            t.setText(shown, TextRole::Body);
             shown->setStyle(t.controlStyle());
             shown->setToolTip(tr("Show or hide the part %1 of this stair. The materials it uses are in brackets.")
                                   .arg(fromCore(part)));
@@ -511,13 +511,13 @@ void StairAssetGroup::refresh()
                 stretch_->setText(tr("Stretched %1 percent, the most allowed. The problem below says how far the top "
                                      "step misses the floor above.")
                                       .arg(plynth::kMaxStairAssetStretch * 100.0, 0, 'f', 0));
-                stretch_->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().signalAmber().name()));
+                Theme::instance().setTone(stretch_, Tone::Warning);
             } else {
                 stretch_->setText(stretch < 0.0005
                                       ? tr("Fits the floor above.")
                                       : tr("Stretched %1 percent in height to meet the floor above.")
                                             .arg(stretch * 100.0, 0, 'f', 1));
-                stretch_->setStyleSheet(QStringLiteral("color: %1;").arg(Theme::instance().muted().name()));
+                Theme::instance().setTone(stretch_, Tone::Neutral);
             }
             stretch_->setVisible(true);
         } else {

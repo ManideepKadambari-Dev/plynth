@@ -33,8 +33,8 @@ void addTitle(QGridLayout* grid, const QString& title)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(title, grid->parentWidget());
-    label->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Caption);
+    t.setRole(label, Role::Hint);
     const int row = grid->rowCount();
     grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
     grid->setRowMinimumHeight(row, t.unit() * 6);
@@ -45,8 +45,8 @@ int addName(QGridLayout* grid, const QString& text, const QString& tip)
 {
     const Theme& t = Theme::instance();
     auto* name = new QLabel(text, grid->parentWidget());
-    name->setFont(t.uiFont(t.sizeSmall()));
-    name->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(name, TextRole::Label);
+    t.setRole(name, Role::Hint);
     name->setToolTip(tip);
     const int row = grid->rowCount();
     grid->addWidget(name, row, 0, Qt::AlignVCenter);
@@ -64,7 +64,7 @@ QDoubleSpinBox* addSpin(QGridLayout* grid, const QString& text, double min, doub
     spin->setRange(min, max);
     spin->setSingleStep(step);
     spin->setSuffix(suffix);
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(spin, TextRole::Mono);
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -94,7 +94,7 @@ SurfaceUvGroup::SurfaceUvGroup(plynth::Document& document, ToolController& contr
 
     const int row = addName(grid, tr("Surface"), tr("The surface whose texture these rows move, turn and rescale"));
     surface_ = new QComboBox(grid->parentWidget());
-    surface_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(surface_, TextRole::Body);
     surface_->setStyle(t.controlStyle());
     if (part_ == Part::Wall) {
         surface_->addItem(tr("Left side"));
@@ -110,7 +110,7 @@ SurfaceUvGroup::SurfaceUvGroup(plynth::Document& document, ToolController& contr
     const int slotRow = addName(grid, tr("Part slot"), tr("The name of this surface in the build and the exports"));
     slotName_ = new QLabel(grid->parentWidget());
     slotName_->setTextFormat(Qt::PlainText);
-    slotName_->setFont(t.monoFont(t.sizeSmall()));
+    t.setText(slotName_, TextRole::Mono);
     grid->addWidget(slotName_, slotRow, 1);
 
     offsetU_ = addSpin(grid, tr("Offset U"), -plynth::kMaxSurfaceUvOffset, plynth::kMaxSurfaceUvOffset, 0.05, metres,
@@ -124,7 +124,7 @@ SurfaceUvGroup::SurfaceUvGroup(plynth::Document& document, ToolController& contr
     tileSize_->setSpecialValueText(tr("Material's"));
 
     reset_ = new QPushButton(tr("Reset placement"), grid->parentWidget());
-    reset_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(reset_, TextRole::Body);
     reset_->setToolTip(tr("Take this surface's own placement off, so it shows the material as it is"));
     grid->addWidget(reset_, grid->rowCount(), 0, 1, 2);
 
