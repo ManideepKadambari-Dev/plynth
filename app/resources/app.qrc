@@ -9,5 +9,6 @@
         <file>fonts/Inter-Bold.ttf</file>
         <file>fonts/InterDisplay-SemiBold.ttf</file>
         <file>fonts/JetBrainsMono-Regular.ttf</file>
+        <file>fonts/JetBrainsMono-Medium.ttf</file>
     </qresource>
 </RCC>
