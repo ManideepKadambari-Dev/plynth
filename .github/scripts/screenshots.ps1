@@ -156,7 +156,7 @@ $failed = 0
 foreach ($screen in $screens) {
     $words = @(Split-Options $screen.Options | ForEach-Object {
         if ($_ -eq '{project}') { $project } elseif ($_ -eq '{built}') { $built } else { $_ } })
-    $threeD = $screen.Options -match '--view\s+3d'
+    $threeD = $screen.Options -match '--(view|page)\s+3d'
     foreach ($size in $sizes) {
         $file = Join-Path $OutFolder "$($screen.Name)-$size.png"
         $arguments = $words + @('--screenshot', $file, '--size', $size)
