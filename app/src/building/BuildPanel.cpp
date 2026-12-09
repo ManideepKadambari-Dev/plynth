@@ -278,7 +278,7 @@ void BuildPanel::orderFocus()
     QWidget* before = checkButton_;
     const QList<QWidget*> widgets = body_->findChildren<QWidget*>();
     for (QWidget* widget : widgets) {
-        if (widget->isHidden() || (widget->focusPolicy() & Qt::TabFocus) == 0)
+        if ((widget->focusPolicy() & Qt::TabFocus) == 0)
             continue;
         QWidget::setTabOrder(before, widget);
         before = widget;
