@@ -1,11 +1,12 @@
 #pragma once
 
+#include "widgets/DialogFrame.h"
 #include "window/WorkerThreads.h"
 
 #include <plynth/core/BlenderDownload.h>
 #include <plynth/core/SetupCheck.h>
 
-#include <QDialog>
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QStringList>
 
@@ -16,22 +17,25 @@
 #include <thread>
 
 class QLabel;
-class QProgressBar;
 class QPushButton;
 class QScrollArea;
+class QStackedWidget;
 class QVBoxLayout;
 class QWidget;
 
 namespace plynth::app {
 
 class BackgroundTask;
+class Card;
 class LibraryHost;
+class ProgressLine;
+class StateChip;
 class UpdateController;
 
-// The setup check screen (DESIGN.md section 7.19b). It shows what core's setup check found, one row per
-// item, and lets the user fix each one: pick a Blender, choose or create the folders. Every change is saved
-// at once and the check runs again on a worker thread.
-class SetupCheckDialog : public QDialog {
+// The setup check screen (DESIGN.md section 7.19b). It shows what core's setup check found, one card per
+// item with its state, and lets the user fix each one: pick a Blender, choose or create the folders. Every change
+// is saved at once and the check runs again on a worker thread, with a progress line in place while it runs.
+class SetupCheckDialog : public DialogFrame {
     Q_OBJECT
 public:
     explicit SetupCheckDialog(LibraryHost& host, QWidget* parent = nullptr, UpdateController* updates = nullptr);
@@ -60,6 +64,7 @@ private:
     void rebuildRows();
     void addRow(const plynth::SetupItem& item);
     void addDownloadPanel(QVBoxLayout* box, QWidget* row);
+    void showProblem(const QString& text);
     void setGetStep(GetStep step);
     void lookForOffer();
     void offerFound(const plynth::BlenderOfferCheck& check);
@@ -101,10 +106,16 @@ private:
     QString getDone_;
     std::stop_source downloadStop_;
     std::jthread downloadWorker_;
-    QPointer<QProgressBar> bar_;
-    QPointer<QLabel> progressLabel_;
+    QPointer<ProgressLine> getLine_;
+    // The download speed, worked out from the bytes that arrive, because core reports none for Blender.
+    QElapsedTimer speedClock_;
+    long long speedBytes_ = 0;
+    long long speed_ = 0;
 
-    QLabel* summary_ = nullptr;
+    StateChip* summary_ = nullptr;
+    QStackedWidget* top_ = nullptr;
+    ProgressLine* checkLine_ = nullptr;
+    bool checkLineRuns_ = false;
     QLabel* note_ = nullptr;
     QLabel* problem_ = nullptr;
     QWidget* rowsHost_ = nullptr;
