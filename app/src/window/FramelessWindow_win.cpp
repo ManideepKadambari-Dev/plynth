@@ -158,7 +158,10 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         RECT work{};
         RECT full{};
         const bool hides = (pos->flags & SWP_HIDEWINDOW) != 0;
-        if (!hides && IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && monitorAreas(msg->hwnd, work, full)) {
+        // Only a move or resize is held to the work area. A change of order or focus alone, as when another
+        // window opens or the user clicks back into the app, is left as it is, so the window does not jump.
+        const bool placing = (pos->flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE);
+        if (!hides && placing && IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && monitorAreas(msg->hwnd, work, full)) {
             pos->x = work.left;
             pos->y = work.top;
             pos->cx = work.right - work.left;
@@ -171,7 +174,9 @@ bool handleNativeEvent(QWidget& window, TitleBar& titleBar, void* message, qintp
         RECT work{};
         RECT full{};
         RECT now{};
-        if (IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && IsWindowVisible(msg->hwnd) && monitorAreas(msg->hwnd, work, full)
+        const auto* done = reinterpret_cast<const WINDOWPOS*>(msg->lParam);
+        const bool placed = (done->flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE);
+        if (placed && IsZoomed(msg->hwnd) && !IsIconic(msg->hwnd) && IsWindowVisible(msg->hwnd) && monitorAreas(msg->hwnd, work, full)
             && GetWindowRect(msg->hwnd, &now) && !EqualRect(&now, &work)) {
             SetWindowPos(msg->hwnd, nullptr, work.left, work.top, work.right - work.left, work.bottom - work.top,
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
