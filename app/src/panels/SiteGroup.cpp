@@ -2,6 +2,7 @@
 
 #include "canvas/SitePaint.h"
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
@@ -45,19 +46,6 @@ constexpr double kMaxFoundationStepOut = 0.3;
 QString fromCore(std::string_view text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-QLabel* addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setTone(label, Tone::Neutral);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-    return label;
 }
 
 // A label for a value in JetBrains Mono.
@@ -189,8 +177,8 @@ SiteGroup::SiteGroup(plynth::Document& document, ToolController& controller, Sel
     : QObject(parent), document_(document), controller_(controller), selection_(selection),
       materials_(std::move(materials))
 {
+    grid = openSection(grid, tr("Site"), false, &title_);
     QWidget* page = grid->parentWidget();
-    title_ = addTitle(grid, tr("Site"));
     id_ = makeValue(page, QString());
     addRow(grid, tr("Id"), id_, tr("The id of this site element. The build names its part after it."));
 
@@ -466,7 +454,7 @@ void SiteGroup::refresh()
     }
 
     if (boundary != nullptr) {
-        title_->setText(boundaryKindText(boundary->kind));
+        setSectionTitle(title_, boundaryKindText(boundary->kind));
         {
             const QSignalBlocker blocker(style_);
             for (int i = style_->count() - 1; i >= 0; --i)
@@ -504,7 +492,7 @@ void SiteGroup::refresh()
         problems = siteProblemTexts(*boundary) + siteBuildProblemTexts(plan, boundary->id);
         own = boundary->material;
     } else if (gate != nullptr) {
-        title_->setText(gate->sliding ? tr("Sliding gate") : tr("Gate"));
+        setSectionTitle(title_, gate->sliding ? tr("Sliding gate") : tr("Gate"));
         owner_->setText(tr("%1 %2").arg(boundaryKindText(owner->kind), fromCore(owner->id)));
         setSpin(width_, gate->width);
         {
@@ -519,7 +507,7 @@ void SiteGroup::refresh()
         problems = siteProblemTexts(*owner) + siteBuildProblemTexts(plan, gate->id);
         own = gate->material;
     } else if (surface != nullptr) {
-        title_->setText(siteSurfaceKindText(surface->kind));
+        setSectionTitle(title_, siteSurfaceKindText(surface->kind));
         {
             const QSignalBlocker blocker(thickness_);
             thickness_->setRange(0.0, kMaxSurfaceThickness);
@@ -529,7 +517,7 @@ void SiteGroup::refresh()
         problems = siteProblemTexts(*surface) + siteBuildProblemTexts(plan, surface->id);
         own = surface->material;
     } else if (ground) {
-        title_->setText(tr("Ground"));
+        setSectionTitle(title_, tr("Ground"));
         {
             const QSignalBlocker blocker(groundOn_);
             groundOn_->setChecked(plan.site.ground.enabled);
@@ -550,8 +538,10 @@ FoundationGroup::FoundationGroup(plynth::Document& document, ToolController& con
     : QObject(parent), document_(document), controller_(controller), materials_(std::move(materials))
 {
     const Theme& t = Theme::instance();
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Foundation band"), true, &section);
+    title_ = section;
     QWidget* page = grid->parentWidget();
-    title_ = addTitle(grid, tr("Foundation band"));
     on_ = addCheck(grid, tr("Foundation band"),
                    tr("Build a plinth round the bottom of the outer walls of the ground floor. It stops at doorways."));
     const auto addSpinRow = [&](const QString& text, double min, double max, double step, const QString& tip) {

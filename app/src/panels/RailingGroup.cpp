@@ -3,6 +3,7 @@
 #include "canvas/RailingPaint.h"
 #include "catalog/LibraryHost.h"
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/RailingTool.h"
 #include "tools/ToolController.h"
@@ -32,18 +33,6 @@ namespace {
 QString fromCore(std::string_view text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
 }
 
 // Adds a muted name in the left column of a new row and returns the row.
@@ -124,7 +113,7 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
     : QObject(parent), document_(document), controller_(controller), selection_(selection)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Railing"));
+    grid = openSection(grid, tr("Railing"));
     id_ = addValue(grid, tr("Id"), tr("The id of this railing. The build names its part after it."));
     style_ = addCombo(grid, tr("Style"),
                       tr("How the railing is made: posts and rails, spindles, flat bars, glass panels, cables or a half "
@@ -152,7 +141,7 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
                      tr("How many points the line has and how long it is. Drag a point on the plan to move it, or the "
                         "line to move all of it."));
 
-    addTitle(grid, tr("Your own assets"));
+    grid = openSection(grid, tr("Your own assets"), true);
     postAsset_ = addCombo(grid, tr("Post asset"),
                           tr("A catalog asset set at every post place instead of the style's posts. Rails and the shoe "
                              "stay. None keeps the style's posts."));
@@ -160,7 +149,7 @@ RailingGroup::RailingGroup(plynth::Document& document, ToolController& controlle
                            tr("A catalog asset repeated between the posts instead of the style's bars, spindles, glass "
                               "or cables. It is stretched to fill each gap. None keeps the style's infill."));
 
-    addTitle(grid, tr("Materials"));
+    grid = openSection(grid, tr("Materials"));
     material_ = addValue(grid, tr("Railing"),
                          tr("The material of the posts, rails, bars and shoe. Without one, the project default for "
                             "railings shows, set on the project page."),

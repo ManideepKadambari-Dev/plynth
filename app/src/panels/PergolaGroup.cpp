@@ -2,6 +2,7 @@
 
 #include "canvas/OverlayBuilder.h"
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -31,18 +32,6 @@ namespace {
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
 }
 
 // Adds a muted name in the left column of a new row and returns the row.
@@ -134,7 +123,7 @@ PergolaGroup::PergolaGroup(plynth::Document& document, ToolController& controlle
 {
     const Theme& t = Theme::instance();
     const QString metres = tr(" m");
-    addTitle(grid, tr("Pergola"));
+    grid = openSection(grid, tr("Pergola"));
     id_ = addValue(grid, tr("Id"), tr("The id of this pergola. The build names its part after it."));
     height_ = addSpin(grid, tr("Height"), plynth::kMinPergolaHeight, plynth::kMaxPergolaHeight, metres,
                       tr("Height of the underside of the beams above the floor."));
@@ -143,7 +132,7 @@ PergolaGroup::PergolaGroup(plynth::Document& document, ToolController& controlle
     direction_->setSingleStep(1.0);
     counts_ = addValue(grid, tr("Parts"), tr("How many posts, rafters and battens the build makes."));
 
-    addTitle(grid, tr("Posts"));
+    grid = openSection(grid, tr("Posts"));
     postShape_ = addCombo(grid, tr("Shape"), tr("The cross section of the posts, a column shape."));
     for (const plynth::ColumnShape* shape : plynth::allColumnShapes())
         postShape_->addItem(fromCore(std::string(shape->name())), fromCore(std::string(shape->id())));
@@ -151,11 +140,11 @@ PergolaGroup::PergolaGroup(plynth::Document& document, ToolController& controlle
     postSpacing_ = addSpin(grid, tr("Spacing"), plynth::kMinPergolaPostSpacing, plynth::kMaxPergolaPostSpacing, metres,
                            tr("Most distance between posts along a free edge. An edge against a wall has no posts."));
 
-    addTitle(grid, tr("Beams"));
+    grid = openSection(grid, tr("Beams"));
     beamDepth_ = addSpin(grid, tr("Depth"), plynth::kMinBeamSize, plynth::kMaxBeamSize, metres, tr("Depth of the beams along the outline."));
     beamWidth_ = addSpin(grid, tr("Width"), plynth::kMinBeamSize, plynth::kMaxBeamSize, metres, tr("Width of the beams along the outline."));
 
-    addTitle(grid, tr("Rafters"));
+    grid = openSection(grid, tr("Rafters"));
     rafterDepth_ = addSpin(grid, tr("Depth"), plynth::kMinRafterSize, plynth::kMaxRafterSize, metres, tr("Depth of each rafter."));
     rafterWidth_ = addSpin(grid, tr("Width"), plynth::kMinRafterSize, plynth::kMaxRafterSize, metres, tr("Width of each rafter."));
     rafterSpacing_ = addSpin(grid, tr("Spacing"), plynth::kMinRafterSpacing, plynth::kMaxRafterSpacing, metres,
@@ -167,7 +156,7 @@ PergolaGroup::PergolaGroup(plynth::Document& document, ToolController& controlle
     slatSpacing_ = addSpin(grid, tr("Batten gap"), 0.0, plynth::kMaxRafterSpacing, metres,
                            tr("The gap between battens laid across the rafters. 0 for no battens."));
 
-    addTitle(grid, tr("Materials"));
+    grid = openSection(grid, tr("Materials"));
     material_ = addValue(grid, tr("Frame"), tr("The material of the beams, rafters and battens. Without one, the project default for decks shows."), false);
     postMaterial_ = addValue(grid, tr("Posts"), tr("The material of the posts. Without one, they match the frame."), false);
 

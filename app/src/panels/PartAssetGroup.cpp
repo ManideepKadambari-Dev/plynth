@@ -1,5 +1,6 @@
 #include "PartAssetGroup.h"
 
+#include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
@@ -104,23 +105,16 @@ PartAssetGroup::PartAssetGroup(plynth::Document& document, ToolController& contr
       partId_(std::move(partId))
 {
     const Theme& t = Theme::instance();
-    box_ = new QWidget(grid->parentWidget());
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Asset"), true, &section);
+    box_ = section;
     box_->setToolTip(tr("Build a catalog asset in place of Plynth's own part. It is fitted to the part's size. "
                         "Plynth's own part is built whenever the asset is missing or cannot fit."));
-    auto* content = new QVBoxLayout(box_);
-    content->setContentsMargins(0, 0, 0, 0);
-    content->setSpacing(t.unit() * 2);
-    auto* title = new QLabel(tr("Asset"), box_);
-    t.setText(title, TextRole::Caption);
-    t.setRole(title, Role::Hint);
-    title->setToolTip(box_->toolTip());
-    content->addWidget(title);
-    dynamic_ = new QWidget(box_);
+    dynamic_ = new QWidget(grid->parentWidget());
     auto* dynamicLayout = new QVBoxLayout(dynamic_);
     dynamicLayout->setContentsMargins(0, 0, 0, 0);
     dynamicLayout->setSpacing(t.unit() * 2);
-    content->addWidget(dynamic_);
-    grid->addWidget(box_, grid->rowCount(), 0, 1, 2);
+    grid->addWidget(dynamic_, grid->rowCount(), 0, 1, -1);
     box_->setVisible(false);
 }
 

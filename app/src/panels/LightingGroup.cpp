@@ -1,5 +1,6 @@
 #include "LightingGroup.h"
 
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -32,19 +33,6 @@ void setSpin(QDoubleSpinBox* spin, double value)
         return;
     const QSignalBlocker blocker(spin);
     spin->setValue(value);
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-QLabel* addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-    return label;
 }
 
 // Adds a muted name in the left column of a row.
@@ -115,7 +103,9 @@ LightingGroup::LightingGroup(plynth::Document& document, ToolController& control
     : QObject(parent), document_(document), controller_(controller)
 {
     const Theme& t = Theme::instance();
-    title_ = addTitle(grid, tr("Sun and sky"));
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Sun and sky"), false, &section);
+    title_ = section;
     title_->setToolTip(tr("The sun and the sky light of the 3D view, the build and the renders. Game exports carry neither."));
 
     sun_ = addCheck(grid, tr("Sun"), tr("Turn the sun on or off. Without it only the sky lights the building."));

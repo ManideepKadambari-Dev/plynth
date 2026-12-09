@@ -1,5 +1,6 @@
 #include "StairCoreGroup.h"
 
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -28,18 +29,6 @@ namespace {
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
 }
 
 // Adds a muted name in the left column of a new row and returns the row.
@@ -152,7 +141,7 @@ StairCoreGroup::StairCoreGroup(plynth::Document& document, ToolController& contr
 {
     const Theme& t = Theme::instance();
     std::vector<QWidget*> heading;
-    addTitle(grid, tr("Stair cores"));
+    grid = openSection(grid, tr("Stair cores"), true);
     core_ = addCombo(grid, tr("Core"),
                      tr("Walls round a stair through several floors, with a door on each floor and one shaft cut through "
                         "every slab."),

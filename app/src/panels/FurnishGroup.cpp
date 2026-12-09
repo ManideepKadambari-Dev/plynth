@@ -1,6 +1,7 @@
 #include "FurnishGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -48,12 +49,7 @@ FurnishGroup::FurnishGroup(ToolController& controller, Selection& selection, QGr
     : QObject(parent), controller_(controller), selection_(selection)
 {
     const Theme& t = Theme::instance();
-    auto* title = new QLabel(tr("Furnish"), grid->parentWidget());
-    t.setText(title, TextRole::Caption);
-    t.setRole(title, Role::Hint);
-    const int titleRow = grid->rowCount();
-    grid->addWidget(title, titleRow, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(titleRow, t.unit() * 6);
+    grid = openSection(grid, tr("Furnish"));
 
     const QString presetTip =
         tr("The furniture set to place in this room. The first choice takes the one that suits the room's type");

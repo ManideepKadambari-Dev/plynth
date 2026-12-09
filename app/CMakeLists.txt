@@ -289,6 +289,7 @@ add_executable(plynth WIN32
     src/rail/ToolRail.cpp
     src/inspector/Inspector.h
     src/inspector/Inspector.cpp
+    src/inspector/Sections.h
     src/bottom/BottomPanel.h
     src/bottom/BottomPanel.cpp
     src/export/ExportPage.h

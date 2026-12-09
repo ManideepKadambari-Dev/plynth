@@ -1,5 +1,6 @@
 #include "RoofShapeGroup.h"
 
+#include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
 #include "theme/Theme.h"
 
@@ -64,19 +65,6 @@ QDoubleSpinBox* addCoveringSpin(QGridLayout* grid, const QString& text, double l
     grid->addWidget(spin, row, 1);
     rows.push_back(spin);
     return spin;
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-QLabel* addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-    return label;
 }
 
 // Adds a row with a muted name and a number box from low to high in steps of step, and returns the box.
@@ -285,7 +273,9 @@ void RoofShapeGroup::editCovering(const std::function<void(std::optional<plynth:
 // Adds the eave lift rows, shown only for the roof types that lift their eaves.
 void RoofShapeGroup::buildEaveRows(QGridLayout* grid)
 {
-    eaveRows_.push_back(addTitle(grid, tr("Eaves")));
+    InspectorSection* eaves = nullptr;
+    grid = openSection(grid, tr("Eaves"), false, &eaves);
+    eaveRows_.push_back(eaves);
     eaveLift_ = addNumberRow(grid, tr("Eave lift"),
                              tr("How far the eaves rise at the corners, sweeping up as on Chinese and Japanese roofs. "
                                 "Zero for straight eaves."),
@@ -303,7 +293,7 @@ void RoofShapeGroup::buildEaveRows(QGridLayout* grid)
 void RoofShapeGroup::buildRafterRows(QGridLayout* grid)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Exposed rafters"));
+    grid = openSection(grid, tr("Exposed rafters"), true);
     rafters_ = new QCheckBox(tr("Rafters under the overhang"), grid->parentWidget());
     t.setText(rafters_, TextRole::Body);
     rafters_->setStyle(t.controlStyle());

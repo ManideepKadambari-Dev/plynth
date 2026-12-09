@@ -1,6 +1,7 @@
 #include "FinishGroups.h"
 
 #include "catalog/LibraryHost.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "window/BackgroundTask.h"
 #include "tools/ToolController.h"
@@ -61,19 +62,6 @@ QString targetWord(plynth::VariationTarget target)
     return QString();
 }
 
-// Adds a muted title that spans the page, above a group of rows.
-QLabel* addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-    return label;
-}
-
 // A muted name for the left column.
 QLabel* makeName(QGridLayout* grid, const QString& text, const QString& tip)
 {
@@ -116,7 +104,9 @@ void setSpin(QDoubleSpinBox* spin, double value)
 TrimGroup::TrimGroup(plynth::Document& document, ToolController& controller, QGridLayout* grid, QObject* parent)
     : QObject(parent), document_(document), controller_(controller)
 {
-    title_ = addTitle(grid, tr("Trim"));
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Trim"), true, &section);
+    title_ = section;
     addKind(grid, plynth::TrimKind::Skirting, tr("Skirting"), tr("Skirting boards along the bottom of the walls of every room"));
     addKind(grid, plynth::TrimKind::Cornice, tr("Cornice"), tr("Cornices where the walls of a room meet the ceiling"));
     addKind(grid, plynth::TrimKind::Casing, tr("Casing"), tr("Casings round both faces of every door"));
@@ -249,7 +239,9 @@ VariationGroup::VariationGroup(plynth::Document& document, ToolController& contr
     : QObject(parent), document_(document), controller_(controller)
 {
     const Theme& t = Theme::instance();
-    title_ = addTitle(grid, tr("Variation"));
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Variation"), true, &section);
+    title_ = section;
 
     const QString seedTip = tr("The seed of this build's variation. The same seed always gives the same building. "
                                "0 builds the plan exactly as marked.");

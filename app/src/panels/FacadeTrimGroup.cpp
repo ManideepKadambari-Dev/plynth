@@ -1,6 +1,7 @@
 #include "FacadeTrimGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -36,18 +37,6 @@ namespace {
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
 }
 
 // Adds a muted name in the left column of a new row and returns the row.
@@ -194,7 +183,7 @@ FacadeTrimGroup::FacadeTrimGroup(plynth::Document& document, ToolController& con
                                  QGridLayout* grid, Part part, QObject* parent)
     : QObject(parent), document_(document), controller_(controller), selection_(selection), part_(part)
 {
-    addTitle(grid, tr("Facade trim"));
+    grid = openSection(grid, tr("Facade trim"), part_ != Part::BandPage);
     if (part_ == Part::Frame) {
         buildFrame(grid);
         return;
@@ -210,7 +199,7 @@ FacadeTrimGroup::FacadeTrimGroup(plynth::Document& document, ToolController& con
 void FacadeTrimGroup::buildPlanFrames(QGridLayout* grid)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Frames"));
+    grid = openSection(grid, tr("Frames"), true);
     planFrameList_ = new QListWidget(grid->parentWidget());
     t.setText(planFrameList_, TextRole::Body);
     planFrameList_->setMaximumHeight(t.unit() * 30);
@@ -486,7 +475,7 @@ void FacadeTrimGroup::buildBandList(QGridLayout* grid)
 // The fields of the picked band.
 void FacadeTrimGroup::buildBandFields(QGridLayout* grid)
 {
-    addTitle(grid, tr("Band"));
+    grid = openSection(grid, tr("Band"));
     kind_ = addCombo(grid, tr("Kind"),
                      tr("A band sits at a height above the floor. A cornice sits at the top of the wall."));
     kind_->addItem(tr("Band"), QStringLiteral("band"));

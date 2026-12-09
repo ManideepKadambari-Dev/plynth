@@ -1,6 +1,7 @@
 #include "CurtainWallGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -24,19 +25,6 @@ namespace {
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-QLabel* addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-    return label;
 }
 
 // Adds a muted name in the left column of a new row and returns the row.
@@ -104,7 +92,9 @@ CurtainWallGroup::CurtainWallGroup(plynth::Document& document, ToolController& c
                                    QGridLayout* grid, QObject* parent)
     : QObject(parent), document_(document), controller_(controller), selection_(selection)
 {
-    rows_.push_back(addTitle(grid, tr("Curtain wall")));
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Curtain wall"), false, &section);
+    rows_.push_back(section);
     mullionSpacing_ = addSpin(grid, tr("Mullion spacing"), plynth::kMinMullionSpacing, plynth::kMaxMullionSpacing,
                               tr("The distance between mullions, centre to centre. The grid spreads them evenly along the wall."),
                               rows_);

@@ -1,5 +1,6 @@
 #include "FlatsGroup.h"
 
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -27,19 +28,6 @@ namespace {
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title, const QString& tip)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    label->setToolTip(tip);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
 }
 
 // Adds a muted name in the left column of a row.
@@ -107,9 +95,10 @@ FlatsGroup::FlatsGroup(plynth::Document& document, ToolController& controller, Q
 void FlatsGroup::buildFloorSection(QGridLayout* grid)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Flats"),
-             tr("Groups of rooms on this floor, each with one front door. A flat is exported as its own FBX when the "
-                "export is grouped. Put a room in a flat from the room's own properties."));
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Flats"), true, &section);
+    section->setToolTip(tr("Groups of rooms on this floor, each with one front door. A flat is exported as its own FBX "
+                           "when the export is grouped. Put a room in a flat from the room's own properties."));
     flatCombo_ = addCombo(grid, tr("Flat"), tr("The flats of this floor"));
     connect(flatCombo_, &QComboBox::activated, this, [this](int index) {
         if (refreshing_)
@@ -121,8 +110,9 @@ void FlatsGroup::buildFloorSection(QGridLayout* grid)
     flatRows_ = new QWidget(grid->parentWidget());
     auto* rowsGrid = new QGridLayout(flatRows_);
     rowsGrid->setContentsMargins(0, 0, 0, 0);
-    rowsGrid->setHorizontalSpacing(t.unit() * 3);
-    rowsGrid->setVerticalSpacing(t.unit() * 2);
+    rowsGrid->setHorizontalSpacing(t.gap());
+    rowsGrid->setVerticalSpacing(t.rowHeight() - t.controlHeight());
+    rowsGrid->setColumnMinimumWidth(0, t.labelColumn());
     rowsGrid->setColumnStretch(1, 1);
     const int nameRow = rowsGrid->rowCount();
     addName(rowsGrid, tr("Name"), tr("The name of the flat. It names the export group."), nameRow);

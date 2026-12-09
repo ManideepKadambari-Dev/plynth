@@ -1,6 +1,7 @@
 #include "FloorVoidGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
@@ -35,18 +36,6 @@ namespace {
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
 }
 
 // Adds a muted name in the left column of a new row and returns the row.
@@ -135,14 +124,14 @@ FloorVoidGroup::FloorVoidGroup(plynth::Document& document, ToolController& contr
       materials_(std::move(materials))
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Floor void"));
+    grid = openSection(grid, tr("Floor void"));
     id_ = addValue(grid, tr("Id"), tr("The id of this void. The build names its rail after it."));
     area_ = addValue(grid, tr("Area"), tr("The area of the hole, seen from above."));
     toFloor_ = addCombo(grid, tr("Runs up to"),
                         tr("The highest floor the void opens. A double height room opens this floor only; an atrium "
                            "runs up through the floors above."));
 
-    addTitle(grid, tr("Guard rail"));
+    grid = openSection(grid, tr("Guard rail"));
     railing_ = addCombo(grid, tr("Rail"), tr("A guard rail along the free edges on every floor the void opens. It never runs along a wall."));
     railing_->addItem(tr("On"), true);
     railing_->addItem(tr("Off"), false);

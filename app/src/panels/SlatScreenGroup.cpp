@@ -2,6 +2,7 @@
 
 #include "canvas/OverlayBuilder.h"
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -31,18 +32,6 @@ namespace {
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
 }
 
 // Adds a muted name in the left column of a new row and returns the row.
@@ -132,7 +121,7 @@ SlatScreenGroup::SlatScreenGroup(plynth::Document& document, ToolController& con
     : QObject(parent), document_(document), controller_(controller), selection_(selection)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Slat screen"));
+    grid = openSection(grid, tr("Slat screen"));
     id_ = addValue(grid, tr("Id"), tr("The id of this screen. The build names its part after it."));
     wall_ = addValue(grid, tr("Wall"), tr("The wall the screen stands in front of."));
     side_ = addCombo(grid, tr("Side"),
@@ -148,7 +137,7 @@ SlatScreenGroup::SlatScreenGroup(plynth::Document& document, ToolController& con
     wallHeight_ = addCheck(grid, tr("Up to wall height"), tr("Run the slats up to the top of the wall."));
     top_ = addSpin(grid, tr("Top"), 0.0, 20.0, tr("Height of the top of the slats above the floor."));
 
-    addTitle(grid, tr("Slats"));
+    grid = openSection(grid, tr("Slats"));
     direction_ = addCombo(grid, tr("Direction"), tr("Slats stand upright or lie level."));
     direction_->addItem(tr("Vertical"), QStringLiteral("vertical"));
     direction_->addItem(tr("Horizontal"), QStringLiteral("horizontal"));
@@ -157,7 +146,7 @@ SlatScreenGroup::SlatScreenGroup(plynth::Document& document, ToolController& con
     gap_ = addSpin(grid, tr("Gap"), 0.005, 1.0, tr("The space between slats."));
     count_ = addValue(grid, tr("Slats"), tr("How many slats fit. They are centred in the range."));
 
-    addTitle(grid, tr("Materials"));
+    grid = openSection(grid, tr("Materials"));
     material_ = addValue(grid, tr("Slats"),
                          tr("The material of the slats. Without one, the project default for decks shows, a timber look."),
                          false);

@@ -1,6 +1,7 @@
 #include "ItemLookGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
@@ -61,34 +62,31 @@ ItemLookGroup::ItemLookGroup(plynth::Document& document, ToolController& control
       materials_(std::move(materials))
 {
     const Theme& t = Theme::instance();
-    box_ = new QWidget(grid->parentWidget());
+    InspectorSection* section = nullptr;
+    grid = openSection(grid, tr("Look"), false, &section);
+    box_ = section;
     box_->setToolTip(tr("How this placed asset looks: a library material on each of its material slots, and which of "
                         "its parts are shown. Changes show in the 3D view after the next build."));
-    auto* content = new QVBoxLayout(box_);
+    auto* inner = new QWidget(grid->parentWidget());
+    auto* content = new QVBoxLayout(inner);
     content->setContentsMargins(0, 0, 0, 0);
     content->setSpacing(t.unit() * 2);
 
-    auto* title = new QLabel(tr("Look"), box_);
-    t.setText(title, TextRole::Caption);
-    t.setRole(title, Role::Hint);
-    title->setToolTip(box_->toolTip());
-    content->addWidget(title);
-
-    dynamic_ = new QWidget(box_);
+    dynamic_ = new QWidget(inner);
     auto* dynamicLayout = new QVBoxLayout(dynamic_);
     dynamicLayout->setContentsMargins(0, 0, 0, 0);
     dynamicLayout->setSpacing(t.unit() * 2);
     content->addWidget(dynamic_);
 
-    note_ = mutedLabel(QString(), box_);
+    note_ = mutedLabel(QString(), inner);
     content->addWidget(note_);
 
-    resetAll_ = new QPushButton(tr("Reset look"), box_);
+    resetAll_ = new QPushButton(tr("Reset look"), inner);
     resetAll_->setToolTip(tr("Take every material and every hidden part off this item, so it looks like the asset "
                              "in the library"));
     content->addWidget(resetAll_);
 
-    grid->addWidget(box_, grid->rowCount(), 0, 1, 2);
+    grid->addWidget(inner, grid->rowCount(), 0, 1, -1);
     box_->setVisible(false);
 
     connect(resetAll_, &QPushButton::clicked, this, [this]() {

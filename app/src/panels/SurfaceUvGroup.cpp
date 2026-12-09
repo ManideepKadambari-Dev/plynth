@@ -1,6 +1,7 @@
 #include "SurfaceUvGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -26,18 +27,6 @@ namespace {
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
 }
 
 // Adds a muted name in the left column of a new row and returns the row.
@@ -90,7 +79,7 @@ SurfaceUvGroup::SurfaceUvGroup(plynth::Document& document, ToolController& contr
 {
     const Theme& t = Theme::instance();
     const QString metres = tr(" m");
-    addTitle(grid, tr("Texture placement"));
+    grid = openSection(grid, tr("Texture placement"), true);
 
     const int row = addName(grid, tr("Surface"), tr("The surface whose texture these rows move, turn and rescale"));
     surface_ = new QComboBox(grid->parentWidget());

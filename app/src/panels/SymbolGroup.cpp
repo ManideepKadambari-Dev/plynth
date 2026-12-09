@@ -1,6 +1,7 @@
 #include "SymbolGroup.h"
 
 #include "catalog/LibraryHost.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -53,19 +54,6 @@ void setSpinQuietly(QDoubleSpinBox* spin, double value)
     spin->setValue(value);
 }
 
-// A muted title that spans the page, above a group of rows.
-QLabel* addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-    return label;
-}
-
 }
 
 // Builds the rows.
@@ -75,7 +63,7 @@ SymbolGroup::SymbolGroup(ToolController& controller, SymbolSession& session, QGr
     const Theme& t = Theme::instance();
     QWidget* page = grid->parentWidget();
 
-    addTitle(grid, tr("Furniture, railings and stairs"));
+    grid = openSection(grid, tr("Furniture, railings and stairs"), true);
 
     enable_ = new QCheckBox(tr("Find furniture, railings and stairs"), page);
     t.setText(enable_, TextRole::Body);
@@ -109,7 +97,7 @@ SymbolGroup::SymbolGroup(ToolController& controller, SymbolSession& session, QGr
     railingList_ = addList(grid, tr("Railings"), Kind::Railing);
     stairList_ = addList(grid, tr("Stairs"), Kind::Stair);
 
-    editTitle_ = addTitle(grid, tr("Selected proposal"));
+    grid = openSection(grid, tr("Selected proposal"), false, &editTitle_);
     kindCombo_ = new QComboBox(page);
     t.setText(kindCombo_, TextRole::Body);
     kindCombo_->setStyle(t.controlStyle());
@@ -178,7 +166,7 @@ SymbolGroup::SymbolGroup(ToolController& controller, SymbolSession& session, QGr
 QListWidget* SymbolGroup::addList(QGridLayout* grid, const QString& title, Kind kind)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, title);
+    grid = openSection(grid, title);
     auto* list = new QListWidget(grid->parentWidget());
     t.setText(list, TextRole::Body);
     list->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -397,7 +385,7 @@ void SymbolGroup::refreshEditor(bool readOnly)
 
     if (furniture) {
         const plynth::ProposedFurniture& f = found.furniture[at];
-        editTitle_->setText(tr("Furniture f%1").arg(index + 1));
+        setSectionTitle(editTitle_, tr("Furniture f%1").arg(index + 1));
         const int kindIndex = kindCombo_->findData(fromCore(f.kind));
         if (kindIndex >= 0 && kindCombo_->currentIndex() != kindIndex) {
             const QSignalBlocker blocker(kindCombo_);
@@ -421,11 +409,11 @@ void SymbolGroup::refreshEditor(bool readOnly)
                                               : QString());
         assetNote_->setVisible(!assetNote_->text().isEmpty());
     } else if (railing) {
-        editTitle_->setText(tr("Railing r%1").arg(index + 1));
+        setSectionTitle(editTitle_, tr("Railing r%1").arg(index + 1));
         setSpinQuietly(heightSpin_, found.railings[at].height);
         assetKey_.clear();
     } else {
-        editTitle_->setText(tr("Stair s%1").arg(index + 1));
+        setSectionTitle(editTitle_, tr("Stair s%1").arg(index + 1));
         setSpinQuietly(widthSpin_, found.stairs[at].width);
         setSpinQuietly(rotationSpin_, found.stairs[at].rotation);
         assetKey_.clear();

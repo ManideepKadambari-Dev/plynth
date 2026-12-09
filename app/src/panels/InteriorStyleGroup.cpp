@@ -2,6 +2,7 @@
 
 #include "catalog/LibraryHost.h"
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -80,12 +81,7 @@ InteriorStyleGroup::InteriorStyleGroup(ToolController& controller, Selection& se
     : QObject(parent), controller_(controller), selection_(selection), target_(target)
 {
     const Theme& t = Theme::instance();
-    auto* title = new QLabel(tr("Interior style"), grid->parentWidget());
-    t.setText(title, TextRole::Caption);
-    t.setRole(title, Role::Hint);
-    const int titleRow = grid->rowCount();
-    grid->addWidget(title, titleRow, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(titleRow, t.unit() * 6);
+    grid = openSection(grid, tr("Interior style"), true);
 
     const QString styleTip = target_ == Target::Room
                                  ? tr("A look for the inside of this room: floor, wall and ceiling materials, a false "

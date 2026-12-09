@@ -1,6 +1,7 @@
 #include "WallFinishGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
 #include "panels/PartAssetGroup.h"
 #include "theme/Theme.h"
@@ -34,19 +35,6 @@ namespace {
 QString fromCore(std::string_view text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-QLabel* addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-    return label;
 }
 
 // Adds a muted name in the left column of a new row and returns the row.
@@ -131,7 +119,9 @@ WallFinishGroup::WallFinishGroup(plynth::Document& document, ToolController& con
                                  QGridLayout* grid, MaterialHooks materials, QObject* parent)
     : QObject(parent), document_(document), controller_(controller), selection_(selection), materials_(materials)
 {
-    timberTitleRows_.push_back(addTitle(grid, tr("Half-timber")));
+    InspectorSection* timber = nullptr;
+    grid = openSection(grid, tr("Half-timber"), false, &timber);
+    timberTitleRows_.push_back(timber);
     pattern_ = addCombo(grid, tr("Framing"),
                         tr("Timber posts, rails and braces on one face of the wall, in a pattern. They stop round every "
                            "door and window."),
@@ -156,7 +146,9 @@ WallFinishGroup::WallFinishGroup(plynth::Document& document, ToolController& con
                                      "neutral dark timber look shows."),
                                   timberRows_);
 
-    logRows_.push_back(addTitle(grid, tr("Log wall")));
+    InspectorSection* logs = nullptr;
+    grid = openSection(grid, tr("Log wall"), false, &logs);
+    logRows_.push_back(logs);
     profile_ = addCombo(grid, tr("Logs"), tr("The section of the logs."), logRows_);
     for (const plynth::LogProfile* p : plynth::allLogProfiles())
         profile_->addItem(fromCore(p->name()), fromCore(p->id()));

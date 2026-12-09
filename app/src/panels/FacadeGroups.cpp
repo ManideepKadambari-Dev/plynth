@@ -3,6 +3,7 @@
 #include "catalog/LibraryHost.h"
 #include "document/Selection.h"
 #include "furniture/AssetPreview.h"
+#include "inspector/Sections.h"
 #include "materials/MaterialPicker.h"
 #include "materials/MaterialRow.h"
 #include "theme/Theme.h"
@@ -42,19 +43,6 @@ namespace {
 QString fromCore(std::string_view text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-QLabel* addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
-    return label;
 }
 
 // A muted name for the left column.
@@ -106,7 +94,7 @@ CladdingList::CladdingList(plynth::Document& document, Selection& selection, Too
     : QObject(parent), document_(document), selection_(selection), controller_(controller)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Cladding"));
+    grid = openSection(grid, tr("Cladding"), true);
     box_ = new QWidget(grid->parentWidget());
     list_ = new QVBoxLayout(box_);
     list_->setContentsMargins(0, 0, 0, 0);

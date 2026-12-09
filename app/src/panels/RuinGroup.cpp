@@ -1,5 +1,6 @@
 #include "RuinGroup.h"
 
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -39,18 +40,6 @@ constexpr const char* kRubbleCategory = "rubble";
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
 }
 
 // Adds a muted name in the left column of a new row and returns the row.
@@ -94,7 +83,7 @@ RuinGroup::RuinGroup(plynth::Document& document, ToolController& controller, QGr
 {
     const Theme& t = Theme::instance();
     QWidget* page = grid->parentWidget();
-    addTitle(grid, tr("Ruin"));
+    grid = openSection(grid, tr("Ruin"), true);
     on_ = addCheck(grid, tr("Build as a ruin"),
                    tr("Build a ruined version of the building: broken wall tops and openings, holes in the roofs and "
                       "slabs, no glass or doors and rubble at the breaks. The same seed gives the same ruin."));

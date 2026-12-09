@@ -1,6 +1,7 @@
 #include "InteriorGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "materials/MaterialRow.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
@@ -39,18 +40,6 @@ namespace {
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
 }
 
 // Adds a muted name in the left column of a new row and returns the row.
@@ -174,7 +163,7 @@ InteriorGroup::InteriorGroup(plynth::Document& document, ToolController& control
 // The false ceiling rows and the fixture set list of the room page.
 void InteriorGroup::buildRoomRows(QGridLayout* grid)
 {
-    addTitle(grid, tr("False ceiling"));
+    grid = openSection(grid, tr("False ceiling"), true);
     ceilingOn_ = addCheck(grid, tr("False ceiling"), tr("Hang a false ceiling below this room's ceiling"));
     style_ = addCombo(grid, tr("Style"), tr("Flat drop, a stepped edge, a cove with a hidden light, or coffers"));
     for (const plynth::FalseCeilingStyle* style : plynth::allFalseCeilingStyles())
@@ -189,7 +178,7 @@ void InteriorGroup::buildRoomRows(QGridLayout* grid)
                                    tr("The material of the false ceiling. Click to choose one from the library. Without "
                                       "one, the room's ceiling material shows"));
 
-    addTitle(grid, tr("Ceiling fixtures"));
+    grid = openSection(grid, tr("Ceiling fixtures"), true);
     sets_ = addCombo(grid, tr("Sets"), tr("The fixture sets on this room's ceiling"));
     openSet_ = new QPushButton(tr("Open set"), grid->parentWidget());
     openSet_->setToolTip(tr("Show the chosen fixture set to change it"));
@@ -252,7 +241,7 @@ void InteriorGroup::buildRoomRows(QGridLayout* grid)
 void InteriorGroup::buildFixtureRows(QGridLayout* grid)
 {
     const Theme& t = Theme::instance();
-    addTitle(grid, tr("Ceiling fixtures"));
+    grid = openSection(grid, tr("Ceiling fixtures"));
     setId_ = addValue(grid, tr("Id"), tr("The id of this fixture set. The build names its part after it."));
     setRoom_ = addValue(grid, tr("Room"), tr("The room whose ceiling holds the fixtures"));
     kind_ = addCombo(grid, tr("Kind"), tr("What each fixture is"));

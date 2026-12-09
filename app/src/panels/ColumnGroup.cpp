@@ -1,6 +1,7 @@
 #include "ColumnGroup.h"
 
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 
@@ -29,18 +30,6 @@ namespace {
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// Adds a muted title that spans the page, above a group of rows.
-void addTitle(QGridLayout* grid, const QString& title)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, t.unit() * 6);
 }
 
 // Adds a muted name in the left column of a new row and returns the row.
@@ -132,7 +121,7 @@ ColumnGroup::ColumnGroup(plynth::Document& document, ToolController& controller,
 {
     const Theme& t = Theme::instance();
     const QString metres = tr(" m");
-    addTitle(grid, tr("Column"));
+    grid = openSection(grid, tr("Column"));
     id_ = addValue(grid, tr("Id"), tr("The id of this column. The build names its part after it."));
     x_ = addSpin(grid, tr("X"), -10000.0, 10000.0, metres, tr("Place of the column across the plan."));
     y_ = addSpin(grid, tr("Y"), -10000.0, 10000.0, metres, tr("Place of the column down the plan."));
@@ -153,7 +142,7 @@ ColumnGroup::ColumnGroup(plynth::Document& document, ToolController& controller,
     rotation_ = addSpin(grid, tr("Turn"), -360.0, 360.0, tr(" deg"), tr("Turn of the column, in degrees."));
     rotation_->setSingleStep(5.0);
 
-    addTitle(grid, tr("Materials"));
+    grid = openSection(grid, tr("Materials"));
     material_ = addValue(grid, tr("Column"),
                          tr("The material of the column. Without one, the project default for outside walls shows."), false);
 
