@@ -126,6 +126,11 @@ TEST_CASE("settings data files", "[core][settings]") {
         REQUIRE(l.settings.windows.size() == 1);
         REQUIRE(l.settings.windows.at("assets") == WindowPlace{1940, 80, 900, 700, "DISPLAY2", false});
         REQUIRE_FALSE(l.settings.updateCheck);
+        REQUIRE(l.settings.sidePanelTab == "project");
+        REQUIRE(l.settings.bottomPanelOpen);
+        REQUIRE(l.settings.bottomPanelHeight == 300);
+        REQUIRE(l.settings.bottomPanelTab == "build_log");
+        REQUIRE(l.settings.railPinned);
     }
     SECTION("only the required fields takes the defaults") {
         const SettingsLoad l = loadSettings(dataFile("settings-minimal.json"));
@@ -138,8 +143,8 @@ TEST_CASE("settings data files", "[core][settings]") {
         REQUIRE(l.status.where == "/colour");
         REQUIRE(l.exists);
     }
-    SECTION("version 7 is unsupported_version") {
-        const SettingsLoad l = loadSettings(dataFile("settings-version-7.json"));
+    SECTION("version 8 is unsupported_version") {
+        const SettingsLoad l = loadSettings(dataFile("settings-version-8.json"));
         REQUIRE(l.status.code == ErrorCode::UnsupportedVersion);
     }
     SECTION("a version 3 file may not carry the engine") {
@@ -191,8 +196,8 @@ TEST_CASE("settingsToJson validates against the schema", "[core][settings][schem
         const auto json = nlohmann::json::parse(plynth::test::readTextFile(dataFile(name)));
         REQUIRE(plynth::test::schemaProblem("settings.schema.json", json).empty());
     }
-    for (const char* name : {"settings-unknown-field.json", "settings-version-7.json", "settings-bad-engine.json",
-                                  "settings-v3-with-engine.json", "settings-v2.json"}) {
+    for (const char* name : {"settings-unknown-field.json", "settings-version-8.json", "settings-bad-engine.json",
+                                  "settings-v3-with-engine.json", "settings-v2.json", "settings-v6.json"}) {
         INFO(name);
         const auto json = nlohmann::json::parse(plynth::test::readTextFile(dataFile(name)));
         REQUIRE_FALSE(plynth::test::schemaProblem("settings.schema.json", json).empty());
@@ -431,4 +436,76 @@ TEST_CASE("the side panel and the window places are refused in older files and c
     CHECK(where(R"({"format": "plynth-settings", "version": 5, "windows": {"assets": {"x": 0, "y": 0, "width": 5, "height": 1, "z": 2}}})") ==
           "/windows/assets/z");
     CHECK(where(R"({"format": "plynth-settings", "version": 5, "windows": {"assets": 3}})") == "/windows/assets");
+}
+
+TEST_CASE("a version 6 settings file reads the panel defaults and is written as version 7", "[core][settings][migrate]") {
+    plynth::test::TempDir tmp("settings-v6");
+    const SettingsLoad l = loadSettings(dataFile("settings-v6.json"));
+    plynth::test::requireOk(l.status);
+    CHECK_FALSE(l.settings.sidePanelOpen);
+    CHECK(l.settings.sidePanelWidth == 340);
+    CHECK(l.settings.sidePanelTab == "selection");
+    CHECK_FALSE(l.settings.bottomPanelOpen);
+    CHECK(l.settings.bottomPanelHeight == 0);
+    CHECK(l.settings.bottomPanelTab == "terminal");
+    CHECK_FALSE(l.settings.railPinned);
+
+    const auto v6 = nlohmann::json::parse(plynth::test::readTextFile(dataFile("settings-v6.json")));
+    CHECK(plynth::test::schemaProblem("settings.v6.schema.json", v6).empty());
+    CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", v6).empty());
+
+    const fs::path file = tmp.path() / "settings.json";
+    plynth::test::requireOk(saveSettings(l.settings, file));
+    const auto saved = nlohmann::json::parse(plynth::test::readTextFile(file));
+    CHECK(saved.at("version") == 7);
+    CHECK(saved.at("side_panel").at("tab") == "selection");
+    CHECK(saved.at("bottom_panel").at("open") == false);
+    CHECK(saved.at("bottom_panel").at("height") == 0);
+    CHECK(saved.at("bottom_panel").at("tab") == "terminal");
+    CHECK(saved.at("rail").at("pinned") == false);
+    CHECK(plynth::test::schemaProblem("settings.schema.json", saved).empty());
+}
+
+TEST_CASE("every inspector and bottom panel tab and the rail pin survive a save and a load", "[core][settings]") {
+    plynth::test::TempDir tmp("settings-panels");
+    const fs::path file = tmp.path() / "settings.json";
+    const auto plain = [](const Json& j) { return nlohmann::json::parse(j.dump()); };
+    for (std::size_t i = 0; i < kInspectorTabs.size(); ++i) {
+        MachineSettings s;
+        s.sidePanelTab = std::string(kInspectorTabs[i]);
+        s.bottomPanelTab = std::string(kBottomPanelTabs[i]);
+        s.bottomPanelOpen = i % 2 == 0;
+        s.bottomPanelHeight = 120 + static_cast<int>(i) * 50;
+        s.railPinned = i % 2 == 1;
+        INFO(s.sidePanelTab << " " << s.bottomPanelTab);
+        plynth::test::requireOk(saveSettings(s, file));
+        const SettingsLoad l = loadSettings(file);
+        plynth::test::requireOk(l.status);
+        CHECK(l.settings == s);
+        CHECK(plynth::test::schemaProblem("settings.schema.json", plain(settingsToJson(s))).empty());
+    }
+}
+
+TEST_CASE("bad panel tabs, heights and rail values are refused with their pointer", "[core][settings]") {
+    MachineSettings s;
+    const auto where = [&](const char* text) { return settingsFromJson(Json::parse(text), s).where; };
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "side_panel": {"tab": "assets"}})") == "/side_panel/tab");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "side_panel": {"tab": 1}})") == "/side_panel/tab");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "bottom_panel": {"tab": "log"}})") == "/bottom_panel/tab");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "bottom_panel": {"height": -1}})") == "/bottom_panel/height");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "bottom_panel": {"height": 10001}})") == "/bottom_panel/height");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "bottom_panel": {"open": "yes"}})") == "/bottom_panel/open");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "bottom_panel": {"colour": 1}})") == "/bottom_panel/colour");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "bottom_panel": []})") == "/bottom_panel");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "rail": {"pinned": 1}})") == "/rail/pinned");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "rail": {"width": 1}})") == "/rail/width");
+    CHECK(where(R"({"format": "plynth-settings", "version": 7, "rail": true})") == "/rail");
+    CHECK(where(R"({"format": "plynth-settings", "version": 6, "bottom_panel": {"open": true}})") == "/bottom_panel");
+    CHECK(where(R"({"format": "plynth-settings", "version": 6, "rail": {"pinned": true}})") == "/rail");
+    CHECK(where(R"({"format": "plynth-settings", "version": 6, "side_panel": {"tab": "floor"}})") == "/side_panel/tab");
+
+    const auto badTab = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 7, "side_panel": {"tab": "assets"}})");
+    CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badTab).empty());
+    const auto badHeight = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 7, "bottom_panel": {"height": 20000}})");
+    CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badHeight).empty());
 }

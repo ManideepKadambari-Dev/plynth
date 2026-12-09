@@ -10,7 +10,7 @@ using namespace plynth;
 using namespace plynth::test::update;
 
 TEST_CASE("every older settings version reads the update check as on", "[update][settings]") {
-    for (int version = 1; version <= 5; ++version) {
+    for (int version = 1; version <= 6; ++version) {
         INFO(version);
         MachineSettings settings;
         settings.updateCheck = false;
@@ -19,7 +19,7 @@ TEST_CASE("every older settings version reads the update check as on", "[update]
         CHECK(settings.updateCheck);
     }
     CHECK(MachineSettings{}.updateCheck);
-    CHECK(kSettingsFormatVersion == 6);
+    CHECK(kSettingsFormatVersion == 7);
 }
 
 TEST_CASE("the update check switch off survives every save", "[update][settings]") {
@@ -43,7 +43,7 @@ TEST_CASE("the update check switch off survives every save", "[update][settings]
 
     const Json json = settingsToJson(again.settings);
     CHECK(json.at("update_check") == false);
-    CHECK(json.at("version") == 6);
+    CHECK(json.at("version") == 7);
     CHECK(plynth::test::schemaProblem("settings.schema.json", nlohmann::json::parse(json.dump())).empty());
 }
 
@@ -57,14 +57,14 @@ TEST_CASE("bad, misplaced and newer update check values are refused", "[update][
     status = settingsFromJson(Json::parse(R"({"format": "plynth-settings", "version": 5, "update_check": false})"), settings);
     CHECK(status.code == ErrorCode::BadFile);
     CHECK(status.where == "/update_check");
-    status = settingsFromJson(Json::parse(R"({"format": "plynth-settings", "version": 7, "update_check": false})"), settings);
+    status = settingsFromJson(Json::parse(R"({"format": "plynth-settings", "version": 8, "update_check": false})"), settings);
     CHECK(status.code == ErrorCode::UnsupportedVersion);
 }
 
 TEST_CASE("the settings schemas agree on the update check", "[update][settings][schema]") {
-    const auto off = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 6, "update_check": false})");
+    const auto off = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 7, "update_check": false})");
     CHECK(plynth::test::schemaProblem("settings.schema.json", off).empty());
-    const auto bad = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 6, "update_check": "no"})");
+    const auto bad = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 7, "update_check": "no"})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", bad).empty());
     const auto oldWithSwitch = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 5, "update_check": false})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.v5.schema.json", oldWithSwitch).empty());
