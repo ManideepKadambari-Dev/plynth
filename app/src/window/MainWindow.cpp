@@ -661,10 +661,17 @@ MainWindow::MainWindow(QWidget* parent)
 }
 
 // Removes the app state file so the CLI knows the project is no longer open, and closes the app's other windows
-// with their panels while everything they use is still there.
+// with their panels while everything they use is still there. The export goes back to its page first, without
+// changing the saved choice, so its panel is freed with the page as on every other quit.
 MainWindow::~MainWindow()
 {
     removeAppState();
+    windowClosing_ = true;
+    if (exportPage_ != nullptr && exportPage_->inOwnWindow()) {
+        restoringExportChoice_ = true;
+        exportPage_->setInOwnWindow(false);
+        restoringExportChoice_ = false;
+    }
     for (ToolWindow* window : std::as_const(toolWindows_))
         delete window;
     toolWindows_.clear();
