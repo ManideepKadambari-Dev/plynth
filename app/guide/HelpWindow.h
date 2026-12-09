@@ -29,8 +29,9 @@ namespace plynth::guide {
 
 class AboutPage;
 
-// The Help window: the list of help pages, a search across all of them, and the page itself. Pages come
-// from docs/ and license texts from licenses/ through core, and nothing outside those two folders is read.
+// The Help window, a docs reader: a contents column with search and the list of help pages, and the page
+// itself at a reading width. Pages come from docs/ and license texts from licenses/ through core, and nothing
+// outside those two folders is read.
 class HelpWindow : public QWidget {
     Q_OBJECT
 public:
@@ -79,6 +80,8 @@ private:
     void scrollToAnchor(const QString& anchor);
     void followLink(const QUrl& url);
     void runSearch();
+    void leaveSearch();
+    void showTitle();
     void updateButtons();
 
     GuideStyle style_;
@@ -92,6 +95,8 @@ private:
     QStackedWidget* stack_ = nullptr;
     QTextBrowser* page_ = nullptr;
     QListWidget* results_ = nullptr;
+    QWidget* emptyState_ = nullptr;
+    QLabel* emptyTitle_ = nullptr;
     AboutPage* about_ = nullptr;
     QTimer* searchTimer_ = nullptr;
     QTextDocument* waiting_ = nullptr;
@@ -103,6 +108,7 @@ private:
     std::vector<plynth::HelpHeading> headings_;
     std::vector<Place> history_;
     int historyIndex_ = -1;
+    int returnIndex_ = 0;
     Place current_;
 };
 

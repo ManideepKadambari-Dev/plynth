@@ -1,5 +1,6 @@
 #include "guide/GuideHost.h"
 
+#include "theme/Icons.h"
 #include "theme/Theme.h"
 #include "window/MainWindow.h"
 
@@ -14,26 +15,62 @@ namespace plynth::app {
 
 namespace {
 
-// The Help window's colors, fonts and sizes, all from the theme file.
+// The size of the text of a help page. It is the one size outside the type scale: pages are long, so they
+// read at 14 px instead of the 13 px of Body.
+constexpr int kReadingPixelSize = 14;
+// The line height of a help page, the 24 px that goes with the reading size.
+constexpr int kReadingLine = 24;
+// The width of a column of help text, about 80 characters at the reading size.
+constexpr int kMeasure = 680;
+
+// The Help window's colors, fonts, sizes and icons, all from the theme file.
 plynth::guide::GuideStyle styleFromTheme()
 {
     const Theme& t = Theme::instance();
     plynth::guide::GuideStyle s;
     s.ground = t.ground();
+    s.canvas = t.canvas();
     s.panel = t.panel();
     s.raised = t.raised();
-    s.line = t.divider();
+    s.overlay = t.overlay();
+    s.hover = t.hover();
+    s.divider = t.divider();
+    s.line = t.line();
     s.text = t.text();
     s.muted = t.muted();
-    s.blue = t.signalBlue();
-    s.amber = t.signalAmber();
-    s.onBlue = t.onAccent();
-    s.uiFont = t.uiFont(t.sizeNormal());
-    s.titleFont = t.uiFont(t.sizeLarge(), QFont::DemiBold);
-    s.monoFont = t.monoFont(t.sizeNormal());
+    s.accent = t.accent();
+    s.onAccent = t.onAccent();
+    s.focus = t.focus();
+    s.selection = t.selection();
+    s.success = t.success();
+    s.warning = t.warning();
+    s.danger = t.danger();
+    s.info = t.info();
+    s.display = t.font(TextRole::Display);
+    s.title = t.font(TextRole::Title);
+    s.heading = t.font(TextRole::Heading);
+    s.body = t.font(TextRole::Body);
+    s.reading = t.font(TextRole::Body);
+    s.reading.setPixelSize(kReadingPixelSize);
+    s.label = t.font(TextRole::Label);
+    s.smallText = t.font(TextRole::Small);
+    s.caption = t.font(TextRole::Caption);
+    s.mono = t.font(TextRole::Mono);
     s.unit = t.unit();
-    s.radius = t.radius();
+    s.gapTight = t.gapTight();
+    s.gap = t.gap();
+    s.gapWide = t.gapWide();
+    s.sectionGap = t.sectionGap();
+    s.pagePadding = t.pagePadding();
+    s.panelPadding = t.panelPadding();
+    s.controlHeight = t.controlHeight();
+    s.rowHeight = t.rowHeight();
+    s.radiusControl = t.radiusControl();
+    s.radiusCard = t.radiusCard();
+    s.measure = kMeasure;
+    s.readingLine = kReadingLine;
     s.listWidth = t.helpListWidth();
+    s.searchIcon = icon("search");
     return s;
 }
 
