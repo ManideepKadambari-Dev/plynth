@@ -2,20 +2,25 @@
 
 #include "catalog/LibraryHost.h"
 #include "document/Selection.h"
+#include "theme/ElideLabel.h"
+#include "theme/Icons.h"
 #include "theme/Theme.h"
 #include "tools/ToolController.h"
 #include "wallview/WallFaceView.h"
 #include "wallview/WallViewData.h"
+#include "widgets/EmptyState.h"
 
 #include <plynth/core/Document.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/commands/FacadeCommands.h>
 
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPushButton>
+#include <QStackedLayout>
 #include <QVBoxLayout>
 
 #include <memory>
@@ -26,17 +31,37 @@ namespace plynth::app {
 
 namespace {
 
-// Text with a number in mono and the words around it in muted UI text.
-QString measured(const QString& number, const QString& words)
+// A plain label in a text role, optionally in the quiet hint colour.
+QLabel* headerLabel(QWidget* parent, TextRole role, bool quiet)
+{
+    auto* label = new QLabel(parent);
+    label->setTextFormat(Qt::PlainText);
+    Theme::instance().setText(label, role);
+    if (quiet)
+        Theme::setRole(label, Role::Hint);
+    return label;
+}
+
+// A measure in mono with its word after it in the quiet colour, such as "4.20 m" and "long".
+QHBoxLayout* measure(QWidget* parent, QLabel*& value, const QString& word, const QString& tip)
 {
     const Theme& t = Theme::instance();
-    return QStringLiteral("<span style=\"font-family:'%1'; color:%2\">%3</span> <span style=\"color:%4\">%5</span>")
-        .arg(t.monoFamily(), t.text().name(), number, t.muted().name(), words);
+    auto* pair = new QHBoxLayout();
+    pair->setSpacing(t.unit());
+    value = headerLabel(parent, TextRole::Mono, false);
+    value->setToolTip(tip);
+    QLabel* words = headerLabel(parent, TextRole::Small, true);
+    words->setText(word);
+    words->setToolTip(tip);
+    pair->addWidget(value);
+    pair->addWidget(words);
+    return pair;
 }
 
 }
 
-// Builds the header line with the Flip button and the face below it.
+// Builds the toolbar with the wall's name, size and side, Add cladding and Flip, then the face, or the empty
+// state when nothing on the plan has a face to show.
 WallView::WallView(plynth::Document& document, Selection& selection, ToolController& controller, QWidget* parent)
     : QWidget(parent), document_(document), selection_(selection), controller_(controller)
 {
@@ -47,43 +72,53 @@ WallView::WallView(plynth::Document& document, Selection& selection, ToolControl
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);
 
-    auto* header = new QWidget(this);
-    auto* row = new QHBoxLayout(header);
-    row->setContentsMargins(t.unit() * 4, t.unit() * 2, t.unit() * 4, t.unit() * 2);
-    row->setSpacing(t.unit() * 4);
+    header_ = new QWidget(this);
+    header_->setAttribute(Qt::WA_StyledBackground);
+    Theme::setRole(header_, Role::Toolbar);
+    header_->setFixedHeight(t.rowHeight() + 2 * t.unit());
+    auto* row = new QHBoxLayout(header_);
+    row->setContentsMargins(t.panelPadding(), 0, t.gapTight(), 0);
+    row->setSpacing(t.gapWide());
 
-    title_ = new QLabel(header);
-    title_->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
+    title_ = new ElideLabel(header_);
+    t.setText(title_, TextRole::Label);
     title_->setToolTip(tr("The wall shown"));
-    length_ = new QLabel(header);
-    length_->setTextFormat(Qt::RichText);
-    length_->setFont(t.uiFont(t.sizeNormal()));
-    length_->setToolTip(tr("Length of the wall along its centre line"));
-    height_ = new QLabel(header);
-    height_->setTextFormat(Qt::RichText);
-    height_->setFont(t.uiFont(t.sizeNormal()));
-    height_->setToolTip(tr("Height of the wall"));
-    sideLabel_ = new QLabel(header);
-    sideLabel_->setFont(t.uiFont(t.sizeNormal()));
+    row->addWidget(title_);
+    row->addLayout(measure(header_, length_, tr("long"), tr("Length of the wall along its centre line")));
+    row->addLayout(measure(header_, height_, tr("high"), tr("Height of the wall")));
+    sideLabel_ = new ElideLabel(header_);
+    t.setText(sideLabel_, TextRole::Small);
+    Theme::setRole(sideLabel_, Role::Hint);
     sideLabel_->setToolTip(tr("Which side of the wall the picture shows"));
-    flipButton_ = new QPushButton(tr("Flip"), header);
-    flipButton_->setToolTip(tr("See the other side of the wall (F)"));
-    flipButton_->setFocusPolicy(Qt::NoFocus);
-    claddingButton_ = new QPushButton(tr("Add cladding"), header);
+    row->addWidget(sideLabel_, 1);
+
+    claddingButton_ = new QPushButton(tr("Add cladding"), header_);
+    claddingButton_->setIcon(icon("plus"));
     claddingButton_->setToolTip(tr("Cover the widest free stretch of this face with cladding, such as wood battens or "
                                    "metal panels. Drag a zone to move it and drag its edges to resize it."));
-    claddingButton_->setFocusPolicy(Qt::NoFocus);
-    row->addWidget(title_);
-    row->addWidget(length_);
-    row->addWidget(height_);
-    row->addWidget(sideLabel_);
-    row->addStretch(1);
+    Theme::setRole(claddingButton_, Role::Secondary);
+    // Tab reaches the toolbar, but a click leaves the keyboard with the plan, where F flips.
+    claddingButton_->setFocusPolicy(Qt::TabFocus);
+    flipButton_ = new QPushButton(tr("Flip"), header_);
+    flipButton_->setToolTip(tr("See the other side of the wall (F)"));
+    Theme::setRole(flipButton_, Role::Ghost);
+    flipButton_->setFocusPolicy(Qt::TabFocus);
     row->addWidget(claddingButton_);
     row->addWidget(flipButton_);
-    column->addWidget(header);
+    column->addWidget(header_);
 
-    face_ = new WallFaceView(&controller_, this);
-    column->addWidget(face_, 1);
+    auto* rule = new QFrame(this);
+    rule->setFixedHeight(1);
+    Theme::setRole(rule, Role::Divider);
+    column->addWidget(rule);
+
+    auto* body = new QWidget(this);
+    stack_ = new QStackedLayout(body);
+    face_ = new WallFaceView(&controller_, body);
+    stack_->addWidget(face_);
+    empty_ = new EmptyState("wall", tr("Select a wall, an opening or a wall item to see its face here."), body);
+    stack_->addWidget(empty_);
+    column->addWidget(body, 1);
 
     connect(flipButton_, &QPushButton::clicked, this, &WallView::flip);
     connect(claddingButton_, &QPushButton::clicked, this, &WallView::addCladding);
@@ -191,6 +226,8 @@ void WallView::refresh()
         sideZone_.clear();
     const bool had = hasTarget_;
     hasTarget_ = wall != nullptr;
+    header_->setVisible(hasTarget_);
+    stack_->setCurrentWidget(hasTarget_ ? static_cast<QWidget*>(face_) : static_cast<QWidget*>(empty_));
     if (!hasTarget_) {
         face_->setData(WallViewData{});
         if (had)
@@ -215,12 +252,9 @@ void WallView::refresh()
     claddingButton_->setEnabled(!document_.isReadOnly());
     face_->setData(view);
     title_->setText(tr("Wall %1").arg(view.wallId));
-    length_->setText(measured(QString::number(view.length, 'f', 2) + QStringLiteral(" m"), tr("long")));
-    height_->setText(measured(QString::number(view.height, 'f', 2) + QStringLiteral(" m"), tr("high")));
-    sideLabel_->setText(QStringLiteral("<span style=\"color:%1\">%2</span>")
-                            .arg(Theme::instance().muted().name(),
-                                 side_ == plynth::WallSide::Right ? tr("seen from the right") : tr("seen from the left")));
-    sideLabel_->setTextFormat(Qt::RichText);
+    length_->setText(tr("%1 m").arg(view.length, 0, 'f', 2));
+    height_->setText(tr("%1 m").arg(view.height, 0, 'f', 2));
+    sideLabel_->setText(side_ == plynth::WallSide::Right ? tr("seen from the right") : tr("seen from the left"));
     if (!had)
         emit targetChanged(true);
 }

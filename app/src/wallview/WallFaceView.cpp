@@ -4,6 +4,7 @@
 #include "theme/Theme.h"
 #include "furniture/FurniturePicker.h"
 #include "tools/ToolController.h"
+#include "widgets/HoverFade.h"
 
 #include <QApplication>
 #include <QFontMetrics>
@@ -46,10 +47,13 @@ constexpr double kLevelTolerance = 1e-6;
 
 }
 
-// Sets up an empty scene (the face is painted directly), hides the scroll bars and turns on mouse tracking.
+// Sets up an empty scene (the face is painted directly), hides the scroll bars and turns on mouse tracking. The
+// view sits on the plan sheet's paper, so its focus marks use the plan selection colour.
 WallFaceView::WallFaceView(ToolController* host, QWidget* parent)
     : QGraphicsView(parent), host_(host)
 {
+    setProperty("plynthOnSheet", true);
+    handleFade_ = new HoverFade(this, [this]() { viewport()->update(); });
     setScene(new QGraphicsScene(this));
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -113,12 +117,13 @@ QPointF WallFaceView::toFace(const QPointF& view) const
     return QPointF(data_.seenFromRight ? shown : data_.length - shown, (origin_.y() - view.y()) / scale_);
 }
 
-// Paints the Ground background and then the face, ruler, openings and notes.
+// Paints the sheet's paper and then the face, ruler, openings, notes and, when part of the face is out of view,
+// the note that Home fits it.
 void WallFaceView::paintEvent(QPaintEvent*)
 {
     const Theme& t = Theme::instance();
     QPainter painter(viewport());
-    painter.fillRect(viewport()->rect(), t.ground());
+    painter.fillRect(viewport()->rect(), t.sheet());
     if (!data_.valid)
         return;
     painter.setRenderHint(QPainter::Antialiasing, true);
@@ -133,18 +138,20 @@ void WallFaceView::paintEvent(QPaintEvent*)
     paintNotes(painter);
 }
 
-// Paints the wall face in Raised with its Signal blue outline, the shaded parts outside the free span, the
-// dashed ceiling line and the floor line.
+// Paints the wall face in the room fill with its plan line outline, the shaded parts outside the free span,
+// the dashed ceiling line and the floor line, all in the sheet's colours.
 void WallFaceView::paintFace(QPainter& painter)
 {
     const Theme& t = Theme::instance();
     const QRectF face = QRectF(toView(0.0, data_.height), toView(data_.length, 0.0)).normalized();
     painter.setPen(Qt::NoPen);
-    painter.setBrush(t.raised());
+    painter.setBrush(t.planRoom());
     painter.drawRect(face);
 
     if (data_.hasSpan) {
-        painter.setBrush(t.divider());
+        QColor shade = t.planLine();
+        shade.setAlpha(t.wallShadeAlpha());
+        painter.setBrush(shade);
         const double a = std::clamp(data_.spanStart, 0.0, data_.length);
         const double b = std::clamp(data_.spanEnd, 0.0, data_.length);
         if (b < a) {
@@ -158,36 +165,40 @@ void WallFaceView::paintFace(QPainter& painter)
     }
 
     if (std::abs(data_.height - data_.ceilingHeight) > kLevelTolerance) {
-        QPen dashed(t.muted(), 1.0);
+        QPen dashed(t.sheetInk(), 1.0);
+        dashed.setCosmetic(true);
         dashed.setDashPattern({4.0, 4.0});
         painter.setPen(dashed);
         const QPointF left = toView(0.0, data_.ceilingHeight);
         const QPointF right = toView(data_.length, data_.ceilingHeight);
-        const double xa = std::min(left.x(), right.x()) - 10.0;
-        const double xb = std::max(left.x(), right.x()) + 10.0;
+        const double xa = std::min(left.x(), right.x()) - t.gapTight();
+        const double xb = std::max(left.x(), right.x()) + t.gapTight();
         painter.drawLine(QPointF(xa, left.y()), QPointF(xb, left.y()));
-        painter.setFont(t.monoFont(t.sizeSmall()));
-        painter.drawText(QPointF(xa, left.y() - 4.0), tr("ceiling %1 m").arg(data_.ceilingHeight, 0, 'f', 2));
+        painter.setFont(t.font(TextRole::Mono));
+        painter.drawText(QPointF(xa, left.y() - t.unit()), tr("ceiling %1 m").arg(data_.ceilingHeight, 0, 'f', 2));
     }
 
-    painter.setPen(QPen(t.signalBlue(), 1.5));
+    painter.setPen(QPen(t.planLine(), 1.5));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(face);
 
-    painter.setPen(QPen(t.muted(), 2.0));
+    painter.setPen(QPen(t.sheetInk(), 2.0));
     const QPointF floorLeft = toView(0.0, 0.0);
     const QPointF floorRight = toView(data_.length, 0.0);
-    painter.drawLine(QPointF(std::min(floorLeft.x(), floorRight.x()) - 10.0, floorLeft.y()),
-                     QPointF(std::max(floorLeft.x(), floorRight.x()) + 10.0, floorLeft.y()));
+    painter.drawLine(QPointF(std::min(floorLeft.x(), floorRight.x()) - t.gapTight(), floorLeft.y()),
+                     QPointF(std::max(floorLeft.x(), floorRight.x()) + t.gapTight(), floorLeft.y()));
 }
 
-// Paints the cladding zones of the face shown: a hatched box with a Muted outline and the material's name when it
-// fits. The part past the wall is left off. The selected zone is amber, one cut to fit has a dashed amber outline.
+// Paints the cladding zones of the face shown: a hatched box with an ink outline and the material's name when it
+// fits. The part past the wall is left off. The selected zone is in the plan selection colour, one cut to fit has
+// a dashed outline in that colour.
 void WallFaceView::paintCladding(QPainter& painter)
 {
     const Theme& t = Theme::instance();
-    const QFont nameFont = t.uiFont(t.sizeSmall());
+    const QFont nameFont = t.font(TextRole::Small);
     const QFontMetrics names(nameFont);
+    QColor hatch = t.sheetInk();
+    hatch.setAlpha(t.wallHatchAlpha());
     for (const WallViewCladding& zone : data_.cladding) {
         const double u0 = std::clamp(zone.start, 0.0, data_.length);
         const double u1 = std::clamp(zone.end, 0.0, data_.length);
@@ -197,11 +208,11 @@ void WallFaceView::paintCladding(QPainter& painter)
             continue;
         const QRectF box = QRectF(toView(u0, v1), toView(u1, v0)).normalized();
         painter.setPen(Qt::NoPen);
-        painter.setBrush(t.panel());
+        painter.setBrush(t.planRoom());
         painter.drawRect(box);
-        painter.setBrush(QBrush(t.divider(), Qt::BDiagPattern));
+        painter.setBrush(QBrush(hatch, Qt::BDiagPattern));
         painter.drawRect(box);
-        QPen pen(zone.selected || zone.problem ? t.signalAmber() : t.muted(), zone.selected ? 2.0 : 1.0);
+        QPen pen(zone.selected || zone.problem ? t.planSelection() : t.sheetInk(), zone.selected ? 2.0 : 1.0);
         if (zone.problem && !zone.selected)
             pen.setDashPattern({4.0, 3.0});
         painter.setPen(pen);
@@ -209,30 +220,31 @@ void WallFaceView::paintCladding(QPainter& painter)
         painter.drawRect(box);
         if (box.width() > names.horizontalAdvance(zone.name) + t.unit() * 4 && box.height() > names.height() * 2) {
             painter.setFont(nameFont);
-            painter.setPen(zone.selected ? t.text() : t.muted());
+            painter.setPen(t.sheetInk());
             painter.drawText(box.adjusted(t.unit() * 2, t.unit(), -t.unit() * 2, -t.unit()), Qt::AlignLeft | Qt::AlignBottom,
                              zone.name);
         }
     }
 }
 
-// Paints the openings as holes in the face. The selected one is amber, one that does not fit is dashed amber.
-// An opening with a fill of its own, such as a glass wall, has the fill's name in it when it fits.
+// Paints the openings as holes in the face, where the paper shows through. The selected one is in the plan
+// selection colour, one that does not fit is dashed in it. An opening with a fill of its own, such as a glass
+// wall, has the fill's name in it when it fits.
 void WallFaceView::paintOpenings(QPainter& painter)
 {
     const Theme& t = Theme::instance();
-    const QFont nameFont = t.uiFont(t.sizeSmall());
+    const QFont nameFont = t.font(TextRole::Small);
     const QFontMetrics names(nameFont);
     for (const WallViewOpening& opening : data_.openings) {
         const bool selected = opening.id == data_.selectedOpening;
         QPolygonF shape;
         for (const QPointF& corner : opening.outline)
             shape << toView(corner.x(), corner.y());
-        QPen pen(selected || opening.problem ? t.signalAmber() : t.signalBlue(), selected ? 2.0 : 1.5);
+        QPen pen(selected || opening.problem ? t.planSelection() : t.planLine(), selected ? 2.0 : 1.5);
         if (opening.problem)
             pen.setDashPattern({4.0, 3.0});
         painter.setPen(pen);
-        painter.setBrush(t.ground());
+        painter.setBrush(t.sheet());
         painter.drawPolygon(shape);
         if (opening.fill.isEmpty())
             continue;
@@ -240,24 +252,29 @@ void WallFaceView::paintOpenings(QPainter& painter)
         const QRectF box = shape.boundingRect();
         if (box.width() > names.horizontalAdvance(text) + t.unit() * 2 && box.height() > names.height() + t.unit() * 2) {
             painter.setFont(nameFont);
-            painter.setPen(t.muted());
+            painter.setPen(t.sheetInk());
             painter.drawText(box, Qt::AlignCenter, text);
         }
     }
 }
 
-// Paints the items mounted on the face: a Panel box with a Muted outline and the name when it fits. The
-// selected one is amber and shows its centre height in mono, one with a problem has a dashed amber outline.
+// Paints the items mounted on the face: a paper box with an ink outline and the name when it fits. The selected
+// one is in the plan selection colour and shows its centre height in mono, one with a problem has a dashed
+// outline in that colour, and a missing asset's text is in it too.
 void WallFaceView::paintItems(QPainter& painter)
 {
     const Theme& t = Theme::instance();
-    QColor fill = t.panel();
+    QColor fill = t.sheet();
     fill.setAlpha(t.itemFillAlpha());
+    const QFont nameFont = t.font(TextRole::Small);
+    const QFont monoFont = t.font(TextRole::Mono);
+    const QFontMetrics names(nameFont);
+    const QFontMetrics monos(monoFont);
     for (const WallViewItem& item : data_.items) {
         QPolygonF shape;
         for (const QPointF& corner : item.outline)
             shape << toView(corner.x(), corner.y());
-        QPen pen(item.selected || item.problem ? t.signalAmber() : t.muted(), item.selected ? 2.0 : 1.5);
+        QPen pen(item.selected || item.problem ? t.planSelection() : t.sheetInk(), item.selected ? 2.0 : 1.0);
         if (item.problem && !item.selected)
             pen.setDashPattern({4.0, 3.0});
         painter.setPen(pen);
@@ -265,10 +282,6 @@ void WallFaceView::paintItems(QPainter& painter)
         painter.drawPolygon(shape);
         const QRectF box = shape.boundingRect();
         const QString name = item.missing && !item.missingText.isEmpty() ? item.missingText : item.name;
-        const QFont nameFont = t.uiFont(t.sizeSmall());
-        const QFont monoFont = t.monoFont(t.sizeSmall());
-        const QFontMetrics names(nameFont);
-        const QFontMetrics monos(monoFont);
         const QString centre = tr("centre %1 m").arg(item.centreHeight, 0, 'f', 2);
         const bool withCentre = item.selected && box.height() > names.height() + monos.height() + t.unit() * 2 &&
                                 box.width() > monos.horizontalAdvance(centre) + t.unit() * 2;
@@ -276,12 +289,12 @@ void WallFaceView::paintItems(QPainter& painter)
             const double blockHeight = withCentre ? names.height() + monos.height() : names.height();
             const QPointF middle = box.center();
             painter.setFont(nameFont);
-            painter.setPen(item.missing ? t.signalAmber() : t.muted());
+            painter.setPen(item.missing ? t.planSelection() : t.sheetInk());
             painter.drawText(QRectF(box.left(), middle.y() - blockHeight / 2.0, box.width(), names.height()),
                              Qt::AlignCenter, name);
             if (withCentre) {
                 painter.setFont(monoFont);
-                painter.setPen(t.muted());
+                painter.setPen(t.sheetInk());
                 painter.drawText(QRectF(box.left(), middle.y() - blockHeight / 2.0 + names.height(), box.width(),
                                         monos.height()),
                                  Qt::AlignCenter, centre);
@@ -297,24 +310,25 @@ void WallFaceView::paintCentreLine(QPainter& painter)
         return;
     const Theme& t = Theme::instance();
     const double centre = host_->document().project().settings.defaults.wallItemCentre;
-    QPen dashed(t.muted(), 1.0);
+    QPen dashed(t.sheetInk(), 1.0);
     dashed.setDashPattern({4.0, 4.0});
     painter.setPen(dashed);
     const QPointF left = toView(0.0, centre);
     const QPointF right = toView(data_.length, centre);
     painter.drawLine(QPointF(std::min(left.x(), right.x()), left.y()), QPointF(std::max(left.x(), right.x()), left.y()));
-    painter.setFont(t.monoFont(t.sizeSmall()));
-    painter.drawText(QPointF(std::min(left.x(), right.x()) + 4.0, left.y() - 4.0), tr("centre %1 m").arg(centre, 0, 'f', 2));
+    painter.setFont(t.font(TextRole::Mono));
+    painter.drawText(QPointF(std::min(left.x(), right.x()) + t.unit(), left.y() - t.unit()),
+                     tr("centre %1 m").arg(centre, 0, 'f', 2));
 }
 
-// Paints the height ruler at the left of the face: a tick every 0.5 m, a label every 1 m.
+// Paints the height ruler at the left of the face in ink: a tick every 0.5 m, a label every 1 m.
 void WallFaceView::paintRuler(QPainter& painter)
 {
     const Theme& t = Theme::instance();
     const double top = std::max({data_.height, data_.ceilingHeight});
     const double x = origin_.x() - 14.0;
-    painter.setPen(QPen(t.muted(), 1.0));
-    painter.setFont(t.monoFont(t.sizeSmall()));
+    painter.setPen(QPen(t.sheetInk(), 1.0));
+    painter.setFont(t.font(TextRole::Mono));
     const QFontMetrics metrics(painter.font());
     for (int half = 0; half * 0.5 <= top + 1e-9; ++half) {
         const double v = half * 0.5;
@@ -323,23 +337,49 @@ void WallFaceView::paintRuler(QPainter& painter)
         painter.drawLine(QPointF(x, y), QPointF(x + (whole ? 8.0 : 4.0), y));
         if (whole) {
             const QString label = tr("%1 m").arg(half / 2);
-            painter.drawText(QPointF(x - 4.0 - metrics.horizontalAdvance(label), y + metrics.ascent() / 2.0 - 1.0),
+            painter.drawText(QPointF(x - t.unit() - metrics.horizontalAdvance(label), y + metrics.ascent() / 2.0 - 1.0),
                              label);
         }
     }
     painter.drawLine(QPointF(x + 8.0, origin_.y()), QPointF(x + 8.0, origin_.y() - top * scale_));
 }
 
-// Paints the note for a curved wall.
+// Paints the notes over the face: a curved wall is shown unrolled, and when part of the face is out of view
+// Home brings it back.
 void WallFaceView::paintNotes(QPainter& painter)
 {
-    if (!data_.curved)
-        return;
+    if (data_.curved)
+        paintNote(painter, tr("Curved wall, shown unrolled"), Qt::AlignLeft | Qt::AlignTop);
+    const QRectF face = QRectF(toView(0.0, std::max(data_.height, data_.ceilingHeight)), toView(data_.length, 0.0))
+                            .normalized();
+    const QRectF seen = QRectF(viewport()->rect()).adjusted(-1.0, -1.0, 1.0, 1.0);
+    if (!seen.contains(face))
+        paintNote(painter, tr("Part of the wall is out of view. Home fits it."), Qt::AlignRight | Qt::AlignBottom);
+}
+
+// Paints one note as a floating pill in a corner of the view: Overlay fill, a hairline and Small text.
+void WallFaceView::paintNote(QPainter& painter, const QString& text, Qt::Alignment corner)
+{
     const Theme& t = Theme::instance();
-    painter.setPen(t.muted());
-    painter.setFont(t.uiFont(t.sizeSmall()));
-    painter.drawText(QRectF(t.unit() * 2, t.unit() * 2, viewport()->width() - t.unit() * 4, t.sizeSmall() * 2.0),
-                     Qt::AlignLeft | Qt::AlignTop, tr("Curved wall, shown unrolled"));
+    const QFont font = t.font(TextRole::Small);
+    const QFontMetrics metrics(font);
+    const int margin = t.gapTight();
+    const int width = std::min(metrics.horizontalAdvance(text) + 2 * t.gap(), viewport()->width() - 2 * margin);
+    const int height = t.controlHeight();
+    if (width <= 2 * t.gap())
+        return;
+    const int x = corner.testFlag(Qt::AlignRight) ? viewport()->width() - margin - width : margin;
+    const int y = corner.testFlag(Qt::AlignBottom) ? viewport()->height() - margin - height : margin;
+    const QRectF pill(x, y, width, height);
+    painter.save();
+    painter.setPen(QPen(t.divider(), 1.0));
+    painter.setBrush(t.overlay());
+    painter.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), t.radiusPill(), t.radiusPill());
+    painter.setFont(font);
+    painter.setPen(t.text());
+    painter.drawText(pill.adjusted(t.gap(), 0, -t.gap(), 0), Qt::AlignVCenter | Qt::AlignLeft,
+                     metrics.elidedText(text, Qt::ElideRight, width - 2 * t.gap()));
+    painter.restore();
 }
 
 // Zooms at the cursor. One notch is 1.25 times.
@@ -537,12 +577,15 @@ int WallFaceView::handleAt(const QPoint& view) const
     return -1;
 }
 
-// Sets the cursor and the hovered handle for a pointer position.
+// Sets the cursor and the hovered handle for a pointer position. The handle's colour fades in and out.
 void WallFaceView::updateHover(const QPoint& view)
 {
     const int handle = handleAt(view);
     if (handle != hoverHandle_) {
         hoverHandle_ = handle;
+        if (handle >= 0)
+            fadeHandle_ = handle;
+        handleFade_->setHover(handle >= 0);
         viewport()->update();
     }
     Qt::CursorShape shape = Qt::ArrowCursor;
@@ -731,7 +774,8 @@ void WallFaceView::dragCladdingTo(const QPoint& view, Qt::KeyboardModifiers modi
     host_->run(std::make_unique<plynth::SetCladdingCommand>(dragId_, values, dragKey_));
 }
 
-// Draws the eight handles around the selected opening or cladding zone.
+// Draws the eight handles around the selected opening or cladding zone: paper squares with a plan line
+// outline. The handle under the pointer fades to the plan selection colour; the one being dragged has it.
 void WallFaceView::paintHandles(QPainter& painter)
 {
     Box box;
@@ -741,10 +785,14 @@ void WallFaceView::paintHandles(QPainter& painter)
     const double half = t.handleSize() / 2.0;
     for (int handle = 0; handle < 8; ++handle) {
         const QPointF at = handlePosition(box, handle);
-        const bool active = handle == hoverHandle_ ||
-                            ((drag_ == Drag::Resize || drag_ == Drag::CladdingResize) && handle == dragHandle_);
-        painter.setPen(QPen(active ? t.signalAmber() : t.signalBlue(), 1.5));
-        painter.setBrush(t.ground());
+        const bool dragged = (drag_ == Drag::Resize || drag_ == Drag::CladdingResize) && handle == dragHandle_;
+        QColor edge = t.planLine();
+        if (dragged)
+            edge = t.planSelection();
+        else if (handle == fadeHandle_)
+            edge = HoverFade::mix(t.planLine(), t.planSelection(), handleFade_->hover());
+        painter.setPen(QPen(edge, 1.5));
+        painter.setBrush(t.sheet());
         painter.drawRect(QRectF(at.x() - half, at.y() - half, half * 2.0, half * 2.0));
     }
 }
@@ -758,17 +806,18 @@ void WallFaceView::paintMeasures(QPainter& painter)
     if (opening == nullptr && zone == nullptr)
         return;
     const Theme& t = Theme::instance();
-    painter.setFont(t.monoFont(t.sizeSmall()));
+    painter.setFont(t.font(TextRole::Mono));
     const QFontMetrics metrics(painter.font());
     const auto label = [&](const QPointF& centre, const QString& text) {
-        const QRectF box(centre.x() - metrics.horizontalAdvance(text) / 2.0 - 4.0, centre.y() - metrics.height() / 2.0 - 1.0,
-                         metrics.horizontalAdvance(text) + 8.0, metrics.height() + 2.0);
-        QColor backing = t.panel();
-        backing.setAlpha(230);
+        const QRectF box(centre.x() - metrics.horizontalAdvance(text) / 2.0 - t.unit(),
+                         centre.y() - metrics.height() / 2.0 - 1.0, metrics.horizontalAdvance(text) + 2.0 * t.unit(),
+                         metrics.height() + 2.0);
+        QColor backing = t.sheet();
+        backing.setAlpha(t.labelBackingAlpha());
         painter.setPen(Qt::NoPen);
         painter.setBrush(backing);
-        painter.drawRoundedRect(box, t.radius(), t.radius());
-        painter.setPen(t.text());
+        painter.drawRoundedRect(box, t.radiusControl(), t.radiusControl());
+        painter.setPen(t.sheetInk());
         painter.drawText(box, Qt::AlignCenter, text);
     };
     if (opening == nullptr) {
@@ -788,7 +837,7 @@ void WallFaceView::paintMeasures(QPainter& painter)
 
     if (opening->sill > 1e-6) {
         const QPointF at = toView(opening->offset, opening->sill / 2.0);
-        painter.setPen(QPen(t.muted(), 1.0, Qt::DashLine));
+        painter.setPen(QPen(t.sheetInk(), 1.0, Qt::DashLine));
         painter.drawLine(toView(opening->offset, 0.0), toView(opening->offset, opening->sill));
         label(at, tr("sill %1 m").arg(opening->sill, 0, 'f', 2));
     }
@@ -800,7 +849,7 @@ void WallFaceView::paintMeasures(QPainter& painter)
         const double y = origin_.y() + 12.0;
         const QPointF a(origin_.x() + freeLeft * scale_, y);
         const QPointF b(origin_.x() + openLeft * scale_, y);
-        painter.setPen(QPen(t.muted(), 1.0));
+        painter.setPen(QPen(t.sheetInk(), 1.0));
         painter.drawLine(a, b);
         painter.drawLine(QPointF(a.x(), y - 3.0), QPointF(a.x(), y + 3.0));
         painter.drawLine(QPointF(b.x(), y - 3.0), QPointF(b.x(), y + 3.0));
@@ -973,6 +1022,7 @@ void WallFaceView::leaveEvent(QEvent* event)
     QGraphicsView::leaveEvent(event);
     if (hoverHandle_ != -1) {
         hoverHandle_ = -1;
+        handleFade_->setHover(false);
         viewport()->update();
     }
 }

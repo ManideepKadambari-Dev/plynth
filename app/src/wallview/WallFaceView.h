@@ -14,10 +14,12 @@ class QDropEvent;
 
 namespace plynth::app {
 
+class HoverFade;
 class ToolController;
 
-// The drawing area of the wall view: one wall face at true scale, the same size across and up. It paints from
-// a WallViewData and keeps its own zoom and pan. Wheel zooms at the cursor, middle drag pans, Home fits.
+// The drawing area of the wall view: one wall face at true scale, the same size across and up, on the paper of
+// the plan sheet. It paints from a WallViewData and keeps its own zoom and pan. Wheel zooms at the cursor, middle
+// drag pans, Home fits; a note says so when part of the face is out of view.
 class WallFaceView : public QGraphicsView {
     Q_OBJECT
 public:
@@ -60,6 +62,7 @@ private:
     void paintNotes(QPainter& painter);
     void paintHandles(QPainter& painter);
     void paintMeasures(QPainter& painter);
+    void paintNote(QPainter& painter, const QString& text, Qt::Alignment corner);
 
     // The box of the selected opening in face metres, and the pieces the pointer can grab.
     struct Box {
@@ -94,6 +97,9 @@ private:
     double itemGrabU_ = 0.0;
     double itemGrabV_ = 0.0;
     int hoverHandle_ = -1;
+    // The handle the hover colour fades on, kept while it fades out after the pointer leaves it.
+    int fadeHandle_ = -1;
+    HoverFade* handleFade_ = nullptr;
     double scale_ = 1.0;   // canvas pixels per metre
     QPointF origin_;       // canvas position of u = 0 (after mirroring), v = 0
     bool fitMode_ = true;
