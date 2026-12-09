@@ -1,6 +1,8 @@
 #include <algorithm>
 #include "Theme.h"
 
+#include "widgets/FocusRing.h"
+
 #include <QApplication>
 #include <QDirIterator>
 #include <QFile>
@@ -11,9 +13,11 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QPalette>
+#include <QProxyStyle>
 #include <QRegularExpression>
 #include <QStyle>
 #include <QStyleFactory>
+#include <QToolTip>
 #include <QWidget>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -26,6 +30,29 @@
 
 namespace plynth::app {
 
+namespace {
+
+// The app's style over the platform one: tooltips wait the theme's delay, and Qt's own widget animations stop
+// when motion is off.
+class ThemeStyle : public QProxyStyle {
+public:
+    using QProxyStyle::QProxyStyle;
+
+    // Answers the tooltip delay and the animation time from the theme, everything else as the base style does.
+    int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget,
+                  QStyleHintReturn* returnData) const override
+    {
+        const Theme& t = Theme::instance();
+        if (hint == SH_ToolTip_WakeUpDelay)
+            return t.tooltipDelayMs();
+        if (hint == SH_Widget_Animation_Duration && !t.animationsOn())
+            return 0;
+        return QProxyStyle::styleHint(hint, option, widget, returnData);
+    }
+};
+
+}
+
 // Returns the one shared theme.
 Theme& Theme::instance()
 {
@@ -36,7 +63,7 @@ Theme& Theme::instance()
 // One shared Fusion style for inputs. Other widgets keep the menu look from milestone 2.
 QStyle* Theme::controlStyle() const
 {
-    static QStyle* style = QStyleFactory::create(QStringLiteral("Fusion"));
+    static QStyle* style = new ThemeStyle(QStyleFactory::create(QStringLiteral("Fusion")));
     return style;
 }
 
@@ -309,6 +336,9 @@ bool Theme::load(const QString& resourcePath)
     itemFillAlpha_ = effects["itemFillAlpha"].toInt(itemFillAlpha_);
     siteFillAlpha_ = effects["siteFillAlpha"].toInt(siteFillAlpha_);
     scrollHandleAlpha_ = effects["scrollHandleAlpha"].toInt(scrollHandleAlpha_);
+    wallShadeAlpha_ = effects["wallShadeAlpha"].toInt(wallShadeAlpha_);
+    wallHatchAlpha_ = effects["wallHatchAlpha"].toInt(wallHatchAlpha_);
+    labelBackingAlpha_ = effects["labelBackingAlpha"].toInt(labelBackingAlpha_);
 
     const QJsonArray ansi = root["terminal"].toObject()["ansi"].toArray();
     for (int i = 0; i < 16 && i < ansi.size(); ++i) {
@@ -394,6 +424,8 @@ static QMap<QString, QString> sheetValues(const Theme& t)
     v["raised"] = t.raised().name();
     v["overlay"] = t.overlay().name();
     v["hover"] = t.hover().name();
+    v["overlayHover"] = t.overlay().lighter(122).name();
+    v["overlayPressed"] = t.overlay().lighter(140).name();
     v["divider"] = t.divider().name();
     v["line"] = t.line().name();
     v["text"] = t.text().name();
@@ -409,9 +441,16 @@ static QMap<QString, QString> sheetValues(const Theme& t)
     v["onAccent"] = t.onAccent().name();
     v["focus"] = t.focus().name();
     v["selection"] = t.selection().name();
+    v["selectionHover"] = t.selectionHover().name();
     v["success"] = t.success().name();
     v["warning"] = t.warning().name();
     v["danger"] = t.danger().name();
+    const QColor danger = t.danger();
+    const auto tint = [&danger](double alpha) {
+        return QStringLiteral("rgba(%1, %2, %3, %4)").arg(danger.red()).arg(danger.green()).arg(danger.blue()).arg(alpha);
+    };
+    v["dangerHover"] = tint(0.14);
+    v["dangerPressed"] = tint(0.22);
     v["info"] = t.info().name();
     v["working"] = t.signalAmber().name();
     v["unit"] = px(t.unit());
@@ -434,20 +473,24 @@ static QMap<QString, QString> sheetValues(const Theme& t)
 }
 
 // Style sheet for the whole app, made only from theme values: the base look of every kind of control with its
-// hover, pressed, focus, checked and disabled states, then one rule set for each style role.
+// hover, pressed, checked and disabled states, then one rule set for each style role. No state changes a border's
+// width, so nothing moves when the mouse or the keyboard comes to a control. Keyboard focus is the ring that
+// FocusRing draws outside the control; fields also take the focus colour on their border while they are edited.
 QString Theme::styleSheet() const
 {
     const QString sheet = QStringLiteral(R"(
         QWidget { color: {text}; }
         QMainWindow, QDialog { background: {ground}; }
         QLabel { background: transparent; }
+        QLabel:disabled { color: {disabled}; }
         QMenuBar { background: transparent; color: {text}; }
         QMenuBar::item { background: transparent; padding: {unit} {gap}; border-radius: {radiusControl}; }
-        QMenuBar::item:selected, QMenuBar::item:pressed { background: {hover}; }
+        QMenuBar::item:selected { background: {hover}; }
+        QMenuBar::item:pressed { background: {overlay}; }
         QMenu { background: {overlay}; color: {text}; border: 1px solid {divider}; padding: {unit} 0px; }
         QMenu::item { padding: {unit} {gapWide}; border-radius: {radiusSmall}; margin: 0px {unit}; }
-        QMenu::item:selected { background: {hover}; }
-        QMenu::item:disabled { color: {disabled}; }
+        QMenu::item:selected { background: {overlayHover}; }
+        QMenu::item:disabled { color: {disabled}; background: transparent; }
         QMenu::separator { height: 1px; background: {divider}; margin: {unit} 0px; }
         QToolTip { background: {overlay}; color: {text}; border: 1px solid {divider}; padding: {unit} {gapTight}; }
 
@@ -458,19 +501,18 @@ QString Theme::styleSheet() const
         QPushButton:hover { background: {hover}; }
         QPushButton:pressed { background: {overlay}; }
         QPushButton:checked { background: {selection}; border-color: {accent}; }
-        QPushButton:focus { border: {ring} solid {focus}; padding: 0px {gapWideLess}; }
+        QPushButton:checked:hover { background: {selectionHover}; }
         QPushButton:default { background: {action}; color: {onAction}; border-color: {action}; }
-        QPushButton:default:hover { background: {actionHover}; }
-        QPushButton:default:pressed { background: {actionPressed}; }
-        QPushButton:default:focus { border: {ring} solid {focus}; }
+        QPushButton:default:hover { background: {actionHover}; border-color: {actionHover}; }
+        QPushButton:default:pressed { background: {actionPressed}; border-color: {actionPressed}; }
         QPushButton:disabled { background: {panel}; color: {disabled}; border-color: {divider}; }
 
         QToolButton { background: transparent; color: {text}; border: 1px solid transparent; border-radius: {radiusControl}; padding: {half}; }
         QToolButton:hover { background: {hover}; }
         QToolButton:pressed { background: {overlay}; }
         QToolButton:checked { background: {raised}; color: {accent}; }
-        QToolButton:focus { border: 1px solid {focus}; }
-        QToolButton:disabled { color: {disabled}; }
+        QToolButton:checked:hover { background: {hover}; }
+        QToolButton:disabled { color: {disabled}; background: transparent; }
 
         QLineEdit, QAbstractSpinBox, QComboBox {
             background: {ground}; color: {text}; border: 1px solid {line}; border-radius: {radiusControl};
@@ -478,13 +520,13 @@ QString Theme::styleSheet() const
             selection-background-color: {selection}; selection-color: {text};
         }
         QLineEdit:hover, QAbstractSpinBox:hover, QComboBox:hover { border-color: {muted}; }
-        QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus { border: {ring} solid {focus}; padding: 0px {gapTightLess}; }
+        QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus, QComboBox:on { border-color: {focus}; }
         QLineEdit:disabled, QAbstractSpinBox:disabled, QComboBox:disabled { color: {disabled}; border-color: {divider}; background: {panel}; }
-        QLineEdit[readOnly="true"] { background: {panel}; }
+        QLineEdit[readOnly="true"] { background: {panel}; border-color: {divider}; }
         QComboBox::drop-down { border: none; width: {gapWide}; }
         QComboBox QAbstractItemView {
             background: {overlay}; color: {text}; border: 1px solid {divider};
-            selection-background-color: {hover}; selection-color: {text}; outline: 0px;
+            selection-background-color: {overlayHover}; selection-color: {text}; outline: 0px;
         }
 
         QCheckBox, QRadioButton { spacing: {gapTight}; background: transparent; }
@@ -496,13 +538,16 @@ QString Theme::styleSheet() const
             width: {indicator}; height: {indicator}; border: 1px solid {line}; border-radius: {indicatorRound}; background: {ground};
         }
         QCheckBox::indicator:hover, QRadioButton::indicator:hover, QListView::indicator:hover, QTreeView::indicator:hover { border-color: {text}; }
-        QCheckBox::indicator:focus, QRadioButton::indicator:focus { border-color: {focus}; }
+        QCheckBox::indicator:pressed, QRadioButton::indicator:pressed { background: {overlay}; }
         QCheckBox::indicator:checked, QRadioButton::indicator:checked, QListView::indicator:checked, QTreeView::indicator:checked {
             background: {accent}; border-color: {accent};
         }
+        QCheckBox::indicator:checked:hover, QRadioButton::indicator:checked:hover { background: {focus}; border-color: {focus}; }
+        QCheckBox::indicator:indeterminate { background: {selection}; border-color: {accent}; }
         QCheckBox::indicator:disabled, QRadioButton::indicator:disabled, QListView::indicator:disabled, QTreeView::indicator:disabled {
             border-color: {divider}; background: {panel};
         }
+        QCheckBox::indicator:checked:disabled, QRadioButton::indicator:checked:disabled { background: {disabled}; border-color: {disabled}; }
 
         QTabBar::tab { background: transparent; color: {muted}; border: none; border-bottom: 2px solid transparent; padding: {gapTight} {gapWide}; }
         QTabBar::tab:hover { color: {text}; }
@@ -515,121 +560,136 @@ QString Theme::styleSheet() const
         }
         QListView::item:hover, QTreeView::item:hover { background: {hover}; }
         QListView::item:selected, QTreeView::item:selected { background: {selection}; color: {text}; }
+        QListView::item:selected:hover, QTreeView::item:selected:hover { background: {selectionHover}; }
+        QListView::item:disabled, QTreeView::item:disabled { color: {disabled}; }
         QListView:focus, QTreeView:focus { border-color: {focus}; }
 
         QProgressBar { background: {raised}; border: none; border-radius: {radiusSmall}; color: {text}; text-align: center; }
         QProgressBar::chunk { background: {accent}; border-radius: {radiusSmall}; }
+        QProgressBar:disabled::chunk { background: {disabled}; }
 )");
     const QMap<QString, QString> values = sheetValues(*this);
-    return fillSheet(sheet, values) + fillSheet(roleStyleSheet(), values) + scrollStyleSheet();
+    return fillSheet(sheet, values) + fillSheet(expandRoles(roleStyleSheet()), values) + scrollStyleSheet();
 }
 
-// One rule set for each style role and tone, keyed by the plynthRole, plynthTone and plynthText properties.
+// One rule set for each style role and tone, keyed by the plynthRole, plynthTone and plynthText properties. A
+// selector written @name stands for a push button, a tool button and any other widget with that role, so a
+// role's rules win over the base rules above (such as the default button) wherever both apply.
 QString Theme::roleStyleSheet() const
 {
     return QStringLiteral(R"(
-        *[plynthRole="primary"] {
+        @primary {
             background: {action}; color: {onAction}; border: 1px solid {action};
             border-radius: {radiusControl}; padding: 0px {gapWideLess}; min-height: {controlInner};
         }
-        *[plynthRole="primary"]:hover { background: {actionHover}; }
-        *[plynthRole="primary"]:pressed { background: {actionPressed}; }
-        *[plynthRole="primary"]:focus { border: {ring} solid {focus}; }
-        *[plynthRole="primary"]:disabled { background: {raised}; color: {disabled}; border-color: {divider}; }
+        @primary:hover { background: {actionHover}; border-color: {actionHover}; }
+        @primary:pressed { background: {actionPressed}; border-color: {actionPressed}; }
+        @primary:disabled { background: {raised}; color: {disabled}; border-color: {divider}; }
 
-        *[plynthRole="secondary"] {
+        @secondary {
             background: {secondary}; color: {onSecondary}; border: 1px solid {line};
             border-radius: {radiusControl}; padding: 0px {gapWideLess}; min-height: {controlInner};
         }
-        *[plynthRole="secondary"]:hover { background: {hover}; }
-        *[plynthRole="secondary"]:pressed { background: {overlay}; }
-        *[plynthRole="secondary"]:checked { background: {selection}; border-color: {accent}; }
-        *[plynthRole="secondary"]:focus { border: {ring} solid {focus}; }
-        *[plynthRole="secondary"]:disabled { background: {panel}; color: {disabled}; border-color: {divider}; }
+        @secondary:hover { background: {hover}; }
+        @secondary:pressed { background: {overlay}; }
+        @secondary:checked { background: {selection}; border-color: {accent}; }
+        @secondary:checked:hover { background: {selectionHover}; }
+        @secondary:disabled { background: {panel}; color: {disabled}; border-color: {divider}; }
 
-        *[plynthRole="ghost"] {
+        @ghost {
             background: transparent; color: {text}; border: 1px solid transparent;
             border-radius: {radiusControl}; padding: 0px {gapTight}; min-height: {controlInner};
         }
-        *[plynthRole="ghost"]:hover { background: {hover}; }
-        *[plynthRole="ghost"]:pressed { background: {overlay}; }
-        *[plynthRole="ghost"]:checked { color: {accent}; background: {raised}; }
-        *[plynthRole="ghost"]:focus { border: 1px solid {focus}; }
-        *[plynthRole="ghost"]:disabled { color: {disabled}; }
+        @ghost:hover { background: {hover}; }
+        @ghost:pressed { background: {overlay}; }
+        @ghost:checked { background: {raised}; color: {accent}; }
+        @ghost:checked:hover { background: {hover}; }
+        @ghost:disabled { background: transparent; color: {disabled}; }
 
-        *[plynthRole="danger"] {
+        @danger {
             background: transparent; color: {danger}; border: 1px solid {danger};
             border-radius: {radiusControl}; padding: 0px {gapWideLess}; min-height: {controlInner};
         }
-        *[plynthRole="danger"]:hover { background: {hover}; }
-        *[plynthRole="danger"]:pressed { background: {overlay}; }
-        *[plynthRole="danger"]:focus { border: {ring} solid {focus}; }
-        *[plynthRole="danger"]:disabled { color: {disabled}; border-color: {divider}; }
+        @danger:hover { background: {dangerHover}; }
+        @danger:pressed { background: {dangerPressed}; }
+        @danger:disabled { background: transparent; color: {disabled}; border-color: {divider}; }
 
-        *[plynthRole="link"] { background: transparent; color: {accent}; border: none; padding: 0px; min-height: 0px; text-align: left; }
-        *[plynthRole="link"]:hover { text-decoration: underline; }
-        *[plynthRole="link"]:focus { text-decoration: underline; }
-        *[plynthRole="link"]:disabled { color: {disabled}; }
+        @link { background: transparent; color: {accent}; border: none; padding: 0px; min-height: 0px; text-align: left; }
+        @link:hover { text-decoration: underline; }
+        @link:pressed { color: {focus}; text-decoration: underline; }
+        @link:disabled { color: {disabled}; text-decoration: none; }
 
-        *[plynthRole="iconButton"] {
+        @iconButton {
             background: transparent; color: {muted}; border: 1px solid transparent;
             border-radius: {radiusControl}; padding: {half}; min-height: 0px; min-width: 0px;
         }
-        *[plynthRole="iconButton"]:hover { background: {hover}; color: {text}; }
-        *[plynthRole="iconButton"]:pressed { background: {overlay}; }
-        *[plynthRole="iconButton"]:checked { background: {raised}; color: {accent}; }
-        *[plynthRole="iconButton"]:focus { border: 1px solid {focus}; }
-        *[plynthRole="iconButton"]:disabled { color: {disabled}; }
+        @iconButton:hover { background: {hover}; color: {text}; }
+        @iconButton:pressed { background: {overlay}; color: {text}; }
+        @iconButton:checked { background: {raised}; color: {accent}; }
+        @iconButton:checked:hover { background: {hover}; }
+        @iconButton:disabled { background: transparent; color: {disabled}; }
 
-        *[plynthRole="toolButton"] {
+        @toolButton {
             background: transparent; color: {muted}; border: 1px solid transparent;
             border-radius: {radiusControl}; padding: {half}; min-height: 0px;
         }
-        *[plynthRole="toolButton"]:hover { background: {hover}; color: {text}; }
-        *[plynthRole="toolButton"]:pressed { background: {overlay}; }
-        *[plynthRole="toolButton"]:checked { background: {raised}; color: {text}; }
-        *[plynthRole="toolButton"]:focus { border: 1px solid {focus}; }
-        *[plynthRole="toolButton"]:disabled { color: {disabled}; }
+        @toolButton:hover { background: {hover}; color: {text}; }
+        @toolButton:pressed { background: {overlay}; color: {text}; }
+        @toolButton:checked { background: {raised}; color: {text}; }
+        @toolButton:checked:hover { background: {hover}; }
+        @toolButton:disabled { background: transparent; color: {disabled}; }
 
-        *[plynthRole="chip"] {
+        @chip {
             background: {raised}; color: {text}; border: 1px solid {divider};
             border-radius: {radiusPill}; padding: 0px {gapTight}; min-height: 0px;
         }
-        *[plynthRole="chip"]:hover { background: {hover}; }
-        *[plynthRole="chip"]:focus { border: 1px solid {focus}; }
-        *[plynthRole="chip"][plynthTone="accent"] { color: {accent}; }
-        *[plynthRole="chip"][plynthTone="working"] { color: {working}; }
-        *[plynthRole="chip"][plynthTone="success"] { color: {success}; }
-        *[plynthRole="chip"][plynthTone="warning"] { color: {warning}; }
-        *[plynthRole="chip"][plynthTone="danger"] { color: {danger}; }
+        @chip:hover { background: {hover}; }
+        @chip:pressed { background: {overlay}; }
+        @chip[plynthTone="accent"] { color: {accent}; }
+        @chip[plynthTone="working"] { color: {working}; }
+        @chip[plynthTone="success"] { color: {success}; }
+        @chip[plynthTone="warning"] { color: {warning}; }
+        @chip[plynthTone="danger"] { color: {danger}; }
+        @chip:disabled { color: {disabled}; background: {panel}; }
 
-        *[plynthRole="card"] { background: {raised}; border: 1px solid {divider}; border-radius: {radiusCard}; }
-        *[plynthRole="sectionHeader"] { color: {muted}; background: transparent; border: none; }
-        *[plynthRole="sectionHeader"]:hover { color: {text}; }
-        *[plynthRole="sectionHeader"]:focus { color: {text}; }
+        @card { background: {raised}; border: 1px solid {divider}; border-radius: {radiusCard}; }
+        @sectionHeader { color: {muted}; background: transparent; border: none; }
+        @sectionHeader:hover { color: {text}; }
+        @sectionHeader:pressed { color: {text}; }
+        @sectionHeader:disabled { color: {disabled}; }
 
-        *[plynthRole="segmentTab"] {
+        @segmentTab {
             background: transparent; color: {muted}; border: 1px solid transparent;
             border-radius: {radiusControl}; padding: 0px {gap}; min-height: {controlInner};
         }
-        *[plynthRole="segmentTab"]:hover { color: {text}; background: {hover}; }
-        *[plynthRole="segmentTab"]:checked { color: {text}; background: {raised}; border-color: {divider}; }
-        *[plynthRole="segmentTab"]:focus { border: 1px solid {focus}; }
-        *[plynthRole="segmentTab"]:disabled { color: {disabled}; }
+        @segmentTab:hover { color: {text}; background: {hover}; }
+        @segmentTab:pressed { color: {text}; background: {overlay}; }
+        @segmentTab:checked { color: {text}; background: {raised}; border-color: {divider}; }
+        @segmentTab:checked:hover { background: {raised}; border-color: {line}; }
+        @segmentTab:disabled { color: {disabled}; background: transparent; }
 
-        *[plynthRole="pillTab"] {
+        @pillTab {
             background: transparent; color: {muted}; border: 1px solid {divider};
             border-radius: {radiusPill}; padding: 0px {gap}; min-height: {controlInner};
         }
-        *[plynthRole="pillTab"]:hover { color: {text}; background: {hover}; }
-        *[plynthRole="pillTab"]:checked { color: {text}; background: {raised}; border-color: {line}; }
-        *[plynthRole="pillTab"]:focus { border: 1px solid {focus}; }
-        *[plynthRole="pillTab"]:disabled { color: {disabled}; }
+        @pillTab:hover { color: {text}; background: {hover}; }
+        @pillTab:pressed { color: {text}; background: {overlay}; }
+        @pillTab:checked { color: {text}; background: {raised}; border-color: {line}; }
+        @pillTab:checked:hover { border-color: {muted}; }
+        @pillTab:disabled { color: {disabled}; background: transparent; }
 
-        *[plynthRole="fieldUnit"] { color: {disabled}; background: transparent; }
-        *[plynthRole="hint"] { color: {muted}; background: transparent; }
-        *[plynthRole="toolbar"] { background: {panel}; }
-        *[plynthRole="divider"] { background: {divider}; border: none; }
+        @fieldUnit { color: {disabled}; background: transparent; }
+        @hint { color: {muted}; background: transparent; }
+        @hint:disabled { color: {disabled}; }
+        @toolbar { background: {panel}; }
+        @divider { background: {divider}; border: none; }
+        @floating { background: {overlay}; border: 1px solid {divider}; border-radius: {radiusPill}; }
+
+        *[plynthRole="floating"] QPushButton:hover, *[plynthRole="floating"] QToolButton:hover { background: {overlayHover}; }
+        *[plynthRole="floating"] QPushButton:pressed, *[plynthRole="floating"] QToolButton:pressed { background: {overlayPressed}; }
+        *[plynthRole="floating"] QPushButton:checked, *[plynthRole="floating"] QToolButton:checked { background: {selection}; color: {accent}; }
+        *[plynthRole="floating"] QPushButton:checked:hover, *[plynthRole="floating"] QToolButton:checked:hover { background: {selectionHover}; }
+        *[plynthRole="floating"] QPushButton:disabled, *[plynthRole="floating"] QToolButton:disabled { background: transparent; color: {disabled}; }
 
         QLabel[plynthText="caption"] { color: {muted}; }
         QLabel[plynthText="small"] { color: {muted}; }
@@ -639,6 +699,16 @@ QString Theme::roleStyleSheet() const
         QLabel[plynthTone="warning"] { color: {warning}; }
         QLabel[plynthTone="danger"] { color: {danger}; }
 )");
+}
+
+// Writes each @name selector out as the push button, tool button and general selectors of that role.
+QString Theme::expandRoles(const QString& sheet)
+{
+    static const QRegularExpression roleSelector(
+        QStringLiteral(R"(@([A-Za-z]+)((?:\[[^\]]*\]|::?[A-Za-z-]+)*))"));
+    QString out = sheet;
+    out.replace(roleSelector, QStringLiteral(R"(QPushButton[plynthRole="\1"]\2, QToolButton[plynthRole="\1"]\2, *[plynthRole="\1"]\2)"));
+    return out;
 }
 
 // The thin scroll bars and quiet splitter handles of every window: no arrows and no track, a rounded Muted
@@ -722,9 +792,31 @@ void Theme::apply() const
     p.setColor(QPalette::Disabled, QPalette::WindowText, disabled_);
     p.setColor(QPalette::Disabled, QPalette::Text, disabled_);
     p.setColor(QPalette::Disabled, QPalette::ButtonText, disabled_);
+    // The proxy goes on first, because setting a style resets the palette.
+    QApplication::setStyle(new ThemeStyle());
     QApplication::setPalette(p);
     QApplication::setFont(font(TextRole::Body));
+    QToolTip::setFont(font(TextRole::Small));
     qApp->setStyleSheet(styleSheet());
+    applyMotion();
+    FocusRing::install();
+}
+
+// Marks a screenshot run and turns the app's effects off for it.
+void Theme::setScreenshotMode(bool on)
+{
+    screenshotMode_ = on;
+    if (qApp != nullptr)
+        applyMotion();
+}
+
+// Menus, lists, combo boxes and tooltips fade or slide only while motion is on.
+void Theme::applyMotion() const
+{
+    const bool on = animationsOn();
+    for (const Qt::UIEffect effect : {Qt::UI_AnimateMenu, Qt::UI_FadeMenu, Qt::UI_AnimateCombo, Qt::UI_AnimateTooltip,
+                                      Qt::UI_FadeTooltip, Qt::UI_AnimateToolBox})
+        QApplication::setEffectEnabled(effect, on);
 }
 
 // The colour of a tone.
@@ -880,6 +972,7 @@ QString Theme::roleName(Role role)
     case Role::Hint: return QStringLiteral("hint");
     case Role::Toolbar: return QStringLiteral("toolbar");
     case Role::Divider: return QStringLiteral("divider");
+    case Role::Floating: return QStringLiteral("floating");
     }
     return QString();
 }

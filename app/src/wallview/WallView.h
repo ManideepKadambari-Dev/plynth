@@ -6,6 +6,7 @@
 
 class QLabel;
 class QPushButton;
+class QStackedLayout;
 
 namespace plynth {
 class Document;
@@ -13,12 +14,15 @@ class Document;
 
 namespace plynth::app {
 
+class EmptyState;
 class Selection;
 class ToolController;
 class WallFaceView;
 
 // The panel under the plan that shows the face of the selected wall, or of the wall that holds the selected
-// opening, at true scale. It reads the document and the selection and draws; it never talks to the plan view.
+// opening, at true scale, drawn in the plan sheet's colours under a toolbar with the wall's name, size and side.
+// With nothing to show it shows an empty state. It reads the document and the selection and draws; it never
+// talks to the plan view.
 class WallView : public QWidget {
     Q_OBJECT
 public:
@@ -46,7 +50,10 @@ private:
     plynth::Document& document_;
     Selection& selection_;
     ToolController& controller_;
+    QWidget* header_ = nullptr;
+    QStackedLayout* stack_ = nullptr;
     WallFaceView* face_ = nullptr;
+    EmptyState* empty_ = nullptr;
     QLabel* title_ = nullptr;
     QLabel* length_ = nullptr;
     QLabel* height_ = nullptr;

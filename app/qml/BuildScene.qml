@@ -476,10 +476,10 @@ Item {
         function onPartsChanged() { root.takeParts() }
     }
 
-    // The 3D view is transparent so the Ground colour shows exactly, without the renderer's colour curve.
+    // The 3D view is transparent so the viewport colour shows exactly, without the renderer's colour curve.
     Rectangle {
         anchors.fill: parent
-        color: Theme.ground
+        color: Theme.viewport
         visible: !scene.transparent
     }
 
@@ -664,10 +664,10 @@ Item {
         anchors.left: parent.left
         anchors.bottom: parent.bottom
         anchors.margins: 2 * Theme.unit
-        width: speedText.implicitWidth + 4 * Theme.unit
-        height: speedText.implicitHeight + 2 * Theme.unit
-        radius: Theme.radius
-        color: Theme.raised
+        width: speedText.implicitWidth + 6 * Theme.unit
+        height: Theme.controlHeight
+        radius: Theme.radiusPill
+        color: Theme.overlay
         border.color: Theme.line
         visible: false
 
@@ -683,7 +683,7 @@ Item {
             text: qsTr("Fly speed %1x").arg(root.flyScale.toFixed(2))
             color: Theme.text
             font.family: Theme.uiFamily
-            font.pixelSize: Theme.sizeNormal
+            font.pixelSize: Theme.sizeSmall
         }
 
         Timer {
@@ -709,12 +709,12 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.margins: 2 * Theme.unit
-        width: loadingNote.implicitWidth + 4 * Theme.unit
-        height: loadingNote.implicitHeight + 2 * Theme.unit
-        radius: Theme.radius
-        color: Theme.raised
+        width: loadingNote.implicitWidth + 6 * Theme.unit
+        height: Theme.controlHeight
+        radius: Theme.radiusPill
+        color: Theme.overlay
         border.color: Theme.line
-        visible: scene.loadingText !== "" && !scene.transparent
+        visible: scene.loadingText !== "" && scene.loadingNote && !scene.transparent
 
         Text {
             id: loadingNote
@@ -722,7 +722,7 @@ Item {
             text: scene.loadingText
             color: Theme.text
             font.family: Theme.uiFamily
-            font.pixelSize: Theme.sizeNormal
+            font.pixelSize: Theme.sizeSmall
         }
     }
 
@@ -733,7 +733,7 @@ Item {
         wrapMode: Text.WordWrap
         visible: scene.failure !== ""
         text: scene.failure
-        color: Theme.signalAmber
+        color: Theme.danger
         font.family: Theme.uiFamily
         font.pixelSize: Theme.sizeNormal
     }

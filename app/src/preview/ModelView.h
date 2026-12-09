@@ -35,6 +35,7 @@ class ModelView : public QQuickWidget {
     Q_PROPERTY(double anglePitch READ anglePitch NOTIFY presetChanged)
     Q_PROPERTY(QString emptyText READ emptyText NOTIFY emptyTextChanged)
     Q_PROPERTY(QString loadingText READ loadingText NOTIFY loadingTextChanged)
+    Q_PROPERTY(bool loadingNote READ loadingNote NOTIFY loadingNoteChanged)
     Q_PROPERTY(QString failure READ failure NOTIFY stateChanged)
     Q_PROPERTY(QVariantList builtMaterials READ builtMaterials NOTIFY materialsChanged)
     Q_PROPERTY(QVector3D sunEuler READ sunEuler NOTIFY lightingChanged)
@@ -79,6 +80,9 @@ public:
     // The note the scene shows while files are read or parts load, empty when nothing loads.
     QString loadingText() const { return loadingText_; }
     void setLoadingText(const QString& text);
+    // True when the scene shows the loading text itself; false when the widget around it shows the progress.
+    bool loadingNote() const { return loadingNote_; }
+    void setLoadingNote(bool on);
     QString failure() const;
 
     // Makes the view read build/materials.json from the project folder each time the model loads, and show the
@@ -173,6 +177,9 @@ signals:
     void presetChanged();
     void emptyTextChanged();
     void loadingTextChanged();
+    void loadingNoteChanged();
+    // The parts load one after another: loaded of total are in.
+    void loadProgress(int loaded, int total);
     void stateChanged();
     // The loaded model has been drawn.
     void pictureDrawn();
@@ -214,6 +221,7 @@ private:
     double anglePitch_ = 25.0;
     QString emptyText_;
     QString loadingText_;
+    bool loadingNote_ = true;
     QString error_;
     State state_ = State::Empty;
     int framesSinceLoad_ = 0;

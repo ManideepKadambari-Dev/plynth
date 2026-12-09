@@ -27,6 +27,12 @@ class ThemeQml : public QObject {
     Q_PROPERTY(QString uiFamily READ uiFamily CONSTANT)
     Q_PROPERTY(int sizeNormal READ sizeNormal CONSTANT)
     Q_PROPERTY(int unit READ unit CONSTANT)
+    Q_PROPERTY(QColor viewport READ viewport CONSTANT)
+    Q_PROPERTY(QColor overlay READ overlay CONSTANT)
+    Q_PROPERTY(QColor danger READ danger CONSTANT)
+    Q_PROPERTY(int radiusPill READ radiusPill CONSTANT)
+    Q_PROPERTY(int sizeSmall READ sizeSmall CONSTANT)
+    Q_PROPERTY(int controlHeight READ controlHeight CONSTANT)
 public:
     explicit ThemeQml(QObject* parent = nullptr) : QObject(parent) {}
 
@@ -48,6 +54,12 @@ public:
     QString uiFamily() const;
     int sizeNormal() const;
     int unit() const;
+    QColor viewport() const;
+    QColor overlay() const;
+    QColor danger() const;
+    int radiusPill() const;
+    int sizeSmall() const;
+    int controlHeight() const;
 };
 
 }
