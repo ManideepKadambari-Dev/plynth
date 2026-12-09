@@ -15,7 +15,7 @@ Compass::Compass(QWidget* parent) : QWidget(parent)
     setAttribute(Qt::WA_TransparentForMouseEvents);
     Theme::setRole(this, Role::Floating);
     Theme::instance().applyShadow(this, Elevation::Overlay);
-    setToolTip(tr("North on the plan. Set it in Sun and sky in the side panel."));
+    setToolTip(tr("North on the plan. Set it in Sun and sky on the Project tab of the inspector."));
 }
 
 // Turns the arrow and draws again.

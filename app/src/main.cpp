@@ -351,7 +351,7 @@ int main(int argc, char* argv[])
                                         QStringLiteral("Give build/building.blend the time of now, as a new build would, so the last "
                                                        "export dates from an older build. Only the file time changes. For checks only."));
     QCommandLineOption variationPreviewOption(QStringLiteral("variation-preview"),
-                                              QStringLiteral("Preview the project's seed in the Variation group of Properties. For checks only."));
+                                              QStringLiteral("Preview the project's seed in the Variation group of the inspector. For checks only."));
     parser.addOption(checkBuildOption);
     parser.addOption(touchBuildOption);
     parser.addOption(variationPreviewOption);
@@ -396,7 +396,7 @@ int main(int argc, char* argv[])
                                              QStringLiteral("Followed by an integration id and a file: does what its import button does with that file. For checks only."),
                                              QStringLiteral("id"));
     QCommandLineOption exportGroupsExpandedOption(QStringLiteral("export-groups-expanded"),
-                                                  QStringLiteral("Open every group in the Export window. For checks only."));
+                                                  QStringLiteral("Open every group on the Export page. For checks only."));
     QCommandLineOption lightToolOption(QStringLiteral("light-tool"), QStringLiteral("Activate the Light tool. For checks only."));
     QCommandLineOption addLightOption(QStringLiteral("add-light"),
                                       QStringLiteral("Place a light at x,y in metres on the shown floor, with an optional kind "
@@ -547,12 +547,12 @@ int main(int argc, char* argv[])
     parser.addOption(addGateOption);
     parser.addOption(projectFinishOption);
     QCommandLineOption exportLicensesOnOption(QStringLiteral("export-licenses-on"),
-                                              QStringLiteral("Tick the license report box of the Export window and open the window. For checks only."));
+                                              QStringLiteral("Tick the license report box and show the Export page. For checks only."));
     parser.addOption(exportLicensesOnOption);
     QCommandLineOption exportKitOnOption(QStringLiteral("export-kit-on"),
-                                         QStringLiteral("Tick the modular kit box of the Unreal Engine section of the Export window. For checks only."));
+                                         QStringLiteral("Tick the modular kit box of the Unreal Engine section of the Export page. For checks only."));
     QCommandLineOption exportGameplayOnOption(QStringLiteral("export-gameplay-on"),
-                                              QStringLiteral("Tick the gameplay data box of the Unreal Engine section and open the Export window. For checks only."));
+                                              QStringLiteral("Tick the gameplay data box of the Unreal Engine section and show the Export page. For checks only."));
     QCommandLineOption unrealFakeEditorOption(QStringLiteral("unreal-fake-editor"),
                                               QStringLiteral("Answer the Unreal Engine link's search as an open editor with this project, on this "
                                                              "computer only, and open the Export window. For checks only."),
@@ -673,7 +673,7 @@ int main(int argc, char* argv[])
                                                              "bottom panel on Problems."),
                                               QStringLiteral("name"));
     QCommandLineOption panelOption(QStringLiteral("panel"),
-                                   QStringLiteral("Open or close the side panel, without saving it: open or closed. For checks only."),
+                                   QStringLiteral("Open or close the inspector, without saving it: open or closed. Same as --inspector. For checks only."),
                                    QStringLiteral("state"));
     QCommandLineOption updateStateOption(QStringLiteral("update-state"),
                                          QStringLiteral("With --screenshot, show a made up update state: ") +

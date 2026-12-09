@@ -220,7 +220,7 @@ public:
     bool openToolWindow(const QString& name);
     ToolWindow* toolWindow(const QString& name) const;
     QStringList toolWindowNames() const;
-    // Opens or closes the side panel with the Properties. With remember, the settings keep the new state.
+    // Opens or closes the inspector. With remember, the settings keep the new state.
     void showSidePanel(bool open, bool remember);
     bool sidePanelOpen() const;
     // For checks only: the picture is of the window with this name instead of the main window.

@@ -882,7 +882,7 @@ void MainWindow::makeSidePanelToggle()
     showSidePanel(host_->settings().sidePanelOpen, false);
 }
 
-// Opens or closes the side panel; the plan takes the space. With remember, the settings keep the new state.
+// Opens or closes the inspector; the plan takes the space. With remember, the settings keep the new state.
 void MainWindow::showSidePanel(bool open, bool remember)
 {
     inspector_->setOpen(open);
@@ -893,7 +893,7 @@ void MainWindow::showSidePanel(bool open, bool remember)
         saveSidePanel();
 }
 
-// True while the side panel is shown.
+// True while the inspector is open.
 bool MainWindow::sidePanelOpen() const
 {
     return inspector_->isOpen();
@@ -909,7 +909,7 @@ void MainWindow::applySidePanelWidth()
     sideSplitter_->setSizes({std::max(0, total - width - sideSplitter_->handleWidth()), width});
 }
 
-// Writes whether the side panel is open and its width, except in screenshot mode.
+// Writes whether the inspector is open, its width and its tab, except in screenshot mode.
 void MainWindow::saveSidePanel()
 {
     if (screenshotMode_)
@@ -1204,12 +1204,12 @@ void MainWindow::buildMenus()
     cutAtFloorAction_->setCheckable(true);
     connect(cutAtFloorAction_, &QAction::toggled, this, [this]() { applyPreviewRoofOptions(); });
     sunAction_ = addMenuAction(titleBar_->viewMenu(), tr("Sun in 3&D"),
-                               tr("Turn the sun on or off. The sun and sky settings are in the side panel under Sun and sky"),
+                               tr("Turn the sun on or off. The sun and sky settings are on the Project tab of the inspector under Sun and sky"),
                                {});
     sunAction_->setCheckable(true);
     connect(sunAction_, &QAction::triggered, this, [this](bool on) { setLightingPart(true, on); });
     skyAction_ = addMenuAction(titleBar_->viewMenu(), tr("Sk&y light in 3D"),
-                               tr("Turn the even sky light on or off. The sun and sky settings are in the side panel under Sun and sky"),
+                               tr("Turn the even sky light on or off. The sun and sky settings are on the Project tab of the inspector under Sun and sky"),
                                {});
     skyAction_->setCheckable(true);
     connect(skyAction_, &QAction::triggered, this, [this](bool on) { setLightingPart(false, on); });
