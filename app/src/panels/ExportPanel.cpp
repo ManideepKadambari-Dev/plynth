@@ -343,6 +343,8 @@ ExportPanel::ExportPanel(QWidget* parent) : QWidget(parent)
     detailsScroll_->viewport()->setAutoFillBackground(false);
     detailsBody_ = new QWidget(body_);
     detailsBody_->setAutoFillBackground(false);
+    // The details take the inspector's width, so their fields never run past its edge.
+    detailsBody_->setSizePolicy(QSizePolicy::Ignored, detailsBody_->sizePolicy().verticalPolicy());
     detailsColumn_ = new QVBoxLayout(detailsBody_);
     detailsColumn_->setContentsMargins(0, 0, 0, 0);
     detailsColumn_->setSpacing(t.gapWide());

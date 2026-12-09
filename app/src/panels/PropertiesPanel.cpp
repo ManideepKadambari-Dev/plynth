@@ -273,6 +273,9 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     scroll_->setWidgetResizable(true);
     scroll_->setFrameShape(QFrame::NoFrame);
     scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // The pages take the inspector's width. Otherwise the widest page sets the width of every page and the
+    // fields run past the edge of a narrow inspector.
+    pages_->setSizePolicy(QSizePolicy::Ignored, pages_->sizePolicy().verticalPolicy());
     scroll_->setWidget(pages_);
     scroll_->setAutoFillBackground(false);
     scroll_->viewport()->setAutoFillBackground(false);
