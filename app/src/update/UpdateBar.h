@@ -9,8 +9,8 @@ namespace plynth::app {
 
 class UpdateController;
 
-// The notice under the title bar that a newer signed release is ready, with Update and Later. It shows only
-// while the controller says so, which never happens in a copy that is not installed.
+// The quiet notice line under the title bar that a newer signed release is ready, with Later and Update. It shows
+// only while the controller says so, which never happens in a copy that is not installed.
 class UpdateBar : public QWidget {
     Q_OBJECT
 public:
