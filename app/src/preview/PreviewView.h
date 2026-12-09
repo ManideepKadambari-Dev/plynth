@@ -12,15 +12,19 @@
 #include <string>
 #include <vector>
 
-class QLabel;
+class QFrame;
 class QToolButton;
 
 namespace plynth::app {
 
 class BackgroundTask;
+class EmptyState;
+class ProgressLine;
 
-// The 3D page: the built building in a ModelView, with the Top and Three quarter buttons in the top right
-// corner. When the graphics check failed it shows the reason and a link to the help page instead. View only.
+// The 3D page: the built building in a ModelView on the viewport colour, with floating groups of buttons over
+// it: the Top and Three quarter views at the top right, the selection views at the top left. While the build's
+// files are read and its parts load, a progress line floats at the bottom with the step, the part, the percent
+// and the time. When the graphics check failed it shows the reason and a link to the help page instead. View only.
 class PreviewView : public QWidget {
     Q_OBJECT
 public:
@@ -82,12 +86,19 @@ protected:
 private:
     void placeButtons();
     void showUnavailable(const QString& problem);
+    QFrame* floatingGroup();
+    void showLoadStep(const QString& step, int index, int percent);
+    void endLoadSteps();
     void loadFile(const plynth::Plan& plan);
     void partsRead(const QList<ModelView::Part>& parts);
     void applyFilter();
 
     ModelView* scene_ = nullptr;
-    QLabel* unavailable_ = nullptr;
+    EmptyState* unavailable_ = nullptr;
+    QFrame* views_ = nullptr;
+    QFrame* choices_ = nullptr;
+    QFrame* loading_ = nullptr;
+    ProgressLine* progress_ = nullptr;
     QToolButton* topButton_ = nullptr;
     QToolButton* angleButton_ = nullptr;
     QToolButton* frameButton_ = nullptr;

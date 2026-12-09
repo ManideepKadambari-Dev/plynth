@@ -415,9 +415,19 @@ void ModelView::setLoadingText(const QString& text)
     emit loadingTextChanged();
 }
 
+// Turns the scene's own loading note on or off.
+void ModelView::setLoadingNote(bool on)
+{
+    if (on == loadingNote_)
+        return;
+    loadingNote_ = on;
+    emit loadingNoteChanged();
+}
+
 // Shows which part loads now. The scene loads one part at a time so the window can draw between them.
 void ModelView::reportLoadProgress(int loaded, int total)
 {
+    emit loadProgress(loaded, total);
     if (total > 1 && loaded < total)
         setLoadingText(tr("Loading 3D preview, part %1 of %2").arg(loaded + 1).arg(total));
     else if (loaded < total)

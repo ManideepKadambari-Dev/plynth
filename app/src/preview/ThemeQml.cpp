@@ -58,4 +58,22 @@ int ThemeQml::sizeNormal() const { return Theme::instance().sizeNormal(); }
 // The base spacing unit in pixels.
 int ThemeQml::unit() const { return Theme::instance().unit(); }
 
+// The background of every 3D view.
+QColor ThemeQml::viewport() const { return Theme::instance().viewport3d(); }
+
+// The fill of notes floating over the scene.
+QColor ThemeQml::overlay() const { return Theme::instance().overlay(); }
+
+// The colour of a load that failed.
+QColor ThemeQml::danger() const { return Theme::instance().danger(); }
+
+// The corner of notes floating over the scene.
+int ThemeQml::radiusPill() const { return Theme::instance().radiusPill(); }
+
+// The size of the Small text role in pixels.
+int ThemeQml::sizeSmall() const { return Theme::instance().textStyle(TextRole::Small).pixelSize; }
+
+// The height of one control in pixels.
+int ThemeQml::controlHeight() const { return Theme::instance().controlHeight(); }
+
 }
