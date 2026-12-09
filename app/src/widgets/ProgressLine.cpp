@@ -38,8 +38,9 @@ ProgressLine::ProgressLine(QWidget* parent) : QWidget(parent)
     title_->hide();
     row->addWidget(title_);
 
-    step_ = new ElideLabel(this);
-    step_->setElideMode(Qt::ElideRight);
+    auto* step = new ElideLabel(this);
+    step->setElideMode(Qt::ElideRight);
+    step_ = step;
     t.setText(step_, TextRole::Body);
     Theme::setRole(step_, Role::Hint);
     step_->setToolTip(tr("What the work does now"));
