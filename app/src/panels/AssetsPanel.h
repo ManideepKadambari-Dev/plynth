@@ -28,6 +28,7 @@ class AssetStage;
 class EmptyState;
 class InspectorSection;
 class LibraryHost;
+class ProgressLine;
 
 // The Assets window: the title with Rescan and Import, search with room and category filters, the thumbnail
 // grid with a note when it is empty, and the details of the selected asset. It reads the catalog through LibraryHost and changes assets only with catalog calls.
@@ -79,6 +80,7 @@ private:
     void fillCategoryFilter();
     void fillGrid();
     void clearFilters();
+    void showRescan(bool running);
     void showDetails();
     void fitDetails();
     void fillMaterials(const plynth::AssetRecord& record, const std::vector<std::string>& names);
@@ -99,6 +101,7 @@ private:
     QComboBox* room_ = nullptr;
     QComboBox* category_ = nullptr;
     QPushButton* rescan_ = nullptr;
+    ProgressLine* rescanLine_ = nullptr; // shown in the top row while a rescan the user asked for runs
     QPushButton* import_ = nullptr;
     QStackedWidget* pages_ = nullptr;
     EmptyState* empty_ = nullptr; // shown while no library folder is set

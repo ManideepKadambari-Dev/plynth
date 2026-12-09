@@ -30,6 +30,7 @@ namespace plynth::app {
 class EmptyState;
 class InspectorSection;
 class LibraryHost;
+class ProgressLine;
 
 // The Materials window: the title with Rescan and Import, search with the group and class filters and the group
 // buttons, the thumbnail grid with a note when it is empty, and the details of the selected material. It
@@ -75,6 +76,7 @@ private:
     void fillClassFilter();
     void fillGrid();
     void clearFilters();
+    void showRescan(bool running);
     void showDetails();
     void fitDetails();
     void applyEdit(const plynth::MaterialEdit& edit);
@@ -97,6 +99,7 @@ private:
     QComboBox* group_ = nullptr;
     QComboBox* classFilter_ = nullptr;
     QPushButton* rescan_ = nullptr;
+    ProgressLine* rescanLine_ = nullptr; // shown in the top row while a rescan the user asked for runs
     QPushButton* addGroup_ = nullptr;
     QPushButton* renameGroup_ = nullptr;
     QPushButton* removeGroup_ = nullptr;

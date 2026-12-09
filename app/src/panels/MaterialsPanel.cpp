@@ -10,6 +10,7 @@
 #include "theme/Theme.h"
 #include "widgets/EmptyState.h"
 #include "widgets/InspectorSection.h"
+#include "widgets/ProgressLine.h"
 
 #include <plynth/core/catalog/AssetInfo.h>
 #include <plynth/core/ProjectFiles.h>
@@ -268,6 +269,10 @@ MaterialsPanel::MaterialsPanel(LibraryHost& host, QWidget* parent) : QWidget(par
     });
     connect(&host_, &LibraryHost::materialsChanged, this, &MaterialsPanel::refresh);
     connect(&host_, &LibraryHost::libraryChanged, this, &MaterialsPanel::refresh);
+    connect(&host_, &LibraryHost::rescanRunning, this, [this](bool materials, bool running) {
+        if (materials == true)
+            showRescan(running);
+    });
     refresh();
 }
 
@@ -287,7 +292,13 @@ void MaterialsPanel::buildControls(QVBoxLayout* column)
     countLabel_ = textLabel(QString(), TextRole::Small, controls_);
     countLabel_->setToolTip(tr("How many materials match the search and the group"));
     head->addWidget(countLabel_, 0, Qt::AlignBottom);
-    head->addStretch(1);
+    // The rescan shows its progress in the free part of this row, so nothing below it moves.
+    rescanLine_ = new ProgressLine(controls_);
+    QSizePolicy keep = rescanLine_->sizePolicy();
+    keep.setRetainSizeWhenHidden(true);
+    rescanLine_->setSizePolicy(keep);
+    rescanLine_->hide();
+    head->addWidget(rescanLine_, 1);
     rescan_ = new QPushButton(tr("Rescan"), controls_);
     Theme::setRole(rescan_, Role::Ghost);
     rescan_->setToolTip(tr("Read the materials folder again and update the index"));
@@ -868,6 +879,19 @@ void MaterialsPanel::fillGrid()
     }
     refreshing_ = false;
     showDetails();
+}
+
+// Shows or ends the progress of a rescan in the top row. Core reports no steps for a rescan, so the line names
+// the work and shows a moving bar and the time it has run.
+void MaterialsPanel::showRescan(bool running)
+{
+    if (running && rescanLine_->isHidden()) {
+        rescanLine_->start();
+        rescanLine_->setStep(tr("Reading the library folder"));
+    } else if (!running && !rescanLine_->isHidden()) {
+        rescanLine_->finish();
+    }
+    rescanLine_->setVisible(running);
 }
 
 // Empties the search box and sets both filters back to everything, then fills the grid again.

@@ -13,6 +13,7 @@
 #include "widgets/DialogFrame.h"
 #include "widgets/EmptyState.h"
 #include "widgets/InspectorSection.h"
+#include "widgets/ProgressLine.h"
 
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/catalog/AssetInfo.h>
@@ -261,6 +262,10 @@ AssetsPanel::AssetsPanel(LibraryHost& host, QWidget* parent) : QWidget(parent), 
     });
     connect(&host_, &LibraryHost::assetsChanged, this, &AssetsPanel::refresh);
     connect(&host_, &LibraryHost::libraryChanged, this, &AssetsPanel::refresh);
+    connect(&host_, &LibraryHost::rescanRunning, this, [this](bool materials, bool running) {
+        if (materials == false)
+            showRescan(running);
+    });
     connect(&host_, &LibraryHost::roomTypesChanged, this, &AssetsPanel::refresh);
     refresh();
 }
@@ -281,7 +286,13 @@ void AssetsPanel::buildControls(QVBoxLayout* column)
     countLabel_ = textLabel(QString(), TextRole::Small, controls_);
     countLabel_->setToolTip(tr("How many assets match the search and the filters"));
     head->addWidget(countLabel_, 0, Qt::AlignBottom);
-    head->addStretch(1);
+    // The rescan shows its progress in the free part of this row, so nothing below it moves.
+    rescanLine_ = new ProgressLine(controls_);
+    QSizePolicy keep = rescanLine_->sizePolicy();
+    keep.setRetainSizeWhenHidden(true);
+    rescanLine_->setSizePolicy(keep);
+    rescanLine_->hide();
+    head->addWidget(rescanLine_, 1);
     rescan_ = new QPushButton(tr("Rescan"), controls_);
     Theme::setRole(rescan_, Role::Ghost);
     rescan_->setToolTip(tr("Read the library folder again and update the index"));
@@ -671,6 +682,19 @@ void AssetsPanel::fillGrid()
     }
     refreshing_ = false;
     showDetails();
+}
+
+// Shows or ends the progress of a rescan in the top row. Core reports no steps for a rescan, so the line names
+// the work and shows a moving bar and the time it has run.
+void AssetsPanel::showRescan(bool running)
+{
+    if (running && rescanLine_->isHidden()) {
+        rescanLine_->start();
+        rescanLine_->setStep(tr("Reading the library folder"));
+    } else if (!running && !rescanLine_->isHidden()) {
+        rescanLine_->finish();
+    }
+    rescanLine_->setVisible(running);
 }
 
 // Empties the search box and sets both filters back to everything, then fills the grid again.

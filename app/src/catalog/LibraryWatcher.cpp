@@ -218,6 +218,8 @@ void LibraryWatcher::rescan(bool announce)
 {
     if (!host_.hasLibrary())
         return;
+    if (announce)
+        host_.noteRescan(false, true);
     if (rescanTask_->running()) {
         rescanAgain_ = true;
         rescanAnnounce_ = rescanAnnounce_ || announce;
@@ -229,6 +231,8 @@ void LibraryWatcher::rescan(bool announce)
     connect(
         rescanTask_, &BackgroundTask::finished, this,
         [this, paths, found, opened, announce](const QVariant&, bool) {
+            if (!(rescanAgain_ && rescanAnnounce_))
+                host_.noteRescan(false, false);
             if (*opened && host_.hasLibrary() && sameLibrary(paths, host_.paths()))
                 useRescan(*found, announce);
             if (rescanAgain_) {
@@ -278,6 +282,8 @@ void LibraryWatcher::rescanMaterials(bool announce)
 {
     if (!host_.hasLibrary() || host_.materialCatalog() == nullptr)
         return;
+    if (announce)
+        host_.noteRescan(true, true);
     if (materialsTask_->running()) {
         materialsAgain_ = true;
         materialsAnnounce_ = materialsAnnounce_ || announce;
@@ -292,6 +298,8 @@ void LibraryWatcher::rescanMaterials(bool announce)
     connect(
         materialsTask_, &BackgroundTask::finished, this,
         [this, paths, found, opened, announce](const QVariant&, bool) {
+            if (!(materialsAgain_ && materialsAnnounce_))
+                host_.noteRescan(true, false);
             if (*opened && host_.hasLibrary() && sameLibrary(paths, host_.paths()))
                 useMaterialsRescan(*found, announce);
             if (materialsAgain_) {
