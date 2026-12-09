@@ -258,7 +258,7 @@ void MaterialPicker::paintEvent(QPaintEvent*)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setBrush(t.panel());
-    p.setPen(QPen(t.line(), 1));
+    p.setPen(QPen(t.divider(), 1));
     p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), t.radius(), t.radius());
 }
 
@@ -280,7 +280,7 @@ QListWidget* MaterialPicker::addColumn(Kind kind)
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list->setStyleSheet(QStringLiteral("QListWidget { background: transparent; border: none; border-right: 1px solid %1; "
                                        "padding: %2px 0px; outline: none; }")
-                            .arg(t.line().name())
+                            .arg(t.divider().name())
                             .arg(t.unit()));
     list->setItemDelegate(new RowDelegate(list));
     list->setMouseTracking(true);

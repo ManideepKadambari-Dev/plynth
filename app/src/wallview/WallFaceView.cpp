@@ -144,7 +144,7 @@ void WallFaceView::paintFace(QPainter& painter)
     painter.drawRect(face);
 
     if (data_.hasSpan) {
-        painter.setBrush(t.line());
+        painter.setBrush(t.divider());
         const double a = std::clamp(data_.spanStart, 0.0, data_.length);
         const double b = std::clamp(data_.spanEnd, 0.0, data_.length);
         if (b < a) {
@@ -199,7 +199,7 @@ void WallFaceView::paintCladding(QPainter& painter)
         painter.setPen(Qt::NoPen);
         painter.setBrush(t.panel());
         painter.drawRect(box);
-        painter.setBrush(QBrush(t.line(), Qt::BDiagPattern));
+        painter.setBrush(QBrush(t.divider(), Qt::BDiagPattern));
         painter.drawRect(box);
         QPen pen(zone.selected || zone.problem ? t.signalAmber() : t.muted(), zone.selected ? 2.0 : 1.0);
         if (zone.problem && !zone.selected)

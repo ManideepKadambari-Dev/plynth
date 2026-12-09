@@ -91,7 +91,7 @@ OpeningAssetPicker::OpeningAssetPicker(LibraryHost& host, QWidget* parent) : QWi
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list_->setStyleSheet(QStringLiteral("QListWidget { background: transparent; border: none; border-right: 1px solid %1; "
                                         "padding: %2px 0px; outline: none; }")
-                             .arg(t.line().name())
+                             .arg(t.divider().name())
                              .arg(t.unit()));
     list_->setItemDelegate(new RowDelegate(list_));
     list_->setMouseTracking(true);
@@ -289,7 +289,7 @@ void OpeningAssetPicker::paintEvent(QPaintEvent*)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setBrush(t.panel());
-    p.setPen(QPen(t.line(), 1));
+    p.setPen(QPen(t.divider(), 1));
     p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), t.radius(), t.radius());
 }
 

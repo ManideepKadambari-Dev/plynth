@@ -251,7 +251,7 @@ SiteModeBar::SiteModeBar(QWidget* parent) : QWidget(parent)
                               "padding: %5px %6px; }"
                               "QPushButton:hover { border-color: %7; }"
                               "QPushButton:checked { background: %8; color: %9; border-color: %8; }")
-                              .arg(t.raised().name(), t.text().name(), t.line().name())
+                              .arg(t.raised().name(), t.text().name(), t.divider().name())
                               .arg(t.radius())
                               .arg(t.unit())
                               .arg(t.unit() * 3)
@@ -289,7 +289,7 @@ void SiteModeBar::paintEvent(QPaintEvent*)
     const Theme& t = Theme::instance();
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.setPen(QPen(t.line(), 1.0));
+    p.setPen(QPen(t.divider(), 1.0));
     p.setBrush(t.panel());
     p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), t.radius(), t.radius());
 }

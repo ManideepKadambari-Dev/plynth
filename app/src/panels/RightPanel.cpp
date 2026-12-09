@@ -67,7 +67,7 @@ void RightPanel::paintEvent(QPaintEvent*)
     const Theme& t = Theme::instance();
     QPainter p(this);
     p.fillRect(rect(), t.panel());
-    p.fillRect(QRect(0, 0, kBorderWidth, height()), t.line());
+    p.fillRect(QRect(0, 0, kBorderWidth, height()), t.divider());
 }
 
 }

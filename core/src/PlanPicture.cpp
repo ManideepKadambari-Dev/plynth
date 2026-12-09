@@ -31,7 +31,7 @@ namespace fs = std::filesystem;
 namespace {
 
 // Theme colours and opacities. Core cannot read the app's theme file, which is built into the app, so the few
-// it needs are copied here from app/resources/themes/drafting-dark.json. Keep them the same as that file.
+// it needs are copied here from app/resources/themes/ink-and-slate.json. Keep them the same as that file.
 struct Rgb {
     std::uint8_t r = 0;
     std::uint8_t g = 0;

@@ -403,7 +403,7 @@ void PlanCanvas::drawBackground(QPainter* painter, const QRectF& rect)
     painter->save();
     painter->resetTransform();
     painter->fillRect(sheet, t.raised());
-    painter->setPen(QPen(t.line(), 1));
+    painter->setPen(QPen(t.divider(), 1));
     painter->setBrush(Qt::NoBrush);
     painter->drawRect(sheet.adjusted(0, 0, -1, -1));
     painter->restore();
@@ -454,7 +454,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     if (gridStep_ > 0.0 && gridStep_ * zoom_ >= 8.0) {
         const QRectF img = imageRect();
         painter->setRenderHint(QPainter::Antialiasing, false);
-        QColor gridColor = t.line();
+        QColor gridColor = t.divider();
         gridColor.setAlpha(t.overlayAlpha());
         painter->setPen(QPen(gridColor, 0));
         for (double x = std::ceil(img.left() / gridStep_) * gridStep_; x <= img.right(); x += gridStep_)

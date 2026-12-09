@@ -59,7 +59,7 @@ void paintChip(QPainter& painter, const QPointF& centre, const QString& label, b
     const int pad = t.unit();
     QRectF chip(0, 0, metrics.horizontalAdvance(label) + pad * 2.0, metrics.height() + pad);
     chip.moveCenter(centre);
-    painter.setPen(QPen(selected ? t.signalAmber() : t.line(), 1.0));
+    painter.setPen(QPen(selected ? t.signalAmber() : t.divider(), 1.0));
     painter.setBrush(t.panel());
     painter.drawRoundedRect(chip, t.radius(), t.radius());
     painter.setFont(font);

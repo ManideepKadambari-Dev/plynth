@@ -47,7 +47,7 @@ std::unique_ptr<QApplication> startApplication()
     static char* argv[] = {name, nullptr};
     auto app = std::make_unique<QApplication>(argc, argv);
     // The same colors and lights as the 3D page, which reads them from the theme file the app loads at start.
-    Theme::instance().load(QStringLiteral(":/themes/drafting-dark.json"));
+    Theme::instance().load(QStringLiteral(":/themes/ink-and-slate.json"));
     return app;
 }
 

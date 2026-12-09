@@ -232,7 +232,7 @@ QWidget* MaterialImportScreen::buildSources()
                                               "border-radius: %3px; padding: %4px %5px; }"
                                               "QPushButton:hover { border-color: %2; }"
                                               "QPushButton:disabled { background: %6; color: %7; border-color: %6; }")
-                                   .arg(t.signalBlue().name(), t.onBlue().name())
+                                   .arg(t.signalBlue().name(), t.onAccent().name())
                                    .arg(t.radius())
                                    .arg(t.unit())
                                    .arg(t.unit() * 5)

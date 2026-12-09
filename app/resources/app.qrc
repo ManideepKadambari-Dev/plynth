@@ -2,7 +2,7 @@
     <qresource prefix="/">
         <file>logo.png</file>
         <file alias="qml/BuildScene.qml">../qml/BuildScene.qml</file>
-        <file>themes/drafting-dark.json</file>
+        <file>themes/ink-and-slate.json</file>
         <file>fonts/Inter-Regular.ttf</file>
         <file>fonts/Inter-Medium.ttf</file>
         <file>fonts/Inter-SemiBold.ttf</file>

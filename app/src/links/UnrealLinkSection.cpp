@@ -320,7 +320,7 @@ void UnrealLinkSection::addHeading()
     const Theme& t = Theme::instance();
     auto* rule = new QFrame(this);
     rule->setFixedHeight(1);
-    rule->setStyleSheet(QStringLiteral("background: %1;").arg(t.line().name()));
+    rule->setStyleSheet(QStringLiteral("background: %1;").arg(t.divider().name()));
     column_->addWidget(rule);
     auto* title = new QLabel(tr("Unreal Engine"), this);
     title->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
@@ -471,11 +471,11 @@ QPushButton* UnrealLinkSection::makeButton(QWidget* row, const QString& text, co
         button->setStyleSheet(QStringLiteral("QPushButton { background: %1; color: %2; border: 1px solid %1; "
                                              "border-radius: %3px; padding: %4px %5px; }"
                                              "QPushButton:disabled { background: %6; color: %7; border-color: %8; }")
-                                  .arg(t.signalBlue().name(), t.onBlue().name())
+                                  .arg(t.signalBlue().name(), t.onAccent().name())
                                   .arg(t.radius())
                                   .arg(t.unit())
                                   .arg(t.unit() * 5)
-                                  .arg(t.raised().name(), t.muted().name(), t.line().name()));
+                                  .arg(t.raised().name(), t.muted().name(), t.divider().name()));
     }
     row->layout()->addWidget(button);
     return button;

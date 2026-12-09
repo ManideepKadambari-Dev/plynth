@@ -53,7 +53,7 @@ BuildBar::BuildBar(QWidget* parent) : QWidget(parent)
     progress_->setStyleSheet(
         QStringLiteral("QProgressBar { background: %1; border: none; border-radius: %3px; }"
                        "QProgressBar::chunk { background: %2; border-radius: %3px; }")
-            .arg(t.line().name(), t.signalBlue().name())
+            .arg(t.divider().name(), t.signalBlue().name())
             .arg(t.unit() / 2));
     progress_->setToolTip(tr("How far the build has come"));
     progress_->hide();
@@ -86,11 +86,11 @@ BuildBar::BuildBar(QWidget* parent) : QWidget(parent)
     build_->setStyleSheet(QStringLiteral("QPushButton { background: %1; color: %2; border: 1px solid %1; "
                                          "border-radius: %3px; padding: %4px %5px; }"
                                          "QPushButton:disabled { background: %6; color: %7; border-color: %8; }")
-                              .arg(t.signalBlue().name(), t.onBlue().name())
+                              .arg(t.signalBlue().name(), t.onAccent().name())
                               .arg(t.radius())
                               .arg(t.unit())
                               .arg(t.unit() * 5)
-                              .arg(t.raised().name(), t.muted().name(), t.line().name()));
+                              .arg(t.raised().name(), t.muted().name(), t.divider().name()));
     build_->setToolTip(tr("Build the building in Blender (Ctrl+B)"));
 
     windows_ = new QWidget(this);
@@ -110,7 +110,7 @@ BuildBar::BuildBar(QWidget* parent) : QWidget(parent)
                                          "border-radius: %3px; padding: %4px %5px; }"
                                          "QPushButton:hover { color: %6; }"
                                          "QPushButton:checked { color: %6; border-color: %7; }")
-                              .arg(t.muted().name(), t.line().name())
+                              .arg(t.muted().name(), t.divider().name())
                               .arg(t.radius())
                               .arg(t.unit())
                               .arg(t.unit() * 3)
@@ -207,7 +207,7 @@ void BuildBar::paintEvent(QPaintEvent*)
     const Theme& t = Theme::instance();
     QPainter p(this);
     p.fillRect(rect(), t.panel());
-    p.fillRect(QRect(0, height() - 1, width(), 1), t.line());
+    p.fillRect(QRect(0, height() - 1, width(), 1), t.divider());
 }
 
 }

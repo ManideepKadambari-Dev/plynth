@@ -86,7 +86,7 @@ void ImportQueueView::rebuild()
         auto* row = new QFrame(this);
         row->setObjectName(QStringLiteral("queueRow"));
         row->setStyleSheet(QStringLiteral("QFrame#queueRow { background: %1; border: 1px solid %2; border-radius: %3px; }")
-                               .arg(t.raised().name(), t.line().name())
+                               .arg(t.raised().name(), t.divider().name())
                                .arg(t.radius()));
         auto* box = new QVBoxLayout(row);
         box->setContentsMargins(t.unit() * 2, t.unit() * 2, t.unit() * 2, t.unit() * 2);

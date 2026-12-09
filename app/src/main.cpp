@@ -1051,7 +1051,7 @@ int main(int argc, char* argv[])
     const bool checkMode = !parser.optionNames().isEmpty();
 
     plynth::app::Theme& theme = plynth::app::Theme::instance();
-    theme.load(QStringLiteral(":/themes/drafting-dark.json"));
+    theme.load(QStringLiteral(":/themes/ink-and-slate.json"));
     theme.loadBundledFonts();
     theme.apply();
 

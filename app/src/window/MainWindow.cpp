@@ -1450,7 +1450,7 @@ QImage MainWindow::grabPicture()
         p.fillRect(QRectF(QPointF(0, 0), whole), dim);
         const QRectF at(QPointF((whole.width() - shown.width()) / 2, (whole.height() - shown.height()) / 2), shown);
         p.drawImage(at, dialog);
-        p.setPen(t.line());
+        p.setPen(t.divider());
         p.drawRect(at.adjusted(0, 0, -1, -1));
     }
     if (QWidget* modal = QApplication::activeModalWidget(); modal != nullptr && turnAsked_) {
@@ -1464,7 +1464,7 @@ QImage MainWindow::grabPicture()
         p.fillRect(QRectF(QPointF(0, 0), whole), dim);
         const QRectF at(QPointF((whole.width() - shown.width()) / 2, (whole.height() - shown.height()) / 2), shown);
         p.drawImage(at, dialog);
-        p.setPen(t.line());
+        p.setPen(t.divider());
         p.drawRect(at.adjusted(0, 0, -1, -1));
     }
     if (QMenu* menu = floorTabs_->checkMenu(); menu != nullptr && menu->isVisible()) {

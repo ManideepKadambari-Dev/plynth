@@ -22,7 +22,7 @@ inline QPushButton* makeTabButton(const QString& text, const QString& tip, QWidg
                        "color: %2; padding: %3px %4px; border-radius: 0px; }"
                        "QPushButton:hover { color: %5; }"
                        "QPushButton:checked { color: %5; border-bottom-color: %6; }")
-            .arg(t.line().name(), t.muted().name())
+            .arg(t.divider().name(), t.muted().name())
             .arg(padVertical)
             .arg(padHorizontal)
             .arg(t.text().name(), t.signalBlue().name()));

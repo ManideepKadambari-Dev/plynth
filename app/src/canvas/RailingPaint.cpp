@@ -197,7 +197,7 @@ void paintRailing(QPainter& painter, const QPolygonF& line, const QPolygonF& poi
             side = QPointF((b.y() - a.y()) / length, -(b.x() - a.x()) / length);
         const double away = std::max(half, t.railingGlassGap() + width) + pad + chip.height() / 2.0;
         chip.moveCenter((a + b) / 2.0 + side * away);
-        painter.setPen(QPen(selected ? t.signalAmber() : t.line(), 1.0));
+        painter.setPen(QPen(selected ? t.signalAmber() : t.divider(), 1.0));
         painter.setBrush(t.panel());
         painter.drawRoundedRect(chip, t.radius(), t.radius());
         painter.setFont(font);

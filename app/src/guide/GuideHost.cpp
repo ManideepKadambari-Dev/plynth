@@ -22,12 +22,12 @@ plynth::guide::GuideStyle styleFromTheme()
     s.ground = t.ground();
     s.panel = t.panel();
     s.raised = t.raised();
-    s.line = t.line();
+    s.line = t.divider();
     s.text = t.text();
     s.muted = t.muted();
     s.blue = t.signalBlue();
     s.amber = t.signalAmber();
-    s.onBlue = t.onBlue();
+    s.onBlue = t.onAccent();
     s.uiFont = t.uiFont(t.sizeNormal());
     s.titleFont = t.uiFont(t.sizeLarge(), QFont::DemiBold);
     s.monoFont = t.monoFont(t.sizeNormal());

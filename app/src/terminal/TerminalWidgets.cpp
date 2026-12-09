@@ -37,7 +37,7 @@ void TerminalButton::paintEvent(QPaintEvent*)
     p.setRenderHint(QPainter::Antialiasing, true);
     const QRectF disc = QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5);
     p.setBrush(t.raised());
-    QColor border = t.line();
+    QColor border = t.divider();
     if (underMouse())
         border = t.muted();
     p.setPen(QPen(border, 1));
@@ -111,7 +111,7 @@ void TerminalPanel::paintEvent(QPaintEvent*)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setBrush(t.panel());
-    p.setPen(QPen(t.line(), 1));
+    p.setPen(QPen(t.divider(), 1));
     p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), t.radius(), t.radius());
 }
 

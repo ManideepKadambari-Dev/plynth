@@ -17,7 +17,7 @@ QColor ThemeQml::text() const { return Theme::instance().text(); }
 QColor ThemeQml::raised() const { return Theme::instance().raised(); }
 
 // The Line color, the border of a hint over the scene.
-QColor ThemeQml::line() const { return Theme::instance().line(); }
+QColor ThemeQml::line() const { return Theme::instance().divider(); }
 
 // The corner radius in pixels.
 int ThemeQml::radius() const { return Theme::instance().radius(); }

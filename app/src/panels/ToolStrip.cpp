@@ -45,7 +45,7 @@ void ToolButton::paintEvent(QPaintEvent*)
         p.setPen(Qt::NoPen);
         p.setBrush(t.signalBlue());
         p.drawRoundedRect(rect(), t.radius(), t.radius());
-        ink = t.onBlue();
+        ink = t.onAccent();
     } else if (hovered_ && isEnabled()) {
         p.setPen(Qt::NoPen);
         p.setBrush(t.raised());
@@ -379,7 +379,7 @@ void ToolStrip::paintEvent(QPaintEvent*)
     const Theme& t = Theme::instance();
     QPainter p(this);
     p.fillRect(rect(), t.panel());
-    p.fillRect(QRect(width() - kBorderWidth, 0, kBorderWidth, height()), t.line());
+    p.fillRect(QRect(width() - kBorderWidth, 0, kBorderWidth, height()), t.divider());
 }
 
 }

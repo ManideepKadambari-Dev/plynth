@@ -209,7 +209,7 @@ void IntegrationsPanel::buildCard(const plynth::Integration& integration)
     auto* frame = new QFrame(cards_->parentWidget());
     frame->setObjectName(QStringLiteral("integrationCard"));
     frame->setStyleSheet(QStringLiteral("QFrame#integrationCard { background: %1; border: 1px solid %2; border-radius: %3px; }")
-                             .arg(t.raised().name(), t.line().name())
+                             .arg(t.raised().name(), t.divider().name())
                              .arg(t.radius()));
     frame->setToolTip(plainToolTip(tr("%1: %2").arg(name, fromView(integration.description()))));
     auto* box = new QVBoxLayout(frame);
@@ -397,7 +397,7 @@ void IntegrationsPanel::showAdded(const QString& integrationId, const QString& t
     auto* row = new QFrame(parent);
     row->setObjectName(QStringLiteral("addedRow"));
     row->setStyleSheet(QStringLiteral("QFrame#addedRow { background: %1; border: 1px solid %2; border-radius: %3px; }")
-                           .arg(t.panel().name(), t.line().name())
+                           .arg(t.panel().name(), t.divider().name())
                            .arg(t.radius()));
     auto* line = new QHBoxLayout(row);
     line->setContentsMargins(t.unit() * 2, t.unit() * 2, t.unit() * 2, t.unit() * 2);

@@ -84,7 +84,7 @@ void makePrimary(QPushButton* button)
 {
     const Theme& t = Theme::instance();
     button->setStyleSheet(QStringLiteral("QPushButton { background: %1; color: %2; border-color: %1; }")
-                              .arg(t.signalBlue().name(), t.onBlue().name()));
+                              .arg(t.signalBlue().name(), t.onAccent().name()));
 }
 
 // Turns a core sentence into Qt text.
@@ -359,7 +359,7 @@ void SetupCheckDialog::addRow(const plynth::SetupItem& item)
     auto* row = new QFrame(rowsHost_);
     row->setObjectName(QStringLiteral("setupRow"));
     row->setStyleSheet(QStringLiteral("QFrame#setupRow { background: %1; border: 1px solid %2; border-radius: %3px; }")
-                           .arg(t.panel().name(), t.line().name())
+                           .arg(t.panel().name(), t.divider().name())
                            .arg(t.radius()));
     row->setToolTip(plainToolTip(fromCore(item.name)));
     auto* box = new QVBoxLayout(row);
@@ -487,7 +487,7 @@ void SetupCheckDialog::addDownloadPanel(QVBoxLayout* box, QWidget* row)
     auto* panel = new QFrame(row);
     panel->setObjectName(QStringLiteral("getBlender"));
     panel->setStyleSheet(QStringLiteral("QFrame#getBlender { background: %1; border: 1px solid %2; border-radius: %3px; }")
-                             .arg(t.ground().name(), t.line().name())
+                             .arg(t.ground().name(), t.divider().name())
                              .arg(t.radius()));
     auto* inner = new QVBoxLayout(panel);
     inner->setContentsMargins(t.unit() * 3, t.unit() * 3, t.unit() * 3, t.unit() * 3);
@@ -813,7 +813,7 @@ void SetupCheckDialog::addUpdateRow()
     auto* row = new QFrame(rowsHost_);
     row->setObjectName(QStringLiteral("setupRow"));
     row->setStyleSheet(QStringLiteral("QFrame#setupRow { background: %1; border: 1px solid %2; border-radius: %3px; }")
-                           .arg(t.panel().name(), t.line().name())
+                           .arg(t.panel().name(), t.divider().name())
                            .arg(t.radius()));
     auto* box = new QVBoxLayout(row);
     box->setContentsMargins(t.unit() * 3, t.unit() * 3, t.unit() * 3, t.unit() * 3);

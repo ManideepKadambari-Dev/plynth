@@ -190,7 +190,7 @@ QWidget* HomeScreen::buildSide()
     side->setFixedWidth(t.unit() * 80);
     side->setStyleSheet(QStringLiteral("QFrame { background: %1; border-right: 1px solid %2; }"
                                        "QLabel { border: none; background: transparent; }")
-                            .arg(t.panel().name(), t.line().name()));
+                            .arg(t.panel().name(), t.divider().name()));
     auto* column = new QVBoxLayout(side);
     column->setContentsMargins(t.unit() * 6, t.unit() * 6, t.unit() * 6, t.unit() * 5);
     column->setSpacing(t.unit() * 2);

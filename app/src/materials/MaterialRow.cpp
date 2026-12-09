@@ -55,14 +55,14 @@ void MaterialRow::paintEvent(QPaintEvent*)
     const bool enabled = isEnabled();
     const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     p.setBrush(t.raised());
-    p.setPen(QPen(hover_ && enabled ? t.muted() : t.line(), 1));
+    p.setPen(QPen(hover_ && enabled ? t.muted() : t.divider(), 1));
     p.drawRoundedRect(box, t.radius(), t.radius());
 
     const int pad = t.unit() * 2;
     const int swatch = t.materialSwatch();
     const QRect swatchRect(pad, (height() - swatch) / 2, swatch, swatch);
     p.setBrush(t.ground());
-    p.setPen(QPen(t.line(), 1));
+    p.setPen(QPen(t.divider(), 1));
     p.drawRoundedRect(QRectF(swatchRect).adjusted(0.5, 0.5, -0.5, -0.5), t.radius() / 2.0, t.radius() / 2.0);
     if (!swatch_.isNull()) {
         p.save();

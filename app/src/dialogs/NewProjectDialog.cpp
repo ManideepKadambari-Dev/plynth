@@ -130,7 +130,7 @@ void NewProjectDialog::paintEvent(QPaintEvent*)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.fillRect(rect(), t.ground());
-    p.setPen(t.line());
+    p.setPen(t.divider());
     p.setBrush(t.raised());
     p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), t.radius(), t.radius());
 }

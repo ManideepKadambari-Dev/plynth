@@ -114,7 +114,7 @@ PreviewView::PreviewView(QWidget* parent) : QWidget(parent)
     const QString style = QStringLiteral("QToolButton { background: %1; border: 1px solid %2; border-radius: %3px; }"
                                          "QToolButton:hover { border-color: %4; }"
                                          "QToolButton:checked { border-color: %5; }")
-                              .arg(t.raised().name(), t.line().name())
+                              .arg(t.raised().name(), t.divider().name())
                               .arg(t.radius())
                               .arg(t.muted().name(), t.signalBlue().name());
     auto makeButton = [&](bool top, const QString& tip) {
@@ -141,7 +141,7 @@ PreviewView::PreviewView(QWidget* parent) : QWidget(parent)
                                              "QToolButton:hover { border-color: %6; }"
                                              "QToolButton:checked { border-color: %7; }"
                                              "QToolButton:disabled { color: %6; }")
-                                  .arg(t.raised().name(), t.text().name(), t.line().name())
+                                  .arg(t.raised().name(), t.text().name(), t.divider().name())
                                   .arg(t.radius())
                                   .arg(t.unit() * 2)
                                   .arg(t.muted().name(), t.signalBlue().name());

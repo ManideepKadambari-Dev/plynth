@@ -42,7 +42,7 @@ void Compass::paintEvent(QPaintEvent*)
     const double radius = std::min(width(), height()) / 2.0 - 1.0;
     QColor fill = t.panel();
     fill.setAlpha(210);
-    p.setPen(QPen(t.line(), 1.0));
+    p.setPen(QPen(t.divider(), 1.0));
     p.setBrush(fill);
     p.drawEllipse(centre, radius, radius);
 

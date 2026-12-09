@@ -127,7 +127,7 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
         eye->setIconSize(QSize(iconSide, iconSide));
         eye->setStyleSheet(QStringLiteral("QPushButton { background: transparent; border: none; border-radius: %1px; }"
                                           "QPushButton:hover { background: %2; }")
-                               .arg(t.unit()).arg(t.line().name()));
+                               .arg(t.unit()).arg(t.divider().name()));
         connect(eye, &QPushButton::clicked, this, [this, id]() {
             setFloorHidden(id, !hidden_.contains(id));
         });
@@ -295,7 +295,7 @@ void FloorTabs::paintEvent(QPaintEvent*)
     const Theme& t = Theme::instance();
     QPainter p(this);
     p.fillRect(rect(), t.panel());
-    p.fillRect(QRect(0, 0, width(), 1), t.line());
+    p.fillRect(QRect(0, 0, width(), 1), t.divider());
 }
 
 }

@@ -77,7 +77,7 @@ void UpdateBar::paintEvent(QPaintEvent*)
     const Theme& t = Theme::instance();
     QPainter p(this);
     p.fillRect(rect(), t.panel());
-    p.fillRect(QRect(0, height() - kBorderWidth, width(), kBorderWidth), t.line());
+    p.fillRect(QRect(0, height() - kBorderWidth, width(), kBorderWidth), t.divider());
     p.fillRect(QRect(0, 0, kEdgeWidth, height()), t.signalBlue());
 }
 

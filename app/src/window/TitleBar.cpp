@@ -64,7 +64,7 @@ void TitleButton::paintEvent(QPaintEvent*)
 
     const bool lit = hovered_ || underMouse() || pressedLook_ || isDown();
     if (lit)
-        p.fillRect(rect(), kind_ == Kind::Close ? t.line() : t.raised());
+        p.fillRect(rect(), kind_ == Kind::Close ? t.divider() : t.raised());
 
     const qreal ratio = devicePixelRatioF();
     QPen pen(t.text());
@@ -218,7 +218,7 @@ void TitleBar::paintEvent(QPaintEvent*)
     const Theme& t = Theme::instance();
     QPainter p(this);
     p.fillRect(rect(), t.panel());
-    p.setPen(t.line());
+    p.setPen(t.divider());
     p.drawLine(0, height() - 1, width(), height() - 1);
 
     const int left = (menuBar_ ? menuBar_->geometry().right() : logo_->geometry().right()) + t.unit() * 4;
