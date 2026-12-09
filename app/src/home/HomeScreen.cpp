@@ -130,12 +130,12 @@ ElideLabel* cardLabel(const QString& text, TextRole role, QWidget* parent)
     return label;
 }
 
-// A button in a style role that Enter presses when it has the keyboard.
+// A button in a style role. It never takes the look of a dialog's default button; the page presses it on Enter.
 QPushButton* roleButton(const QString& text, Role role, const QString& tip, QWidget* parent)
 {
     auto* button = new QPushButton(text, parent);
     Theme::setRole(button, role);
-    button->setAutoDefault(true);
+    button->setAutoDefault(false);
     button->setToolTip(tip);
     return button;
 }
@@ -416,14 +416,20 @@ void HomeScreen::paintEvent(QPaintEvent*)
     p.fillRect(rect(), Theme::instance().ground());
 }
 
-// Enter on the page itself starts a new project, the main action. A field or button that has the keyboard
-// handles its own Enter first.
+// Enter presses the button that has the keyboard. With the keyboard on nothing in particular it starts a new
+// project, the main action. The search box keeps its own Enter.
 void HomeScreen::keyPressEvent(QKeyEvent* event)
 {
-    const bool enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
-    if (enter && qobject_cast<QLineEdit*>(focusWidget()) == nullptr) {
-        emit newProjectRequested();
-        return;
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+        QWidget* at = focusWidget();
+        if (auto* button = qobject_cast<QAbstractButton*>(at)) {
+            button->click();
+            return;
+        }
+        if (qobject_cast<QLineEdit*>(at) == nullptr) {
+            emit newProjectRequested();
+            return;
+        }
     }
     QWidget::keyPressEvent(event);
 }
@@ -602,7 +608,7 @@ QWidget* HomeScreen::buildSide()
     Theme::setRole(projectsLink_, Role::Link);
     projectsLink_->setFont(t.font(TextRole::Mono));
     projectsLink_->setCursor(Qt::PointingHandCursor);
-    projectsLink_->setAutoDefault(true);
+    projectsLink_->setAutoDefault(false);
     connect(projectsLink_, &QPushButton::clicked, this, [this]() {
         QDesktopServices::openUrl(QUrl::fromLocalFile(host_.projectsFolder()));
     });
@@ -980,7 +986,7 @@ void HomeScreen::fillRecent()
                                     none ? tr("Projects you open or save show up here.") : tr("No project matches the search."),
                                     recentBody_);
         QPushButton* action = note->setAction(none ? tr("New project") : tr("Clear search"), Role::Secondary);
-        action->setAutoDefault(true);
+        action->setAutoDefault(false);
         if (none) {
             action->setToolTip(tr("Name a new project, choose where it goes and create it (Ctrl+N)"));
             connect(action, &QPushButton::clicked, this, &HomeScreen::newProjectRequested);
