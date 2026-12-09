@@ -58,6 +58,16 @@ std::string toCore(const QString& text)
     return std::string(bytes.constData(), static_cast<std::size_t>(bytes.size()));
 }
 
+// A search snippet without the Markdown marks for bold, code and list items, as a reader sees the text.
+QString plainSnippet(QString text)
+{
+    text.remove(QStringLiteral("**"));
+    text.remove(QLatin1Char('`'));
+    if (text.startsWith(QStringLiteral("- ")))
+        text.remove(0, 2);
+    return text.trimmed();
+}
+
 // A quiet button with its tooltip.
 QPushButton* navButton(const QString& text, const QString& tip, QWidget* parent)
 {
@@ -539,7 +549,7 @@ void HelpWindow::runSearch()
         auto* item = new QListWidgetItem(where, results_);
         item->setData(Qt::UserRole, fromCore(hit.page));
         item->setData(Qt::UserRole + 1, fromCore(hit.anchor));
-        item->setData(kSnippetRole, fromCore(hit.snippet));
+        item->setData(kSnippetRole, plainSnippet(fromCore(hit.snippet)));
         item->setToolTip(tr("Open %1 at this place").arg(fromCore(hit.title)));
     }
     results_->setVisible(!hits.empty());
