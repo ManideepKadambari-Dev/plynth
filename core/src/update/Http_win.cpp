@@ -7,9 +7,13 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <mutex>
 #include <optional>
+#include <string_view>
+#include <system_error>
 
 namespace plynth::update_detail {
 
@@ -141,13 +145,19 @@ struct Canceller {
     }
 };
 
+// The seconds of a limit as text, at least 1.
+std::string secondsText(std::chrono::milliseconds limit)
+{
+    return std::to_string(std::max<long long>(1, (limit.count() + 500) / 1000));
+}
+
 // The plain reason for a WinHTTP error.
-Status networkError(DWORD error, const UpdateEnvironment& env)
+Status networkError(DWORD error, std::chrono::milliseconds stallLimit)
 {
     switch (error) {
     case ERROR_WINHTTP_TIMEOUT:
-        return fail(ErrorCode::NetworkFailed, "The release server stopped answering for " +
-                                                  std::to_string(env.stallLimit.count() / 1000) + " seconds.");
+        return fail(ErrorCode::NetworkFailed, "The release server stopped answering for " + secondsText(stallLimit) +
+                                                  " seconds.");
     case ERROR_WINHTTP_SECURE_FAILURE:
         return fail(ErrorCode::NetworkFailed, "The release server's certificate was refused.");
     case ERROR_WINHTTP_NAME_NOT_RESOLVED:
@@ -186,13 +196,47 @@ std::wstring locationHeader(HINTERNET request)
     return value;
 }
 
+// Reads a whole number at the start of text and moves past it. Empty when there is none.
+std::optional<long long> takeNumber(std::string_view& text)
+{
+    long long value = 0;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec != std::errc{} || value < 0) return std::nullopt;
+    text.remove_prefix(static_cast<std::size_t>(end - text.data()));
+    return value;
+}
+
+// Reads the first byte of the Content-Range header of a resumed answer, in the form "bytes first-last/length"
+// or "bytes first-last/*". Empty when it is missing or in another form.
+std::optional<long long> contentRangeStart(HINTERNET request)
+{
+    wchar_t text[128] = {};
+    DWORD size = sizeof text - sizeof(wchar_t);
+    if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_RANGE, WINHTTP_HEADER_NAME_BY_INDEX, text, &size,
+                             WINHTTP_NO_HEADER_INDEX)) {
+        return std::nullopt;
+    }
+    const std::string value = narrow(std::wstring_view(text, size / sizeof(wchar_t)));
+    std::string_view rest = value;
+    if (rest.rfind("bytes ", 0) != 0) return std::nullopt;
+    rest.remove_prefix(6);
+    const auto first = takeNumber(rest);
+    if (!first || rest.empty() || rest.front() != '-') return std::nullopt;
+    rest.remove_prefix(1);
+    const auto last = takeNumber(rest);
+    if (!last || *last < *first || rest.empty() || rest.front() != '/') return std::nullopt;
+    rest.remove_prefix(1);
+    if (rest != "*" && (!takeNumber(rest) || !rest.empty())) return std::nullopt;
+    return first;
+}
+
 // Opens the WinHTTP session with the rules every request shares.
-HINTERNET openSession(const UpdateEnvironment& env)
+HINTERNET openSession(const UpdateEnvironment& env, std::chrono::milliseconds stallLimit)
 {
     const DWORD access = env.useSystemProxy ? WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY : WINHTTP_ACCESS_TYPE_NO_PROXY;
     HINTERNET session = WinHttpOpen(L"Plynth", access, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) return nullptr;
-    const int limit = static_cast<int>(env.stallLimit.count());
+    const int limit = static_cast<int>(stallLimit.count());
     WinHttpSetTimeouts(session, limit, limit, limit, limit);
     // The wait for the response headers has its own limit, 90 seconds unless set.
     DWORD responseLimit = static_cast<DWORD>(limit);
@@ -237,7 +281,8 @@ std::string resolveLocation(const std::wstring& location, const Target& from)
 const std::vector<std::string>& defaultAllowedHosts()
 {
     static const std::vector<std::string> hosts{"api.github.com", "github.com", "objects.githubusercontent.com",
-                                                "release-assets.githubusercontent.com"};
+                                                "release-assets.githubusercontent.com",
+                                                "pub-caedf9e5942e4ab1a2b305de23b4a221.r2.dev"};
     return hosts;
 }
 
@@ -248,10 +293,10 @@ long long httpConnectionCount()
 }
 
 // Sends a GET, following at most kMaxRedirects redirects to allowed hosts, and streams the body to sink.
-HttpResult httpGet(const HttpRequest& request, const HttpSink& sink, const std::function<void(long long)>& onLength,
-                   std::stop_token stop)
+HttpResult httpGet(const HttpRequest& request, const HttpSink& sink, const HttpStart& onStart, std::stop_token stop)
 {
     const UpdateEnvironment& env = environment();
+    const std::chrono::milliseconds stallLimit = request.stallLimit.count() > 0 ? request.stallLimit : env.stallLimit;
     HttpResult result;
     Canceller canceller;
     std::stop_callback onStop(stop, [&canceller] { canceller.stop(); });
@@ -264,12 +309,13 @@ HttpResult httpGet(const HttpRequest& request, const HttpSink& sink, const std::
         result.status = fail(ErrorCode::NetworkFailed, why);
         return result;
     }
-    Handle session{openSession(env)};
+    Handle session{openSession(env, stallLimit)};
     if (!session.value) {
-        result.status = networkError(GetLastError(), env);
+        result.status = networkError(GetLastError(), stallLimit);
         return result;
     }
-    const std::wstring headers = L"Accept: " + widen(request.accept) + L"\r\n";
+    std::wstring headers = L"Accept: " + widen(request.accept) + L"\r\n";
+    if (request.from > 0) headers += L"Range: bytes=" + std::to_wstring(request.from) + L"-\r\n";
 
     for (int redirects = 0;; ++redirects) {
         if (canceller.wasStopped()) {
@@ -278,14 +324,14 @@ HttpResult httpGet(const HttpRequest& request, const HttpSink& sink, const std::
         }
         Handle connection{WinHttpConnect(session.value, target->host.c_str(), target->port, 0)};
         if (!connection.value) {
-            result.status = networkError(GetLastError(), env);
+            result.status = networkError(GetLastError(), stallLimit);
             return result;
         }
         HINTERNET handle = WinHttpOpenRequest(connection.value, L"GET", target->path.c_str(), nullptr,
                                               WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                               target->secure ? WINHTTP_FLAG_SECURE : 0);
         if (!handle) {
-            result.status = networkError(GetLastError(), env);
+            result.status = networkError(GetLastError(), stallLimit);
             return result;
         }
         restrictRequest(handle);
@@ -301,7 +347,7 @@ HttpResult httpGet(const HttpRequest& request, const HttpSink& sink, const std::
         // Every failure below is a cancel when a stop came, since the stop closed the request.
         auto failed = [&](DWORD error) {
             result.status = canceller.wasStopped() ? fail(ErrorCode::Cancelled, "The update was stopped.")
-                                                   : networkError(error, env);
+                                                   : networkError(error, stallLimit);
             return result;
         };
         ++connections;
@@ -339,9 +385,19 @@ HttpResult httpGet(const HttpRequest& request, const HttpSink& sink, const std::
             }
             continue;
         }
-        if (code != 200) {
+        const bool resumed = code == 206 && request.from > 0;
+        if (code != 200 && !resumed) {
             result.status = fail(ErrorCode::NetworkFailed, "The release server answered " + std::to_string(code) + ".");
             return result;
+        }
+        long long from = 0;
+        if (resumed) {
+            const auto start = contentRangeStart(handle);
+            if (!start || *start != request.from) {
+                result.status = fail(ErrorCode::NetworkFailed, "The release server resumed the download at the wrong place.");
+                return result;
+            }
+            from = request.from;
         }
 
         const auto length = numberHeader(handle, WINHTTP_QUERY_CONTENT_LENGTH);
@@ -349,7 +405,12 @@ HttpResult httpGet(const HttpRequest& request, const HttpSink& sink, const std::
             result.status = fail(ErrorCode::NetworkFailed, "The answer of the release server is too big.");
             return result;
         }
-        if (onLength) onLength(length ? static_cast<long long>(*length) : 0);
+        if (onStart) {
+            if (Status s = onStart(from, length ? static_cast<long long>(*length) : 0); !s.ok()) {
+                result.status = std::move(s);
+                return result;
+            }
+        }
 
         std::string buffer(64 * 1024, '\0');
         for (;;) {

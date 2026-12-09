@@ -61,6 +61,10 @@ public:
     bool hasInstaller() const { return installer_.has_value() || (canned_ && total_ > 0 && done_ == total_); }
     // The size of the installer, 0 until the download knows it.
     long long downloadSize() const { return total_; }
+    // The download speed in bytes per second, 0 until known.
+    long long downloadSpeed() const { return speed_; }
+    // Where the installer is coming from, "the Cloudflare mirror" or "GitHub", empty until the download starts.
+    QString downloadSource() const { return source_; }
     // True while the notice under the title bar should show: a check at start found an offer and Later was not pressed.
     bool noticeShown() const { return noticeShown_; }
 
@@ -93,7 +97,7 @@ private:
     void runCheck(bool byHand, bool thenDownload);
     void checkDone(int generation, const plynth::UpdateCheck& check);
     void startDownload();
-    void downloadProgress(int generation, long long done, long long total);
+    void downloadProgress(int generation, const plynth::UpdateProgress& step);
     void downloadDone(int generation, std::shared_ptr<plynth::UpdateDownload> download);
     QString refusal() const;
     void setState(State state, const QString& message = QString());
@@ -109,6 +113,8 @@ private:
     QString cannedCurrent_;
     long long done_ = 0;
     long long total_ = 0;
+    long long speed_ = 0;
+    QString source_;
     bool noticeShown_ = false;
     bool byHand_ = false;
     bool thenDownload_ = false;

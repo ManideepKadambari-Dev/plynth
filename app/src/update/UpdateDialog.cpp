@@ -5,6 +5,7 @@
 
 #include <plynth/core/Update.h>
 
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -27,6 +28,14 @@ constexpr double kMegabyte = 1024.0 * 1024.0;
 QString megabytes(long long bytes)
 {
     return QString::number(static_cast<double>(bytes) / kMegabyte, 'f', 1);
+}
+
+// A download speed in MB/s with one decimal, or in whole KB/s below one MB/s.
+QString speedText(long long bytesPerSecond)
+{
+    if (bytesPerSecond >= 1024 * 1024)
+        return QCoreApplication::translate("UpdateDialog", "%1 MB/s").arg(megabytes(bytesPerSecond));
+    return QCoreApplication::translate("UpdateDialog", "%1 KB/s").arg(std::max<long long>(1, bytesPerSecond / 1024));
 }
 
 // Makes a wrapped plain text label with a font and a color.
@@ -227,14 +236,20 @@ void UpdateDialog::refresh()
     bar_->setVisible(showBar);
     progress_->setVisible(showBar);
     if (showBar) {
+        QString text;
         if (total > 0) {
             bar_->setRange(0, 1000);
             bar_->setValue(static_cast<int>(std::min<long long>(1000, updates_.downloaded() * 1000 / total)));
-            progress_->setText(tr("%1 of %2 MB").arg(megabytes(updates_.downloaded()), megabytes(total)));
+            text = tr("%1 of %2 MB").arg(megabytes(updates_.downloaded()), megabytes(total));
         } else {
             bar_->setRange(0, 0);
-            progress_->setText(tr("%1 MB").arg(megabytes(updates_.downloaded())));
+            text = tr("%1 MB").arg(megabytes(updates_.downloaded()));
         }
+        if (updates_.downloadSpeed() > 0)
+            text += QStringLiteral("    ") + speedText(updates_.downloadSpeed());
+        if (!updates_.downloadSource().isEmpty())
+            text += tr("    from %1").arg(updates_.downloadSource());
+        progress_->setText(text);
     }
     note_->setVisible(showNote);
     problem_->setText(problem);

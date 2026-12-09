@@ -13,7 +13,8 @@
 
 namespace plynth {
 
-// Updating an installed Plynth from GitHub Releases. Only an installed release checks or updates. Every other
+// Updating an installed Plynth from GitHub Releases, with the installer fetched from a mirror of the releases
+// first and from GitHub when the mirror fails. Only an installed release checks or updates. Every other
 // copy makes no request and changes nothing. A release is offered only when its installer was signed with a
 // key built into this program, its signed version is higher than this one, and it is not below the highest
 // signed version seen before. Nothing updates without being asked: the caller asks, then this code downloads,
@@ -68,8 +69,9 @@ struct UpdateCheck {
     std::vector<UpdateWarning> warnings;
 };
 
-// Asks GitHub for the list of releases and returns the newest one that may be installed. Blocks, so the app
-// calls it from a worker thread.
+// Asks GitHub for the list of releases and returns the newest one that may be installed. When GitHub cannot be
+// reached, the mirror's note of the newest release is used instead. Blocks, so the app calls it from a worker
+// thread.
 UpdateCheck checkForUpdate(std::stop_token = {});
 
 namespace update_detail {
@@ -104,6 +106,22 @@ private:
     long long size_ = 0;
 };
 
+// Where the installer is being downloaded from.
+enum class UpdateSource { Mirror, GitHub };
+
+// The stable lower case name of a source: "mirror" or "github".
+std::string_view updateSourceName(UpdateSource source);
+
+// How far a download has come. total is 0 while not known. bytesPerSecond is the speed over the last few
+// seconds. host is the name of the server asked, such as github.com.
+struct UpdateProgress {
+    long long done = 0;
+    long long total = 0;
+    long long bytesPerSecond = 0;
+    UpdateSource source = UpdateSource::GitHub;
+    std::string host;
+};
+
 // The answer of a download. status is ok with an installer, or UpdateNotInstalled, UpdateNotAvailable,
 // SignatureInvalid, NetworkFailed, CannotWrite (disk full or folder refused) or Cancelled, with no installer.
 struct UpdateDownload {
@@ -111,9 +129,12 @@ struct UpdateDownload {
     std::optional<VerifiedInstaller> installer;
 };
 
-// Downloads the installer of an offer, checking the offer again first. progress, when given, is called on the
-// calling thread with the bytes so far and the total (0 when not known yet). Blocks.
-UpdateDownload downloadUpdate(const UpdateOffer&, const std::function<void(long long done, long long total)>& = {},
+// Downloads the installer of an offer, checking the offer again first. The mirror is asked first, then GitHub.
+// A cut download resumes where it stopped; a host that sends nothing for a while, or starts very slowly, is left
+// for the other one, and a few attempts are made in all. progress, when given, is called on the calling thread.
+// The installer is checked against its signature last, whatever host it came from, and deleted when it fails.
+// Blocks.
+UpdateDownload downloadUpdate(const UpdateOffer&, const std::function<void(const UpdateProgress&)>& = {},
                               std::stop_token = {}); // checks the offer again
 
 // A reason the update cannot start now. Codes:

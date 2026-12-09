@@ -65,9 +65,11 @@ TEST_CASE("a verified installer is kept locked under its own name", "[update][do
     server.publish(key, "0.2.0", bytes);
 
     long long lastDone = -1, lastTotal = -1;
-    UpdateDownload download = downloadUpdate(offerFrom("0.2.0"), [&](long long done, long long total) {
-        lastDone = done;
-        lastTotal = total;
+    UpdateDownload download = downloadUpdate(offerFrom("0.2.0"), [&](const UpdateProgress& step) {
+        lastDone = step.done;
+        lastTotal = step.total;
+        CHECK(step.source == UpdateSource::GitHub);
+        CHECK(step.host == "127.0.0.1");
     });
     plynth::test::requireOk(download.status);
     REQUIRE(download.installer);
@@ -186,8 +188,8 @@ TEST_CASE("an interrupted, too big or cancelled download leaves nothing", "[upda
     SECTION("cancelled") {
         const ScopedUpdateEnvironment env(limits);
         std::stop_source stop;
-        const UpdateDownload download = downloadUpdate(offerFrom("0.2.0"), [&](long long done, long long) {
-            if (done > 0) stop.request_stop();
+        const UpdateDownload download = downloadUpdate(offerFrom("0.2.0"), [&](const UpdateProgress& step) {
+            if (step.done > 0) stop.request_stop();
         }, stop.get_token());
         CHECK(download.status.code == ErrorCode::Cancelled);
         CHECK(entries(updates).empty());
