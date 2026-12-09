@@ -3,6 +3,7 @@
 #include "theme/Theme.h"
 
 #include <QAction>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
@@ -126,19 +127,19 @@ TitleBar::TitleBar(QWidget* parent, bool withMenus)
     setAutoFillBackground(false);
 
     auto* layout = new QHBoxLayout(this);
-    layout->setContentsMargins(t.unit() * 3, 0, 0, 0);
+    layout->setContentsMargins(t.gap(), 0, 0, 0);
     layout->setSpacing(0);
 
     logo_ = new QLabel(this);
     updateLogo();
     logo_->setToolTip(tr("Plynth"));
     layout->addWidget(logo_);
-    layout->addSpacing(t.unit() * 2);
+    layout->addSpacing(t.gapTight());
 
     if (withMenus) {
         menuBar_ = new QMenuBar(this);
         menuBar_->setNativeMenuBar(false);
-        menuBar_->setFont(t.uiFont(t.sizeNormal()));
+        menuBar_->setFont(t.font(TextRole::Body));
         fileMenu_ = menuBar_->addMenu(tr("&File"));
         editMenu_ = menuBar_->addMenu(tr("&Edit"));
         viewMenu_ = menuBar_->addMenu(tr("&View"));
@@ -194,6 +195,13 @@ void TitleBar::setProjectName(const QString& name)
     update();
 }
 
+// Sets the save state shown after the name.
+void TitleBar::setSaveState(const QString& state)
+{
+    saveState_ = state;
+    update();
+}
+
 // Switches the maximize button between its maximize and restore icon and tooltip.
 void TitleBar::setMaximized(bool maximized)
 {
@@ -212,25 +220,42 @@ TitleBar::Hit TitleBar::hitTest(const QPoint& localPos) const
     return Hit::Client;
 }
 
-// Paints the Panel background, a bottom line and the project name centred in the bar.
+// Paints the Panel background, a bottom line and the project name with its save state centred in the bar.
 void TitleBar::paintEvent(QPaintEvent*)
 {
     const Theme& t = Theme::instance();
     QPainter p(this);
     p.fillRect(rect(), t.panel());
-    p.setPen(t.divider());
-    p.drawLine(0, height() - 1, width(), height() - 1);
+    p.fillRect(QRect(0, height() - 1, width(), 1), t.divider());
 
-    const int left = (menuBar_ ? menuBar_->geometry().right() : logo_->geometry().right()) + t.unit() * 4;
-    const int right = minimizeButton_->geometry().left() - t.unit() * 4;
+    const int left = (menuBar_ ? menuBar_->geometry().right() : logo_->geometry().right()) + t.gapWide();
+    const int right = minimizeButton_->geometry().left() - t.gapWide();
     const int half = qMin(width() / 2 - left, right - width() / 2);
     if (half <= 0)
         return;
-    const QRect box(width() / 2 - half, 0, half * 2, height() - 1);
-    p.setFont(t.uiFont(t.sizeNormal()));
-    p.setPen(t.muted());
-    p.drawText(box, Qt::AlignCenter,
-               p.fontMetrics().elidedText(projectName_, Qt::ElideRight, box.width()));
+    const QFont nameFont = t.font(TextRole::Label);
+    const QFont stateFont = t.font(TextRole::Small);
+    const QFontMetrics nameMetrics(nameFont);
+    const QFontMetrics stateMetrics(stateFont);
+    const QString& state = saveState_;
+    const int stateWidth = state.isEmpty() ? 0 : stateMetrics.horizontalAdvance(state) + t.gapTight();
+    const int room = half * 2;
+    // The name gives way first, so the save state stays readable; with too little room only the name shows.
+    const bool showState = stateWidth > 0 && room > stateWidth + nameMetrics.horizontalAdvance(QStringLiteral("..."));
+    const QString name = nameMetrics.elidedText(projectName_, Qt::ElideRight, room - (showState ? stateWidth : 0));
+    const int nameWidth = nameMetrics.horizontalAdvance(name);
+    const int total = nameWidth + (showState ? stateWidth : 0);
+    const int x = width() / 2 - total / 2;
+    const QRect line(x, 0, total, height() - 1);
+    p.setFont(nameFont);
+    p.setPen(t.text());
+    p.drawText(QRect(line.left(), line.top(), nameWidth, line.height()), Qt::AlignLeft | Qt::AlignVCenter, name);
+    if (showState) {
+        p.setFont(stateFont);
+        p.setPen(t.muted());
+        p.drawText(QRect(line.left() + nameWidth + t.gapTight(), line.top(), stateWidth, line.height()),
+                   Qt::AlignLeft | Qt::AlignVCenter, state);
+    }
 }
 
 // Starts a window move when the empty bar is dragged.

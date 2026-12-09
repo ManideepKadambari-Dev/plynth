@@ -53,6 +53,8 @@ public:
     TitleButton* maximizeButton() const { return maximizeButton_; }
 
     void setProjectName(const QString& name);
+    // The save state shown small after the name, such as "Saved", "Edited" or "Read only". Empty shows none.
+    void setSaveState(const QString& state);
     void setMaximized(bool maximized);
 
     Hit hitTest(const QPoint& localPos) const;
@@ -83,6 +85,7 @@ private:
     TitleButton* maximizeButton_ = nullptr;
     TitleButton* closeButton_ = nullptr;
     QString projectName_;
+    QString saveState_;
 };
 
 }

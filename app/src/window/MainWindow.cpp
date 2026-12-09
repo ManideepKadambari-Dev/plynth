@@ -2262,8 +2262,8 @@ void MainWindow::updateActions()
     setImageAction_->setEnabled(editable);
 }
 
-// Shows the project name in the title bar, with a star while there are unsaved changes. With no project open,
-// only "Plynth" shows.
+// Shows the project name in the title bar with its save state, and in the window title with a star while there are
+// unsaved changes. With no project open, only "Plynth" shows.
 void MainWindow::updateTitle()
 {
     bool anyImage = false;
@@ -2271,13 +2271,17 @@ void MainWindow::updateTitle()
         anyImage = anyImage || floor.image.has_value();
     if (!doc_.hasFolder() && !doc_.isModified() && !anyImage) {
         titleBar_->setProjectName(QStringLiteral("Plynth"));
+        titleBar_->setSaveState(QString());
         setWindowTitle(QStringLiteral("Plynth"));
         return;
     }
     const QString name = projectName();
-    const QString shown = doc_.isModified() ? name + QStringLiteral(" *") : name;
-    titleBar_->setProjectName(shown);
-    setWindowTitle(QStringLiteral("Plynth - ") + shown);
+    titleBar_->setProjectName(name);
+    titleBar_->setSaveState(doc_.isReadOnly()    ? tr("Read only")
+                            : doc_.isModified()  ? tr("Edited")
+                            : doc_.hasFolder()   ? tr("Saved")
+                                                 : tr("Not saved"));
+    setWindowTitle(QStringLiteral("Plynth - ") + (doc_.isModified() ? name + QStringLiteral(" *") : name));
 }
 
 // Reacts to a document change: image, title, menu state and the app state file.
@@ -3412,6 +3416,7 @@ void MainWindow::updateReadOnlyUi()
     banner_->setVisible(readOnly);
     canvas_->setDimmed(readOnly);
     updateActions();
+    updateTitle();
     tools_->refreshAvailability();
     panel_->refresh();
 }
