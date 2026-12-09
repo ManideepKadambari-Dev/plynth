@@ -265,6 +265,34 @@ add_executable(plynth WIN32
     src/terminal/TerminalWidgets.cpp
     src/theme/Theme.h
     src/theme/Theme.cpp
+    src/theme/Icons.h
+    src/theme/Icons.cpp
+    src/widgets/Card.h
+    src/widgets/Card.cpp
+    src/widgets/DialogFrame.h
+    src/widgets/DialogFrame.cpp
+    src/widgets/EmptyState.h
+    src/widgets/EmptyState.cpp
+    src/widgets/InspectorSection.h
+    src/widgets/InspectorSection.cpp
+    src/widgets/Motion.h
+    src/widgets/Motion.cpp
+    src/widgets/ProgressLine.h
+    src/widgets/ProgressLine.cpp
+    src/widgets/SegmentedTabs.h
+    src/widgets/SegmentedTabs.cpp
+    src/widgets/SideMenu.h
+    src/widgets/SideMenu.cpp
+    src/widgets/StateChip.h
+    src/widgets/StateChip.cpp
+    src/rail/ToolRail.h
+    src/rail/ToolRail.cpp
+    src/inspector/Inspector.h
+    src/inspector/Inspector.cpp
+    src/bottom/BottomPanel.h
+    src/bottom/BottomPanel.cpp
+    src/export/ExportPage.h
+    src/export/ExportPage.cpp
     src/wallview/WallFaceView.h
     src/wallview/WallFaceView.cpp
     src/wallview/WallView.h
@@ -302,6 +330,8 @@ add_executable(plynth WIN32
     src/window/WorkerThreads.h
     src/window/TaskStrip.h
     src/window/TaskStrip.cpp
+    src/window/TopBar.h
+    src/window/TopBar.cpp
     resources/app.qrc
     resources/plynth.rc
 )
