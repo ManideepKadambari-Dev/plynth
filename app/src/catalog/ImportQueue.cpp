@@ -299,16 +299,22 @@ void ImportQueue::onProgress(int id, const plynth::ImportProgress& progress)
     case plynth::ImportStage::Preparing:
         item->stage = tr("Preparing");
         item->percent = 2;
+        item->stepIndex = 0;
+        item->stepCount = 0;
         break;
     case plynth::ImportStage::Blender: {
         const plynth::BlenderProgress& b = progress.blender;
         item->stage = b.message.empty() ? tr("Blender is working") : fromCore(b.message);
         item->percent = b.count > 0 ? 5 + 90 * std::clamp(b.index, 0, b.count) / b.count : 5;
+        item->stepIndex = b.count > 0 ? std::clamp(b.index, 0, b.count) : 0;
+        item->stepCount = std::max(0, b.count);
         break;
     }
     case plynth::ImportStage::Saving:
         item->stage = tr("Saving");
         item->percent = 96;
+        item->stepIndex = 0;
+        item->stepCount = 0;
         break;
     case plynth::ImportStage::Done:
         item->percent = 100;

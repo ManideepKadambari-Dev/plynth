@@ -46,7 +46,8 @@ void MaterialRow::leaveEvent(QEvent* event)
     QAbstractButton::leaveEvent(event);
 }
 
-// Paints a Raised box with a Line border, the swatch, the name and the note.
+// Paints a raised box with a hairline, bright under the pointer and in the focus colour when it has the
+// keyboard, then the swatch, the name and the note.
 void MaterialRow::paintEvent(QPaintEvent*)
 {
     const Theme& t = Theme::instance();
@@ -54,16 +55,22 @@ void MaterialRow::paintEvent(QPaintEvent*)
     p.setRenderHint(QPainter::Antialiasing, true);
     const bool enabled = isEnabled();
     const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    p.setBrush(t.raised());
-    p.setPen(QPen(hover_ && enabled ? t.muted() : t.divider(), 1));
-    p.drawRoundedRect(box, t.radius(), t.radius());
+    p.setBrush(hover_ && enabled ? t.hover() : t.raised());
+    if (hasFocus() && enabled) {
+        const qreal ring = t.focusRing();
+        p.setPen(QPen(t.focus(), ring));
+        p.drawRoundedRect(QRectF(rect()).adjusted(ring / 2, ring / 2, -ring / 2, -ring / 2), t.radiusControl(), t.radiusControl());
+    } else {
+        p.setPen(QPen(hover_ && enabled ? t.muted() : t.divider(), 1));
+        p.drawRoundedRect(box, t.radiusControl(), t.radiusControl());
+    }
 
     const int pad = t.unit() * 2;
     const int swatch = t.materialSwatch();
     const QRect swatchRect(pad, (height() - swatch) / 2, swatch, swatch);
     p.setBrush(t.ground());
     p.setPen(QPen(t.divider(), 1));
-    p.drawRoundedRect(QRectF(swatchRect).adjusted(0.5, 0.5, -0.5, -0.5), t.radius() / 2.0, t.radius() / 2.0);
+    p.drawRoundedRect(QRectF(swatchRect).adjusted(0.5, 0.5, -0.5, -0.5), t.radiusControl() / 2.0, t.radiusControl() / 2.0);
     if (!swatch_.isNull()) {
         p.save();
         p.setClipRect(swatchRect.adjusted(1, 1, -1, -1));
@@ -74,14 +81,14 @@ void MaterialRow::paintEvent(QPaintEvent*)
     const int textLeft = swatchRect.right() + pad + 1;
     const int textWidth = qMax(0, width() - textLeft - pad);
     const bool second = !note_.isEmpty() || !warning_.isEmpty();
-    const QColor nameColor = enabled ? t.text() : t.muted();
-    p.setFont(t.uiFont(t.sizeNormal()));
+    const QColor nameColor = enabled ? t.text() : t.disabled();
+    p.setFont(t.font(TextRole::Body));
     p.setPen(nameColor);
     const QRect nameRect(textLeft, second ? t.unit() : 0, textWidth, second ? t.unit() * 5 : height());
     p.drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter, p.fontMetrics().elidedText(name_, Qt::ElideRight, textWidth));
     if (second) {
-        p.setFont(t.uiFont(t.sizeSmall()));
-        p.setPen(warning_.isEmpty() ? t.muted() : t.signalAmber());
+        p.setFont(t.font(TextRole::Small));
+        p.setPen(warning_.isEmpty() ? t.muted() : t.warning());
         const QString text = warning_.isEmpty() ? note_ : warning_;
         p.drawText(QRect(textLeft, t.unit() * 6, textWidth, t.unit() * 4), Qt::AlignLeft | Qt::AlignVCenter,
                    p.fontMetrics().elidedText(text, Qt::ElideRight, textWidth));

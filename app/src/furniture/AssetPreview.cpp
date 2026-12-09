@@ -1,6 +1,7 @@
 #include "AssetPreview.h"
 
 #include "preview/AssetStage.h"
+#include "catalog/CatalogLook.h"
 #include "theme/Theme.h"
 
 #include <QImageReader>
@@ -31,8 +32,8 @@ AssetPreview::AssetPreview(QWidget* parent) : QWidget(parent)
 
     hint_ = new QLabel(tr("Hover an asset to see it."), this);
     hint_->setWordWrap(true);
-    hint_->setFont(t.uiFont(t.sizeNormal()));
-    hint_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(hint_, TextRole::Body);
+    Theme::setRole(hint_, Role::Hint);
     column->addWidget(hint_);
 
     body_ = new QWidget(this);
@@ -42,31 +43,31 @@ AssetPreview::AssetPreview(QWidget* parent) : QWidget(parent)
 
     stage_ = new AssetStage(false, t.thumbnailLarge(), body_);
     thumb_ = stage_->thumbnail();
-    thumb_->setFont(t.uiFont(t.sizeNormal()));
     box->addWidget(stage_, 0, Qt::AlignHCenter);
 
     name_ = new QLabel(body_);
     name_->setTextFormat(Qt::PlainText);
-    name_->setFont(t.uiFont(t.sizeLarge(), QFont::DemiBold));
+    t.setText(name_, TextRole::Heading);
     name_->setWordWrap(true);
     box->addWidget(name_);
 
     size_ = new QLabel(body_);
-    size_->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(size_, TextRole::Mono);
+    size_->setToolTip(tr("Width, depth and height in metres"));
     box->addWidget(size_);
 
     categories_ = new QLabel(body_);
     categories_->setTextFormat(Qt::PlainText);
-    categories_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(categories_, TextRole::Small);
     categories_->setWordWrap(true);
-    categories_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    categories_->setToolTip(tr("The categories the asset belongs to"));
     box->addWidget(categories_);
 
     license_ = new QLabel(body_);
     license_->setTextFormat(Qt::PlainText);
-    license_->setFont(t.uiFont(t.sizeSmall()));
+    t.setText(license_, TextRole::Small);
     license_->setWordWrap(true);
-    license_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    license_->setToolTip(tr("The license the asset came with"));
     box->addWidget(license_);
     box->addStretch(1);
 
@@ -86,21 +87,13 @@ void AssetPreview::showAsset(const plynth::AssetRecord& record, const QStringLis
     if (record.state != plynth::AssetState::Broken && record.thumbnail == plynth::ThumbnailState::Ok)
         pixmap = loadPixmap(QString::fromStdWString(record.thumbFile.wstring()), t.thumbnailLarge(), devicePixelRatioF());
     if (!pixmap.isNull()) {
-        thumb_->setText(QString());
-        thumb_->setStyleSheet(QStringLiteral("background: %1;").arg(t.ground().name()));
+        showPictureState(thumb_, QString(), Tone::Neutral);
         thumb_->setPixmap(pixmap);
     } else {
-        QString text = tr("Rendering");
-        QColor color = t.muted();
-        if (record.state == plynth::AssetState::Broken || record.thumbnail != plynth::ThumbnailState::Missing) {
-            text = record.state == plynth::AssetState::Broken ? tr("Broken") : tr("Render failed");
-            color = t.signalAmber();
-        }
-        thumb_->setPixmap(QPixmap());
-        thumb_->setText(text);
-        thumb_->setStyleSheet(QStringLiteral("background: %1; color: %2; border-radius: %3px;")
-                                  .arg(t.raised().name(), color.name())
-                                  .arg(t.radius()));
+        const bool failed = record.state == plynth::AssetState::Broken || record.thumbnail != plynth::ThumbnailState::Missing;
+        showPictureState(thumb_,
+                         !failed ? tr("Rendering") : record.state == plynth::AssetState::Broken ? tr("Broken") : tr("Render failed"),
+                         failed ? Tone::Danger : Tone::Neutral);
     }
     stage_->showModel(record);
     name_->setText(fromCore(record.name));

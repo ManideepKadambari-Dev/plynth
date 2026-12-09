@@ -197,16 +197,22 @@ void MaterialImportQueue::onProgress(int id, const plynth::ImportProgress& progr
     case plynth::ImportStage::Preparing:
         found->stage = tr("Preparing");
         found->percent = 2;
+        found->stepIndex = 0;
+        found->stepCount = 0;
         break;
     case plynth::ImportStage::Blender: {
         const plynth::BlenderProgress& b = progress.blender;
         found->stage = b.message.empty() ? tr("Blender is working") : fromCore(b.message);
         found->percent = b.count > 0 ? 5 + 90 * std::clamp(b.index, 0, b.count) / b.count : 5;
+        found->stepIndex = b.count > 0 ? std::clamp(b.index, 0, b.count) : 0;
+        found->stepCount = std::max(0, b.count);
         break;
     }
     case plynth::ImportStage::Saving:
         found->stage = tr("Saving");
         found->percent = 96;
+        found->stepIndex = 0;
+        found->stepCount = 0;
         break;
     case plynth::ImportStage::Done:
         found->percent = 100;

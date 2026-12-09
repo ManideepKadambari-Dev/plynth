@@ -1,13 +1,19 @@
 #include "AssetsPanel.h"
 
+#include "catalog/CatalogLook.h"
 #include "catalog/LibraryHost.h"
 #include "furniture/AssetPreview.h"
 #include "preview/AssetStage.h"
 #include "theme/ElideLabel.h"
+#include "theme/Icons.h"
 #include "theme/PaneFit.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
 #include "theme/WheelGuard.h"
+#include "widgets/DialogFrame.h"
+#include "widgets/EmptyState.h"
+#include "widgets/InspectorSection.h"
+#include "widgets/ProgressLine.h"
 
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/catalog/AssetInfo.h>
@@ -20,8 +26,6 @@
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDialog>
-#include <QDialogButtonBox>
-#include <QFormLayout>
 #include <QDrag>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -33,7 +37,6 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
-#include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
@@ -115,14 +118,17 @@ class TileDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
 
-    // The cell size: the picture square plus two text lines.
+    // The cell size: the picture square with room round it, plus the name and the size line.
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override
     {
         const Theme& t = Theme::instance();
-        return QSize(t.thumbnailTile() + t.unit() * 6, t.thumbnailTile() + t.unit() * 12);
+        return QSize(t.thumbnailTile() + 2 * t.gapTight(),
+                     t.thumbnailTile() + 3 * t.gapTight() + t.textStyle(TextRole::Label).lineHeight +
+                         t.textStyle(TextRole::Mono).lineHeight);
     }
 
-    // Paints the tile with the Signal blue outline when selected.
+    // Paints the tile: a soft fill under the pointer, the selection fill and the amber outline on the chosen
+    // one, the picture or the reason there is none, then the name and the size.
     void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
         const Theme& t = Theme::instance();
@@ -130,55 +136,48 @@ public:
         p->setRenderHint(QPainter::Antialiasing, true);
         const int tile = t.thumbnailTile();
         const QRect cell = option.rect;
-        const QRect image(cell.left() + (cell.width() - tile) / 2, cell.top() + t.unit(), tile, tile);
+        const bool selected = option.state & QStyle::State_Selected;
+        paintTileBack(p, cell, selected, option.state & QStyle::State_MouseOver);
+        const QRect image(cell.left() + (cell.width() - tile) / 2, cell.top() + t.gapTight(), tile, tile);
         const QString state = index.data(kStateRole).toString();
         if (state.isEmpty()) {
             const QPixmap pixmap = index.data(kPixmapRole).value<QPixmap>();
             const QSizeF logical = QSizeF(pixmap.size()) / pixmap.devicePixelRatio();
-            p->fillRect(image, t.ground());
+            p->setPen(Qt::NoPen);
+            p->setBrush(t.ground());
+            p->drawRoundedRect(image, t.radiusControl(), t.radiusControl());
             p->drawPixmap(QPointF(image.left() + (tile - logical.width()) / 2.0,
                                   image.top() + (tile - logical.height()) / 2.0),
                           pixmap);
         } else {
             p->setPen(Qt::NoPen);
             p->setBrush(t.raised());
-            p->drawRoundedRect(image, t.radius(), t.radius());
+            p->drawRoundedRect(image, t.radiusControl(), t.radiusControl());
             p->setPen(index.data(kStateColorRole).value<QColor>());
-            p->setFont(t.uiFont(t.sizeNormal()));
+            p->setFont(t.font(TextRole::Label));
             p->drawText(image, Qt::AlignCenter | Qt::TextWordWrap, state);
         }
-        const bool selected = option.state & QStyle::State_Selected;
+        const qreal edge = selected ? qreal(t.focusRing()) : 1.0;
         p->setBrush(Qt::NoBrush);
-        p->setPen(QPen(selected ? t.signalAmber() : t.divider(), selected ? 2 : 1));
-        p->drawRoundedRect(QRectF(image).adjusted(0.5, 0.5, -0.5, -0.5), t.radius(), t.radius());
+        p->setPen(QPen(selected ? t.signalAmber() : t.divider(), edge));
+        p->drawRoundedRect(QRectF(image).adjusted(edge / 2, edge / 2, -edge / 2, -edge / 2), t.radiusControl(),
+                           t.radiusControl());
 
-        const QRect nameRect(cell.left() + t.unit(), image.bottom() + t.unit() * 2, cell.width() - t.unit() * 2,
-                             t.unit() * 5);
+        const int nameHeight = t.textStyle(TextRole::Label).lineHeight;
+        const QRect nameRect(image.left(), image.bottom() + 1 + t.gapTight(), tile, nameHeight);
         p->setPen(t.text());
-        p->setFont(t.uiFont(t.sizeNormal()));
+        p->setFont(t.font(TextRole::Label));
         p->drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter,
                     p->fontMetrics().elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideRight,
                                                 nameRect.width()));
         p->setPen(t.muted());
-        p->setFont(t.monoFont(t.sizeSmall()));
-        p->drawText(nameRect.translated(0, t.unit() * 5), Qt::AlignLeft | Qt::AlignVCenter,
-                    p->fontMetrics().elidedText(index.data(kSizeRole).toString(), Qt::ElideRight,
-                                                nameRect.width()));
+        p->setFont(t.font(TextRole::Mono));
+        p->drawText(QRect(nameRect.left(), nameRect.bottom() + 1, tile, t.textStyle(TextRole::Mono).lineHeight),
+                    Qt::AlignLeft | Qt::AlignVCenter,
+                    p->fontMetrics().elidedText(index.data(kSizeRole).toString(), Qt::ElideRight, tile));
         p->restore();
     }
 };
-
-// Makes a muted small label.
-QLabel* mutedLabel(const QString& text, QWidget* parent)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(parent);
-    label->setTextFormat(Qt::PlainText);
-    label->setText(text);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    return label;
-}
 
 }
 
@@ -189,30 +188,16 @@ AssetsPanel::AssetsPanel(LibraryHost& host, QWidget* parent) : QWidget(parent), 
     setAcceptDrops(true);
 
     auto* column = new QVBoxLayout(this);
-    column->setContentsMargins(t.unit() * 4, t.unit() * 3, t.unit() * 4, t.unit() * 3);
-    column->setSpacing(t.unit() * 2);
+    column->setContentsMargins(t.sectionGap(), t.gapWide(), t.sectionGap(), t.gapWide());
+    column->setSpacing(t.gap());
     buildControls(column);
 
     pages_ = new QStackedWidget(this);
-    auto* empty = new QWidget(pages_);
-    auto* emptyColumn = new QVBoxLayout(empty);
-    emptyColumn->setContentsMargins(0, t.unit() * 6, 0, 0);
-    emptyColumn->setSpacing(t.unit() * 3);
-    // The empty state sits in the middle of the window, not in its top left corner.
-    emptyColumn->addStretch(1);
-    emptyText_ = new QLabel(empty);
-    emptyText_->setTextFormat(Qt::PlainText);
-    emptyText_->setWordWrap(true);
-    emptyText_->setAlignment(Qt::AlignHCenter);
-    emptyText_->setFont(t.uiFont(t.sizeNormal()));
-    emptyText_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    emptyColumn->addWidget(emptyText_);
-    auto* setup = new QPushButton(tr("Open setup check"), empty);
+    empty_ = new EmptyState("folder", tr("No library folder is set."), pages_);
+    QPushButton* setup = empty_->setAction(tr("Open setup check"), Role::Primary);
     setup->setToolTip(tr("Open the setup check to choose or create the library folder"));
     connect(setup, &QPushButton::clicked, this, &AssetsPanel::setupRequested);
-    emptyColumn->addWidget(setup, 0, Qt::AlignHCenter);
-    emptyColumn->addStretch(2);
-    pages_->addWidget(empty);
+    pages_->addWidget(empty_);
 
     // The grid takes the width of the window and grows with it; the details of the selected asset sit on its right.
     splitter_ = new QSplitter(Qt::Horizontal, pages_);
@@ -221,13 +206,11 @@ AssetsPanel::AssetsPanel(LibraryHost& host, QWidget* parent) : QWidget(parent), 
     top_ = new QWidget(splitter_);
     topLayout_ = new QVBoxLayout(top_);
     topLayout_->setContentsMargins(0, 0, 0, 0);
-    topLayout_->setSpacing(t.unit() * 2);
-    countLabel_ = mutedLabel(QString(), top_);
-    countLabel_->setToolTip(tr("How many assets match the search and the filters"));
-    topLayout_->addWidget(countLabel_);
+    topLayout_->setSpacing(t.gapTight());
 
     model_ = new AssetModel(this);
-    grid_ = new QListView(top_);
+    gridPages_ = new QStackedWidget(top_);
+    grid_ = new QListView(gridPages_);
     grid_->setModel(model_);
     grid_->setViewMode(QListView::IconMode);
     grid_->setResizeMode(QListView::Adjust);
@@ -241,12 +224,22 @@ AssetsPanel::AssetsPanel(LibraryHost& host, QWidget* parent) : QWidget(parent), 
     grid_->setDefaultDropAction(Qt::CopyAction);
     grid_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     grid_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    grid_->setFrameShape(QFrame::NoFrame);
-    grid_->setStyleSheet(QStringLiteral("QListView { background: transparent; }"));
+    grid_->setMouseTracking(true);
+    grid_->viewport()->setAttribute(Qt::WA_Hover, true);
     grid_->setItemDelegate(new TileDelegate(grid_));
     grid_->setToolTip(tr("The assets in the library. Click one to see and edit its details"));
     grid_->setMinimumHeight(t.thumbnailTile() + t.unit() * 14);
-    topLayout_->addWidget(grid_, 1);
+    gridPages_->addWidget(grid_);
+    gridEmpty_ = new EmptyState("assets", tr("No assets yet. Import a model, or drop model files on this window."), gridPages_);
+    gridEmptyAction_ = gridEmpty_->setAction(tr("Import"), Role::Secondary);
+    connect(gridEmptyAction_, &QPushButton::clicked, this, [this]() {
+        if (gridEmptyFiltered_)
+            clearFilters();
+        else
+            emit importRequested();
+    });
+    gridPages_->addWidget(gridEmpty_);
+    topLayout_->addWidget(gridPages_, 1);
     splitter_->addWidget(top_);
 
     buildDetails();
@@ -269,40 +262,68 @@ AssetsPanel::AssetsPanel(LibraryHost& host, QWidget* parent) : QWidget(parent), 
     });
     connect(&host_, &LibraryHost::assetsChanged, this, &AssetsPanel::refresh);
     connect(&host_, &LibraryHost::libraryChanged, this, &AssetsPanel::refresh);
+    connect(&host_, &LibraryHost::rescanRunning, this, [this](bool materials, bool running) {
+        if (materials == false)
+            showRescan(running);
+    });
     connect(&host_, &LibraryHost::roomTypesChanged, this, &AssetsPanel::refresh);
     refresh();
 }
 
-// Builds the search box, the two filters and the Rescan and Import buttons.
+// Builds the top of the window: the title with the count, Rescan and Import, then the search box and the two
+// filters on one row.
 void AssetsPanel::buildControls(QVBoxLayout* column)
 {
     const Theme& t = Theme::instance();
     controls_ = new QWidget(this);
     auto* box = new QVBoxLayout(controls_);
     box->setContentsMargins(0, 0, 0, 0);
-    box->setSpacing(t.unit() * 2);
+    box->setSpacing(t.gap());
 
+    auto* head = new QHBoxLayout();
+    head->setSpacing(t.gap());
+    head->addWidget(textLabel(tr("Assets"), TextRole::Title, controls_));
+    countLabel_ = textLabel(QString(), TextRole::Small, controls_);
+    countLabel_->setToolTip(tr("How many assets match the search and the filters"));
+    head->addWidget(countLabel_, 0, Qt::AlignBottom);
+    // The rescan shows its progress in the free part of this row, so nothing below it moves.
+    rescanLine_ = new ProgressLine(controls_);
+    QSizePolicy keep = rescanLine_->sizePolicy();
+    keep.setRetainSizeWhenHidden(true);
+    rescanLine_->setSizePolicy(keep);
+    rescanLine_->hide();
+    head->addWidget(rescanLine_, 1);
+    rescan_ = new QPushButton(tr("Rescan"), controls_);
+    Theme::setRole(rescan_, Role::Ghost);
+    rescan_->setToolTip(tr("Read the library folder again and update the index"));
+    connect(rescan_, &QPushButton::clicked, this, &AssetsPanel::rescanRequested);
+    import_ = new QPushButton(tr("Import"), controls_);
+    Theme::setRole(import_, Role::Primary);
+    import_->setToolTip(tr("Import arrives with the import queue"));
+    import_->setEnabled(false);
+    connect(import_, &QPushButton::clicked, this, &AssetsPanel::importRequested);
+    head->addWidget(rescan_);
+    head->addWidget(import_);
+    box->addLayout(head);
+
+    auto* filters = new QHBoxLayout();
+    filters->setSpacing(t.gapTight());
     search_ = new QLineEdit(controls_);
     search_->setPlaceholderText(tr("Search assets"));
     search_->setClearButtonEnabled(true);
-    search_->setFont(t.uiFont(t.sizeNormal()));
-    search_->setStyle(t.controlStyle());
+    search_->addAction(icon("search"), QLineEdit::LeadingPosition);
     search_->setToolTip(tr("Type part of a name, tag or category. The grid filters as you type"));
-    box->addWidget(search_);
+    filters->addWidget(search_, 2);
     searchTimer_ = new QTimer(this);
     searchTimer_->setSingleShot(true);
     searchTimer_->setInterval(kSearchDelayMs);
     connect(search_, &QLineEdit::textChanged, searchTimer_, qOverload<>(&QTimer::start));
     connect(searchTimer_, &QTimer::timeout, this, &AssetsPanel::fillGrid);
 
-    auto* filters = new QHBoxLayout();
-    filters->setSpacing(t.unit() * 2);
     room_ = new QComboBox(controls_);
-    room_->setFont(t.uiFont(t.sizeNormal()));
     room_->setStyle(t.controlStyle());
     room_->setToolTip(tr("Show only the assets that belong in this kind of room"));
     category_ = new QComboBox(controls_);
-    category_->setFont(t.uiFont(t.sizeNormal()));
     category_->setStyle(t.controlStyle());
     category_->setToolTip(tr("Show only one category, or the assets that have no category yet"));
     room_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -315,37 +336,21 @@ void AssetsPanel::buildControls(QVBoxLayout* column)
         fillGrid();
     });
     connect(category_, &QComboBox::activated, this, &AssetsPanel::fillGrid);
-
-    auto* buttons = new QHBoxLayout();
-    buttons->setSpacing(t.unit() * 2);
-    rescan_ = new QPushButton(tr("Rescan"), controls_);
-    rescan_->setToolTip(tr("Read the library folder again and update the index"));
-    connect(rescan_, &QPushButton::clicked, this, &AssetsPanel::rescanRequested);
-    import_ = new QPushButton(tr("Import"), controls_);
-    import_->setDefault(true);
-    import_->setToolTip(tr("Import arrives with the import queue"));
-    import_->setEnabled(false);
-    connect(import_, &QPushButton::clicked, this, &AssetsPanel::importRequested);
-    buttons->addWidget(rescan_);
-    buttons->addStretch(1);
-    buttons->addWidget(import_);
-    box->addLayout(buttons);
     column->addWidget(controls_);
 }
 
-// Builds the details area for the selected asset.
+// Builds the details area for the selected asset: the picture, the name, the facts in mono, then the fields on
+// one label grid, the categories, the materials and the buttons in their fixed places.
 void AssetsPanel::buildDetails()
 {
     const Theme& t = Theme::instance();
     detailsScroll_ = new QScrollArea(splitter_);
     detailsScroll_->setWidgetResizable(true);
-    detailsScroll_->setFrameShape(QFrame::NoFrame);
-    detailsScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    detailsScroll_->setStyleSheet(QStringLiteral("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"));
+    plainPane(detailsScroll_);
     auto* body = new QWidget();
     auto* box = new QVBoxLayout(body);
-    box->setContentsMargins(t.unit() * 4, t.unit() * 2, t.unit() * 4, 0);
-    box->setSpacing(t.unit() * 2);
+    box->setContentsMargins(t.gapWide(), 0, t.gapWide(), 0);
+    box->setSpacing(t.gapTight());
 
     stage_ = new AssetStage(true, t.thumbnailLarge(), body);
     stage_->setToolTip(tr("The asset in 3D. Drag to orbit, wheel to zoom. Until it is drawn, the thumbnail from Blender shows"));
@@ -353,8 +358,7 @@ void AssetsPanel::buildDetails()
     box->addWidget(stage_, 0, Qt::AlignHCenter);
 
     name_ = new QLineEdit(body);
-    name_->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-    name_->setStyle(t.controlStyle());
+    name_->setFont(t.font(TextRole::Heading));
     name_->setToolTip(tr("The name of the asset. Press Enter to save a new name"));
     box->addWidget(name_);
     connect(name_, &QLineEdit::editingFinished, this, [this]() {
@@ -367,10 +371,8 @@ void AssetsPanel::buildDetails()
 
     // Ids and file names have no spaces to wrap at, so they are cut in the middle and shown whole in the tooltip.
     auto addMono = [&](const QString& tip, bool elide) {
-        QLabel* label = elide ? new ElideLabel(body) : new QLabel(body);
-        label->setTextFormat(Qt::PlainText);
-        label->setFont(t.monoFont(t.sizeSmall()));
-        label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+        QLabel* label = elide ? static_cast<QLabel*>(quietElided(TextRole::Mono, body))
+                              : quietLabel(QString(), TextRole::Mono, body);
         label->setToolTip(tip);
         label->setWordWrap(!elide);
         label->setTextInteractionFlags(Qt::NoTextInteraction);
@@ -382,13 +384,21 @@ void AssetsPanel::buildDetails()
     trianglesLabel_ = addMono(tr("How many triangles the model has"), false);
     sourceLabel_ = addMono(tr("Where the asset came from"), true);
 
-    box->addWidget(mutedLabel(tr("License"), body));
+    problems_ = new QLabel(body);
+    problems_->setTextFormat(Qt::PlainText);
+    problems_->setWordWrap(true);
+    t.setText(problems_, TextRole::Small);
+    Theme::setTone(problems_, Tone::Warning);
+    problems_->setToolTip(tr("Warnings from the import and the last render"));
+    box->addWidget(problems_);
+    box->addSpacing(t.gapTight());
+
+    auto* fields = new InspectorSection(tr("Details"), body);
     license_ = new QComboBox(body);
-    license_->setFont(t.uiFont(t.sizeNormal()));
     license_->setStyle(t.controlStyle());
-    license_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    license_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     license_->setToolTip(tr("The license the asset came with"));
-    box->addWidget(license_);
+    fields->addRow(tr("License"), license_);
     connect(license_, &QComboBox::activated, this, [this](int index) {
         if (refreshing_ || !current_)
             return;
@@ -397,14 +407,11 @@ void AssetsPanel::buildDetails()
         applyEdit(edit);
     });
 
-    box->addWidget(mutedLabel(tr("Author"), body));
     author_ = new QLineEdit(body);
-    author_->setFont(t.uiFont(t.sizeNormal()));
-    author_->setStyle(t.controlStyle());
     author_->setMaxLength(static_cast<int>(plynth::kMaxAuthorLength));
     author_->setPlaceholderText(tr("Unknown"));
     author_->setToolTip(tr("Who made the asset, shown in the license report. Press Enter to save"));
-    box->addWidget(author_);
+    fields->addRow(tr("Author"), author_);
     connect(author_, &QLineEdit::editingFinished, this, [this]() {
         if (refreshing_ || !current_ || author_->text().trimmed() == shownAuthor_)
             return;
@@ -413,31 +420,11 @@ void AssetsPanel::buildDetails()
         applyEdit(edit);
     });
 
-    box->addWidget(mutedLabel(tr("Categories"), body));
-    categories_ = new QListWidget(body);
-    categories_->setFont(t.uiFont(t.sizeNormal()));
-    categories_->setStyle(t.controlStyle());
-    categories_->setFixedHeight(t.unit() * 40);
-    categories_->setToolTip(tr("Tick every category the asset belongs to"));
-    box->addWidget(categories_);
-    connect(categories_, &QListWidget::itemChanged, this, [this]() {
-        if (refreshing_ || !current_)
-            return;
-        std::vector<std::string> ids;
-        for (int i = 0; i < categories_->count(); ++i)
-            if (categories_->item(i)->checkState() == Qt::Checked)
-                ids.push_back(toCore(categories_->item(i)->data(kIdRole).toString()));
-        plynth::AssetEdit edit;
-        edit.categories = ids;
-        applyEdit(edit);
-    });
-
-    box->addWidget(mutedLabel(tr("Tags, separated by commas"), body));
     tags_ = new QLineEdit(body);
-    tags_->setFont(t.uiFont(t.sizeNormal()));
-    tags_->setStyle(t.controlStyle());
-    tags_->setToolTip(tr("Words that help find the asset. Lower case letters, digits, _ and -. Press Enter to save"));
-    box->addWidget(tags_);
+    tags_->setPlaceholderText(tr("Separated by commas"));
+    tags_->setToolTip(tr("Words that help find the asset, separated by commas. Lower case letters, digits, _ and -. "
+                         "Press Enter to save"));
+    fields->addRow(tr("Tags"), tags_);
     connect(tags_, &QLineEdit::editingFinished, this, [this]() {
         if (refreshing_ || !current_)
             return;
@@ -455,27 +442,44 @@ void AssetsPanel::buildDetails()
         edit.tags = tags;
         applyEdit(edit);
     });
+    box->addWidget(fields);
+    box->addSpacing(t.gapTight());
 
-    problems_ = new QLabel(body);
-    problems_->setTextFormat(Qt::PlainText);
-    problems_->setWordWrap(true);
-    problems_->setFont(t.uiFont(t.sizeSmall()));
-    problems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
-    problems_->setToolTip(tr("Warnings from the import and the last render"));
-    box->addWidget(problems_);
+    categoriesSection_ = new InspectorSection(tr("Categories"), body);
+    categories_ = new QListWidget(body);
+    categories_->setStyle(t.controlStyle());
+    categories_->setFixedHeight(t.unit() * 40);
+    categories_->setToolTip(tr("Tick every category the asset belongs to"));
+    categoriesSection_->addWide(categories_);
+    box->addWidget(categoriesSection_);
+    connect(categories_, &QListWidget::itemChanged, this, [this]() {
+        if (refreshing_ || !current_)
+            return;
+        std::vector<std::string> ids;
+        for (int i = 0; i < categories_->count(); ++i)
+            if (categories_->item(i)->checkState() == Qt::Checked)
+                ids.push_back(toCore(categories_->item(i)->data(kIdRole).toString()));
+        plynth::AssetEdit edit;
+        edit.categories = ids;
+        applyEdit(edit);
+    });
+    box->addSpacing(t.gapTight());
 
-    materialsTitle_ = mutedLabel(tr("Materials"), body);
-    materialsTitle_->setToolTip(tr("The materials inside the asset. Each can be added to the materials catalog"));
-    box->addWidget(materialsTitle_);
+    materialsSection_ = new InspectorSection(tr("Materials"), body);
+    materialsSection_->setToolTip(tr("The materials inside the asset. Each can be added to the materials catalog"));
     materialsBox_ = new QWidget(body);
     materialsColumn_ = new QVBoxLayout(materialsBox_);
     materialsColumn_->setContentsMargins(0, 0, 0, 0);
     materialsColumn_->setSpacing(t.unit());
-    box->addWidget(materialsBox_);
+    materialsSection_->addWide(materialsBox_);
+    box->addWidget(materialsSection_);
 
+    // Remove sits bottom left; the folder and the comparison are quiet buttons and the two jobs sit at the right.
     auto* buttons = new QHBoxLayout();
-    buttons->setSpacing(t.unit() * 2);
+    buttons->setContentsMargins(0, t.gapTight(), 0, 0);
+    buttons->setSpacing(t.gapTight());
     retry_ = new QPushButton(tr("Retry render"), body);
+    Theme::setRole(retry_, Role::Secondary);
     retry_->setToolTip(tr("Measure the asset again and render a new thumbnail"));
     retry_->setEnabled(false);
     connect(retry_, &QPushButton::clicked, this, [this]() {
@@ -483,16 +487,19 @@ void AssetsPanel::buildDetails()
             emit retryRequested(fromCore(current_->id));
     });
     turnUpright_ = new QPushButton(tr("Turn upright"), body);
+    Theme::setRole(turnUpright_, Role::Secondary);
     turnUpright_->setToolTip(tr("Turn the model in quarter turns, clean it again and render a new thumbnail"));
     turnUpright_->setEnabled(false);
     connect(turnUpright_, &QPushButton::clicked, this, &AssetsPanel::askTurnUpright);
     openFolder_ = new QPushButton(tr("Open folder"), body);
+    Theme::setRole(openFolder_, Role::Ghost);
     openFolder_->setToolTip(tr("Open the folder of the asset in Explorer"));
     connect(openFolder_, &QPushButton::clicked, this, [this]() {
         if (current_)
             QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(current_->folder.wstring())));
     });
     compare_ = new QPushButton(tr("Compare"), body);
+    Theme::setRole(compare_, Role::Ghost);
     compare_->setToolTip(tr("Show the original look next to the imported one"));
     compare_->setVisible(false);
     connect(compare_, &QPushButton::clicked, this, [this]() {
@@ -501,14 +508,20 @@ void AssetsPanel::buildDetails()
                 (current_->folder / plynth::pathFromUtf8(plynth::kComparePictureName)).wstring())));
     });
     remove_ = new QPushButton(tr("Remove"), body);
+    Theme::setRole(remove_, Role::Danger);
     remove_->setToolTip(tr("Delete the asset and its folder from the library. This cannot be undone"));
     connect(remove_, &QPushButton::clicked, this, &AssetsPanel::removeSelected);
-    buttons->addWidget(retry_);
-    buttons->addWidget(turnUpright_);
     buttons->addWidget(openFolder_);
     buttons->addWidget(compare_);
-    buttons->addWidget(remove_);
+    buttons->addStretch(1);
+    buttons->addWidget(turnUpright_);
+    buttons->addWidget(retry_);
     box->addLayout(buttons);
+    auto* last = new QHBoxLayout();
+    last->setContentsMargins(0, 0, 0, t.gapWide());
+    last->addWidget(remove_);
+    last->addStretch(1);
+    box->addLayout(last);
     box->addStretch(1);
     detailsScroll_->setWidget(body);
 }
@@ -522,8 +535,7 @@ void AssetsPanel::refresh()
     controls_->setVisible(open);
     if (!open) {
         refreshing_ = true;
-        emptyText_->setText(host_.libraryProblem().isEmpty() ? tr("No library folder is set.")
-                                                             : host_.libraryProblem());
+        empty_->setLine(host_.libraryProblem().isEmpty() ? tr("No library folder is set.") : host_.libraryProblem());
         pages_->setCurrentIndex(0);
         model_->clear();
         current_.reset();
@@ -619,17 +631,17 @@ void AssetsPanel::fillGrid()
         QColor color = t.muted();
         if (record.state == plynth::AssetState::Broken) {
             state = tr("Broken");
-            color = t.signalAmber();
+            color = t.danger();
         } else if (record.thumbnail == plynth::ThumbnailState::Failed) {
             state = tr("Render failed");
-            color = t.signalAmber();
+            color = t.danger();
         } else if (record.thumbnail == plynth::ThumbnailState::Missing) {
             state = tr("Rendering");
         } else {
             const QPixmap pixmap = tilePixmap(record);
             if (pixmap.isNull()) {
                 state = tr("Render failed");
-                color = t.signalAmber();
+                color = t.danger();
             } else {
                 item->setData(pixmap, kPixmapRole);
             }
@@ -650,6 +662,16 @@ void AssetsPanel::fillGrid()
         model_->appendRow(item);
     }
     countLabel_->setText(found.size() == 1 ? tr("1 asset") : tr("%1 assets").arg(found.size()));
+    // An empty grid says why it is empty and offers the one thing that fills it.
+    gridEmptyFiltered_ = !query.text.empty() || !roomId.isEmpty() || categoryId != QStringLiteral("*");
+    if (found.empty()) {
+        gridEmpty_->setLine(gridEmptyFiltered_ ? tr("No asset matches the search and the filters.")
+                                               : tr("No assets yet. Import a model, or drop model files on this window."));
+        gridEmptyAction_->setText(gridEmptyFiltered_ ? tr("Clear filters") : tr("Import"));
+        gridEmptyAction_->setEnabled(gridEmptyFiltered_ || import_->isEnabled());
+        gridEmptyAction_->setToolTip(gridEmptyFiltered_ ? tr("Show every asset again") : import_->toolTip());
+    }
+    gridPages_->setCurrentWidget(found.empty() ? static_cast<QWidget*>(gridEmpty_) : static_cast<QWidget*>(grid_));
     current_.reset();
     for (int row = 0; row < model_->rowCount() && !keep.isEmpty(); ++row) {
         const QModelIndex index = model_->index(row, 0);
@@ -660,6 +682,32 @@ void AssetsPanel::fillGrid()
     }
     refreshing_ = false;
     showDetails();
+}
+
+// Shows or ends the progress of a rescan in the top row. Core reports no steps for a rescan, so the line names
+// the work and shows a moving bar and the time it has run.
+void AssetsPanel::showRescan(bool running)
+{
+    if (running && rescanLine_->isHidden()) {
+        rescanLine_->start();
+        rescanLine_->setStep(tr("Reading the library folder"));
+    } else if (!running && !rescanLine_->isHidden()) {
+        rescanLine_->finish();
+    }
+    rescanLine_->setVisible(running);
+}
+
+// Empties the search box and sets both filters back to everything, then fills the grid again.
+void AssetsPanel::clearFilters()
+{
+    searchTimer_->stop();
+    search_->blockSignals(true);
+    search_->clear();
+    search_->blockSignals(false);
+    room_->setCurrentIndex(0);
+    fillCategoryFilter();
+    category_->setCurrentIndex(0);
+    fillGrid();
 }
 
 // Selects an asset by id. Returns false when it is not in the grid.
@@ -700,7 +748,6 @@ void AssetsPanel::showDetails()
         detailsScroll_->hide();
         return;
     }
-    const Theme& t = Theme::instance();
     const bool was = refreshing_;
     refreshing_ = true;
     const plynth::AssetRecord& record = *current_;
@@ -708,21 +755,13 @@ void AssetsPanel::showDetails()
 
     const QPixmap pixmap = record.thumbnail == plynth::ThumbnailState::Ok ? largePixmap(record) : QPixmap();
     if (!pixmap.isNull()) {
-        thumb_->setText(QString());
-        thumb_->setStyleSheet(QStringLiteral("background: %1;").arg(t.ground().name()));
+        showPictureState(thumb_, QString(), Tone::Neutral);
         thumb_->setPixmap(pixmap);
     } else {
-        QString text = tr("Rendering");
-        QColor color = t.muted();
-        if (record.state == plynth::AssetState::Broken || record.thumbnail != plynth::ThumbnailState::Missing) {
-            text = record.state == plynth::AssetState::Broken ? tr("Broken") : tr("Render failed");
-            color = t.signalAmber();
-        }
-        thumb_->setPixmap(QPixmap());
-        thumb_->setText(text);
-        thumb_->setStyleSheet(QStringLiteral("background: %1; color: %2; border-radius: %3px;")
-                                  .arg(t.raised().name(), color.name())
-                                  .arg(t.radius()));
+        const bool failed = record.state == plynth::AssetState::Broken || record.thumbnail != plynth::ThumbnailState::Missing;
+        showPictureState(thumb_,
+                         !failed ? tr("Rendering") : record.state == plynth::AssetState::Broken ? tr("Broken") : tr("Render failed"),
+                         failed ? Tone::Danger : Tone::Neutral);
     }
     stage_->showModel(record);
     name_->setText(fromCore(record.name));
@@ -806,24 +845,20 @@ void AssetsPanel::fillMaterials(const plynth::AssetRecord& record, const std::ve
             w->deleteLater();
         delete item;
     }
-    materialsTitle_->setVisible(!names.empty());
-    materialsBox_->setVisible(!names.empty());
+    materialsSection_->setVisible(!names.empty());
     const QString assetId = fromCore(record.id);
     for (const std::string& raw : names) {
         const QString name = fromCore(raw);
         auto* row = new QWidget(materialsBox_);
         auto* line = new QHBoxLayout(row);
         line->setContentsMargins(0, 0, 0, 0);
-        line->setSpacing(t.unit() * 2);
-        auto* label = new QLabel(row);
-        label->setTextFormat(Qt::PlainText);
-        label->setText(name);
-        label->setFont(t.monoFont(t.sizeSmall()));
-        label->setMinimumWidth(0);
-        label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        line->setSpacing(t.gapTight());
+        auto* label = new ElideLabel(name, row);
+        t.setText(label, TextRole::Mono);
         label->setToolTip(plainToolTip(name));
         line->addWidget(label, 1);
         auto* add = new QPushButton(tr("Add to materials catalog"), row);
+        Theme::setRole(add, Role::Ghost);
         add->setEnabled(importMaterialsEnabled_);
         add->setToolTip(importMaterialsEnabled_ ? tr("Copy this material into the materials catalog as its own material. The asset keeps its own")
                                                 : tr("Set a library folder first"));
@@ -846,6 +881,7 @@ void AssetsPanel::showCategories()
 {
     if (!current_)
         return;
+    categoriesSection_->setFolded(false);
     detailsScroll_->ensureWidgetVisible(categories_);
     categories_->setFocus();
 }
@@ -869,6 +905,10 @@ void AssetsPanel::setImportEnabled(bool enabled, const QString& tip)
 {
     import_->setEnabled(enabled);
     import_->setToolTip(plainToolTip(tip));
+    if (!gridEmptyFiltered_) {
+        gridEmptyAction_->setEnabled(enabled);
+        gridEmptyAction_->setToolTip(plainToolTip(tip));
+    }
     retryEnabled_ = enabled;
     if (current_)
         showDetails();
@@ -892,24 +932,15 @@ void AssetsPanel::askTurnUpright()
     if (!current_)
         return;
     const Theme& t = Theme::instance();
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Turn upright"));
+    DialogFrame dialog(tr("Turn upright"),
+                       tr("Turn %1 in quarter turns. X is made first, then Y, then Z. The model is cleaned again "
+                          "and its size and thumbnail are measured again. The result shows in the picture "
+                          "of the asset when the job ends.")
+                           .arg(fromCore(current_->name)),
+                       this);
     dialog.setModal(true);
-    auto* layout = new QVBoxLayout(&dialog);
-    layout->setContentsMargins(t.dialogMargin(), t.dialogMargin(), t.dialogMargin(), t.dialogMargin());
-    layout->setSpacing(t.unit() * 2);
-    auto* note = new QLabel(tr("Turn %1 in quarter turns. X is made first, then Y, then Z. The model is cleaned again "
-                               "and its size and thumbnail are measured again. The result shows in the picture "
-                               "of the asset when the job ends.")
-                                .arg(fromCore(current_->name)),
-                            &dialog);
-    note->setTextFormat(Qt::PlainText);
-    note->setWordWrap(true);
-    note->setFont(t.uiFont(t.sizeNormal()));
-    layout->addWidget(note);
 
-    auto* form = new QFormLayout();
-    form->setSpacing(t.unit() * 2);
+    auto* turns = new InspectorSection(tr("Turns"), &dialog);
     QComboBox* combos[3] = {nullptr, nullptr, nullptr};
     const QString names[3] = {tr("Turn X"), tr("Turn Y"), tr("Turn Z")};
     const QString tips[3] = {tr("Turn about the X axis first. Use 90 for a model that lies on its back"),
@@ -918,22 +949,17 @@ void AssetsPanel::askTurnUpright()
     for (int i = 0; i < 3; ++i) {
         combos[i] = new QComboBox(&dialog);
         combos[i]->setStyle(t.controlStyle());
-        combos[i]->setFont(t.uiFont(t.sizeNormal()));
         for (const int degrees : {0, 90, 180, 270})
             combos[i]->addItem(tr("%1 degrees").arg(degrees), degrees);
         combos[i]->setToolTip(tips[i]);
         WheelGuard::guard(combos[i]);
-        auto* label = new QLabel(names[i], &dialog);
-        label->setFont(t.uiFont(t.sizeNormal()));
-        label->setToolTip(tips[i]);
-        form->addRow(label, combos[i]);
+        turns->addRow(names[i], combos[i]);
     }
-    layout->addLayout(form);
+    dialog.content()->addWidget(turns);
+    dialog.content()->addStretch(1);
 
-    auto* buttons = new QDialogButtonBox(&dialog);
-    QPushButton* go = buttons->addButton(tr("Turn"), QDialogButtonBox::AcceptRole);
-    QPushButton* cancel = buttons->addButton(tr("Cancel"), QDialogButtonBox::RejectRole);
-    go->setDefault(true);
+    QPushButton* go = dialog.setMainAction(tr("Turn"));
+    QPushButton* cancel = dialog.setCancel();
     go->setToolTip(tr("Add the turn to the import queue"));
     cancel->setToolTip(tr("Close without turning anything"));
     const auto anyTurn = [&combos, go]() {
@@ -943,9 +969,7 @@ void AssetsPanel::askTurnUpright()
     for (QComboBox* combo : combos)
         connect(combo, &QComboBox::currentIndexChanged, &dialog, anyTurn);
     anyTurn();
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    layout->addWidget(buttons);
+    combos[0]->setFocus();
     if (dialog.exec() != QDialog::Accepted)
         return;
     emit turnUprightRequested(fromCore(current_->id), combos[0]->currentData().toInt(), combos[1]->currentData().toInt(),
@@ -957,18 +981,9 @@ void AssetsPanel::removeSelected()
 {
     if (!current_ || !host_.catalog())
         return;
-    QMessageBox box(this);
-    box.setIcon(QMessageBox::NoIcon);
-    box.setWindowTitle(tr("Remove asset"));
-    box.setTextFormat(Qt::PlainText);
-    box.setText(tr("Remove %1 and its folder from the library? This cannot be undone.").arg(fromCore(current_->name)));
-    QPushButton* yes = box.addButton(tr("Remove"), QMessageBox::DestructiveRole);
-    QPushButton* no = box.addButton(tr("Cancel"), QMessageBox::RejectRole);
-    yes->setToolTip(tr("Delete the asset and its folder"));
-    no->setToolTip(tr("Keep the asset"));
-    box.setDefaultButton(no);
-    box.exec();
-    if (box.clickedButton() != yes)
+    if (!confirmDelete(this, tr("Remove asset"),
+                       tr("Remove %1 and its folder from the library? This cannot be undone.").arg(fromCore(current_->name)),
+                       tr("Remove"), tr("Delete the asset and its folder"), tr("Keep the asset")))
         return;
     const plynth::Status status = host_.catalog()->removeAsset(current_->id);
     if (!status.ok())

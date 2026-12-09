@@ -51,8 +51,8 @@ GeneratorPreview::GeneratorPreview(QWidget* parent) : QWidget(parent)
 
     hint_ = new QLabel(tr("Hover a generator to see what it makes."), this);
     hint_->setWordWrap(true);
-    hint_->setFont(t.uiFont(t.sizeNormal()));
-    hint_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(hint_, TextRole::Body);
+    Theme::setRole(hint_, Role::Hint);
     column->addWidget(hint_);
 
     body_ = new QWidget(this);
@@ -61,17 +61,17 @@ GeneratorPreview::GeneratorPreview(QWidget* parent) : QWidget(parent)
     box->setSpacing(t.unit() * 2);
 
     name_ = new QLabel(body_);
-    name_->setFont(t.uiFont(t.sizeLarge(), QFont::DemiBold));
+    t.setText(name_, TextRole::Heading);
     name_->setWordWrap(true);
     box->addWidget(name_);
 
     description_ = new QLabel(body_);
-    description_->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(description_, TextRole::Body);
     description_->setWordWrap(true);
     box->addWidget(description_);
 
     size_ = new QLabel(body_);
-    size_->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(size_, TextRole::Mono);
     size_->setToolTip(tr("The size it makes with the default values"));
     box->addWidget(size_);
 
@@ -128,8 +128,8 @@ void GeneratorPreview::addHeading(const QString& text)
 {
     const Theme& t = Theme::instance();
     auto* heading = new QLabel(text, rows_);
-    heading->setFont(t.uiFont(t.sizeSmall(), QFont::DemiBold));
-    heading->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(heading, TextRole::Caption);
+    Theme::setRole(heading, Role::Hint);
     grid_->addWidget(heading, grid_->rowCount(), 0, 1, 2);
     heading->show();
 }
@@ -139,11 +139,11 @@ void GeneratorPreview::addRow(const QString& left, const QString& right)
 {
     const Theme& t = Theme::instance();
     auto* a = new QLabel(left, rows_);
-    a->setFont(t.uiFont(t.sizeSmall()));
-    a->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(a, TextRole::Small);
+    Theme::setRole(a, Role::Hint);
     auto* b = new QLabel(right, rows_);
-    b->setFont(t.monoFont(t.sizeSmall()));
-    b->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(b, TextRole::Mono);
+    Theme::setRole(b, Role::Hint);
     b->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     const int row = grid_->rowCount();
     grid_->addWidget(a, row, 0);

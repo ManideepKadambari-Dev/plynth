@@ -32,6 +32,8 @@ struct QueueItem {
     int turnZ = 0;
     QString stage;       // "Waiting", "Preparing", the worker's step text, "Saving"
     int percent = 0;     // 0 to 100
+    int stepIndex = 0;   // the Blender step that runs now, 1 based; 0 outside the Blender stage
+    int stepCount = 0;   // how many Blender steps the job has; 0 when not known
     QString message;     // the failure, in plain words
     QString workFolder;  // set when a Blender failure kept its work folder for the log
     bool pickable = false; // the importer listed several models, so the user can pick one and try again

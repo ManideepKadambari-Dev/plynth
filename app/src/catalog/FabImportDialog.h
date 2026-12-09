@@ -3,6 +3,8 @@
 #include <plynth/core/Library.h>
 #include <plynth/core/catalog/ImportPreview.h>
 
+#include "widgets/DialogFrame.h"
+
 #include <QDialog>
 #include <QString>
 #include <QStringList>
@@ -25,7 +27,7 @@ namespace plynth::app {
 // models to choose instead, the textures taken with a material and a channel for each, and the entries left
 // out. A refusal shows its sentence and keeps Import off until the user has picked a model. Pick the model of
 // a failed queue row uses it too, with that row's importer.
-class FabImportDialog : public QDialog {
+class FabImportDialog : public DialogFrame {
     Q_OBJECT
 public:
     // What to import for one page the user kept.

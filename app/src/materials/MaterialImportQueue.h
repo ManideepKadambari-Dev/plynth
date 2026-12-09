@@ -26,6 +26,8 @@ struct MaterialQueueItem {
     QString title;
     QString stage;
     int percent = 0;
+    int stepIndex = 0; // the Blender step that runs now, 1 based; 0 outside the Blender stage
+    int stepCount = 0; // how many Blender steps the job has; 0 when not known
     QString message;
     QString workFolder;
     QString origin; // the id of the source card in the Sources window that started it, empty otherwise

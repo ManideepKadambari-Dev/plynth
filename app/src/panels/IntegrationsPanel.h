@@ -28,7 +28,10 @@ struct OptionField;
 
 namespace plynth::app {
 
+class InspectorSection;
 class LibraryHost;
+class ProgressLine;
+class StateChip;
 
 // True for a source of the user's own files: it takes files and lists no store kinds.
 bool isOwnFilesIntegration(const plynth::Integration& integration);
@@ -46,8 +49,8 @@ public:
     virtual void importFiles(const QString& integrationId, bool material) = 0;
 };
 
-// The Sources window: one card per source of assets and materials, with its state, its saved options and
-// its import buttons. It reads core's integration registry and saves options with core calls.
+// The Sources window: one card per source of assets and materials, with its state chip, its saved options in a
+// folded section and its import buttons in the bottom row, over the progress of its imports. It reads core's integration registry and saves options with core calls.
 class IntegrationsPanel : public QWidget {
     Q_OBJECT
 public:
@@ -93,9 +96,11 @@ private:
 
     struct Card {
         const plynth::Integration* integration = nullptr;
-        QLabel* state = nullptr;
+        StateChip* state = nullptr;
         QLabel* detail = nullptr;
         QPushButton* check = nullptr;
+        ProgressLine* progress = nullptr; // shown beside Check again while the setup check runs
+        InspectorSection* options = nullptr; // the saved options, folded until asked for
         QLineEdit* address = nullptr;
         QLabel* addressNote = nullptr;
         bool addressOk = false; // the field holds text that core accepts
@@ -109,7 +114,7 @@ private:
     };
 
     void buildCard(const plynth::Integration& integration);
-    void addField(Card& card, QVBoxLayout* box, const plynth::OptionField& field);
+    void addField(Card& card, const plynth::OptionField& field);
     Card* cardFor(const QString& id);
     void saveOption(Card& card, const QString& key, const QString& valueJson);
     void showValue(Field& field, const QString& valueJson);

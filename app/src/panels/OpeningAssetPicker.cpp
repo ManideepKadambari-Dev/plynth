@@ -1,5 +1,6 @@
 #include "OpeningAssetPicker.h"
 
+#include "catalog/CatalogLook.h"
 #include "catalog/LibraryHost.h"
 #include "furniture/AssetPreview.h"
 #include "theme/Theme.h"
@@ -43,7 +44,7 @@ public:
         return QSize(t.pickerColumnWidth(), t.pickerRowHeight());
     }
 
-    // Paints the row. A row that cannot be chosen is muted and its note amber.
+    // Paints the row. A row that cannot be chosen is muted and its note takes the warning colour.
     void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
         const Theme& t = Theme::instance();
@@ -54,21 +55,21 @@ public:
         const QRect rect = option.rect.adjusted(t.unit() / 2, 1, -t.unit() / 2, -1);
         if (hot) {
             p->setPen(Qt::NoPen);
-            p->setBrush(t.raised());
-            p->drawRoundedRect(rect, t.radius(), t.radius());
+            p->setBrush(pickerRowFill(option.state & QStyle::State_MouseOver));
+            p->drawRoundedRect(rect, t.radiusControl(), t.radiusControl());
         }
         const int pad = t.unit() * 3;
         QRect inner = rect.adjusted(pad, 0, -pad, 0);
         const QString sub = index.data(kSubRole).toString();
-        p->setFont(t.monoFont(t.sizeSmall()));
+        p->setFont(t.font(TextRole::Mono));
         if (!sub.isEmpty()) {
             const int width = p->fontMetrics().horizontalAdvance(sub);
-            p->setPen(blocked ? t.signalAmber() : t.muted());
+            p->setPen(blocked ? t.warning() : t.muted());
             p->drawText(QRect(inner.right() - width, rect.top(), width, rect.height()), Qt::AlignRight | Qt::AlignVCenter, sub);
             inner.setRight(inner.right() - width - t.unit() * 2);
         }
         p->setPen(blocked ? t.muted() : t.text());
-        p->setFont(t.uiFont(t.sizeNormal()));
+        p->setFont(t.font(TextRole::Body));
         p->drawText(inner, Qt::AlignLeft | Qt::AlignVCenter,
                     p->fontMetrics().elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideRight, inner.width()));
         p->restore();
@@ -89,10 +90,7 @@ OpeningAssetPicker::OpeningAssetPicker(LibraryHost& host, QWidget* parent) : QWi
     list_->setFrameShape(QFrame::NoFrame);
     list_->setFixedWidth(t.pickerColumnWidth());
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    list_->setStyleSheet(QStringLiteral("QListWidget { background: transparent; border: none; border-right: 1px solid %1; "
-                                        "padding: %2px 0px; outline: none; }")
-                             .arg(t.divider().name())
-                             .arg(t.unit()));
+    list_->setStyleSheet(pickerColumnSheet());
     list_->setItemDelegate(new RowDelegate(list_));
     list_->setMouseTracking(true);
     list_->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -282,15 +280,10 @@ bool OpeningAssetPicker::eventFilter(QObject* watched, QEvent* event)
     return false;
 }
 
-// Paints the Panel body and the Line border.
+// Paints the overlay surface and its hairline.
 void OpeningAssetPicker::paintEvent(QPaintEvent*)
 {
-    const Theme& t = Theme::instance();
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    p.setBrush(t.panel());
-    p.setPen(QPen(t.divider(), 1));
-    p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), t.radius(), t.radius());
+    paintPickerBody(this);
 }
 
 // Sizes the picker and places it to the left of the anchor, kept inside the parent.

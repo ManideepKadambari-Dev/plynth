@@ -17,6 +17,8 @@ class TitleBar;
 // One of the app's own windows, such as Assets or Export: the frameless title bar of the main window without
 // menus, over one panel. There is one window of each kind; opening it again brings it to the front. It keeps
 // no state of its own beyond its place on the desktop, which it reports so the settings can remember it.
+// Assets, Materials, Sources and the material import screen are owned by the main window, so they stay in
+// front of it and share its task bar entry; a maximized one comes back maximized.
 class ToolWindow : public QWidget {
     Q_OBJECT
 public:
