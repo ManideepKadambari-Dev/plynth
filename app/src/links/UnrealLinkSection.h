@@ -153,6 +153,8 @@ private:
     QPointer<QPushButton> sendButton_;
     QPointer<QPushButton> sendShellButton_;
     QPointer<QPushButton> sendPartsButton_;
+    // The part the last send asked for, so Send anyway sends the same one.
+    plynth::EngineSendPart lastPart_ = plynth::EngineSendPart::All;
     QPointer<QPushButton> anywayButton_;
     QPointer<QPushButton> unlinkButton_;
     QPointer<QComboBox> picker_;

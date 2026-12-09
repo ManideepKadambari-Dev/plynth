@@ -936,6 +936,7 @@ void UnrealLinkSection::send(bool force, plynth::EngineSendPart part)
     request.settings.write = true;
     request.settings.force = force;
     request.part = part;
+    lastPart_ = part;
     if (needsPicker())
         if (const std::optional<plynth::EngineEditor> chosen = chosenEditor())
             request.editor = chosen->id;
@@ -959,7 +960,8 @@ void UnrealLinkSection::send(bool force, plynth::EngineSendPart part)
     rebuild();
 }
 
-// Asks first, then sends with the failed checks of the last send left as they are.
+// Asks first, then sends the same part as the blocked send, the shell, the parts or all, with the failed checks
+// of the last send left as they are.
 void UnrealLinkSection::sendAnyway()
 {
     if (!report_ || runner_->running())
@@ -975,7 +977,7 @@ void UnrealLinkSection::sendAnyway()
         tr("%1\n\nThe send will go past them and the report will say so. Send to Unreal anyway?").arg(which),
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
     if (answer == QMessageBox::Yes)
-        send(true);
+        send(true, lastPart_);
 }
 
 // Takes the end of a send: keeps its report, says how it went in the status bar and looks for the editor again.
