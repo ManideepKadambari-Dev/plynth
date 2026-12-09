@@ -22,6 +22,31 @@ namespace plynth::app {
 
 namespace {
 
+// A floor tab that asks for the width of its whole name even while the name is cut short, so cutting the text
+// never makes the strip give the tab less room.
+class FloorTabButton : public QPushButton {
+public:
+    using QPushButton::QPushButton;
+
+    // Remembers the width the full text needs, read once the tab has its style.
+    void keepFullWidth()
+    {
+        ensurePolished();
+        fullWidth_ = QPushButton::sizeHint().width();
+    }
+
+    QSize sizeHint() const override
+    {
+        QSize size = QPushButton::sizeHint();
+        if (fullWidth_ > 0)
+            size.setWidth(fullWidth_);
+        return size;
+    }
+
+private:
+    int fullWidth_ = 0;
+};
+
 // A floor level as text in metres, with a minus sign below ground.
 QString levelText(double level)
 {
@@ -110,8 +135,9 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
                               : info.belowGround ? tr("below ground, %1").arg(level)
                                                  : tr("%1 above ground").arg(level);
         const QString full = info.name + QStringLiteral("  ") + level;
-        auto* tab = new QPushButton(full, this);
+        auto* tab = new FloorTabButton(full, this);
         Theme::setRole(tab, info.belowGround ? Role::PillTabBelow : Role::PillTab);
+        tab->keepFullWidth();
         tab->setCheckable(true);
         tab->setFocusPolicy(Qt::NoFocus);
         tab->setMinimumWidth(t.controlHeight() * 2);
