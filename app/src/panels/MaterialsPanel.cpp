@@ -1,11 +1,15 @@
 #include "MaterialsPanel.h"
 
+#include "catalog/CatalogLook.h"
 #include "catalog/LibraryHost.h"
 #include "materials/MaterialPreview.h"
 #include "theme/ElideLabel.h"
+#include "theme/Icons.h"
 #include "theme/PaneFit.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
+#include "widgets/EmptyState.h"
+#include "widgets/InspectorSection.h"
 
 #include <plynth/core/catalog/AssetInfo.h>
 #include <plynth/core/ProjectFiles.h>
@@ -19,13 +23,11 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QImageReader>
-#include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
@@ -71,14 +73,17 @@ class TileDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
 
-    // The cell size: the picture square plus two text lines.
+    // The cell size: the picture square with room round it, plus the name and the tile size line.
     QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override
     {
         const Theme& t = Theme::instance();
-        return QSize(t.materialGridThumb() + t.unit(), t.materialGridThumb() + t.unit() * 12);
+        return QSize(t.materialGridThumb() + 2 * t.gapTight(),
+                     t.materialGridThumb() + 3 * t.gapTight() + t.textStyle(TextRole::Label).lineHeight +
+                         t.textStyle(TextRole::Mono).lineHeight);
     }
 
-    // Paints the tile with the Signal blue outline when selected.
+    // Paints the tile: a soft fill under the pointer, the selection fill and the amber outline on the chosen
+    // one, the picture or the reason there is none, then the name and the tile size.
     void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
         const Theme& t = Theme::instance();
@@ -86,54 +91,48 @@ public:
         p->setRenderHint(QPainter::Antialiasing, true);
         const int tile = t.materialGridThumb();
         const QRect cell = option.rect;
-        const QRect image(cell.left() + (cell.width() - tile) / 2, cell.top() + t.unit(), tile, tile);
+        const bool selected = option.state & QStyle::State_Selected;
+        paintTileBack(p, cell, selected, option.state & QStyle::State_MouseOver);
+        const QRect image(cell.left() + (cell.width() - tile) / 2, cell.top() + t.gapTight(), tile, tile);
         const QString state = index.data(kStateRole).toString();
         if (state.isEmpty()) {
             const QPixmap pixmap = index.data(kPixmapRole).value<QPixmap>();
             const QSizeF logical = QSizeF(pixmap.size()) / pixmap.devicePixelRatio();
-            p->fillRect(image, t.ground());
+            p->setPen(Qt::NoPen);
+            p->setBrush(t.ground());
+            p->drawRoundedRect(image, t.radiusControl(), t.radiusControl());
             p->drawPixmap(QPointF(image.left() + (tile - logical.width()) / 2.0,
                                   image.top() + (tile - logical.height()) / 2.0),
                           pixmap);
         } else {
             p->setPen(Qt::NoPen);
             p->setBrush(t.raised());
-            p->drawRoundedRect(image, t.radius(), t.radius());
+            p->drawRoundedRect(image, t.radiusControl(), t.radiusControl());
             p->setPen(index.data(kStateColorRole).value<QColor>());
-            p->setFont(t.uiFont(t.sizeSmall()));
+            p->setFont(t.font(TextRole::Small));
             p->drawText(image, Qt::AlignCenter | Qt::TextWordWrap, state);
         }
-        const bool selected = option.state & QStyle::State_Selected;
+        const qreal edge = selected ? qreal(t.focusRing()) : 1.0;
         p->setBrush(Qt::NoBrush);
-        p->setPen(QPen(selected ? t.signalAmber() : t.divider(), selected ? 2 : 1));
-        p->drawRoundedRect(QRectF(image).adjusted(0.5, 0.5, -0.5, -0.5), t.radius(), t.radius());
+        p->setPen(QPen(selected ? t.signalAmber() : t.divider(), edge));
+        p->drawRoundedRect(QRectF(image).adjusted(edge / 2, edge / 2, -edge / 2, -edge / 2), t.radiusControl(),
+                           t.radiusControl());
 
-        const QRect nameRect(cell.left() + t.unit() / 2, image.bottom() + t.unit() * 2, cell.width() - t.unit(),
-                             t.unit() * 5);
+        const int nameHeight = t.textStyle(TextRole::Label).lineHeight;
+        const QRect nameRect(image.left(), image.bottom() + 1 + t.gapTight(), tile, nameHeight);
         p->setPen(t.text());
-        p->setFont(t.uiFont(t.sizeNormal()));
+        p->setFont(t.font(TextRole::Label));
         p->drawText(nameRect, Qt::AlignLeft | Qt::AlignVCenter,
                     p->fontMetrics().elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideRight,
                                                 nameRect.width()));
         p->setPen(t.muted());
-        p->setFont(t.monoFont(t.sizeSmall()));
-        p->drawText(nameRect.translated(0, t.unit() * 5), Qt::AlignLeft | Qt::AlignVCenter,
-                    p->fontMetrics().elidedText(index.data(kTileRole).toString(), Qt::ElideRight, nameRect.width()));
+        p->setFont(t.font(TextRole::Mono));
+        p->drawText(QRect(nameRect.left(), nameRect.bottom() + 1, tile, t.textStyle(TextRole::Mono).lineHeight),
+                    Qt::AlignLeft | Qt::AlignVCenter,
+                    p->fontMetrics().elidedText(index.data(kTileRole).toString(), Qt::ElideRight, tile));
         p->restore();
     }
 };
-
-// Makes a muted small label.
-QLabel* mutedLabel(const QString& text, QWidget* parent)
-{
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(parent);
-    label->setTextFormat(Qt::PlainText);
-    label->setText(text);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    return label;
-}
 
 // The words for a map channel.
 QString channelText(plynth::MapChannel channel)
@@ -183,7 +182,7 @@ QDoubleSpinBox* makeTileSpin(const QString& tip, QWidget* parent)
     spin->setRange(plynth::kMinTileSize, plynth::kMaxTileSize);
     spin->setSingleStep(0.05);
     spin->setSuffix(QObject::tr(" m"));
-    spin->setFont(t.monoFont(t.sizeNormal()));
+    spin->setFont(t.font(TextRole::Mono));
     spin->setKeyboardTracking(false);
     spin->setStyle(t.controlStyle());
     spin->setToolTip(tip);
@@ -199,54 +198,31 @@ MaterialsPanel::MaterialsPanel(LibraryHost& host, QWidget* parent) : QWidget(par
 
     auto* column = new QVBoxLayout(this);
     column_ = column;
-    column->setContentsMargins(t.unit() * 4, t.unit() * 3, t.unit() * 4, t.unit() * 3);
-    column->setSpacing(t.unit() * 2);
+    column->setContentsMargins(t.sectionGap(), t.gapWide(), t.sectionGap(), t.gapWide());
+    column->setSpacing(t.gap());
     buildControls(column);
 
     pages_ = new QStackedWidget(this);
-    auto* empty = new QWidget(pages_);
-    auto* emptyColumn = new QVBoxLayout(empty);
-    emptyColumn->setContentsMargins(0, t.unit() * 6, 0, 0);
-    emptyColumn->setSpacing(t.unit() * 3);
-    // The empty state sits in the middle of the window, not in its top left corner.
-    emptyColumn->addStretch(1);
-    emptyText_ = new QLabel(empty);
-    emptyText_->setTextFormat(Qt::PlainText);
-    emptyText_->setWordWrap(true);
-    emptyText_->setAlignment(Qt::AlignHCenter);
-    emptyText_->setFont(t.uiFont(t.sizeNormal()));
-    emptyColumn->addWidget(emptyText_);
-    emptyHelp_ = new QLabel(empty);
-    emptyHelp_->setWordWrap(true);
-    emptyHelp_->setAlignment(Qt::AlignHCenter);
-    emptyHelp_->setFont(t.uiFont(t.sizeSmall()));
-    emptyHelp_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    emptyColumn->addWidget(emptyHelp_);
-    openSetup_ = new QPushButton(tr("Open setup check"), empty);
-    openSetup_->setToolTip(tr("Open the setup check to choose or create the library folder"));
-    connect(openSetup_, &QPushButton::clicked, this, &MaterialsPanel::setupRequested);
-    emptyColumn->addWidget(openSetup_, 0, Qt::AlignHCenter);
-    samples_ = new QPushButton(tr("Add the sample materials"), empty);
+    noLibrary_ = new EmptyState("folder", tr("No library folder is set."), pages_);
+    QPushButton* openSetup = noLibrary_->setAction(tr("Open setup check"), Role::Primary);
+    openSetup->setToolTip(tr("Open the setup check to choose or create the library folder"));
+    connect(openSetup, &QPushButton::clicked, this, &MaterialsPanel::setupRequested);
+    pages_->addWidget(noLibrary_);
+    noMaterials_ = new EmptyState("materials", tr("No materials yet. Materials you add to the library show up here, with their thumbnails."),
+                                  pages_);
+    samples_ = noMaterials_->setAction(tr("Add the sample materials"), Role::Secondary);
     samples_->setToolTip(tr("Import the sample materials that come with Plynth. New projects use them by default"));
     connect(samples_, &QPushButton::clicked, this, &MaterialsPanel::samplesRequested);
-    emptyColumn->addWidget(samples_, 0, Qt::AlignHCenter);
-    emptyColumn->addStretch(2);
-    pages_->addWidget(empty);
+    pages_->addWidget(noMaterials_);
 
     // The grid takes the width of the window and grows with it; the details of the selected material sit on its right.
     splitter_ = new QSplitter(Qt::Horizontal, pages_);
     splitter_->setChildrenCollapsible(false);
     splitter_->setHandleWidth(t.unit());
-    auto* top = new QWidget(splitter_);
-    auto* topLayout = new QVBoxLayout(top);
-    topLayout->setContentsMargins(0, 0, 0, 0);
-    topLayout->setSpacing(t.unit() * 2);
-    countLabel_ = mutedLabel(QString(), top);
-    countLabel_->setToolTip(tr("How many materials match the search and the group"));
-    topLayout->addWidget(countLabel_);
 
     model_ = new QStandardItemModel(this);
-    grid_ = new QListView(top);
+    gridPages_ = new QStackedWidget(splitter_);
+    grid_ = new QListView(gridPages_);
     grid_->setModel(model_);
     grid_->setViewMode(QListView::IconMode);
     grid_->setResizeMode(QListView::Adjust);
@@ -257,13 +233,18 @@ MaterialsPanel::MaterialsPanel(LibraryHost& host, QWidget* parent) : QWidget(par
     grid_->setSelectionMode(QAbstractItemView::SingleSelection);
     grid_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     grid_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    grid_->setFrameShape(QFrame::NoFrame);
-    grid_->setStyleSheet(QStringLiteral("QListView { background: transparent; }"));
+    grid_->setMouseTracking(true);
+    grid_->viewport()->setAttribute(Qt::WA_Hover, true);
     grid_->setItemDelegate(new TileDelegate(grid_));
     grid_->setToolTip(tr("The materials in the library. Click one to see and edit its details"));
     grid_->setMinimumHeight(t.materialGridThumb() + t.unit() * 14);
-    topLayout->addWidget(grid_, 1);
-    splitter_->addWidget(top);
+    gridPages_->addWidget(grid_);
+    gridEmpty_ = new EmptyState("search", tr("No material matches the search and the filters."), gridPages_);
+    QPushButton* clear = gridEmpty_->setAction(tr("Clear filters"), Role::Secondary);
+    clear->setToolTip(tr("Show every material again"));
+    connect(clear, &QPushButton::clicked, this, &MaterialsPanel::clearFilters);
+    gridPages_->addWidget(gridEmpty_);
+    splitter_->addWidget(gridPages_);
 
     buildDetails();
     splitter_->addWidget(detailsScroll_);
@@ -290,22 +271,44 @@ MaterialsPanel::MaterialsPanel(LibraryHost& host, QWidget* parent) : QWidget(par
     refresh();
 }
 
-// Builds the search box, the group filter and the Rescan and Import buttons.
+// Builds the top of the window: the title with the count, Rescan and Import, then the search box, the group and
+// class filters and the three group buttons on one row.
 void MaterialsPanel::buildControls(QVBoxLayout* column)
 {
     const Theme& t = Theme::instance();
     controls_ = new QWidget(this);
     auto* box = new QVBoxLayout(controls_);
     box->setContentsMargins(0, 0, 0, 0);
-    box->setSpacing(t.unit() * 2);
+    box->setSpacing(t.gap());
 
+    auto* head = new QHBoxLayout();
+    head->setSpacing(t.gap());
+    head->addWidget(textLabel(tr("Materials"), TextRole::Title, controls_));
+    countLabel_ = textLabel(QString(), TextRole::Small, controls_);
+    countLabel_->setToolTip(tr("How many materials match the search and the group"));
+    head->addWidget(countLabel_, 0, Qt::AlignBottom);
+    head->addStretch(1);
+    rescan_ = new QPushButton(tr("Rescan"), controls_);
+    Theme::setRole(rescan_, Role::Ghost);
+    rescan_->setToolTip(tr("Read the materials folder again and update the index"));
+    connect(rescan_, &QPushButton::clicked, this, &MaterialsPanel::rescanRequested);
+    import_ = new QPushButton(tr("Import"), controls_);
+    Theme::setRole(import_, Role::Primary);
+    import_->setToolTip(tr("Open the Import materials window"));
+    import_->setEnabled(false);
+    connect(import_, &QPushButton::clicked, this, &MaterialsPanel::importRequested);
+    head->addWidget(rescan_);
+    head->addWidget(import_);
+    box->addLayout(head);
+
+    auto* filters = new QHBoxLayout();
+    filters->setSpacing(t.gapTight());
     search_ = new QLineEdit(controls_);
     search_->setPlaceholderText(tr("Search materials"));
     search_->setClearButtonEnabled(true);
-    search_->setFont(t.uiFont(t.sizeNormal()));
-    search_->setStyle(t.controlStyle());
+    search_->addAction(icon("search"), QLineEdit::LeadingPosition);
     search_->setToolTip(tr("Type part of a name, tag or group. The grid filters as you type"));
-    box->addWidget(search_);
+    filters->addWidget(search_, 2);
     searchTimer_ = new QTimer(this);
     searchTimer_->setSingleShot(true);
     searchTimer_->setInterval(kSearchDelayMs);
@@ -313,81 +316,62 @@ void MaterialsPanel::buildControls(QVBoxLayout* column)
     connect(searchTimer_, &QTimer::timeout, this, &MaterialsPanel::fillGrid);
 
     group_ = new QComboBox(controls_);
-    group_->setFont(t.uiFont(t.sizeNormal()));
     group_->setStyle(t.controlStyle());
     group_->setToolTip(tr("Show only one group, or the materials that have no group yet"));
     group_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-    box->addWidget(group_);
+    filters->addWidget(group_, 1);
     connect(group_, &QComboBox::activated, this, &MaterialsPanel::fillGrid);
     connect(group_, &QComboBox::currentIndexChanged, this, &MaterialsPanel::updateGroupButtons);
 
     classFilter_ = new QComboBox(controls_);
-    classFilter_->setFont(t.uiFont(t.sizeNormal()));
     classFilter_->setStyle(t.controlStyle());
     classFilter_->setToolTip(tr("Show only materials of one class, such as metal or wood"));
     classFilter_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     fillClassFilter();
-    box->addWidget(classFilter_);
+    filters->addWidget(classFilter_, 1);
     connect(classFilter_, &QComboBox::activated, this, &MaterialsPanel::fillGrid);
 
-    auto* groupButtons = new QHBoxLayout();
-    groupButtons->setSpacing(t.unit() * 2);
     addGroup_ = new QPushButton(tr("Add group"), controls_);
+    Theme::setRole(addGroup_, Role::Ghost);
     addGroup_->setToolTip(tr("Make a new material group"));
     connect(addGroup_, &QPushButton::clicked, this, &MaterialsPanel::addGroup);
-    renameGroup_ = new QPushButton(tr("Rename"), controls_);
-    renameGroup_->setToolTip(tr("Change the name of the group shown in the filter above"));
+    renameGroup_ = new QPushButton(tr("Rename group"), controls_);
+    Theme::setRole(renameGroup_, Role::Ghost);
+    renameGroup_->setToolTip(tr("Change the name of the group shown in the filter"));
     connect(renameGroup_, &QPushButton::clicked, this, &MaterialsPanel::renameGroup);
-    removeGroup_ = new QPushButton(tr("Remove"), controls_);
-    removeGroup_->setToolTip(tr("Delete the group shown in the filter above. The materials stay but lose the group"));
+    removeGroup_ = new QPushButton(tr("Remove group"), controls_);
+    Theme::setRole(removeGroup_, Role::Danger);
+    removeGroup_->setToolTip(tr("Delete the group shown in the filter. The materials stay but lose the group"));
     connect(removeGroup_, &QPushButton::clicked, this, &MaterialsPanel::removeGroup);
-    groupButtons->addWidget(addGroup_);
-    groupButtons->addWidget(renameGroup_);
-    groupButtons->addWidget(removeGroup_);
-    groupButtons->addStretch(1);
-    box->addLayout(groupButtons);
-
-    auto* buttons = new QHBoxLayout();
-    buttons->setSpacing(t.unit() * 2);
-    rescan_ = new QPushButton(tr("Rescan"), controls_);
-    rescan_->setToolTip(tr("Read the materials folder again and update the index"));
-    connect(rescan_, &QPushButton::clicked, this, &MaterialsPanel::rescanRequested);
-    import_ = new QPushButton(tr("Import"), controls_);
-    import_->setDefault(true);
-    import_->setToolTip(tr("Open the Import materials window"));
-    import_->setEnabled(false);
-    connect(import_, &QPushButton::clicked, this, &MaterialsPanel::importRequested);
-    buttons->addWidget(rescan_);
-    buttons->addStretch(1);
-    buttons->addWidget(import_);
-    box->addLayout(buttons);
+    filters->addWidget(addGroup_);
+    filters->addWidget(renameGroup_);
+    filters->addWidget(removeGroup_);
+    box->addLayout(filters);
     column->addWidget(controls_);
 }
 
-// Builds the details area for the selected material.
+// Builds the details area for the selected material: the picture, the name and the id, then the texture size
+// and placement, the fields on one label grid, the groups, the maps in a folded section and the buttons in
+// their fixed places.
 void MaterialsPanel::buildDetails()
 {
     const Theme& t = Theme::instance();
     detailsScroll_ = new QScrollArea(splitter_);
     detailsScroll_->setWidgetResizable(true);
-    detailsScroll_->setFrameShape(QFrame::NoFrame);
-    detailsScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    detailsScroll_->setStyleSheet(QStringLiteral("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"));
+    plainPane(detailsScroll_);
     auto* body = new QWidget();
     auto* box = new QVBoxLayout(body);
-    box->setContentsMargins(t.unit() * 4, t.unit() * 2, t.unit() * 4, 0);
-    box->setSpacing(t.unit() * 2);
+    box->setContentsMargins(t.gapWide(), 0, t.gapWide(), 0);
+    box->setSpacing(t.gapTight());
 
     thumb_ = new QLabel(body);
     thumb_->setFixedSize(t.thumbnailLarge(), t.thumbnailLarge());
     thumb_->setAlignment(Qt::AlignCenter);
-    thumb_->setFont(t.uiFont(t.sizeNormal()));
     thumb_->setToolTip(tr("The thumbnail from Blender: a sphere and a flat tile at real size. A missing one reads Rendering, a failed one Render failed"));
     box->addWidget(thumb_, 0, Qt::AlignHCenter);
 
     name_ = new QLineEdit(body);
-    name_->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
-    name_->setStyle(t.controlStyle());
+    name_->setFont(t.font(TextRole::Heading));
     name_->setToolTip(tr("The name of the material. Press Enter to save a new name"));
     box->addWidget(name_);
     connect(name_, &QLineEdit::editingFinished, this, [this]() {
@@ -398,26 +382,36 @@ void MaterialsPanel::buildDetails()
         applyEdit(edit);
     });
 
-    idLabel_ = new ElideLabel(body);
-    idLabel_->setTextFormat(Qt::PlainText);
-    idLabel_->setFont(t.monoFont(t.sizeSmall()));
-    idLabel_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    idLabel_ = quietElided(TextRole::Mono, body);
     idLabel_->setToolTip(tr("The id of the material, used by the command line and the plan"));
     idLabel_->setTextInteractionFlags(Qt::NoTextInteraction);
     box->addWidget(idLabel_);
+    sourceLabel_ = quietElided(TextRole::Mono, body);
+    sourceLabel_->setToolTip(tr("Where the material came from"));
+    box->addWidget(sourceLabel_);
 
-    box->addWidget(mutedLabel(tr("Tile size"), body));
-    auto* tileRow = new QHBoxLayout();
-    tileRow->setSpacing(t.unit() * 2);
+    problems_ = new QLabel(body);
+    problems_->setTextFormat(Qt::PlainText);
+    problems_->setWordWrap(true);
+    t.setText(problems_, TextRole::Small);
+    Theme::setTone(problems_, Tone::Warning);
+    problems_->setToolTip(tr("Warnings from the import and the last render"));
+    box->addWidget(problems_);
+    box->addSpacing(t.gapTight());
+
+    auto* texture = new InspectorSection(tr("Texture"), body);
+    auto* tileBox = new QWidget(body);
+    auto* tileRow = new QHBoxLayout(tileBox);
+    tileRow->setContentsMargins(0, 0, 0, 0);
+    tileRow->setSpacing(t.gapTight());
     tileWidth_ = makeTileSpin(tr("Real width of one tile of the texture, along the wall or floor. Press Enter to save; the thumbnail is rendered again"),
-                              body);
+                              tileBox);
     tileHeight_ = makeTileSpin(tr("Real height of one tile of the texture. Press Enter to save; the thumbnail is rendered again"),
-                               body);
+                               tileBox);
     tileRow->addWidget(tileWidth_, 1);
-    auto* times = mutedLabel(QStringLiteral("x"), body);
-    tileRow->addWidget(times);
+    tileRow->addWidget(quietLabel(QStringLiteral("x"), TextRole::Mono, tileBox));
     tileRow->addWidget(tileHeight_, 1);
-    box->addLayout(tileRow);
+    texture->addRow(tr("Tile size"), tileBox);
     const auto tileEdited = [this]() {
         if (refreshing_ || !current_)
             return;
@@ -433,16 +427,13 @@ void MaterialsPanel::buildDetails()
     connect(tileWidth_, &QDoubleSpinBox::editingFinished, this, tileEdited);
     connect(tileHeight_, &QDoubleSpinBox::editingFinished, this, tileEdited);
 
-    box->addWidget(mutedLabel(tr("Texture placement"), body));
-    auto* placeRow = new QHBoxLayout();
-    placeRow->setSpacing(t.unit() * 2);
     const auto makePlaceSpin = [&](double limit, double step, const QString& suffix, const QString& tip) {
         auto* spin = new QDoubleSpinBox(body);
         spin->setDecimals(3);
         spin->setRange(-limit, limit);
         spin->setSingleStep(step);
         spin->setSuffix(suffix);
-        spin->setFont(t.monoFont(t.sizeNormal()));
+        spin->setFont(t.font(TextRole::Mono));
         spin->setKeyboardTracking(false);
         spin->setStyle(t.controlStyle());
         spin->setToolTip(tip);
@@ -454,10 +445,9 @@ void MaterialsPanel::buildDetails()
                              tr("Move the texture up every surface with this material, or across a floor, in metres"));
     rotation_ = makePlaceSpin(plynth::kMaxUvRotation, 5.0, tr(" deg"),
                               tr("Turn the texture on every surface with this material counter clockwise, in degrees"));
-    placeRow->addWidget(offsetU_, 1);
-    placeRow->addWidget(offsetV_, 1);
-    placeRow->addWidget(rotation_, 1);
-    box->addLayout(placeRow);
+    texture->addRow(tr("Offset along"), offsetU_);
+    texture->addRow(tr("Offset up"), offsetV_);
+    texture->addRow(tr("Rotation"), rotation_);
     const auto placementEdited = [this]() {
         if (refreshing_ || !current_)
             return;
@@ -473,39 +463,17 @@ void MaterialsPanel::buildDetails()
     };
     for (QDoubleSpinBox* spin : {offsetU_, offsetV_, rotation_})
         connect(spin, &QDoubleSpinBox::editingFinished, this, placementEdited);
+    box->addWidget(texture);
+    box->addSpacing(t.gapTight());
 
-    textureLabel_ = new QLabel(body);
-    textureLabel_->setFont(t.monoFont(t.sizeSmall()));
-    textureLabel_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    textureLabel_->setToolTip(tr("Size in pixels of the base color image"));
-    box->addWidget(textureLabel_);
-
-    auto* mapsTitle = mutedLabel(tr("Maps"), body);
-    mapsTitle->setToolTip(tr("The images the material is made of and how each was made: from a file, a single value, baked from Blender nodes, or none"));
-    box->addWidget(mapsTitle);
-    mapsBox_ = new QWidget(body);
-    mapsGrid_ = new QGridLayout(mapsBox_);
-    mapsGrid_->setContentsMargins(0, 0, 0, 0);
-    mapsGrid_->setHorizontalSpacing(t.unit() * 3);
-    mapsGrid_->setVerticalSpacing(t.unit());
-    mapsGrid_->setColumnStretch(1, 1);
-    box->addWidget(mapsBox_);
-
-    sourceLabel_ = new ElideLabel(body);
-    sourceLabel_->setFont(t.monoFont(t.sizeSmall()));
-    sourceLabel_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    sourceLabel_->setToolTip(tr("Where the material came from"));
-    box->addWidget(sourceLabel_);
-
-    box->addWidget(mutedLabel(tr("Class"), body));
+    auto* fields = new InspectorSection(tr("Details"), body);
     class_ = new QComboBox(body);
-    class_->setFont(t.uiFont(t.sizeNormal()));
     class_->setStyle(t.controlStyle());
-    class_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    class_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     class_->setToolTip(tr("What the material is made of. An engine link makes one parent material for each class, so one change there reaches every material of the class"));
     for (const plynth::MaterialClass value : plynth::allMaterialClasses())
         class_->addItem(fromCore(std::string(plynth::materialClassLabel(value))), fromCore(std::string(plynth::materialClassName(value))));
-    box->addWidget(class_);
+    fields->addRow(tr("Class"), class_);
     connect(class_, &QComboBox::activated, this, [this](int index) {
         if (refreshing_ || !current_)
             return;
@@ -514,13 +482,11 @@ void MaterialsPanel::buildDetails()
         applyEdit(edit);
     });
 
-    box->addWidget(mutedLabel(tr("License"), body));
     license_ = new QComboBox(body);
-    license_->setFont(t.uiFont(t.sizeNormal()));
     license_->setStyle(t.controlStyle());
-    license_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    license_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     license_->setToolTip(tr("The license the material came with"));
-    box->addWidget(license_);
+    fields->addRow(tr("License"), license_);
     connect(license_, &QComboBox::activated, this, [this](int index) {
         if (refreshing_ || !current_)
             return;
@@ -529,14 +495,11 @@ void MaterialsPanel::buildDetails()
         applyEdit(edit);
     });
 
-    box->addWidget(mutedLabel(tr("Author"), body));
     author_ = new QLineEdit(body);
-    author_->setFont(t.uiFont(t.sizeNormal()));
-    author_->setStyle(t.controlStyle());
     author_->setMaxLength(static_cast<int>(plynth::kMaxAuthorLength));
     author_->setPlaceholderText(tr("Unknown"));
     author_->setToolTip(tr("Who made the material, shown in the license report. Press Enter to save"));
-    box->addWidget(author_);
+    fields->addRow(tr("Author"), author_);
     connect(author_, &QLineEdit::editingFinished, this, [this]() {
         if (refreshing_ || !current_ || author_->text().trimmed() == shownAuthor_)
             return;
@@ -545,31 +508,11 @@ void MaterialsPanel::buildDetails()
         applyEdit(edit);
     });
 
-    box->addWidget(mutedLabel(tr("Groups"), body));
-    groups_ = new QListWidget(body);
-    groups_->setFont(t.uiFont(t.sizeNormal()));
-    groups_->setStyle(t.controlStyle());
-    groups_->setFixedHeight(t.unit() * 40);
-    groups_->setToolTip(tr("Tick every group the material belongs to"));
-    box->addWidget(groups_);
-    connect(groups_, &QListWidget::itemChanged, this, [this]() {
-        if (refreshing_ || !current_)
-            return;
-        std::vector<std::string> ids;
-        for (int i = 0; i < groups_->count(); ++i)
-            if (groups_->item(i)->checkState() == Qt::Checked)
-                ids.push_back(toCore(groups_->item(i)->data(kIdRole).toString()));
-        plynth::MaterialEdit edit;
-        edit.groups = ids;
-        applyEdit(edit);
-    });
-
-    box->addWidget(mutedLabel(tr("Tags, separated by commas"), body));
     tags_ = new QLineEdit(body);
-    tags_->setFont(t.uiFont(t.sizeNormal()));
-    tags_->setStyle(t.controlStyle());
-    tags_->setToolTip(tr("Words that help find the material. Lower case letters, digits, _ and -. Press Enter to save"));
-    box->addWidget(tags_);
+    tags_->setPlaceholderText(tr("Separated by commas"));
+    tags_->setToolTip(tr("Words that help find the material, separated by commas. Lower case letters, digits, _ and -. "
+                         "Press Enter to save"));
+    fields->addRow(tr("Tags"), tags_);
     connect(tags_, &QLineEdit::editingFinished, this, [this]() {
         if (refreshing_ || !current_)
             return;
@@ -587,18 +530,51 @@ void MaterialsPanel::buildDetails()
         edit.tags = tags;
         applyEdit(edit);
     });
+    box->addWidget(fields);
+    box->addSpacing(t.gapTight());
 
-    problems_ = new QLabel(body);
-    problems_->setTextFormat(Qt::PlainText);
-    problems_->setWordWrap(true);
-    problems_->setFont(t.uiFont(t.sizeSmall()));
-    problems_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
-    problems_->setToolTip(tr("Warnings from the import and the last render"));
-    box->addWidget(problems_);
+    groupsSection_ = new InspectorSection(tr("Groups"), body);
+    groups_ = new QListWidget(body);
+    groups_->setStyle(t.controlStyle());
+    groups_->setFixedHeight(t.unit() * 40);
+    groups_->setToolTip(tr("Tick every group the material belongs to"));
+    groupsSection_->addWide(groups_);
+    box->addWidget(groupsSection_);
+    connect(groups_, &QListWidget::itemChanged, this, [this]() {
+        if (refreshing_ || !current_)
+            return;
+        std::vector<std::string> ids;
+        for (int i = 0; i < groups_->count(); ++i)
+            if (groups_->item(i)->checkState() == Qt::Checked)
+                ids.push_back(toCore(groups_->item(i)->data(kIdRole).toString()));
+        plynth::MaterialEdit edit;
+        edit.groups = ids;
+        applyEdit(edit);
+    });
+    box->addSpacing(t.gapTight());
 
+    // The list of maps is long and only read, so it stays folded until asked for.
+    mapsSection_ = new InspectorSection(tr("Maps"), body);
+    mapsSection_->setToolTip(tr("The images the material is made of and how each was made: from a file, a single value, baked from Blender nodes, or none"));
+    textureLabel_ = quietLabel(QString(), TextRole::Mono, body);
+    textureLabel_->setToolTip(tr("Size in pixels of the base color image"));
+    mapsSection_->addWide(textureLabel_);
+    mapsBox_ = new QWidget(body);
+    mapsGrid_ = new QGridLayout(mapsBox_);
+    mapsGrid_->setContentsMargins(0, 0, 0, 0);
+    mapsGrid_->setHorizontalSpacing(t.gap());
+    mapsGrid_->setVerticalSpacing(t.unit());
+    mapsGrid_->setColumnStretch(1, 1);
+    mapsSection_->addWide(mapsBox_);
+    mapsSection_->setAdvanced(true);
+    box->addWidget(mapsSection_);
+
+    // Remove sits bottom left; the folder is a quiet button and the render job sits at the right.
     auto* buttons = new QHBoxLayout();
-    buttons->setSpacing(t.unit() * 2);
+    buttons->setContentsMargins(0, t.gapTight(), 0, 0);
+    buttons->setSpacing(t.gapTight());
     retry_ = new QPushButton(tr("Retry render"), body);
+    Theme::setRole(retry_, Role::Secondary);
     retry_->setToolTip(tr("Clean the maps again and render a new thumbnail"));
     retry_->setEnabled(false);
     connect(retry_, &QPushButton::clicked, this, [this]() {
@@ -606,18 +582,22 @@ void MaterialsPanel::buildDetails()
             emit retryRequested(fromCore(current_->id));
     });
     openFolder_ = new QPushButton(tr("Open folder"), body);
+    Theme::setRole(openFolder_, Role::Ghost);
     openFolder_->setToolTip(tr("Open the folder of the material in Explorer"));
     connect(openFolder_, &QPushButton::clicked, this, [this]() {
         if (current_)
             QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(current_->folder.wstring())));
     });
     remove_ = new QPushButton(tr("Remove"), body);
+    Theme::setRole(remove_, Role::Danger);
     remove_->setToolTip(tr("Delete the material and its folder from the library. This cannot be undone"));
     connect(remove_, &QPushButton::clicked, this, &MaterialsPanel::removeSelected);
-    buttons->addWidget(retry_);
-    buttons->addWidget(openFolder_);
     buttons->addWidget(remove_);
+    buttons->addStretch(1);
+    buttons->addWidget(openFolder_);
+    buttons->addWidget(retry_);
     box->addLayout(buttons);
+    box->addSpacing(t.gapWide());
     box->addStretch(1);
     detailsScroll_->setWidget(body);
 }
@@ -641,6 +621,7 @@ void MaterialsPanel::showGroups()
 {
     if (!current_)
         return;
+    groupsSection_->setFolded(false);
     detailsScroll_->ensureWidgetVisible(groups_);
     groups_->setFocus();
 }
@@ -654,12 +635,8 @@ void MaterialsPanel::refresh()
     controls_->setVisible(open);
     if (!open) {
         refreshing_ = true;
-        emptyText_->setText(host_.libraryProblem().isEmpty() ? tr("No library folder is set.") : host_.libraryProblem());
-        emptyHelp_->clear();
-        emptyHelp_->hide();
-        openSetup_->show();
-        samples_->hide();
-        pages_->setCurrentIndex(0);
+        noLibrary_->setLine(host_.libraryProblem().isEmpty() ? tr("No library folder is set.") : host_.libraryProblem());
+        pages_->setCurrentWidget(noLibrary_);
         model_->clear();
         current_.reset();
         detailsScroll_->hide();
@@ -668,12 +645,7 @@ void MaterialsPanel::refresh()
     }
     if (host_.materialCatalog()->materialCount() == 0) {
         refreshing_ = true;
-        emptyText_->setText(tr("No materials yet."));
-        emptyHelp_->setText(tr("Materials you add to the library show up here, with their thumbnails."));
-        emptyHelp_->show();
-        openSetup_->hide();
-        samples_->show();
-        pages_->setCurrentIndex(0);
+        pages_->setCurrentWidget(noMaterials_);
         model_->clear();
         current_.reset();
         detailsScroll_->hide();
@@ -681,7 +653,7 @@ void MaterialsPanel::refresh()
         refreshing_ = false;
         return;
     }
-    pages_->setCurrentIndex(1);
+    pages_->setCurrentWidget(splitter_);
     fillGroupFilter();
     current_.reset();
     if (!keep.isEmpty() && host_.materialCatalog()->material(toCore(keep)))
@@ -734,9 +706,8 @@ void MaterialsPanel::updateGroupButtons()
     renameGroup_->setEnabled(real && !builtIn);
     removeGroup_->setEnabled(real && !builtIn);
     const QString why = tr("Built-in groups cannot be renamed or removed.");
-    renameGroup_->setToolTip(builtIn ? why : tr("Change the name of the group shown in the filter above"));
-    removeGroup_->setToolTip(builtIn ? why
-                                     : tr("Delete the group shown in the filter above. The materials stay but lose the group"));
+    renameGroup_->setToolTip(builtIn ? why : tr("Change the name of the group shown in the filter"));
+    removeGroup_->setToolTip(builtIn ? why : tr("Delete the group shown in the filter. The materials stay but lose the group"));
 }
 
 // Asks for a name and adds a group with an id made from it.
@@ -745,10 +716,9 @@ void MaterialsPanel::addGroup()
     plynth::MaterialCatalog* catalog = host_.materialCatalog();
     if (!catalog)
         return;
-    bool ok = false;
-    const QString name =
-        QInputDialog::getText(this, tr("Add group"), tr("Name of the group"), QLineEdit::Normal, QString(), &ok).trimmed();
-    if (!ok || name.isEmpty())
+    const QString name = askText(this, tr("Add group"), tr("Name the new material group."), tr("Add"), QString(),
+                                 tr("The name of the group, as the filter and the details show it"));
+    if (name.isEmpty())
         return;
     const std::string id = plynth::uniqueCatalogId(plynth::catalogIdFromName(name.toStdString()),
                                                    [catalog](std::string_view candidate) {
@@ -781,10 +751,9 @@ void MaterialsPanel::renameGroup()
     for (const plynth::MaterialGroupEntry& entry : catalog->groups())
         if (fromCore(entry.id) == id)
             current = fromCore(entry.name);
-    bool ok = false;
-    const QString name =
-        QInputDialog::getText(this, tr("Rename group"), tr("New name"), QLineEdit::Normal, current, &ok).trimmed();
-    if (!ok || name.isEmpty())
+    const QString name = askText(this, tr("Rename group"), tr("Give the group %1 a new name.").arg(current), tr("Rename"),
+                                 current, tr("The new name of the group"));
+    if (name.isEmpty())
         return;
     const plynth::Status status = catalog->renameGroup(id.toStdString(), name.toStdString());
     if (!status.ok())
@@ -806,18 +775,9 @@ void MaterialsPanel::removeGroup()
             name = fromCore(entry.name);
             count = entry.materialCount;
         }
-    QMessageBox box(this);
-    box.setIcon(QMessageBox::NoIcon);
-    box.setWindowTitle(tr("Remove group"));
-    box.setTextFormat(Qt::PlainText);
-    box.setText(tr("Remove the group %1? %n material(s) lose it. The materials stay in the library.", nullptr, count).arg(name));
-    QPushButton* yes = box.addButton(tr("Remove"), QMessageBox::DestructiveRole);
-    QPushButton* no = box.addButton(tr("Cancel"), QMessageBox::RejectRole);
-    yes->setToolTip(tr("Delete the group"));
-    no->setToolTip(tr("Keep the group"));
-    box.setDefaultButton(no);
-    box.exec();
-    if (box.clickedButton() != yes)
+    if (!confirmDelete(this, tr("Remove group"),
+                       tr("Remove the group %1? %n material(s) lose it. The materials stay in the library.", nullptr, count).arg(name),
+                       tr("Remove"), tr("Delete the group"), tr("Keep the group")))
         return;
     const plynth::Status status = catalog->removeGroup(id.toStdString());
     if (!status.ok())
@@ -876,17 +836,17 @@ void MaterialsPanel::fillGrid()
         QColor color = t.muted();
         if (record.state == plynth::MaterialState::Broken) {
             state = tr("Broken");
-            color = t.signalAmber();
+            color = t.danger();
         } else if (record.thumbnail == plynth::ThumbnailState::Failed) {
             state = tr("Render failed");
-            color = t.signalAmber();
+            color = t.danger();
         } else if (record.thumbnail == plynth::ThumbnailState::Missing) {
             state = tr("Rendering");
         } else {
             const QPixmap pixmap = tilePixmap(record);
             if (pixmap.isNull()) {
                 state = tr("Render failed");
-                color = t.signalAmber();
+                color = t.danger();
             } else {
                 item->setData(pixmap, kPixmapRole);
             }
@@ -896,6 +856,8 @@ void MaterialsPanel::fillGrid()
         model_->appendRow(item);
     }
     countLabel_->setText(found.size() == 1 ? tr("1 material") : tr("%1 materials").arg(found.size()));
+    // The library has materials here, so an empty grid means the search and the filters match none.
+    gridPages_->setCurrentWidget(found.empty() ? static_cast<QWidget*>(gridEmpty_) : static_cast<QWidget*>(grid_));
     current_.reset();
     for (int row = 0; row < model_->rowCount() && !keep.isEmpty(); ++row) {
         const QModelIndex index = model_->index(row, 0);
@@ -906,6 +868,18 @@ void MaterialsPanel::fillGrid()
     }
     refreshing_ = false;
     showDetails();
+}
+
+// Empties the search box and sets both filters back to everything, then fills the grid again.
+void MaterialsPanel::clearFilters()
+{
+    searchTimer_->stop();
+    search_->blockSignals(true);
+    search_->clear();
+    search_->blockSignals(false);
+    group_->setCurrentIndex(0);
+    classFilter_->setCurrentIndex(0);
+    fillGrid();
 }
 
 // Selects a material by id. Returns false when it is not in the grid.
@@ -1008,17 +982,17 @@ void MaterialsPanel::showDetails()
     if (info.status.ok()) {
         int row = 0;
         for (const plynth::MapChannel channel : plynth::allMapChannels()) {
-            auto* name = mutedLabel(channelText(channel), mapsBox_);
+            auto* name = quietLabel(channelText(channel), TextRole::Small, mapsBox_);
             auto* how = new ElideLabel(mapsBox_);
             how->setText(originText(plynth::materialMap(info.info.maps, channel)));
             how->setToolTip(plainToolTip(how->text()));
-            how->setFont(t.monoFont(t.sizeSmall()));
+            t.setText(how, TextRole::Mono);
             mapsGrid_->addWidget(name, row, 0, Qt::AlignTop);
             mapsGrid_->addWidget(how, row, 1, Qt::AlignTop);
             ++row;
         }
     }
-    mapsBox_->setVisible(info.status.ok());
+    mapsSection_->setVisible(info.status.ok());
 
     sourceLabel_->setText(fromCore(record.sourceKind) +
                           (record.sourceReference.empty() ? QString() : QStringLiteral(": ") + fromCore(record.sourceReference)));
@@ -1113,19 +1087,11 @@ void MaterialsPanel::removeSelected()
 {
     if (!current_ || !host_.materialCatalog())
         return;
-    QMessageBox box(this);
-    box.setIcon(QMessageBox::NoIcon);
-    box.setWindowTitle(tr("Remove material"));
-    box.setTextFormat(Qt::PlainText);
-    box.setText(tr("Remove %1 and its folder from the library? This cannot be undone. Plans that use it keep its name and show it as missing.")
-                    .arg(fromCore(current_->name)));
-    QPushButton* yes = box.addButton(tr("Remove"), QMessageBox::DestructiveRole);
-    QPushButton* no = box.addButton(tr("Cancel"), QMessageBox::RejectRole);
-    yes->setToolTip(tr("Delete the material and its folder"));
-    no->setToolTip(tr("Keep the material"));
-    box.setDefaultButton(no);
-    box.exec();
-    if (box.clickedButton() != yes)
+    if (!confirmDelete(this, tr("Remove material"),
+                       tr("Remove %1 and its folder from the library? This cannot be undone. Plans that use it keep its "
+                          "name and show it as missing.")
+                           .arg(fromCore(current_->name)),
+                       tr("Remove"), tr("Delete the material and its folder"), tr("Keep the material")))
         return;
     const plynth::Status status = host_.materialCatalog()->removeMaterial(current_->id);
     if (!status.ok())

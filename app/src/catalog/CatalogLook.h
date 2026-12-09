@@ -5,6 +5,7 @@
 #include "widgets/DialogFrame.h"
 
 #include <QLabel>
+#include <QLineEdit>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
@@ -92,6 +93,26 @@ inline bool confirmDelete(QWidget* parent, const QString& title, const QString& 
     QObject::connect(go, &QPushButton::clicked, &dialog, &QDialog::accept);
     keep->setFocus();
     return dialog.exec() == QDialog::Accepted;
+}
+
+// Asks for one short text, such as a name, in the one dialog layout. The main action works only while the field
+// holds something. Gives the trimmed text, or nothing when the dialog was cancelled.
+inline QString askText(QWidget* parent, const QString& title, const QString& help, const QString& actionText,
+                       const QString& initial, const QString& fieldTip)
+{
+    DialogFrame dialog(title, help, parent);
+    dialog.setModal(true);
+    auto* field = new QLineEdit(initial, &dialog);
+    field->setToolTip(fieldTip);
+    dialog.content()->addWidget(field);
+    dialog.content()->addStretch(1);
+    QPushButton* go = dialog.setMainAction(actionText);
+    dialog.setCancel();
+    go->setEnabled(!initial.trimmed().isEmpty());
+    QObject::connect(field, &QLineEdit::textChanged, go, [go](const QString& text) { go->setEnabled(!text.trimmed().isEmpty()); });
+    field->selectAll();
+    field->setFocus();
+    return dialog.exec() == QDialog::Accepted ? field->text().trimmed() : QString();
 }
 
 // Paints the back of one tile of a catalog grid: a soft fill under the pointer and the selection fill when it
