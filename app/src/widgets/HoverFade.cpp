@@ -7,6 +7,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <cmath>
 
 namespace plynth::app {
 
@@ -104,8 +105,9 @@ void HoverFade::ease(QVariantAnimation*& animation, double& value, double to, in
     animation->setEasingCurve(t.easing());
     // A part way fade takes the same part of the time.
     animation->setDuration(std::max(1, static_cast<int>(durationMs * std::abs(to - value))));
-    connect(animation, &QVariantAnimation::valueChanged, this, [this, &value](const QVariant& v) {
-        value = v.toDouble();
+    double* held = &value;
+    connect(animation, &QVariantAnimation::valueChanged, this, [this, held](const QVariant& v) {
+        *held = v.toDouble();
         if (changed_)
             changed_();
     });
