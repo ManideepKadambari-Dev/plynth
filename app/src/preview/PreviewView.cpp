@@ -20,6 +20,7 @@
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLocale>
 #include <QPushButton>
 #include <QVariant>
@@ -107,6 +108,12 @@ PreviewView::PreviewView(QWidget* parent) : QWidget(parent)
     connect(angleButton_, &QToolButton::clicked, this, [this]() { setPreset(ModelView::Preset::ThreeQuarter); });
 
     choices_ = floatingGroup();
+    choicesHint_ = new QLabel(tr("Select an item, a door, a window or a room on the plan to look at it here"), choices_);
+    t.setText(choicesHint_, TextRole::Small);
+    Theme::setRole(choicesHint_, Role::Hint);
+    choicesHint_->setContentsMargins(t.gapTight(), 0, t.gapTight(), 0);
+    choicesHint_->setFixedHeight(side);
+    choices_->layout()->addWidget(choicesHint_);
     const auto makeTextButton = [&](const QString& label, const QString& tip, bool checkable) {
         auto* button = new QToolButton(choices_);
         button->setText(label);
@@ -129,6 +136,14 @@ PreviewView::PreviewView(QWidget* parent) : QWidget(parent)
     onlyButton_ = makeTextButton(tr("Show only"),
                                  tr("Hide the rest of the building and show the item selected on the plan with the walls and floors of its floor. Press again to show everything. Select an item on the plan first"),
                                  true);
+    for (QToolButton* button : {frameButton_, insideButton_, onlyButton_})
+        button->hide();
+    // The selection buttons belong to a building on screen; without one the scene's own note says what to do.
+    choices_->setVisible(scene_->state() == ModelView::State::Ready);
+    connect(scene_, &ModelView::stateChanged, this, [this]() {
+        choices_->setVisible(scene_->state() == ModelView::State::Ready);
+        placeButtons();
+    });
     connect(scene_, &ModelView::showOnlyApplied, this, [this](int matched) {
         if (matched != 0)
             return;
@@ -203,6 +218,12 @@ void PreviewView::setSelectionChoices(bool canFrame, bool canLookInside, bool ca
     frameButton_->setEnabled(canFrame);
     insideButton_->setEnabled(canLookInside);
     onlyButton_->setEnabled(canShowOnly || onlyButton_->isChecked());
+    // Only the buttons the selection can use show. With none, a short line says what to select on the plan.
+    frameButton_->setVisible(frameButton_->isEnabled());
+    insideButton_->setVisible(insideButton_->isEnabled());
+    onlyButton_->setVisible(onlyButton_->isEnabled());
+    choicesHint_->setVisible(!frameButton_->isEnabled() && !insideButton_->isEnabled() && !onlyButton_->isEnabled());
+    placeButtons();
 }
 
 // Applies the camera and the hidden objects core planned for the selection.

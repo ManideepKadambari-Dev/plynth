@@ -13,6 +13,7 @@
 #include <vector>
 
 class QFrame;
+class QLabel;
 class QToolButton;
 
 namespace plynth::app {
@@ -97,6 +98,7 @@ private:
     EmptyState* unavailable_ = nullptr;
     QFrame* views_ = nullptr;
     QFrame* choices_ = nullptr;
+    QLabel* choicesHint_ = nullptr;
     QFrame* loading_ = nullptr;
     ProgressLine* progress_ = nullptr;
     QToolButton* topButton_ = nullptr;
