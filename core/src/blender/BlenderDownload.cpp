@@ -644,8 +644,9 @@ BlenderDownload downloadBlender(const BlenderOffer& offer, const std::function<v
                 }
                 return {};
             },
-            [&](long long length) {
+            [&](long long, long long length) -> Status {
                 if (length > 0) total = length;
+                return {};
             },
             stop);
         file.close();

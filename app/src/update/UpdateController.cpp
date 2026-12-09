@@ -8,6 +8,8 @@
 #include <QMetaObject>
 #include <QPointer>
 
+#include <chrono>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -271,25 +273,30 @@ void UpdateController::startDownload()
     const int generation = ++generation_;
     done_ = 0;
     total_ = 0;
+    speed_ = 0;
+    source_.clear();
     installer_.reset();
     setState(State::Downloading);
     const plynth::UpdateOffer offer = *offer_;
     QPointer<UpdateController> self(this);
     worker_ = std::jthread([self, generation, offer](std::stop_token stop) {
-        long long lastStep = -1;
+        std::chrono::steady_clock::time_point lastSent{};
+        std::string lastHost;
         auto download = std::make_shared<plynth::UpdateDownload>(plynth::downloadUpdate(
             offer,
-            [&](long long done, long long total) {
-                // About two hundred redraws for the whole download are enough.
-                const long long step = total > 0 ? done * 200 / total : done / (1LL << 20);
-                if (step == lastStep)
+            [&](const plynth::UpdateProgress& step) {
+                // Four redraws a second are enough, plus one when the host changes and one at the end.
+                const auto now = std::chrono::steady_clock::now();
+                const bool finished = step.total > 0 && step.done == step.total;
+                if (!finished && step.host == lastHost && now - lastSent < std::chrono::milliseconds(250))
                     return;
-                lastStep = step;
+                lastSent = now;
+                lastHost = step.host;
                 QMetaObject::invokeMethod(
                     self.data(),
-                    [self, generation, done, total]() {
+                    [self, generation, step]() {
                         if (self)
-                            self->downloadProgress(generation, done, total);
+                            self->downloadProgress(generation, step);
                     },
                     Qt::QueuedConnection);
             },
@@ -307,12 +314,14 @@ void UpdateController::startDownload()
 }
 
 // Shows how far the download has come.
-void UpdateController::downloadProgress(int generation, long long done, long long total)
+void UpdateController::downloadProgress(int generation, const plynth::UpdateProgress& step)
 {
     if (generation != generation_ || state_ != State::Downloading)
         return;
-    done_ = done;
-    total_ = total;
+    done_ = step.done;
+    total_ = step.total;
+    speed_ = step.bytesPerSecond;
+    source_ = step.source == plynth::UpdateSource::Mirror ? tr("the Cloudflare mirror") : tr("GitHub");
     emit changed();
 }
 
@@ -385,6 +394,8 @@ bool UpdateController::showCanned(const QString& name)
     noticeShown_ = false;
     done_ = 0;
     total_ = 0;
+    speed_ = 0;
+    source_.clear();
     const long long size = 48LL * 1024 * 1024 + 3LL * 1024 * 1024 / 10;
     if (name == QStringLiteral("notice")) {
         noticeShown_ = true;
@@ -404,6 +415,8 @@ bool UpdateController::showCanned(const QString& name)
     } else if (name == QStringLiteral("downloading")) {
         done_ = size * 2 / 5;
         total_ = size;
+        speed_ = 12LL * 1024 * 1024 + 4LL * 1024 * 1024 / 10;
+        source_ = tr("the Cloudflare mirror");
         setState(State::Downloading);
     } else if (name == QStringLiteral("ready")) {
         done_ = size;

@@ -5,6 +5,7 @@
 #include <plynth/core/Update.h>
 #include <plynth/core/Version.h>
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -22,9 +23,10 @@ struct UpdateOptions {
     bool status = false;
 };
 
-// Writes one progress line: {"progress": {"stage", "done", "total", "message"}}. total is 0 while unknown.
+// Writes one progress line: {"progress": {"stage", "done", "total", "message"}}. total is 0 while unknown. A
+// download line also has "bytes_per_second", "source" ("mirror" or "github") and "host".
 void writeProgress(std::ostream* out, const std::string& stage, long long done, long long total,
-                   const std::string& message) {
+                   const std::string& message, const UpdateProgress* download = nullptr) {
     if (out == nullptr) {
         return;
     }
@@ -33,6 +35,11 @@ void writeProgress(std::ostream* out, const std::string& stage, long long done, 
     inner["done"] = done;
     inner["total"] = total;
     inner["message"] = message;
+    if (download != nullptr) {
+        inner["bytes_per_second"] = download->bytesPerSecond;
+        inner["source"] = std::string(updateSourceName(download->source));
+        inner["host"] = download->host;
+    }
     Json line = Json::object();
     line["progress"] = std::move(inner);
     *out << line.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
@@ -164,16 +171,22 @@ Answer updateInstall(const RunContext& context) {
 
     const std::string target = check.offer->version;
     std::ostream* progress = context.progress;
-    long long lastStep = -1;
+    std::chrono::steady_clock::time_point lastLine{};
+    std::string lastHost;
     UpdateDownload download = downloadUpdate(
         *check.offer,
-        [&](long long done, long long total) {
-            const long long step = total > 0 ? done * 100 / total : done / (4LL << 20);
-            if (step == lastStep) {
+        [&](const UpdateProgress& step) {
+            // One line a second is enough, plus one when the host changes and one at the end.
+            const auto now = std::chrono::steady_clock::now();
+            const bool finished = step.total > 0 && step.done == step.total;
+            if (!finished && step.host == lastHost && now - lastLine < std::chrono::seconds(1)) {
                 return;
             }
-            lastStep = step;
-            writeProgress(progress, "download", done, total, "Downloading Plynth " + target);
+            lastLine = now;
+            lastHost = step.host;
+            const std::string from = step.source == UpdateSource::Mirror ? "the Cloudflare mirror" : "GitHub";
+            writeProgress(progress, "download", step.done, step.total,
+                          "Downloading Plynth " + target + " from " + from + " (" + step.host + ")", &step);
         },
         stop);
     if (!download.status.ok()) {

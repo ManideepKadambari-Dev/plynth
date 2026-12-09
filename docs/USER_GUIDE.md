@@ -1392,13 +1392,15 @@ When you pick a folder that is not a library yet, the setup check says why and a
 
 Plynth installed with `PlynthSetup.exe` can update itself from the Releases page on GitHub. Nothing updates without you asking.
 
+**Where the download comes from.** Every release is also copied to a fast mirror on Cloudflare. Plynth downloads the installer from the mirror first and from GitHub when the mirror fails. When a download is cut, it goes on from where it stopped instead of starting again. When a server sends nothing for 15 seconds, or starts very slowly, Plynth moves to the other one. Whatever server the installer comes from, its signature is checked before it runs, and a file that fails the check is deleted. When GitHub cannot be reached, the check asks the mirror for the newest release instead.
+
 **The check at start.** Once each time Plynth starts, after the window shows, it asks GitHub whether a newer release exists. On the first run, and after an update, it waits until you close the setup check, so you can switch the check off there first. When a newer release is found, a notice appears under the title bar with the new version. **Update** starts the update, **Later** hides the notice until the next start. A check at start that fails says nothing.
 
 **Switching it off.** Use **Help > Check for updates at start**, the Updates row of the setup check, or `plynth settings set --update-check false`. When it is off, Plynth sends nothing at start. You can still check by hand.
 
 **Checking by hand.** **Help > Check for updates** says whether a newer release exists, or why the check failed. A release whose signature does not match is skipped, and the check names it.
 
-**Updating.** **Help > Update Plynth**, or Update in the notice, opens a window with this version, the new version and, once known, the size of the download. You can keep working while it downloads. Cancel stops it and nothing is installed. When the installer is downloaded and its signature verified, press **Install now**. Plynth asks about unsaved changes as it does when you close it, and Cancel there means nothing is installed. Then the installer starts, Plynth closes, and the installer shows its progress and opens Plynth again at Home. Your settings, libraries and projects are kept.
+**Updating.** **Help > Update Plynth**, or Update in the notice, opens a window with this version, the new version and, once known, the size of the download. While it downloads, the window shows how much has arrived, the speed and whether it comes from the Cloudflare mirror or GitHub. You can keep working while it downloads. Cancel stops it and nothing is installed. When the installer is downloaded and its signature verified, press **Install now**. Plynth asks about unsaved changes as it does when you close it, and Cancel there means nothing is installed. Then the installer starts, Plynth closes, and the installer shows its progress and opens Plynth again at Home. Your settings, libraries and projects are kept.
 
 The update waits, and says why, while a build, export, send to Unreal, sync, import, material refresh or wall detection runs in the window, while a command line edit session is open on one of your projects, or while another Plynth window or command runs. Nothing is stopped for it. Finish or close what it names, then try again.
 

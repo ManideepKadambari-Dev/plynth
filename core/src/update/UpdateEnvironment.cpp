@@ -122,4 +122,20 @@ std::string releaseFileUrl(const Version& version, std::string_view file)
            std::string(file);
 }
 
+// The address of a release file on the mirror.
+std::string mirrorFileUrl(const Version& version, std::string_view file)
+{
+    const std::string& base = environment().mirrorBase;
+    if (base.empty()) return {};
+    return base + "/releases/v" + versionText(version) + "/" + std::string(file);
+}
+
+// The address of the mirror's note of the newest release.
+std::string mirrorLatestUrl()
+{
+    const std::string& base = environment().mirrorBase;
+    if (base.empty()) return {};
+    return base + "/latest.json";
+}
+
 }

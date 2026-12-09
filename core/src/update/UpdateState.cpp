@@ -146,6 +146,12 @@ std::string_view lastUpdateResultName(LastUpdateResult result)
     return "none";
 }
 
+// The stable name of a download source.
+std::string_view updateSourceName(UpdateSource source)
+{
+    return source == UpdateSource::Mirror ? "mirror" : "github";
+}
+
 // Reads the state of updating without any request.
 UpdateStatus updateStatus()
 {

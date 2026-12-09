@@ -33,6 +33,38 @@ Status newerReleases(std::string_view listText, const Version& current, std::vec
     return {};
 }
 
+// The version of the mirror's latest.json when it is newer.
+Status newerFromLatest(std::string_view latestText, const Version& current, std::vector<Version>& out)
+{
+    out.clear();
+    const nlohmann::json json = nlohmann::json::parse(latestText, nullptr, false);
+    const auto unreadable = [] {
+        return fail(ErrorCode::NetworkFailed, "The release mirror gave a note of the newest release that could not be read.");
+    };
+    if (json.is_discarded() || !json.is_object()) return unreadable();
+    const auto tag = json.find("tag");
+    const auto version = json.find("version");
+    if (tag == json.end() || !tag->is_string() || version == json.end() || !version->is_string()) return unreadable();
+    const auto fromTag = parseTag(tag->get<std::string>());
+    const auto fromVersion = parseVersion(version->get<std::string>());
+    if (!fromTag || !fromVersion || *fromTag != *fromVersion) return unreadable();
+    if (*fromTag > current) out.push_back(*fromTag);
+    return {};
+}
+
+namespace {
+
+// The addresses of a release file, the mirror's first.
+std::vector<std::string> fileUrls(const Version& version, std::string_view file)
+{
+    std::vector<std::string> urls;
+    if (std::string mirror = mirrorFileUrl(version, file); !mirror.empty()) urls.push_back(std::move(mirror));
+    urls.push_back(releaseFileUrl(version, file));
+    return urls;
+}
+
+}
+
 }
 
 namespace plynth {
@@ -64,37 +96,73 @@ UpdateCheck checkForUpdate(std::stop_token stop)
         return result;
     }
 
-    std::string list;
-    HttpResult got = httpGetText({releasesListUrl(), "application/vnd.github+json", kMaxReleaseListBytes}, list, stop);
-    if (!got.status.ok()) {
-        result.status = got.status;
-        return result;
-    }
+    // GitHub's list names every release. When GitHub cannot be reached, the mirror's note of the newest release
+    // stands in for it. Either way only a signature that verifies makes an offer.
     std::vector<Version> versions;
-    if (Status s = newerReleases(list, *current, versions); !s.ok()) {
-        result.status = s;
+    std::string list;
+    HttpRequest listRequest{releasesListUrl(), "application/vnd.github+json", kMaxReleaseListBytes};
+    if (!env.mirrorBase.empty()) listRequest.stallLimit = env.hostStallLimit;
+    HttpResult got = httpGetText(listRequest, list, stop);
+    Status listed = got.status;
+    if (listed.ok()) listed = newerReleases(list, *current, versions);
+    if (!listed.ok() && listed.code != ErrorCode::Cancelled && !env.mirrorBase.empty()) {
+        std::string latest;
+        HttpRequest latestRequest{mirrorLatestUrl(), "application/json", kMaxLatestBytes};
+        latestRequest.stallLimit = env.hostStallLimit;
+        const HttpResult fromMirror = httpGetText(latestRequest, latest, stop);
+        if (fromMirror.status.code == ErrorCode::Cancelled) {
+            listed = fromMirror.status;
+        } else if (fromMirror.status.ok() && newerFromLatest(latest, *current, versions).ok()) {
+            listed = {};
+        }
+    }
+    if (!listed.ok()) {
+        result.status = listed;
         return result;
     }
 
     for (const Version& version : versions) {
+        // The signature comes from the first host whose copy verifies. A release that a host does not have and no
+        // host gave is skipped as not signed yet; when every host failed, the check fails.
         std::string text;
-        got = httpGetText({releaseFileUrl(version, kSignatureName), "application/octet-stream",
-                           static_cast<long long>(kMaxSignatureBytes)},
-                          text, stop);
-        if (!got.status.ok()) {
-            if (got.status.code == ErrorCode::NetworkFailed && got.httpStatus == 404) continue;
-            result.status = got.status;
+        CheckedSignature checked;
+        Status verdict;
+        Status problem;
+        bool found = false;
+        bool missing = false;
+        for (const std::string& url : fileUrls(version, kSignatureName)) {
+            HttpRequest request{url, "application/octet-stream", static_cast<long long>(kMaxSignatureBytes)};
+            if (!env.mirrorBase.empty()) request.stallLimit = env.hostStallLimit;
+            got = httpGetText(request, text, stop);
+            if (got.status.code == ErrorCode::Cancelled) {
+                result.status = got.status;
+                return result;
+            }
+            if (!got.status.ok()) {
+                if (got.status.code == ErrorCode::NetworkFailed && got.httpStatus == 404) {
+                    missing = true;
+                } else if (problem.ok()) {
+                    problem = got.status;
+                }
+                continue;
+            }
+            found = true;
+            verdict = checkSignature(text, env.keys, checked);
+            if (verdict.ok() && checked.version != version) {
+                verdict = fail(ErrorCode::SignatureInvalid, "The signed version is " + versionText(checked.version) +
+                                                                ", not the version of the release.");
+            }
+            if (verdict.ok()) break;
+        }
+        if (!found) {
+            if (missing) continue;
+            result.status = problem;
             return result;
         }
-        CheckedSignature checked;
-        Status s = checkSignature(text, env.keys, checked);
-        if (s.ok() && checked.version != version) {
-            s = fail(ErrorCode::SignatureInvalid, "The signed version is " + versionText(checked.version) +
-                                                      ", not the version of the release.");
-        }
-        if (!s.ok()) {
+        if (!verdict.ok()) {
             result.warnings.push_back({"signature_invalid", "Version " + versionText(version) +
-                                                                " was skipped because its signature is not valid. " + s.message});
+                                                                " was skipped because its signature is not valid. " +
+                                                                verdict.message});
             continue;
         }
         rememberSigned(stateFile(), version);

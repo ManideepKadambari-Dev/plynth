@@ -198,10 +198,17 @@ std::vector<UpdateBlocker> blockersFrom(const BlockerFacts& facts);
 struct UpdateEnvironment {
     std::string apiBase = "https://api.github.com";
     std::string downloadBase = "https://github.com";
+    // The mirror that holds a copy of every signed release, tried before GitHub. Empty: GitHub only.
+    std::string mirrorBase = "https://pub-caedf9e5942e4ab1a2b305de23b4a221.r2.dev";
     std::vector<std::string> allowedHosts = defaultAllowedHosts();
     bool allowPlainHttp = false;          // tests on 127.0.0.1 only
     bool useSystemProxy = true;
     std::chrono::milliseconds stallLimit{60000};
+    std::chrono::milliseconds hostStallLimit{15000};   // no bytes this long and the download tries the next host
+    std::chrono::milliseconds slowStartWindow{8000};   // after this long a slow host is left for the next one
+    long long slowStartBytesPerSecond = 64 * 1024;     // what counts as slow
+    int downloadAttempts = 8;                          // requests for the installer, over all hosts
+    std::chrono::milliseconds retryPause{2000};        // the wait before asking the same host again
     long long maxInstallerBytes = 1024LL * 1024 * 1024;
     std::vector<PublicKey> keys = builtInKeys();
     std::function<Installation()> installation = [] { return currentInstallation(); };
@@ -238,6 +245,18 @@ std::filesystem::path downloadRoot();
 std::string releasesListUrl();
 std::string releasePageUrl(const Version& version);
 std::string releaseFileUrl(const Version& version, std::string_view file);
+
+// The address of a release file on the mirror, and of the mirror's note of the newest release. Empty when there
+// is no mirror.
+std::string mirrorFileUrl(const Version& version, std::string_view file);
+std::string mirrorLatestUrl();
+
+// The largest latest.json read from the mirror.
+inline constexpr long long kMaxLatestBytes = 64 * 1024;
+
+// The version named by the mirror's latest.json, a list of at most one version, when it is newer than current.
+// The tag must be "v" and the version, in the strict form. Empty with a status when the text cannot be read.
+Status newerFromLatest(std::string_view latestText, const Version& current, std::vector<Version>& out);
 
 // The signed file and its signature.
 inline constexpr std::string_view kInstallerName = "PlynthSetup.exe";

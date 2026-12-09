@@ -170,7 +170,8 @@ inline std::string releaseList(const std::vector<ListedRelease>& releases)
 }
 
 // A release server on 127.0.0.1. The list is at /api/repos/<owner>/plynth/releases and release files at
-// /dl/<owner>/plynth/releases/download/<tag>/<file>. custom, when set, answers first.
+// /dl/<owner>/plynth/releases/download/<tag>/<file>. It also plays the mirror: files at /r2/releases/<tag>/<file>
+// and the note of the newest release at /r2/latest.json. custom, when set, answers first.
 class ReleaseServer {
 public:
     using Custom = std::function<bool(const httplib::Request&, httplib::Response&)>;
@@ -219,6 +220,24 @@ public:
         setFile("v" + version, "PlynthSetup.exe", installer);
         setFile("v" + version, "PlynthSetup.exe.minisig", sign(key, installer, commentFor(version)));
     }
+    // Sets a file of a release on the mirror.
+    void setMirrorFile(const std::string& tag, const std::string& name, std::string bytes)
+    {
+        std::lock_guard guard(lock_);
+        mirrorFiles_[tag + "/" + name] = std::move(bytes);
+    }
+    // Publishes a signed release on the mirror only.
+    void publishMirror(const TestKey& key, const std::string& version, const std::string& installer)
+    {
+        setMirrorFile("v" + version, "PlynthSetup.exe", installer);
+        setMirrorFile("v" + version, "PlynthSetup.exe.minisig", sign(key, installer, commentFor(version)));
+    }
+    // Sets the mirror's latest.json. Empty: the mirror has none.
+    void setLatest(std::string json)
+    {
+        std::lock_guard guard(lock_);
+        latest_ = std::move(json);
+    }
     // Sets the handler that answers first.
     void setCustom(Custom custom)
     {
@@ -248,12 +267,16 @@ private:
         Custom custom;
         std::string list;
         std::map<std::string, std::string> files;
+        std::map<std::string, std::string> mirrorFiles;
+        std::string latest;
         {
             std::lock_guard guard(lock_);
             seen_.push_back({request.path, request.headers});
             custom = custom_;
             list = list_;
             files = files_;
+            mirrorFiles = mirrorFiles_;
+            latest = latest_;
         }
         if (custom && custom(request, response)) return;
         const std::string listPath = "/api/repos/ManideepKadambari-Dev/plynth/releases";
@@ -269,6 +292,18 @@ private:
                 return;
             }
         }
+        const std::string mirrorPrefix = "/r2/releases/";
+        if (request.path == "/r2/latest.json" && !latest.empty()) {
+            response.set_content(latest, "application/json");
+            return;
+        }
+        if (request.path.rfind(mirrorPrefix, 0) == 0) {
+            const auto it = mirrorFiles.find(request.path.substr(mirrorPrefix.size()));
+            if (it != mirrorFiles.end()) {
+                response.set_content(it->second, "application/octet-stream");
+                return;
+            }
+        }
         response.status = 404;
     }
 
@@ -278,6 +313,8 @@ private:
     std::mutex lock_;
     std::string list_ = "[]";
     std::map<std::string, std::string> files_;
+    std::map<std::string, std::string> mirrorFiles_;
+    std::string latest_;
     Custom custom_;
     std::vector<Seen> seen_;
 };
@@ -289,7 +326,7 @@ inline Installation installedCopy(const fs::path& folder, const std::string& ver
 }
 
 // The test environment: the server, the keys, an installed copy of version 0.1.0, and state and downloads in
-// the test's folder. No blockers, and a stall limit of two seconds.
+// the test's folder. No blockers, no mirror, a stall limit of two seconds and short pauses between attempts.
 inline update_detail::UpdateEnvironment testEnvironment(const ReleaseServer& server, const std::vector<TestKey>& keys,
                                                         const fs::path& folder, const std::string& version = "0.1.0")
 {
@@ -299,7 +336,10 @@ inline update_detail::UpdateEnvironment testEnvironment(const ReleaseServer& ser
     env.allowedHosts = {"127.0.0.1"};
     env.allowPlainHttp = true;
     env.useSystemProxy = false;
+    env.mirrorBase.clear();
     env.stallLimit = std::chrono::milliseconds(2000);
+    env.hostStallLimit = std::chrono::milliseconds(2000);
+    env.retryPause = std::chrono::milliseconds(20);
     env.keys.clear();
     for (const TestKey& key : keys) env.keys.push_back(publicKey(key));
     const Installation installed = installedCopy(folder / "install", version);
@@ -307,6 +347,15 @@ inline update_detail::UpdateEnvironment testEnvironment(const ReleaseServer& ser
     env.stateFile = folder / "update-state.json";
     env.downloadRoot = folder / "updates";
     env.blockers = [](const Installation&, const fs::path&) { return std::vector<UpdateBlocker>{}; };
+    return env;
+}
+
+// The test environment with the server also playing the mirror.
+inline update_detail::UpdateEnvironment mirrorEnvironment(const ReleaseServer& server, const std::vector<TestKey>& keys,
+                                                          const fs::path& folder, const std::string& version = "0.1.0")
+{
+    update_detail::UpdateEnvironment env = testEnvironment(server, keys, folder, version);
+    env.mirrorBase = server.base() + "/r2";
     return env;
 }
 

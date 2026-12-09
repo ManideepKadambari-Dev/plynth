@@ -1,0 +1,92 @@
+name: mirror-release
+
+# Copies a published, signed release to the Cloudflare R2 mirror the updater downloads from first.
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag to copy, for example v0.5.0.
+        required: true
+        type: string
+
+concurrency:
+  group: mirror-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    name: Copy the release to R2
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      BUCKET: plynth-releases
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT }}
+    steps:
+      - name: Check out the trusted keys
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: core/src/update/trusted-keys.txt
+          sparse-checkout-cone-mode: false
+
+      - name: Download the release files
+        run: |
+          set -euo pipefail
+          mkdir files
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D files
+          ls -l files
+
+      - name: Check the installer signature against the trusted keys
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq minisign
+          test -f files/PlynthSetup.exe.minisig || { echo "The release has no PlynthSetup.exe.minisig. Sign it first."; exit 1; }
+          version="${TAG#v}"
+          expected="plynth-update-v1 version=${version} platform=windows-x64 file=PlynthSetup.exe"
+          ok=""
+          for key in $(grep -v '^#' core/src/update/trusted-keys.txt | grep -v '^\s*$'); do
+            if out=$(minisign -V -P "$key" -m files/PlynthSetup.exe -x files/PlynthSetup.exe.minisig 2>&1); then
+              ok=yes; echo "$out"; break
+            fi
+          done
+          test -n "$ok" || { echo "The signature does not match a trusted key."; exit 1; }
+          grep -qx "trusted comment: ${expected}" files/PlynthSetup.exe.minisig || { echo "The trusted comment is not: ${expected}"; exit 1; }
+          (cd files && sha256sum -c --ignore-missing SHA256SUMS.txt)
+
+      - name: Upload the files
+        run: |
+          set -euo pipefail
+          aws s3 cp files "s3://${BUCKET}/releases/${TAG}/" --recursive --only-show-errors
+          aws s3 ls "s3://${BUCKET}/releases/${TAG}/"
+
+      - name: Write release.json, and latest.json when this is the newest release
+        run: |
+          set -euo pipefail
+          python3 - <<'EOF'
+          import hashlib, json, os, pathlib
+          tag = os.environ["TAG"]
+          files = []
+          for p in sorted(pathlib.Path("files").iterdir()):
+              files.append({"name": p.name, "size": p.stat().st_size,
+                            "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+                            "path": f"releases/{tag}/{p.name}"})
+          json.dump({"version": tag.lstrip("v"), "tag": tag, "files": files}, open("release.json", "w"), indent=1)
+          EOF
+          aws s3 cp release.json "s3://${BUCKET}/releases/${TAG}/release.json" --only-show-errors
+          newest=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts -L 50 --json tagName --jq '.[].tagName' | sort -V | tail -1)
+          if [ "$newest" = "$TAG" ]; then
+            aws s3 cp release.json "s3://${BUCKET}/latest.json" --only-show-errors
+            echo "latest.json now points at ${TAG}"
+          else
+            echo "latest.json left alone: the newest release is ${newest}"
+          fi

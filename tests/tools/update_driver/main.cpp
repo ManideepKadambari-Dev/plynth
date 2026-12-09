@@ -229,6 +229,7 @@ int main(int argc, char** argv)
     plynth::update_detail::UpdateEnvironment env;
     env.apiBase = "http://127.0.0.1:" + std::to_string(port);
     env.downloadBase = env.apiBase;
+    env.mirrorBase.clear();
     env.allowedHosts = {"127.0.0.1"};
     env.allowPlainHttp = true;
     env.useSystemProxy = false;

@@ -9,6 +9,12 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace plynth {
@@ -137,6 +143,180 @@ struct FileView {
     FileView& operator=(const FileView&) = delete;
 };
 
+using Clock = std::chrono::steady_clock;
+
+// One server the installer can come from.
+struct Host {
+    UpdateSource source = UpdateSource::GitHub;
+    std::string url;
+    std::string name;
+    bool gone = false; // the server does not have the file, so it is not asked again
+    bool slow = false; // the server was left once for starting slowly
+};
+
+// The name of the server of an address, for the progress.
+std::string hostName(const std::string& url)
+{
+    const std::size_t scheme = url.find("://");
+    const std::size_t start = scheme == std::string::npos ? 0 : scheme + 3;
+    const std::size_t end = url.find_first_of(":/", start);
+    return url.substr(start, end == std::string::npos ? std::string::npos : end - start);
+}
+
+// Works out the speed over the last few seconds from the bytes done so far.
+class SpeedMeter {
+public:
+    // Forgets the samples, for a new request.
+    void reset()
+    {
+        samples_.clear();
+        speed_ = 0;
+    }
+    // Adds the bytes done now and returns the speed in bytes per second.
+    long long add(long long done)
+    {
+        const Clock::time_point now = Clock::now();
+        samples_.emplace_back(now, done);
+        while (samples_.size() > 2 && now - samples_.front().first > std::chrono::seconds(5)) samples_.pop_front();
+        const double seconds = std::chrono::duration<double>(now - samples_.front().first).count();
+        if (seconds >= 0.25) speed_ = static_cast<long long>(static_cast<double>(done - samples_.front().second) / seconds);
+        return speed_;
+    }
+
+private:
+    std::deque<std::pair<Clock::time_point, long long>> samples_;
+    long long speed_ = 0;
+};
+
+// Waits for a while, or less when a stop comes. False when stopped.
+bool waitUnlessStopped(std::chrono::milliseconds wait, std::stop_token stop)
+{
+    std::mutex lock;
+    std::condition_variable_any wake;
+    std::unique_lock guard(lock);
+    static_cast<void>(wake.wait_for(guard, stop, wait, [] { return false; }));
+    return !stop.stop_requested();
+}
+
+// Empties the file being written, for a server that sends the whole file again.
+bool truncateFile(HANDLE out)
+{
+    LARGE_INTEGER zero{};
+    return SetFilePointerEx(out, zero, nullptr, FILE_BEGIN) && SetEndOfFile(out);
+}
+
+// Downloads the installer into out, the mirror first and GitHub next. A cut request resumes from the bytes
+// already saved, on the same server or the other one. A server that sends nothing for the host stall limit,
+// fails, or starts slower than the slow start speed is left for the next one. Stops after the set number of
+// attempts, or at once for a stop, a full drive or a write that fails.
+Status fetchInstaller(const Version& version, HANDLE out, const fs::path& folder,
+                      const std::function<void(const UpdateProgress&)>& progress, std::stop_token stop)
+{
+    const UpdateEnvironment& env = environment();
+    std::vector<Host> hosts;
+    if (std::string url = mirrorFileUrl(version, kInstallerName); !url.empty()) {
+        hosts.push_back({UpdateSource::Mirror, url, hostName(url)});
+    }
+    const std::string github = releaseFileUrl(version, kInstallerName);
+    hosts.push_back({UpdateSource::GitHub, github, hostName(github)});
+
+    long long done = 0;
+    long long total = 0;
+    SpeedMeter meter;
+    Status last = fail(ErrorCode::NetworkFailed, "The installer could not be downloaded.");
+    std::size_t at = 0;
+    for (int attempt = 0; attempt < std::max(1, env.downloadAttempts);) {
+        if (stop.stop_requested()) return fail(ErrorCode::Cancelled, "The update was stopped.");
+        Host& host = hosts[at];
+        const Clock::time_point started = Clock::now();
+        long long thisRequest = 0;
+        bool judged = false;
+        bool leftSlow = false;
+        meter.reset();
+        const auto report = [&](long long speed) {
+            if (progress) progress({done, total, speed, host.source, host.name});
+        };
+        const auto otherFast = [&] {
+            for (const Host& other : hosts) {
+                if (&other != &host && !other.gone && !other.slow) return true;
+            }
+            return false;
+        };
+
+        const auto onStart = [&](long long from, long long length) -> Status {
+            if (from == 0 && done > 0) {
+                if (!truncateFile(out)) return fail(ErrorCode::CannotWrite, "The installer could not be saved.");
+                done = 0;
+            }
+            const long long whole = length > 0 ? from + length : 0;
+            if (whole > 0) {
+                if (total > 0 && whole != total) {
+                    host.gone = true;
+                    return fail(ErrorCode::NetworkFailed, "The installer on " + host.name +
+                                                              " has a different size, so that server is not used.");
+                }
+                total = whole;
+                const auto available = freeBytes(folder);
+                if (available && *available < whole - done + kSpaceMargin) {
+                    return fail(ErrorCode::CannotWrite, "There is not enough free space on the drive of " +
+                                                            pathToUtf8(folder) + " for the installer.");
+                }
+            }
+            report(0);
+            return {};
+        };
+        const auto sink = [&](std::string_view piece) -> Status {
+            DWORD written = 0;
+            if (!WriteFile(out, piece.data(), static_cast<DWORD>(piece.size()), &written, nullptr) || written != piece.size()) {
+                return fail(ErrorCode::CannotWrite, "The installer could not be saved. The drive may be full.");
+            }
+            done += static_cast<long long>(piece.size());
+            thisRequest += static_cast<long long>(piece.size());
+            report(meter.add(done));
+            const auto elapsed = Clock::now() - started;
+            if (!judged && elapsed >= env.slowStartWindow) {
+                judged = true;
+                const double seconds = std::chrono::duration<double>(elapsed).count();
+                if (!host.slow && otherFast() &&
+                    static_cast<double>(thisRequest) / seconds < static_cast<double>(env.slowStartBytesPerSecond)) {
+                    host.slow = true;
+                    leftSlow = true;
+                    return fail(ErrorCode::NetworkFailed, host.name + " was too slow, so the download moved on.");
+                }
+            }
+            return {};
+        };
+
+        HttpRequest request{host.url, "application/octet-stream", std::max<long long>(1, env.maxInstallerBytes - done)};
+        request.from = done;
+        request.stallLimit = env.hostStallLimit;
+        const HttpResult got = httpGet(request, sink, onStart, stop);
+        if (got.status.ok()) return {};
+        if (got.status.code != ErrorCode::NetworkFailed) return got.status;
+        last = got.status;
+        if (got.httpStatus == 404 || got.httpStatus == 403 || got.httpStatus == 410) host.gone = true;
+        if (got.httpStatus == 416) {
+            // The server will not resume here, so the next request starts again from the first byte.
+            if (!truncateFile(out)) return fail(ErrorCode::CannotWrite, "The installer could not be saved.");
+            done = 0;
+        }
+        if (!leftSlow) ++attempt;
+
+        std::optional<std::size_t> next;
+        for (std::size_t step = 1; step <= hosts.size() && !next; ++step) {
+            const std::size_t i = (at + step) % hosts.size();
+            if (!hosts[i].gone) next = i;
+        }
+        if (!next) return last;
+        const bool same = *next == at;
+        at = *next;
+        if (same && attempt < env.downloadAttempts && !waitUnlessStopped(env.retryPause, stop)) {
+            return fail(ErrorCode::Cancelled, "The update was stopped.");
+        }
+    }
+    return last;
+}
+
 }
 
 // Makes a VerifiedInstaller from an open handle.
@@ -215,7 +395,7 @@ void removeOldDownloads(const fs::path& root, const fs::path& keep)
 namespace plynth {
 
 // Downloads the installer of an offer into a fresh folder, then checks it through a handle no one can change.
-UpdateDownload downloadUpdate(const UpdateOffer& offer, const std::function<void(long long, long long)>& progress,
+UpdateDownload downloadUpdate(const UpdateOffer& offer, const std::function<void(const UpdateProgress&)>& progress,
                               std::stop_token stop)
 {
     using namespace update_detail;
@@ -279,37 +459,12 @@ UpdateDownload downloadUpdate(const UpdateOffer& offer, const std::function<void
         result.status = fail(ErrorCode::CannotWrite, "The installer could not be saved in " + pathToUtf8(folder) + ".");
         return result;
     }
-    long long total = 0;
-    long long done = 0;
-    Status space;
-    const auto onLength = [&](long long length) {
-        total = length;
-        if (length > 0) {
-            const auto available = freeBytes(folder);
-            if (available && *available < length + kSpaceMargin) {
-                space = fail(ErrorCode::CannotWrite, "There is not enough free space on the drive of " + pathToUtf8(folder) +
-                                                         " for the installer.");
-            }
-        }
-        if (progress) progress(0, total);
-    };
-    const auto sink = [&](std::string_view piece) -> Status {
-        if (!space.ok()) return space;
-        DWORD written = 0;
-        if (!WriteFile(out, piece.data(), static_cast<DWORD>(piece.size()), &written, nullptr) || written != piece.size()) {
-            return fail(ErrorCode::CannotWrite, "The installer could not be saved. The drive may be full.");
-        }
-        done += static_cast<long long>(piece.size());
-        if (progress) progress(done, total);
-        return {};
-    };
-    const HttpResult got = httpGet({releaseFileUrl(*offered, kInstallerName), "application/octet-stream", env.maxInstallerBytes},
-                                   sink, onLength, stop);
+    const Status fetched = fetchInstaller(*offered, out, folder, progress, stop);
     const bool flushed = FlushFileBuffers(out) != 0;
     CloseHandle(out);
-    if (!got.status.ok() || !flushed) {
+    if (!fetched.ok() || !flushed) {
         removeFailed(folder);
-        result.status = got.status.ok() ? fail(ErrorCode::CannotWrite, "The installer could not be saved.") : got.status;
+        result.status = fetched.ok() ? fail(ErrorCode::CannotWrite, "The installer could not be saved.") : fetched;
         return result;
     }
 
