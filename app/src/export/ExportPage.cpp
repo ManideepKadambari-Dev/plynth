@@ -26,7 +26,7 @@ ExportPage::ExportPage(ExportPanel* panel, QWidget* parent) : QWidget(parent), p
     auto* title = new QLabel(tr("Export"), header);
     t.setText(title, TextRole::Title);
     title->setToolTip(tr("Send the building to Unreal Engine, write a plain file for any tool, or pack the project "
-                         "(Ctrl+Shift+X)"));
+                         "(3 or Ctrl+Shift+X)"));
     headerColumn->addWidget(title);
     auto* line = new QLabel(tr("Check the building, then send it where it goes next."), header);
     line->setWordWrap(true);

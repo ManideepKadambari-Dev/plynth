@@ -324,7 +324,7 @@ public:
     void showBuildTab();
     // Starts an export of the last build, or only its quality checks when write is false. Force goes past failed checks.
     void startExport(bool write, bool force);
-    // Shows the Export page, or the Export window when the export is in its own window (Ctrl+Shift+X).
+    // Shows the Export page, or the Export window when the export is in its own window (3 or Ctrl+Shift+X).
     void showExportTab();
     // Opens Build > Make variations. For checks it opens without waiting, so a screenshot shows it.
     void showVariationsDialog(bool wait = true);

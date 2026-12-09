@@ -32,11 +32,10 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent)
     steps_ = new SegmentedTabs(this);
     steps_->addTab(tr("Plan"), QStringLiteral("1"));
     steps_->addTab(tr("3D"), QStringLiteral("2"));
-    // Key 3 has shown the 3D view since 0.4, so the Export page keeps Ctrl+Shift+X and shows no key here.
-    steps_->addTab(tr("Export"));
+    steps_->addTab(tr("Export"), QStringLiteral("3"));
     steps_->setTabToolTip(0, tr("Show the plan (1)"));
     steps_->setTabToolTip(1, tr("Show the 3D view of the last build (2)"));
-    steps_->setTabToolTip(2, tr("Show the Export page (Ctrl+Shift+X)"));
+    steps_->setTabToolTip(2, tr("Show the Export page (3 or Ctrl+Shift+X)"));
     row->addWidget(steps_);
     row->addStretch(1);
     connect(steps_, &SegmentedTabs::currentChanged, this, [this](int index) {

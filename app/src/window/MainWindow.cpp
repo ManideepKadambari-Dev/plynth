@@ -1189,13 +1189,13 @@ void MainWindow::buildMenus()
     QAction* planAction = addMenuAction(titleBar_->viewMenu(), tr("&Plan"), tr("Show the plan (1)"), {QKeySequence(Qt::Key_1)});
     connect(planAction, &QAction::triggered, this, [this]() { showPage(Step::Plan); });
     view3dAction_ = addMenuAction(titleBar_->viewMenu(), tr("&3D view"),
-                                  tr("Show the building in 3D instead of the plan (2 or 3)"),
-                                  {QKeySequence(Qt::Key_2), QKeySequence(Qt::Key_3)});
+                                  tr("Show the building in 3D instead of the plan (2)"),
+                                  {QKeySequence(Qt::Key_2)});
     view3dAction_->setCheckable(true);
     connect(view3dAction_, &QAction::triggered, this, [this](bool on) { showCentreView(on); });
     QAction* exportPageAction = addMenuAction(titleBar_->viewMenu(), tr("E&xport page"),
-                                              tr("Show the Export page, or the Export window when the export is in its own window (Ctrl+Shift+X)"),
-                                              {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_X)});
+                                              tr("Show the Export page, or the Export window when the export is in its own window (3 or Ctrl+Shift+X)"),
+                                              {QKeySequence(Qt::Key_3), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_X)});
     connect(exportPageAction, &QAction::triggered, this, &MainWindow::showExportTab);
     ownExportWindowAction_ = addMenuAction(titleBar_->viewMenu(), tr("Export in own &window"),
                                            tr("Show the export in a window of its own instead of on the Export page"), {});
