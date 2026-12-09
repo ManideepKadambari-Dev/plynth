@@ -90,7 +90,7 @@ OpeningAssetPicker::OpeningAssetPicker(LibraryHost& host, QWidget* parent) : QWi
     list_->setFrameShape(QFrame::NoFrame);
     list_->setFixedWidth(t.pickerColumnWidth());
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    list_->setStyleSheet(pickerColumnSheet());
+    Theme::setRole(list_, Role::ColumnList);
     list_->setItemDelegate(new RowDelegate(list_));
     list_->setMouseTracking(true);
     list_->setSelectionMode(QAbstractItemView::SingleSelection);

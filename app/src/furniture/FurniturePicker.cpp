@@ -355,7 +355,7 @@ QListWidget* FurniturePicker::addColumn(Kind kind, const QString& key)
     list->setFrameShape(QFrame::NoFrame);
     list->setFixedWidth(t.pickerColumnWidth());
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    list->setStyleSheet(pickerColumnSheet());
+    Theme::setRole(list, Role::ColumnList);
     list->setItemDelegate(new RowDelegate(list));
     list->setMouseTracking(true);
     list->setSelectionMode(QAbstractItemView::SingleSelection);

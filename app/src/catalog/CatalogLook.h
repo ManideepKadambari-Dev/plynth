@@ -117,18 +117,6 @@ inline QString askText(QWidget* parent, const QString& title, const QString& hel
     return dialog.exec() == QDialog::Accepted ? field->text().trimmed() : QString();
 }
 
-// The look of one column of a picker that floats over the window: no fill of its own, a hairline at its right
-// and a little room above and below. It is a style sheet made only from theme values, because no style role
-// gives a list that shows the surface behind it.
-inline QString pickerColumnSheet()
-{
-    const Theme& t = Theme::instance();
-    return QStringLiteral("QListWidget { background: transparent; border: none; border-right: 1px solid %1; "
-                          "border-radius: 0px; padding: %2px 0px; outline: none; }")
-        .arg(t.divider().name())
-        .arg(t.unit());
-}
-
 // Paints the body of a picker that floats over the window: the overlay surface with a hairline round it.
 inline void paintPickerBody(QWidget* picker)
 {

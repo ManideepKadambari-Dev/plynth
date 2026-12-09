@@ -111,7 +111,7 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
                                                  : tr("%1 above ground").arg(level);
         const QString full = info.name + QStringLiteral("  ") + level;
         auto* tab = new QPushButton(full, this);
-        Theme::setRole(tab, Role::PillTab);
+        Theme::setRole(tab, info.belowGround ? Role::PillTabBelow : Role::PillTab);
         tab->setCheckable(true);
         tab->setFocusPolicy(Qt::NoFocus);
         tab->setMinimumWidth(t.controlHeight() * 2);
@@ -119,8 +119,6 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
         tab->setProperty("fullText", full);
         tab->setChecked(id == shown_);
         tab->setToolTip(tr("Show floor %1 (%2), %3. Double click to rename it, right click for more").arg(info.name, id, where));
-        if (info.belowGround)
-            tab->setStyleSheet(QStringLiteral("QPushButton { border-style: dashed; }"));
         tab->installEventFilter(this);
         connect(tab, &QPushButton::clicked, this, [this, id]() {
             focus_.setFloorId(id);
