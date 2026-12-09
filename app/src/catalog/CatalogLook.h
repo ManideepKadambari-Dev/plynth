@@ -1,0 +1,109 @@
+#pragma once
+
+#include "theme/ElideLabel.h"
+#include "theme/Theme.h"
+#include "widgets/DialogFrame.h"
+
+#include <QLabel>
+#include <QPainter>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QStyle>
+#include <QVariant>
+
+namespace plynth::app {
+
+// Small pieces the catalog windows, the pickers and the import screens share, so they look and behave alike.
+
+// A plain text label in a text role.
+inline QLabel* textLabel(const QString& text, TextRole role, QWidget* parent)
+{
+    auto* label = new QLabel(parent);
+    label->setTextFormat(Qt::PlainText);
+    label->setText(text);
+    Theme::instance().setText(label, role);
+    return label;
+}
+
+// A plain text label in a text role and the quiet colour.
+inline QLabel* quietLabel(const QString& text, TextRole role, QWidget* parent)
+{
+    QLabel* label = textLabel(text, role, parent);
+    Theme::setRole(label, Role::Hint);
+    return label;
+}
+
+// A one line quiet label in a text role that cuts a long text short. Put the whole text in its tooltip.
+inline ElideLabel* quietElided(TextRole role, QWidget* parent)
+{
+    auto* label = new ElideLabel(parent);
+    Theme::instance().setText(label, role);
+    Theme::setRole(label, Role::Hint);
+    return label;
+}
+
+// Takes the style role off a widget again, so it looks as it did before it was given one.
+inline void clearRole(QWidget* widget)
+{
+    if (widget == nullptr)
+        return;
+    widget->setProperty("plynthRole", QVariant());
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
+    widget->update();
+}
+
+// Shows a picture label as a framed tile. With words instead of a picture, the words take the tone: quiet while
+// a render runs, red when it failed.
+inline void showPictureState(QLabel* picture, const QString& words, Tone tone)
+{
+    if (picture == nullptr)
+        return;
+    Theme::setRole(picture, Role::Card);
+    Theme::instance().setText(picture, words.isEmpty() ? TextRole::Body : TextRole::Label);
+    Theme::setTone(picture, tone);
+    if (!words.isEmpty()) {
+        picture->setPixmap(QPixmap());
+        picture->setText(words);
+    }
+}
+
+// Lets a scrolling pane show the surface of the window behind it and keeps Tab off the pane itself.
+inline void plainPane(QScrollArea* pane)
+{
+    pane->setFrameShape(QFrame::NoFrame);
+    pane->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    pane->setFocusPolicy(Qt::NoFocus);
+    pane->viewport()->setAutoFillBackground(false);
+}
+
+// Asks once before something is deleted for good, naming what goes. The destructive button sits bottom left
+// and Cancel bottom right with the keyboard on it, so Esc and Space both keep the thing. True when the user
+// chose to delete.
+inline bool confirmDelete(QWidget* parent, const QString& title, const QString& question, const QString& deleteText,
+                          const QString& deleteTip, const QString& keepTip)
+{
+    DialogFrame dialog(title, question, parent);
+    dialog.setModal(true);
+    QPushButton* keep = dialog.setCancel();
+    keep->setToolTip(keepTip);
+    QPushButton* go = dialog.setDangerAction(deleteText);
+    go->setToolTip(deleteTip);
+    QObject::connect(go, &QPushButton::clicked, &dialog, &QDialog::accept);
+    keep->setFocus();
+    return dialog.exec() == QDialog::Accepted;
+}
+
+// Paints the back of one tile of a catalog grid: a soft fill under the pointer and the selection fill when it
+// is the chosen one.
+inline void paintTileBack(QPainter* p, const QRect& cell, bool selected, bool hovered)
+{
+    const Theme& t = Theme::instance();
+    if (!selected && !hovered)
+        return;
+    p->setPen(Qt::NoPen);
+    p->setBrush(selected ? t.selection() : t.hover());
+    p->drawRoundedRect(QRectF(cell).adjusted(1, 1, -1, -1), t.radiusControl(), t.radiusControl());
+}
+
+}

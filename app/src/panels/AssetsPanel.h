@@ -25,10 +25,12 @@ class QVBoxLayout;
 namespace plynth::app {
 
 class AssetStage;
+class EmptyState;
+class InspectorSection;
 class LibraryHost;
 
-// The Assets window: search, room and category filters, the thumbnail grid and the details of the selected
-// asset. It reads the catalog through LibraryHost and changes assets only with catalog calls.
+// The Assets window: the title with Rescan and Import, search with room and category filters, the thumbnail
+// grid with a note when it is empty, and the details of the selected asset. It reads the catalog through LibraryHost and changes assets only with catalog calls.
 class AssetsPanel : public QWidget {
     Q_OBJECT
 public:
@@ -76,6 +78,7 @@ private:
     void fillFilters();
     void fillCategoryFilter();
     void fillGrid();
+    void clearFilters();
     void showDetails();
     void fitDetails();
     void fillMaterials(const plynth::AssetRecord& record, const std::vector<std::string>& names);
@@ -98,7 +101,12 @@ private:
     QPushButton* rescan_ = nullptr;
     QPushButton* import_ = nullptr;
     QStackedWidget* pages_ = nullptr;
-    QLabel* emptyText_ = nullptr;
+    EmptyState* empty_ = nullptr; // shown while no library folder is set
+    // The grid, or a note with one action when the library or the search has nothing to show.
+    QStackedWidget* gridPages_ = nullptr;
+    EmptyState* gridEmpty_ = nullptr;
+    QPushButton* gridEmptyAction_ = nullptr;
+    bool gridEmptyFiltered_ = false; // the note is about the search and the filters, not an empty library
     QWidget* controls_ = nullptr;
     QSplitter* splitter_ = nullptr;
     QWidget* top_ = nullptr;
@@ -121,7 +129,8 @@ private:
     QListWidget* categories_ = nullptr;
     QLineEdit* tags_ = nullptr;
     QLabel* problems_ = nullptr;
-    QLabel* materialsTitle_ = nullptr;
+    InspectorSection* categoriesSection_ = nullptr;
+    InspectorSection* materialsSection_ = nullptr;
     QWidget* materialsBox_ = nullptr;
     QVBoxLayout* materialsColumn_ = nullptr;
     bool importMaterialsEnabled_ = false;
