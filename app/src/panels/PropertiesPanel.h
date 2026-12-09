@@ -254,7 +254,7 @@ private:
     QDoubleSpinBox* addKeyedSpinRow(QGridLayout* grid, const QString& label, double min, double max, double step,
                                     const QString& tip);
     QLabel* addNote(QGridLayout* grid);
-    void addMaterialSection(QGridLayout* grid, const QString& title);
+    QGridLayout* addSection(QGridLayout* grid, const QString& title, bool advanced = false);
     MaterialRow* addMaterialRow(QGridLayout* grid, const QString& label, const QString& tip, const plynth::MaterialTarget& target);
     void refreshMaterialRows(int page);
     void openPicker(size_t slot, const QString& hoverMaterial);

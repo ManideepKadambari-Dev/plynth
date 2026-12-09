@@ -42,6 +42,7 @@
 #include "panels/InteriorGroup.h"
 #include "panels/InteriorStyleGroup.h"
 #include "document/Selection.h"
+#include "inspector/Sections.h"
 #include "theme/ElideLabel.h"
 #include "theme/PaneFit.h"
 #include "theme/PlainText.h"
@@ -393,7 +394,7 @@ void PropertiesPanel::buildNothingPage()
 {
     QGridLayout* grid = nullptr;
     makePage(&grid);
-    addMaterialSection(grid, tr("General"));
+    grid = addSection(grid, tr("General"));
     scaleValue_ = addLabelRow(grid, tr("Scale"));
     scaleValue_->setToolTip(tr("Pixels of the plan image per metre. Set it with the Scale tool (S)."));
     scaleHint_ = new QLabel(grid->parentWidget());
@@ -459,7 +460,7 @@ void PropertiesPanel::buildNothingPage()
     for (QWidget* editor : buildingInteriorStyle_->editors())
         editors_.push_back(editor);
 
-    addMaterialSection(grid, tr("Roof default"));
+    grid = addSection(grid, tr("Roof default"), true);
     buildRoofEditor(grid, roofDefault_, false);
     unusedRoofBox_ = new QWidget(grid->parentWidget());
     auto* unusedLayout = new QVBoxLayout(unusedRoofBox_);
@@ -486,7 +487,7 @@ void PropertiesPanel::buildNothingPage()
     for (QWidget* editor : variationGroup_->editors())
         editors_.push_back(editor);
 
-    addMaterialSection(grid, tr("Default materials"));
+    grid = addSection(grid, tr("Default materials"), true);
     struct DefaultRow {
         plynth::Surface surface;
         const char* label;
@@ -605,7 +606,7 @@ void PropertiesPanel::buildFloorSection(QGridLayout* grid)
     t.setText(groundFloor_, TextRole::Body);
     groundFloor_->setStyle(t.controlStyle());
     groundFloor_->setToolTip(tr("When on, this floor is at ground level and the floors under it are below ground. Turn it off to put the lowest floor at ground level again"));
-    grid->addWidget(groundFloor_, grid->rowCount(), 0, 1, 2);
+    grid->addWidget(groundFloor_, grid->rowCount(), 1);
     connect(groundFloor_, &QCheckBox::clicked, this, [this](bool on) {
         const plynth::Floor* floor = controller_.floor();
         if (refreshing_ || floor == nullptr)
@@ -639,7 +640,7 @@ void PropertiesPanel::buildFloorSection(QGridLayout* grid)
             refresh();
     });
 
-    addMaterialSection(grid, tr("Plan image"));
+    grid = addSection(grid, tr("Plan image"));
     floorImage_ = addLabelRow(grid, tr("File"), true, true);
     floorImage_->setToolTip(tr("The plan image of this floor"));
     auto* choose = new QPushButton(tr("Choose image..."), grid->parentWidget());
@@ -656,12 +657,12 @@ void PropertiesPanel::buildFloorSection(QGridLayout* grid)
     moveMarks_->setStyle(t.controlStyle());
     moveMarks_->setChecked(true);
     moveMarks_->setToolTip(tr("When on, the walls, rooms, openings, items and stairs of this floor move with the image. When off, only the image moves."));
-    grid->addWidget(moveMarks_, grid->rowCount(), 0, 1, 2);
+    grid->addWidget(moveMarks_, grid->rowCount(), 1);
     editors_.push_back(moveMarks_);
     connect(offsetX_, &QDoubleSpinBox::valueChanged, this, [this]() { editImageOffset(true); });
     connect(offsetY_, &QDoubleSpinBox::valueChanged, this, [this]() { editImageOffset(false); });
 
-    addMaterialSection(grid, tr("Counts"));
+    grid = addSection(grid, tr("Counts"), true);
     pointCount_ = addLabelRow(grid, tr("Points"));
     wallCount_ = addLabelRow(grid, tr("Walls"));
     roomCount_ = addLabelRow(grid, tr("Rooms"));
@@ -773,7 +774,7 @@ void PropertiesPanel::buildStairPage()
     stairProblems_->setToolTip(tr("What is wrong with this stair now"));
     grid->addWidget(stairProblems_, grid->rowCount(), 0, 1, 2);
 
-    addMaterialSection(grid, tr("Materials"));
+    grid = addSection(grid, tr("Materials"));
     plynth::MaterialTarget steps;
     steps.kind = plynth::MaterialTarget::Kind::Stair;
     addMaterialRow(grid, tr("Steps"), tr("The material of the steps and landings of this stair. Without one, the project default for stairs shows"),
@@ -997,7 +998,7 @@ void PropertiesPanel::buildDeckPage()
     const Theme& t = Theme::instance();
     QGridLayout* grid = nullptr;
     makePage(&grid);
-    addMaterialSection(grid, tr("Deck"));
+    grid = addSection(grid, tr("Deck"));
     deckId_ = addLabelRow(grid, tr("Id"));
     deckId_->setToolTip(tr("The id of this deck, porch or terrace"));
     deckCorners_ = addLabelRow(grid, tr("Corners"));
@@ -1017,7 +1018,7 @@ void PropertiesPanel::buildDeckPage()
     grid->addWidget(deckSkirt_, grid->rowCount(), 1);
     editors_.push_back(deckSkirt_);
 
-    addMaterialSection(grid, tr("Materials"));
+    grid = addSection(grid, tr("Materials"));
     plynth::MaterialTarget deckFloor;
     deckFloor.kind = plynth::MaterialTarget::Kind::Deck;
     addMaterialRow(grid, tr("Floor"),
@@ -1114,7 +1115,7 @@ void PropertiesPanel::buildRoofEditor(QGridLayout* grid, RoofEditor& editor, boo
     t.setText(editor.autoDirection, TextRole::Body);
     editor.autoDirection->setStyle(t.controlStyle());
     editor.autoDirection->setToolTip(tr("When on, the ridge runs along the longer side of the section. Turn it off to set the direction."));
-    grid->addWidget(editor.autoDirection, grid->rowCount(), 0, 1, 2);
+    grid->addWidget(editor.autoDirection, grid->rowCount(), 1);
     editors_.push_back(editor.autoDirection);
     editor.direction = addSpinRow(grid, tr("Direction"), 0.0, 359.9, 5.0,
                                   tr("The way the ridge runs, or the way a shed roof falls, in degrees clockwise on the plan from the right"),
@@ -1349,7 +1350,7 @@ void PropertiesPanel::buildRoofPage()
         return area->section.empty() ? plynth::Id(plynth::kRoofDefaultPartId) : area->section;
     }, this);
 
-    addMaterialSection(grid, tr("Materials"));
+    grid = addSection(grid, tr("Materials"));
     plynth::MaterialTarget covering;
     covering.kind = plynth::MaterialTarget::Kind::Roof;
     addMaterialRow(grid, tr("Covering"),
@@ -1531,7 +1532,7 @@ void PropertiesPanel::buildWallPage()
     Theme::instance().setText(wallOwnHeight_, TextRole::Body);
     wallOwnHeight_->setStyle(Theme::instance().controlStyle());
     wallOwnHeight_->setToolTip(tr("Give this wall its own height instead of the ceiling height of the floor"));
-    grid->addWidget(wallOwnHeight_, grid->rowCount(), 0, 1, 2);
+    grid->addWidget(wallOwnHeight_, grid->rowCount(), 1);
     editors_.push_back(wallOwnHeight_);
     wallHeight_ = addKeyedSpinRow(grid, tr("Height"), 0.1, 100.0, 0.05, tr("Height of this wall"));
     connect(wallOwnHeight_, &QCheckBox::toggled, this, [this](bool on) {
@@ -1602,7 +1603,7 @@ void PropertiesPanel::buildWallPage()
             refresh();
     });
 
-    addMaterialSection(grid, tr("Materials"));
+    grid = addSection(grid, tr("Materials"));
     plynth::MaterialTarget inside;
     inside.kind = plynth::MaterialTarget::Kind::Wall;
     inside.wallFace = plynth::WallFace::Inside;
@@ -1700,7 +1701,7 @@ void PropertiesPanel::buildRoomPage()
             refresh();
     });
 
-    addMaterialSection(grid, tr("Materials"));
+    grid = addSection(grid, tr("Materials"));
     plynth::MaterialTarget floor;
     floor.kind = plynth::MaterialTarget::Kind::Room;
     floor.roomSurface = plynth::RoomSurface::Floor;
@@ -1785,7 +1786,7 @@ void PropertiesPanel::buildDetectPage()
         t.setText(box, TextRole::Body);
         box->setStyle(t.controlStyle());
         box->setToolTip(tip);
-        grid->addWidget(box, grid->rowCount(), 0, 1, 2);
+        grid->addWidget(box, grid->rowCount(), 1);
         editors_.push_back(box);
         return box;
     };
@@ -1793,7 +1794,7 @@ void PropertiesPanel::buildDetectPage()
     openingsCheck_ = addCheck(tr("Find openings"), tr("Find doors, windows and gaps in the walls and add them on Accept"));
 
     detectorLabel_ = new QLabel(tr("Detector"), page);
-    t.setText(detectorLabel_, TextRole::Small);
+    t.setText(detectorLabel_, TextRole::Label);
     t.setRole(detectorLabel_, Role::Hint);
     detectorCombo_ = new QComboBox(page);
     t.setText(detectorCombo_, TextRole::Body);
@@ -1956,17 +1957,10 @@ void PropertiesPanel::refreshRoom()
     roomInteriorStyle_->refresh();
 }
 
-// Adds a section title in Caption that spans the page, with room above it after the rows before.
-void PropertiesPanel::addMaterialSection(QGridLayout* grid, const QString& title)
+// Starts a folding section on the page and gives back the grid its rows go on. An advanced section starts folded.
+QGridLayout* PropertiesPanel::addSection(QGridLayout* grid, const QString& title, bool advanced)
 {
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(title, grid->parentWidget());
-    t.setText(label, TextRole::Caption);
-    t.setRole(label, Role::Hint);
-    const bool first = grid->count() == 0;
-    const int row = grid->rowCount();
-    grid->addWidget(label, row, 0, 1, 2, Qt::AlignBottom);
-    grid->setRowMinimumHeight(row, first ? 0 : t.sectionGap() + t.gapTight());
+    return openSection(grid, title, advanced);
 }
 
 // Adds a row with a label and a material row that opens the picker for the target.
@@ -2880,17 +2874,11 @@ void PropertiesPanel::buildOpeningPage()
     }
     fillGroup_ = new OpeningFillGroup(controller_, selection_, grid, this);
     editors_.insert(editors_.end(), fillGroup_->editors().begin(), fillGroup_->editors().end());
-    fitGroup_ = new OpeningFitGroup(controller_, selection_, grid, this);
-    editors_.insert(editors_.end(), fitGroup_->editors().begin(), fitGroup_->editors().end());
-    frameGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::Frame, this);
-    editors_.insert(editors_.end(), frameGroup_->editors().begin(), frameGroup_->editors().end());
-    surroundAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() { return selectedPartId(SelectionKind::Opening); },
-                                         this);
     {
         const QString tip = tr("The door or window built into this opening: Automatic picks a fitting catalog asset, "
                                "Built by Plynth makes its own, or choose an asset of the door or window category");
         openingAssetLabel_ = new QLabel(tr("Asset"), grid->parentWidget());
-        t.setText(openingAssetLabel_, TextRole::Small);
+        t.setText(openingAssetLabel_, TextRole::Label);
         t.setRole(openingAssetLabel_, Role::Hint);
         openingAssetLabel_->setToolTip(tip);
         openingAsset_ = new QPushButton(grid->parentWidget());
@@ -2909,6 +2897,12 @@ void PropertiesPanel::buildOpeningPage()
     t.setTone(openingProblem_, Tone::Warning);
     openingProblem_->setToolTip(tr("Why the opening does not fit its wall now, and what the build warns about its fill"));
     grid->addWidget(openingProblem_, grid->rowCount(), 0, 1, 2);
+    fitGroup_ = new OpeningFitGroup(controller_, selection_, grid, this);
+    editors_.insert(editors_.end(), fitGroup_->editors().begin(), fitGroup_->editors().end());
+    frameGroup_ = new FacadeTrimGroup(document_, controller_, selection_, grid, FacadeTrimGroup::Part::Frame, this);
+    editors_.insert(editors_.end(), frameGroup_->editors().begin(), frameGroup_->editors().end());
+    surroundAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(), [this]() { return selectedPartId(SelectionKind::Opening); },
+                                         this);
 
     connect(openingType_, &QComboBox::activated, this, [this](int index) { editOpeningStyle(0, index); });
     connect(openingShape_, &QComboBox::activated, this, [this](int index) { editOpeningStyle(1, index); });
@@ -3171,6 +3165,8 @@ void PropertiesPanel::scrollToFinish()
 {
     setView(View::Project);
     refresh();
+    if (InspectorSection* section = sectionOf(trimGroup_->title()))
+        section->setFolded(false);
     pages_->adjustSize();
     QWidget* anchor = trimGroup_->title();
     const int top = anchor->mapTo(pages_, QPoint(0, 0)).y();
@@ -3188,6 +3184,8 @@ void PropertiesPanel::showVariationPreview()
 {
     setView(View::Project);
     refresh();
+    if (InspectorSection* section = sectionOf(variationGroup_->title()))
+        section->setFolded(false);
     variationGroup_->preview();
     pages_->adjustSize();
     const int top = variationGroup_->title()->mapTo(pages_, QPoint(0, 0)).y();
@@ -3580,7 +3578,7 @@ void PropertiesPanel::buildDormerPage()
     dormerPitch_->setDecimals(1);
     dormerPitch_->setSuffix(QStringLiteral("°"));
 
-    addMaterialSection(grid, tr("Window"));
+    grid = addSection(grid, tr("Window"));
     dormerWindowWidth_ = addKeyedSpinRow(grid, tr("Width"), plynth::kMinDormerWindow, plynth::kMaxDormerWidth, 0.05,
                                          tr("Width of the window in the middle of the dormer's front"));
     dormerWindowHeight_ = addKeyedSpinRow(grid, tr("Height"), plynth::kMinDormerWindow, 100.0, 0.05, tr("Height of the window"));
@@ -3595,7 +3593,7 @@ void PropertiesPanel::buildDormerPage()
     dormerProblems_->setToolTip(tr("Why this dormer is left out of the build now"));
     grid->addWidget(dormerProblems_, grid->rowCount(), 0, 1, 2);
 
-    addMaterialSection(grid, tr("Materials"));
+    grid = addSection(grid, tr("Materials"));
     const auto addRow = [this, grid, &t](const QString& label, const QString& tip, bool roof) {
         auto* name = new QLabel(label, grid->parentWidget());
         t.setText(name, TextRole::Label);
@@ -3853,24 +3851,10 @@ void PropertiesPanel::buildItemPage()
     editors_.push_back(itemMount_);
     editors_.push_back(itemTakeOff_);
 
-    genGroup_ = new QWidget(page);
-    genGroup_->setToolTip(tr("The parameters of the generator this item runs"));
-    auto* genColumn = new QVBoxLayout(genGroup_);
-    genColumn->setContentsMargins(0, 0, 0, 0);
-    genColumn->setSpacing(t.unit() * 2);
-    auto* genTitle = new QLabel(tr("Generator"), genGroup_);
-    t.setText(genTitle, TextRole::Caption);
-    t.setRole(genTitle, Role::Hint);
-    genColumn->addWidget(genTitle);
-    genGroup_->setVisible(false);
-    grid->addWidget(genGroup_, grid->rowCount(), 0, 1, 2);
-
     itemSwap_ = new QPushButton(tr("Swap asset..."), page);
     itemSwap_->setToolTip(tr("Pick another asset for this item. It keeps its place"));
     grid->addWidget(itemSwap_, grid->rowCount(), 0, 1, 2);
     editors_.push_back(itemSwap_);
-
-    itemLookGroup_ = new ItemLookGroup(document_, controller_, selection_, grid, materialHooks(), this);
 
     itemProblems_ = new QLabel(page);
     itemProblems_->setTextFormat(Qt::PlainText);
@@ -3879,6 +3863,19 @@ void PropertiesPanel::buildItemPage()
     t.setTone(itemProblems_, Tone::Warning);
     itemProblems_->setToolTip(tr("Warnings about this item"));
     grid->addWidget(itemProblems_, grid->rowCount(), 0, 1, 2);
+
+    InspectorSection* genSection = nullptr;
+    QGridLayout* genRows = openSection(grid, tr("Generator"), false, &genSection);
+    genSection->setToolTip(tr("The parameters of the generator this item runs"));
+    genGroup_ = new QWidget(genRows->parentWidget());
+    genGroup_->setToolTip(genSection->toolTip());
+    auto* genColumn = new QVBoxLayout(genGroup_);
+    genColumn->setContentsMargins(0, 0, 0, 0);
+    genColumn->setSpacing(t.unit() * 2);
+    genRows->addWidget(genGroup_, genRows->rowCount(), 0, 1, -1);
+    genSection->setVisible(false);
+
+    itemLookGroup_ = new ItemLookGroup(document_, controller_, selection_, grid, materialHooks(), this);
 
     const auto labelOf = [grid](QWidget* widget) -> QWidget* {
         int row = 0, column = 0, rowSpan = 0, columnSpan = 0;
@@ -4042,7 +4039,8 @@ void PropertiesPanel::refreshItem()
     for (QWidget* widget : assetOnly_)
         if (widget != nullptr)
             widget->setVisible(!isGenerator);
-    genGroup_->setVisible(isGenerator);
+    if (InspectorSection* section = sectionOf(genGroup_))
+        section->setVisible(isGenerator);
     std::optional<plynth::AssetRecord> record;
     if (catalog != nullptr && !isGenerator)
         record = catalog->asset(item->asset);
