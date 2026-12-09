@@ -1,5 +1,6 @@
 #include "FabImportDialog.h"
 
+#include "catalog/CatalogLook.h"
 #include "theme/ElideLabel.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
@@ -11,7 +12,6 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDialogButtonBox>
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -50,21 +50,30 @@ QLabel* caption(const QString& text, QWidget* parent)
     auto* label = new QLabel(parent);
     label->setTextFormat(Qt::PlainText);
     label->setText(text);
-    label->setFont(t.uiFont(t.sizeSmall()));
-    label->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(label, TextRole::Small);
+    Theme::setRole(label, Role::Hint);
     label->setWordWrap(true);
     return label;
 }
 
-// A section title.
+// A section title, with a little room above it.
 QLabel* heading(const QString& text, QWidget* parent)
 {
     const Theme& t = Theme::instance();
     auto* label = new QLabel(parent);
     label->setTextFormat(Qt::PlainText);
     label->setText(text);
-    label->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
+    t.setText(label, TextRole::Caption);
+    label->setContentsMargins(0, t.gapTight(), 0, 0);
     return label;
+}
+
+// The title of the dialog: what the zips are, or the choice a failed import asks for.
+QString dialogTitle(const std::string& importer, bool material)
+{
+    if (importer != plynth::kFabImporterId)
+        return QObject::tr("Pick the model");
+    return material ? QObject::tr("Import Fab material zips") : QObject::tr("Import Fab model zips");
 }
 
 // A text field of the details, or an empty string.
@@ -93,31 +102,33 @@ QString modelLabel(const Json& model)
 // Builds the pages, the navigation and the buttons.
 FabImportDialog::FabImportDialog(const plynth::LibraryPaths& library, const QStringList& zips, bool material,
                                  bool keepZips, const std::string& importer, QWidget* parent)
-    : QDialog(parent), library_(library), material_(material), importer_(importer)
+    : DialogFrame(dialogTitle(importer, material),
+                  tr("This is what each file would import. Change the model, a channel or a turn where it is not "
+                     "what you want, then import."),
+                  parent, true),
+      library_(library), material_(material), importer_(importer)
 {
     const Theme& t = Theme::instance();
-    if (importer_ == plynth::kFabImporterId)
-        setWindowTitle(material ? tr("Import Fab material zips") : tr("Import Fab model zips"));
-    else
-        setWindowTitle(tr("Pick the model"));
     setModal(true);
-    resize(t.unit() * 140, t.unit() * 100);
+    resize(t.dialogWideWidth(), t.unit() * 150);
     setMinimumSize(t.unit() * 80, t.unit() * 60);
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(t.dialogMargin(), t.dialogMargin(), t.dialogMargin(), t.dialogMargin());
-    layout->setSpacing(t.unit() * 2);
+    QVBoxLayout* layout = content();
 
     auto* nav = new QHBoxLayout();
-    nav->setSpacing(t.unit() * 2);
+    nav->setSpacing(t.gapTight());
     where_ = new QLabel(this);
     where_->setTextFormat(Qt::PlainText);
-    where_->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
+    t.setText(where_, TextRole::Label);
     where_->setToolTip(tr("Which zip is shown"));
     nav->addWidget(where_, 1);
     previous_ = new QPushButton(tr("Previous"), this);
+    Theme::setRole(previous_, Role::Ghost);
+    previous_->setAutoDefault(false);
     previous_->setToolTip(tr("Show the previous zip"));
     next_ = new QPushButton(tr("Next"), this);
+    Theme::setRole(next_, Role::Ghost);
+    next_->setAutoDefault(false);
     next_->setToolTip(tr("Show the next zip"));
     nav->addWidget(previous_);
     nav->addWidget(next_);
@@ -135,15 +146,10 @@ FabImportDialog::FabImportDialog(const plynth::LibraryPaths& library, const QStr
     keep_->setVisible(anyZip);
     layout->addWidget(keep_);
 
-    auto* buttons = new QDialogButtonBox(this);
-    import_ = buttons->addButton(tr("Import"), QDialogButtonBox::AcceptRole);
-    QPushButton* cancel = buttons->addButton(tr("Cancel"), QDialogButtonBox::RejectRole);
-    import_->setDefault(true);
+    import_ = setMainAction(tr("Import"));
+    QPushButton* cancel = setCancel();
     import_->setToolTip(tr("Add the zips that are ready to the import queue"));
     cancel->setToolTip(tr("Close without importing anything"));
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    layout->addWidget(buttons);
 
     connect(previous_, &QPushButton::clicked, this, [this]() { showPage(current_ - 1); });
     connect(next_, &QPushButton::clicked, this, [this]() { showPage(current_ + 1); });
@@ -165,14 +171,14 @@ void FabImportDialog::buildPage(int index)
     auto* widget = new QWidget(stack_);
     auto* box = new QVBoxLayout(widget);
     box->setContentsMargins(0, 0, 0, 0);
-    box->setSpacing(t.unit() * 2);
+    box->setSpacing(t.gapTight());
 
     auto* top = new QHBoxLayout();
-    top->setSpacing(t.unit() * 2);
+    top->setSpacing(t.gapTight());
     auto* name = new ElideLabel(widget);
     name->setTextFormat(Qt::PlainText);
     name->setText(QFileInfo(page.zip).fileName());
-    name->setFont(t.monoFont(t.sizeNormal()));
+    t.setText(name, TextRole::Mono);
     name->setToolTip(plainToolTip(page.zip));
     top->addWidget(name, 1);
     page.leaveOut = new QCheckBox(tr("Leave this zip out"), widget);
@@ -184,11 +190,11 @@ void FabImportDialog::buildPage(int index)
 
     auto* scroll = new QScrollArea(widget);
     scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
+    plainPane(scroll);
     page.body = new QWidget(scroll);
     page.layout = new QVBoxLayout(page.body);
-    page.layout->setContentsMargins(0, 0, t.unit() * 2, 0);
-    page.layout->setSpacing(t.unit() * 2);
+    page.layout->setContentsMargins(0, 0, t.gapTight(), 0);
+    page.layout->setSpacing(t.gapTight());
     scroll->setWidget(page.body);
     box->addWidget(scroll, 1);
     stack_->addWidget(widget);
@@ -226,8 +232,8 @@ void FabImportDialog::fill(int index)
         why->setTextFormat(Qt::PlainText);
         why->setText(fromCore(page.preview.status.message));
         why->setWordWrap(true);
-        why->setFont(t.uiFont(t.sizeNormal()));
-        why->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
+        t.setText(why, TextRole::Body);
+        Theme::setTone(why, Tone::Danger);
         why->setToolTip(tr("Why this zip cannot be imported yet"));
         page.layout->addWidget(why);
         if (!material_) {
@@ -236,7 +242,7 @@ void FabImportDialog::fill(int index)
                 page.layout->addWidget(heading(tr("Model"), page.body));
                 auto* combo = new QComboBox(page.body);
                 combo->setStyle(t.controlStyle());
-                combo->setFont(t.monoFont(t.sizeSmall()));
+                combo->setFont(t.font(TextRole::Mono));
                 combo->addItem(tr("Pick a model..."), QString());
                 for (const Json& model : models)
                     combo->addItem(modelLabel(model), textOf(model, "entry"));
@@ -262,7 +268,7 @@ void FabImportDialog::fill(int index)
         const QString picked = textOf(details, "picked");
         auto* combo = new QComboBox(page.body);
         combo->setStyle(t.controlStyle());
-        combo->setFont(t.monoFont(t.sizeSmall()));
+        combo->setFont(t.font(TextRole::Mono));
         int current = 0;
         const Json models = details.value("models", Json::array());
         for (const Json& model : models) {
@@ -308,13 +314,12 @@ void FabImportDialog::fill(int index)
         auto* name = new ElideLabel(wrap);
         name->setTextFormat(Qt::PlainText);
         name->setText(entry);
-        name->setFont(t.monoFont(t.sizeSmall()));
+        t.setText(name, TextRole::Mono);
         name->setToolTip(plainToolTip(entry));
         row->addWidget(name, 1);
         if (!material_) {
             auto* which = new QComboBox(wrap);
             which->setStyle(t.controlStyle());
-            which->setFont(t.uiFont(t.sizeSmall()));
             which->setEditable(true);
             which->setInsertPolicy(QComboBox::NoInsert);
             which->addItem(tr("Every material"), QStringLiteral("*"));
@@ -336,7 +341,6 @@ void FabImportDialog::fill(int index)
         }
         auto* combo = new QComboBox(wrap);
         combo->setStyle(t.controlStyle());
-        combo->setFont(t.uiFont(t.sizeSmall()));
         combo->addItem(tr("Automatic"), QString());
         for (const plynth::MapChannel channel : plynth::allMapChannels()) {
             const QString channelName = fromCore(std::string(plynth::mapChannelName(channel)));
@@ -359,7 +363,7 @@ void FabImportDialog::fill(int index)
         for (const Json& item : skipped) {
             const QString line = QStringLiteral("%1 - %2").arg(textOf(item, "entry"), textOf(item, "reason"));
             auto* label = caption(line, page.body);
-            label->setFont(t.monoFont(t.sizeSmall()));
+            t.setText(label, TextRole::Mono);
             label->setToolTip(tr("An entry of the zip Plynth does not use, and why"));
             page.layout->addWidget(label);
         }
@@ -384,12 +388,11 @@ void FabImportDialog::addImportOptions(int index)
         row->setContentsMargins(0, 0, 0, 0);
         row->setSpacing(t.unit() * 2);
         auto* name = new QLabel(label, wrap);
-        name->setFont(t.uiFont(t.sizeNormal()));
+        t.setText(name, TextRole::Body);
         name->setToolTip(tip);
         row->addWidget(name, 1);
         auto* combo = new QComboBox(wrap);
         combo->setStyle(t.controlStyle());
-        combo->setFont(t.uiFont(t.sizeSmall()));
         for (const int degrees : {0, 90, 180, 270})
             combo->addItem(tr("%1 degrees").arg(degrees), degrees);
         combo->setCurrentIndex(std::max(0, combo->findData(page.*field)));
@@ -409,13 +412,12 @@ void FabImportDialog::addImportOptions(int index)
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(t.unit() * 2);
     auto* name = new QLabel(tr("Bake size"), wrap);
-    name->setFont(t.uiFont(t.sizeNormal()));
+    t.setText(name, TextRole::Body);
     const QString bakeTip = tr("Pixels across a texture made by baking a material. Match the source keeps the size of the largest image the material uses. Larger is sharper and slower.");
     name->setToolTip(bakeTip);
     row->addWidget(name, 1);
     auto* size = new QComboBox(wrap);
     size->setStyle(t.controlStyle());
-    size->setFont(t.uiFont(t.sizeSmall()));
     size->addItem(tr("Match the source"), plynth::kAutoBakeSize);
     for (int pixels = plynth::kMinBakeSize; pixels <= plynth::kMaxBakeSize; pixels *= 2)
         size->addItem(tr("%1 pixels").arg(pixels), pixels);

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <QDialog>
+#include "widgets/DialogFrame.h"
+
 #include <QString>
 
 class QCheckBox;
@@ -17,9 +18,9 @@ struct ImportOptions {
     bool surfaceBake = true;
 };
 
-// A small window shown before files are queued for import. It starts from the options used last in this
-// session, so the usual choice is one click.
-class ImportOptionsDialog : public QDialog {
+// A small dialog shown before files are queued for import. It starts from the options used last in this
+// session, so the usual choice is one click or Enter.
+class ImportOptionsDialog : public DialogFrame {
     Q_OBJECT
 public:
     ImportOptionsDialog(const QString& what, QWidget* parent = nullptr);
