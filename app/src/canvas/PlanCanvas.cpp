@@ -422,7 +422,7 @@ void PlanCanvas::drawBackground(QPainter* painter, const QRectF& rect)
             if (!sheet.contains(x, y))
                 painter->drawPoint(x, y);
 
-    const Shadow shadow = t.shadow(Elevation::Sheet);
+    const plynth::app::Shadow shadow = t.shadow(Elevation::Sheet);
     const int spread = shadow.blur / 2;
     const int layers = std::max(1, spread / 2);
     painter->setPen(Qt::NoPen);
