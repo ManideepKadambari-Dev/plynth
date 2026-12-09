@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMargins>
 #include <QMetaObject>
 #include <QPainter>
 #include <QPalette>
@@ -73,12 +74,13 @@ public:
     PageView(int measure, int padding, QWidget* parent) : QTextBrowser(parent), measure_(measure), padding_(padding) {}
 
 protected:
-    // Sets the side margins for the new width before the text is laid out.
+    // Sets the side margins for the new width before the text is laid out. The event is the viewport's, which
+    // the margins resize, so the margins come from the view's own width and are only set when they change.
     void resizeEvent(QResizeEvent* event) override
     {
-        const int extra = measure_ > 0 ? (event->size().width() - measure_ - 2 * padding_) / 2 : 0;
+        const int extra = measure_ > 0 ? (width() - measure_ - 2 * padding_) / 2 : 0;
         const int side = std::max(0, extra);
-        setViewportMargins(side, 0, side, 0);
+        if (viewportMargins() != QMargins(side, 0, side, 0)) setViewportMargins(side, 0, side, 0);
         QTextBrowser::resizeEvent(event);
     }
 
