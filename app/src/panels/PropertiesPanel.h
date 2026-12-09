@@ -80,16 +80,22 @@ class Selection;
 enum class SelectionKind;
 class ToolController;
 
-// The panel at the right of the canvas. It shows what is selected and lets the user edit it, and runs
-// every edit as a command through the tool controller.
+// The content of the inspector. It shows what is selected, the project or the shown floor, lets the user edit
+// it, and runs every edit as a command through the tool controller.
 class PropertiesPanel : public QWidget {
     Q_OBJECT
 public:
+    // What the panel shows: the selection or the tool in use, the whole project, or the shown floor.
+    enum class View { Selection, Project, Floor };
+
     PropertiesPanel(plynth::Document& document, Selection& selection, ToolController& controller,
                     QWidget* parent = nullptr);
 
     // Reads everything shown from the document and the selection.
     void refresh();
+    // Shows the selection, the project or the floor.
+    void setView(View view);
+    View view() const { return view_; }
     // The item actions of the Properties page, also run from the Edit menu on the selected item.
     void swapItemAsset();
     void mountItem();
@@ -120,6 +126,8 @@ public:
 
 signals:
     void deleteRequested();
+    // The view changed, by setView or because something was picked on the plan.
+    void viewChanged(plynth::app::PropertiesPanel::View view);
     // The Choose image button of the Floor section was pressed.
     void planImageRequested();
 
@@ -177,6 +185,10 @@ private:
     void refreshDeck();
     void editDeck(const std::function<void(plynth::Deck&)>& change);
     void buildFloorSection(QGridLayout* grid);
+    void buildFloorPage();
+    void buildEmptyPage();
+    void buildWallToolPage();
+    void updateHeader(int page);
     void refreshUnusedRoofEntries();
     // The widgets of one roof settings group: the Roof default on the project page and the page of a section.
     struct RoofEditor {
@@ -265,6 +277,16 @@ private:
     QStackedWidget* pages_ = nullptr;
     QScrollArea* scroll_ = nullptr;
     QPushButton* deleteButton_ = nullptr;
+    QWidget* deleteRow_ = nullptr;
+    QWidget* header_ = nullptr;
+    QLabel* title_ = nullptr;
+    QLabel* titleId_ = nullptr;
+    View view_ = View::Selection;
+    // What was selected and which tool was in use at the last refresh, so a new pick turns to the Selection view.
+    QString followKey_;
+    int floorPage_ = -1;
+    int emptyPage_ = -1;
+    int wallToolPage_ = -1;
     std::vector<QWidget*> editors_;
     std::vector<MaterialSlot> materialSlots_;
     MaterialPicker* picker_ = nullptr;
