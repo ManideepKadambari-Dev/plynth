@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLabel>
 #include <QMap>
 #include <QPalette>
 #include <QProxyStyle>
@@ -204,6 +205,7 @@ bool Theme::load(const QString& resourcePath)
     pageMs_ = motion["pageMs"].toInt(pageMs_);
     railDelayMs_ = motion["railDelayMs"].toInt(railDelayMs_);
     tooltipDelayMs_ = motion["tooltipDelayMs"].toInt(tooltipDelayMs_);
+    noticeMs_ = motion["noticeMs"].toInt(noticeMs_);
     const QString easingName = motion["easing"].toString();
     if (easingName == QLatin1String("Linear"))
         easing_ = QEasingCurve(QEasingCurve::Linear);
@@ -294,6 +296,7 @@ bool Theme::load(const QString& resourcePath)
     dialogWideWidth_ = spacing["dialogWideWidth"].toInt(dialogWideWidth_);
     cardMinWidth_ = spacing["cardMinWidth"].toInt(cardMinWidth_);
     canvasDotStep_ = spacing["canvasDotStep"].toInt(canvasDotStep_);
+    hairline_ = std::max(1, spacing["hairline"].toInt(hairline_));
 
     const QJsonObject opacity = root["opacity"].toObject();
     overlay3dOpacity_ = opacity["overlay3d"].toDouble(overlay3dOpacity_);
@@ -461,6 +464,7 @@ static QMap<QString, QString> sheetValues(const Theme& t)
     v["radiusSmall"] = px(std::max(1, t.radiusControl() / 2));
     v["indicator"] = px(t.iconSizeSmall() - 2);
     v["indicatorRound"] = px((t.iconSizeSmall() - 2) / 2);
+    v["hairline"] = px(t.hairline());
     return v;
 }
 
@@ -565,8 +569,8 @@ QString Theme::styleSheet() const
 }
 
 // One rule set for each style role and tone, keyed by the plynthRole, plynthTone and plynthText properties. A
-// selector written @name stands for a push button, a tool button and any other widget with that role, so a
-// role's rules win over the base rules above (such as the default button) wherever both apply.
+// selector written @name stands for a push button, a tool button and any other widget with that role, and %name
+// for any widget with that role as a parent of the rest of the selector.
 QString Theme::roleStyleSheet() const
 {
     return QStringLiteral(R"(
@@ -644,7 +648,10 @@ QString Theme::roleStyleSheet() const
         @chip[plynthTone="danger"] { color: {danger}; }
         @chip:disabled { color: {disabled}; background: {panel}; }
 
-        @card { background: {raised}; border: 1px solid {divider}; border-radius: {radiusCard}; }
+        @card { background: {raised}; border: {hairline} solid {divider}; border-radius: {radiusCard}; }
+        @card:hover { border-color: {line}; }
+        @card:focus { border-color: {focus}; }
+        *[plynthRole="card"] QProgressBar { background: {overlayPressed}; }
         @sectionHeader { color: {muted}; background: transparent; border: none; }
         @sectionHeader:hover { color: {text}; }
         @sectionHeader:pressed { color: {text}; }
@@ -675,31 +682,52 @@ QString Theme::roleStyleSheet() const
         @hint:disabled { color: {disabled}; }
         @toolbar { background: {panel}; }
         @divider { background: {divider}; border: none; }
-        @floating { background: {overlay}; border: 1px solid {divider}; border-radius: {radiusPill}; }
+        @floating { background: {overlay}; border: {hairline} solid {divider}; border-radius: {radiusPill}; }
+        @columnList {
+            background: transparent; border: none; border-right: {hairline} solid {divider};
+            border-radius: 0px; padding: {unit} 0px; outline: none;
+        }
 
-        *[plynthRole="floating"] QPushButton:hover, *[plynthRole="floating"] QToolButton:hover { background: {overlayHover}; }
-        *[plynthRole="floating"] QPushButton:pressed, *[plynthRole="floating"] QToolButton:pressed { background: {overlayPressed}; }
-        *[plynthRole="floating"] QPushButton:checked, *[plynthRole="floating"] QToolButton:checked { background: {selection}; color: {accent}; }
-        *[plynthRole="floating"] QPushButton:checked:hover, *[plynthRole="floating"] QToolButton:checked:hover { background: {selectionHover}; }
-        *[plynthRole="floating"] QPushButton:disabled, *[plynthRole="floating"] QToolButton:disabled { background: transparent; color: {disabled}; }
+        @pillTabBelow {
+            background: transparent; color: {muted}; border: 1px dashed {divider};
+            border-radius: {radiusPill}; padding: 0px {gap}; min-height: {controlInner};
+        }
+        @pillTabBelow:hover { color: {text}; background: {hover}; }
+        @pillTabBelow:pressed { color: {text}; background: {overlay}; }
+        @pillTabBelow:checked { color: {text}; background: {raised}; border-color: {line}; }
+        @pillTabBelow:checked:hover { border-color: {muted}; }
+        @pillTabBelow:disabled { color: {disabled}; background: transparent; }
+
+        %floating QPushButton:hover, %floating QToolButton:hover { background: {overlayHover}; }
+        %floating QPushButton:pressed, %floating QToolButton:pressed { background: {overlayPressed}; }
+        %floating QPushButton:checked, %floating QToolButton:checked { background: {selection}; color: {accent}; }
+        %floating QPushButton:checked:hover, %floating QToolButton:checked:hover { background: {selectionHover}; }
+        %floating QPushButton:disabled, %floating QToolButton:disabled { background: transparent; color: {disabled}; }
 
         QLabel[plynthText="caption"] { color: {muted}; }
         QLabel[plynthText="small"] { color: {muted}; }
-        QLabel[plynthTone="accent"] { color: {accent}; }
-        QLabel[plynthTone="working"] { color: {working}; }
-        QLabel[plynthTone="success"] { color: {success}; }
-        QLabel[plynthTone="warning"] { color: {warning}; }
-        QLabel[plynthTone="danger"] { color: {danger}; }
+        QLabel[plynthTone="accent"][plynthTone="accent"] { color: {accent}; }
+        QLabel[plynthTone="working"][plynthTone="working"] { color: {working}; }
+        QLabel[plynthTone="success"][plynthTone="success"] { color: {success}; }
+        QLabel[plynthTone="warning"][plynthTone="warning"] { color: {warning}; }
+        QLabel[plynthTone="danger"][plynthTone="danger"] { color: {danger}; }
 )");
 }
 
-// Writes each @name selector out as the push button, tool button and general selectors of that role.
+// Writes each @name selector out as the push button, tool button and general selectors of that role, and each
+// %name as the parent selector of that role. The role is named twice in each selector on purpose: that raises the
+// rule above the base rules with two states, such as QPushButton:default:hover, so a focused role button in a
+// dialog keeps its role's look instead of taking the main button's.
 QString Theme::expandRoles(const QString& sheet)
 {
     static const QRegularExpression roleSelector(
         QStringLiteral(R"(@([A-Za-z]+)((?:\[[^\]]*\]|::?[A-Za-z-]+)*))"));
+    static const QRegularExpression parentSelector(QStringLiteral(R"(%([A-Za-z]+))"));
     QString out = sheet;
-    out.replace(roleSelector, QStringLiteral(R"(QPushButton[plynthRole="\1"]\2, QToolButton[plynthRole="\1"]\2, *[plynthRole="\1"]\2)"));
+    out.replace(roleSelector,
+                QStringLiteral(R"(QPushButton[plynthRole="\1"][plynthRole="\1"]\2, )"
+                               R"(QToolButton[plynthRole="\1"][plynthRole="\1"]\2, *[plynthRole="\1"][plynthRole="\1"]\2)"));
+    out.replace(parentSelector, QStringLiteral(R"(*[plynthRole="\1"][plynthRole="\1"])"));
     return out;
 }
 
@@ -855,12 +883,18 @@ QFont Theme::font(TextRole role) const
 }
 
 // Sets the font of a text role on a widget and names the role for the style sheet, which gives Caption and
-// Small their muted colour.
+// Small their muted colour. A label keeps one line of height even while its text is empty, so nothing below it
+// moves when the text comes.
 void Theme::setText(QWidget* widget, TextRole role) const
 {
     if (!widget)
         return;
     widget->setFont(font(role));
+    if (qobject_cast<QLabel*>(widget) != nullptr) {
+        const int line = textStyle(role).lineHeight;
+        if (widget->maximumHeight() >= line && widget->minimumHeight() < line)
+            widget->setMinimumHeight(line);
+    }
     widget->setProperty("plynthText", textRoleName(role));
     widget->style()->unpolish(widget);
     widget->style()->polish(widget);
@@ -965,6 +999,8 @@ QString Theme::roleName(Role role)
     case Role::Toolbar: return QStringLiteral("toolbar");
     case Role::Divider: return QStringLiteral("divider");
     case Role::Floating: return QStringLiteral("floating");
+    case Role::ColumnList: return QStringLiteral("columnList");
+    case Role::PillTabBelow: return QStringLiteral("pillTabBelow");
     }
     return QString();
 }

@@ -186,6 +186,7 @@ void FocusRing::paintEvent(QPaintEvent*)
         onSheet = w->property("plynthOnSheet").toBool();
     const QString role = target_->property("plynthRole").toString();
     const bool pill = role == QLatin1String("chip") || role == QLatin1String("pillTab") ||
+                      role == QLatin1String("pillTabBelow") ||
                       role == QLatin1String("floating");
     const int ring = t.focusRing();
     const qreal radius = (pill ? t.radiusPill() : t.radiusControl()) + ring;

@@ -37,7 +37,11 @@ enum class Role {
     Primary, Secondary, Ghost, Danger, Link, IconButton, ToolButton,
     Chip, Card, SectionHeader, SegmentTab, PillTab, FieldUnit, Hint, Toolbar, Divider,
     // A group of controls floating over a view, such as the 3D preview's camera buttons, on the Overlay step.
-    Floating
+    Floating,
+    // A list that shows the surface behind it, with a hairline at its right, such as one column of a picker.
+    ColumnList,
+    // A floor tab for a floor below ground: a pill tab with a dashed border.
+    PillTabBelow
 };
 
 // Every color, font and spacing value the UI uses, read from one JSON file.
@@ -249,6 +253,10 @@ public:
     // The faint dots on the canvas around the plan sheet, and the gap between them in pixels.
     QColor canvasDot() const { return canvasDot_; }
     int canvasDotStep() const { return canvasDotStep_; }
+    // The width of every hairline: dividers, card and list borders.
+    int hairline() const { return hairline_; }
+    // How long a short confirmation such as "Copied" stays before the text goes back. Not a motion.
+    int noticeMs() const { return noticeMs_; }
 
     QString styleSheet() const;
     // Rich text for a sentence, with every file name and path set in the mono font.
@@ -358,6 +366,8 @@ private:
     int labelBackingAlpha_ = 230;
     QColor canvasDot_ = Qt::darkGray;
     int canvasDotStep_ = 24;
+    int hairline_ = 1;
+    int noticeMs_ = 1500;
 };
 
 }

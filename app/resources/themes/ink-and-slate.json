@@ -188,7 +188,8 @@
     "dialogWidth": 560,
     "dialogWideWidth": 760,
     "cardMinWidth": 260,
-    "canvasDotStep": 24
+    "canvasDotStep": 24,
+    "hairline": 1
   },
   "radius": {
     "control": 6,
@@ -223,7 +224,8 @@
     "pageMs": 160,
     "railDelayMs": 300,
     "tooltipDelayMs": 300,
-    "easing": "OutCubic"
+    "easing": "OutCubic",
+    "noticeMs": 1500
   },
   "opacity": {
     "overlay3d": 0.85,
