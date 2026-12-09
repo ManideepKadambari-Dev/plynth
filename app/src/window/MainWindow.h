@@ -420,6 +420,7 @@ private:
     QWidget* dialogParent() const;
     void makeToolWindows();
     void makeSidePanelToggle();
+    void keepSectionFolds();
     void makeBottomPanel();
     void applySidePanelWidth();
     void saveSidePanel();
@@ -701,6 +702,10 @@ private:
     QAction* updateAction_ = nullptr;
     QAction* updateAtStartAction_ = nullptr;
     bool closingForInstaller_ = false;
+    // True once the main window closes, so closing its own windows then does not count as the user's choice.
+    bool windowClosing_ = false;
+    // True while the Export window choice of the last run is put back, which must not open the window.
+    bool restoringExportChoice_ = false;
     ProjectWatcher* watcher_ = nullptr;
     OutsideJobWatch* outsideJob_ = nullptr;
     TerminalDock* terminal_ = nullptr;

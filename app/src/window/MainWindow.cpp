@@ -7,6 +7,7 @@
 #include "inspector/Inspector.h"
 #include "rail/ToolRail.h"
 #include "widgets/GalleryPage.h"
+#include "widgets/InspectorSection.h"
 #include "building/BuildController.h"
 #include "building/BuildPanel.h"
 #include "building/ExportController.h"
@@ -257,6 +258,7 @@ MainWindow::MainWindow(QWidget* parent)
     tools_ = new ToolController(doc_, canvas_, selection_, this, this);
     rail_ = new ToolRail(tools_, central);
     host_ = new LibraryHost(this);
+    keepSectionFolds();
     tools_->setLibrary(host_);
     tools_->setFocus(focus_);
     panel_ = new PropertiesPanel(doc_, *selection_, *tools_, central);
@@ -997,6 +999,27 @@ void MainWindow::setScreenshotSize(const QSize& size)
     screenshotSize_ = size;
 }
 
+// Gives the inspector sections the folds saved in the settings and saves each fold the user changes, except in
+// screenshot runs. Only as many sections as the settings file holds are written.
+void MainWindow::keepSectionFolds()
+{
+    QHash<QString, bool> folds;
+    for (const auto& [title, folded] : host_->settings().sectionFolds)
+        folds.insert(QString::fromStdString(title), folded);
+    QPointer<MainWindow> self(this);
+    InspectorSection::setKeptFolds(folds, [self](const QHash<QString, bool>& kept) {
+        if (self.isNull() || self->screenshotMode_)
+            return;
+        std::map<std::string, bool> saved;
+        for (auto it = kept.cbegin(); it != kept.cend() && saved.size() < plynth::kMaxSectionFolds; ++it) {
+            const std::string title = it.key().toStdString();
+            if (!title.empty() && title.size() <= plynth::kMaxSectionTitleLength)
+                saved[title] = it.value();
+        }
+        self->host_->applyLayout([&saved](plynth::MachineSettings& settings) { settings.sectionFolds = saved; });
+    });
+}
+
 // The name shown in the title bar.
 QString MainWindow::projectName() const
 {
@@ -1179,6 +1202,11 @@ void MainWindow::buildMenus()
     ownExportWindowAction_->setCheckable(true);
     connect(ownExportWindowAction_, &QAction::triggered, this, [this](bool own) { exportPage_->setInOwnWindow(own); });
     connect(exportPage_, &ExportPage::ownWindowChanged, this, &MainWindow::exportWindowChosen);
+    if (host_->settings().exportInOwnWindow) {
+        restoringExportChoice_ = true;
+        exportPage_->setInOwnWindow(true);
+        restoringExportChoice_ = false;
+    }
     overlay3dAction_ = addMenuAction(titleBar_->viewMenu(), tr("3D &overlay on plan"),
                                      tr("Show the top view of the built building over the plan (Alt+3)"),
                                      {QKeySequence(Qt::ALT | Qt::Key_3)});
@@ -2043,7 +2071,7 @@ void MainWindow::openLibraryFolder()
 // Keeps single letter shortcuts from firing while the user types in a text field or picks in a combo box.
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
-    if (event->type() == QEvent::Close && exportPage_ != nullptr && exportPage_->inOwnWindow() &&
+    if (event->type() == QEvent::Close && !windowClosing_ && exportPage_ != nullptr && exportPage_->inOwnWindow() &&
         watched == toolWindow(QStringLiteral("export")))
         QTimer::singleShot(0, this, [this]() { exportPage_->setInOwnWindow(false); });
     if (event->type() == QEvent::ShortcutOverride && watched == QApplication::focusWidget()) {
@@ -2122,10 +2150,15 @@ void MainWindow::showPage(Step step)
     updateViewActions();
 }
 
-// Keeps View > Export in own window in step with the page, and opens or closes the Export window to match.
+// Keeps View > Export in own window in step with the page, opens or closes the Export window to match and saves
+// the choice for the next run.
 void MainWindow::exportWindowChosen(bool own)
 {
     ownExportWindowAction_->setChecked(own);
+    if (restoringExportChoice_)
+        return;
+    if (!screenshotMode_ && !windowClosing_)
+        host_->applyLayout([own](plynth::MachineSettings& settings) { settings.exportInOwnWindow = own; });
     if (own) {
         openToolWindow(QStringLiteral("export"));
         // The page shows a line that the export is in its own window; the inspector has nothing to show for it.
@@ -3991,6 +4024,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
     windowWork()->stopAll();
     terminal_->shutdown();
     removeAppState();
+    windowClosing_ = true;
     for (ToolWindow* window : std::as_const(toolWindows_))
         window->close();
     event->accept();
