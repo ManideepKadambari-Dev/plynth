@@ -559,7 +559,6 @@ QString Theme::styleSheet() const
         QListView::item:selected, QTreeView::item:selected { background: {selection}; color: {text}; }
         QListView::item:selected:hover, QTreeView::item:selected:hover { background: {selectionHover}; }
         QListView::item:disabled, QTreeView::item:disabled { color: {disabled}; }
-        QListView:focus, QTreeView:focus { border-color: {focus}; }
 
         QProgressBar { background: {raised}; border: none; border-radius: {radiusSmall}; color: {text}; text-align: center; }
         QProgressBar::chunk { background: {accent}; border-radius: {radiusSmall}; }
@@ -651,7 +650,6 @@ QString Theme::roleStyleSheet() const
 
         @card { background: {raised}; border: {hairline} solid {divider}; border-radius: {radiusCard}; }
         @card:hover { border-color: {line}; }
-        @card:focus { border-color: {focus}; }
         *[plynthRole="card"] QProgressBar { background: {overlayPressed}; }
         @sectionHeader { color: {muted}; background: transparent; border: none; }
         @sectionHeader:hover { color: {text}; }

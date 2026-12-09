@@ -32,13 +32,11 @@ QString guideRowsStyleSheet(const GuideStyle& s)
 {
     return QStringLiteral(
                "QListWidget#guideRows { background: transparent; border: 1px solid transparent; border-radius: %1px; outline: 0px; }"
-               "QListWidget#guideRows:focus { border: 1px solid %2; }"
-               "QListWidget#guideRows::item { color: %3; padding: 0px %4px; border-radius: %1px; }"
-               "QListWidget#guideRows::item:hover { background: %5; }"
-               "QListWidget#guideRows::item:selected { background: %6; color: %7; }"
-               "QTextBrowser#helpPage, QTextBrowser#guideNotices { background: %8; border: 1px solid transparent; }"
-               "QTextBrowser#helpPage:focus, QTextBrowser#guideNotices:focus { border: 1px solid %2; }")
-        .arg(QString::number(s.radiusControl), s.focus.name(), s.text.name(), QString::number(s.gapTight),
+               "QListWidget#guideRows::item { color: %2; padding: 0px %3px; border-radius: %1px; }"
+               "QListWidget#guideRows::item:hover { background: %4; }"
+               "QListWidget#guideRows::item:selected { background: %5; color: %6; }"
+               "QTextBrowser#helpPage, QTextBrowser#guideNotices { background: %7; border: 1px solid transparent; }")
+        .arg(QString::number(s.radiusControl), s.text.name(), QString::number(s.gapTight),
              s.hover.name(), s.raised.name(), s.accent.name())
         .arg(s.canvas.name());
 }
