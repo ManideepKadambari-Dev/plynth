@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
+#include <QPen>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStyle>
@@ -113,6 +114,36 @@ inline QString askText(QWidget* parent, const QString& title, const QString& hel
     field->selectAll();
     field->setFocus();
     return dialog.exec() == QDialog::Accepted ? field->text().trimmed() : QString();
+}
+
+// The look of one column of a picker that floats over the window: no fill of its own, a hairline at its right
+// and a little room above and below. It is a style sheet made only from theme values, because no style role
+// gives a list that shows the surface behind it.
+inline QString pickerColumnSheet()
+{
+    const Theme& t = Theme::instance();
+    return QStringLiteral("QListWidget { background: transparent; border: none; border-right: 1px solid %1; "
+                          "border-radius: 0px; padding: %2px 0px; outline: none; }")
+        .arg(t.divider().name())
+        .arg(t.unit());
+}
+
+// Paints the body of a picker that floats over the window: the overlay surface with a hairline round it.
+inline void paintPickerBody(QWidget* picker)
+{
+    const Theme& t = Theme::instance();
+    QPainter p(picker);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setBrush(t.surface(Elevation::Overlay));
+    p.setPen(QPen(t.divider(), 1));
+    p.drawRoundedRect(QRectF(picker->rect()).adjusted(0.5, 0.5, -0.5, -0.5), t.radiusCard(), t.radiusCard());
+}
+
+// The fill behind a picker row the pointer is on, or that lies on the open path.
+inline QColor pickerRowFill(bool underPointer)
+{
+    const Theme& t = Theme::instance();
+    return underPointer ? t.hover() : t.selection();
 }
 
 // Paints the back of one tile of a catalog grid: a soft fill under the pointer and the selection fill when it
