@@ -75,9 +75,12 @@ SettingsDialog::SettingsDialog(QWidget* parent)
 
     connect(sections_, &QListWidget::currentRowChanged, pages_, &QStackedWidget::setCurrentIndex);
     sections_->setCurrentRow(0);
+    // The side list shows once there is more than one section to choose from.
+    const bool several = sections_->count() > 1;
+    sections_->setVisible(several);
 
     setMainAction(tr("Done"))->setToolTip(tr("Close the settings (Enter)"));
-    resize(width(), t.rowHeight() * 13);
+    resize(width(), several ? t.rowHeight() * 13 : sizeHint().height());
     setMinimumWidth(width());
 }
 
