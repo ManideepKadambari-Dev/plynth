@@ -38,6 +38,7 @@
 #include "dialogs/ScaleDialog.h"
 #include "dialogs/SettingsDialog.h"
 #include "dialogs/ChangeManyDialog.h"
+#include "dialogs/Prompts.h"
 #include "dialogs/StyleDialog.h"
 #include "dialogs/VariationsDialog.h"
 #include "home/HomeScreen.h"
@@ -540,10 +541,8 @@ MainWindow::MainWindow(QWidget* parent)
             });
     connect(materialRefresher_, &MaterialRefresher::stoppedForImages, this,
             [this](const QString& id, const QStringList& images) {
-                QMessageBox box(dialogParent());
-                QAbstractButton* anyway = fillMissingImagesBox(box, images);
-                box.exec();
-                if (box.clickedButton() == anyway)
+                if (parts::confirmAction(dialogParent(), tr("Missing images"), missingImagesQuestion(images),
+                                         tr("Import anyway"), tr("Go on with a neutral value for the missing images")))
                     materialRefresher_->enqueueAnyway(id);
             });
     connect(materials_, &MaterialsPanel::retryRequested, materialRefresher_, &MaterialRefresher::enqueue);
@@ -3369,15 +3368,10 @@ void MainWindow::handleCheck()
     reloadOrAsk();
 }
 
-// Fills the box that says which images could not be found and returns its Import anyway button.
-QAbstractButton* MainWindow::fillMissingImagesBox(QMessageBox& box, const QStringList& images)
+// The question asked when a material render stopped because images are missing, naming them.
+QString MainWindow::missingImagesQuestion(const QStringList& images) const
 {
-    box.setIcon(QMessageBox::Warning);
-    box.setText(tr("These images could not be found: %1").arg(images.join(QStringLiteral(", "))));
-    QPushButton* anyway = box.addButton(tr("Import anyway"), QMessageBox::AcceptRole);
-    anyway->setToolTip(tr("Go on with a neutral value for the missing images"));
-    box.addButton(QMessageBox::Close);
-    return anyway;
+    return tr("These images could not be found: %1. Go on with a neutral value for them?").arg(images.join(QStringLiteral(", ")));
 }
 
 // Reloads after an outside change. When there are unsaved changes, asks first: Load or Keep mine.

@@ -3,6 +3,8 @@
 #include "StatusBar.h"
 #include "catalog/LibraryHost.h"
 #include "dialogs/PackDialog.h"
+#include "dialogs/Prompts.h"
+#include "widgets/DialogFrame.h"
 
 #include <plynth/core/EngineLink.h>
 #include <plynth/core/Pack.h>
@@ -10,7 +12,8 @@
 #include <QApplication>
 #include <QVariant>
 #include <QLocale>
-#include <QMessageBox>
+#include <QPushButton>
+#include <QVBoxLayout>
 
 #include <functional>
 #include <memory>
@@ -26,6 +29,23 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
+// For checks only: a question in the same frame parts::confirmDanger and parts::confirmAction use, shown without
+// waiting. A danger question has its action bottom left and Keep bottom right; a plain one has its action bottom right.
+QDialog* checkQuestion(QWidget* parent, const QString& title, const QString& question, const QString& action, bool danger)
+{
+    auto* dialog = new DialogFrame(title, question, parent);
+    dialog->content()->addStretch(1);
+    if (danger) {
+        dialog->setDangerAction(action);
+        dialog->setCancel(QObject::tr("Keep"));
+    } else {
+        dialog->setCancel();
+        dialog->setMainAction(action);
+    }
+    parts::fitHeight(dialog);
+    return dialog;
+}
+
 }
 
 // File > Pack project: saves first, then copies the library items the project uses into its pack folder through
@@ -37,10 +57,10 @@ void MainWindow::packProjectDialog()
         return;
     }
     if (doc_.isModified()) {
-        const QMessageBox::StandardButton answer =
-            QMessageBox::question(dialogParent(), tr("Pack project"), tr("The project has to be saved before it is packed. Save it now?"),
-                                  QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Save);
-        if (answer != QMessageBox::Save || !saveDocument())
+        if (!parts::confirmAction(dialogParent(), tr("Pack project"),
+                                  tr("The project has to be saved before it is packed. Save it now?"), tr("Save"),
+                                  tr("Save the project, then pack it")) ||
+            !saveDocument())
             return;
     }
     // The copying runs on a worker with Cancel, so the window stays usable (issue 179).
@@ -80,11 +100,10 @@ void MainWindow::showPackDialogForCheck(const QString& kind)
 {
     delete checkPackDialog_.data();
     if (kind == QStringLiteral("missing-images")) {
-        auto* box = new QMessageBox(this);
-        fillMissingImagesBox(*box, {QStringLiteral("wood_color.png"), QStringLiteral("wood_normal.png")});
-        box->setAttribute(Qt::WA_DeleteOnClose);
-        checkPackDialog_ = box;
-        box->show();
+        checkPackDialog_ = checkQuestion(this, tr("Missing images"), missingImagesQuestion({QStringLiteral("wood_color.png"), QStringLiteral("wood_normal.png")}),
+                                         tr("Import anyway"), false);
+        checkPackDialog_->setAttribute(Qt::WA_DeleteOnClose);
+        checkPackDialog_->show();
         return;
     }
     if (!doc_.hasFolder() || !host_->hasLibrary()) {
@@ -97,22 +116,16 @@ void MainWindow::showPackDialogForCheck(const QString& kind)
             statusBar_->showMessage(fromCore(plan.status.message));
             return;
         }
-        auto* box = new QMessageBox(this);
-        box->setWindowTitle(tr("Clean library cache"));
         if (plan.removed == 0) {
-            box->setIcon(QMessageBox::Information);
-            box->setText(tr("Nothing to remove. %1 cached exports are in use.").arg(plan.kept));
-            box->setStandardButtons(QMessageBox::Ok);
-        } else {
-            box->setIcon(QMessageBox::Question);
-            box->setText(tr("Remove %1 cached exports (%2)? They are made again when a building needs them. %3 are kept.")
-                             .arg(plan.removed).arg(QLocale().formattedDataSize(plan.bytes)).arg(plan.kept));
-            box->setStandardButtons(QMessageBox::Yes | QMessageBox::Cancel);
-            box->setDefaultButton(QMessageBox::Cancel);
+            statusBar_->showMessage(tr("Nothing to remove. %1 cached exports are in use.").arg(plan.kept), false);
+            return;
         }
-        box->setAttribute(Qt::WA_DeleteOnClose);
-        checkPackDialog_ = box;
-        box->show();
+        checkPackDialog_ = checkQuestion(this, tr("Clean library cache"),
+                                         tr("Remove %1 cached exports (%2)? They are made again when a building needs them. %3 are kept.")
+                                             .arg(plan.removed).arg(QLocale().formattedDataSize(plan.bytes)).arg(plan.kept),
+                                         tr("Remove"), true);
+        checkPackDialog_->setAttribute(Qt::WA_DeleteOnClose);
+        checkPackDialog_->show();
         return;
     }
     if (kind == QStringLiteral("unpack")) {
@@ -234,17 +247,14 @@ void MainWindow::cleanLibraryCacheDialog()
                 return;
             }
             if (plan->removed == 0) {
-                QMessageBox::information(dialogParent(), tr("Clean library cache"),
-                                         tr("Nothing to remove. %1 cached exports are in use.").arg(plan->kept));
+                statusBar_->showMessage(tr("Nothing to remove. %1 cached exports are in use.").arg(plan->kept), false);
                 return;
             }
             const QString size = QLocale().formattedDataSize(plan->bytes);
-            const QMessageBox::StandardButton answer = QMessageBox::question(
-                dialogParent(), tr("Clean library cache"),
-                tr("Remove %1 cached exports (%2)? They are made again when a building needs them. %3 are kept.")
-                    .arg(plan->removed).arg(size).arg(plan->kept),
-                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-            if (answer != QMessageBox::Yes)
+            if (!parts::confirmDanger(dialogParent(), tr("Clean library cache"),
+                                      tr("Remove %1 cached exports (%2)? They are made again when a building needs them. %3 are kept.")
+                                          .arg(plan->removed).arg(size).arg(plan->kept),
+                                      tr("Remove"), tr("Remove the cached exports that are not in use"), tr("Keep")))
                 return;
             auto done = std::make_shared<plynth::LibraryCacheClean>();
             runTask(

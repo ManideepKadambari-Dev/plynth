@@ -512,7 +512,8 @@ private:
     void prefetchFloorImages();
     void writeThumbnailInBackground();
     QString overlayKey() const;
-    QAbstractButton* fillMissingImagesBox(QMessageBox& box, const QStringList& images);
+    // The question asked when a material render stopped because images are missing, naming them.
+    QString missingImagesQuestion(const QStringList& images) const;
     bool buildBlocked(QString* reason) const;
     QString exportNotice(bool* offerBuild) const;
     void exportFinished(const plynth::ExportReport& report);
