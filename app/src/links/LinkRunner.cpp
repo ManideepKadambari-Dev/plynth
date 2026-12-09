@@ -1,6 +1,7 @@
 #include "LinkRunner.h"
 
 #include <plynth/core/Blender.h>
+#include <plynth/core/JobProgress.h>
 
 #include <QCoreApplication>
 #include <QMetaObject>
@@ -30,6 +31,34 @@ QString progressText(const plynth::EngineLinkProgress& step)
     if (step.stage == plynth::EngineLinkStage::Preparing && !step.blender.message.empty())
         return fromCore(step.message) + QStringLiteral(" ") + fromCore(step.blender.message);
     return fromCore(step.message);
+}
+
+// The Blender step of a link run, 1 based, while the export with the link's profile runs; 0 otherwise.
+int stepIndex(const plynth::EngineLinkProgress& step)
+{
+    return step.stage == plynth::EngineLinkStage::Preparing && step.blender.count > 0 ? step.blender.index : 0;
+}
+
+// The number of Blender steps while the export with the link's profile runs; 0 otherwise.
+int stepCount(const plynth::EngineLinkProgress& step)
+{
+    return step.stage == plynth::EngineLinkStage::Preparing && step.blender.count > 0 ? step.blender.count : 0;
+}
+
+// The percent of a link run: the export's share as builds and exports count it, then the delivery near the end.
+// Finding the editor and a delivery the editor reports no steps for are not known.
+int stepPercent(const plynth::EngineLinkProgress& step)
+{
+    switch (step.stage) {
+    case plynth::EngineLinkStage::Preparing:
+        return step.blender.count > 0 ? plynth::jobPercent("blender", step.blender) : -1;
+    case plynth::EngineLinkStage::Done:
+        return 100;
+    case plynth::EngineLinkStage::Finding:
+    case plynth::EngineLinkStage::Delivering:
+        break;
+    }
+    return -1;
 }
 
 }
@@ -90,7 +119,12 @@ bool LinkRunner::send(plynth::EngineLinkRequest request, plynth::MachineSettings
     runWorker_ = std::jthread([this, request = std::move(request), settings = std::move(settings), token]() mutable {
         const auto onStep = [this](const plynth::EngineLinkProgress& step) {
             const QString text = progressText(step);
-            QMetaObject::invokeMethod(this, [this, text]() { emit progress(text); }, Qt::QueuedConnection);
+            const int index = stepIndex(step);
+            const int count = stepCount(step);
+            const int percent = stepPercent(step);
+            QMetaObject::invokeMethod(
+                this, [this, text, index, count, percent]() { emit progress(text, index, count, percent); },
+                Qt::QueuedConnection);
         };
         plynth::EngineLinkReport report;
         const plynth::BlenderChoice choice = plynth::chooseBlender(std::nullopt, settings, token);
@@ -127,7 +161,12 @@ bool LinkRunner::sync(plynth::EngineLinkRequest base, plynth::MachineSettings se
     runWorker_ = std::jthread([this, base = std::move(base), settings = std::move(settings), token]() mutable {
         const auto onStep = [this](const plynth::EngineLinkProgress& step) {
             const QString text = progressText(step);
-            QMetaObject::invokeMethod(this, [this, text]() { emit progress(text); }, Qt::QueuedConnection);
+            const int index = stepIndex(step);
+            const int count = stepCount(step);
+            const int percent = stepPercent(step);
+            QMetaObject::invokeMethod(
+                this, [this, text, index, count, percent]() { emit progress(text, index, count, percent); },
+                Qt::QueuedConnection);
         };
         std::vector<plynth::EngineLinkReport> reports;
         const plynth::BlenderChoice choice = plynth::chooseBlender(std::nullopt, settings, token);

@@ -31,6 +31,8 @@ public:
 signals:
     // A message for the bar and a percent from 0 to 100, or -1 when it is not known.
     void progress(const QString& message, int percent);
+    // The same step with the Blender step number and count, 1 based, or 0 when the stage has no steps.
+    void stepChanged(const QString& message, int index, int count, int percent);
     // The export ended: the report holds the outcome, also for a blocked, failed or cancelled export.
     void finished(const plynth::ExportReport& report);
 

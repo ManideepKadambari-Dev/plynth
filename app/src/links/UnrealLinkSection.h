@@ -6,6 +6,8 @@
 #include <plynth/core/Project.h>
 #include <plynth/core/Settings.h>
 
+#include "theme/Theme.h"
+
 #include <QList>
 #include <QPointer>
 #include <QString>
@@ -27,6 +29,7 @@ class QVBoxLayout;
 namespace plynth::app {
 
 class LinkRunner;
+class ProgressLine;
 
 // What a send or a sync needs from the window: the project as it is in memory and the machine settings.
 struct LinkContext {
@@ -37,7 +40,7 @@ struct LinkContext {
 };
 using LinkContextSource = std::function<LinkContext()>;
 
-// What the Export window tells the section each time it redraws.
+// What the Export page tells the section each time it redraws.
 struct UnrealSectionState {
     std::filesystem::path projectFolder; // empty when the project is not saved
     std::string projectName;
@@ -46,9 +49,10 @@ struct UnrealSectionState {
     bool running = false;        // a build or an export of the window runs
 };
 
-// The Unreal Engine section of the Export window (DESIGN.md section 7.16, owner 2026-11-27): whether the editor
-// is open and with which project, the two choices Pack with materials and Grouped, the modular kit and gameplay
-// data switches, Send to Unreal, Unlink and the last send. Its switches save through core; the search, the send
+// The body of the Unreal Engine card on the Export page (DESIGN.md section 7.16, owner 2026-11-27): whether the
+// editor is open and with which project, the two choices Pack with materials and Grouped, the gameplay data and
+// starter level switches, Send to Unreal, Unlink, the progress of a send and the last send. The modular kit switch
+// lives in kitPart(), which the page shows in its own card. Its switches save through core; the search, the send
 // and the sync after a build run off the window's thread.
 class UnrealLinkSection : public QWidget {
     Q_OBJECT
@@ -74,12 +78,22 @@ public:
     void setStarterLevelEnabled(bool enabled);
     // For screenshots: true once the first search after showing has ended.
     bool pictureReady() const;
+    // The modular kit switch and its line, for the page's Modular kit card. The section keeps it up to date and
+    // frees it.
+    QWidget* kitPart() const { return kitPart_; }
+    // True when Send to Unreal is the next step: an editor with a project is open and a send may start.
+    bool sendIsMain() const;
+    // The short state of the editor for the card's chip, such as "Open" or "Not open", and its tone.
+    QString statusText() const;
+    Tone statusTone() const;
 
 signals:
     // A line for the window's status bar. refusal shows it in amber.
     void message(const QString& text, bool refusal);
     // A switch was saved or a send changed the link: the window reads the options again.
     void changed();
+    // The editor state or the main action changed, so the page updates the card's chip and its buttons.
+    void statusChanged();
 
 private:
     void rebuild();
@@ -88,12 +102,15 @@ private:
     void addEditorStatus();
     void addTargetLine();
     void addSwitches();
+    void addKitSwitch();
     void addButtons();
     void addLastSend();
-    QLabel* addLine(const QString& text, const QColor& color, bool smallText, const QString& tip);
+    QLabel* addLine(const QString& text, Tone tone, TextRole role, const QString& tip);
     QWidget* addGrid(const QString& title);
     void addRow(QWidget* grid, const QString& name, const QString& value, bool mono);
-    QPushButton* makeButton(QWidget* row, const QString& text, const QString& tip, bool primary);
+    QPushButton* makeButton(QWidget* row, const QString& text, const QString& tip, Role role);
+    void startProgress(const QString& title);
+    void endProgress();
     void updateEnabled();
     void searched(const plynth::EngineEditorSearch& search);
     void sent(const plynth::EngineLinkReport& report);
@@ -127,15 +144,17 @@ private:
     bool watching_ = false;
     bool searchedOnce_ = false;
     QTimer* pollTimer_ = nullptr;
-    QVBoxLayout* column_ = nullptr;
-    QPointer<QLabel> progressLabel_;
+    QVBoxLayout* column_ = nullptr;       // redrawn: status, target, switches, buttons and notes
+    QVBoxLayout* reportColumn_ = nullptr; // redrawn: the last send
+    ProgressLine* progressLine_ = nullptr; // kept across redraws, so its clock runs on
+    QPointer<QWidget> kitPart_;
+    QVBoxLayout* kitColumn_ = nullptr;
     QList<QPointer<QWidget>> switches_;
     QPointer<QPushButton> sendButton_;
     QPointer<QPushButton> sendShellButton_;
     QPointer<QPushButton> sendPartsButton_;
     QPointer<QPushButton> anywayButton_;
     QPointer<QPushButton> unlinkButton_;
-    QPointer<QPushButton> stopButton_;
     QPointer<QComboBox> picker_;
 };
 
