@@ -18,6 +18,14 @@ MyApartment/
 
 The number is the format version the file had before the upgrade. The names above are only an example. A backup is never overwritten, so the copy always holds the file as it was before the upgrade. Later saves do not add more copies.
 
+## Plynth 0.5.2
+
+Plynth 0.5.2 changes how the app looks and where its controls are. It does not change what the app does. The plan stays at format 13 and the project file at format 9, so a plan or project saved by 0.5.2 is the same as one from 0.5.1, and an older Plynth that opens plan 13 and project 9 opens it. Export options stay at version 5.
+
+One file that Plynth keeps for you changes:
+
+- **Settings file, version 7.** The settings file (`%APPDATA%\Plynth\settings.json`) belongs to your computer, not to a project. Version 7 adds where the app left its panels: the inspector tab and folded sections (`side_panel.tab` and `side_panel.folds`), the bottom panel (`bottom_panel`), the tool rail pin (`rail`) and whether Export is in its own window (`export_page`). A version 6 file reads with the defaults for these (the Selection tab, a closed bottom panel, an unpinned rail, Export on the main window) and is written as version 7 the next time Plynth saves its settings. Everything else in the file is kept. A file saved as version 7 is refused by 0.5.1 and older. To go back, delete the new keys and set `"version": 6`, or delete the file and let the setup check make a new one. Your projects and library are not affected either way.
+
 ## Plynth 0.5.0
 
 Plynth 0.5.0 keeps the plan at format 13 and the project file at format 9. A plan or project saved by 0.5.0 is the same as one from 0.4.4, and an older Plynth that opens plan 13 and project 9 opens it.

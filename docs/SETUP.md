@@ -12,9 +12,9 @@ The setup check only looks, with one exception. It downloads Blender when you pr
 
 ## The screen
 
-One row for each item. A row shows the name, a state word, the version and place that was found, a sentence about what was found and a sentence about what to do. The summary at the top says "Ready" or "2 items need you".
+The setup check is one card for each item. A card shows the name, a state chip (the state word), the version and place that was found in the mono font, a sentence about what was found and a sentence about what to do, with one button for the fix. Optional items say "(optional)" in their title. The summary at the top says "Ready" or "2 items need you". While the check runs, a progress line says what it is looking for.
 
-Press **Check again** after you change something outside Plynth, for example after installing Blender. Press **Done** to close the screen. When everything required is found, it does not open by itself again until Plynth is updated.
+Press **Check again** after you change something outside Plynth, for example after installing Blender. Press **Continue** to close the screen. When everything required is found, it does not open by itself again until Plynth is updated.
 
 ### What the state words mean
 
@@ -36,7 +36,7 @@ Plynth looks for Blender in the places Windows normally puts it: the Program Fil
 
 If Blender is missing, you have two ways to get one.
 
-**Let Plynth get it.** Press **Get Blender for me**. Plynth asks blender.org for the newest Blender in the series it was developed with and shows the version, the size (about 400 MB) and the server. Press **Download** to go on, or **Not now** to close the box. A progress bar shows the download and **Stop** cancels it. When the file is complete, Plynth checks it against the SHA-256 checksum that blender.org publishes. If it does not match, nothing is kept. Plynth then unpacks the official portable Blender into the `portable-blender` folder inside the Plynth folder, selects it and checks again. If a step fails, the box says which one and offers **Try again**. The installer has the same choice, a tick box named **Get Blender for me**, ticked by default and skipped when a usable Blender is already found. From a terminal, `plynth blender get` does the same, and `--yes` skips the question. See the [command line guide](CLI_GUIDE.md). Uninstalling Plynth removes this Blender with the Plynth folder.
+**Let Plynth get it.** Press **Get Blender for me**. Plynth asks blender.org for the newest Blender in the series it was developed with and shows the version, the size (about 400 MB) and the server. Press **Download** to go on, or **Not now** to close the box. A progress line shows the step (downloading, checking the checksum, unpacking, starting it once), how much has arrived, the speed and the time, and **Cancel** stops it. When the file is complete, Plynth checks it against the SHA-256 checksum that blender.org publishes. If it does not match, nothing is kept. Plynth then unpacks the official portable Blender into the `portable-blender` folder inside the Plynth folder, selects it and checks again. If a step fails, the box says which one and offers **Try again**. The installer has the same choice, a tick box named **Get Blender for me**, ticked by default and skipped when a usable Blender is already found. From a terminal, `plynth blender get` does the same, and `--yes` skips the question. See the [command line guide](CLI_GUIDE.md). Uninstalling Plynth removes this Blender with the Plynth folder.
 
 **Choose your own.** Press **Get Blender** to open blender.org in your browser, install Blender yourself, then press **Check again**.
 
@@ -119,7 +119,7 @@ Your choices are saved in one file for your Windows account:
 %APPDATA%\Plynth\settings.json
 ```
 
-`%APPDATA%` is the Roaming folder of your Windows account. Type `%APPDATA%\Plynth` in the Explorer address bar to open it. The file holds the library folder, the projects folder, the Blender you chose, whether to keep imported zips, the triangle warning limit and the Plynth version whose setup check last passed. You can read it in any text editor. The usual way to change it is the setup check or `plynth settings set`.
+`%APPDATA%` is the Roaming folder of your Windows account. Type `%APPDATA%\Plynth` in the Explorer address bar to open it. The file holds where you left the inspector (open, width and tab), the bottom panel (open, height and tab) and the tool rail (pinned or not), the library folder, the projects folder, the Blender you chose, whether to keep imported zips, the triangle warning limit and the Plynth version whose setup check last passed. You can read it in any text editor. The usual way to change it is the setup check or `plynth settings set`.
 
 Settings belong to the computer, not to a project, so they are not saved in your project folders.
 

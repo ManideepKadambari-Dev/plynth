@@ -7,7 +7,7 @@ This page gets you from a fresh install to your first building in about ten minu
 Plynth uses Blender in the background to clean up models, draw thumbnails and build your building. You never see its window.
 
 1. Plynth needs Blender 4.2 or newer. It uses one that is already installed. If you ticked **Get Blender for me** in the installer, it is already there. Otherwise the setup check shows a **Get Blender for me** button: press it, read the question, and press **Download**. You can also install Blender yourself from blender.org.
-2. The setup check opens the first time you start Plynth. Press **Create** next to the library folder and next to the projects folder, then **Check again**. When everything required says Found, press **Done**.
+2. The setup check opens the first time you start Plynth. Press **Create** next to the library folder and next to the projects folder, then **Check again**. When everything required says Found, press **Continue**.
 
 You can open the setup check again from **Help > Setup check**. See [Setting up Plynth](SETUP.md) if something is not found.
 
@@ -22,7 +22,7 @@ Without them the build still works, but furniture is left out and surfaces get a
 
 ## 3. Open the Apartment sample
 
-1. On the home screen, find **Sample projects** and click **Apartment**.
+1. On the home screen, find **Sample projects** in the side column and click **Apartment**.
 2. Plynth opens a copy in your projects folder. Change it as much as you like. The original stays as it was.
 
 ## 4. Look at the plan and the 3D view
@@ -30,26 +30,26 @@ Without them the build still works, but furniture is left out and surfaces get a
 The plan shows the walls, five rooms, nine doors and windows, and the furniture on top of the plan image.
 
 - Zoom with the mouse wheel. Pan with the middle button, or hold Space and drag.
-- Click a wall, a room or a piece of furniture. The Properties panel shows its details.
-- Press **3**, or click **3D**, to see the model. Drag with the left button to turn it, drag with the middle button to pan, and use the wheel to zoom. Hold the right button to fly through it with W, A, S and D. Press Ctrl+0 to fit it in the window. The **Top** and **Three quarter** buttons jump to two good views.
-- Press **3** again, or click **Plan**, to go back.
+- Click a wall, a room or a piece of furniture. The Selection tab of the inspector, on the right, shows its details.
+- Press **2**, or click **3D** in the top bar, to see the model. Drag with the left button to turn it, drag with the middle button to pan, and use the wheel to zoom. Hold the right button to fly through it with W, A, S and D. Press Ctrl+0 to fit it in the window. The **Top** and **Three quarter** buttons jump to two good views.
+- Press **1**, or click **Plan**, to go back.
 
 The 3D view is empty until the first build, so do the next step to fill it.
 
 ## 5. Build
 
-1. Press **Build** in the bar above the plan, or Ctrl+B. A progress bar shows each step. It takes a few seconds for a small flat.
+1. Press **Build** at the right of the top bar, or Ctrl+B. A progress line shows each step, with the percent and the time. It takes a few seconds for a small flat.
 2. When it is done the 3D view opens, with the materials on the walls, floors and doors. Turn it around and look at each room.
 
-If the bar shows an amber **problems** button, click it. The Build report window lists what the build left out or could not finish. Click a line to see it on the plan. The Apartment sample should build without problems. If it does not, check that step 2 finished.
+If the chip beside Build says there are problems, click it. The Problems tab of the bottom panel lists what the build left out or could not finish. Click a line to see it on the plan. The Apartment sample should build without problems. If it does not, check that step 2 finished.
 
 ## 6. Look at the result and export
 
-1. Press Ctrl+Shift+E to run the quality checks without writing anything. The Export window lists each check. Blue means it passed.
-2. Press Ctrl+E, or **Export**. Plynth writes the project's `export` folder: `Apartment.fbx`, a `Textures` folder and `export_report.json`.
-3. Press **Open folder** in the Export window to see them. The textures are found by relative paths, so you can copy the whole folder somewhere else. In Unreal, import the FBX with Combine Meshes off and keep `Textures` beside it.
+1. Press Ctrl+Shift+E to run the quality checks without writing anything. The Export page lists each check in its Quality checks card.
+2. Press Ctrl+E, or **Export** on the Export page (click **Export** in the top bar, or press Ctrl+Shift+X). Plynth writes the project's `export` folder: `Apartment.fbx`, a `Textures` folder and `export_report.json`.
+3. Press **Open folder** on the Export page to see them. The textures are found by relative paths, so you can copy the whole folder somewhere else. In Unreal, import the FBX with Combine Meshes off and keep `Textures` beside it.
 
-If a check fails, the window says "Export blocked" and names the check. Click a finding to see it on the plan.
+If a check fails, the page says "Export blocked" and names the check. Click a finding to see it on the plan.
 
 ## Do it from a terminal
 
