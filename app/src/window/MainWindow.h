@@ -88,13 +88,17 @@ class PlanCanvas;
 class OverlayRenderer;
 class PreviewView;
 class PropertiesPanel;
-class RightPanel;
+class Inspector;
+class BottomPanel;
+class ExportPage;
+class TopBar;
+class ToolRail;
+enum class Step;
 class RunningWork;
 class TaskStrip;
 class Selection;
 class StatusBar;
 class ToolController;
-class ToolStrip;
 class ToolWindow;
 class WallView;
 
@@ -222,6 +226,17 @@ public:
     bool sidePanelOpen() const;
     // For checks only: the picture is of the window with this name instead of the main window.
     void setPictureWindow(const QString& name);
+
+    // The regions of the main window, for the check switches.
+    TopBar* topBar() const { return topBar_; }
+    ToolRail* rail() const { return rail_; }
+    Inspector* inspector() const { return inspector_; }
+    BottomPanel* bottomPanel() const { return bottomPanel_; }
+    // Shows one step of the work: the plan, the 3D view or the Export page.
+    void showPage(Step step);
+    // For checks only: opens a dialog by name without waiting (scale, room-types, style, variations, change-many,
+    // settings, new-project, pack, crash). False when that dialog cannot be shown for a check.
+    bool showDialogForCheck(const QString& name);
     // For checks only: the size the app's other windows take when they open, instead of their default size.
     void setScreenshotSize(const QSize& size);
     // For checks only: the panel of the Export window.
@@ -406,8 +421,11 @@ private:
     QWidget* dialogParent() const;
     void makeToolWindows();
     void makeSidePanelToggle();
+    void makeBottomPanel();
     void applySidePanelWidth();
     void saveSidePanel();
+    // Writes whether the bottom panel is open, its height and its tab, except in screenshot mode.
+    void saveBottomPanel();
     void saveWindowPlace(const ToolWindow* window);
     void saveMainPlace();
     void toggleMaximized();
@@ -541,7 +559,7 @@ private:
     PlanCanvas* canvas_ = nullptr;
     Selection* selection_ = nullptr;
     ToolController* tools_ = nullptr;
-    ToolStrip* toolStrip_ = nullptr;
+    ToolRail* rail_ = nullptr;
     PropertiesPanel* panel_ = nullptr;
     AssetsPanel* assets_ = nullptr;
     MaterialsPanel* materials_ = nullptr;
@@ -549,8 +567,14 @@ private:
     MaterialImportQueue* materialQueue_ = nullptr;
     MaterialImportScreen* materialImport_ = nullptr;
     bool materialImportAsked_ = false;
-    RightPanel* right_ = nullptr;
+    Inspector* inspector_ = nullptr;
     QSplitter* sideSplitter_ = nullptr;
+    TopBar* topBar_ = nullptr;
+    BottomPanel* bottomPanel_ = nullptr;
+    QSplitter* bottomSplitter_ = nullptr;
+    QTimer* bottomPanelTimer_ = nullptr;
+    ExportPage* exportPage_ = nullptr;
+    QPointer<QDialog> checkDialog_;
     QAction* panelAction_ = nullptr;
     QTimer* panelWidthTimer_ = nullptr;
     bool sidePanelSized_ = false;

@@ -1,6 +1,12 @@
 #include "MainWindow.h"
 
 #include "BuildBar.h"
+#include "TopBar.h"
+#include "bottom/BottomPanel.h"
+#include "export/ExportPage.h"
+#include "inspector/Inspector.h"
+#include "rail/ToolRail.h"
+#include "widgets/GalleryPage.h"
 #include "building/BuildController.h"
 #include "building/BuildPanel.h"
 #include "building/ExportController.h"
@@ -29,6 +35,7 @@
 #include "update/UpdateDialog.h"
 #include "dialogs/NewProjectDialog.h"
 #include "dialogs/RoomTypesDialog.h"
+#include "dialogs/ScaleDialog.h"
 #include "dialogs/SettingsDialog.h"
 #include "dialogs/ChangeManyDialog.h"
 #include "dialogs/StyleDialog.h"
@@ -43,7 +50,6 @@
 #include "panels/IntegrationsPanel.h"
 #include "panels/MaterialsPanel.h"
 #include "panels/PropertiesPanel.h"
-#include "panels/RightPanel.h"
 #include "window/ToolWindow.h"
 #include "window/RunningWork.h"
 #include "window/WindowWork.h"
@@ -148,6 +154,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -158,6 +165,48 @@
 namespace plynth::app {
 
 namespace {
+
+// The inspector tab a settings name stands for; an unknown name is the Selection tab.
+Inspector::Tab inspectorTabFromName(const std::string& name)
+{
+    if (name == "project")
+        return Inspector::Tab::Project;
+    if (name == "floor")
+        return Inspector::Tab::Floor;
+    return Inspector::Tab::Selection;
+}
+
+// The settings name of an inspector tab.
+std::string inspectorTabName(Inspector::Tab tab)
+{
+    switch (tab) {
+    case Inspector::Tab::Project: return "project";
+    case Inspector::Tab::Floor: return "floor";
+    case Inspector::Tab::Selection: break;
+    }
+    return "selection";
+}
+
+// The bottom panel tab a settings name stands for; an unknown name is the Terminal tab.
+BottomPanel::Tab bottomTabFromName(const std::string& name)
+{
+    if (name == "problems")
+        return BottomPanel::Tab::Problems;
+    if (name == "build_log")
+        return BottomPanel::Tab::BuildLog;
+    return BottomPanel::Tab::Terminal;
+}
+
+// The settings name of a bottom panel tab.
+std::string bottomTabName(BottomPanel::Tab tab)
+{
+    switch (tab) {
+    case BottomPanel::Tab::Problems: return "problems";
+    case BottomPanel::Tab::BuildLog: return "build_log";
+    case BottomPanel::Tab::Terminal: break;
+    }
+    return "terminal";
+}
 
 // The most memory the kept plan images may use. The image on screen is kept even when it is larger.
 constexpr qint64 kImageCacheBytes = 512LL * 1024 * 1024;
@@ -206,7 +255,7 @@ MainWindow::MainWindow(QWidget* parent)
     banner_->hide();
     selection_ = new Selection(this);
     tools_ = new ToolController(doc_, canvas_, selection_, this, this);
-    toolStrip_ = new ToolStrip(tools_, central);
+    rail_ = new ToolRail(tools_, central);
     host_ = new LibraryHost(this);
     tools_->setLibrary(host_);
     tools_->setFocus(focus_);
@@ -218,7 +267,7 @@ MainWindow::MainWindow(QWidget* parent)
     auto* row = new QHBoxLayout(work);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(0);
-    row->addWidget(toolStrip_);
+    row->addWidget(rail_);
     splitter_ = new QSplitter(Qt::Vertical, work);
     splitter_->setChildrenCollapsible(false);
     splitter_->setHandleWidth(Theme::instance().unit());
@@ -233,6 +282,8 @@ MainWindow::MainWindow(QWidget* parent)
     auto* centreColumn = new QVBoxLayout(centre);
     centreColumn->setContentsMargins(0, 0, 0, 0);
     centreColumn->setSpacing(0);
+    topBar_ = new TopBar(centre);
+    centreColumn->addWidget(topBar_);
     buildBar_ = new BuildBar(centre);
     centreColumn->addWidget(buildBar_);
     floorTabs_ = new FloorTabs(*focus_, centre);
@@ -251,20 +302,26 @@ MainWindow::MainWindow(QWidget* parent)
             preview_->clearSelectionView();
     });
     centreStack_->addWidget(preview_);
-    centreColumn->addWidget(centreStack_, 1);
+    // The page stack over the bottom panel: the panel takes its height from the plan, never from the window.
+    bottomSplitter_ = new QSplitter(Qt::Vertical, centre);
+    bottomSplitter_->setChildrenCollapsible(false);
+    bottomSplitter_->setHandleWidth(Theme::instance().unit());
+    centreStack_->setParent(bottomSplitter_);
+    bottomSplitter_->addWidget(centreStack_);
+    centreColumn->addWidget(bottomSplitter_, 1);
     centreColumn->addWidget(floorTabs_);
     buildPanel_ = new BuildPanel();
     exportPanel_ = new ExportPanel();
+    exportPage_ = new ExportPage(exportPanel_, centreStack_);
+    centreStack_->addWidget(exportPage_);
     integrations_ = new IntegrationsPanel(*host_);
     sideSplitter_ = new QSplitter(Qt::Horizontal, work);
     sideSplitter_->setChildrenCollapsible(false);
     sideSplitter_->setHandleWidth(Theme::instance().unit());
-    sideSplitter_->setStyleSheet(QStringLiteral("QSplitter::handle { background: %1; }")
-                                     .arg(Theme::instance().panel().name()));
     centre->setParent(sideSplitter_);
     sideSplitter_->addWidget(centre);
-    right_ = new RightPanel(panel_, sideSplitter_);
-    sideSplitter_->addWidget(right_);
+    inspector_ = new Inspector(panel_, sideSplitter_);
+    sideSplitter_->addWidget(inspector_);
     sideSplitter_->setStretchFactor(0, 1);
     sideSplitter_->setStretchFactor(1, 0);
     row->addWidget(sideSplitter_, 1);
@@ -301,6 +358,10 @@ MainWindow::MainWindow(QWidget* parent)
     setAcceptDrops(true);
     terminal_ = new TerminalDock(work, centreStack_, this);
     terminal_->setWorkingFolder(host_->projectsFolder());
+    bottomPanel_ = new BottomPanel(terminal_, buildPanel_, bottomSplitter_);
+    bottomSplitter_->addWidget(bottomPanel_);
+    bottomSplitter_->setStretchFactor(0, 1);
+    bottomSplitter_->setStretchFactor(1, 0);
     lastFolder_ = host_->projectsFolder();
 
     overlayRenderer_ = new OverlayRenderer(this);
@@ -341,6 +402,19 @@ MainWindow::MainWindow(QWidget* parent)
     connect(buildBar_, &BuildBar::buildRequested, this, &MainWindow::startBuild);
     connect(buildBar_, &BuildBar::cancelRequested, this, &MainWindow::cancelWork);
     connect(buildBar_, &BuildBar::problemsRequested, this, [this]() { openToolWindow(QStringLiteral("build")); });
+    connect(topBar_, &TopBar::stepRequested, this, &MainWindow::showPage);
+    connect(topBar_, &TopBar::buildRequested, this, &MainWindow::startBuild);
+    connect(topBar_, &TopBar::cancelRequested, this, &MainWindow::cancelWork);
+    connect(topBar_, &TopBar::problemsRequested, this, [this]() { bottomPanel_->open(BottomPanel::Tab::Problems); });
+    connect(topBar_, &TopBar::buildLogRequested, this, [this]() {
+        if (doc_.hasFolder())
+            bottomPanel_->setLogFile(QString::fromStdWString((doc_.folder() / "build" / "blender.log").wstring()));
+        bottomPanel_->open(BottomPanel::Tab::BuildLog);
+    });
+    connect(exportPage_, &ExportPage::ownWindowChanged, this, [this](bool own) {
+        if (own)
+            openToolWindow(QStringLiteral("export"));
+    });
     connect(buildPanel_, &BuildPanel::problemActivated, this, &MainWindow::showProblem);
     connect(buildPanel_, &BuildPanel::openFolderRequested, this, &MainWindow::openBuildFolder);
     connect(buildPanel_, &BuildPanel::openBlenderRequested, this, &MainWindow::openInBlender);
@@ -568,6 +642,15 @@ MainWindow::MainWindow(QWidget* parent)
 
     makeToolWindows();
     makeSidePanelToggle();
+    makeBottomPanel();
+    rail_->setPinned(host_->settings().railPinned);
+    connect(rail_, &ToolRail::pinnedChanged, this, [this](bool pinned) {
+        if (screenshotMode_)
+            return;
+        host_->applyLayout([pinned](plynth::MachineSettings& settings) { settings.railPinned = pinned; });
+    });
+    connect(rail_, &ToolRail::windowRequested, this, [this](const QString& name) { openToolWindow(name); });
+    connect(rail_, &ToolRail::terminalRequested, terminal_, &TerminalDock::toggle);
 
     refreshFloorTabs();
     refreshImage();
@@ -606,10 +689,9 @@ void MainWindow::makeToolWindows()
         {"sources", tr("Sources"), integrations_, tr("Sources"),
          tr("Open the Sources window: import from BlenderKit, Fab and your own files (Ctrl+Shift+I)"), false},
         {"material-import", tr("Import materials"), materialImport_, QString(), QString(), true},
-        {"build", tr("Build report"), buildPanel_, tr("Report"),
-         tr("Open the Build report window: Check build and the summary, files, steps and problems of the last build (Ctrl+Shift+B)"), false},
         {"export", tr("Export"), exportPanel_, tr("Export"),
          tr("Open the Export window: the plain FBX export and its quality checks (Ctrl+Shift+X)"), false},
+        {"gallery", tr("Gallery"), new GalleryPage(), QString(), QString(), true},
     };
     const Theme& t = Theme::instance();
     const plynth::MachineSettings& settings = host_->settings();
@@ -690,6 +772,12 @@ QStringList MainWindow::toolWindowNames() const
 // size of the picture. False for an unknown name.
 bool MainWindow::openToolWindow(const QString& name)
 {
+    // The build report is the Problems tab of the bottom panel now.
+    if (name == QStringLiteral("build")) {
+        showWork();
+        bottomPanel_->open(BottomPanel::Tab::Problems);
+        return true;
+    }
     ToolWindow* window = toolWindow(name);
     if (window == nullptr)
         return false;
@@ -782,14 +870,19 @@ void MainWindow::makeSidePanelToggle()
                                  {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P)});
     panelAction_->setCheckable(true);
     connect(panelAction_, &QAction::triggered, this, [this](bool open) { showSidePanel(open, true); });
-    connect(right_, &RightPanel::closeRequested, this, [this]() { showSidePanel(false, true); });
+    connect(inspector_, &Inspector::openChanged, this, [this](bool open) {
+        if (panelAction_->isChecked() != open)
+            showSidePanel(open, true);
+    });
+    inspector_->setTab(inspectorTabFromName(host_->settings().sidePanelTab));
+    connect(inspector_, &Inspector::tabChanged, this, [this]() { saveSidePanel(); });
     connect(buildBar_, &BuildBar::panelToggled, this, [this](bool open) { showSidePanel(open, true); });
     panelWidthTimer_ = new QTimer(this);
     panelWidthTimer_->setSingleShot(true);
     panelWidthTimer_->setInterval(400);
     connect(panelWidthTimer_, &QTimer::timeout, this, &MainWindow::saveSidePanel);
     connect(sideSplitter_, &QSplitter::splitterMoved, this, [this]() {
-        if (right_->isVisible())
+        if (inspector_->isOpen())
             panelWidthTimer_->start();
     });
     for (ToolWindow* window : std::as_const(toolWindows_))
@@ -800,7 +893,7 @@ void MainWindow::makeSidePanelToggle()
 // Opens or closes the side panel; the plan takes the space. With remember, the settings keep the new state.
 void MainWindow::showSidePanel(bool open, bool remember)
 {
-    right_->setVisible(open);
+    inspector_->setOpen(open);
     panelAction_->setChecked(open);
     buildBar_->setPanelOpen(open);
     if (open)
@@ -812,7 +905,7 @@ void MainWindow::showSidePanel(bool open, bool remember)
 // True while the side panel is shown.
 bool MainWindow::sidePanelOpen() const
 {
-    return !right_->isHidden();
+    return inspector_->isOpen();
 }
 
 // Gives the side panel its remembered width, or the theme width, within the theme's limits.
@@ -820,10 +913,10 @@ void MainWindow::applySidePanelWidth()
 {
     const Theme& t = Theme::instance();
     const int total = sideSplitter_->width();
-    if (right_->isHidden() || total <= 0)
+    if (!inspector_->isOpen() || total <= 0)
         return;
     const int saved = host_->settings().sidePanelWidth;
-    const int width = std::clamp(saved > 0 ? saved : t.sidePanelWidth(), t.sidePanelMinWidth(), t.sidePanelMaxWidth());
+    const int width = std::clamp(saved > 0 ? saved : t.inspectorWidth(), t.inspectorMinWidth(), t.inspectorMaxWidth());
     sideSplitter_->setSizes({std::max(0, total - width - sideSplitter_->handleWidth()), width});
 }
 
@@ -833,10 +926,61 @@ void MainWindow::saveSidePanel()
     if (screenshotMode_)
         return;
     const bool open = sidePanelOpen();
-    const int width = open ? right_->width() : host_->settings().sidePanelWidth;
-    host_->applyLayout([open, width](plynth::MachineSettings& settings) {
+    const int width = open ? inspector_->width() : host_->settings().sidePanelWidth;
+    const std::string tab = inspectorTabName(inspector_->tab());
+    host_->applyLayout([open, width, tab](plynth::MachineSettings& settings) {
         settings.sidePanelOpen = open;
         settings.sidePanelWidth = width;
+        settings.sidePanelTab = tab;
+    });
+}
+
+// Opens the bottom panel as the settings left it and keeps its state in the settings when the user changes it.
+void MainWindow::makeBottomPanel()
+{
+    const plynth::MachineSettings& settings = host_->settings();
+    const auto applyHeight = [this]() {
+        QTimer::singleShot(0, this, [this]() {
+            const Theme& t = Theme::instance();
+            const int saved = host_->settings().bottomPanelHeight;
+            const int height = std::max(t.bottomPanelMinHeight(), saved > 0 ? saved : t.bottomPanelHeight());
+            const int total = bottomSplitter_->height();
+            if (bottomPanel_->isOpen() && total > 0)
+                bottomSplitter_->setSizes({std::max(0, total - height - bottomSplitter_->handleWidth()), height});
+        });
+    };
+    if (settings.bottomPanelOpen) {
+        bottomPanel_->open(bottomTabFromName(settings.bottomPanelTab));
+        applyHeight();
+    }
+    bottomPanelTimer_ = new QTimer(this);
+    bottomPanelTimer_->setSingleShot(true);
+    bottomPanelTimer_->setInterval(400);
+    connect(bottomPanelTimer_, &QTimer::timeout, this, &MainWindow::saveBottomPanel);
+    connect(bottomPanel_, &BottomPanel::openChanged, this, [this, applyHeight](bool open) {
+        if (open)
+            applyHeight();
+        saveBottomPanel();
+    });
+    connect(bottomPanel_, &BottomPanel::tabChanged, this, &MainWindow::saveBottomPanel);
+    connect(bottomSplitter_, &QSplitter::splitterMoved, this, [this]() {
+        if (bottomPanel_->isOpen())
+            bottomPanelTimer_->start();
+    });
+}
+
+// Writes the bottom panel's state, except in screenshot mode.
+void MainWindow::saveBottomPanel()
+{
+    if (screenshotMode_)
+        return;
+    const bool open = bottomPanel_->isOpen();
+    const int height = open ? bottomPanel_->height() : host_->settings().bottomPanelHeight;
+    const std::string tab = bottomTabName(bottomPanel_->tab());
+    host_->applyLayout([open, height, tab](plynth::MachineSettings& settings) {
+        settings.bottomPanelOpen = open;
+        settings.bottomPanelHeight = height;
+        settings.bottomPanelTab = tab;
     });
 }
 
@@ -1134,8 +1278,8 @@ void MainWindow::buildMenus()
                                        {});
     connect(cancelBuildAction_, &QAction::triggered, this, &MainWindow::cancelWork);
     build->addSeparator();
-    reportAction_ = addMenuAction(build, tr("Build &report window"),
-                                  tr("Open the Build report window: Check build and the summary, files, steps and problems of the last build (Ctrl+Shift+B)"),
+    reportAction_ = addMenuAction(build, tr("&Problems"),
+                                  tr("Show Check build and the summary, files, steps and problems of the last build in the bottom panel (Ctrl+Shift+B)"),
                                   {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B)});
     connect(reportAction_, &QAction::triggered, this, [this]() { openToolWindow(QStringLiteral("build")); });
     buildFolderAction_ = addMenuAction(build, tr("&Open build folder"), tr("Open the build folder of the project in Explorer"),
@@ -1427,6 +1571,8 @@ QImage MainWindow::grabPicture()
         shownDialog = checkNewProjectDialog_;
     else if (settingsDialog_ && settingsDialog_->isVisible())
         shownDialog = settingsDialog_;
+    else if (checkDialog_ && checkDialog_->isVisible())
+        shownDialog = checkDialog_;
     if (shownDialog != nullptr) {
         const Theme& t = Theme::instance();
         const QImage dialog = shownDialog->grab().toImage();
@@ -1466,6 +1612,13 @@ QImage MainWindow::grabPicture()
         p.drawImage(at, dialog);
         p.setPen(t.divider());
         p.drawRect(at.adjusted(0, 0, -1, -1));
+    }
+    // A menu opened for a check, such as the Build menu, is drawn where it opened.
+    if (auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        popup != nullptr && popup != floorTabs_->checkMenu() && popup->isVisible()) {
+        const QImage picture = popup->grab().toImage();
+        QPainter p(&image);
+        p.drawImage(QRectF(mapFromGlobal(popup->pos()), QSizeF(picture.size()) / picture.devicePixelRatio()), picture);
     }
     if (QMenu* menu = floorTabs_->checkMenu(); menu != nullptr && menu->isVisible()) {
         const QImage picture = menu->grab().toImage();
@@ -1930,8 +2083,54 @@ void MainWindow::showCentreView(bool scene3d)
 {
     centreStack_->setCurrentWidget(scene3d ? static_cast<QWidget*>(preview_) : static_cast<QWidget*>(splitter_));
     buildBar_->setView(scene3d ? BuildBar::View::Scene3d : BuildBar::View::Plan);
+    topBar_->setStep(scene3d ? Step::View3d : Step::Plan);
     view3dAction_->setChecked(scene3d);
     updateViewActions();
+}
+
+// Shows one step of the work. The Export page sits beside the plan and the 3D view in the same place.
+void MainWindow::showPage(Step step)
+{
+    if (step != Step::Export) {
+        showCentreView(step == Step::View3d);
+        return;
+    }
+    centreStack_->setCurrentWidget(exportPage_);
+    topBar_->setStep(Step::Export);
+    view3dAction_->setChecked(false);
+    updateViewActions();
+}
+
+// For checks only: opens a dialog by name without waiting, so a picture shows it over the window.
+bool MainWindow::showDialogForCheck(const QString& name)
+{
+    if (name == QStringLiteral("style"))
+        showStyleDialog(false);
+    else if (name == QStringLiteral("variations"))
+        showVariationsDialog(false);
+    else if (name == QStringLiteral("change-many"))
+        showChangeManyDialog(false, 0);
+    else if (name == QStringLiteral("settings"))
+        showSettingsDialog(false);
+    else if (name == QStringLiteral("new-project"))
+        showNewProjectDialogForCheck(QString(), QString());
+    else if (name == QStringLiteral("pack"))
+        showPackDialogForCheck(QStringLiteral("pack"));
+    else if (name == QStringLiteral("room-types") && host_->hasLibrary()) {
+        auto* dialog = new RoomTypesDialog(*host_, this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->show();
+        checkDialog_ = dialog;
+    } else if (name == QStringLiteral("scale")) {
+        // The distance between two marks of 200 pixels, as the Scale tool would measure it.
+        auto* dialog = new ScaleDialog(200.0, std::nullopt, false, this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->show();
+        checkDialog_ = dialog;
+    } else {
+        return false;
+    }
+    return true;
 }
 
 // Hands the two roof choices of the View menu to the 3D page, with the shown floor as the cut floor.

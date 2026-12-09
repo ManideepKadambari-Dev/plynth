@@ -273,6 +273,8 @@ add_executable(plynth WIN32
     src/widgets/DialogFrame.cpp
     src/widgets/EmptyState.h
     src/widgets/EmptyState.cpp
+    src/widgets/GalleryPage.h
+    src/widgets/GalleryPage.cpp
     src/widgets/InspectorSection.h
     src/widgets/InspectorSection.cpp
     src/widgets/Motion.h

@@ -3,6 +3,8 @@
 #include "document/FloorFocus.h"
 
 #include "BuildBar.h"
+#include "TopBar.h"
+#include "bottom/BottomPanel.h"
 #include "StatusBar.h"
 #include "building/BuildController.h"
 #include "building/BuildPanel.h"
@@ -434,6 +436,26 @@ void MainWindow::updateBuildUi()
                                  .arg(report_->elapsedMs / 1000.0, 0, 'f', 1));
     }
     buildBar_->setProblems(report_ ? report_->errorCount() : 0, report_ ? report_->warningCount() : 0);
+    TopBar::BuildState state;
+    state.problems = report_ ? report_->errorCount() + report_->warningCount() : 0;
+    state.canCancel = running || outside;
+    if (outside || running) {
+        state.kind = TopBar::BuildState::Kind::Building;
+        state.percent = outside ? outsideJob_->percent() : buildProgressPercent_;
+    } else if (!report_) {
+        state.kind = TopBar::BuildState::Kind::NotBuilt;
+    } else if (!report_->status.ok()) {
+        state.kind = TopBar::BuildState::Kind::Failed;
+    } else if (stale) {
+        state.kind = TopBar::BuildState::Kind::Outdated;
+    } else {
+        state.kind = TopBar::BuildState::Kind::Built;
+        state.time = QDateTime::fromSecsSinceEpoch(report_->startedAt.time_since_epoch().count())
+                         .toLocalTime()
+                         .toString(QStringLiteral("HH:mm"));
+    }
+    topBar_->setBuildState(state);
+    bottomPanel_->setProblemCount(state.problems);
     QString reason;
     const bool blocked = buildBlocked(&reason);
     buildBar_->setBuildEnabled(!running, outside   ? tr("A build or an export runs from the command line. Build when it ends")
