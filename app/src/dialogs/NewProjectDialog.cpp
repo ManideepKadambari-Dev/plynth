@@ -1,23 +1,23 @@
 #include "NewProjectDialog.h"
 
+#include "dialogs/DialogParts.h"
 #include "theme/ElideLabel.h"
 #include "theme/Theme.h"
+#include "widgets/InspectorSection.h"
 
 #include <plynth/core/NewProject.h>
 
 #include <QByteArray>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QPainter>
 #include <QPushButton>
 #include <QSizePolicy>
 #include <QVBoxLayout>
+#include <QWidget>
 
 #include <cstddef>
 #include <filesystem>
@@ -37,102 +37,58 @@ std::filesystem::path toPath(const QString& text)
 
 // Builds the dialog with the name, the location with Browse, the folder it makes and the buttons.
 NewProjectDialog::NewProjectDialog(const QString& location, const QString& suggestedName, QWidget* parent)
-    : QDialog(parent, Qt::Dialog | Qt::MSWindowsFixedSizeDialogHint)
+    : DialogFrame(tr("New project"), tr("A project is a folder. Plynth makes it inside the location you choose."), parent)
 {
     const Theme& t = Theme::instance();
-    setWindowTitle(tr("New project"));
     setModal(true);
-    setMinimumWidth(t.unit() * 140);
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(t.dialogMargin(), t.dialogMargin(), t.dialogMargin(), t.dialogMargin());
-    layout->setSpacing(t.unit() * 2);
-
-    auto* title = new QLabel(tr("New project"), this);
-    title->setFont(t.uiFont(t.sizeLarge(), QFont::DemiBold));
-    title->setStyleSheet(QStringLiteral("color: %1;").arg(t.text().name()));
-    layout->addWidget(title);
-    layout->addSpacing(t.unit() * 2);
-
-    auto* grid = new QGridLayout();
-    grid->setHorizontalSpacing(t.unit() * 3);
-    grid->setVerticalSpacing(t.unit() * 2);
-    auto* nameLabel = new QLabel(tr("Name"), this);
-    nameLabel->setFont(t.uiFont(t.sizeNormal()));
-    grid->addWidget(nameLabel, 0, 0);
+    auto* section = new InspectorSection(tr("Name and location"), this);
     name_ = new QLineEdit(suggestedName, this);
-    name_->setFont(t.uiFont(t.sizeNormal()));
-    name_->setMinimumWidth(t.unit() * 90);
     name_->setToolTip(tr("The name of the project. It is also the name of its folder"));
-    nameLabel->setBuddy(name_);
-    grid->addWidget(name_, 0, 1, 1, 2);
+    section->addRow(tr("Name"), name_);
 
-    auto* locationLabel = new QLabel(tr("Location"), this);
-    locationLabel->setFont(t.uiFont(t.sizeNormal()));
-    grid->addWidget(locationLabel, 1, 0);
-    location_ = new QLineEdit(QDir::toNativeSeparators(location), this);
-    location_->setFont(t.monoFont(t.sizeNormal()));
+    auto* place = new QWidget(this);
+    auto* placeRow = new QHBoxLayout(place);
+    placeRow->setContentsMargins(0, 0, 0, 0);
+    placeRow->setSpacing(t.gapTight());
+    location_ = new QLineEdit(QDir::toNativeSeparators(location), place);
+    location_->setFont(t.font(TextRole::Mono));
     location_->setToolTip(tr("The folder the project folder is made in"));
-    locationLabel->setBuddy(location_);
-    grid->addWidget(location_, 1, 1);
-    auto* browse = new QPushButton(tr("Browse..."), this);
-    browse->setToolTip(tr("Choose the folder the project folder is made in"));
+    placeRow->addWidget(location_, 1);
+    QPushButton* browse =
+        parts::button(tr("Browse..."), Role::Secondary, tr("Choose the folder the project folder is made in"), place);
     connect(browse, &QPushButton::clicked, this, &NewProjectDialog::browse);
-    grid->addWidget(browse, 1, 2);
-    targetCaption_ = new QLabel(tr("Folder"), this);
-    targetCaption_->setFont(t.uiFont(t.sizeSmall()));
-    targetCaption_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
-    grid->addWidget(targetCaption_, 2, 0);
+    placeRow->addWidget(browse);
+    section->addRow(tr("Location"), place);
+
     target_ = new ElideLabel(this);
-    target_->setFont(t.monoFont(t.sizeSmall()));
-    target_->setStyleSheet(QStringLiteral("color: %1;").arg(t.muted().name()));
+    t.setText(target_, TextRole::Mono);
+    target_->setMinimumHeight(t.textStyle(TextRole::Mono).lineHeight);
     target_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    grid->addWidget(target_, 2, 1, 1, 2);
+    section->addRow(tr("Folder"), target_);
+    content()->addWidget(section);
+    content()->addStretch(1);
 
-    problem_ = new QLabel(this);
-    problem_->setTextFormat(Qt::PlainText);
-    problem_->setFont(t.uiFont(t.sizeSmall()));
-    problem_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
-    problem_->setWordWrap(true);
-    problem_->setToolTip(tr("Why the project cannot be made yet"));
-    problem_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    // The folder and the reason share one row: only one of them shows at a time.
-    grid->addWidget(problem_, 2, 0, 1, 3);
-    grid->setColumnStretch(1, 1);
-    layout->addLayout(grid);
+    // The line for core's sentence is made now, so nothing moves when it shows.
+    setFieldError(target_, QStringLiteral(" "));
+    setFieldError(target_, QString());
 
-    auto* buttons = new QDialogButtonBox(this);
-    create_ = buttons->addButton(tr("Create"), QDialogButtonBox::AcceptRole);
-    QPushButton* cancel = buttons->addButton(tr("Cancel"), QDialogButtonBox::RejectRole);
-    create_->setDefault(true);
-    create_->setToolTip(tr("Make the project folder, save the new project in it and open it"));
-    cancel->setToolTip(tr("Close without making a project"));
-    connect(buttons, &QDialogButtonBox::accepted, this, [this]() {
+    setCancel()->setToolTip(tr("Close without making a project (Esc)"));
+    create_ = setMainAction(tr("Create"));
+    create_->setToolTip(tr("Make the project folder, save the new project in it and open it (Enter)"));
+    disconnect(create_, &QPushButton::clicked, this, &QDialog::accept);
+    connect(create_, &QPushButton::clicked, this, [this]() {
         validate();
         if (create_->isEnabled())
             accept();
     });
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    layout->addSpacing(t.unit() * 2);
-    layout->addWidget(buttons);
 
     connect(name_, &QLineEdit::textChanged, this, &NewProjectDialog::validate);
     connect(location_, &QLineEdit::textChanged, this, &NewProjectDialog::validate);
     validate();
+    parts::fitHeight(this);
     name_->selectAll();
     name_->setFocus();
-}
-
-// Paints the Raised panel with the theme's border and corner radius.
-void NewProjectDialog::paintEvent(QPaintEvent*)
-{
-    const Theme& t = Theme::instance();
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    p.fillRect(rect(), t.ground());
-    p.setPen(t.divider());
-    p.setBrush(t.raised());
-    p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), t.radius(), t.radius());
 }
 
 // The name as typed, without spaces at either end.
@@ -163,8 +119,8 @@ void NewProjectDialog::browse()
         location_->setText(QDir::toNativeSeparators(folder));
 }
 
-// Asks core whether the folder can hold a new project, shows the folder Create would make or core's sentence that
-// says why it cannot, and turns Create on or off.
+// Asks core whether the folder can hold a new project, shows the folder Create would make or, under it, core's
+// sentence that says why it cannot, and turns Create on or off.
 void NewProjectDialog::validate()
 {
     const QByteArray typed = name().toUtf8();
@@ -172,15 +128,11 @@ void NewProjectDialog::validate()
     const plynth::Status status = plynth::checkNewProjectFolder(toPath(location_->text().trimmed()), typedName);
     const QString why =
         status.ok() ? QString() : QString::fromUtf8(status.message.data(), static_cast<qsizetype>(status.message.size()));
-    problem_->setText(why);
-    problem_->setVisible(!why.isEmpty());
     const bool ready = why.isEmpty();
     target_->setText(ready ? folder() : QString());
-    target_->setToolTip(ready ? tr("Create makes this folder and saves the project in it: %1").arg(folder()) : QString());
-    target_->setVisible(ready);
-    targetCaption_->setVisible(ready);
-    create_->setEnabled(ready);
-    adjustSize();
+    target_->setToolTip(ready ? tr("Create makes this folder and saves the project in it: %1").arg(folder())
+                              : tr("Why the project cannot be made yet"));
+    setFieldError(target_, why);
 }
 
 // Tries base, then base with 2, 3 and so on after it, until no folder of that name is in location.

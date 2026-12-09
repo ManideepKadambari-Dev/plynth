@@ -1,6 +1,6 @@
 #pragma once
 
-#include <QDialog>
+#include "widgets/DialogFrame.h"
 
 class QLabel;
 class QListWidget;
@@ -12,7 +12,7 @@ class LibraryHost;
 
 // Edits the room types and the categories of the assets catalog. Each change is saved at once and the
 // window redraws room labels and pickers through LibraryHost.
-class RoomTypesDialog : public QDialog {
+class RoomTypesDialog : public DialogFrame {
     Q_OBJECT
 public:
     RoomTypesDialog(LibraryHost& host, QWidget* parent = nullptr);
@@ -31,8 +31,7 @@ private:
     void removeCategory();
     void linksEdited();
     void report(const QString& text);
-    QString askName(const QString& title, const QString& label, const QString& start, bool* ok);
-    QPushButton* addButton(QWidget* parent, const QString& text, const QString& tip);
+    QString askName(const QString& title, const QString& group, const QString& start, const QString& action, bool* ok);
 
     LibraryHost& host_;
     bool filling_ = false;

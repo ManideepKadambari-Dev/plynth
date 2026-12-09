@@ -1,6 +1,6 @@
 #pragma once
 
-#include <QDialog>
+#include "widgets/DialogFrame.h"
 
 #include <optional>
 
@@ -10,7 +10,7 @@ class QDoubleSpinBox;
 namespace plynth::app {
 
 // Asks for the real distance between the two points clicked with the Scale tool.
-class ScaleDialog : public QDialog {
+class ScaleDialog : public DialogFrame {
     Q_OBJECT
 public:
     // presetMetres fills the box when a scale exists. showKeep shows the "Keep marks on the image" box.

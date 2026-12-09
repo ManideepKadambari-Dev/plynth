@@ -1,17 +1,16 @@
 #include "RoomTypesDialog.h"
 
 #include "catalog/LibraryHost.h"
+#include "dialogs/DialogParts.h"
+#include "dialogs/Prompts.h"
 #include "theme/Theme.h"
 
 #include <plynth/core/catalog/AssetInfo.h>
 
-#include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QListWidget>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -29,62 +28,65 @@ QString fromCore(const std::string& text)
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-// Makes a heading label.
+// A section header over a list, in the caption style.
 QLabel* heading(const QString& text, QWidget* parent)
 {
-    const Theme& t = Theme::instance();
-    auto* label = new QLabel(text, parent);
-    label->setFont(t.uiFont(t.sizeNormal(), QFont::DemiBold));
+    QLabel* label = parts::hint(text, TextRole::Caption, parent);
+    label->setWordWrap(false);
     return label;
 }
 
 }
 
 // Builds the room type list, its category links and the category list.
-RoomTypesDialog::RoomTypesDialog(LibraryHost& host, QWidget* parent) : QDialog(parent), host_(host)
+RoomTypesDialog::RoomTypesDialog(LibraryHost& host, QWidget* parent)
+    : DialogFrame(tr("Room types and categories"),
+                  tr("Room types decide which asset categories a room is offered. Every change is saved at once."),
+                  parent, true),
+      host_(host)
 {
     const Theme& t = Theme::instance();
-    setWindowTitle(tr("Room types and categories"));
-    resize(t.unit() * 160, t.unit() * 130);
-
-    auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(t.dialogMargin(), t.dialogMargin(), t.dialogMargin(), t.dialogMargin());
-    outer->setSpacing(t.unit() * 3);
 
     auto* grid = new QGridLayout();
-    grid->setHorizontalSpacing(t.dialogMargin());
-    grid->setVerticalSpacing(t.unit() * 2);
+    grid->setHorizontalSpacing(t.sectionGap());
+    grid->setVerticalSpacing(t.gapTight());
     grid->addWidget(heading(tr("Room types"), this), 0, 0);
-    grid->addWidget(heading(tr("Categories"), this), 0, 1);
 
     rooms_ = new QListWidget(this);
     rooms_->setStyle(t.controlStyle());
     rooms_->setToolTip(tr("The kinds of room, in the order the room picker shows them"));
     grid->addWidget(rooms_, 1, 0);
+
+    auto* roomButtons = new QHBoxLayout();
+    roomButtons->setSpacing(t.gapTight());
+    removeRoom_ = parts::button(tr("Remove"), Role::Danger,
+                                tr("Remove the selected room type after asking. Plans that use it keep its id"), this);
+    up_ = parts::button(tr("Up"), Role::Ghost, tr("Move the selected room type up in the picker"), this);
+    down_ = parts::button(tr("Down"), Role::Ghost, tr("Move the selected room type down in the picker"), this);
+    renameRoom_ = parts::button(tr("Rename"), Role::Secondary, tr("Change the name of the selected room type"), this);
+    QPushButton* add = parts::button(tr("Add"), Role::Secondary, tr("Add a room type"), this);
+    roomButtons->addWidget(removeRoom_);
+    roomButtons->addStretch(1);
+    for (QPushButton* b : {up_, down_, renameRoom_, add})
+        roomButtons->addWidget(b);
+    grid->addLayout(roomButtons, 2, 0);
+
+    grid->addWidget(heading(tr("Categories"), this), 0, 1);
     categories_ = new QListWidget(this);
     categories_->setStyle(t.controlStyle());
     categories_->setToolTip(tr("The categories an asset can have"));
     grid->addWidget(categories_, 1, 1);
 
-    auto* roomButtons = new QHBoxLayout();
-    roomButtons->setSpacing(t.unit() * 2);
-    QPushButton* add = addButton(this, tr("Add"), tr("Add a room type"));
-    renameRoom_ = addButton(this, tr("Rename"), tr("Change the name of the selected room type"));
-    removeRoom_ = addButton(this, tr("Remove"), tr("Remove the selected room type. Plans that use it keep its id"));
-    up_ = addButton(this, tr("Up"), tr("Move the selected room type up in the picker"));
-    down_ = addButton(this, tr("Down"), tr("Move the selected room type down in the picker"));
-    for (QPushButton* b : {add, renameRoom_, removeRoom_, up_, down_})
-        roomButtons->addWidget(b);
-    grid->addLayout(roomButtons, 2, 0);
-
     auto* categoryButtons = new QHBoxLayout();
-    categoryButtons->setSpacing(t.unit() * 2);
-    QPushButton* addCat = addButton(this, tr("Add"), tr("Add a category"));
-    renameCategory_ = addButton(this, tr("Rename"), tr("Change the name of the selected category"));
-    removeCategory_ = addButton(this, tr("Remove"), tr("Remove the selected category from every asset and room type"));
-    for (QPushButton* b : {addCat, renameCategory_, removeCategory_})
-        categoryButtons->addWidget(b);
+    categoryButtons->setSpacing(t.gapTight());
+    removeCategory_ = parts::button(tr("Remove"), Role::Danger,
+                                    tr("Remove the selected category from every asset and room type after asking"), this);
+    renameCategory_ = parts::button(tr("Rename"), Role::Secondary, tr("Change the name of the selected category"), this);
+    QPushButton* addCat = parts::button(tr("Add"), Role::Secondary, tr("Add a category"), this);
+    categoryButtons->addWidget(removeCategory_);
     categoryButtons->addStretch(1);
+    categoryButtons->addWidget(renameCategory_);
+    categoryButtons->addWidget(addCat);
     grid->addLayout(categoryButtons, 2, 1);
 
     linksTitle_ = heading(QString(), this);
@@ -95,20 +97,21 @@ RoomTypesDialog::RoomTypesDialog(LibraryHost& host, QWidget* parent) : QDialog(p
     grid->addWidget(links_, 4, 0, 1, 2);
     grid->setRowStretch(1, 3);
     grid->setRowStretch(4, 2);
-    outer->addLayout(grid, 1);
+    grid->setRowMinimumHeight(3, t.rowHeight());
+    grid->setColumnStretch(0, 1);
+    grid->setColumnStretch(1, 1);
+    content()->addLayout(grid, 1);
 
-    problem_ = new QLabel(this);
-    problem_->setWordWrap(true);
-    problem_->setFont(t.uiFont(t.sizeSmall()));
-    problem_->setStyleSheet(QStringLiteral("color: %1;").arg(t.signalAmber().name()));
-    problem_->hide();
-    outer->addWidget(problem_);
+    // The line for a refusal is always there, so nothing moves when one shows.
+    problem_ = parts::text(QString(), TextRole::Body, this);
+    Theme::setTone(problem_, Tone::Danger);
+    problem_->setMinimumHeight(t.textStyle(TextRole::Body).lineHeight);
+    problem_->setToolTip(tr("Why the last change was refused"));
+    content()->addWidget(problem_);
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
-    buttons->button(QDialogButtonBox::Close)->setToolTip(tr("Close this dialog. Changes are already saved"));
-    buttons->button(QDialogButtonBox::Close)->setDefault(true);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::accept);
-    outer->addWidget(buttons);
+    setMainAction(tr("Done"))->setToolTip(tr("Close this dialog. Changes are already saved (Enter)"));
+    resize(width(), t.rowHeight() * 19);
+    setMinimumWidth(width());
 
     connect(add, &QPushButton::clicked, this, &RoomTypesDialog::addRoom);
     connect(renameRoom_, &QPushButton::clicked, this, &RoomTypesDialog::renameRoom);
@@ -129,14 +132,7 @@ RoomTypesDialog::RoomTypesDialog(LibraryHost& host, QWidget* parent) : QDialog(p
 
     fillRooms(QString());
     fillCategories(QString());
-}
-
-// Makes one dialog button with its tooltip.
-QPushButton* RoomTypesDialog::addButton(QWidget* parent, const QString& text, const QString& tip)
-{
-    auto* button = new QPushButton(text, parent);
-    button->setToolTip(tip);
-    return button;
+    rooms_->setFocus();
 }
 
 // Fills the room type list and selects one.
@@ -221,17 +217,27 @@ void RoomTypesDialog::updateButtons()
     removeCategory_->setEnabled(category);
 }
 
-// Shows a refusal in amber under the lists.
+// Shows a refusal in the danger colour under the lists.
 void RoomTypesDialog::report(const QString& text)
 {
     problem_->setText(text);
-    problem_->setVisible(!text.isEmpty());
 }
 
-// Asks for a name. Sets ok false when the user cancels.
-QString RoomTypesDialog::askName(const QString& title, const QString& label, const QString& start, bool* ok)
+// Asks for a name in the dialog layout. Sets ok false when the user cancels.
+QString RoomTypesDialog::askName(const QString& title, const QString& group, const QString& start,
+                                 const QString& action, bool* ok)
 {
-    return QInputDialog::getText(this, title, label, QLineEdit::Normal, start, ok).trimmed();
+    parts::NamePrompt prompt;
+    prompt.title = title;
+    prompt.help = tr("The name shows in pickers and on the plan.");
+    prompt.group = group;
+    prompt.label = tr("Name");
+    prompt.start = start;
+    prompt.action = action;
+    prompt.actionTip = tr("Save this name (Enter)");
+    QString name;
+    *ok = parts::askName(this, prompt, &name);
+    return name;
 }
 
 // Adds a room type named by the user, with an id made from the name.
@@ -240,7 +246,7 @@ void RoomTypesDialog::addRoom()
     if (!host_.catalog())
         return;
     bool ok = false;
-    const QString name = askName(tr("Add room type"), tr("Name of the room type"), QString(), &ok);
+    const QString name = askName(tr("Add room type"), tr("Room type"), QString(), tr("Add"), &ok);
     if (!ok || name.isEmpty())
         return;
     const std::string id = plynth::uniqueCatalogId(plynth::catalogIdFromName(name.toStdString()),
@@ -263,7 +269,7 @@ void RoomTypesDialog::renameRoom()
     if (!host_.catalog() || item == nullptr)
         return;
     bool ok = false;
-    const QString name = askName(tr("Rename room type"), tr("New name"), item->text(), &ok);
+    const QString name = askName(tr("Rename room type"), tr("Room type"), item->text(), tr("Rename"), &ok);
     if (!ok || name.isEmpty())
         return;
     const QString id = item->data(kIdRole).toString();
@@ -279,10 +285,9 @@ void RoomTypesDialog::removeRoom()
     const QListWidgetItem* item = rooms_->currentItem();
     if (!host_.catalog() || item == nullptr)
         return;
-    const auto answer = QMessageBox::question(
-        this, tr("Remove room type"),
-        tr("Remove %1? Plans that use it keep its id and show the id as the label.").arg(item->text()));
-    if (answer != QMessageBox::Yes)
+    if (!parts::confirmDanger(this, tr("Remove room type"),
+                              tr("Remove %1? Plans that use it keep its id and show the id as the label.").arg(item->text()),
+                              tr("Remove"), tr("Remove this room type")))
         return;
     const plynth::Status status = host_.catalog()->removeRoomType(item->data(kIdRole).toString().toStdString());
     report(status.ok() ? QString() : fromCore(status.message));
@@ -309,7 +314,7 @@ void RoomTypesDialog::addCategory()
     if (!host_.catalog())
         return;
     bool ok = false;
-    const QString name = askName(tr("Add category"), tr("Name of the category"), QString(), &ok);
+    const QString name = askName(tr("Add category"), tr("Category"), QString(), tr("Add"), &ok);
     if (!ok || name.isEmpty())
         return;
     const std::string id = plynth::uniqueCatalogId(plynth::catalogIdFromName(name.toStdString()),
@@ -332,7 +337,7 @@ void RoomTypesDialog::renameCategory()
     if (!host_.catalog() || item == nullptr)
         return;
     bool ok = false;
-    const QString name = askName(tr("Rename category"), tr("New name"), item->text(), &ok);
+    const QString name = askName(tr("Rename category"), tr("Category"), item->text(), tr("Rename"), &ok);
     if (!ok || name.isEmpty())
         return;
     const QString id = item->data(kIdRole).toString();
@@ -348,9 +353,9 @@ void RoomTypesDialog::removeCategory()
     const QListWidgetItem* item = categories_->currentItem();
     if (!host_.catalog() || item == nullptr)
         return;
-    const auto answer = QMessageBox::question(this, tr("Remove category"),
-                                              tr("Remove %1? Every asset that has it loses it.").arg(item->text()));
-    if (answer != QMessageBox::Yes)
+    if (!parts::confirmDanger(this, tr("Remove category"),
+                              tr("Remove %1? Every asset that has it loses it.").arg(item->text()), tr("Remove"),
+                              tr("Remove this category from every asset and room type")))
         return;
     const plynth::Status status = host_.catalog()->removeCategory(item->data(kIdRole).toString().toStdString());
     report(status.ok() ? QString() : fromCore(status.message));

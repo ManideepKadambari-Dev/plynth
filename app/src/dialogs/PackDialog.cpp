@@ -5,7 +5,6 @@
 #include <plynth/core/ProjectFiles.h>
 
 #include <QDesktopServices>
-#include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
@@ -41,9 +40,13 @@ QString reasonText(plynth::PackReason reason)
 }
 
 // Lists a written pack.
-PackDialog::PackDialog(const plynth::PackReport& report, QWidget* parent) : QDialog(parent), folder_(report.folder)
+PackDialog::PackDialog(const plynth::PackReport& report, QWidget* parent)
+    : DialogFrame(tr("Pack project"),
+                  tr("The pack is written. Do not share the build and export folders: they can hold store files."),
+                  parent, true),
+      folder_(report.folder)
 {
-    build(tr("Pack project"));
+    build();
     int copied = 0, named = 0, missing = 0;
     for (const plynth::PackEntry& entry : report.manifest.entries) {
         if (entry.state == plynth::PackState::Copied) {
@@ -57,29 +60,27 @@ PackDialog::PackDialog(const plynth::PackReport& report, QWidget* parent) : QDia
             addRow(entry, tr("Missing"), reasonText(entry.reason), true);
         }
     }
-    summary_->setText(tr("%1 copied, %2 only named, %3 missing. %4 MB in %5. Do not share the build and export "
-                         "folders: they can hold store files.")
+    summary_->setText(tr("%1 copied, %2 only named, %3 missing. %4 MB in %5")
                           .arg(copied)
                           .arg(named)
                           .arg(missing)
                           .arg(report.bytes / 1048576.0, 0, 'f', 1)
                           .arg(QString::fromStdWString(report.folder.wstring())));
-    auto* buttons = new QDialogButtonBox(this);
-    QPushButton* open = buttons->addButton(tr("Open folder"), QDialogButtonBox::ActionRole);
-    open->setToolTip(tr("Open the pack folder in Explorer"));
+    setCancel(tr("Close"))->setToolTip(tr("Close this window (Esc)"));
+    QPushButton* open = setMainAction(tr("Open folder"));
+    open->setToolTip(tr("Open the pack folder in Explorer (Enter)"));
+    disconnect(open, &QPushButton::clicked, this, &QDialog::accept);
     connect(open, &QPushButton::clicked, this, [this]() {
         QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdWString(folder_.wstring())));
     });
-    QPushButton* close = buttons->addButton(QDialogButtonBox::Close);
-    close->setToolTip(tr("Close this window"));
-    connect(close, &QPushButton::clicked, this, &QDialog::accept);
-    layout()->addWidget(buttons);
 }
 
 // Lists what an unpack would do and asks to go on.
-PackDialog::PackDialog(const plynth::UnpackPlan& plan, QWidget* parent) : QDialog(parent)
+PackDialog::PackDialog(const plynth::UnpackPlan& plan, QWidget* parent)
+    : DialogFrame(tr("Unpack into library"),
+                  tr("What unpacking adds to your library. Nothing changes until you press the button."), parent, true)
 {
-    build(tr("Unpack into library"));
+    build();
     int adds = 0, present = 0, download = 0, missing = 0;
     for (const plynth::UnpackEntry& entry : plan.entries) {
         switch (entry.action) {
@@ -111,56 +112,49 @@ PackDialog::PackDialog(const plynth::UnpackPlan& plan, QWidget* parent) : QDialo
                           .arg(conflicts_)
                           .arg(download)
                           .arg(missing));
-    auto* buttons = new QDialogButtonBox(this);
-    QPushButton* go = buttons->addButton(conflicts_ > 0 ? tr("Keep the library's items and unpack") : tr("Unpack"),
-                                         QDialogButtonBox::AcceptRole);
-    go->setToolTip(conflicts_ > 0 ? tr("Add the new items and leave the library's own items with the same ids as they are")
-                                  : tr("Add the new items to the library"));
+    setCancel()->setToolTip(tr("Close without changing the library (Esc)"));
+    QPushButton* go = setMainAction(conflicts_ > 0 ? tr("Keep mine and unpack") : tr("Unpack"));
+    go->setToolTip(conflicts_ > 0 ? tr("Add the new items and leave the library's own items with the same ids as they are (Enter)")
+                                  : tr("Add the new items to the library (Enter)"));
     go->setEnabled(adds > 0 || conflicts_ > 0);
-    QPushButton* cancel = buttons->addButton(QDialogButtonBox::Cancel);
-    cancel->setToolTip(tr("Close without changing the library"));
-    connect(go, &QPushButton::clicked, this, &QDialog::accept);
-    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-    layout()->addWidget(buttons);
 }
 
 // Makes the summary line and the list.
-void PackDialog::build(const QString& title)
+void PackDialog::build()
 {
     const Theme& t = Theme::instance();
-    setWindowTitle(title);
-    resize(t.unit() * 180, t.unit() * 120);
-    auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(t.dialogMargin(), t.dialogMargin(), t.dialogMargin(), t.dialogMargin());
-    outer->setSpacing(t.unit() * 3);
     summary_ = new QLabel(this);
+    summary_->setTextFormat(Qt::PlainText);
     summary_->setWordWrap(true);
-    summary_->setFont(t.uiFont(t.sizeNormal()));
-    outer->addWidget(summary_);
+    t.setText(summary_, TextRole::Body);
+    summary_->setToolTip(tr("How many items of each kind the list holds"));
+    content()->addWidget(summary_);
     list_ = new QTreeWidget(this);
     list_->setStyle(t.controlStyle());
     list_->setRootIsDecorated(false);
     list_->setHeaderLabels({tr("Kind"), tr("Id"), tr("Name"), tr("What happens"), tr("Why")});
     list_->header()->setStretchLastSection(true);
     list_->setToolTip(tr("Every library item the project uses"));
-    outer->addWidget(list_, 1);
+    list_->setMinimumHeight(t.rowHeight() * 8);
+    content()->addWidget(list_, 1);
+    resize(width(), t.rowHeight() * 15);
 }
 
-// Adds one item. Ids and commands are in the mono font; rows that need the user are amber.
+// Adds one item. Ids and commands are in the mono font; rows that need the user are in the warning colour.
 void PackDialog::addRow(const plynth::PackEntry& entry, const QString& what, const QString& detail, bool warn)
 {
     const Theme& t = Theme::instance();
     auto* row = new QTreeWidgetItem(list_);
     row->setText(0, fromCore(plynth::packKindName(entry.kind)).replace(QLatin1Char('_'), QLatin1Char(' ')));
     row->setText(1, fromCore(entry.id));
-    row->setFont(1, t.monoFont(t.sizeNormal()));
+    row->setFont(1, t.font(TextRole::Mono));
     row->setText(2, fromCore(entry.name));
     row->setText(3, what);
     row->setText(4, detail);
     if (detail.startsWith(QStringLiteral("plynth ")))
-        row->setFont(4, t.monoFont(t.sizeNormal()));
+        row->setFont(4, t.font(TextRole::Mono));
     if (warn)
-        row->setForeground(3, t.signalAmber());
+        row->setForeground(3, t.warning());
 }
 
 }
