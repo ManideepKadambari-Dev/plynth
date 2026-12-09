@@ -31,7 +31,8 @@
     "planLine": "#2962A0",
     "planRoom": "#DEE8F2",
     "planSelection": "#B4530A",
-    "viewport3d": "#2A2B2D"
+    "viewport3d": "#2A2B2D",
+    "canvasDot": "#26272B"
   },
   "fonts": {
     "ui": "Inter",
@@ -196,7 +197,8 @@
     "bottomPanelMinHeight": 120,
     "dialogWidth": 560,
     "dialogWideWidth": 760,
-    "cardMinWidth": 260
+    "cardMinWidth": 260,
+    "canvasDotStep": 24
   },
   "radius": {
     "control": 6,

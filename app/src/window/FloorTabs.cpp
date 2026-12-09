@@ -1,7 +1,7 @@
 #include "FloorTabs.h"
 
 #include "document/FloorFocus.h"
-#include "theme/TabButton.h"
+#include "theme/Icons.h"
 #include "theme/Theme.h"
 
 #include <QAction>
@@ -60,16 +60,23 @@ QIcon eyeIcon(const QColor& color, bool crossed, int side)
 FloorTabs::FloorTabs(FloorFocus& focus, QWidget* parent) : QWidget(parent), focus_(focus)
 {
     const Theme& t = Theme::instance();
-    setFixedHeight(t.buildBarHeight());
+    setFixedHeight(t.floorTabsHeight());
+    // The strip never asks its parent for width, so many floors cannot widen the window.
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 
     row_ = new QHBoxLayout(this);
-    row_->setContentsMargins(t.unit() * 3, t.unit() * 2, t.unit() * 3, 0);
-    row_->setSpacing(0);
-    add_ = makeTabButton(QStringLiteral("+"), tr("Add a floor above the top floor"), this,
-                         t.unit() * 2, t.unit() * 3);
-    add_->setCheckable(false);
+    row_->setContentsMargins(t.gap(), 0, t.gap(), 0);
+    row_->setSpacing(t.unit());
+    add_ = new QPushButton(this);
+    Theme::setRole(add_, Role::IconButton);
+    add_->setIcon(icon("plus"));
+    add_->setIconSize(QSize(t.iconSizeSmall(), t.iconSizeSmall()));
+    add_->setFixedSize(t.controlHeight(), t.controlHeight());
+    add_->setFocusPolicy(Qt::NoFocus);
+    add_->setToolTip(tr("Add a floor above the top floor"));
+    add_->setAccessibleName(tr("Add a floor"));
     connect(add_, &QPushButton::clicked, this, &FloorTabs::addAboveRequested);
-    row_->addWidget(add_);
+    row_->addWidget(add_, 0, Qt::AlignVCenter);
     row_->addStretch(1);
 }
 
@@ -102,38 +109,38 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
         const QString where = info.ground        ? tr("at ground level, %1").arg(level)
                               : info.belowGround ? tr("below ground, %1").arg(level)
                                                  : tr("%1 above ground").arg(level);
-        QPushButton* tab = makeTabButton(info.name + QStringLiteral("  ") + level, QString(), this,
-                                         t.unit() * 2, t.unit() * 4);
+        const QString full = info.name + QStringLiteral("  ") + level;
+        auto* tab = new QPushButton(full, this);
+        Theme::setRole(tab, Role::PillTab);
+        tab->setCheckable(true);
+        tab->setFocusPolicy(Qt::NoFocus);
+        tab->setMinimumWidth(t.controlHeight() * 2);
         tab->setProperty("floorId", id);
+        tab->setProperty("fullText", full);
         tab->setChecked(id == shown_);
         tab->setToolTip(tr("Show floor %1 (%2), %3. Double click to rename it, right click for more").arg(info.name, id, where));
         if (info.belowGround)
-            tab->setStyleSheet(tab->styleSheet() + QStringLiteral("QPushButton { border-bottom-style: dashed; }"));
+            tab->setStyleSheet(QStringLiteral("QPushButton { border-style: dashed; }"));
         tab->installEventFilter(this);
         connect(tab, &QPushButton::clicked, this, [this, id]() {
             focus_.setFloorId(id);
             setShown(focus_.floorId());
         });
-        row_->insertWidget(at++, tab);
+        row_->insertWidget(at++, tab, 0, Qt::AlignVCenter);
         tabs_.append(tab);
 
         auto* eye = new QPushButton(this);
-        eye->setCheckable(true);
-        eye->setFlat(true);
+        Theme::setRole(eye, Role::IconButton);
         eye->setFocusPolicy(Qt::NoFocus);
         eye->setProperty("floorId", id);
-        const int iconSide = t.sizeLarge() + t.unit();
-        eye->setFixedSize(iconSide + t.unit() * 2, iconSide + t.unit() * 2);
-        eye->setIconSize(QSize(iconSide, iconSide));
-        eye->setStyleSheet(QStringLiteral("QPushButton { background: transparent; border: none; border-radius: %1px; }"
-                                          "QPushButton:hover { background: %2; }")
-                               .arg(t.unit()).arg(t.divider().name()));
+        eye->setFixedSize(t.controlHeight(), t.controlHeight());
+        eye->setIconSize(QSize(t.iconSize(), t.iconSize()));
         connect(eye, &QPushButton::clicked, this, [this, id]() {
             setFloorHidden(id, !hidden_.contains(id));
         });
-        row_->insertWidget(at++, eye);
+        row_->insertWidget(at++, eye, 0, Qt::AlignVCenter);
         eyes_.append(eye);
-        row_->insertSpacing(at++, t.unit() * 2);
+        row_->insertSpacing(at++, t.gapTight());
     }
     updateEyes();
     if (hidden_.size() != before)
@@ -144,11 +151,10 @@ void FloorTabs::setFloors(const QList<FloorTabInfo>& floors)
 void FloorTabs::updateEyes()
 {
     const Theme& t = Theme::instance();
-    const int side = t.sizeLarge() + t.unit();
+    const int side = t.iconSize();
     for (QPushButton* eye : std::as_const(eyes_)) {
         const QString id = eye->property("floorId").toString();
         const bool hidden = hidden_.contains(id);
-        eye->setChecked(!hidden);
         eye->setIcon(eyeIcon(hidden ? t.muted() : t.text(), hidden, side));
         const bool lastShown = !hidden && hidden_.size() + 1 >= eyes_.size();
         eye->setEnabled(!lastShown);
@@ -271,11 +277,24 @@ QMenu* FloorTabs::popupMenuForCheck(const QString& floorId)
     return nullptr;
 }
 
+// Cuts the text of a tab with dots to the width the strip gave it.
+void FloorTabs::elideTab(QPushButton* tab)
+{
+    const Theme& t = Theme::instance();
+    const QString full = tab->property("fullText").toString();
+    const int room = std::max(0, tab->width() - t.gap() * 2 - t.unit() * 2);
+    const QString shown = tab->fontMetrics().elidedText(full, Qt::ElideRight, room);
+    if (tab->text() != shown)
+        tab->setText(shown);
+}
+
 // Handles the right click and the double click on a tab.
 bool FloorTabs::eventFilter(QObject* watched, QEvent* event)
 {
     auto* tab = qobject_cast<QPushButton*>(watched);
     if (tab != nullptr && tabs_.contains(tab)) {
+        if (event->type() == QEvent::Resize)
+            elideTab(tab);
         if (event->type() == QEvent::ContextMenu) {
             showMenu(tab->property("floorId").toString(), static_cast<QContextMenuEvent*>(event)->globalPos());
             return true;

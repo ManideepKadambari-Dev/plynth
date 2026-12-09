@@ -20,6 +20,7 @@ class QGraphicsScene;
 namespace plynth::app {
 
 class Compass;
+class ZoomPill;
 class Tool;
 
 // One wall of the overlay: its band as drawn, with curves and rounded corners, in scene units (image pixels).
@@ -586,6 +587,7 @@ private:
     QRectF building3dRect_;
     bool building3dShown_ = false;
     Compass* compass_ = nullptr;
+    ZoomPill* zoomPill_ = nullptr;
     bool compassShown_ = true;
     SelectionKind selectionKind_ = SelectionKind::None;
     QString selectionId_;

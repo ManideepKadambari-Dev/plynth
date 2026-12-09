@@ -51,7 +51,7 @@ void paintLightStrip(QPainter& painter, const QVector<QPolygonF>& pieces, const 
                      bool selected, bool problem)
 {
     const Theme& t = Theme::instance();
-    const QColor accent = selected ? t.signalAmber() : t.signalBlue();
+    const QColor accent = selected ? t.planSelection() : t.planLine();
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setBrush(Qt::NoBrush);
@@ -60,15 +60,15 @@ void paintLightStrip(QPainter& painter, const QVector<QPolygonF>& pieces, const 
     painter.setPen(QPen(glow, t.stripGlow(), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     for (const QPolygonF& piece : pieces)
         painter.drawPolyline(piece);
-    const QColor ink = selected || problem ? t.signalAmber() : t.text();
+    const QColor ink = selected || problem ? t.planSelection() : t.sheetInk();
     painter.setPen(QPen(ink, t.stripLine(), problem ? Qt::DashLine : Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     for (const QPolygonF& piece : pieces)
         painter.drawPolyline(piece);
 
     if (selected) {
         const double half = t.handleSize() / 2.0;
-        painter.setPen(QPen(t.signalAmber(), 1.5));
-        painter.setBrush(t.ground());
+        painter.setPen(QPen(t.planSelection(), 1.5));
+        painter.setBrush(t.sheet());
         for (const QPointF& point : points)
             painter.drawRect(QRectF(point.x() - half, point.y() - half, half * 2.0, half * 2.0));
     }
@@ -86,13 +86,13 @@ void paintLightStrip(QPainter& painter, const QVector<QPolygonF>& pieces, const 
             side = QPointF(-(b.y() - a.y()) / length, (b.x() - a.x()) / length);
         const double away = t.stripGlow() / 2.0 + pad + chip.height() / 2.0;
         chip.moveCenter((a + b) / 2.0 + side * away);
-        QColor backing = t.panel();
+        QColor backing = t.sheet();
         backing.setAlpha(230);
         painter.setPen(QPen(accent, 1.0));
         painter.setBrush(backing);
         painter.drawRoundedRect(chip, t.radius(), t.radius());
         painter.setFont(font);
-        painter.setPen(selected ? t.signalAmber() : t.text());
+        painter.setPen(t.sheetInk());
         painter.drawText(chip, Qt::AlignCenter, label);
     }
     painter.restore();

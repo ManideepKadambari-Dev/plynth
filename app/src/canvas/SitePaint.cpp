@@ -59,11 +59,11 @@ void paintChip(QPainter& painter, const QPointF& centre, const QString& label, b
     const int pad = t.unit();
     QRectF chip(0, 0, metrics.horizontalAdvance(label) + pad * 2.0, metrics.height() + pad);
     chip.moveCenter(centre);
-    painter.setPen(QPen(selected ? t.signalAmber() : t.divider(), 1.0));
-    painter.setBrush(t.panel());
+    painter.setPen(QPen(selected ? t.planSelection() : t.planLine(), 1.0));
+    painter.setBrush(t.sheet());
     painter.drawRoundedRect(chip, t.radius(), t.radius());
     painter.setFont(font);
-    painter.setPen(selected ? t.signalAmber() : t.text());
+    painter.setPen(t.sheetInk());
     painter.drawText(chip, Qt::AlignCenter, label);
 }
 
@@ -72,8 +72,8 @@ void paintHandles(QPainter& painter, const QPolygonF& points)
 {
     const Theme& t = Theme::instance();
     const double handle = t.handleSize() / 2.0;
-    painter.setPen(QPen(t.signalAmber(), t.markStroke()));
-    painter.setBrush(t.ground());
+    painter.setPen(QPen(t.planSelection(), t.markStroke()));
+    painter.setBrush(t.sheet());
     for (const QPointF& point : points)
         painter.drawRect(QRectF(point.x() - handle, point.y() - handle, handle * 2.0, handle * 2.0));
 }
@@ -204,18 +204,18 @@ void paintSiteSurface(QPainter& painter, const QPolygonF& outline, int kind, con
     const Theme& t = Theme::instance();
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
-    QColor fill = selected ? t.signalAmber() : t.text();
+    QColor fill = selected ? t.planSelection() : t.sheetInk();
     fill.setAlpha(t.siteFillAlpha());
     painter.setPen(Qt::NoPen);
     painter.setBrush(fill);
     painter.drawPolygon(outline);
     if (kind == static_cast<int>(plynth::SiteSurfaceKind::Lawn)) {
-        QColor hatch = t.muted();
+        QColor hatch = t.sheetInk();
         hatch.setAlpha(t.overlayAlpha());
         painter.setBrush(QBrush(hatch, Qt::BDiagPattern));
         painter.drawPolygon(outline);
     }
-    const QColor ink = selected || problem ? t.signalAmber() : t.muted();
+    const QColor ink = selected || problem ? t.planSelection() : t.sheetInk();
     painter.setPen(QPen(ink, selected ? t.siteLine() : 1.0, problem && !selected ? Qt::DashLine : Qt::SolidLine));
     painter.setBrush(Qt::NoBrush);
     painter.drawPolygon(outline);
@@ -232,7 +232,7 @@ void paintSiteBoundary(QPainter& painter, const QVector<QPolygonF>& runs, const 
                        const QString& selectedGate, bool problem)
 {
     const Theme& t = Theme::instance();
-    const QColor ink = selected || problem ? t.signalAmber() : t.text();
+    const QColor ink = selected || problem ? t.planSelection() : t.sheetInk();
     const Qt::PenStyle style = problem && !selected ? Qt::DashLine : Qt::SolidLine;
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
@@ -243,7 +243,7 @@ void paintSiteBoundary(QPainter& painter, const QVector<QPolygonF>& runs, const 
         if (wall) {
             painter.setPen(QPen(ink, t.siteWallLine(), style, Qt::FlatCap, Qt::MiterJoin));
             painter.drawPolyline(run);
-            painter.setPen(QPen(t.ground(), std::max(1, t.siteWallLine() - t.siteLine() * 2), Qt::SolidLine,
+            painter.setPen(QPen(t.sheet(), std::max(1, t.siteWallLine() - t.siteLine() * 2), Qt::SolidLine,
                                 Qt::FlatCap, Qt::MiterJoin));
             painter.drawPolyline(run);
         } else {
@@ -258,7 +258,7 @@ void paintSiteBoundary(QPainter& painter, const QVector<QPolygonF>& runs, const 
         const double width = lengthOf(along);
         if (width < 1e-6)
             continue;
-        const QColor gateInk = selected || gate.id == selectedGate ? t.signalAmber() : t.text();
+        const QColor gateInk = selected || gate.id == selectedGate ? t.planSelection() : t.sheetInk();
         const QPointF unit = along / width;
         const QPointF side(unit.y(), -unit.x());
         painter.setPen(QPen(gateInk, t.siteLine(), Qt::SolidLine, Qt::FlatCap));

@@ -13,6 +13,8 @@ namespace plynth::app {
 Compass::Compass(QWidget* parent) : QWidget(parent)
 {
     setAttribute(Qt::WA_TransparentForMouseEvents);
+    Theme::setRole(this, Role::Floating);
+    Theme::instance().applyShadow(this, Elevation::Overlay);
     setToolTip(tr("North on the plan. Set it in Sun and sky in the side panel."));
 }
 
@@ -40,10 +42,8 @@ void Compass::paintEvent(QPaintEvent*)
     p.setRenderHint(QPainter::Antialiasing);
     const QPointF centre(width() / 2.0, height() / 2.0);
     const double radius = std::min(width(), height()) / 2.0 - 1.0;
-    QColor fill = t.panel();
-    fill.setAlpha(210);
     p.setPen(QPen(t.divider(), 1.0));
-    p.setBrush(fill);
+    p.setBrush(t.surface(Elevation::Overlay));
     p.drawEllipse(centre, radius, radius);
 
     p.translate(centre);
@@ -56,7 +56,7 @@ void Compass::paintEvent(QPaintEvent*)
     north.lineTo(-half, 0);
     north.closeSubpath();
     p.setPen(Qt::NoPen);
-    p.setBrush(t.signalBlue());
+    p.setBrush(t.accent());
     p.drawPath(north);
     QPainterPath south;
     south.moveTo(0, tip * 0.7);

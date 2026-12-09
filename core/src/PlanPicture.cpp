@@ -37,15 +37,12 @@ struct Rgb {
     std::uint8_t g = 0;
     std::uint8_t b = 0;
 };
-constexpr Rgb kGround{0x0E, 0x11, 0x16};
-constexpr Rgb kPanel{0x15, 0x1A, 0x21};
-constexpr Rgb kRaised{0x1B, 0x22, 0x2C};
-constexpr Rgb kLine{0x27, 0x30, 0x3C};
-constexpr Rgb kText{0xE6, 0xEA, 0xF0};
-constexpr Rgb kMuted{0x9A, 0xA6, 0xB5};
-constexpr Rgb kSignalBlue{0x4C, 0xC2, 0xFF};
-constexpr int kOverlayAlpha = 150;  // effects.overlayAlpha: wall bands and the grid
-constexpr int kReadOnlyDim = 150;   // effects.readOnlyDim: how far the plan image is dimmed toward Ground
+constexpr Rgb kSheet{0xF3, 0xF1, 0xEC};        // colors.sheet: the paper
+constexpr Rgb kSheetInk{0x26, 0x28, 0x2C};     // colors.sheetInk: text, dimensions and secondary marks
+constexpr Rgb kPlanLine{0x29, 0x62, 0xA0};     // colors.planLine: walls and plan lines
+constexpr Rgb kPlanRoom{0xDE, 0xE8, 0xF2};     // colors.planRoom: room fill
+constexpr int kOverlayAlpha = 150;  // effects.overlayAlpha: wall bands and room fill
+constexpr int kReadOnlyDim = 150;   // effects.readOnlyDim: how far the plan image is faded toward the paper
 constexpr int kRoomFillAlpha = 36;  // effects.roomFillAlpha
 constexpr int kLabelBacking = 230;  // the label backing alpha the plan view uses
 
@@ -247,8 +244,8 @@ public:
         }
         taken_.push_back(*chosen);
 
-        blendRect(canvas_.rgb, *chosen, kPanel, kLabelBacking);
-        const Rgb colour = quiet ? kMuted : kText;
+        blendRect(canvas_.rgb, *chosen, kSheet, kLabelBacking);
+        const Rgb colour = quiet ? kPlanLine : kSheetInk;
         for (int i = 0; i < count; ++i) {
             const cv::Point at(chosen->x + pad, chosen->y + pad + lineHeight + i * (lineHeight + gap));
             cv::putText(canvas_.rgb, lines[static_cast<std::size_t>(i)], at, cv::FONT_HERSHEY_SIMPLEX, fontScale,
@@ -309,7 +306,7 @@ void drawImage(Canvas& canvas, const Floor& floor, const ImageArea& area)
     cv::warpAffine(full, cover, move, canvas.rgb.size(), cv::INTER_LINEAR, cv::BORDER_CONSTANT, cv::Scalar(0));
 
     const double dim = kReadOnlyDim / 255.0;
-    const double ground[3] = {static_cast<double>(kGround.r), static_cast<double>(kGround.g), static_cast<double>(kGround.b)};
+    const double paperColour[3] = {static_cast<double>(kSheet.r), static_cast<double>(kSheet.g), static_cast<double>(kSheet.b)};
     for (int y = 0; y < canvas.rgb.rows; ++y) {
         std::uint8_t* p = canvas.rgb.ptr<std::uint8_t>(y);
         const std::uint8_t* g = paper.ptr<std::uint8_t>(y);
@@ -318,7 +315,7 @@ void drawImage(Canvas& canvas, const Floor& floor, const ImageArea& area)
             if (c[x] == 0) continue;
             const double f = c[x] / 255.0;
             for (int i = 0; i < 3; ++i) {
-                const double ink = g[x] * (1.0 - dim) + ground[i] * dim;
+                const double ink = paperColour[i] * (g[x] / 255.0 * (1.0 - dim) + dim);
                 p[3 * x + i] = static_cast<std::uint8_t>(std::lround(p[3 * x + i] * (1.0 - f) + ink * f));
             }
         }
@@ -350,8 +347,8 @@ void drawGrid(Canvas& canvas)
         cv::line(isMajor(y) ? major : minor, canvas.fine({canvas.origin.x, y}), canvas.fine({canvas.origin.x + width, y}),
                  cv::Scalar(255), 1, cv::LINE_8, kShift);
     }
-    blendMask(canvas.rgb, minor, kLine, kOverlayAlpha);
-    blendMask(canvas.rgb, major, kMuted, 90);
+    blendMask(canvas.rgb, minor, kSheetInk, kRoomFillAlpha);
+    blendMask(canvas.rgb, major, kSheetInk, 90);
 }
 
 // Draws the scale bar in the bottom left corner: a round length near a fifth of the picture's width.
@@ -371,14 +368,14 @@ void drawScaleBar(Canvas& canvas, Labeller& labeller)
     const int boxWidth = std::max(barPixels, size.width) + 2 * pad;
     const int boxHeight = size.height + tick + 3 * pad;
     const cv::Rect box(pad, canvas.rgb.rows - boxHeight - pad, boxWidth, boxHeight);
-    blendRect(canvas.rgb, box, kPanel, kLabelBacking);
+    blendRect(canvas.rgb, box, kSheet, kLabelBacking);
     const int left = box.x + pad;
     const int barY = box.y + box.height - pad;
-    cv::line(canvas.rgb, {left, barY}, {left + barPixels, barY}, scalar(kText), std::max(2, canvas.stroke), cv::LINE_AA);
-    cv::line(canvas.rgb, {left, barY}, {left, barY - tick}, scalar(kText), canvas.stroke, cv::LINE_AA);
-    cv::line(canvas.rgb, {left + barPixels, barY}, {left + barPixels, barY - tick}, scalar(kText), canvas.stroke, cv::LINE_AA);
+    cv::line(canvas.rgb, {left, barY}, {left + barPixels, barY}, scalar(kSheetInk), std::max(2, canvas.stroke), cv::LINE_AA);
+    cv::line(canvas.rgb, {left, barY}, {left, barY - tick}, scalar(kSheetInk), canvas.stroke, cv::LINE_AA);
+    cv::line(canvas.rgb, {left + barPixels, barY}, {left + barPixels, barY - tick}, scalar(kSheetInk), canvas.stroke, cv::LINE_AA);
     cv::putText(canvas.rgb, text, {left, box.y + pad + size.height}, cv::FONT_HERSHEY_SIMPLEX, canvas.fontScale,
-                scalar(kText), canvas.fontThickness, cv::LINE_AA);
+                scalar(kSheetInk), canvas.fontThickness, cv::LINE_AA);
     labeller.reserve(box);
 }
 
@@ -420,7 +417,7 @@ void drawOpeningMarks(Canvas& canvas, const Floor& floor)
         const double half = place.thickness / 2.0;
         for (const auto& [at, tangent] : {std::pair{place.start, place.startTangent}, std::pair{place.end, place.endTangent}}) {
             const Vec2 n = rightOf(tangent);
-            polyline(canvas, {{at.x + n.x * half, at.y + n.y * half}, {at.x - n.x * half, at.y - n.y * half}}, kSignalBlue,
+            polyline(canvas, {{at.x + n.x * half, at.y + n.y * half}, {at.x - n.x * half, at.y - n.y * half}}, kPlanLine,
                      canvas.stroke);
         }
         if (opening.type == OpeningType::Door) {
@@ -431,7 +428,7 @@ void drawOpeningMarks(Canvas& canvas, const Floor& floor)
             Vec2 side = rightOf(unit(place.start, place.end));
             if (opening.swing == WallSide::Left) side = {-side.x, -side.y};
             const double radius = opening.width;
-            polyline(canvas, {hinge, {hinge.x + side.x * radius, hinge.y + side.y * radius}}, kSignalBlue, canvas.stroke);
+            polyline(canvas, {hinge, {hinge.x + side.x * radius, hinge.y + side.y * radius}}, kPlanLine, canvas.stroke);
             std::vector<Vec2> arc;
             for (int i = 0; i <= kArcSteps; ++i) {
                 const double angle = (std::numbers::pi / 2.0) * i / kArcSteps;
@@ -439,10 +436,10 @@ void drawOpeningMarks(Canvas& canvas, const Floor& floor)
                 const double s = std::sin(angle) * radius;
                 arc.push_back({hinge.x + along.x * c + side.x * s, hinge.y + along.y * c + side.y * s});
             }
-            polyline(canvas, arc, kSignalBlue, std::max(1, canvas.stroke - 1));
+            polyline(canvas, arc, kPlanLine, std::max(1, canvas.stroke - 1));
         } else if (opening.type == OpeningType::Window) {
-            polyline(canvas, shifted(place.centreLine, place.thickness / 6.0), kSignalBlue, std::max(1, canvas.stroke - 1));
-            polyline(canvas, shifted(place.centreLine, -place.thickness / 6.0), kSignalBlue, std::max(1, canvas.stroke - 1));
+            polyline(canvas, shifted(place.centreLine, place.thickness / 6.0), kPlanLine, std::max(1, canvas.stroke - 1));
+            polyline(canvas, shifted(place.centreLine, -place.thickness / 6.0), kPlanLine, std::max(1, canvas.stroke - 1));
         }
     }
 }
@@ -455,8 +452,8 @@ void drawStairs(Canvas& canvas, const Plan& plan, const Floor& floor)
         cv::Mat mask = cv::Mat::zeros(canvas.rgb.size(), CV_8UC1);
         const std::vector<std::vector<cv::Point>> rings = {canvas.fineRing(arriving.footprint)};
         cv::fillPoly(mask, rings, cv::Scalar(255), cv::LINE_AA, kShift);
-        blendMask(canvas.rgb, mask, kSignalBlue, kRoomFillAlpha / 2);
-        polyline(canvas, arriving.footprint, kSignalBlue, std::max(1, canvas.stroke - 1), true);
+        blendMask(canvas.rgb, mask, kPlanLine, kRoomFillAlpha / 2);
+        polyline(canvas, arriving.footprint, kPlanLine, std::max(1, canvas.stroke - 1), true);
     }
     for (const Stair& stair : floor.stairs) {
         const StairLayout layout = stairLayout(plan, floor, stair);
@@ -466,19 +463,19 @@ void drawStairs(Canvas& canvas, const Plan& plan, const Floor& floor)
             const Vec2 front = itemFront(probe);
             const Vec2 start{stair.x, stair.y};
             cv::arrowedLine(canvas.rgb, canvas.fine(start), canvas.fine({start.x + front.x, start.y + front.y}),
-                            scalar(kSignalBlue), canvas.stroke, cv::LINE_AA, kShift, 0.2);
+                            scalar(kPlanLine), canvas.stroke, cv::LINE_AA, kShift, 0.2);
             continue;
         }
         for (const StairStep& step : layout.steps) {
-            polyline(canvas, step.outline, kMuted, 1, true);
+            polyline(canvas, step.outline, kSheetInk, 1, true);
         }
-        polyline(canvas, layout.footprint, kSignalBlue, canvas.stroke, true);
+        polyline(canvas, layout.footprint, kPlanLine, canvas.stroke, true);
         if (layout.walkLine.size() >= 2) {
-            polyline(canvas, layout.walkLine, kSignalBlue, canvas.stroke);
+            polyline(canvas, layout.walkLine, kPlanLine, canvas.stroke);
             const Vec2 a = layout.walkLine[layout.walkLine.size() - 2];
             const Vec2 b = layout.walkLine.back();
             const double tip = 0.3 / std::max(distance(a, b), 1e-9);
-            cv::arrowedLine(canvas.rgb, canvas.fine(a), canvas.fine(b), scalar(kSignalBlue), canvas.stroke, cv::LINE_AA,
+            cv::arrowedLine(canvas.rgb, canvas.fine(a), canvas.fine(b), scalar(kPlanLine), canvas.stroke, cv::LINE_AA,
                             kShift, std::min(1.0, tip));
         }
     }
@@ -490,10 +487,10 @@ void drawItems(Canvas& canvas, const Floor& floor)
     for (const Item& item : floor.items) {
         const ItemFootprint footprint = itemFootprint(item);
         const std::vector<Vec2> corners(footprint.corners.begin(), footprint.corners.end());
-        polyline(canvas, corners, kMuted, canvas.stroke, true);
+        polyline(canvas, corners, kSheetInk, canvas.stroke, true);
         const Vec2 frontMid{(corners[2].x + corners[3].x) / 2.0, (corners[2].y + corners[3].y) / 2.0};
         const double tick = std::min(item.size.depth, item.size.width) * 0.25;
-        polyline(canvas, {frontMid, {frontMid.x - footprint.front.x * tick, frontMid.y - footprint.front.y * tick}}, kMuted,
+        polyline(canvas, {frontMid, {frontMid.x - footprint.front.x * tick, frontMid.y - footprint.front.y * tick}}, kSheetInk,
                  canvas.stroke);
     }
 }
@@ -503,7 +500,7 @@ void drawLights(Canvas& canvas, const Floor& floor)
 {
     for (const LightMarker& light : floor.lights) {
         const int radius = static_cast<int>(std::lround((canvas.dot + 2) * kSubPixel));
-        cv::circle(canvas.rgb, canvas.fine({light.x, light.y}), radius, scalar(kText), canvas.stroke, cv::LINE_AA, kShift);
+        cv::circle(canvas.rgb, canvas.fine({light.x, light.y}), radius, scalar(kSheetInk), canvas.stroke, cv::LINE_AA, kShift);
     }
 }
 
@@ -513,8 +510,8 @@ void drawPoints(Canvas& canvas, const Floor& floor)
     const int radius = static_cast<int>(std::lround(canvas.dot * kSubPixel));
     for (const Point& point : floor.points) {
         const cv::Point at = canvas.fine(positionOf(point));
-        cv::circle(canvas.rgb, at, radius + static_cast<int>(kSubPixel), scalar(kGround), cv::FILLED, cv::LINE_AA, kShift);
-        cv::circle(canvas.rgb, at, radius, scalar(kSignalBlue), cv::FILLED, cv::LINE_AA, kShift);
+        cv::circle(canvas.rgb, at, radius + static_cast<int>(kSubPixel), scalar(kSheet), cv::FILLED, cv::LINE_AA, kShift);
+        cv::circle(canvas.rgb, at, radius, scalar(kPlanLine), cv::FILLED, cv::LINE_AA, kShift);
     }
 }
 
@@ -692,7 +689,7 @@ PlanPicture drawPlanPicture(const Plan& plan, const Floor& floor, const GrayImag
     canvas.dot = std::max(2, static_cast<int>(std::lround(options.longSide / 450.0)));
 
     try {
-        canvas.rgb = cv::Mat(pixelsHigh, pixelsWide, CV_8UC3, scalar(kRaised));
+        canvas.rgb = cv::Mat(pixelsHigh, pixelsWide, CV_8UC3, scalar(kSheet));
         if (image.image != nullptr) {
             drawImage(canvas, floor, image);
             picture.imageShown = true;
@@ -709,7 +706,7 @@ PlanPicture drawPlanPicture(const Plan& plan, const Floor& floor, const GrayImag
             }
             if (!rings.empty()) cv::fillPoly(rooms, rings, cv::Scalar(255), cv::LINE_AA, kShift);
         }
-        blendMask(canvas.rgb, rooms, kSignalBlue, kRoomFillAlpha);
+        blendMask(canvas.rgb, rooms, kPlanRoom, kOverlayAlpha);
 
         cv::Mat walls = cv::Mat::zeros(canvas.rgb.size(), CV_8UC1);
         for (const Wall& wall : floor.walls) {
@@ -725,7 +722,7 @@ PlanPicture drawPlanPicture(const Plan& plan, const Floor& floor, const GrayImag
             const std::vector<std::vector<cv::Point>> rings = {canvas.fineRing(place.footprint)};
             cv::fillPoly(walls, rings, cv::Scalar(0), cv::LINE_AA, kShift);
         }
-        blendMask(canvas.rgb, walls, kSignalBlue, kOverlayAlpha);
+        blendMask(canvas.rgb, walls, kPlanLine, kOverlayAlpha);
 
         drawOpeningMarks(canvas, floor);
         drawStairs(canvas, plan, floor);

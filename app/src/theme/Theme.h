@@ -257,6 +257,9 @@ public:
     int wallShadeAlpha() const { return wallShadeAlpha_; }
     int wallHatchAlpha() const { return wallHatchAlpha_; }
     int labelBackingAlpha() const { return labelBackingAlpha_; }
+    // The faint dots on the canvas around the plan sheet, and the gap between them in pixels.
+    QColor canvasDot() const { return canvasDot_; }
+    int canvasDotStep() const { return canvasDotStep_; }
 
     QString styleSheet() const;
     // Rich text for a sentence, with every file name and path set in the mono font.
@@ -374,6 +377,8 @@ private:
     int wallShadeAlpha_ = 48;
     int wallHatchAlpha_ = 90;
     int labelBackingAlpha_ = 230;
+    QColor canvasDot_ = Qt::darkGray;
+    int canvasDotStep_ = 24;
 };
 
 }

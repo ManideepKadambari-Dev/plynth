@@ -149,6 +149,7 @@ bool Theme::load(const QString& resourcePath)
     pick("planRoom", planRoom_);
     pick("planSelection", planSelection_);
     pick("viewport3d", viewport3d_);
+    pick("canvasDot", canvasDot_);
 
     const QJsonObject fonts = root["fonts"].toObject();
     uiFamily_ = fonts["ui"].toString(uiFamily_);
@@ -302,6 +303,7 @@ bool Theme::load(const QString& resourcePath)
     dialogWidth_ = spacing["dialogWidth"].toInt(dialogWidth_);
     dialogWideWidth_ = spacing["dialogWideWidth"].toInt(dialogWideWidth_);
     cardMinWidth_ = spacing["cardMinWidth"].toInt(cardMinWidth_);
+    canvasDotStep_ = spacing["canvasDotStep"].toInt(canvasDotStep_);
 
     const QJsonObject opacity = root["opacity"].toObject();
     overlay3dOpacity_ = opacity["overlay3d"].toDouble(overlay3dOpacity_);

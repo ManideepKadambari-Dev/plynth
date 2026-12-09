@@ -25,8 +25,8 @@ struct FloorTabInfo {
     bool belowGround = false;
 };
 
-// One tab for each floor, lowest first, with the shown floor in blue. Each tab shows the floor's level, and a
-// floor below ground has a dashed line under its tab. Clicking a tab shows that floor. The plus button adds a
+// One pill tab for each floor, lowest first, with the shown floor checked. Each tab shows the floor's level, and a
+// floor below ground has a dashed outline. Clicking a tab shows that floor. The plus button adds a
 // floor above the top one. The context menu of a tab sets or replaces its plan image, renames it, makes it the
 // ground floor, adds a floor below it or removes it, and a double click renames. The tabs only ask: the window
 // runs the commands.
@@ -70,6 +70,7 @@ protected:
 private:
     QMenu* makeMenu(const QString& floorId);
     void showMenu(const QString& floorId, const QPoint& global);
+    void elideTab(QPushButton* tab);
 
     FloorFocus& focus_;
     QHBoxLayout* row_ = nullptr;
