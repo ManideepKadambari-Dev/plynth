@@ -81,7 +81,50 @@
             }
           }
         },
-        "hulls": { "type": "array", "items": { "type": "array", "minItems": 4, "items": { "$ref": "#/definitions/xyz" } } }
+        "hulls": { "type": "array", "items": { "type": "array", "minItems": 4, "items": { "$ref": "#/definitions/xyz" } } },
+        "shell": {
+          "description": "Issue 141. Only for a shell building (kind shell), made by the worker instead of prisms, faces and sweeps (see blender-job.schema.json).",
+          "type": "object",
+          "required": ["type", "centre", "base", "rise", "thickness", "outline", "slots", "openings"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+            "centre": { "$ref": "#/definitions/xy" },
+            "base": { "type": "number" },
+            "rise": { "type": "number", "exclusiveMinimum": 0 },
+            "thickness": { "type": "number", "exclusiveMinimum": 0 },
+            "outline": { "$ref": "#/definitions/ring2" },
+            "slots": {
+              "type": "object",
+              "required": ["outer", "inner", "edge"],
+              "additionalProperties": false,
+              "properties": {
+                "outer": { "$ref": "#/definitions/slot" },
+                "inner": { "$ref": "#/definitions/slot" },
+                "edge": { "$ref": "#/definitions/slot" },
+                "frame": { "$ref": "#/definitions/slot" },
+                "glass": { "$ref": "#/definitions/slot" }
+              }
+            },
+            "openings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "kind", "direction", "width", "height", "sill", "outline"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
+                  "kind": { "enum": ["door", "window", "plain"] },
+                  "direction": { "$ref": "#/definitions/xy" },
+                  "width": { "type": "number", "exclusiveMinimum": 0 },
+                  "height": { "type": "number", "exclusiveMinimum": 0 },
+                  "sill": { "type": "number", "minimum": 0 },
+                  "outline": { "$ref": "#/definitions/ring2" }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "spotLight": {

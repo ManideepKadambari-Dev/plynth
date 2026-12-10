@@ -68,6 +68,7 @@ add_library(plynth_core STATIC
     src/roofs/Valleys.cpp
     src/roofs/Skeleton.cpp
     src/Canopies.cpp
+    src/Shells.cpp
     src/SlatScreens.cpp
     src/StairCores.cpp
     src/Flats.cpp
@@ -412,6 +413,16 @@ if(PLYNTH_BAY_SHAPE_SOURCES)
     target_compile_features(plynth_bay_shapes PUBLIC cxx_std_20)
     target_link_libraries(plynth_bay_shapes PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_bay_shapes>)
+endif()
+
+# Shell types (Shells.h) register themselves the same way: one file each in src/shells/types/.
+file(GLOB PLYNTH_SHELL_TYPE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/shells/types/*.cpp)
+if(PLYNTH_SHELL_TYPE_SOURCES)
+    add_library(plynth_shell_types OBJECT ${PLYNTH_SHELL_TYPE_SOURCES})
+    target_include_directories(plynth_shell_types PRIVATE include src)
+    target_compile_features(plynth_shell_types PUBLIC cxx_std_20)
+    target_link_libraries(plynth_shell_types PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_shell_types>)
 endif()
 
 # Quality targets (QualityTargets.h) register themselves the same way: one file each in src/quality/targets/.

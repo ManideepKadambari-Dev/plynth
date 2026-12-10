@@ -26,7 +26,8 @@ using Json = nlohmann::ordered_json;
 //   export/<Stem>_Kit.fbx           every unique piece once, each at its own origin, with its UCX_ collision
 //   export/<Stem>_Kit_layout.json   where each piece goes (schema/kit-layout.schema.json), written by core
 // Stem is exportFileStem of the project name. Floors, ceilings, thresholds, slabs, stairs, roofs and furniture are
-// not in the kit.
+// not in the kit. Shell buildings (Shells.h) are not
+// in the kit either: each shell is one unique mesh of its own, exported with the structure group and placed once.
 //
 // The kit grid is fixed per project and is the project's grid size (ProjectSettings::gridSize, the wall snap
 // grid), so every floor is cut on the same grid. kitGridSize is the only place that reads it.
