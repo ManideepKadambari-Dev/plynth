@@ -5196,6 +5196,119 @@ At least one option is needed, or the answer is `bad_arguments`. The numbers mus
 
 The example is shortened and written by hand from the code and the tests. It was not run.
 
+### budget choices
+
+Four choices keep an engine export light. Every one is off by default and changes nothing then: no texture is made smaller, lights keep their shadows and range, nothing is culled and no far version is made. They are part of the game budget, saved in `project.json` under `budget` only when set, one undo step in the app, and refused with `locked` while the app has the project open without a session. `export budget` shows them when set, `export budget set --reset` clears them with the numbers, and picking a quality target keeps them. The commands below show the current values when given no option, and each changing command answers with the section now, `previous`, `defaults` and `is_default`.
+
+#### budget show
+
+Shows the four choices and what the last export did with them: the lights that lost their shadows, the props that got a cull distance, the far version and the pictures a part cap applied to. Each light that lost its shadows is also a warning with the code `shadow_lost`.
+
+```
+plynth budget show
+```
+
+#### budget parts
+
+Sets a largest texture size for the textures that only one kind of part uses: `item`, `dressing`, `door`, `window`, `railing`, `stair` or `part`. A picture a wall or any kind without a size also shows keeps its size. The surfaces you mark with `--hero` always keep their full size: their pictures never get a part cap and never the small item cap. `--streaming on` also tells the engine to import the capped pictures with mipmaps and streaming (the export report names them with `part_kind`). Nothing is lowered unless you set a size.
+
+```
+plynth budget parts
+plynth budget parts --size item=1024 --size dressing=512
+plynth budget parts --hero brick_red --streaming on
+plynth budget parts --clear dressing --unhero brick_red
+plynth budget parts --reset
+```
+
+| Option | Meaning |
+|---|---|
+| `--size <kind>=<pixels>` | Cap the pictures only that kind of part uses. A power of two from 128 to 8192. Repeat for more kinds. |
+| `--clear <kind>` | Take the cap off a kind. Repeat for more. |
+| `--hero <id>` | Mark a catalog material as a hero surface. Repeat for more. |
+| `--unhero <id>` | Take a material off the hero list. |
+| `--streaming on\|off` | Import the capped pictures with mipmaps and streaming. |
+| `--reset` | Put every part texture choice back to its default first. |
+
+A kind that is not one of the seven, a size that is not a power of two from 128 to 8192 and a missing `=` are `invalid_value`, and nothing is written. The general `--texture-size` of `export budget set` still applies on top.
+
+#### budget lights
+
+The light budget of the project. Off, every light keeps today's shadows and range. On, a light casts shadows only when `--shadows on` or its own choice says so, its range is fitted to its room (the distance to the far corner of the room, at least 1 m, so a light does not shine through the whole building), and a room keeps at most `--room-shadow-limit` lights that cast shadows. Light markers keep their shadows first, then the strongest lights, then by id; the others are sent without shadows and listed in the report and in `budget show`. A light outside every room keeps the engine's range. The result reaches the export (Blender light shadow and a `plynth_range` property), the gameplay file (`shadow` and `range` on each light) and the Unreal link.
+
+```
+plynth budget lights
+plynth budget lights --enabled on --room-shadow-limit 2
+plynth budget lights --shadows on --fit-range off
+plynth budget lights --room-shadow-limit none
+plynth budget lights --reset
+```
+
+| Option | Meaning |
+|---|---|
+| `--enabled on\|off` | Turn the light budget on or off. Default off. |
+| `--shadows on\|off` | Whether lights without their own choice cast shadows. Default off. |
+| `--fit-range on\|off` | Fit each range to its room. Default on. |
+| `--room-shadow-limit <n>\|none` | The most lights in one room that cast shadows, 0 to 1000, or `none`. Default `none`. |
+| `--reset` | Put every choice back to its default first, the choices of single lights too. |
+
+#### budget light
+
+One light's own choice, over the project's. The id is a light marker, a light strip or an item such as a lamp or a ceiling fixture set; any other id is `not_found`. `--range` is 0.5 to 500 metres. `default` goes back to the project's choice. A choice made while the light budget is off is saved and answers with the warning `budget_off`.
+
+```
+plynth budget light l1
+plynth budget light l1 --shadow on --range 6.5
+plynth budget light l1 --shadow default --range default
+```
+
+| Option | Meaning |
+|---|---|
+| `--shadow on\|off\|default` | Whether this light casts shadows. |
+| `--range <metres>\|default` | This light's reach. |
+
+#### budget cull
+
+Small props stop drawing beyond a distance, by size class of their largest side: `tiny` up to 0.15 m (default 10 m), `small` up to 0.5 m (25 m) and `medium` up to 1.5 m (60 m). Bigger props are never culled. In Unreal the distance is set on the instanced components; in the FBX and GLB files each prop carries it as the property `plynth_cull_distance`. Off by default.
+
+```
+plynth budget cull
+plynth budget cull --enabled on
+plynth budget cull --distance tiny=5 --distance medium=never
+plynth budget cull --distance tiny=default
+plynth budget cull --reset
+```
+
+| Option | Meaning |
+|---|---|
+| `--enabled on\|off` | Turn culling on or off. |
+| `--distance <class>=<metres>` | 1 to 10000 metres, `never` for no culling of that class, or `default`. Repeat for more classes. |
+| `--reset` | Put every choice back to its default first. |
+
+#### budget far
+
+The far version of each building: one merged, simplified mesh with one baked picture, written next to the full building as `<Name>_Far.fbx` with its picture in `Textures`. In Unreal it is imported under `Meshes/Far` for the building to swap to at `--distance`. The full building is never changed. Off by default.
+
+```
+plynth budget far
+plynth budget far --enabled on
+plynth budget far --enabled on --texture-size 2048 --triangles 5000 --distance 300
+plynth budget far --reset
+```
+
+| Option | Meaning |
+|---|---|
+| `--enabled on\|off` | Make the far version on every export. |
+| `--texture-size <pixels>` | Side of the baked picture, a power of two from 128 to 8192. Default 1024. |
+| `--triangles <n>` | The most triangles of the far mesh, 100 to 200000. Default 3000. |
+| `--distance <metres>` | Metres from where the engine swaps to it, 10 to 100000. Default 200. |
+| `--reset` | Put every choice back to its default first. |
+
+```json
+{"ok":true,"command":"budget cull","result":{"cull":{"enabled":true,"classes":[{"name":"tiny","max_side":0.15,"distance":5.0},{"name":"small","max_side":0.5,"distance":25.0},{"name":"medium","max_side":1.5,"distance":0.0}]},"previous":{"enabled":true,"classes":[{"name":"tiny","max_side":0.15,"distance":10.0},{"name":"small","max_side":0.5,"distance":25.0},{"name":"medium","max_side":1.5,"distance":60.0}]},"is_default":false,"defaults":{"enabled":false,"classes":[{"name":"tiny","max_side":0.15,"distance":10.0},{"name":"small","max_side":0.5,"distance":25.0},{"name":"medium","max_side":1.5,"distance":60.0}]}}}
+```
+
+The example is shortened and written by hand from the code and the tests. It was not run.
+
 ### quality targets
 
 Lists the quality targets a project can export for, the full one first, with the texture caps, counts, Nanite, distance versions, collision and packing of each. `full` is the default and makes nothing smaller. The others are `pc_high`, `console` and `mobile`. Pick one with `project set --quality-target`.
