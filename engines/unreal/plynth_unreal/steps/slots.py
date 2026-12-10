@@ -13,7 +13,7 @@ PROBE_MATERIAL = "/Engine/BasicShapes/BasicShapeMaterial"
 def swap_probe(ctx):
     name = ctx.job["checks"]["swap_probe"]
     material = ue.load(PROBE_MATERIAL)
-    for path in ctx.all_mesh_paths():
+    for path in ctx.all_mesh_paths(with_kit=False):
         mesh = ue.load(path)
         if mesh is None:
             continue
@@ -37,7 +37,7 @@ def swap_probe(ctx):
 def run(ctx):
     meshes = []
     present = {}
-    for path in ctx.all_mesh_paths():
+    for path in ctx.all_mesh_paths(with_kit=False):
         mesh = ue.load(path)
         if mesh is None:
             continue

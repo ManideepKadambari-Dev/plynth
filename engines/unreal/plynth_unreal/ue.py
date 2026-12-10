@@ -130,6 +130,11 @@ def delete(path):
     return bool(assets().delete_asset(path))
 
 
+# Moves an asset to another package path. Returns True when it is there afterwards.
+def rename(old, new):
+    return bool(assets().rename_asset(old, new))
+
+
 # Deletes a content folder when no asset is left in it.
 def delete_folder_if_empty(path):
     tool = assets()

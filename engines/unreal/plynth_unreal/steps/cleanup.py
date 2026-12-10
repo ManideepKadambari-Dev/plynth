@@ -2,7 +2,8 @@ from .. import instance_state, ue
 from ..registry import step
 
 
-# Deletes this building's assets that the job no longer lists, such as the textures and materials of an
+# Deletes this building's assets that the job no longer lists, the kit pieces an older version kept in the
+# building's own Kit folder among them (the shared kit folder is never looked at), such as the textures and materials of an
 # earlier send with Pack with materials, or the per group meshes after Grouped was turned off. Assets
 # without this building's tag are left alone, and so is a material instance the user changed.
 @step("cleanup", 110, "import_failed")
@@ -25,7 +26,7 @@ def run(ctx):
             ctx.result.asset(path, kind, "removed")
         else:
             ue.warn("could not delete %s, which this building no longer uses" % path)
-    for folder in (ctx.kit_folder, ctx.textures_folder, ctx.materials_folder, ctx.openings_folder, ctx.blueprints_folder):
+    for folder in (ctx.old_kit_folder, ctx.textures_folder, ctx.materials_folder, ctx.openings_folder, ctx.blueprints_folder):
         try:
             ue.delete_folder_if_empty(folder)
         except Exception as error:

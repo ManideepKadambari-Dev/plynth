@@ -1,32 +1,75 @@
 import os
 
-from .. import importing, ue, user_slots
-from ..context import file_hash
+from .. import importing, kit_shared, ue
 from ..errors import LinkError
 from ..registry import step
 
 
-# Imports the modular kit file into Kit/, one mesh per piece, skipping it when no piece has changed.
-@step("kit", 40, "import_failed", applies=lambda ctx: ctx.job["kit"] is not None)
+# Puts the building's kit pieces in the shared kit folder, which every building of the project uses. A piece that is
+# already there with the same fingerprint is left alone, a piece that is missing is imported, and a piece that is there
+# with another fingerprint stops the send, because a shared piece is never overwritten. Nothing is ever deleted
+# here: a piece another building uses stays whatever this building holds.
+@step("kit", 40, "import_failed", applies=lambda ctx: ctx.job["kit"] is not None and "file" in ctx.job["kit"])
 def run(ctx):
-    kit = ctx.job["kit"]
-    filename = ctx.source(kit["file"])
+    layout = ctx.read_kit_layout()
+    filename = ctx.source(ctx.job["kit"]["file"])
     if not os.path.isfile(filename):
         raise LinkError("import_failed", "The kit file %s is missing." % filename)
-    pieces = list(kit["pieces"])
-    if not pieces:
+    if not layout["pieces"]:
         return
-    source_hash = file_hash(filename, "kit", pieces)
-    paths = [ctx.kit_folder + "/" + piece for piece in pieces]
-    before = [ue.load(path) for path in paths]
-    if all(ctx.unchanged(asset, source_hash) for asset in before):
-        for asset, path in zip(before, paths):
-            ctx.claim(asset, path, "unchanged")
-    else:
-        for path in paths:
-            user_slots.remember(ctx, path)
-        importing.import_fbx(filename, ctx.kit_folder, None, pieces)
-        for old, path in zip(before, paths):
-            ctx.claim(ue.load(path), path, "created" if old is None else "updated", source_hash)
-    for piece, path in zip(pieces, paths):
-        ctx.mesh_assets[piece] = path
+    existing = {}
+    for piece in layout["pieces"]:
+        path = kit_shared.piece_path(ctx.kit_folder, piece)
+        asset = ue.load(path)
+        if asset is not None:
+            existing[path] = ue.get_tag(asset, ue.TAG_SOURCE)
+    planned = kit_shared.plan_pieces(layout, ctx.kit_folder, existing)
+    for piece, path, action in planned:
+        if action == kit_shared.ACTION_CONFLICT:
+            raise LinkError("import_failed", kit_shared.conflict_message(piece, path, existing[path]))
+    missing = [(piece, path) for piece, path, action in planned if action == kit_shared.ACTION_IMPORT]
+    if missing:
+        import_missing(ctx, filename, kit_shared.mesh_names(layout), missing)
+    created = set(path for _, path in missing)
+    for piece, path, _ in planned:
+        asset = ue.load(path)
+        if asset is None:
+            raise LinkError("import_failed", "The kit piece %s is not in Unreal after the import." % path)
+        claim(ctx, asset, path, "created" if path in created else "unchanged", piece["hash"])
+        ctx.mesh_assets[piece["mesh"]] = path
+
+
+# Imports the whole kit file into a staging folder inside the kit folder, moves the pieces that were missing to their
+# own place, and clears the staging folder, so a piece that was already there is never touched.
+def import_missing(ctx, filename, names, missing):
+    staging = kit_shared.staging_folder(ctx.kit_folder)
+    clear_folder(staging)
+    try:
+        importing.import_fbx(filename, staging, None, names)
+        for piece, path in missing:
+            folder = path.rsplit("/", 1)[0]
+            ue.make_folder(folder)
+            if not ue.rename(staging + "/" + piece["mesh"], path):
+                raise LinkError("import_failed", "Unreal Engine could not move the kit piece %s to %s." % (
+                    piece["mesh"], path))
+    finally:
+        clear_folder(staging)
+
+
+# Deletes what is left in a staging folder, and the folder.
+def clear_folder(folder):
+    for path in ue.list_folder(folder):
+        if not ue.delete(path):
+            ue.warn("could not delete %s, which an earlier kit import left" % path)
+    ue.delete_folder_if_empty(folder)
+
+
+# Records a shared kit piece. A piece this send made gets the fingerprint, the kit tag and the job; it is not tagged
+# as one building's, so no building's cleanup ever looks at it.
+def claim(ctx, asset, path, action, full_hash):
+    ctx.expected.add(path)
+    if action == "created":
+        ue.set_tag(asset, ue.TAG_SOURCE, full_hash)
+        ue.set_tag(asset, kit_shared.TAG_KIT, "1")
+        ue.set_tag(asset, ue.TAG_JOB, ctx.job["job_id"])
+    ctx.result.asset(path, ue.kind_of(asset), action)
