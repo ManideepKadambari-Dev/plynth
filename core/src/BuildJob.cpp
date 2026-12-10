@@ -204,6 +204,14 @@ Json openingJson(const OpeningBuild& o, const OpeningMaterialIds& ids)
     slots["handle"] = slot(ids.handleSlot, kHandleSlot);
     json["slots"] = std::move(slots);
     if (o.fill) json["fill"] = *o.fill;
+    if (o.jali) {
+        Json jali = Json::object();
+        jali["pattern"] = o.jali->pattern;
+        jali["image"] = o.jali->image ? Json(*o.jali->image) : Json(nullptr);
+        jali["thickness"] = o.jali->thickness;
+        jali["depth"] = o.jali->depth;
+        json["jali"] = std::move(jali);
+    }
     if (o.depth != 0.0) json["depth"] = o.depth;
     if (o.curve) {
         Json curve = Json::object();
