@@ -473,6 +473,16 @@ Status checkItems(const Floor& floor, const std::string& floorPath, IdSet& seen)
             return fail(ErrorCode::NotFound,
                         "The item " + it.id + " hangs on " + *it.wall + ", which is not a wall of this floor.", base + "/wall");
         }
+        if (!std::isfinite(it.tiltX) || std::fabs(it.tiltX) > 180.0) {
+            return fail(ErrorCode::InvalidValue, "The item tilt must be a number from -180 to 180 degrees.", base + "/tilt_x");
+        }
+        if (!std::isfinite(it.tiltY) || std::fabs(it.tiltY) > 180.0) {
+            return fail(ErrorCode::InvalidValue, "The item tilt must be a number from -180 to 180 degrees.", base + "/tilt_y");
+        }
+        if (it.onCeiling && (it.wall || it.on)) {
+            return fail(ErrorCode::InvalidValue, "The item " + it.id + " hangs from the ceiling, so it has no wall and stands on nothing.",
+                        base + "/on_ceiling");
+        }
         if (!positive(it.size.width)) {
             return fail(ErrorCode::InvalidValue, "The item width must be a number above zero.", base + "/size/width");
         }

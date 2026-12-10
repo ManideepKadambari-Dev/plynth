@@ -258,6 +258,7 @@ add_executable(plynth_core_tests
     core/HalfTimberTests.cpp
     core/LogWallTests.cpp
     core/FalseCeilingTests.cpp
+    core/CeilingItemTests.cpp
     core/CeilingFixtureTests.cpp
     core/InteriorStyleTests.cpp
     core/SurfaceJoinTests.cpp

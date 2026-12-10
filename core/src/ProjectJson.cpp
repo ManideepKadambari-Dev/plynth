@@ -503,7 +503,7 @@ Json partAssetToJson(const PartAsset& asset)
 Item readItem(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"id", "asset", "room", "x", "y", "z", "rotation", "wall", "size", "generator", "on", "materials",
-                            "hidden_parts"});
+                            "hidden_parts", "tilt_x", "tilt_y", "on_ceiling"});
     Item it;
     it.id = getString(j, "id", where);
     if (!j.contains("asset")) refuse("The field \"asset\" is missing.", child(where, "asset"));
@@ -525,6 +525,9 @@ Item readItem(const Json& j, const std::string& where)
     it.size.depth = getNumber(*sit, "depth", at);
     it.size.height = getNumber(*sit, "height", at);
     it.on = getOptionalString(j, "on", where);
+    it.tiltX = getNumberOr(j, "tilt_x", where, 0.0);
+    it.tiltY = getNumberOr(j, "tilt_y", where, 0.0);
+    it.onCeiling = getBoolOr(j, "on_ceiling", where, false);
     it.materials = readLookMaterials(j, where);
     it.hiddenParts = readLookParts(j, where);
     return it;
@@ -1983,6 +1986,9 @@ Json planToJson(const Plan& plan)
             ji["size"] = std::move(size);
             ji["generator"] = it.generator ? generatorUseToJson(*it.generator) : Json(nullptr);
             ji["on"] = optString(it.on);
+            if (it.tiltX != 0.0) ji["tilt_x"] = it.tiltX;
+            if (it.tiltY != 0.0) ji["tilt_y"] = it.tiltY;
+            if (it.onCeiling) ji["on_ceiling"] = true;
             ji["materials"] = lookMaterialsToJson(it.materials);
             ji["hidden_parts"] = lookPartsToJson(it.hiddenParts);
             items.push_back(std::move(ji));
@@ -2737,6 +2743,12 @@ Status migratePlan12To13(Json&)
     return {};
 }
 
+// Version 13 to 14: nothing to add. An item's tilt_x, tilt_y and on_ceiling are optional and read as upright.
+Status migratePlan13To14(Json&)
+{
+    return {};
+}
+
 // Version 8 to 9: openings get their fit, trim and depth, items their materials and hidden parts, and railings
 // their post and panel assets.
 Status migratePlan8To9(Json& json)
@@ -2821,7 +2833,7 @@ std::span<const Migration> planMigrations()
 {
     static const std::vector<Migration> steps = {{1, migratePlan1To2}, {2, migratePlan2To3}, {3, migratePlan3To4}, {4, migratePlan4To5}, {5, migratePlan5To6},
                                                   {6, migratePlan6To7}, {7, migratePlan7To8}, {8, migratePlan8To9}, {9, migratePlan9To10}, {10, migratePlan10To11}, {11, migratePlan11To12},
-                                                  {12, migratePlan12To13}};
+                                                  {12, migratePlan12To13}, {13, migratePlan13To14}};
     return steps;
 }
 

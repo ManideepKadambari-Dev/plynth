@@ -435,6 +435,16 @@ struct Item {
     std::vector<ItemMaterial> materials;
     std::vector<std::string> hiddenParts;
 
+    // Plan format 14. tiltX and tiltY lean the item, in degrees from -180 to 180, after the turn on the plan
+    // (rotation): tiltX about the item's own left to right axis, positive tipping its top toward its front, tiltY
+    // about its own front to back axis, positive tipping its top toward its right. Both 0 is upright, as in older
+    // files. onCeiling hangs the item from its room's ceiling: its top (z plus height) is at the underside of the
+    // room's ceiling, false ceiling included, and the item commands keep it there when that changes. A ceiling
+    // item has no wall and stands on nothing (Items.h itemMountKind).
+    double tiltX = 0.0;
+    double tiltY = 0.0;
+    bool onCeiling = false;
+
     bool operator==(const Item&) const = default;
 };
 

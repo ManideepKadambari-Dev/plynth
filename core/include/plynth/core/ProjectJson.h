@@ -41,12 +41,14 @@ using Json = nlohmann::ordered_json;
 // Version 13 of the plan adds optional keys (floor voids, ceiling fixture sets, false ceilings, half-timber, log walls,
 // roof coverings, eave lift, exposed rafters and interior styles), all written only when used; the step from 12 adds
 // nothing. The project stays at version 9.
-// The plan is written as version 13 and the project as version 9 once the steps below are in; every older version
+// Version 14 of the plan adds the optional item keys "tilt_x", "tilt_y" and "on_ceiling" (0.5.3), written only when used; the step
+// from 13 adds nothing, and an older item reads as upright (tilt 0) and, by its wall key, as hung on a wall or on neither.
+// The plan is written as version 14 and the project as version 9 once the steps below are in; every older version
 // stays readable for ever (docs/COMPATIBILITY.md), with a saved file of each kept under tests/data/formats/.
 // The schema for the current version is schema/plan.schema.json and schema/project.schema.json; older
 // versions stay as schema/plan.vN.schema.json and schema/project.vN.schema.json.
 inline constexpr std::string_view kPlanFormatName = "plynth-plan";
-inline constexpr int kPlanFormatVersion = 13;
+inline constexpr int kPlanFormatVersion = 14;
 inline constexpr std::string_view kProjectFormatName = "plynth-project";
 inline constexpr int kProjectFormatVersion = 9;
 
@@ -121,6 +123,8 @@ Status migrateJson(Json& json, int currentVersion, std::span<const Migration> st
 // 9 to 10: nothing is added, because "stair_cores" and "flats" are optional and read as empty when missing.
 // 10 to 11: nothing is added, because every key of the 0.4.0 objects is optional and reads as the old behaviour when missing.
 // 11 to 12: nothing is added, because every key of the 0.4.2 objects is optional and reads as the old behaviour when missing.
+// 12 to 13: nothing is added, because every key of the 0.4.3 objects is optional and reads as the old behaviour when missing.
+// 13 to 14: nothing is added, because an item's "tilt_x", "tilt_y" and "on_ceiling" are optional and read as 0, 0 and false.
 // When the format changes: raise kPlanFormatVersion, add a step here, keep the old schema as
 // plan.vN.schema.json and update plan.schema.json.
 std::span<const Migration> planMigrations();

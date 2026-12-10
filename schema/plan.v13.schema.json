@@ -1,0 +1,1159 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:plan:13",
+  "title": "Plynth plan, version 13",
+  "description": "Everything marked on a floor plan, including the furniture and generators placed on it. All lengths are in metres. x points right and y points down, as in the plan image, with the image's top left corner at (0, 0). Ids are unique across the whole file and never change. Plynth writes every field; other tools may leave out the fields that are not required, which then take the default shown. The left and right side of a wall are as seen on the plan looking from its from point toward its to point; right is the direction (-dy, dx), where (dx, dy) runs from the from point to the to point. Older files are upgraded when read: version 1 (plan.v1.schema.json) openings get hinge start and swing right, version 2 (plan.v2.schema.json) floors get an empty items list, version 3 (plan.v3.schema.json) rooms get wall_material null, version 4 (plan.v4.schema.json) floors get slab_thickness 0.2, image_offset (0, 0) and an empty stairs list, and the plan gets the default roof and an empty roof_sections list, version 5 (plan.v5.schema.json) items get generator null, version 6 (plan.v6.schema.json) floors get an empty lights list, rooms get dressing true and openings get auto_frame true, version 7 (plan.v7.schema.json) walls get an empty cladding list, openings get fill null, items get on null, stairs get rise null, cheeks false and railing true, roof settings get second_pitch 15, break_ratio 0.5, ridge_offset 0 and rise 1, floors get empty decks, railings, canopies, dormers and light_strips lists, and the plan gets ground_floor null, a site with the ground off and nothing on it, and the foundation off, and version 8 (plan.v8.schema.json) openings get fit stretch, trim with every value null and depth null, items get empty materials and hidden_parts lists, railings get post_asset and panel_asset null, and stairs get asset null, and version 9 (plan.v9.schema.json) files open as they are, because stair_cores and a floor's flats are optional and read as none. Version 10 (plan.v10.schema.json) files open as they are, because every key of the 0.4.0 objects is optional and reads as the old behaviour, and so do version 11 (plan.v11.schema.json) files, because every key added in 0.4.2 is optional too, and version 12 (plan.v12.schema.json) files, because every key added in 0.4.3 is optional too. Every Plynth release opens every older version. Keys added in 0.4.2 (part assets, curtain walls, lifts, corner windows, bay windows, ruin and surface_uvs) are optional and written only when used, so a plan that uses none of them has the same bytes as before. Keys added in 0.4.3 (floor voids, ceiling fixtures, false ceilings, half-timber, log walls, roof coverings, eave lift, exposed rafters and interior styles) are optional and written only when used too. Floors are listed from the lowest up; each floor's level is the level of the one below plus its ceiling_height and slab_thickness. The ground floor (ground_floor, else the lowest) is at level 0, so floors below it have levels below 0. Materials are ids in the materials catalog; a face that names none uses the project default of project.json. Curved walls and rounded corners are true circular arcs; readers that need straight segments cut an arc of radius r and sweep a (radians) into the smallest count n of equal angle segments with a / n at most 7.5 degrees and r * (1 - cos(a / (2n))) at most 0.005 m, with n from 2 to 256.",
+  "type": "object",
+  "required": ["format", "version", "floors"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "plynth-plan" },
+    "version": { "const": 13 },
+    "scale": { "$ref": "#/definitions/scale" },
+    "floors": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/floor" }
+    },
+    "roof": {
+      "description": "The settings of every roof section that has no entry in roof_sections. Roof sections are not drawn: every part of a floor with no part of the next floor above it gets one.",
+      "$ref": "#/definitions/roofSettings",
+      "default": { "type": "flat", "pitch": 30, "overhang": 0.3, "parapet": 0.6, "direction": null, "second_pitch": 15, "break_ratio": 0.5, "ridge_offset": 0, "rise": 1 }
+    },
+    "roof_sections": {
+      "description": "Roof sections with settings of their own. Each is tied to the section of its floor that holds its anchor (x, y); an entry whose anchor lies in no section is kept and reported as unused.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/roofSection" },
+      "default": []
+    },
+    "ground_floor": {
+      "description": "The floor at ground level. Floors below it in the list lie below the ground. null: the lowest floor.",
+      "oneOf": [ { "$ref": "#/definitions/id" }, { "type": "null" } ],
+      "default": null
+    },
+    "site": { "$ref": "#/definitions/site" },
+    "foundation": { "$ref": "#/definitions/foundation" },
+    "stair_cores": {
+      "description": "Stair cores: walls round a stair through a range of floors, with a door on each floor and one shaft cut through every slab in the range. Written only when there are some; a plan without cores builds as before.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/stairCore" },
+      "default": []
+    },
+    "frames": {
+      "description": "Projecting frames: a deep box standing out from a span of a wall over a range of floors. Written only when there are some; a plan without frames builds as before.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/frame" },
+      "default": []
+    },
+    "ruin": { "description": "Optional. A ruined version of the whole building, the same each time for the same seed. Written only when set.", "$ref": "#/definitions/ruin" },
+    "surface_uvs": {
+      "description": "Optional. Texture placement on single surfaces, named by part slot (for example Wall_w3_Left), sorted by slot, each slot once. Written only when there are some.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/surfaceUv" },
+      "default": []
+    },
+    "interior_style": { "description": "Optional. The id of the interior style last applied to the whole building (an <id>.interior.json file). Written only when set.", "$ref": "#/definitions/name" }
+  },
+  "definitions": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+      "maxLength": 64
+    },
+    "name": {
+      "description": "A catalog or registry name such as a material, room type, asset or opening shape.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "maxLength": 128
+    },
+    "optionalName": {
+      "oneOf": [ { "$ref": "#/definitions/name" }, { "type": "null" } ]
+    },
+    "metres": { "type": "number" },
+    "positiveMetres": { "type": "number", "exclusiveMinimum": 0 },
+    "nonNegativeMetres": { "type": "number", "minimum": 0 },
+    "scale": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pixels_per_metre": {
+          "description": "Plan image pixels per metre. null until the scale is set.",
+          "oneOf": [ { "type": "number", "exclusiveMinimum": 0 }, { "type": "null" } ],
+          "default": null
+        }
+      }
+    },
+    "floor": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "name": { "type": "string", "description": "Shown on the floor tab. Defaults to the id." },
+        "image": {
+          "description": "Plan image path relative to the project folder, with forward slashes, for example plans/floor1.png. null when the floor has no image.",
+          "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ],
+          "default": null
+        },
+        "ceiling_height": { "$ref": "#/definitions/positiveMetres", "default": 3.0 },
+        "points": { "type": "array", "items": { "$ref": "#/definitions/point" }, "default": [] },
+        "walls": { "type": "array", "items": { "$ref": "#/definitions/wall" }, "default": [] },
+        "rooms": { "type": "array", "items": { "$ref": "#/definitions/room" }, "default": [] },
+        "openings": { "type": "array", "items": { "$ref": "#/definitions/opening" }, "default": [] },
+        "items": { "type": "array", "items": { "$ref": "#/definitions/item" }, "default": [] },
+        "slab_thickness": {
+          "description": "The slab between this floor's ceiling and the next floor or the roof.",
+          "type": "number", "minimum": 0.05, "maximum": 1.0, "default": 0.2
+        },
+        "image_offset": {
+          "description": "Where the floor's plan image sits: image pixel (px, py) is at (px / pixels_per_metre + x, py / pixels_per_metre + y). Lets an upper floor's image line up with the floor below. Every floor uses the one scale.",
+          "type": "object",
+          "required": ["x", "y"],
+          "additionalProperties": false,
+          "properties": {
+            "x": { "$ref": "#/definitions/metres" },
+            "y": { "$ref": "#/definitions/metres" }
+          },
+          "default": { "x": 0, "y": 0 }
+        },
+        "stairs": {
+          "description": "Stairs from this floor up to the next floor. Marked once, on the lower floor.",
+          "type": "array", "items": { "$ref": "#/definitions/stair" }, "default": []
+        },
+        "lights": {
+          "description": "Light markers: the build puts a point light at each. No fixture is built.",
+          "type": "array", "items": { "$ref": "#/definitions/light" }, "default": []
+        },
+        "decks": { "type": "array", "items": { "$ref": "#/definitions/deck" }, "default": [] },
+        "railings": { "type": "array", "items": { "$ref": "#/definitions/railing" }, "default": [] },
+        "canopies": { "type": "array", "items": { "$ref": "#/definitions/canopy" }, "default": [] },
+        "dormers": { "description": "Dormers in the pitched roofs of this floor's roof sections.", "type": "array", "items": { "$ref": "#/definitions/dormer" }, "default": [] },
+        "light_strips": { "type": "array", "items": { "$ref": "#/definitions/lightStrip" }, "default": [] },
+        "slat_screens": { "description": "Screens of slats standing in front of walls of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/slatScreen" }, "default": [] },
+        "flats": { "description": "Named groups of rooms with one front door. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/flat" }, "default": [] },
+        "columns": { "description": "Columns standing on this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/column" }, "default": [] },
+        "pergolas": { "description": "Pergolas on this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/pergola" }, "default": [] },
+        "awnings": { "description": "Awnings on walls of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/awning" }, "default": [] },
+        "bands": { "description": "Bands and cornices along the outside faces of this floor's walls. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/band" }, "default": [] },
+        "light_wells": { "description": "Light wells beside this floor, for a floor below ground. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/lightWell" }, "default": [] },
+        "bay_windows": { "description": "Bay windows standing out from walls of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/bayWindow" }, "default": [] },
+        "voids": { "description": "Floor voids drawn on this floor: holes through its floor and up through every floor to to_floor, for double height rooms and atria. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/floorVoid" }, "default": [] },
+        "ceiling_fixtures": { "description": "Sets of ceiling fixtures in rooms of this floor. Left out when there are none.", "type": "array", "items": { "$ref": "#/definitions/fixtureSet" }, "default": [] }
+      }
+    },
+    "floorVoid": {
+      "description": "A hole through the floor of this floor and the slab and ceiling below, up through every floor to to_floor (null: this floor only). A guard rail in railing_style stands on every floor it opens, along the free edges.",
+      "type": "object",
+      "required": ["id", "outline"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "outline": { "$ref": "#/definitions/outline" },
+        "to_floor": { "oneOf": [{ "$ref": "#/definitions/id" }, { "type": "null" }], "default": null },
+        "railing": { "type": "boolean", "default": true },
+        "railing_style": { "description": "A railing style.", "$ref": "#/definitions/name", "default": "glass" },
+        "railing_height": { "$ref": "#/definitions/positiveMetres", "default": 1.0 },
+        "railing_material": { "$ref": "#/definitions/optionalName", "default": null },
+        "glass_material": { "$ref": "#/definitions/optionalName", "default": null },
+        "post_asset": { "description": "Optional. Stands at every post place, role post.", "$ref": "#/definitions/partAsset" },
+        "panel_asset": { "description": "Optional. Fills each gap between posts, role panel.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "fixtureSet": {
+      "description": "A set of ceiling fixtures in one room. kind is an entry of the fixture kind registry (downlight, bare_bulb, supply_vent, return_vent, linear_diffuser, sprinkler, smoke_detector, access_panel). layout: grid (spacing apart, edge_offset from the walls), edge (along the walls edge_offset in, spacing apart), count (count spread evenly), point (one at at).",
+      "type": "object",
+      "required": ["id", "room"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "room": { "$ref": "#/definitions/id" },
+        "kind": { "$ref": "#/definitions/name", "default": "downlight" },
+        "layout": { "enum": ["grid", "edge", "count", "point"], "default": "grid" },
+        "spacing": { "$ref": "#/definitions/positiveMetres", "default": 1.2 },
+        "count": { "type": "integer", "minimum": 0, "default": 4 },
+        "edge_offset": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.6 },
+        "at": { "oneOf": [{ "$ref": "#/definitions/xy" }, { "type": "null" }], "default": null },
+        "rotation": { "description": "Degrees.", "type": "number", "default": 0 },
+        "power": { "description": "Downlights: watts each. null: the kind's default.", "oneOf": [{ "type": "number", "minimum": 0 }, { "type": "null" }], "default": null },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. Stands at every fixture, role fixture.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "halfTimber": {
+      "description": "Timber framing on one face of a wall. side null: the face that looks into no room. pattern is an entry of the half-timber pattern registry (panels, braced, close_studding, cross). depth 0 is flush. top null: the wall's top.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "side": { "oneOf": [{ "enum": ["left", "right"] }, { "type": "null" }], "default": null },
+        "pattern": { "$ref": "#/definitions/name", "default": "braced" },
+        "spacing": { "$ref": "#/definitions/positiveMetres", "default": 1.2 },
+        "member_width": { "$ref": "#/definitions/positiveMetres", "default": 0.2 },
+        "depth": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.03 },
+        "bottom": { "$ref": "#/definitions/nonNegativeMetres", "default": 0 },
+        "top": { "oneOf": [{ "type": "number" }, { "type": "null" }], "default": null },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. Replaces every member, role bay, one per bay.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "logWall": {
+      "description": "The logs of a log wall. profile is round, square or d_shaped, notch saddle, dovetail or butt (registries). size is the log diameter or side and the wall's band, overhang how far logs stick out past a corner.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "profile": { "$ref": "#/definitions/name", "default": "round" },
+        "size": { "$ref": "#/definitions/positiveMetres", "default": 0.25 },
+        "overhang": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.3 },
+        "notch": { "$ref": "#/definitions/name", "default": "saddle" },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "corner_asset": { "description": "Optional. Covers each corner crossing, role corner.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "falseCeiling": {
+      "description": "A false ceiling drop metres below the room's ceiling. style is an entry of the false ceiling style registry (flat, stepped, cove, coffered). border is the width of the stepped or cove band, step how much higher the middle is, cove_light a hidden light strip in a cove, coffer_size the coffer size.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "style": { "$ref": "#/definitions/name", "default": "flat" },
+        "drop": { "$ref": "#/definitions/positiveMetres", "default": 0.3 },
+        "border": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.6 },
+        "step": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.1 },
+        "cove_light": { "type": "boolean", "default": true },
+        "coffer_size": { "$ref": "#/definitions/positiveMetres", "default": 1.2 },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. Replaces the false ceiling, role false_ceiling, rectangular rooms only.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "roofCovering": {
+      "description": "A roof covering other than the type's plain one. type is an entry of the covering registry (thatch). rounding is the radius of the rounded eaves, verges and ridge.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "$ref": "#/definitions/name", "default": "thatch" },
+        "thickness": { "$ref": "#/definitions/positiveMetres", "default": 0.35 },
+        "rounding": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.15 },
+        "material": { "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "exposedRafters": {
+      "description": "Rafter ends seen under a roof's overhang, spacing apart, width by depth, reaching tail past the fascia line.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "spacing": { "type": "number", "minimum": 0.2, "maximum": 3, "default": 0.6 },
+        "width": { "type": "number", "minimum": 0.02, "maximum": 0.5, "default": 0.075 },
+        "depth": { "type": "number", "minimum": 0.02, "maximum": 1, "default": 0.2 },
+        "tail": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. Replaces each rafter, role rafter.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "partAsset": {
+      "description": "A catalog asset that replaces a Plynth part, or one role of it. id is an assets catalog id. size is the asset's size when it was put on: width along its own x, depth along its own y, height up. materials puts library materials on slots of the asset, sorted by slot, each slot once; hidden_parts are object names of the asset the build leaves out, sorted, each once. Swapping to another id clears the look. When the asset cannot fit, or is missing or broken, Plynth builds its own part and says why.",
+      "type": "object",
+      "required": ["id", "size"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/name" },
+        "size": {
+          "type": "object",
+          "required": ["width", "depth", "height"],
+          "additionalProperties": false,
+          "properties": {
+            "width": { "$ref": "#/definitions/positiveMetres" },
+            "depth": { "$ref": "#/definitions/positiveMetres" },
+            "height": { "$ref": "#/definitions/positiveMetres" }
+          }
+        },
+        "materials": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["slot", "material"],
+            "additionalProperties": false,
+            "properties": {
+              "slot": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "material": { "$ref": "#/definitions/name" }
+            }
+          },
+          "default": []
+        },
+        "hidden_parts": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/definitions/name" }, "default": [] }
+      }
+    },
+    "bayWindow": {
+      "description": "A bay window standing out from a wall. shape is an entry of the bay shape registry (canted, box, bow). side null: the face that looks into no room. offset is the centre along the wall like an opening's, width is at the wall. base is the bottom of the bay above the floor's level (above 0 is an oriel), sill the glass bottom above base, height the glass height on each floor. to_floor is the highest floor it runs through (null: this floor only). roof_type is a roof type (flat gives a sill top).",
+      "type": "object",
+      "required": ["id", "wall"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "wall": { "$ref": "#/definitions/id" },
+        "side": { "oneOf": [ { "enum": ["left", "right"] }, { "type": "null" } ], "default": null },
+        "offset": { "type": "number", "default": 0 },
+        "width": { "$ref": "#/definitions/positiveMetres", "default": 2.4 },
+        "projection": { "$ref": "#/definitions/positiveMetres", "default": 0.8 },
+        "shape": { "$ref": "#/definitions/name", "default": "canted" },
+        "angle": { "type": "number", "default": 45 },
+        "base": { "$ref": "#/definitions/nonNegativeMetres", "default": 0 },
+        "sill": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.5 },
+        "height": { "$ref": "#/definitions/positiveMetres", "default": 1.6 },
+        "to_floor": { "oneOf": [ { "$ref": "#/definitions/id" }, { "type": "null" } ], "default": null },
+        "roof_type": { "$ref": "#/definitions/name", "default": "hip" },
+        "roof_pitch": { "type": "number", "default": 30 },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "roof_material": { "$ref": "#/definitions/optionalName", "default": null },
+        "frame_material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. A catalog asset that replaces this part, role bay (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "curtainGrid": {
+      "description": "The grid of a curtain wall (wall kind curtain). Spacings are centre to centre in metres; transom_spacing 0 means no transoms.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mullion_spacing": { "type": "number", "minimum": 0.3, "maximum": 6, "default": 1.5 },
+        "transom_spacing": { "description": "0 for no transoms, otherwise from 0.3 to 6.", "type": "number", "minimum": 0, "maximum": 6, "default": 0 },
+        "mullion_width": { "type": "number", "minimum": 0.01, "maximum": 0.5, "default": 0.05 },
+        "mullion_depth": { "type": "number", "minimum": 0.02, "maximum": 1, "default": 0.15 },
+        "frame_material": { "$ref": "#/definitions/optionalName", "default": null },
+        "glass_material": { "$ref": "#/definitions/optionalName", "default": null },
+        "mullion_asset": { "description": "Optional. Replaces the mullions and transoms, role mullion, one run along each.", "$ref": "#/definitions/partAsset" },
+        "panel_asset": { "description": "Optional. Replaces the glass of each grid cell, role panel.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "ruin": {
+      "description": "A ruined version of the whole building, the same each time for the same seed. amount is from 0.05 to 1. roofs breaks roofs and slabs too, glass leaves glass and doors out, rubble adds heaps at the wall feet.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "seed": { "type": "integer", "default": 1 },
+        "amount": { "type": "number", "minimum": 0.05, "maximum": 1, "default": 0.5 },
+        "roofs": { "type": "boolean", "default": true },
+        "glass": { "type": "boolean", "default": true },
+        "rubble": { "type": "boolean", "default": true },
+        "rubble_asset": { "description": "Optional. Replaces each rubble heap, role rubble.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "surfaceUv": {
+      "description": "A texture placement change on one surface, named by its part slot. offset moves the texture that many metres along the surface's U and V, rotation turns it counter clockwise in degrees, tile_size is metres per repeat along U, the V size keeping the material's proportion (null: the material's). Applied after the material's own placement (material info uv_offset and uv_rotation) and baked into the UVs of the build and every export.",
+      "type": "object",
+      "required": ["slot"],
+      "additionalProperties": false,
+      "properties": {
+        "slot": { "description": "A part slot name such as Wall_w3_Left, Floor_r2 or Roof_f2_00_01.", "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9_]+$" },
+        "offset": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -1000, "maximum": 1000 }, "default": [0, 0] },
+        "rotation": { "type": "number", "minimum": -360, "maximum": 360, "default": 0 },
+        "tile_size": { "oneOf": [ { "$ref": "#/definitions/positiveMetres" }, { "type": "null" } ], "default": null }
+      }
+    },
+    "column": {
+      "description": "A column standing on a floor. shape is an entry of the column shape registry (round, square, tapered, octagon). width is the diameter or side at the foot, top_width the width at the top for tapering shapes (null: width). height null: the floor's ceiling height. base and capital are the heights of a plinth block and a capital block, 0 for none. rotation is in degrees.",
+      "type": "object",
+      "required": ["id", "x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "x": { "$ref": "#/definitions/metres" },
+        "y": { "$ref": "#/definitions/metres" },
+        "shape": { "$ref": "#/definitions/name", "default": "round" },
+        "width": { "$ref": "#/definitions/positiveMetres", "default": 0.3 },
+        "top_width": { "oneOf": [ { "$ref": "#/definitions/positiveMetres" }, { "type": "null" } ], "default": null },
+        "height": { "oneOf": [ { "$ref": "#/definitions/positiveMetres" }, { "type": "null" } ], "default": null },
+        "base": { "$ref": "#/definitions/nonNegativeMetres", "default": 0 },
+        "capital": { "$ref": "#/definitions/nonNegativeMetres", "default": 0 },
+        "rotation": { "type": "number", "default": 0 },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. A catalog asset that replaces this part, role column (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "pergola": {
+      "description": "A pergola: posts, beams along the outline and rafters across it, open above. height is the underside of the beams above the floor's level. direction is the way the rafters run, in degrees like a roof's (null: automatic). post_spacing is the most distance between posts along a free edge. slat_spacing is the gap of battens across the rafters, 0 for none. Edges within 0.3 m of an outer wall face get a ledger on the wall instead of posts.",
+      "type": "object",
+      "required": ["id", "outline"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "outline": { "$ref": "#/definitions/outline" },
+        "height": { "$ref": "#/definitions/positiveMetres", "default": 2.6 },
+        "direction": { "oneOf": [ { "type": "number" }, { "type": "null" } ], "default": null },
+        "post_shape": { "$ref": "#/definitions/name", "default": "square" },
+        "post_width": { "$ref": "#/definitions/positiveMetres", "default": 0.15 },
+        "post_spacing": { "$ref": "#/definitions/positiveMetres", "default": 3.0 },
+        "beam_depth": { "$ref": "#/definitions/positiveMetres", "default": 0.2 },
+        "beam_width": { "$ref": "#/definitions/positiveMetres", "default": 0.1 },
+        "rafter_depth": { "$ref": "#/definitions/positiveMetres", "default": 0.15 },
+        "rafter_width": { "$ref": "#/definitions/positiveMetres", "default": 0.05 },
+        "rafter_spacing": { "$ref": "#/definitions/positiveMetres", "default": 0.4 },
+        "slat_spacing": { "$ref": "#/definitions/nonNegativeMetres", "default": 0 },
+        "covering": { "description": "What lies on top of the rafters: slats (battens, using slat_spacing) or glass (one pane). Left out for none.", "enum": ["slats", "glass"] },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "post_material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. A catalog asset that replaces this part, role pergola (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" },
+        "post_asset": { "description": "Optional. A catalog asset that replaces this part, role post (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "awning": {
+      "description": "An awning on one face of a wall. start and end are measured along the wall like a slat screen's (null: the whole wall). height is where it meets the wall, above the floor's level. pitch is in degrees below level. valance is the hanging front strip, 0 for none. style is an entry of the awning style registry (sloped, box, dome).",
+      "type": "object",
+      "required": ["id", "wall", "side"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "wall": { "$ref": "#/definitions/id" },
+        "side": { "enum": ["left", "right"] },
+        "start": { "oneOf": [ { "$ref": "#/definitions/nonNegativeMetres" }, { "type": "null" } ], "default": null },
+        "end": { "oneOf": [ { "$ref": "#/definitions/positiveMetres" }, { "type": "null" } ], "default": null },
+        "height": { "$ref": "#/definitions/positiveMetres", "default": 2.4 },
+        "projection": { "$ref": "#/definitions/positiveMetres", "default": 1.2 },
+        "pitch": { "type": "number", "default": 20 },
+        "valance": { "$ref": "#/definitions/nonNegativeMetres", "default": 0.2 },
+        "style": { "$ref": "#/definitions/name", "default": "sloped" },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "frame_material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. A catalog asset that replaces this part, role awning (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "band": {
+      "description": "A band (a string course at a height) or a cornice (at the top of the walls) along the outside faces of a floor's walls. profile is a trim profile id. height is the bottom above the floor's level (null for a cornice: the wall top). walls lists the walls it runs along (empty: every outside face of the floor's solid walls).",
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "kind": { "enum": ["band", "cornice"], "default": "band" },
+        "profile": { "$ref": "#/definitions/name", "default": "square" },
+        "height": { "oneOf": [ { "$ref": "#/definitions/nonNegativeMetres" }, { "type": "null" } ], "default": null },
+        "profile_height": { "$ref": "#/definitions/positiveMetres", "default": 0.2 },
+        "profile_depth": { "$ref": "#/definitions/positiveMetres", "default": 0.1 },
+        "walls": { "type": "array", "items": { "$ref": "#/definitions/id" }, "uniqueItems": true, "default": [] },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. A catalog asset that replaces this part, role band (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "lightWell": {
+      "description": "A light well: an outline on a floor below ground, dug from ground level down to that floor's level (or depth below ground when set), with retaining walls and an optional grating on top.",
+      "type": "object",
+      "required": ["id", "outline"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "outline": { "$ref": "#/definitions/outline" },
+        "depth": { "oneOf": [ { "$ref": "#/definitions/positiveMetres" }, { "type": "null" } ], "default": null },
+        "wall_thickness": { "$ref": "#/definitions/positiveMetres", "default": 0.2 },
+        "grating": { "type": "boolean", "default": false },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "grating_asset": { "description": "Optional. A catalog asset that replaces this part, role grating (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "openingSurround": {
+      "description": "A frame standing out from a wall face round an opening: a plain box when profile is null, a moulding swept round the outline when profile names a trim profile. depth is how far it stands out, width the band width seen from the front. side null: the face that looks into no room. bottom false leaves the bottom off.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "depth": { "$ref": "#/definitions/positiveMetres", "default": 0.25 },
+        "width": { "$ref": "#/definitions/positiveMetres", "default": 0.15 },
+        "side": { "oneOf": [ { "enum": ["left", "right"] }, { "type": "null" } ], "default": null },
+        "profile": { "$ref": "#/definitions/optionalName", "default": null },
+        "bottom": { "type": "boolean", "default": true },
+        "material": { "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. A catalog asset that replaces this part, role surround (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "flat": {
+      "description": "A flat: rooms of this floor behind one front door. A room is in at most one flat. front_door is a door opening of this floor on a wall of one of the rooms; it should open onto a corridor room (type hall) that reaches a stair.",
+      "type": "object",
+      "required": ["id", "name", "rooms"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "rooms": { "type": "array", "items": { "$ref": "#/definitions/id" }, "uniqueItems": true },
+        "front_door": { "oneOf": [{ "$ref": "#/definitions/id" }, { "type": "null" }] }
+      }
+    },
+    "xy": {
+      "description": "A position on the plan in metres.",
+      "type": "object",
+      "required": ["x", "y"],
+      "additionalProperties": false,
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+    },
+    "outline": {
+      "description": "A simple polygon on the plan, the first point not repeated.",
+      "type": "array", "minItems": 3, "items": { "$ref": "#/definitions/xy" }
+    },
+    "line": {
+      "description": "A line drawn on the plan through its points in order.",
+      "type": "array", "minItems": 2, "items": { "$ref": "#/definitions/xy" }
+    },
+    "cladding": {
+      "description": "Cladding over part of one face of a wall. start and end are measured along the wall like an opening's offset, bottom and top above the floor. Cut where an opening passes through it.",
+      "type": "object",
+      "required": ["id", "side", "start", "end", "bottom", "top", "material"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "side": { "enum": ["left", "right"] },
+        "start": { "$ref": "#/definitions/nonNegativeMetres" },
+        "end": { "$ref": "#/definitions/positiveMetres" },
+        "bottom": { "$ref": "#/definitions/nonNegativeMetres" },
+        "top": { "$ref": "#/definitions/positiveMetres" },
+        "depth": { "description": "How far it stands out from the face.", "type": "number", "minimum": 0.005, "maximum": 0.2, "default": 0.02 },
+        "material": { "$ref": "#/definitions/name" }
+      }
+    },
+    "deck": {
+      "description": "A raised open floor outside the walls: porch, deck, veranda or terrace.",
+      "type": "object",
+      "required": ["id", "outline"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "outline": { "$ref": "#/definitions/outline" },
+        "top": { "description": "Height of the walking surface above the floor's level.", "type": "number", "minimum": 0, "maximum": 10, "default": 0.6 },
+        "thickness": { "type": "number", "minimum": 0.05, "maximum": 1, "default": 0.15 },
+        "material": { "description": "null: the project's deck default.", "$ref": "#/definitions/optionalName", "default": null },
+        "skirt": { "description": "Close the sides down to the floor's level.", "type": "boolean", "default": true },
+        "skirt_material": { "description": "null: the project's deck default.", "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "frame": {
+      "description": "A projecting frame. wall is a wall of from_floor that gives the face and the span (start and end are metres along its centre line). The frame reaches from the level of from_floor to the top of the slab of to_floor (inclusive range, from_floor the lower). depth is how far it stands out from the face and thickness the width of each side seen from the front; top and bottom say whether those sides are there.",
+      "type": "object",
+      "required": ["id", "wall", "from_floor", "to_floor"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "wall": { "$ref": "#/definitions/id" },
+        "start": { "type": "number", "minimum": 0, "default": 0 },
+        "end": { "type": "number", "minimum": 0, "default": 1 },
+        "side": { "description": "left or right as seen from the wall's first point toward its second; null: the face that looks into no room.", "oneOf": [ { "enum": ["left", "right"] }, { "type": "null" } ], "default": null },
+        "from_floor": { "$ref": "#/definitions/id" },
+        "to_floor": { "$ref": "#/definitions/id" },
+        "depth": { "type": "number", "minimum": 0.01, "maximum": 3, "default": 0.6 },
+        "thickness": { "type": "number", "minimum": 0.02, "maximum": 2, "default": 0.3 },
+        "top": { "type": "boolean", "default": true },
+        "bottom": { "type": "boolean", "default": true },
+        "material": { "description": "null: the project's wall default.", "$ref": "#/definitions/optionalName", "default": null },
+        "asset": { "description": "Optional. A catalog asset that replaces this part, role frame (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "stairCore": {
+      "description": "A stair core. The walls are made at build time on every floor from from_floor to to_floor (inclusive, from_floor the lower), along the outline, with a door in the middle of the outline edge door_edge (from that point to the next) on each floor. The slab above every floor of the range except the highest gets a shaft hole, the outline pushed in by half the thickness. The lowest and the highest floor get a floor and a ceiling inside the core.",
+      "type": "object",
+      "required": ["id", "outline", "from_floor", "to_floor"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "outline": { "description": "A simple polygon along the centre line of the walls.", "$ref": "#/definitions/outline" },
+        "from_floor": { "$ref": "#/definitions/id" },
+        "to_floor": { "$ref": "#/definitions/id" },
+        "thickness": { "type": "number", "minimum": 0.05, "maximum": 1, "default": 0.2 },
+        "material": { "description": "null: the project's wall default.", "$ref": "#/definitions/optionalName", "default": null },
+        "door_edge": { "description": "The outline edge, counted from 0, that has the door.", "type": "integer", "minimum": 0, "default": 0 },
+        "door_width": { "type": "number", "minimum": 0.5, "maximum": 3, "default": 0.9 },
+        "door_height": { "type": "number", "minimum": 1.5, "maximum": 4, "default": 2.1 },
+        "kind": { "description": "Optional. stair (the default, left out) or lift: a lift shaft with a pit, an overrun, a lift door on each floor and a car.", "enum": ["stair", "lift"], "default": "stair" },
+        "pit_depth": { "description": "Optional, lifts only. Depth of the pit below the lowest floor's level.", "type": "number", "minimum": 0, "maximum": 3, "default": 1.2 },
+        "overrun": { "description": "Optional, lifts only. Height above the highest floor's ceiling, through its roof.", "type": "number", "minimum": 0, "maximum": 6, "default": 1.0 },
+        "car": { "description": "Optional, lifts only. A lift car at the lowest floor.", "type": "boolean", "default": true },
+        "lift_door_asset": { "description": "Optional. A catalog asset that replaces this part, role lift_door (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" },
+        "car_asset": { "description": "Optional. A catalog asset that replaces this part, role car (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" }
+      }
+    },
+    "railing": {
+      "description": "A railing along a line: a balcony, terrace, deck or porch edge.",
+      "type": "object",
+      "required": ["id", "points"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "points": { "$ref": "#/definitions/line" },
+        "closed": { "type": "boolean", "default": false },
+        "host": { "description": "A deck of the same floor it stands on, or null.", "oneOf": [ { "$ref": "#/definitions/id" }, { "type": "null" } ], "default": null },
+        "base": { "description": "Height of its foot above the floor's level when host is null.", "type": "number", "minimum": 0, "maximum": 20, "default": 0 },
+        "height": { "type": "number", "minimum": 0.3, "maximum": 3, "default": 1.0 },
+        "style": { "description": "A railing style id. Built in: posts_rails, spindles, flat_bars, glass.", "$ref": "#/definitions/name", "default": "posts_rails" },
+        "material": { "description": "null: the project's railing default.", "$ref": "#/definitions/optionalName", "default": null },
+        "glass_material": { "description": "null: the project's glass default.", "$ref": "#/definitions/optionalName", "default": null },
+        "post_asset": { "description": "A catalog asset placed at every post instead of the style's posts.", "$ref": "#/definitions/optionalName", "default": null },
+        "panel_asset": { "description": "A catalog asset repeated between the posts instead of the style's infill and glass.", "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "canopy": {
+      "description": "A roof over an open area with no walls under it: porch roof, veranda, carport or slab canopy. Columns are generator items placed under it.",
+      "type": "object",
+      "required": ["id", "outline"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "outline": { "$ref": "#/definitions/outline" },
+        "height": { "description": "Its underside above the floor's level.", "type": "number", "minimum": 1, "maximum": 20, "default": 2.7 },
+        "thickness": { "description": "The depth of the slab and its fascia band.", "type": "number", "minimum": 0.05, "maximum": 1, "default": 0.25 },
+        "roof": { "$ref": "#/definitions/roofSettings", "default": { "type": "flat", "pitch": 30, "overhang": 0, "parapet": 0, "direction": null, "second_pitch": 15, "break_ratio": 0.5, "ridge_offset": 0, "rise": 1 } },
+        "material": { "description": "The covering. null: the project's roof or flat_roof default.", "$ref": "#/definitions/optionalName", "default": null },
+        "underside_material": { "description": "null: the neutral soffit look.", "$ref": "#/definitions/optionalName", "default": null },
+        "fascia_material": { "description": "null: the neutral fascia look.", "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "slatScreen": {
+      "description": "A screen of vertical (or horizontal) slats standing in front of one face of a wall, in front of any opening without cutting it. start and end are measured along the wall like an opening's offset (null: the wall's ends). offset is the gap from the wall face to the back of the slats. bottom and top are above the floor's level (top null: the wall's height).",
+      "type": "object",
+      "required": ["id", "wall", "side"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "wall": { "$ref": "#/definitions/id" },
+        "side": { "enum": ["left", "right"] },
+        "start": { "oneOf": [ { "$ref": "#/definitions/nonNegativeMetres" }, { "type": "null" } ], "default": null },
+        "end": { "oneOf": [ { "$ref": "#/definitions/positiveMetres" }, { "type": "null" } ], "default": null },
+        "offset": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.1 },
+        "bottom": { "type": "number", "minimum": 0, "maximum": 20, "default": 0 },
+        "top": { "oneOf": [ { "type": "number", "minimum": 0, "maximum": 20 }, { "type": "null" } ], "default": null },
+        "slat_width": { "type": "number", "minimum": 0.01, "maximum": 0.5, "default": 0.06 },
+        "slat_depth": { "type": "number", "minimum": 0.01, "maximum": 0.5, "default": 0.04 },
+        "gap": { "description": "Between slats.", "type": "number", "minimum": 0.005, "maximum": 1, "default": 0.04 },
+        "direction": { "enum": ["vertical", "horizontal"], "default": "vertical" },
+        "material": { "description": "null: the project's deck default, a timber look.", "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "dormer": {
+      "description": "A dormer in a pitched roof. (x, y) is the middle of its front; the front faces down the slope it stands on.",
+      "type": "object",
+      "required": ["id", "x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "x": { "$ref": "#/definitions/metres" },
+        "y": { "$ref": "#/definitions/metres" },
+        "type": { "description": "gable or shed.", "$ref": "#/definitions/name", "default": "gable" },
+        "width": { "type": "number", "minimum": 0.5, "maximum": 6, "default": 1.6 },
+        "depth": { "type": "number", "minimum": 0.5, "maximum": 6, "default": 1.5 },
+        "pitch": { "type": "number", "minimum": 5, "maximum": 75, "default": 30 },
+        "window_width": { "type": "number", "minimum": 0.2, "default": 0.9 },
+        "window_height": { "type": "number", "minimum": 0.2, "default": 1.0 },
+        "window_sill": { "type": "number", "minimum": 0, "default": 0.2 },
+        "material": { "description": "Cheeks and front. null: the project's wall_outside default.", "$ref": "#/definitions/optionalName", "default": null },
+        "roof_material": { "description": "null: the project's roof default.", "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "lightStrip": {
+      "description": "A strip of light along a line. For kind step it runs under the nose of every step of its stair and has no points.",
+      "type": "object",
+      "required": ["id", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "kind": { "enum": ["cove", "soffit", "edge", "step"] },
+        "points": { "type": "array", "items": { "$ref": "#/definitions/xy" }, "default": [] },
+        "z": { "description": "Height above the floor, from 0 to the floor's ceiling height.", "type": "number", "minimum": 0, "default": 2.9 },
+        "stair": { "oneOf": [ { "$ref": "#/definitions/id" }, { "type": "null" } ], "default": null },
+        "power": { "description": "Watts per metre.", "type": "number", "minimum": 0, "maximum": 200, "default": 10 }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "required": ["id", "offset"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "offset": { "description": "Along the boundary's line from its first point to the gate's centre.", "$ref": "#/definitions/nonNegativeMetres" },
+        "width": { "type": "number", "minimum": 0.5, "maximum": 6, "default": 1.0 },
+        "sliding": { "type": "boolean", "default": false },
+        "material": { "description": "null: the project's fence default.", "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "boundary": {
+      "description": "A fence or boundary wall round the site, at ground level.",
+      "type": "object",
+      "required": ["id", "points"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "kind": { "enum": ["fence", "wall"], "default": "fence" },
+        "points": { "$ref": "#/definitions/line" },
+        "closed": { "type": "boolean", "default": false },
+        "height": { "type": "number", "minimum": 0.3, "maximum": 4, "default": 1.2 },
+        "thickness": { "type": "number", "minimum": 0.02, "maximum": 1, "default": 0.1 },
+        "style": { "description": "A railing style id for a fence. Not used for a wall.", "$ref": "#/definitions/name", "default": "posts_rails" },
+        "material": { "description": "null: the project's fence or boundary_wall default.", "$ref": "#/definitions/optionalName", "default": null },
+        "gates": { "type": "array", "items": { "$ref": "#/definitions/gate" }, "default": [] }
+      }
+    },
+    "siteSurface": {
+      "description": "A flat surface laid on the ground.",
+      "type": "object",
+      "required": ["id", "outline"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "kind": { "enum": ["path", "driveway", "paving", "lawn"], "default": "path" },
+        "outline": { "$ref": "#/definitions/outline" },
+        "thickness": { "type": "number", "minimum": 0, "maximum": 0.5, "default": 0.05 },
+        "material": { "description": "null: the project's paving default, or ground for a lawn.", "$ref": "#/definitions/optionalName", "default": null }
+      }
+    },
+    "site": {
+      "description": "Everything round the building, on the ground floor's plan and at ground level.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ground": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "default": false },
+            "margin": { "description": "How far the ground reaches past everything built.", "type": "number", "minimum": 0, "maximum": 500, "default": 10 },
+            "material": { "description": "null: the project's ground default.", "$ref": "#/definitions/optionalName", "default": null }
+          },
+          "default": {}
+        },
+        "boundaries": { "type": "array", "items": { "$ref": "#/definitions/boundary" }, "default": [] },
+        "surfaces": { "type": "array", "items": { "$ref": "#/definitions/siteSurface" }, "default": [] }
+      },
+      "default": {}
+    },
+    "foundation": {
+      "description": "The foundation band round the bottom of the ground floor's outer walls.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "height": { "type": "number", "minimum": 0.05, "maximum": 2, "default": 0.45 },
+        "step_out": { "description": "How far it stands out from the outer wall faces.", "type": "number", "minimum": 0, "maximum": 0.3, "default": 0.03 },
+        "material": { "description": "null: the project's foundation default.", "$ref": "#/definitions/optionalName", "default": null }
+      },
+      "default": {}
+    },
+    "light": {
+      "type": "object",
+      "required": ["id", "x", "y", "z"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "kind": { "enum": ["ceiling", "wall", "standing"], "default": "ceiling" },
+        "room": { "description": "The room it stands in, or null.", "oneOf": [{ "$ref": "#/definitions/id" }, { "type": "null" }], "default": null },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "description": "Height above the floor, from 0 to the floor's ceiling height.", "type": "number", "minimum": 0 }
+      }
+    },
+    "stair": {
+      "description": "A stair. The step count and footprint are worked out from the floor heights: the rise is ceiling_height plus slab_thickness of its floor, cut into equal risers of at most 0.19 m, with treads 0.27 m deep. A floor that is the top one cannot hold a working stair; Plynth reports it. Outside steps (rise set) climb their own rise instead and need no floor above.",
+      "type": "object",
+      "required": ["id", "x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": {
+          "description": "A stair type id. Built in: straight, l_shape, u_shape, spiral. A reader without that type should report it rather than refuse the file.",
+          "$ref": "#/definitions/name",
+          "default": "straight"
+        },
+        "x": { "$ref": "#/definitions/metres", "description": "The middle of the front edge of the bottom step." },
+        "y": { "$ref": "#/definitions/metres" },
+        "rotation": {
+          "description": "The climb direction, in degrees clockwise as seen on the plan. At 0 the stair climbs toward +y, the same way an item's front faces.",
+          "type": "number", "minimum": 0, "exclusiveMaximum": 360, "default": 0
+        },
+        "width": { "description": "The width of each flight.", "type": "number", "minimum": 0.6, "maximum": 6.0, "default": 1.0 },
+        "turn": {
+          "description": "Which way an L or U shaped stair turns and a spiral winds, as seen on the plan while climbing.",
+          "enum": ["left", "right"], "default": "right"
+        },
+        "material": {
+          "description": "null: the project's stair default.",
+          "$ref": "#/definitions/optionalName",
+          "default": null
+        },
+        "rise": {
+          "description": "null: the stair climbs to the next floor. Set: outside steps that climb this many metres from the floor's level, with no floor above needed and no hole cut.",
+          "oneOf": [ { "type": "number", "minimum": 0.1, "maximum": 6 }, { "type": "null" } ],
+          "default": null
+        },
+        "cheeks": { "description": "A solid side wall along both sides of the flight.", "type": "boolean", "default": false },
+        "to_floor": { "description": "Optional. The floor the stair finally reaches. A flight of the same type, place and width then stands on every floor from this one up to the floor below it, with a hole through every slab in between. Absent: the stair reaches the next floor only.", "$ref": "#/definitions/id" },
+        "landing_start": { "description": "Optional. Depth in metres of a flat landing before the first step, at the floor level. Absent: none.", "type": "number", "minimum": 0.6, "maximum": 3 },
+        "landing_end": { "description": "Optional. Depth in metres of a flat landing after the last step, at the level reached, inside the hole of the floor above. Absent: none.", "type": "number", "minimum": 0.6, "maximum": 3 },
+        "down": { "description": "Optional. true: the stair descends from this floor to the floor below (or to to_floor, which is then below this floor). Left out when false.", "type": "boolean", "default": false },
+        "railing": { "description": "Build the stair's railings.", "type": "boolean", "default": true },
+        "asset": {
+          "description": "A catalog asset the stair is built from instead of its type's steps; type then says what kind of stair it is. null: the type builds the steps.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["id", "size", "top"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "$ref": "#/definitions/name" },
+                "size": {
+                  "description": "The asset's size when it was put on: width along its own x, depth along its own y, height up.",
+                  "type": "object",
+                  "required": ["width", "depth", "height"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "width": { "$ref": "#/definitions/positiveMetres" },
+                    "depth": { "$ref": "#/definitions/positiveMetres" },
+                    "height": { "$ref": "#/definitions/positiveMetres" }
+                  }
+                },
+                "top": { "description": "The height of the asset's top step above its bottom, at most size.height.", "$ref": "#/definitions/positiveMetres" },
+                "materials": {
+                  "description": "Library materials put on material slots of the asset, sorted by slot, each slot once.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["slot", "material"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "slot": { "type": "string", "minLength": 1, "maxLength": 128 },
+                      "material": { "$ref": "#/definitions/name" }
+                    }
+                  },
+                  "default": []
+                },
+                "hidden_parts": {
+                  "description": "Object names of the asset the build leaves out, sorted, each once.",
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": { "$ref": "#/definitions/name" },
+                  "default": []
+                }
+              }
+            }
+          ],
+          "default": null
+        }
+      },
+      "if": { "properties": { "type": { "const": "ramp" } }, "required": ["type"] },
+      "then": { "properties": { "asset": { "type": "null" } } }
+    },
+    "roofSettings": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "description": "A roof type id. Built in: flat (with a parapet), green, gable, hip, pyramid, dutch_gable, jerkinhead, shed, sawtooth, gambrel, mansard, saltbox, butterfly, bonnet, clerestory, a_frame, m_shaped, barrel, dome, bow. A reader without that type should report it rather than refuse the file.",
+          "$ref": "#/definitions/name"
+        },
+        "second_pitch": { "description": "Degrees. The upper pitch of a gambrel or mansard, the eaves pitch of a bonnet.", "type": "number", "minimum": 0, "maximum": 75, "default": 15 },
+        "break_ratio": { "description": "The share of the run the lower slope covers on two pitch types.", "type": "number", "minimum": 0.1, "maximum": 0.9, "default": 0.5 },
+        "ridge_offset": { "description": "Moves the ridge of a saltbox or the valley of a butterfly across the section, as a share of its width. 0 is the middle.", "type": "number", "minimum": -0.45, "maximum": 0.45, "default": 0 },
+        "rise": { "description": "Metres. The height of a barrel, dome or bow roof, and of the glazed band of a clerestory.", "type": "number", "minimum": 0.1, "maximum": 10, "default": 1 },
+        "eave_lift": { "description": "Optional. Metres the eaves rise at the corners (gable, hip, dutch_gable). Written only when not 0.", "type": "number", "minimum": 0, "maximum": 1.5, "default": 0 },
+        "eave_curve": { "description": "Optional. The share of each eave edge the lift curves over. Written only with eave_lift.", "type": "number", "minimum": 0.1, "maximum": 0.5, "default": 0.3 },
+        "covering": { "description": "Optional. A covering that replaces the type's plain covering and fascia. Written only when set.", "$ref": "#/definitions/roofCovering" },
+        "rafters": { "description": "Optional. Rafter ends under the overhang. Written only when set.", "$ref": "#/definitions/exposedRafters" },
+        "pitch": { "description": "Degrees above horizontal. Used by pitched types.", "type": "number", "minimum": 0, "maximum": 75, "default": 30 },
+        "overhang": { "description": "How far the roof reaches past the outer wall faces. A flat roof with a parapet has none.", "type": "number", "minimum": 0, "maximum": 2, "default": 0.3 },
+        "parapet": { "description": "Height of the low wall round a flat roof. 0 for none.", "type": "number", "minimum": 0, "maximum": 3, "default": 0.6 },
+        "direction": {
+          "description": "Degrees clockwise on the plan from +x: the ridge of a gable or sawtooth roof runs along it, a shed roof falls toward it. null: along the longer side of the section's bounding box.",
+          "oneOf": [ { "type": "number", "minimum": 0, "exclusiveMaximum": 360 }, { "type": "null" } ],
+          "default": null
+        }
+      }
+    },
+    "roofSection": {
+      "type": "object",
+      "required": ["id", "floor", "x", "y", "settings"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "floor": { "$ref": "#/definitions/id", "description": "A floor of the plan." },
+        "x": { "$ref": "#/definitions/metres", "description": "The anchor: the section of the floor that holds it uses these settings." },
+        "y": { "$ref": "#/definitions/metres" },
+        "settings": { "$ref": "#/definitions/roofSettings" },
+        "material": {
+          "description": "The roof covering. null: the project's roof default, or flat_roof for a flat roof.",
+          "$ref": "#/definitions/optionalName",
+          "default": null
+        }
+      }
+    },
+    "point": {
+      "type": "object",
+      "required": ["id", "x", "y"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "x": { "$ref": "#/definitions/metres" },
+        "y": { "$ref": "#/definitions/metres" },
+        "corner_radius": {
+          "description": "Rounds the corner with an arc touching the centre lines of both walls. Only used when the point joins exactly two straight walls meeting at an angle between 1 and 179 degrees. The arc meets each wall r / tan(angle / 2) from the point; the radius is made smaller when needed so that distance is at most half of each wall's length. 0 is a sharp corner.",
+          "$ref": "#/definitions/nonNegativeMetres",
+          "default": 0.0
+        }
+      }
+    },
+    "wall": {
+      "type": "object",
+      "required": ["id", "from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "from": { "$ref": "#/definitions/id", "description": "A point on the same floor." },
+        "to": { "$ref": "#/definitions/id", "description": "Another point on the same floor." },
+        "thickness": { "$ref": "#/definitions/positiveMetres", "default": 0.2 },
+        "height": {
+          "description": "Overrides the floor's ceiling height, for half walls. null uses the ceiling height.",
+          "oneOf": [ { "type": "number", "exclusiveMinimum": 0 }, { "type": "null" } ],
+          "default": null
+        },
+        "bulge": {
+          "description": "Bends the wall into a circular arc through both points: signed distance from the middle of the straight line to the middle of the arc. Positive bends toward the right side. 0 is straight, and a size below 0.001 counts as straight. Plynth keeps it at most half the straight length either way (a half circle). Lengths and offsets along a curved wall are measured along the arc.",
+          "type": "number",
+          "default": 0.0
+        },
+        "material_inside": {
+          "description": "Used on every face of this wall that looks into a room, on both sides of a wall between two rooms. null: the room's wall_material, then the project's wall_inside default.",
+          "$ref": "#/definitions/optionalName",
+          "default": null
+        },
+        "material_outside": {
+          "description": "Used on every face of this wall that looks into no room. null: the project's wall_outside default.",
+          "$ref": "#/definitions/optionalName",
+          "default": null
+        },
+        "cladding": { "type": "array", "items": { "$ref": "#/definitions/cladding" }, "default": [] },
+        "kind": { "description": "Optional. solid (the default, left out), open (an open wall bounds rooms and carries the slab and roof but no wall is built), curtain (a glass grid with mullions, see curtain) or log (stacked logs that cross at the corners, see log).", "enum": ["solid", "open", "curtain", "log"], "default": "solid" },
+        "beam": { "description": "Optional, open walls only. Depth of a beam under the ceiling along the wall.", "$ref": "#/definitions/positiveMetres" },
+        "curtain": { "description": "Optional, curtain walls only. The grid; left out for the defaults.", "$ref": "#/definitions/curtainGrid" },
+        "half_timber": { "description": "Optional. Timber framing on one face. Written only when set.", "$ref": "#/definitions/halfTimber" },
+        "log": { "description": "Optional, log walls only. The logs; left out for the defaults.", "$ref": "#/definitions/logWall" }
+      }
+    },
+    "room": {
+      "type": "object",
+      "required": ["id", "walls"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "type": {
+          "description": "A room type id, for example living, bedroom, kitchen, bathroom, hall, dining, office, storage or other. The list is user editable, so readers accept any well formed name. null until the user picks a type.",
+          "$ref": "#/definitions/optionalName",
+          "default": null
+        },
+        "walls": {
+          "description": "Walls on the same floor that bound the room: the outer ring in order, then the ring of each island inside it.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/id" }
+        },
+        "floor_material": {
+          "description": "null: the project's floor default.",
+          "$ref": "#/definitions/optionalName",
+          "default": null
+        },
+        "wall_material": {
+          "description": "Used on the wall faces that look into this room when the wall has no material_inside. null: the project's wall_inside default.",
+          "$ref": "#/definitions/optionalName",
+          "default": null
+        },
+        "ceiling_material": {
+          "description": "null: the project's ceiling default.",
+          "$ref": "#/definitions/optionalName",
+          "default": null
+        },
+        "dressing": { "description": "Set dressing rules add small props to the room.", "type": "boolean", "default": true },
+        "false_ceiling": { "description": "Optional. A false ceiling below the room's ceiling. Written only when set.", "$ref": "#/definitions/falseCeiling" },
+        "interior_style": { "description": "Optional. The id of the interior style last applied to this room. Written only when set.", "$ref": "#/definitions/name" }
+      }
+    },
+    "opening": {
+      "type": "object",
+      "required": ["id", "wall", "offset", "type", "width", "height"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "wall": { "$ref": "#/definitions/id", "description": "A wall on the same floor." },
+        "offset": {
+          "description": "Distance along the wall (along the arc for a curved wall) from its from point to the centre of the opening.",
+          "$ref": "#/definitions/nonNegativeMetres"
+        },
+        "type": { "enum": ["door", "window", "plain"] },
+        "shape": {
+          "description": "An opening shape id. Built in: rectangle, round_arch, flat_arch, pointed_arch, circle. Other ids are custom shapes from the user's Library/shapes folder (shape.schema.json); a reader without that shape should report it rather than refuse the file.",
+          "$ref": "#/definitions/name",
+          "default": "rectangle"
+        },
+        "width": {
+          "description": "Measured along the wall, the same way as offset.",
+          "$ref": "#/definitions/positiveMetres"
+        },
+        "height": { "$ref": "#/definitions/positiveMetres" },
+        "sill": {
+          "description": "Height of the bottom of the opening above the floor.",
+          "$ref": "#/definitions/nonNegativeMetres",
+          "default": 0.0
+        },
+        "hinge": {
+          "description": "The jamb a door hangs on: start is the one nearer the wall's from point, end the one nearer its to point. Kept for every type; only doors use it.",
+          "enum": ["start", "end"],
+          "default": "start"
+        },
+        "swing": {
+          "description": "The side of the wall a door opens toward. Kept for every type; only doors use it.",
+          "enum": ["left", "right"],
+          "default": "right"
+        },
+        "frame": {
+          "description": "A catalog asset fitted to the opening. null for none.",
+          "$ref": "#/definitions/optionalName",
+          "default": null
+        },
+        "auto_frame": {
+          "description": "With no frame, a rectangular door or window gets a catalog door or window that needs at most 10 percent of stretch. false keeps the fill Plynth builds.",
+          "type": "boolean",
+          "default": true
+        },
+        "fill": {
+          "description": "The kind of fill Plynth builds when no catalog door or window is fitted. Built in: sliding_door, garage_door, roller_shutter, bifold_door and double_door (doors), fixed_window, glass_wall and shop_front (windows). null: a hinged door or a framed window. A reader without that fill should report it rather than refuse the file.",
+          "$ref": "#/definitions/optionalName",
+          "default": null
+        },
+        "fit": {
+          "description": "How a catalog door or window fills the opening: stretch (to the opening), keep_proportions (scaled evenly to fit, centred, on the sill), repeat (windows only: copies side by side) or leaf_only (stretched inside Plynth's own frame).",
+          "enum": ["stretch", "keep_proportions", "repeat", "leaf_only"],
+          "default": "stretch"
+        },
+        "trim": {
+          "description": "Plynth's frame round a fitted asset, and this opening's casing and sill. null follows the default: the frame is on for leaf_only only, casing and sill follow the project's trim settings.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "frame": { "type": ["boolean", "null"], "default": null },
+            "casing": { "type": ["boolean", "null"], "default": null },
+            "sill": { "type": ["boolean", "null"], "default": null },
+            "casing_profile": { "description": "A trim profile id for this opening's casing.", "$ref": "#/definitions/optionalName", "default": null }
+          },
+          "default": { "frame": null, "casing": null, "sill": null, "casing_profile": null }
+        },
+        "depth": {
+          "description": "Where the middle of the door, window or fill sits across the wall: metres from the wall's centre line toward its right side. null: on the centre line.",
+          "oneOf": [ { "type": "number", "minimum": -1, "maximum": 1 }, { "type": "null" } ],
+          "default": null
+        },
+        "surround": { "description": "Optional. A frame standing out from the wall face round the opening. Left out when there is none.", "$ref": "#/definitions/openingSurround" },
+        "corner": { "description": "Optional. true joins this window with the window on the other wall at the corner. Left out when false.", "type": "boolean", "default": false },
+        "corner_post": { "description": "Optional. Width of a post at the corner; absent is glass to glass.", "$ref": "#/definitions/positiveMetres" },
+        "corner_post_asset": { "description": "Optional. A catalog asset that replaces this part, role corner_post (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" }
+      },
+      "if": { "properties": { "fit": { "const": "repeat" } }, "required": ["fit"] },
+      "then": { "properties": { "type": { "const": "window" } } }
+    },
+    "generatorId": {
+      "description": "A generator, parameter or choice id: lower case letters, digits and _, starting with a letter.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "maxLength": 64
+    },
+    "generatorUse": {
+      "description": "The generator an item runs instead of placing an asset, and its parameter values. Numbers are metres or degrees; null is an empty value (for a material, the neutral look). Whether the generator exists and the values fit its declaration (generator.schema.json) is not a format rule; Plynth reports it as a warning.",
+      "type": "object",
+      "required": ["name", "params"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The generator id: the file stem of Library/generators/<name>.py. Kept even when the library on this machine does not have it.",
+          "$ref": "#/definitions/generatorId"
+        },
+        "params": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/generatorId" },
+          "additionalProperties": { "type": ["number", "boolean", "string", "null"] }
+        }
+      }
+    },
+    "item": {
+      "description": "A catalog asset or a generator placed on the floor. Exactly one of asset and generator is set. Its footprint is the rectangle of width by depth centred at (x, y) and turned by rotation. Whether it fits its room or overlaps other things is not a format rule; Plynth reports it as a warning.",
+      "type": "object",
+      "required": ["id", "x", "y", "size"],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": ["asset"],
+          "properties": { "asset": { "$ref": "#/definitions/name" }, "generator": { "type": "null" } }
+        },
+        {
+          "required": ["generator"],
+          "properties": { "asset": { "type": "null" }, "generator": { "$ref": "#/definitions/generatorUse" } }
+        }
+      ],
+      "properties": {
+        "id": { "$ref": "#/definitions/id" },
+        "asset": {
+          "description": "The asset id in the assets catalog, or null for a generator item. Kept even when the library on this machine does not have it.",
+          "oneOf": [ { "$ref": "#/definitions/name" }, { "type": "null" } ]
+        },
+        "room": {
+          "description": "The room on the same floor the item stands in. null when it stands in no room.",
+          "oneOf": [ { "$ref": "#/definitions/id" }, { "type": "null" } ],
+          "default": null
+        },
+        "x": { "$ref": "#/definitions/metres", "description": "Centre of the footprint, where the asset's bottom centre goes." },
+        "y": { "$ref": "#/definitions/metres" },
+        "z": {
+          "description": "Height of the asset's bottom above the floor.",
+          "$ref": "#/definitions/nonNegativeMetres",
+          "default": 0.0
+        },
+        "rotation": {
+          "description": "Degrees, clockwise as seen on the plan. At 0 the asset's front faces +y (down the plan image). In Blender (x, -y, z axes) this is a turn of -rotation about z.",
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360,
+          "default": 0
+        },
+        "wall": {
+          "description": "For a wall-mounted item, the wall on the same floor it hangs on. Its back lies flush against the face of that wall on the side its centre is on, facing away from the wall. null for an item standing on the floor.",
+          "oneOf": [ { "$ref": "#/definitions/id" }, { "type": "null" } ],
+          "default": null
+        },
+        "size": {
+          "description": "The asset's measured size when it was placed or last swapped, or the size the generator makes with its values: width along its own x, depth along its own y (back to front), height up.",
+          "type": "object",
+          "required": ["width", "depth", "height"],
+          "additionalProperties": false,
+          "properties": {
+            "width": { "$ref": "#/definitions/positiveMetres" },
+            "depth": { "$ref": "#/definitions/positiveMetres" },
+            "height": { "$ref": "#/definitions/positiveMetres" }
+          }
+        },
+        "generator": {
+          "description": "Set for a generator item, null for an asset item.",
+          "oneOf": [ { "$ref": "#/definitions/generatorUse" }, { "type": "null" } ],
+          "default": null
+        },
+        "on": {
+          "description": "The item of the same floor this one stands on, such as a sofa on a rug. z is then that item's top. null: it stands on the floor or hangs on its wall.",
+          "oneOf": [ { "$ref": "#/definitions/id" }, { "type": "null" } ],
+          "default": null
+        },
+        "materials": {
+          "description": "Library materials put on material slots of the asset, by the slot's material name in the asset, sorted by slot, each slot once. Empty for a generator item.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["slot", "material"],
+            "additionalProperties": false,
+            "properties": {
+              "slot": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "material": { "$ref": "#/definitions/name" }
+            }
+          },
+          "default": []
+        },
+        "hidden_parts": {
+          "description": "Object names of the asset the build leaves out, sorted, each once. Empty for a generator item.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/definitions/name" },
+          "default": []
+        }
+      }
+    }
+  }
+}
