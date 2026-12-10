@@ -59,6 +59,7 @@
     "old_actors_elsewhere": { "description": "Levels that are not open and still hold actors of an older send, so the user can open and sync them. Written only when there are some.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
     "library_made": { "description": "Issue 168: cached library exports made by this run. Written only when above 0.", "type": "integer", "minimum": 1 },
     "library_reused": { "description": "Issue 168: cached library exports taken from the cache. Written only when above 0.", "type": "integer", "minimum": 1 },
+    "shader_permutations": { "description": "Issue 254: the different switch and override combinations of the master the material instances of this send use, which is the number of shader permutations. Written only when above 0.", "type": "integer", "minimum": 1 },
     "notes": { "description": "Issue 189: engine limits said once per send, never as warnings. Written only when there are some.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
     "material_not_exact": { "description": "Issue 167: materials the engine could not show exactly, with the neutral feature names left out. Written only when there are some.", "type": "array", "minItems": 1, "items": { "type": "object", "required": ["material", "features"], "additionalProperties": false, "properties": { "material": { "type": "string" }, "features": { "type": "array", "items": { "type": "string" } } } } },
     "sync": {

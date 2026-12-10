@@ -174,7 +174,8 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
 // Nanite on, and no mesh has more than kUnrealMaxMeshSlots slots), "placements" (each instance mesh has as many
 // instances in the level as the placements file lists), "user_slots" (only with a swap probe: the probe slot kept
 // the user's material), "parents" (every parent material compiled with each of its static switches on, one at
-// a time), "openings" (every door leaf and window sash has its mesh with collision and one actor, and the
+// a time), "shader_budget" (issue 254: every static switch of the master and every master material the send keeps
+// is on the agreed list of engines/unreal/plynth_unreal/shader_budget.py), "openings" (every door leaf and window sash has its mesh with collision and one actor, and the
 // Blueprint that makes them swing exists) and "lighting" (the starter level exists, when the job asked for it).
 struct UnrealCheck {
     std::string id;
@@ -194,6 +195,8 @@ struct UnrealCheck {
 //    "components_added": 4, "components_changed": 1, "components_removed": 0 (optional, version 2, missing reads as 0),
 //    "old_actors_elsewhere": ["L_Town"] (optional, version 2),
 //    "perf": {"frame_ms": 6.2, "memory_mb": 840} (optional, version 2, only after a perf check),
+//    "shader_permutations": 4 (optional, issue 254: the shader permutations of the master the send uses; missing
+//    reads as 0),
 //    "checks": [{"id", "status", "message"}], "screenshot": null or "D:/.../shot.png", "ms": 5400}
 // Error codes: "not_editor" (run outside the editor), "bad_job", "folder_taken" (the folder belongs to another
 // project), "import_failed", "material_failed", "level_failed".
@@ -223,6 +226,7 @@ struct UnrealResult {
         bool operator==(const Perf&) const = default;
     };
     std::optional<Perf> perf;
+    int shaderPermutations = 0; // switch and override combinations of the master the instances use
     std::vector<UnrealCheck> checks;
     std::vector<EngineNotExact> materialNotExact; // "material_not_exact" (optional, missing reads as none)
     std::filesystem::path screenshot;

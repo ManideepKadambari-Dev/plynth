@@ -434,6 +434,11 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
             }
             result.perf = UnrealResult::Perf{perf["frame_ms"].get<double>(), perf["memory_mb"].get<double>()};
         }
+        if (json.contains("shader_permutations")) {
+            const Json& used = json["shader_permutations"];
+            if (!used.is_number_integer() || used.get<long long>() < 0) throw std::string("/shader_permutations");
+            result.shaderPermutations = static_cast<int>(used.get<long long>());
+        }
         const Json& checks = array(json, "checks", "");
         for (std::size_t i = 0; i < checks.size(); ++i) {
             const std::string where = "/checks/" + std::to_string(i);

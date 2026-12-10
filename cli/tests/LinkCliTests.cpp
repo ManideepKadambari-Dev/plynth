@@ -107,9 +107,12 @@ public:
                                   plynth::pathFromUtf8(job.at("materials_file").get<std::string>());
             const nlohmann::json materials = nlohmann::json::parse(readFile(file), nullptr, false);
             if (materials.is_object()) {
+                std::set<std::string> blends;
                 for (const nlohmann::json& material : materials.at("materials")) {
                     asset(content + "/Materials/MI_" + material.at("key").get<std::string>(), "material_instance");
+                    blends.insert(material.value("blend", "opaque"));
                 }
+                result["shader_permutations"] = blends.size();
             }
         }
         if (job.at("checks").is_object()) {
@@ -393,6 +396,7 @@ TEST_CASE("link unreal send puts the building into the open editor and links it"
     REQUIRE_FALSE(report.at("assets").empty());
     CHECK(report.at("assets").at(0).at("action") == "created");
     CHECK(report.at("actors").at(0).at("action") == "spawned");
+    CHECK(report.at("shader_permutations").get<int>() >= 1);
     CHECK(flat.script.runs() == 1);
     CHECK(fs::exists(flat.work() / "unreal_job.json"));
     CHECK(fs::exists(flat.work() / "link_report.json"));
@@ -415,6 +419,7 @@ TEST_CASE("link unreal send puts the building into the open editor and links it"
     REQUIRE(again.exitCode == kExitOk);
     requireSchema("link-report.schema.json", again.answer.at("result"));
     CHECK(again.answer.at("result").at("job_id") == report.at("job_id"));
+    CHECK(again.answer.at("result").at("shader_permutations") == report.at("shader_permutations"));
 }
 
 TEST_CASE("a second send updates the assets in place and keeps the actors", "[cli][link]") {

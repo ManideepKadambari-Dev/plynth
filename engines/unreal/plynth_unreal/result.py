@@ -21,6 +21,7 @@ class Result:
         self.notes = []
         self.screenshot = None
         self.instances = 0
+        self.shader_permutations = None
         self.ms = 0
         self.blueprint = None
         self.components = {"added": 0, "changed": 0, "removed": 0}
@@ -105,6 +106,8 @@ class Result:
             data["blueprint"] = self.blueprint
             for key, count in self.components.items():
                 data["components_" + key] = count
+        if self.shader_permutations is not None:
+            data["shader_permutations"] = int(self.shader_permutations)
         return data
 
     # Writes the result file through a temporary file, so a reader never sees half of it.
