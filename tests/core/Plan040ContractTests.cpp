@@ -117,7 +117,7 @@ TEST_CASE("plan 0.4.0 objects round trip through the plan file and fit the schem
     const Project p = projectWithEverything();
     test::requireOk(checkPlan(p.plan));
     const Json json = planToJson(p.plan);
-    CHECK(json["version"] == 14);
+    CHECK(json["version"] == 15);
     CHECK(json["floors"][0]["walls"][3]["kind"] == "open");
     CHECK(json["floors"][0]["openings"][0].contains("surround"));
     CHECK(json["floors"][0]["stairs"][0]["down"] == true);
@@ -139,7 +139,7 @@ TEST_CASE("a plan that uses none of the plan 0.4.0 objects writes none of their 
         CHECK_FALSE(hasKey(json, key));
     }
     CHECK_FALSE(json["floors"][0]["walls"][0].contains("kind"));
-    CHECK(json["version"] == 14);
+    CHECK(json["version"] == 15);
 }
 
 TEST_CASE("every sample plan reads and writes without a plan 0.4.0 key", "[core][plan][json][plan040]")
@@ -160,7 +160,7 @@ TEST_CASE("every sample plan reads and writes without a plan 0.4.0 key", "[core]
         }
         if (read.fileVersion == 10) {
             Json expected = original;
-            expected["version"] = 14;
+            expected["version"] = 15;
             CHECK(written == expected);
         }
         ++seen;

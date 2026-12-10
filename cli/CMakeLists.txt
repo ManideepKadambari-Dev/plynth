@@ -78,6 +78,7 @@ add_library(plynth_cli STATIC
     src/commands/LookCommands.cpp
     src/commands/SurfaceCommands.cpp
     src/commands/FloorVoidCommands.cpp
+    src/commands/ShapeCommands.cpp
     src/commands/RoofShapeCommands.cpp
     src/commands/WallFinishCommands.cpp
     src/commands/InteriorCommands.cpp

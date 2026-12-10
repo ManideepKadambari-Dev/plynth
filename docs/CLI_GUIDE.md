@@ -983,6 +983,232 @@ plynth void list --floor f2
 {"ok":true,"command":"void list","result":{"voids":[{"id":"vd1","floor":"f2","outline":[[2.0,2.0],[6.0,2.0],[6.0,5.0],[2.0,5.0]],"to_floor":"f3","railing":true,"railing_style":"glass","railing_height":1.0,"railing_material":null,"glass_material":null,"post_asset":null,"panel_asset":null,"problems":[]}]}}
 ```
 
+### Shape fields of plan 15
+
+Plan format 15 (0.5.3) carries the data of five shapes: split levels, jali screens, leaning walls, shell buildings and decals. The commands below set and clear it. A plan that uses none of them is saved as before and builds as before, and each value is written to the file only when it is not at its default. The same values are set from the app. These commands only store the values: the Blender build of each shape arrives with that shape's own feature, so until then the build ignores them.
+
+### room level
+
+Puts a room's floor above or below the level of its floor, in metres from -3 to 3, for a split level. Its walls, slab and ceiling follow in the build. An offset of 0 puts the room back and removes the key from the plan.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The room. |
+| `--offset <metres>` | Required. Positive is above the floor's level, negative below. |
+
+```
+plynth room level r1 --offset 0.45
+plynth room level r1 --offset 0
+```
+
+```json
+{"ok":true,"command":"room level","result":{"id":"r1","floor":"f1","type":"living","type_name":"Living room","walls":["w1","w2","w3","w4"],"closed":true,"area":14.44,"label":{"x":3.0,"y":5.0},"dressing":true,"level_offset":0.45}}
+```
+
+The answer is the room entry, as for `room list`, with `level_offset`. `room list` shows `level_offset` for a room that has one. Refusals, with nothing changed: `invalid_value` for an offset outside -3 to 3, `not_found` for an unknown room, `bad_arguments` (exit code 2) when `--offset` is missing.
+
+### room ceiling
+
+Gives a room its own ceiling height in metres, for a taller or lower room than its floor's. It must be from half to three times the floor's ceiling height and at most 30. `--height none` goes back to the floor's height and removes the key from the plan. The build of split levels uses it.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The room. |
+| `--height <metres or none>` | Required. |
+
+```
+plynth room ceiling r1 --height 4.5
+plynth room ceiling r1 --height none
+```
+
+The answer is the room entry, as for `room level`, with `ceiling_height` (a number, or `null`). `room list` shows `ceiling_height` for a room that has one. Refusals: `invalid_value` outside the range, `not_found` for an unknown room, `bad_arguments` when `--height` is missing or not a number or `none`.
+
+### floor steps
+
+Says whether doors between rooms at different levels of a floor get steps. They do by default. `floor list` shows `steps_at_doors: false` for a floor where they are off.
+
+| Option | Meaning |
+|---|---|
+| `--at-doors <on or off>` | Required. |
+| `--floor <id>` | The floor. Default: the first floor. |
+
+```
+plynth floor steps --at-doors off
+plynth floor steps --floor f2 --at-doors on
+```
+
+```json
+{"ok":true,"command":"floor steps","result":{"floor":"f1","steps_at_doors":false}}
+```
+
+`not_found` for an unknown floor.
+
+### wall lean
+
+Tips a wall sideways (`--lean`, degrees from -45 to 45, positive moves the top toward the wall's right side) or makes it narrower toward the top (`--batter`, metres from -2 to 2 that the top of each face is pulled in, or out when negative). What you leave out stays. `--off` makes the wall upright and of constant thickness again. A batter that would leave the top of the wall thinner than 0.05 metres is refused.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The wall. |
+| `--lean <degrees>` | The sideways lean. |
+| `--batter <metres>` | The inset of the top on each side. |
+| `--off` | Clear both. Not together with the other two. |
+
+```
+plynth wall lean w2 --lean 8
+plynth wall lean w2 --batter 0.05
+plynth wall lean w2 --off
+```
+
+The answer is the wall entry, as for `wall list`, with `lean` and `batter`. `wall list` shows them for a wall that has them. Refusals: `invalid_value` for a value out of range or a batter that leaves no top, `not_found` for an unknown wall, `bad_arguments` when none of the options is given or `--off` is given with another.
+
+### opening jali
+
+Makes an opening a jali screen: a panel with a pattern cut through it. The pattern is an entry of the jali pattern registry, or a picture inside the project folder used as the mask. The command sets the opening's `fill` to `jali` and stores the pattern in the opening's `jali` object. What you leave out stays; `--off` takes the pattern off and the fill goes back to the opening's own when it was `jali`. The panel can be swapped for a library asset (role `jali` in `part roles`), with Plynth's panel as the fallback.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The opening. |
+| `--pattern <id>` | A pattern id, or `image` to use `--image`. Default `lattice`. |
+| `--image <path>` | A picture in the project folder, as a relative path with forward slashes. Sets the pattern to `image` when `--pattern` is not given. |
+| `--thickness <metres>` | The panel's thickness, 0.005 to 0.5. Default 0.05. |
+| `--depth <metres>` | How far the pattern is cut through, 0.002 up to the thickness. Default 0.05. |
+| `--asset <id or none>` | A library asset in place of the panel. |
+| `--library <folder>` | The library the asset is checked in. |
+| `--off` | Take the pattern off. |
+
+```
+plynth opening jali o1 --pattern star --thickness 0.06
+plynth opening jali o1 --image patterns/screen.png
+plynth opening jali o1 --off
+```
+
+The answer is the opening entry, as for `opening show`, with `fill` and a `jali` object holding `pattern`, `image`, `thickness`, `depth` and `asset`, or `jali: null` after `--off`. Refusals: `invalid_value` for a bad pattern name, a pattern `image` without `--image`, an image path that is absolute or goes up with `..`, or a depth beyond the thickness; `not_found` for an unknown opening or asset; `bad_arguments` when no option is given or `--off` is given with another.
+
+### decal add
+
+Lays a decal (a stain, crack, leak or mark) on a wall, a floor or a ceiling. `--decal` is an id of the decal library; Plynth does not check it, like a material id. A wall decal names its wall and the side of it as seen on the plan along the wall from its start. The decal can be swapped for a library asset (role `decal` in `part roles`), with Plynth's decal as the fallback.
+
+| Option | Meaning |
+|---|---|
+| `--decal <id>` | Required. The decal library id. |
+| `--surface <wall, floor or ceiling>` | What it sticks to. Default `wall` when `--wall` is given. |
+| `--wall <id>`, `--side <left or right>` | A wall decal's wall, on the same floor, and its face. Both are needed for a wall decal and refused on any other surface. |
+| `--x <metres>`, `--y <metres>` | Required. Where the centre is on the plan. |
+| `--z <metres>` | Height of the centre above the floor's level for a wall decal. Default 1. A floor or ceiling decal has 0. |
+| `--width <metres>`, `--height <metres>` | Size on the surface, 0.01 to 20. Default 0.5 each. |
+| `--rotation <degrees>` | The turn in the surface's plane. Any number: it is brought into 0 up to 360. Default 0. |
+| `--asset <id or none>` | A library asset in place of the decal. |
+| `--floor <id>` | The floor. Default: the first floor. |
+| `--library <folder>` | The library the asset is checked in. |
+
+```
+plynth decal add --decal damp_stain --wall w2 --side left --x 5 --y 5 --z 0.4 --width 0.6 --height 0.9
+plynth decal add --decal crack_1 --surface floor --x 3 --y 5 --rotation 45
+```
+
+```json
+{"ok":true,"command":"decal add","result":{"id":"dc1","floor":"f1","decal":"crack_1","surface":"floor","wall":null,"side":null,"x":3.0,"y":5.0,"z":0.0,"width":0.5,"height":0.5,"rotation":45.0,"asset":null}}
+```
+
+Refusals, with nothing changed: `invalid_value` for a wall decal without a side, a floor or ceiling decal with a wall, a size or rotation out of range; `not_found` for an unknown floor, wall or asset; `bad_arguments` (exit code 2) when `--decal`, `--x`, `--y` or the surface is missing.
+
+### decal set
+
+Changes a decal as one step. Give its id and at least one option of `decal add`, except `--floor`. What you leave out stays. Changing the surface to floor or ceiling drops the wall and side and sets `z` to 0.
+
+```
+plynth decal set dc1 --width 1.2 --rotation 30
+plynth decal set dc1 --surface ceiling
+plynth decal set dc1 --asset stain_mesh
+```
+
+The answer is the decal entry, as for `decal add`. An unknown id is `not_found`. Removing a wall removes the decals on it.
+
+### decal remove
+
+Removes a decal.
+
+```
+plynth decal remove dc1
+```
+
+```json
+{"ok":true,"command":"decal remove","result":{"removed":"dc1"}}
+```
+
+### decal list
+
+Lists the decals of every floor. `--floor <id>` lists one floor.
+
+```
+plynth decal list
+plynth decal list --floor f1
+```
+
+```json
+{"ok":true,"command":"decal list","result":{"decals":[{"id":"dc1","floor":"f1","decal":"crack_1","surface":"floor","wall":null,"side":null,"x":3.0,"y":5.0,"z":0.0,"width":0.5,"height":0.5,"rotation":45.0,"asset":null}]}}
+```
+
+### shell add
+
+Adds a shell building: one curved surface that is wall and roof together, standing on a foot, with openings cut through it. `--type` is an entry of the shell type registry (`vault`, `dome`, `hyperbolic` and others; the build reports one that is not registered). The shell is part of the building's shell, so it has no asset swap.
+
+| Option | Meaning |
+|---|---|
+| `--circle <x,y,radius>` | A round foot, in metres. `--segments` sets its corners, 8 to 128. Default 32. |
+| `--outline <x,y> <x,y> ...` | A foot of any shape, at least three points. Give `--circle` or `--outline`, not both. |
+| `--type <id>` | Default `dome`. |
+| `--rise <metres>` | Height of the top above the floor's level, 0.1 to 50. Default 3. |
+| `--thickness <metres>` | Thickness of the surface, 0.02 to 3. Default 0.3. |
+| `--material <id or none>` | A library material. `none` uses the project's wall default. |
+| `--door <angle,width,height>` | A door through the shell. `angle` is degrees round the centre, 0 toward plan +x, growing toward plan +y. Can be repeated. |
+| `--window <angle,width,height,sill>` | A window through the shell. The sill is optional, default 0.9. Can be repeated. |
+| `--floor <id>` | The floor. Default: the first floor. |
+| `--library <folder>` | The library the material is checked in. |
+
+```
+plynth shell add --circle 3,5,2 --rise 2.5 --door 90,0.9,2.1 --window 200,1,1.2,0.9
+plynth shell add --outline 0,0 6,0 6,4 0,4 --type vault --rise 3
+```
+
+```json
+{"ok":true,"command":"shell add","result":{"id":"sh1","floor":"f1","type":"dome","outline":[[5.0,5.0],[4.84,5.76]],"rise":2.5,"thickness":0.3,"material":null,"openings":[{"id":"so1","type":"door","shape":"rectangle","angle":90.0,"width":0.9,"height":2.1,"sill":0.0}]}}
+```
+
+The outline in the answer is shortened here. Refusals, with nothing changed: `invalid_value` for an outline of fewer than three points or no area, a rise, thickness or opening size out of range, or more than 64 openings; `not_found` for an unknown floor or material; `bad_arguments` (exit code 2) for a missing foot, both `--circle` and `--outline`, or a door or window that is not the right numbers.
+
+### shell set
+
+Changes a shell as one step. Give its id and at least one option of `shell add`, except `--floor`. What you leave out stays. `--door`, `--window` or `--no-openings` replace all the shell's openings: the new ones get new ids.
+
+```
+plynth shell set sh1 --type vault --rise 4
+plynth shell set sh1 --no-openings
+```
+
+The answer is the shell entry, as for `shell add`. An unknown id is `not_found`.
+
+### shell remove
+
+Removes a shell with its openings.
+
+```
+plynth shell remove sh1
+```
+
+```json
+{"ok":true,"command":"shell remove","result":{"removed":"sh1"}}
+```
+
+### shell list
+
+Lists the shells of every floor with their values. `--floor <id>` lists one floor.
+
+```
+plynth shell list
+```
+
 ### stair add
 
 Adds a stair to a floor. It climbs to the next floor up in the plan, and its steps are worked out from the floor heights. With `--rise` it is outside steps instead: see "Outside steps" below.
@@ -7197,6 +7423,13 @@ For a script on a new machine:
 4. `plynth assets import <file>` for each model. Add `--category` and `--tag` so you do not have to edit afterwards.
 5. `plynth assets search <words>` to find the ids you need.
 6. `plynth materials import samples\materials\*` to add the fourteen sample materials, which new projects use by default. Add `--skip-existing` to run it again safely. Then `plynth materials search <words>` finds material ids.
+
+## File format version 15
+
+`plan.json` is at format version 15 and `project.json` stays at version 9. The upgrade from plan 14 changes no data: every new key is optional and written only when it is used, so a plan that uses none differs from a plan 14 file only in its version number.
+
+- Plan 15 adds a room's `level_offset` (metres, 0 when missing) and `ceiling_height` (the floor's when missing), a floor's `steps_at_doors` (true when missing), `decals` and `shells`, an opening's `jali` and a wall's `lean` (degrees) and `batter` (metres, both 0 when missing). The commands are `room level`, `room ceiling`, `floor steps`, `decal`, `shell`, `opening jali` and `wall lean`.
+- A file saved in plan 15 is refused by 0.5.2 and older with `unsupported_version`. See `docs/COMPATIBILITY.md`.
 
 ## File format version 14
 

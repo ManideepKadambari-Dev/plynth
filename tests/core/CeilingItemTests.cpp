@@ -86,7 +86,7 @@ TEST_CASE("an item written with no tilt and no ceiling writes none of the plan 1
     Project p = livingRoom();
     place(p, newPendant());
     const nlohmann::ordered_json json = planToJson(p.plan);
-    CHECK(json["version"] == 14);
+    CHECK(json["version"] == 15);
     const nlohmann::ordered_json& item = json["floors"][0]["items"][0];
     CHECK_FALSE(item.contains("tilt_x"));
     CHECK_FALSE(item.contains("tilt_y"));
@@ -113,13 +113,13 @@ TEST_CASE("tilt and the ceiling flag are written when used and read back", "[cor
     CHECK(schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())).empty());
 }
 
-TEST_CASE("a plan 13 file opens as plan 14 with every item upright and saves with only its version changed", "[core][plan][json][items14]")
+TEST_CASE("a plan 13 file opens as plan 15 with every item upright and saves with only its version changed", "[core][plan][json][items14]")
 {
     const std::string text = test::readTextFile(std::filesystem::path(PLYNTH_FORMATS_DIR) / "plan.v13.json");
     const PlanRead read = planFromJson(nlohmann::ordered_json::parse(text));
     test::requireOk(read.status);
     CHECK(read.migrated);
-    CHECK(read.fileVersion == 14);
+    CHECK(read.fileVersion == 13);
     std::size_t items = 0;
     for (const Floor& floor : read.plan.floors) {
         for (const Item& item : floor.items) {
@@ -137,16 +137,16 @@ TEST_CASE("a plan 13 file opens as plan 14 with every item upright and saves wit
     const std::size_t at = text.find(oldVersion);
     REQUIRE(at != std::string::npos);
     std::string expected = text;
-    expected.replace(at, oldVersion.size(), "\"version\": 14,");
+    expected.replace(at, oldVersion.size(), "\"version\": 15,");
     CHECK(savedText(planToJson(read.plan)) == expected);
 }
 
-TEST_CASE("the plan 14 fixture keeps its tilted and ceiling items and saves unchanged", "[core][plan][json][items14]")
+TEST_CASE("the plan 14 fixture keeps its tilted and ceiling items and saves with only its version changed", "[core][plan][json][items14]")
 {
     const std::string text = test::readTextFile(std::filesystem::path(PLYNTH_FORMATS_DIR) / "plan.v14.json");
     const PlanRead read = planFromJson(nlohmann::ordered_json::parse(text));
     test::requireOk(read.status);
-    CHECK_FALSE(read.migrated);
+    CHECK(read.migrated);
     CHECK(read.fileVersion == 14);
     const Floor& floor = read.plan.floors[0];
     const Item* picture = findItem(floor, "i7rmzy78m");
@@ -158,7 +158,13 @@ TEST_CASE("the plan 14 fixture keeps its tilted and ceiling items and saves unch
     CHECK(pendant->tiltY == Approx(-10.0));
     CHECK(itemMountKind(*pendant) == ItemMountKind::Ceiling);
     CHECK(itemMountName(ItemMountKind::Ceiling) == "ceiling");
-    CHECK(savedText(planToJson(read.plan)) == text);
+
+    const std::string oldVersion = "\"version\": 14,";
+    const std::size_t at = text.find(oldVersion);
+    REQUIRE(at != std::string::npos);
+    std::string expected = text;
+    expected.replace(at, oldVersion.size(), "\"version\": 15,");
+    CHECK(savedText(planToJson(read.plan)) == expected);
 }
 
 TEST_CASE("a plan is refused for a ceiling item on a wall or a tilt out of range", "[core][plan][json][items14]")
