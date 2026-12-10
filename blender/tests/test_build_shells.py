@@ -72,7 +72,11 @@ class ShellTests(ShellBase):
         mesh = obj.data
         verts = [tuple(v.co) for v in mesh.vertices]
         polys = [tuple(p.vertices) for p in mesh.polygons if mesh.materials[p.material_index].name in names]
-        self.assertTrue(polys, "no faces in " + str(names))
+        counts = {}
+        for p in mesh.polygons:
+            key = (p.material_index, mesh.materials[p.material_index].name)
+            counts[key] = counts.get(key, 0) + 1
+        self.assertTrue(polys, "no faces in %s, faces by slot: %s" % (names, counts))
         return BVHTree.FromPolygons(verts, polys)
 
     # The shell is one closed solid with its normals out, in its floor's collection, with the kind and id and the five
