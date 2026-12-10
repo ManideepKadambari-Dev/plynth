@@ -408,7 +408,7 @@ def lay_out(group, mode):
     pages = []
     if mode == "atlas":
         sizes = [(m.final, m.size[0] + 2 * rules.ATLAS_PAD, m.size[1] + 2 * rules.ATLAS_PAD) for m in group]
-        for page in rules.pack_rects(sizes):
+        for page in rules.pack_rects(sizes, rules.MAX_PAGE):
             members = []
             for name, place in sorted(page["places"].items()):
                 member = by_name[name]
@@ -418,7 +418,7 @@ def lay_out(group, mode):
             pages.append(members)
     else:
         rows = [(m.final, m.band[1] + 2 * rules.TRIM_PAD) for m in group]
-        for sheet in rules.stack_rows(rows):
+        for sheet in rules.stack_rows(rows, rules.MAX_PAGE):
             members = []
             for name, place in sorted(sheet["places"].items(), key=lambda item: item[1]):
                 member = by_name[name]

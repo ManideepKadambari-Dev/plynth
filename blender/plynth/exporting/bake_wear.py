@@ -28,9 +28,10 @@ def scene_tree(objects, translucent):
         coords = np.zeros(len(mesh.vertices) * 3, dtype=np.float64)
         mesh.vertices.foreach_get("co", coords)
         points.extend(map(tuple, coords.reshape(-1, 3)))
-        clear = {i for i, material in enumerate(mesh.materials) if material is None or material.name not in translucent}
+        names = [material.name if material is not None else None for material in mesh.materials]
         for polygon in mesh.polygons:
-            if polygon.material_index in clear:
+            slot = polygon.material_index
+            if slot >= len(names) or names[slot] not in translucent:
                 polygons.append([base + v for v in polygon.vertices])
     if not polygons:
         return None
