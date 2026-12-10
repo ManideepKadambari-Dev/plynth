@@ -470,8 +470,8 @@ TEST_CASE("K kit ids are the published FNV-1a of the pieces' text", "[core][edge
     const std::string endText = "0|S3000,Wall_Top,{0,-100,Exterior_Wall,,0,1;600,-100,Wall_Top,,0,0;"
                                 "600,100,Exterior_Wall,,0,1;0,100,Wall_Top,,1,0;}";
     const std::set<std::string> expected{"Wall_60x300x20_de43a2", "Wall_60x300x20_cd9de9"};
-    const std::set<std::string> fromText{"Wall_60x300x20_" + standardHash(startText).substr(0, 6),
-                                         "Wall_60x300x20_" + standardHash(endText).substr(0, 6)};
+    const std::set<std::string> fromText{"Wall_60x300x20_" + standardHash(startText).substr(0, kKitIdHashDigits),
+                                         "Wall_60x300x20_" + standardHash(endText).substr(0, kKitIdHashDigits)};
     REQUIRE(expected == fromText);
 
     SECTION("along X") {
@@ -491,8 +491,8 @@ TEST_CASE("K kit ids of a thicker and lower wall use the same hash", "[core][edg
     const std::string endText = "0|S2500,Wall_Top,{0,-150,Exterior_Wall,,0,1;650,-150,Wall_Top,,0,0;"
                                 "650,150,Exterior_Wall,,0,1;0,150,Wall_Top,,1,0;}";
     const std::set<std::string> expected{"Wall_65x250x30_1f807a", "Wall_65x250x30_0eaa1b"};
-    const std::set<std::string> fromText{"Wall_65x250x30_" + standardHash(startText).substr(0, 6),
-                                         "Wall_65x250x30_" + standardHash(endText).substr(0, 6)};
+    const std::set<std::string> fromText{"Wall_65x250x30_" + standardHash(startText).substr(0, kKitIdHashDigits),
+                                         "Wall_65x250x30_" + standardHash(endText).substr(0, kKitIdHashDigits)};
     REQUIRE(expected == fromText);
     REQUIRE(kitIds(oneWall({0.0, 0.0}, {1.0, 0.0}, 0.3, 2.5)) == expected);
 }

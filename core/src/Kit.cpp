@@ -1258,6 +1258,11 @@ const char* kindWord(KitPieceKind kind)
     case KitPieceKind::Corner: return "Corner";
     case KitPieceKind::Opening: return "Opening";
     case KitPieceKind::Curved: return "Curved";
+    case KitPieceKind::Floor: return "Floor";
+    case KitPieceKind::Ceiling: return "Ceiling";
+    case KitPieceKind::Roof: return "Roof";
+    case KitPieceKind::Stair: return "Stair";
+    case KitPieceKind::Railing: return "Railing";
     }
     return "Wall";
 }
@@ -1268,7 +1273,7 @@ struct Builder {
     std::vector<KitPlacement> placements;
 
     // Rule 10. A second piece that would get a name already in use gets a different hash.
-    std::string uniqueId(const KitPiece& piece, const std::string& text) const
+    std::string uniqueId(const KitPiece& piece, const std::string& text, std::string& fullHash) const
     {
         for (int salt = 0;; ++salt) {
             const std::string hashed = salt == 0 ? text : text + "#" + std::to_string(salt);
@@ -1276,9 +1281,12 @@ struct Builder {
             std::snprintf(digits, sizeof digits, "%016llx", static_cast<unsigned long long>(detail::fnv1a(hashed)));
             const std::string id = std::string(kindWord(piece.kind)) + "_" + std::to_string(centimetres(piece.length)) + "x" +
                                    std::to_string(centimetres(piece.height)) + "x" +
-                                   std::to_string(centimetres(piece.thickness)) + "_" + std::string(digits, 6);
+                                   std::to_string(centimetres(piece.thickness)) + "_" + std::string(digits, kKitIdHashDigits);
             const bool taken = std::any_of(pieces.begin(), pieces.end(), [&](const KitPiece& p) { return p.id == id; });
-            if (!taken) return id;
+            if (!taken) {
+                fullHash = digits;
+                return id;
+            }
         }
     }
 
@@ -1339,7 +1347,7 @@ struct Builder {
             }
         }
         KitPiece piece = std::move(locals[best]);
-        piece.id = uniqueId(piece, bestKey);
+        piece.id = uniqueId(piece, bestKey, piece.hash);
         piece.mesh = std::string(kKitMeshPrefix) + piece.id;
         piece.collision = pieceCollision(piece);
         const std::string id = piece.id;
@@ -1468,6 +1476,11 @@ std::string_view kitPieceKindName(KitPieceKind kind)
     case KitPieceKind::Corner: return "corner";
     case KitPieceKind::Opening: return "opening";
     case KitPieceKind::Curved: return "curved";
+    case KitPieceKind::Floor: return "floor";
+    case KitPieceKind::Ceiling: return "ceiling";
+    case KitPieceKind::Roof: return "roof";
+    case KitPieceKind::Stair: return "stair";
+    case KitPieceKind::Railing: return "railing";
     }
     return "wall";
 }
@@ -1475,7 +1488,7 @@ std::string_view kitPieceKindName(KitPieceKind kind)
 // The kind with a name, if there is one.
 std::optional<KitPieceKind> kitPieceKindFromName(std::string_view name)
 {
-    for (const KitPieceKind kind : {KitPieceKind::Wall, KitPieceKind::Corner, KitPieceKind::Opening, KitPieceKind::Curved}) {
+    for (const KitPieceKind kind : kAllKitPieceKinds) {
         if (kitPieceKindName(kind) == name) return kind;
     }
     return std::nullopt;
@@ -1539,6 +1552,8 @@ Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::s
         item["height"] = rounded(p.height);
         item["thickness"] = rounded(p.thickness);
         item["count"] = p.count;
+        item["hash"] = p.hash;
+        item["slots"] = p.slots;
         pieces.push_back(std::move(item));
     }
     json["pieces"] = std::move(pieces);
@@ -1560,6 +1575,8 @@ Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::s
         item["point"] = idOrNull(pl.point);
         item["location"] = Json::array({rounded(pl.location.x), rounded(pl.location.y), rounded(pl.location.z)});
         item["rotation_z_degrees"] = degrees;
+        item["materials"] = pl.materials;
+        item["slots"] = pl.slots;
         placements.push_back(std::move(item));
     }
     json["placements"] = std::move(placements);

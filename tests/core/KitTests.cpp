@@ -314,7 +314,7 @@ TEST_CASE("ids follow the schema pattern, repeat between runs and sort", "[kit]"
     const ModularKit b = kitOf(p);
     REQUIRE(a == b);
 
-    const std::regex pattern("^(Wall|Corner|Opening|Curved)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{6}$");
+    const std::regex pattern("^(Wall|Corner|Opening|Curved)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{12}$");
     std::set<std::string> ids;
     for (const KitPiece& piece : a.pieces) {
         REQUIRE(std::regex_match(piece.id, pattern));
@@ -1209,4 +1209,108 @@ TEST_CASE("the kit leaves slabs, stairs and roofs out and takes the slot names t
         }
     }
     REQUIRE(outside > 0);
+}
+
+TEST_CASE("the layout is version 2 with the full hash, slots and per placement materials", "[kit][schema][contract]") {
+    CHECK(kKitLayoutVersion == 2);
+    CHECK(kKitIdHashDigits == 12);
+    Project p = squareRoom();
+    Opening door = doorOn("w1", 2.0);
+    door.id = "o1";
+    p.plan.floors[0].openings.push_back(door);
+    ModularKit kit = kitOf(p);
+    REQUIRE_FALSE(kit.pieces.empty());
+    for (const KitPiece& piece : kit.pieces) {
+        REQUIRE(piece.hash.size() == 16);
+        const std::string tail = piece.id.substr(piece.id.rfind('_') + 1);
+        CHECK(tail.size() == static_cast<std::size_t>(kKitIdHashDigits));
+        CHECK(piece.hash.rfind(tail, 0) == 0);
+    }
+
+    Json layout = kitLayoutToJson(kit, "Flat", "Flat_Kit.fbx");
+    CHECK(layout["version"] == 2);
+    CHECK(layout["pieces"][0]["hash"] == kit.pieces[0].hash);
+    CHECK(layout["pieces"][0]["slots"].is_array());
+    CHECK(layout["placements"][0]["materials"].is_array());
+    CHECK(layout["placements"][0]["slots"].is_array());
+    CHECK(schemaProblem("kit-layout.schema.json", layout).empty());
+
+    // Slots and materials written by the shared kit work round trip through the form.
+    kit.pieces[0].slots = {"S0", "S1"};
+    for (KitPlacement& placement : kit.placements) {
+        if (placement.piece != kit.pieces[0].id) continue;
+        placement.materials = {"brick_red", ""};
+        placement.slots = {"Wall_Outside", "Wall_Inside"};
+    }
+    layout = kitLayoutToJson(kit, "Flat", "Flat_Kit.fbx");
+    INFO(schemaProblem("kit-layout.schema.json", layout));
+    CHECK(schemaProblem("kit-layout.schema.json", layout).empty());
+    CHECK(layout["pieces"][0]["slots"] == Json::array({"S0", "S1"}));
+    bool found = false;
+    for (const Json& at : layout["placements"]) {
+        if (at["piece"] != kit.pieces[0].id) continue;
+        CHECK(at["materials"] == Json::array({"brick_red", ""}));
+        CHECK(at["slots"] == Json::array({"Wall_Outside", "Wall_Inside"}));
+        found = true;
+    }
+    CHECK(found);
+
+    // An id with the six digit hash of version 1 is refused by version 2 and kept by the version 1 schema.
+    Json bad = layout;
+    bad["pieces"][0]["id"] = "Wall_50x300x20_3f9a07";
+    CHECK_FALSE(schemaProblem("kit-layout.schema.json", bad).empty());
+    Json old = layout;
+    old["version"] = 1;
+    old["pieces"][0]["id"] = "Wall_50x300x20_3f9a07";
+    for (Json& piece : old["pieces"]) {
+        piece.erase("hash");
+        piece.erase("slots");
+    }
+    for (Json& at : old["placements"]) {
+        at.erase("materials");
+        at.erase("slots");
+    }
+    CHECK(schemaProblem("kit-layout.v1.schema.json", old).empty());
+    CHECK_FALSE(schemaProblem("kit-layout.schema.json", old).empty());
+}
+
+TEST_CASE("the kit piece kinds include the floor, ceiling, roof, stair and railing kinds", "[kit][contract]") {
+    CHECK(kAllKitPieceKinds.size() == 9);
+    for (const KitPieceKind kind : kAllKitPieceKinds) {
+        const std::string name(kitPieceKindName(kind));
+        REQUIRE_FALSE(name.empty());
+        const auto back = kitPieceKindFromName(name);
+        REQUIRE(back);
+        CHECK(*back == kind);
+    }
+    CHECK(kitPieceKindName(KitPieceKind::Floor) == "floor");
+    CHECK(kitPieceKindName(KitPieceKind::Ceiling) == "ceiling");
+    CHECK(kitPieceKindName(KitPieceKind::Roof) == "roof");
+    CHECK(kitPieceKindName(KitPieceKind::Stair) == "stair");
+    CHECK(kitPieceKindName(KitPieceKind::Railing) == "railing");
+    CHECK_FALSE(kitPieceKindFromName("tower"));
+
+    ModularKit kit;
+    KitPiece piece;
+    piece.id = "Floor_300x20x300_a1b2c3d4e5f6";
+    piece.hash = "a1b2c3d4e5f60718";
+    piece.mesh = "SM_Kit_" + piece.id;
+    piece.kind = KitPieceKind::Floor;
+    piece.length = 3.0;
+    piece.height = 0.2;
+    piece.thickness = 3.0;
+    piece.count = 1;
+    piece.slots = {"S0"};
+    kit.pieces.push_back(piece);
+    KitPlacement placement;
+    placement.piece = piece.id;
+    placement.floor = "f1";
+    placement.wall = "w1";
+    placement.materials = {"oak"};
+    placement.slots = {"Floor_Top"};
+    kit.placements.push_back(placement);
+    const Json layout = kitLayoutToJson(kit, "Flat", "Flat_Kit.fbx");
+    INFO(schemaProblem("kit-layout.schema.json", layout));
+    CHECK(schemaProblem("kit-layout.schema.json", layout).empty());
+    CHECK(layout["pieces"][0]["kind"] == "floor");
 }
