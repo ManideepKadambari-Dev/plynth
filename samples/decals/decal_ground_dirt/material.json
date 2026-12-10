@@ -1,0 +1,24 @@
+{
+  "format": "plynth-material-source",
+  "version": 1,
+  "id": "decal_ground_dirt",
+  "name": "Ground dirt",
+  "groups": [
+    "decal",
+    "dirt"
+  ],
+  "tags": [
+    "decal",
+    "dirt"
+  ],
+  "class": "other",
+  "tile_size": {
+    "width": 1.6,
+    "height": 0.5
+  },
+  "maps": {
+    "base_color": "decal_ground_dirt_basecolor.png",
+    "opacity": "decal_ground_dirt_opacity.png"
+  },
+  "license": "cc0"
+}

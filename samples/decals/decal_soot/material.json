@@ -1,0 +1,24 @@
+{
+  "format": "plynth-material-source",
+  "version": 1,
+  "id": "decal_soot",
+  "name": "Soot",
+  "groups": [
+    "decal",
+    "dirt"
+  ],
+  "tags": [
+    "decal",
+    "dirt"
+  ],
+  "class": "other",
+  "tile_size": {
+    "width": 0.9,
+    "height": 1.2
+  },
+  "maps": {
+    "base_color": "decal_soot_basecolor.png",
+    "opacity": "decal_soot_opacity.png"
+  },
+  "license": "cc0"
+}
