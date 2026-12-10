@@ -32,7 +32,7 @@ def read_kit(path):
 def run(ctx):
     kit = ctx.params.get("kit")
     path = ctx.state.get("kit_path")
-    if not kit or not ctx.state.get("written") or not path:
+    if not kit or not path:
         return result("skipped", "There is no kit file, so it was not checked.")
     findings = []
     before = snapshot()

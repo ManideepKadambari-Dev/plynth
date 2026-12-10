@@ -640,7 +640,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         finish(true);
         return report;
     }
-    if (!out.written || out.files.empty()) {
+    // A building made only of what the kit covers has no group file left; the kit file is then the output.
+    const bool kitOnly = out.files.empty() && out.kit.has_value() && kitInJob;
+    if ((!out.written || out.files.empty()) && !kitOnly) {
         report.status = fail(ErrorCode::BlenderFailed, "Blender did not write the export files.\nThe log is in " + pathToUtf8(report.logFile));
         finish(true);
         return report;

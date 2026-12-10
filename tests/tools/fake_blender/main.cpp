@@ -706,6 +706,11 @@ Json exportOutput(const Json& params, const std::string& mode)
 
     Json out = Json::object();
     out["written"] = write;
+    // Mode kit_only: the kit covers all the building, so no group file is left, and only the kit is written.
+    if (mode == "kit_only") {
+        out["written"] = false;
+        files = Json::array();
+    }
     out["texture_files"] = textureFiles;
     out["items"] = items;
     out["instances"] = instancesOutput;

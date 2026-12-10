@@ -121,3 +121,13 @@ def will_write(ctx):
     params = ctx.params
     failed = [c for c in ctx.state.get("check_results", []) if c["status"] == "fail"]
     return bool(params["write"]) and (not failed or bool(params["force"]))
+
+
+# Says whether the kit file is written: the profile makes a kit, and either a group file was written or the kit
+# covers part of the building and the job writes. A building made only of what the kit covers has no group file left,
+# and the kit still goes out.
+def kit_will_write(ctx):
+    kit = ctx.params.get("kit")
+    if not kit or not ctx.state["profile"].kit:
+        return False
+    return bool(ctx.state.get("written")) or (bool(kit.get("covers")) and will_write(ctx))

@@ -1,6 +1,6 @@
 import os
 
-from . import Step
+from . import Step, kit_will_write
 from .. import exporters, scene
 from ..exporters import fbx  # noqa: F401
 from ..jobs import WorkerError
@@ -16,7 +16,7 @@ def run(ctx):
     kit = ctx.params.get("kit")
     ctx.state["kit_output"] = None
     ctx.state["kit_path"] = None
-    if not kit or not ctx.state["profile"].kit or not ctx.state.get("written"):
+    if not kit_will_write(ctx):
         return
     objects = ctx.state["kit_objects"]
     target = os.path.join(ctx.params["output_folder"], kit["file"])

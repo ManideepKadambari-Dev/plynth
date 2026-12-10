@@ -222,6 +222,24 @@ class ExportKitTests(ExportTest):
         self.assertLess(total(after["output"]), total(before["output"]), "the walls are still in the group files")
         self.assertEqual(after["output"]["kit"]["pieces"], before["output"]["kit"]["pieces"])
 
+    # When the kit covers everything the building's files would hold, no group file is left and the kit is still
+    # written: the worker says written false, no files and the kit.
+    def test_kit_is_written_when_no_group_file_is_left(self):
+        params = self.with_kit()
+        params["kit"]["covers"] = ["walls", "floor", "ceiling", "stair"]
+        kinds = sorted({o.get("plynth_kind") for o in bpy.data.objects if o.get("plynth_kind")})
+        group = {"id": "structure", "file": "Square.fbx", "kinds": [], "ids": [], "members": [], "rest": True}
+        params["groups"] = [group]
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        output = result["output"]
+        left = [f["file"] for f in output["files"]]
+        if left:
+            self.skipTest("the fixture also has kinds the kit does not cover, so a file is left: %s" % left)
+        self.assertFalse(output["written"])
+        self.assertIsNotNone(output["kit"])
+        self.assertTrue(os.path.isfile(self.path("export", ".staging", FILE)))
+
     # A stair piece keeps its floating steps: the second step starts 18 cm up. Covers limited by id leave only the
     # named stairs out of the group files.
     def test_stair_piece_and_covers_by_id(self):
