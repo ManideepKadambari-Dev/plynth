@@ -15,9 +15,12 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
+#include <QDoubleSpinBox>
+#include <QFileDialog>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStringList>
@@ -291,6 +294,7 @@ void UnrealLinkSection::rebuild()
     addEditorStatus();
     addTargetLine();
     addSwitches();
+    addLooks();
     if (!state_.notice.isEmpty())
         addLine(state_.notice, Tone::Neutral, TextRole::Small, tr("Why Send to Unreal cannot start yet"));
     if (!optionsProblem_.isEmpty())
@@ -552,6 +556,184 @@ void UnrealLinkSection::addSwitches()
         options_.trimSheets || options_.bakeWear)
         more->setFolded(false);
     column_->addWidget(more);
+}
+
+// Adds the looks of the building in a folded section that opens by itself when one is set (issues 245, 253 and
+// 257): the variation of the whole Blueprint or of one placed copy, the cheap glass far away and the fake interiors.
+void UnrealLinkSection::addLooks()
+{
+    const Theme& t = Theme::instance();
+    auto* looks = new InspectorSection(tr("Variation and windows"), this);
+    if (!looksCopy_.empty() && options_.copyVariations.count(looksCopy_) == 0)
+        looksCopy_.clear();
+
+    auto* target = new QComboBox(looks);
+    target->setToolTip(tr("Change the whole Blueprint, which every placed copy shows, or one placed copy in the open "
+                          "Unreal level, found by its label"));
+    target->addItem(tr("Every copy"), QString());
+    for (const auto& [label, variation] : options_.copyVariations) {
+        target->addItem(fromCore(label), fromCore(label));
+        if (label == looksCopy_)
+            target->setCurrentIndex(target->count() - 1);
+    }
+    connect(target, &QComboBox::currentIndexChanged, this, [this, target](int index) {
+        looksCopy_ = index < 0 ? std::string() : target->itemData(index).toString().toStdString();
+        QTimer::singleShot(0, this, &UnrealLinkSection::rebuild);
+    });
+    switches_.append(target);
+    looks->addRow(tr("Changes"), target);
+
+    auto* adding = new QWidget(looks);
+    auto* addLayout = new QHBoxLayout(adding);
+    addLayout->setContentsMargins(0, 0, 0, 0);
+    addLayout->setSpacing(t.gap());
+    auto* copyName = new QLineEdit(adding);
+    copyName->setPlaceholderText(tr("Label of a placed copy"));
+    copyName->setToolTip(tr("The label a placed copy has in the Unreal level, such as %1_2. Its own variation is "
+                            "kept in the level at the next send while that level is open")
+                             .arg(fromCore(plynth::unrealBuildingName(state_.projectName))));
+    auto* addCopy = makeButton(adding, tr("Add copy"), tr("Give this placed copy its own variation"), Role::Secondary);
+    connect(addCopy, &QPushButton::clicked, this, [this, copyName] {
+        const std::string label = copyName->text().trimmed().toStdString();
+        if (label.empty() || label.size() > 255)
+            return;
+        looksCopy_ = label;
+        const plynth::EngineVariation start = options_.variation;
+        saveLink([label, start](plynth::EngineLinkOptions& link) { link.copyVariations.emplace(label, start); });
+    });
+    addLayout->addWidget(copyName, 1);
+    addLayout->addWidget(addCopy);
+    if (!looksCopy_.empty()) {
+        auto* forget = makeButton(adding, tr("Forget copy"), tr("The copy shows the Blueprint's variation again"),
+                                  Role::Secondary);
+        const std::string label = looksCopy_;
+        connect(forget, &QPushButton::clicked, this, [this, label] {
+            looksCopy_.clear();
+            saveLink([label](plynth::EngineLinkOptions& link) { link.copyVariations.erase(label); });
+        });
+        addLayout->addWidget(forget);
+        switches_.append(forget);
+    }
+    switches_.append(copyName);
+    switches_.append(addCopy);
+    looks->addWide(adding);
+
+    const plynth::EngineVariation shown =
+        looksCopy_.empty() ? options_.variation : options_.copyVariations.at(looksCopy_);
+    const std::string copy = looksCopy_;
+    // Stores one change of the variation shown, for the Blueprint or the chosen copy.
+    const auto store = [this, copy](std::function<void(plynth::EngineVariation&)> change) {
+        saveLink([copy, change](plynth::EngineLinkOptions& link) {
+            change(copy.empty() ? link.variation : link.copyVariations[copy]);
+        });
+    };
+    const auto number = [&](double value, double top, double step, const QString& tip) {
+        auto* box = new QDoubleSpinBox(looks);
+        box->setDecimals(2);
+        box->setRange(0.0, top);
+        box->setSingleStep(step);
+        box->setValue(value);
+        box->setFont(t.font(TextRole::Mono));
+        box->setStyle(t.controlStyle());
+        box->setToolTip(tip);
+        switches_.append(box);
+        return box;
+    };
+    auto* tintRow = new QWidget(looks);
+    auto* tintLayout = new QHBoxLayout(tintRow);
+    tintLayout->setContentsMargins(0, 0, 0, 0);
+    tintLayout->setSpacing(t.gap());
+    const QStringList parts = {tr("red"), tr("green"), tr("blue")};
+    for (int i = 0; i < 3; ++i) {
+        auto* box = number(shown.tint[static_cast<std::size_t>(i)], plynth::kEngineTintLimit, 0.05,
+                           tr("How much of the %1 of every colour shows: 1 changes nothing").arg(parts[i]));
+        connect(box, &QDoubleSpinBox::editingFinished, this, [store, box, i] {
+            const double value = box->value();
+            store([i, value](plynth::EngineVariation& v) { v.tint[static_cast<std::size_t>(i)] = value; });
+        });
+        tintLayout->addWidget(box, 1);
+    }
+    looks->addRow(tr("Tint"), tintRow);
+    const auto unitRow = [&](const QString& label, double value, const QString& tip, double plynth::EngineVariation::*field) {
+        auto* box = number(value, 1.0, 0.05, tip);
+        connect(box, &QDoubleSpinBox::editingFinished, this, [store, box, field] {
+            const double now = box->value();
+            store([field, now](plynth::EngineVariation& v) { v.*field = now; });
+        });
+        looks->addRow(label, box);
+    };
+    unitRow(tr("Wear"), shown.wear, tr("Worn edges, from 0 (none) to 1. With Wear from the building's shape on, it goes "
+                                       "on the real edges"), &plynth::EngineVariation::wear);
+    unitRow(tr("Dirt"), shown.dirt, tr("Dirt, from 0 (none) to 1. With Wear from the building's shape on, it gathers in "
+                                       "the real corners"), &plynth::EngineVariation::dirt);
+    unitRow(tr("Random"), shown.random, tr("How much each placed copy varies by where it stands, from 0 to 1, so copies "
+                                           "placed by hand or by PCG do not look the same"),
+            &plynth::EngineVariation::random);
+
+    auto* farBox = new QCheckBox(tr("Cheap glass far away"), looks);
+    t.setText(farBox, TextRole::Body);
+    farBox->setChecked(options_.farGlassDistance > 0.0);
+    farBox->setToolTip(tr("From the distance below on, windows show an opaque glass that costs far less to draw. Up "
+                          "close they keep their see-through glass. Off keeps see-through glass at every distance"));
+    connect(farBox, &QCheckBox::clicked, this, [this](bool on) {
+        saveLink([on](plynth::EngineLinkOptions& link) { link.farGlassDistance = on ? plynth::kDefaultFarGlassDistance : 0.0; });
+    }, Qt::QueuedConnection);
+    switches_.append(farBox);
+    looks->addWide(farBox);
+    auto* distance = number(options_.farGlassDistance > 0.0 ? options_.farGlassDistance : plynth::kDefaultFarGlassDistance,
+                            100000.0, 5.0, tr("The distance in metres from which the opaque glass shows"));
+    distance->setDecimals(1);
+    distance->setMinimum(1.0);
+    distance->setSuffix(tr(" m"));
+    distance->setEnabled(options_.farGlassDistance > 0.0);
+    connect(distance, &QDoubleSpinBox::editingFinished, this, [this, distance] {
+        if (options_.farGlassDistance <= 0.0)
+            return;
+        const double value = distance->value();
+        saveLink([value](plynth::EngineLinkOptions& link) { link.farGlassDistance = value; });
+    });
+    looks->addRow(tr("From"), distance);
+
+    auto* interiors = new QCheckBox(tr("Fake interiors"), looks);
+    t.setText(interiors, TextRole::Body);
+    interiors->setChecked(options_.fakeInteriors);
+    interiors->setToolTip(tr("The windows show pictures of rooms that move with the view instead of glass, for a "
+                             "building nobody goes into. Its real rooms are still sent"));
+    connect(interiors, &QCheckBox::clicked, this, [this](bool on) {
+        saveLink([on](plynth::EngineLinkOptions& link) { link.fakeInteriors = on; });
+    }, Qt::QueuedConnection);
+    switches_.append(interiors);
+    looks->addWide(interiors);
+    auto* source = new QComboBox(looks);
+    source->addItem(tr("The building's own rooms"));
+    source->addItem(options_.interiorsFolder.empty() ? tr("A folder of pictures...")
+                                                     : tr("Folder %1").arg(fromCore(options_.interiorsFolder)));
+    source->setCurrentIndex(options_.interiorsFolder.empty() ? 0 : 1);
+    source->setToolTip(tr("Where the room pictures come from: renders of the largest rooms of this building, or PNG "
+                          "or JPEG pictures from a folder of your library"));
+    source->setEnabled(options_.fakeInteriors);
+    connect(source, &QComboBox::activated, this, [this](int index) {
+        if (index == 0) {
+            saveLink([](plynth::EngineLinkOptions& link) { link.interiorsFolder.clear(); });
+            return;
+        }
+        const QString folder = QFileDialog::getExistingDirectory(this, tr("Folder of room pictures"),
+                                                                 fromCore(options_.interiorsFolder));
+        if (folder.isEmpty()) {
+            QTimer::singleShot(0, this, &UnrealLinkSection::rebuild);
+            return;
+        }
+        const std::string chosen = QDir::fromNativeSeparators(folder).toStdString();
+        saveLink([chosen](plynth::EngineLinkOptions& link) { link.interiorsFolder = chosen; });
+    });
+    switches_.append(source);
+    looks->addRow(tr("Pictures"), source);
+
+    looks->setAdvanced(true);
+    if (options_.variation != plynth::EngineVariation{} || !options_.copyVariations.empty() ||
+        options_.farGlassDistance > 0.0 || options_.fakeInteriors)
+        looks->setFolded(false);
+    column_->addWidget(looks);
 }
 
 // Makes a button with a style role. The caller puts it in its row.

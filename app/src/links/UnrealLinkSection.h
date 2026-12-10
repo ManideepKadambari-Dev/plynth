@@ -102,6 +102,7 @@ private:
     void addEditorStatus();
     void addTargetLine();
     void addSwitches();
+    void addLooks();
     void addButtons();
     void addLastSend();
     QLabel* addLine(const QString& text, Tone tone, TextRole role, const QString& tip);
@@ -153,6 +154,7 @@ private:
     QPointer<QPushButton> anywayButton_;
     QPointer<QPushButton> unlinkButton_;
     QPointer<QComboBox> picker_;
+    std::string looksCopy_;              // the placed copy the variation rows change; empty is the whole Blueprint
 };
 
 }
