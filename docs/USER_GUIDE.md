@@ -2142,14 +2142,15 @@ The modular kit is not part of the plain export. It belongs to the Unreal Engine
 
 Instead of one large mesh of walls, the kit gives you the few unique wall pieces the building is made of, each once, and a layout file that says where each copy goes. The kit needs the library, because the placements use the same material slot names as the building. A plan with no walls gives no kit.
 
-**What a piece is.** A piece is a short stretch of wall, cut so it can be used again. There are four kinds:
+**What a piece is.** A piece is a short stretch of wall, cut so it can be used again, or a tile of floor or ceiling. There are six kinds:
 
 - **Wall**: a straight stretch with nothing in it.
 - **Opening**: a stretch that holds a door or a window, with the hole cut and the door or window in it.
 - **Corner**: where walls meet, such as an L corner, a T junction or a cross. It has a cut face on each arm.
 - **Curved**: one piece for each curved wall.
+- **Floor** and **Ceiling**: the floor and the ceiling of every room, cut on the project's grid. A cell inside a room is one whole square tile, the same piece everywhere and in every building with that grid. A cell at a wall or at a stair hole is the part of the cell the room covers. A tile is a flat slab 2 cm thick with one slot, `S0`, so each room's floor material goes on its placements.
 
-Floors, ceilings, thresholds, slabs, stairs, roofs and furniture are not in the kit.
+Thresholds, slabs, stairs, roofs, railings and furniture are not in the kit yet.
 
 **How the walls are cut.** Each wall is cut on the project's grid (the grid size in the inspector, 0.5 m at first). Plynth finds the places where walls meet and keeps them for the corner pieces. Between them it cuts the wall at every whole multiple of the grid, counted from the wall's lower end (the end with the smaller X, then the smaller Y, on the plan's world axes), not from where you started drawing. A door or window is never cut through. If a grid line would fall inside an opening, that cut is dropped, so the opening sits inside one piece. Grid cuts that would leave a sliver under 5 cm are dropped, but a stretch between two junctions can still be shorter than that. A plain square room with 4 m walls, 0.2 m thick, on a 0.5 m grid gives one corner piece used four times and two wall pieces, 0.5 m and 0.4 m long, used between the corners.
 
@@ -2182,6 +2183,7 @@ The more pieces two buildings share, the less there is to import, store and draw
 - **Standard heights and thicknesses.** Pick a few ceiling heights and wall thicknesses and keep to them. A wall 0.20 m thick and 3.0 m high in every building is one set of pieces. A wall 0.21 m thick is another.
 - **A few window and door sizes.** Openings are part of the piece, so a window of a size that appears in many walls makes one piece for all of them. Set the sizes once with `plynth project set --door-width` and the other size options, and keep to them.
 - **Straight walls on the grid.** Corners and straight stretches repeat. Curved walls are always their own pieces.
+- **Rooms on the grid.** A room whose walls sit on the grid is mostly whole floor tiles. A room that is off the grid, or has odd corners, makes many different edge tiles.
 
 Materials do not matter for reuse, so you can paint the same plan in as many ways as you like.
 
