@@ -502,9 +502,10 @@ def interior_color(g):
                         transform_type=ue.enum_value("MaterialPositionTransformSource", "TRANSFORMPOSSOURCE_LOCAL"))
     normal = to_local(g, g.node(unreal.MaterialExpressionVertexNormalWS))
     camera = to_local(g, g.node(unreal.MaterialExpressionCameraVectorWS))
+    grid = g.math(unreal.MaterialExpressionAppendVector, g.vector("InteriorGrid"), g.vector("InteriorGrid"), "RGB", "A")
     return code(g, INTERIOR_CODE, [("Atlas", atlas, ""), ("Pos", position, ""), ("Nrm", normal, ""),
                                    ("Cam", camera, ""), ("Room", g.vector("InteriorRoomSize"), "RGB"),
-                                   ("Grid", g.vector("InteriorGrid"), ""), ("Seed", copy_seed(g), "")],
+                                   ("Grid", grid, ""), ("Seed", copy_seed(g), "")],
                 "CMOT_FLOAT3", "Plynth interior")
 
 
