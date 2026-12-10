@@ -101,6 +101,14 @@ class Context:
     def send_parts(self):
         return self.send() in ("all", "parts")
 
+    # Returns False when the job's changed section says an item is the same as at the last good send, True when it
+    # changed, is not listed or the job has no such section (issue 241). kind is meshes, materials or textures.
+    def changed(self, kind, name):
+        found = self.job.get("changed")
+        if not isinstance(found, dict) or found.get("everything", True):
+            return True
+        return bool(found.get(kind, {}).get(name, True))
+
     # Returns the materials file key a slot name shows. A part slot the file does not list, such as Glass_o3, shows
     # what its shorter base name (Glass) shows.
     def slot_key(self, name):

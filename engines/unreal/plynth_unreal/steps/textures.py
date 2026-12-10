@@ -6,7 +6,14 @@ from ..errors import LinkError
 from ..registry import step
 
 
-# Imports each texture of the materials file into Textures/ with the compression and sRGB of its channel.
+# Returns a texture's name in the job's changed section: its file inside Textures/.
+def texture_key(relative):
+    relative = relative.replace("\\", "/")
+    return relative[len("Textures/"):] if relative.startswith("Textures/") else relative
+
+
+# Imports each texture of the materials file into Textures/ with the compression and sRGB of its channel. A texture
+# the job's changed section says is the same as at the last send is left as it is when it is there.
 @step("textures", 50, "material_failed", applies=lambda ctx: ctx.pack and ctx.job["library"] is None)
 def run(ctx):
     if ctx.texture_list:
@@ -16,8 +23,11 @@ def run(ctx):
         if not os.path.isfile(filename):
             raise LinkError("material_failed", "The texture file %s is missing." % filename)
         path = ctx.textures_folder + "/" + texture["asset"]
-        source_hash = file_hash(filename, texture["channel"], texture["srgb"])
         asset = ue.load(path)
+        if asset is not None and not ctx.changed("textures", texture_key(texture["file"])):
+            ctx.claim(asset, path, "unchanged")
+            continue
+        source_hash = file_hash(filename, texture["channel"], texture["srgb"])
         if ctx.unchanged(asset, source_hash):
             ctx.claim(asset, path, "unchanged")
             continue
