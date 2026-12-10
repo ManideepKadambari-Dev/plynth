@@ -465,11 +465,9 @@ TEST_CASE("K guard, the hash of these tests is the published FNV-1a", "[core][ed
 
 TEST_CASE("K kit ids are the published FNV-1a of the pieces' text", "[core][edges][m11export]") {
     // The text of each piece by Kit.h rules 9 and 10, worked out by hand: millimetres in the stored frame.
-    const std::string startText = "0|S3000,Wall_Top,{-100,-100,Exterior_Wall,,0,1;500,-100,Wall_Top,,0,0;"
-                                  "500,100,Exterior_Wall,,0,1;-100,100,Wall_Top,,1,0;}";
-    const std::string endText = "0|S3000,Wall_Top,{0,-100,Exterior_Wall,,0,1;600,-100,Wall_Top,,0,0;"
-                                "600,100,Exterior_Wall,,0,1;0,100,Wall_Top,,1,0;}";
-    const std::set<std::string> expected{"Wall_60x300x20_de43a2", "Wall_60x300x20_cd9de9"};
+    const std::string startText = "0|S3000{-100,-100,0,1;500,-100,0,0;500,100,0,1;-100,100,1,0;}";
+    const std::string endText = "0|S3000{0,-100,0,1;600,-100,0,0;600,100,0,1;0,100,1,0;}";
+    const std::set<std::string> expected{"Wall_60x300x20_659173777618", "Wall_60x300x20_b587d5dc1c05"};
     const std::set<std::string> fromText{"Wall_60x300x20_" + standardHash(startText).substr(0, kKitIdHashDigits),
                                          "Wall_60x300x20_" + standardHash(endText).substr(0, kKitIdHashDigits)};
     REQUIRE(expected == fromText);
@@ -486,11 +484,9 @@ TEST_CASE("K kit ids are the published FNV-1a of the pieces' text", "[core][edge
 }
 
 TEST_CASE("K kit ids of a thicker and lower wall use the same hash", "[core][edges][m11export]") {
-    const std::string startText = "0|S2500,Wall_Top,{-150,-150,Exterior_Wall,,0,1;500,-150,Wall_Top,,0,0;"
-                                  "500,150,Exterior_Wall,,0,1;-150,150,Wall_Top,,1,0;}";
-    const std::string endText = "0|S2500,Wall_Top,{0,-150,Exterior_Wall,,0,1;650,-150,Wall_Top,,0,0;"
-                                "650,150,Exterior_Wall,,0,1;0,150,Wall_Top,,1,0;}";
-    const std::set<std::string> expected{"Wall_65x250x30_1f807a", "Wall_65x250x30_0eaa1b"};
+    const std::string startText = "0|S2500{-150,-150,0,1;500,-150,0,0;500,150,0,1;-150,150,1,0;}";
+    const std::string endText = "0|S2500{0,-150,0,1;650,-150,0,0;650,150,0,1;0,150,1,0;}";
+    const std::set<std::string> expected{"Wall_65x250x30_9fc8c118cb4c", "Wall_65x250x30_7f6dcdadd9a9"};
     const std::set<std::string> fromText{"Wall_65x250x30_" + standardHash(startText).substr(0, kKitIdHashDigits),
                                          "Wall_65x250x30_" + standardHash(endText).substr(0, kKitIdHashDigits)};
     REQUIRE(expected == fromText);

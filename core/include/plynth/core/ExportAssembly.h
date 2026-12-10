@@ -10,6 +10,7 @@
 
 #include <array>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -135,6 +136,8 @@ struct AssemblyComponent {
     std::array<double, 3> color{1.0, 1.0, 1.0};
     double radius = 0.0;               // metres
     bool castShadows = true;
+    std::array<double, 2> rectSize{0.5, 0.5};   // Rect: width and height in metres ("rect_size")
+    std::array<double, 2> coneAngles{20.0, 40.0}; // Spot: inner and outer cone half angles in degrees ("cone_angles")
     std::string fixture;               // the plan item id of the fixture the light belongs to, or empty
 
     // Spline.
@@ -164,9 +167,30 @@ struct ExportAssembly {
     bool operator==(const ExportAssembly&) const = default;
 };
 
-// Works out the assembly of an export from its report, the kit and the project. This is the declaration the shared
-// contracts stream makes; the stream that writes the fewer-meshes work fills it. Until then it returns an assembly
-// that holds only the building name and the "Plynth.Building" tag.
+// Works out the assembly of an export from its report (the meshes it wrote with their hashes, slot names and
+// collision, the materials file, the parts, instances and openings files, the written textures), the kit and the
+// project, which must hold the plan the export was built from. Meshes are listed by role:
+//   shell    every mesh of every group file that is not a parts file, id "shell_<mesh name without SM_>", folder
+//            "Meshes/Shell", one "Shell_<suffix>" mesh component each (the suffix is the mesh name without SM_ and the
+//            building's name, "Main" when nothing is left), group "shell"
+//   part     a Plynth-made part model written once (a record with a "model" object in the parts file), id
+//            "part_<kind>_<hash6>", folder "Meshes/Parts"; one component "Part_<hash6>_0", a mesh component for a
+//            single copy and an instanced one for several, group "props", tags "Plynth.Part" and "Part.Kind:<kind>"
+//   library  a library asset and variant the parts file places, id "library:<asset>[:<variant>]". Its "file" is not a
+//            file of the export (it reads "Library/<mesh>.fbx"): the engine finds the mesh through the library
+//            manifest by the component's tags "Library.Asset:<asset>" and "Library.Variant:<variant>". One instanced
+//            component "Lib_<asset>_<variant or 0>", group "props", tag "Plynth.Library"
+//   opening  the door leaves and window sashes that swing, id "opening_<mesh>", folder "Meshes/Openings"; one door or
+//            window component each, "Door_<opening>" or "Window_<opening>", group "openings", transform at the hinge
+//   kit      every piece of the kit, id "kit:<piece id>", folder "Kit/<Kind>"; Kit_<piece id>_<m> instanced
+//            components only when ExportKitReport::replacesWalls says the shell no longer holds the walls the kit
+//            covers (placing them before would draw every wall twice)
+// Light components come from the plan's light markers (point), light strips (rect, "rect_size" = piece length by strip width) and downlights (spot, "cone_angles" = inner and outer half angles, the inner half the outer), a
+// Footprint spline from the ground floor's slab outline and a FrontDoor marker from its first door with outside on
+// one side. Transforms are in the building's frame: "rotation_z_degrees" is the yaw and "rotation" [roll, pitch, yaw]
+// in degrees of R = Rz * Ry * Rx, so a light or marker looks along +X turned by it. Everything is "changed" until
+// the engine link applies the sent record (EngineSync.h applyChangesToAssembly). Ids and names come from the plan ids, mesh names and hashes, so two exports of an
+// unchanged building give the same assembly, and a hash changes only when a mesh's data does.
 ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* kit, const Project& project);
 
 // The assembly in the form of schema/export-assembly.schema.json. Numbers are rounded to a micrometre.

@@ -178,6 +178,7 @@ ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportW
     report.far = output.far;
     report.hiddenTrianglesRemoved = output.hiddenTrianglesRemoved;
     if (output.sheets) report.sheets = *output.sheets;
+    report.noCollision = output.noCollision;
     return report;
 }
 
@@ -326,6 +327,7 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
                                  {"distance", report.far->distance}};
     }
     if (!report.sheets.is_null()) json["sheets"] = report.sheets;
+    if (!report.noCollision.empty()) json["no_collision"] = report.noCollision;
     return json;
 }
 
@@ -470,6 +472,13 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
         if (json.contains("sheets")) {
             if (!json["sheets"].is_object()) throw std::string("/budget/sheets");
             report.sheets = json["sheets"];
+        }
+        if (json.contains("no_collision")) {
+            if (!json["no_collision"].is_array()) return bad("/budget/no_collision");
+            for (const Json& name : json["no_collision"]) {
+                if (!name.is_string()) return bad("/budget/no_collision");
+                report.noCollision.push_back(name.get<std::string>());
+            }
         }
         return report;
     } catch (const std::string& where) {

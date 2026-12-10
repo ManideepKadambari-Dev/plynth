@@ -155,8 +155,8 @@ def run(ctx):
 
 
 # Writes the parts file beside the group files, when the job asks for parts apart and the files were written:
-# every library placement in the form of the instances file, with the library asset of each mesh. Fills the
-# job output "parts".
+# every library placement in the form of the instances file, with the library asset of each mesh, then every part model
+# (a Plynth-made part written once, "model" on its record) with its placements. Fills the job output "parts".
 def write(ctx):
     if not parts_apart(ctx) or not will_write(ctx) or not ctx.state.get("written"):
         return
@@ -165,7 +165,7 @@ def write(ctx):
         return
     stem = file_name[:-len(PARTS_SUFFIX)]
     fbx = next((f["file"] for f in ctx.state["written_files"] if f.get("role") == "parts"), stem + "_Parts.fbx")
-    records = ctx.state["part_records"]
+    records = ctx.state["part_records"] + ctx.state.get("part_model_records", [])
     document = {"format": "plynth-export-instances", "version": 1, "building": stem, "file": fbx, "frame": FRAME,
                 "meshes": records}
     target = os.path.join(ctx.params["output_folder"], file_name)
@@ -174,7 +174,7 @@ def write(ctx):
         json.dump(document, handle, indent=2)
         handle.write("\n")
     variants = ctx.state.get("part_variants", {})
-    seen = sorted({(r["asset"], r["library"]["variant"]) for r in records})
+    seen = sorted({(r["asset"], r["library"]["variant"]) for r in records if "library" in r})
     ctx.state["parts_output"] = {"file": file_name, "placements": sum(len(r["placements"]) for r in records),
                                  "meshes": ctx.state.get("part_performance", []),
                                  "assets": [{"asset": a, "variant": v,

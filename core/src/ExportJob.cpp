@@ -113,6 +113,19 @@ ExportMeshOutput readMesh(const Json& object, const std::string& where)
         }
     }
     if (object.contains("hash")) mesh.hash = text(object, "hash", where);
+    if (object.contains("slot_names")) {
+        const Json& names = list(object, "slot_names", where);
+        for (const Json& name : names) {
+            if (!name.is_string()) throw Problem{where + "/slot_names", "Must be a list of text."};
+            mesh.slotNames.push_back(name.get<std::string>());
+        }
+    }
+    if (object.contains("collision")) {
+        mesh.collision = text(object, "collision", where);
+        if (mesh.collision != "ucx" && mesh.collision != "box" && mesh.collision != "convex" && mesh.collision != "none") {
+            throw Problem{where + "/collision", "Must be ucx, box, convex or none."};
+        }
+    }
     return mesh;
 }
 
@@ -799,6 +812,13 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             Status weightStatus;
             out.weight = exportWeightFromJson(output["weight"], weightStatus);
             if (!weightStatus.ok()) throw Problem{"/output/weight" + weightStatus.where, weightStatus.message};
+        }
+        if (output.contains("no_collision")) {
+            const Json& names = list(output, "no_collision", "/output");
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                if (!names[i].is_string()) throw Problem{"/output/no_collision/" + std::to_string(i), "Must be text."};
+                out.noCollision.push_back(names[i].get<std::string>());
+            }
         }
         if (output.contains("texture_names")) {
             const Json& names = output["texture_names"];

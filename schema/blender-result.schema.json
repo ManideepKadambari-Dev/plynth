@@ -430,7 +430,9 @@
               "slots": { "type": "integer", "minimum": 0 },
               "triangles": { "type": "integer", "minimum": 0 },
               "translucent": { "type": "boolean" },
-              "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" }
+              "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+              "slot_names": { "description": "Unreal 2.0: the material slot names in slot order. Missing means not reported.", "type": "array", "items": { "type": "string" } },
+              "collision": { "description": "Unreal 2.0: the simple collision the mesh carries. Missing means not reported.", "enum": ["ucx", "box", "convex", "none"] }
             }
           }
         },
@@ -492,7 +494,9 @@
         "floor": { "description": "The floor the mesh is on: the id of the collection it was built in. Empty for a mesh that joins several floors (floor_triangles says how many triangles each gave) or one built outside any floor. Missing in a result from before the performance report.", "type": "string" },
         "floor_triangles": { "description": "Only on a mesh joined from several floors: the triangles each floor gave it, by floor id.", "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
         "materials": { "description": "The names of the material slots of the mesh, sorted, each once. Core finds the textures of each floor from them.", "type": "array", "items": { "type": "string" } },
-        "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" }
+        "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "slot_names": { "description": "Unreal 2.0: the material slot names in slot order. Missing means not reported.", "type": "array", "items": { "type": "string" } },
+        "collision": { "description": "Unreal 2.0: the simple collision the mesh carries. Missing means not reported.", "enum": ["ucx", "box", "convex", "none"] }
       }
     },
     "qualityCheck": {
@@ -741,6 +745,7 @@
             "bake_wear": { "type": "object" }
           }
         },
+        "no_collision": { "description": "Issue 248: part models and meshes left without collision because they are tiny props or are walked through, sorted. Missing means none.", "type": "array", "items": { "type": "string" } },
         "weight": {
           "description": "Issue 182: what the export costs an engine, before and after the lossless cuts (core/include/plynth/core/ExportBudgetReport.h). Core adds file_bytes. Missing means not measured.",
           "type": "object",

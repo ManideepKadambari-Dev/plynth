@@ -42,7 +42,7 @@
           "thickness": { "description": "Metres along the piece's Y.", "type": "number", "minimum": 0 },
           "count": { "description": "How many placements use it.", "type": "integer", "minimum": 1 },
           "hash": { "description": "All 16 hex digits of the hash the id's 12 digits come from. The engine side keeps them on the asset and refuses a same name with another hash. Empty for a piece made by hand.", "type": "string", "pattern": "^([0-9a-f]{16})?$" },
-          "slots": { "description": "The generic slot names S0, S1, ... of the piece's faces, in the order of its canonical text. Empty until the shared kit fills them.", "type": "array", "items": { "type": "string", "pattern": "^S[0-9]+$" } }
+          "slots": { "description": "The generic slot names S0, S1, ... of the piece's faces, in the order of its canonical text.", "type": "array", "items": { "type": "string", "pattern": "^S[0-9]+$" } }
         }
       }
     },
@@ -60,7 +60,7 @@
           "point": { "description": "The plan point at a corner's origin; null otherwise.", "oneOf": [{ "$ref": "#/definitions/planId" }, { "type": "null" }] },
           "location": { "description": "Where the piece's origin goes. Use it as it is: it cannot be worked out from the wall's ends.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
           "rotation_z_degrees": { "description": "The turn of the piece's X from world X. Use it as it is: it can be half a turn from the wall's own direction.", "type": "number", "minimum": 0, "exclusiveMaximum": 360 },
-          "materials": { "description": "Per generic slot of the piece: the catalog material id on it, empty text for the neutral look. As long as the piece's slots, or empty before they are filled.", "type": "array", "items": { "type": "string" } },
+          "materials": { "description": "Per generic slot of the piece: the catalog material id on it, empty text for the neutral look. As long as the piece's slots.", "type": "array", "items": { "type": "string" } },
           "slots": { "description": "Per generic slot: the build slot name it came from, for example Wall_Outside. Same length as materials.", "type": "array", "items": { "type": "string" } }
         }
       }

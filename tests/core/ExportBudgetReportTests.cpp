@@ -205,6 +205,29 @@ TEST_CASE("budget: every warning names its thing and the check is never a failur
     REQUIRE(budgetCheck(measureExportBudget(tiny, out, &materials), shaping).status == QualityStatus::Warning);
 }
 
+TEST_CASE("budget: the meshes without collision are listed and round trip", "[core][export][budget][schema]") {
+    const ExportMaterialSet materials = materialSet(5, 2);
+    ExportWorkerOutput out = workerOutput();
+    const ExportBudgetReport none = measureExportBudget(ExportBudget{}, out, &materials);
+    REQUIRE(none.noCollision.empty());
+    REQUIRE_FALSE(exportBudgetToJson(none).contains("no_collision"));
+
+    out.noCollision = {"SM_Flat_Cup_cccccc", "SM_Flat_Door_dddddd"};
+    const ExportBudgetReport r = measureExportBudget(ExportBudget{}, out, &materials);
+    REQUIRE(r.noCollision == out.noCollision);
+    const Json json = exportBudgetToJson(r);
+    REQUIRE(json["no_collision"] == Json::array({"SM_Flat_Cup_cccccc", "SM_Flat_Door_dddddd"}));
+    Status status;
+    const std::optional<ExportBudgetReport> back = exportBudgetFromJson(json, status);
+    plynth::test::requireOk(status);
+    REQUIRE(back);
+    REQUIRE(*back == r);
+    Json broken = json;
+    broken["no_collision"] = "none";
+    REQUIRE_FALSE(exportBudgetFromJson(broken, status));
+    REQUIRE(status.code == ErrorCode::BadFile);
+}
+
 TEST_CASE("budget: the report form round trips and validates", "[core][export][budget][schema]") {
     const ExportMaterialSet materials = materialSet(5, 2);
     const ExportBudgetReport r = measureExportBudget(ExportBudget{}, workerOutput(), &materials);

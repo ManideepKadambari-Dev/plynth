@@ -85,6 +85,8 @@ A plan is built in this order, because each step needs the one before it. The co
 12. Unreal Engine, only when the user asks for it and Unreal is open with Python remote execution on: `plynth link unreal send` the first time, then `plynth link unreal sync` after each build. A sync sends only what changed, so it takes seconds. `plynth link unreal set --send shell,openings,props` picks the parts to deliver and `--auto-sync on` syncs after every build. The answer's `sync` and `timing` say what changed and where the time went.
 13. `plynth session end`
 
+After `plynth link unreal send`, read `export.assembly_file` in the answer: it names the file that lists the whole building as components with a hash for every mesh, material and texture, and `export.budget.no_collision` lists the meshes left without collision (tiny props, doors and windows). Use them to say what was sent. Do not open the Unreal project to find out.
+
 ## The render and check loop
 
 The assistant cannot see the app, so it checks its work with pictures.

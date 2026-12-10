@@ -2172,7 +2172,7 @@ A refused edit shows its reason in amber under the list. Group edits are export 
 
 The modular kit is not part of the plain export. It belongs to the Unreal Engine link (see "Unreal Engine link"), which sends the kit with the building. The switch is **Send as modular kit** in the Unreal Engine section of the Export page. It is on for every project unless you turn it off. From the command line the switch is `plynth export kit on` or `off`, and it is saved under `links.unreal` in `export-options.json`. Plain export (FBX and glTF) never writes the kit files and always writes the full building. The rest of this section describes what the kit is.
 
-Instead of one large mesh of walls, the kit gives you the few unique wall pieces the building is made of, each once, and a layout file that says where each copy goes. The kit needs the library, because its pieces use the same material slot names as the building. A plan with no walls gives no kit.
+Instead of one large mesh of walls, the kit gives you the few unique wall pieces the building is made of, each once, and a layout file that says where each copy goes. The kit needs the library, because the placements use the same material slot names as the building. A plan with no walls gives no kit.
 
 **What a piece is.** A piece is a short stretch of wall, cut so it can be used again. There are four kinds:
 
@@ -2185,15 +2185,17 @@ Floors, ceilings, thresholds, slabs, stairs, roofs and furniture are not in the 
 
 **How the walls are cut.** Each wall is cut on the project's grid (the grid size in the inspector, 0.5 m at first). Plynth finds the places where walls meet and keeps them for the corner pieces. Between them it cuts the wall at every whole multiple of the grid, counted from the wall's lower end (the end with the smaller X, then the smaller Y, on the plan's world axes), not from where you started drawing. A door or window is never cut through. If a grid line would fall inside an opening, that cut is dropped, so the opening sits inside one piece. Grid cuts that would leave a sliver under 5 cm are dropped, but a stretch between two junctions can still be shorter than that. A plain square room with 4 m walls, 0.2 m thick, on a 0.5 m grid gives one corner piece used four times and two wall pieces, 0.5 m and 0.4 m long, used between the corners.
 
-**The same piece is made once.** Two pieces are the same when their shape, materials, openings and heights match within a millimetre. A wall drawn from right to left gives the same piece as one drawn from left to right, and a corner matches when turned. A piece used many times is one mesh in the kit and many placements in the layout.
+**The same piece is made once.** Two pieces are the same when their shape, openings and heights match within a millimetre. Materials are not part of that: the same wall in brick in one place and in plaster in another is one piece with two material sets. A wall drawn from right to left gives the same piece as one drawn from left to right, and a corner matches when turned. A piece used many times is one mesh in the kit and many placements in the layout.
 
-**Names.** A piece is called `<Kind>_<length>x<height>x<thickness>_<hash>`, with the sizes in whole centimetres, for example `Wall_50x300x20_a1b2c3` (an example, not a real hash). In the Unreal Engine link the mesh is `SM_Kit_` followed by that name, and its collision meshes are `UCX_SM_Kit_<name>_<number>`. The hash comes from the piece's shape, so a piece keeps its name from one send to the next while it does not change.
+**Slots and materials.** A piece has generic material slots named `S0`, `S1` and so on. `S0` is for the tops, the ends and the cut faces. Every other face of the wall, every opening's reveal and every part of a door or window gets a slot of its own, so any face can have its own material. The piece itself holds no material. Each placement in the layout lists what goes on each slot of its piece: `slots` has the name of the building's material slot and `materials` the catalog material (empty text for the neutral look). The engine puts these on the placed piece, so the mesh is shared and only the placement says brick or plaster. Placements of one piece with the same slots and materials are one material set.
+
+**Names.** A piece is called `<Kind>_<length>x<height>x<thickness>_<hash>`, with the sizes in whole centimetres and the hash 12 hex digits long, for example `Wall_50x300x20_a1b2c3d4e5f6` (an example, not a real hash). In the Unreal Engine link the mesh is `SM_Kit_` followed by that name, and its collision meshes are `UCX_SM_Kit_<name>_<number>`. The hash comes from the piece's shape alone, so a piece keeps its name from one send to the next while it does not change, and the same wall in two projects has the same name. The layout also lists each piece's full 16 digit `hash`.
 
 **Cut faces are not rounded.** The building's wall edges are slightly rounded (bevelled). The faces where one piece is cut from the next are left sharp, so two pieces placed side by side meet with no groove.
 
 **Each piece has its own origin.** In the kit FBX every piece sits at its own origin, so they overlap in the file. Import it with **Combine Meshes** off, and each piece becomes its own static mesh. A wall, opening or curved piece has its origin at floor level at one end of the piece, with X along it. Which end depends on the piece's shape and not on the way the wall was drawn, so always place pieces by the layout's `location` and `rotation_z_degrees`. A corner has its origin at the plan point where its walls meet. Its X runs along one of those walls.
 
-**The layout file.** `<Name>_Kit_layout.json` lists the floors with their grid, every piece (`id`, `mesh`, `kind`, `length`, `height`, `thickness`, `count`) and every placement. A placement has the piece, its mesh, the floor, the wall or plan point it comes from, a `location` and a `rotation_z_degrees`. The coordinates are Blender's world: metres, X as the plan's x, Y as minus the plan's y, Z up from the first floor. That is the frame every exported FBX is written in. A rotation is in degrees about Z, turning anticlockwise seen from above, from 0 up to but not including 360. The shape of the file is in `schema/kit-layout.schema.json`.
+**The layout file.** `<Name>_Kit_layout.json` lists the floors with their grid, every piece (`id`, `mesh`, `kind`, `length`, `height`, `thickness`, `count`, `hash`, `slots`) and every placement. A placement has the piece, its mesh, the floor, the wall or plan point it comes from, a `location`, a `rotation_z_degrees`, and its `slots` and `materials`. The coordinates are Blender's world: metres, X as the plan's x, Y as minus the plan's y, Z up from the first floor. That is the frame every exported FBX is written in. A rotation is in degrees about Z, turning anticlockwise seen from above, from 0 up to but not including 360. The shape of the file is in `schema/kit-layout.schema.json`.
 
 **Placing the pieces in an engine.** This is advice for placing the pieces by hand in Unreal. Two things differ:
 
@@ -2201,6 +2203,19 @@ Floors, ceilings, thresholds, slabs, stairs, roofs and furniture are not in the 
 - Unreal's axes are not Blender's. The FBX import turns the model to suit Unreal, and the layout numbers have to be turned the same way. Expect the Y sign to flip, so a placement at (x, y, z) would go to (x*100, -y*100, z*100) and the turn would go the other way, -rotation_z_degrees. Treat this as a first guess.
 
 To check the signs, import the walls file (or the single file) and the kit file with the same import settings, place one corner piece and one wall piece from the layout, and see whether they sit on the walls. If they are mirrored or turned, change the signs once. The same signs then hold for every placement, because every file shares one origin.
+
+### One kit for every building
+
+In Unreal Engine the kit pieces do not go into the building's folder. They go into one folder for the whole project, `Content/Plynth/Kit/<Kind>/`, and every building uses them. When you send a second building, Plynth imports only the pieces that are not there yet. A piece that is already there with the same shape is left alone, and a send never deletes a piece, so a piece another building uses is safe whatever you change in this one. If a piece with the same name has another shape, the send stops with a sentence and changes nothing, because overwriting it would change the other buildings. Delete that piece in Unreal if you want it made again.
+
+The more pieces two buildings share, the less there is to import, store and draw. What raises reuse:
+
+- **One grid.** Use the same grid size in every project of a game. The walls are cut on the grid, so walls of equal lengths give equal pieces.
+- **Standard heights and thicknesses.** Pick a few ceiling heights and wall thicknesses and keep to them. A wall 0.20 m thick and 3.0 m high in every building is one set of pieces. A wall 0.21 m thick is another.
+- **A few window and door sizes.** Openings are part of the piece, so a window of a size that appears in many walls makes one piece for all of them. Set the sizes once with `plynth project set --door-width` and the other size options, and keep to them.
+- **Straight walls on the grid.** Corners and straight stretches repeat. Curved walls are always their own pieces.
+
+Materials do not matter for reuse, so you can paint the same plan in as many ways as you like.
 
 ## Game budget
 
@@ -2247,6 +2262,9 @@ The picture files you gave Plynth are never changed. Only the copies in `Texture
 - Splits a building into one mesh for each floor, and glass apart, with no more than 64 material slots on any one mesh, so every mesh can use Nanite.
 - Sets collision to simple shapes used as complex, so the engine keeps the collision made from the building and does not read the render mesh.
 - Packs occlusion, roughness and metallic of a material into one picture (an `_ORM` texture), so a material needs fewer pictures.
+- Writes each Plynth-made part (a column, a pergola, an awning and the like) once for every distinct shape, and places it with a transform for each copy, in `<Name>_parts.json`. Parts that are the same shape, turned or moved, or that differ only by whole texture tiles, share one mesh named `SM_<Name>_<Kind>_<six digits>`. Before, all the parts of a group were joined into one mesh.
+- Gives every part simple collision: the collision the build made, else a box or a convex hull by kind. Tiny props (largest side up to half a metre) and doors and windows, which are walked through, get none. The export's performance report lists the meshes left without collision.
+- Writes `<Name>_assembly.json`, an engine neutral list of the whole building: every mesh with its role, hash, slots and collision, every material and texture with a hash, and the building as components (shell meshes, parts, library items, doors and windows, lights, a footprint line and the front door marker) with stable names. A send reads it to tell which meshes changed.
 
 **Mesh names since version 0.2.0.** A building used to be one mesh called `SM_<Name>`. It is now one mesh for each floor, `SM_<Name>_<floor>`, for example `SM_<Name>_f1` and `SM_<Name>_f2`, and the see-through faces of a floor go into a mesh ending `_Glass`. A floor with more than 64 slots has its rest in meshes ending `_2`, `_3` and so on. The building's actor in the level is found again by its label, an actor from 0.2.0 included, and an actor you moved stays where you put it.
 
@@ -2331,7 +2349,7 @@ The last send in the card says what changed and where the time went: the export,
 
 The **Grouped** switch is gone for Unreal: the building arrives as one Blueprint that holds its groups as parts, so there is nothing to choose. Plain FBX export keeps its Grouped mode.
 
-A third choice, **Send as modular kit**, is on by default (see "Modular kit"). The kit needs a library. With none, the send carries on without the kit and says why. Turn it off to send the building only. The kit pieces go to `Kit/`. The **Gameplay data** files are a switch in the folded **Send options**, off until you turn it on. The gameplay data and license report files are copied as plain files into `Plynth/<Building>/Data/` in the Unreal project folder, beside `Content` and not in it, so Unreal never asks to import them. Copies an older Plynth put in `Content` are removed on the next send.
+A third choice, **Send as modular kit**, is on by default (see "Modular kit"). The kit needs a library. With none, the send carries on without the kit and says why. Turn it off to send the building only. The kit pieces go to the shared `Content/Plynth/Kit/` folder, one for every building (see "One kit for every building"). The **Gameplay data** files are a switch in the folded **Send options**, off until you turn it on. The gameplay data and license report files are copied as plain files into `Plynth/<Building>/Data/` in the Unreal project folder, beside `Content` and not in it, so Unreal never asks to import them. Copies an older Plynth put in `Content` are removed on the next send.
 
 ### Updates after a build
 

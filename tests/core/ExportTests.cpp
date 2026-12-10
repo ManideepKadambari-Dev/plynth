@@ -9,6 +9,7 @@
 #include <plynth/core/BuildParts.h>
 #include <plynth/core/EditSession.h>
 #include <plynth/core/Export.h>
+#include <plynth/core/ExportAssembly.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/Exporter.h>
 #include <plynth/core/ExportJob.h>
@@ -811,7 +812,8 @@ TEST_CASE("the kit is written with its layout when the options switch it on", "[
 
     const ExportReport report = runExport(f.request);
     plynth::test::requireOk(report.status);
-    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Square_Kit.fbx", "Square_Kit_layout.json", "Textures", "export_report.json", "Square_materials.json"});
+    REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Square_Kit.fbx", "Square_Kit_layout.json", "Textures", "export_report.json", "Square_materials.json",
+                                                       "Square_assembly.json"});
 
     const Json job = lastJob(f);
     INFO(jobSchemaProblem(job));
@@ -1086,7 +1088,7 @@ TEST_CASE("an Unreal export writes the kit and gameplay data it is asked for", "
     REQUIRE(report.gameplay.enabled);
     REQUIRE(lastJob(f)["params"]["kit"].is_object());
     REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Square_Kit.fbx", "Square_Kit_layout.json", "Square_gameplay.json",
-                                                       "Textures", "export_report.json", "Square_materials.json"});
+                                                       "Textures", "export_report.json", "Square_materials.json", "Square_assembly.json"});
     const nlohmann::json written = nlohmann::json::parse(plynth::test::readTextFile(f.reportFile()));
     REQUIRE(written["profile"] == "unreal");
     REQUIRE(reportProblem(f.reportFile()).empty());
@@ -1095,6 +1097,39 @@ TEST_CASE("an Unreal export writes the kit and gameplay data it is asked for", "
     f.request.settings.profile = ExportProfile::Plain;
     plynth::test::requireOk(runExport(f.request).status);
     REQUIRE(f.exportEntries() == std::set<std::string>{"Square.fbx", "Textures", "export_report.json", "Square_materials.json"});
+}
+
+TEST_CASE("an Unreal export writes the assembly file and a plain export removes it", "[core][export][run][profile][assembly]") {
+    ExportFixture f("run-assembly");
+    f.request.settings.profile = ExportProfile::Unreal;
+    const ExportReport report = runExport(f.request);
+    plynth::test::requireOk(report.status);
+    REQUIRE(report.assemblyFile == f.exportDir() / "Square_assembly.json");
+    REQUIRE(fs::is_regular_file(report.assemblyFile));
+    REQUIRE(f.exportEntries().count("Square_assembly.json") == 1);
+    const ExportAssemblyRead read = readExportAssembly(report.assemblyFile);
+    plynth::test::requireOk(read.status);
+    REQUIRE(read.assembly.building == "Square");
+    REQUIRE_FALSE(read.assembly.meshes.empty());
+    REQUIRE(read.assembly.meshes[0].role == AssemblyMeshRole::Shell);
+    REQUIRE(read.assembly.meshes[0].file == "Square.fbx");
+    const nlohmann::json written = nlohmann::json::parse(plynth::test::readTextFile(f.reportFile()));
+    REQUIRE(written["assembly_file"] == pathToUtf8(report.assemblyFile));
+    REQUIRE(reportProblem(f.reportFile()).empty());
+    REQUIRE(readExportReport(f.projectFolder).report.assemblyFile == report.assemblyFile);
+
+    // A second Unreal export gives the same assembly.
+    f.request.reuse = false;
+    const ExportReport again = runExport(f.request);
+    plynth::test::requireOk(again.status);
+    REQUIRE(readExportAssembly(again.assemblyFile).assembly == read.assembly);
+
+    // A plain export of the same project takes the file away again.
+    f.request.settings.profile = ExportProfile::Plain;
+    const ExportReport plain = runExport(f.request);
+    plynth::test::requireOk(plain.status);
+    REQUIRE(plain.assemblyFile.empty());
+    REQUIRE(f.exportEntries().count("Square_assembly.json") == 0);
 }
 
 TEST_CASE("an export into its own output folder leaves export/ alone", "[core][export][run][profile]") {

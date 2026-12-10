@@ -5,6 +5,7 @@
 
 #include "plynth/core/BlenderJob.h"
 #include "plynth/core/Build.h"
+#include "plynth/core/ExportAssembly.h"
 #include "plynth/core/ProjectFiles.h"
 
 #include <algorithm>
@@ -562,6 +563,14 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     const std::map<std::string, std::string> sentBefore =
         request.reuse ? readSentRecord(request.projectFolder, request.link, chosen->target.projectRoot) : std::map<std::string, std::string>{};
     delivery.changes = detectChanges(fingerprints, sentBefore, request.reuse);
+    // The assembly file says the same: mark what the editor already holds as unchanged.
+    if (!report.exported.assemblyFile.empty()) {
+        ExportAssemblyRead assembly = readExportAssembly(report.exported.assemblyFile);
+        if (assembly.status.ok()) {
+            applyChangesToAssembly(assembly.assembly, delivery.changes);
+            writeExportAssembly(report.exported.assemblyFile, assembly.assembly);
+        }
+    }
     delivery.library = request.library;
     delivery.blender = request.blender;
     delivery.run = request.run;

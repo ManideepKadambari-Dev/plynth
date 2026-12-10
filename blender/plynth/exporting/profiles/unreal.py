@@ -5,7 +5,7 @@ import bpy
 from . import Profile
 from .. import COLLISION_KIND, sanitize, unique_name, will_write
 from .. import shape_rules as rules
-from .. import part_kinds, split_meshes
+from .. import part_kinds, part_models, split_meshes
 from ..groups import assign, is_standalone
 from ..name_objects import (ENGINE_COLLISION_PREFIX, ENGINE_MESH_PREFIX, name_materials, plan_mesh_names,
                             rename_meshes)
@@ -14,6 +14,7 @@ from ...meshes import UV_NAME
 from ...registry import EXPORT_PROFILES
 
 JOINED_KIND = "group"
+DEFAULT_SMALL_SIZE = 0.5
 
 
 # Names every mesh SM_<name> and every collision mesh UCX_<its mesh>_<NN>, and names the materials. The scene
@@ -177,6 +178,8 @@ def finish_objects(ctx):
     taken = {o.name.lower() for o in bpy.data.objects if o not in moving}
     meshes, collision, by_group, wall_bounds, parts_by_group = [], [], {}, {}, {}
     apart = bool(shaping.get("parts_apart"))
+    small_size = float((params.get("texture_budget") or {}).get("small_item_size", DEFAULT_SMALL_SIZE))
+    model_records, no_collision = [], []
 
     # Joins the given parts and their hulls into the meshes of one file. Returns (meshes, placed hulls).
     def make_pieces(group, stem, parts, hulls):
@@ -214,14 +217,19 @@ def finish_objects(ctx):
         collision += placed
         by_group[group["id"]] = pieces + placed + written
         if apart:
-            part_pieces, part_placed = make_pieces(group, stem + "_Parts", part_parts, part_hulls)
+            part_pieces, part_placed, records, bare = part_models.make(part_parts, part_hulls, names, stem,
+                                                                      group["id"], small_size, taken)
             meshes += part_pieces
             collision += part_placed
+            model_records += records
+            no_collision += bare
             parts_by_group[group["id"]] = part_pieces + part_placed
     ctx.state["meshes"] = meshes + standalone
     ctx.state["collision"] = collision + standalone_collision
     ctx.state["group_objects"] = by_group
     ctx.state["parts_group_objects"] = parts_by_group
+    ctx.state["part_model_records"] = model_records
+    ctx.state["no_collision"] = no_collision
     ctx.state["joined_wall_bounds"] = wall_bounds
 
 

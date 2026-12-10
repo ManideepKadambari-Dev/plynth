@@ -41,6 +41,17 @@
               "variant": { "description": "The variant name; empty for the plain asset.", "type": "string" }
             }
           },
+          "model": {
+            "description": "Unreal 2.0 (issue 240): set in a parts file on a Plynth-made part written once in its own frame (bottom centre of its box at the origin). The mesh is then in the parts FBX and every placement is one copy of the part. collision says what simple collision the mesh carries as UCX_ meshes in the FBX; none for a tiny prop or a part that is walked through.",
+            "type": "object",
+            "required": ["kind", "hash", "collision"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "description": "The part's plynth kind, for example column.", "type": "string", "minLength": 1 },
+              "hash": { "description": "SHA-1 of the mesh data when it was made, 40 lower case hex digits.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+              "collision": { "enum": ["ucx", "box", "convex", "none"] }
+            }
+          },
           "mirrored": { "description": "The asset mirrored on its own X axis, used by mirrored placements.", "type": "boolean" },
           "cull_distance": { "description": "Issue 258, only when the project turned culling on and the asset is a small prop. Metres beyond which the engine stops drawing every placement of the mesh.", "type": "number", "exclusiveMinimum": 0 },
           "slots": { "type": "integer", "minimum": 0 },

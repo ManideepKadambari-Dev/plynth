@@ -45,6 +45,9 @@ struct ExportBudgetReport {
     long long culledProps = 0;          // props that got a cull distance
     std::optional<ExportFarOutput> far; // the far version, when one was made
     Json sheets;                        // what the atlas, trim sheets and baked wear did (ExportJob.h); null when none
+    // Issue 248: the part models and meshes left without collision (tiny props and doors and windows, which are walked
+    // through), by mesh name, sorted. "no_collision", written only when not empty.
+    std::vector<std::string> noCollision;
 
     bool operator==(const ExportBudgetReport&) const = default;
 };
