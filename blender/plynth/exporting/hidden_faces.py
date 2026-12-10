@@ -304,14 +304,16 @@ class BvhCaster:
 
 
 # Says whether a material shows through: its slot is named in the job's list of translucent slots, or it is in a
-# blended mode.
+# blended mode. Newer Blender keeps the mode in surface_render_method (dithered is the plain opaque one), and its
+# old blend_method then reads "HASHED" for every opaque material, so the old property is used only without it.
 def is_translucent(material, names):
     if material is None:
         return False
     if material.name in names or sanitize(material.name) in names:
         return True
-    return getattr(material, "surface_render_method", None) == "BLENDED" or \
-        getattr(material, "blend_method", None) in ("BLEND", "HASHED")
+    if hasattr(material, "surface_render_method"):
+        return material.surface_render_method == "BLENDED"
+    return getattr(material, "blend_method", None) in ("BLEND", "HASHED")
 
 
 # Reads one mesh object into a part for build_world.
@@ -343,6 +345,11 @@ def read_part(obj, translucent_names):
             "tris": tris.reshape(-1, 3), "tri_poly": tri_poly, "eligible": eligible, "kind": obj.get("plynth_kind")}
 
 
+# Returns how many triangles the given polygons of an object make: each has its corners less two.
+def triangles_of(obj, polygons):
+    return sum(len(obj.data.polygons[i].vertices) - 2 for i in polygons)
+
+
 # Takes the polygons out of an object's mesh. Returns how many went.
 def remove_polygons(obj, polygons):
     import bmesh
@@ -367,6 +374,7 @@ def remove_polygons(obj, polygons):
 # An object that would lose every face is left as it is. The count goes to ctx.state["hidden_faces_removed"].
 def run(ctx):
     ctx.state["hidden_faces_removed"] = 0
+    ctx.state["hidden_triangles_removed"] = 0
     shaping = ctx.params.get("shaping") or {}
     if not shaping.get("remove_hidden_faces"):
         return
@@ -385,6 +393,7 @@ def run(ctx):
     for number, obj in enumerate(objects):
         doomed = sorted(int(p) for p in world.polygon[hidden & (world.part == number)])
         if doomed and len(doomed) < len(obj.data.polygons):
+            ctx.state["hidden_triangles_removed"] += triangles_of(obj, doomed)
             removed += remove_polygons(obj, doomed)
     ctx.state["hidden_faces_removed"] = removed
 

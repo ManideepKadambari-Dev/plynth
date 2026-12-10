@@ -70,7 +70,7 @@ Status checkExportBudget(const ExportBudget& budget);
 // the defaults; an engine link fills the rest for its engine (UnrealLink.h). ExportJob.h "shaping" says what each
 // does.
 struct ExportShaping {
-    bool removeHiddenFaces = true; // faces nobody can see go, both profiles
+    bool removeHiddenFaces = true; // faces nobody can see go, both profiles; the plain export can switch it off
     bool instances = false;        // a repeated asset is written once and placed by the instances file
     bool splitByFloor = false;     // a joined group mesh is one mesh per floor
     bool translucentApart = false; // faces with a translucent material go into their own mesh

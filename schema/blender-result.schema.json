@@ -706,7 +706,8 @@
             }
           ]
         },
-        "hidden_faces_removed": { "description": "Faces removed because nothing can see them. Missing means 0.", "type": "integer", "minimum": 0 },
+        "hidden_faces_removed": { "description": "Faces removed because nothing can see them: on the building, against it on items, and on the cut lines of kit pieces. Missing means 0.", "type": "integer", "minimum": 0 },
+        "hidden_triangles_removed": { "description": "The triangles those faces made. Missing means 0.", "type": "integer", "minimum": 0 },
         "culled_props": { "description": "Issue 258: objects that got a plynth_cull_distance because the job gave cull classes. Missing means 0.", "type": "integer", "minimum": 0 },
         "far_proxy": {
           "description": "Issue 124: the far version the job asked for, or null when it could not be made (a warning check says why). Missing: none asked.",

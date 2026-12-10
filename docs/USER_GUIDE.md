@@ -2239,7 +2239,7 @@ Change a number and it is saved with the project, and you can undo it. **Use def
 
 The picture files you gave Plynth are never changed. Only the copies in `Textures` are.
 
-**What the export does to hidden faces.** Both profiles remove faces nobody can see: the end of a wall that sits inside another wall, the underside of a floor lying on a slab, and the top of a wall under the next floor's slab. Faces a camera can see are kept, including the sides of door and window openings and all glass. The building looks the same in the file and has fewer triangles. The number removed is in the list.
+**What the export does to hidden faces.** Both profiles remove faces nobody can see: the end of a wall that sits inside another wall, the underside of a floor lying on a slab, and the top of a wall under the next floor's slab. Faces a camera can see are kept, including the sides of door and window openings and all glass. The building looks the same in the file and has fewer triangles. The undersides of furniture standing on a floor, the backs of items flush on a wall go too, but only when the whole face is covered and the item is a closed shape. The faces and triangles removed are in the list. Tick **Keep faces nobody can see** under File options, or run `plynth export --keep-hidden-faces`, to keep them all for one export, for example when you edit the file in another program and need closed shapes.
 
 **What the Unreal Engine link adds.** The plain FBX stays as it is. When you send to Unreal, the link also:
 

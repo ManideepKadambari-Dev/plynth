@@ -37,6 +37,7 @@ struct ExportBudgetReport {
     int instanceMeshes = 0;
     int placements = 0;
     long long hiddenFacesRemoved = 0;
+    long long hiddenTrianglesRemoved = 0; // the triangles those faces made
     long long ormSavedBytes = 0;        // texture memory the packed ORM images save (textureMemoryBytes)
     PerformanceReport performance;      // draw calls, texture memory and lights, per floor (PerformanceReport.h)
     // The choices of BudgetChoices.h and what they did (issues 249, 252, 258 and 124). All empty when the choice is off.
@@ -91,7 +92,8 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
 //    "textures": [{"file", "width", "height", "source_width", "source_height", "bytes", "packed": []}],
 //    "texture_bytes": 52000000, "drawn_triangles": 1200000, "unique_triangles": 400000,
 //    "items": [{"name", "kind", "placed", "instanced", "small", "triangles"}],
-//    "instance_meshes": 14, "placements": 96, "hidden_faces_removed": 1340}
+//    "instance_meshes": 14, "placements": 96, "hidden_faces_removed": 1340,
+//    "hidden_triangles_removed": 2100}
 // The limits also hold "draw_calls", "texture_memory_bytes", "lights" and "shadow_lights", each written only when set,
 // and the object holds "performance" (performanceToJson) when the export measured it.
 // texture_size and small_item_texture_size are null for full size. Written only when they apply: "target" when

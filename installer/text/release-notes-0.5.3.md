@@ -18,6 +18,8 @@
 - Cull distance for small props, your choice: tiny, small and medium props stop drawing beyond a distance you set, on the instanced pieces in Unreal and as the property `plynth_cull_distance` in FBX and GLB. Off by default. `plynth budget cull`.
 - A far version of each building, your choice: one merged, simplified mesh with one baked texture next to the full building, for long distances and for the Blueprint to swap to in Unreal. Off by default. `plynth budget far`.
 - `plynth budget show` lists the four choices and what the last export did with them. Picking a quality target keeps them.
+- Exports remove more faces nobody can see: the undersides of furniture standing on a floor and the backs of items flush on a wall. The faces where two kit pieces meet stay, because they seal hairline cracks at the seams. Only fully covered faces go, so nothing visible changes. The export report lists the faces and triangles removed.
+- New **Keep faces nobody can see** box in the export options and `plynth export --keep-hidden-faces` for files that are edited in another program.
 
 ## Fixes
 
@@ -27,3 +29,4 @@
 - A fabric or other asset material with subsurface scattering no longer shows Unreal's grey checker: the master material's default texture for the subsurface radius map now has the settings that map's sampler needs.
 - Ceilings in Unreal are no longer black: Plynth meshes now build their distance field as if two sided, so Lumen brings bounced light to the floors and ceilings, which are single faces.
 - The Unreal self check now names a material that does not compile, a master default texture that does not match its sampler, each surface model feature that does not compile, a ceiling that faces up, and a mesh whose ceilings get no bounced light.
+- Removing faces nobody can see did nothing on buildings made with Blender 5, because every opaque material was read as see-through. It works again.

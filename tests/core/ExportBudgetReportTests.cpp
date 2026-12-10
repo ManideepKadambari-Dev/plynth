@@ -94,6 +94,7 @@ ExportWorkerOutput workerOutput()
     instances.meshes.push_back(chair);
     out.instances = instances;
     out.hiddenFacesRemoved = 1340;
+    out.hiddenTrianglesRemoved = 2100;
     return out;
 }
 
@@ -155,6 +156,7 @@ TEST_CASE("budget: slots, textures, triangles and items of a worker result", "[c
     REQUIRE(r.instanceMeshes == 1);
     REQUIRE(r.placements == 12);
     REQUIRE(r.hiddenFacesRemoved == 1340);
+    REQUIRE(r.hiddenTrianglesRemoved == 2100);
     REQUIRE(r.items.size() == 2);
     REQUIRE(r.items[0].name == "table");
     REQUIRE(r.items[1].name == "chair_oak");

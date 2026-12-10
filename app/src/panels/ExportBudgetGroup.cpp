@@ -436,8 +436,9 @@ void ExportBudgetList::rebuild()
         addRow(tr("Stored once"), locale.toString(r.uniqueTriangles),
                tr("Triangles in the files when each repeated mesh is counted once"), false);
     if (r.hiddenFacesRemoved > 0)
-        addRow(tr("Hidden faces"), tr("%1 removed").arg(locale.toString(r.hiddenFacesRemoved)),
-               tr("Faces nobody can see that the export took out"), false);
+        addRow(tr("Hidden faces"),
+               tr("%1 removed, %2 triangles").arg(locale.toString(r.hiddenFacesRemoved)).arg(locale.toString(r.hiddenTrianglesRemoved)),
+               tr("Faces nobody can see that the export took out, and the triangles they made"), false);
     if (r.instanceMeshes > 0)
         addRow(tr("Instances"), tr("%1 meshes, %2 placements").arg(r.instanceMeshes).arg(r.placements),
                tr("Repeated items written once and placed again and again by the placements file"), false);

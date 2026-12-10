@@ -306,7 +306,8 @@
         },
         "instance_meshes": { "type": "integer", "minimum": 0 },
         "placements": { "type": "integer", "minimum": 0 },
-        "hidden_faces_removed": { "type": "integer", "minimum": 0 }
+        "hidden_faces_removed": { "type": "integer", "minimum": 0 },
+        "hidden_triangles_removed": { "description": "Triangles the removed hidden faces made. Missing means 0.", "type": "integer", "minimum": 0 }
       }
     },
     "instances_file": { "description": "export/<Stem>_Instances.fbx, or null unless written.", "type": ["string", "null"] },
