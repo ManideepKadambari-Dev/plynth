@@ -1595,23 +1595,38 @@ TEST_CASE("the layout is version 2 with the full hash, slots and per placement m
     Json bad = layout;
     bad["pieces"][0]["id"] = "Wall_50x300x20_3f9a07";
     CHECK_FALSE(schemaProblem("kit-layout.schema.json", bad).empty());
+    // Version 1 only knew the wall, corner, opening and curved kinds, so keep one piece of those and its placements.
     Json old = layout;
     old["version"] = 1;
-    old["pieces"][0]["id"] = "Wall_50x300x20_3f9a07";
-    for (Json& piece : old["pieces"]) {
-        piece.erase("hash");
-        piece.erase("slots");
+    Json keptPiece;
+    for (const Json& piece : layout["pieces"]) {
+        const std::string kind = piece["kind"];
+        if (kind == "wall" || kind == "corner" || kind == "opening" || kind == "curved") {
+            keptPiece = piece;
+            break;
+        }
     }
-    for (Json& at : old["placements"]) {
+    REQUIRE_FALSE(keptPiece.is_null());
+    const std::string oldId = keptPiece["id"];
+    keptPiece["id"] = "Wall_50x300x20_3f9a07";
+    keptPiece.erase("hash");
+    keptPiece.erase("slots");
+    old["pieces"] = Json::array({keptPiece});
+    old["placements"] = Json::array();
+    for (Json at : layout["placements"]) {
+        if (at["piece"] != oldId) continue;
+        at["piece"] = keptPiece["id"];
         at.erase("materials");
         at.erase("slots");
+        old["placements"].push_back(at);
     }
+    INFO(schemaProblem("kit-layout.v1.schema.json", old));
     CHECK(schemaProblem("kit-layout.v1.schema.json", old).empty());
     CHECK_FALSE(schemaProblem("kit-layout.schema.json", old).empty());
 }
 
 TEST_CASE("the kit piece kinds include the floor, ceiling, roof, stair and railing kinds", "[kit][contract]") {
-    CHECK(kAllKitPieceKinds.size() == 9);
+    CHECK(kAllKitPieceKinds.size() == 10);
     for (const KitPieceKind kind : kAllKitPieceKinds) {
         const std::string name(kitPieceKindName(kind));
         REQUIRE_FALSE(name.empty());

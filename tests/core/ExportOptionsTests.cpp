@@ -108,9 +108,9 @@ TEST_CASE("an options file with an unknown field is a bad file", "[core][exporto
 
 TEST_CASE("a newer options file is an unsupported version", "[core][exportoptions]") {
     const TempDir dir("options-version");
-    writeOptionsText(dir.path(), readTextFile(dataFile("options_version_6.json")));
+    writeOptionsText(dir.path(), readTextFile(dataFile("options_version_newer.json")));
     REQUIRE(readExportOptions(dir.path()).status.code == ErrorCode::UnsupportedVersion);
-    // Version 4 still reads; version 5 is the current one.
+    // Version 4 still reads.
     writeOptionsText(dir.path(), readTextFile(dataFile("options_version_4.json")));
     REQUIRE(readExportOptions(dir.path()).status.ok());
 }
@@ -239,7 +239,7 @@ TEST_CASE("repairing never touches a newer file or a missing one", "[core][expor
     REQUIRE_FALSE(none.repaired);
     REQUIRE_FALSE(fs::exists(dir.path() / "export-options.json"));
 
-    const std::string newer = readTextFile(dataFile("options_version_6.json"));
+    const std::string newer = readTextFile(dataFile("options_version_newer.json"));
     writeOptionsText(dir.path(), newer);
     const ExportOptionsRepair repair = repairExportOptions(dir.path());
     REQUIRE(repair.status.code == ErrorCode::UnsupportedVersion);
