@@ -175,6 +175,7 @@ ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportW
     });
     report.hiddenFacesRemoved = output.hiddenFacesRemoved;
     report.noCollision = output.noCollision;
+    report.hiddenTrianglesRemoved = output.hiddenTrianglesRemoved;
     return report;
 }
 
@@ -290,6 +291,7 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
     json["instance_meshes"] = report.instanceMeshes;
     json["placements"] = report.placements;
     json["hidden_faces_removed"] = report.hiddenFacesRemoved;
+    json["hidden_triangles_removed"] = report.hiddenTrianglesRemoved;
     Json reduced = Json::array();
     for (const ExportTextureReduction& r : reducedTextures(report)) {
         reduced.push_back(Json{{"file", r.file}, {"from", Json::array({r.fromWidth, r.fromHeight})}, {"to", Json::array({r.toWidth, r.toHeight})}});
@@ -400,6 +402,7 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
         report.instanceMeshes = static_cast<int>(whole(json, "instance_meshes", "/budget"));
         report.placements = static_cast<int>(whole(json, "placements", "/budget"));
         report.hiddenFacesRemoved = whole(json, "hidden_faces_removed", "/budget");
+        if (json.contains("hidden_triangles_removed")) report.hiddenTrianglesRemoved = whole(json, "hidden_triangles_removed", "/budget");
         if (json.contains("orm_saved_bytes")) report.ormSavedBytes = whole(json, "orm_saved_bytes", "/budget");
         if (json.contains("no_collision")) {
             if (!json["no_collision"].is_array()) return bad("/budget/no_collision");

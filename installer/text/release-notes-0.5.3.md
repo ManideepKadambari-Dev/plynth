@@ -15,3 +15,9 @@
 - Fast sync to Unreal. Plynth keeps a fingerprint of every mesh, material and texture it sends and the next send tells Unreal which ones changed, so only those are imported again, in place. The first send is **Send to Unreal**, after that the button is **Sync**, and the **Auto sync** switch syncs after every good build. The link report now says what changed and how long the export, the Blender part and the Unreal import took.
 - **Shell**, **Doors and windows** and **Furniture and props** are boxes in Send options and replace the Send shell and Send parts buttons. They are saved with the project and used by Send, Sync and Auto sync. The command line has `plynth link unreal sync`, `send --what`, `set --send` and `set --auto-sync`. `--part` and `set --sync` still work for one more release and say so.
 - The Grouped switch is gone for Unreal, because the Blueprint holds the groups. `plynth link unreal set --grouped` now answers `invalid_value`.
+- Exports remove more faces nobody can see: the undersides of furniture standing on a floor and the backs of items flush on a wall. The faces where two kit pieces meet stay, because they seal hairline cracks at the seams. Only fully covered faces go, so nothing visible changes. The export report lists the faces and triangles removed.
+- New **Keep faces nobody can see** box in the export options and `plynth export --keep-hidden-faces` for files that are edited in another program.
+
+## Fixes
+
+- Removing faces nobody can see did nothing on buildings made with Blender 5, because every opaque material was read as see-through. It works again.

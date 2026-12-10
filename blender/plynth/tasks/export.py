@@ -71,6 +71,7 @@ def run(ctx):
         "textures": sorted(ctx.state["textures"]) if written else [],
         "texture_files": list(ctx.state.get("texture_files", [])) if written else [],
         "hidden_faces_removed": int(ctx.state.get("hidden_faces_removed", 0)),
+        "hidden_triangles_removed": int(ctx.state.get("hidden_triangles_removed", 0)),
         "objects": len(meshes) + len(collision),
         "triangles": sum(_triangles(o) for o in meshes),
         "collision_objects": len(collision),

@@ -561,6 +561,7 @@ TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances
                      {"asset", "chair_oak"},  {"kind", "item"},     {"mirrored", false}, {"placements", placements}};
     output["instances"] = Json{{"file", "Flat_Instances.fbx"}, {"objects", 2}, {"triangles", 3400}, {"meshes", Json::array({chair})}};
     output["hidden_faces_removed"] = 1340;
+    output["hidden_triangles_removed"] = 2100;
     INFO(resultProblem(result));
     REQUIRE(resultProblem(result).empty());
 
@@ -584,12 +585,14 @@ TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances
     REQUIRE(out.instances->meshes[0].placements[0].matrix[7] == 3.0);
     REQUIRE(out.instances->meshes[0].placements[1].id.empty());
     REQUIRE(out.hiddenFacesRemoved == 1340);
+    REQUIRE(out.hiddenTrianglesRemoved == 2100);
 
     const ExportWorkerOutput old = readExportResult(readData("result-valid.json"), "export-00000001");
     REQUIRE(old.textureFiles.empty());
     REQUIRE(old.items.empty());
     REQUIRE_FALSE(old.instances);
     REQUIRE(old.hiddenFacesRemoved == 0);
+    REQUIRE(old.hiddenTrianglesRemoved == 0);
     REQUIRE(old.files[0].meshes.empty());
 
     Json none = result;

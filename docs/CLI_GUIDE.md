@@ -5004,6 +5004,7 @@ plynth export budget set --materials 12 --texture-size 1024
 | `--no-reuse` | Export everything again, even when nothing changed since the last export. Without it, an export of an unchanged building and unchanged settings reuses the files it wrote and gives the same result. |
 | `--quiet` | Write no progress lines to standard error. |
 | `--pack-orm` | Pack each material's occlusion, roughness and metallic maps into one ORM image, without loss, for this export. See "export --pack-orm". |
+| `--keep-hidden-faces` | Keep the faces nobody can see. Without it the export removes them. See "export --keep-hidden-faces". |
 | `--format fbx\|glb` | The file format of this export. Default: the project's saved choice (see "export format"). With `export sheets`, `--format` still means `pdf` or `svg`. |
 | `--embed-textures [on\|off]` | Put every texture inside the file, so the export is one file and no `Textures` folder is written. Given alone it means `on`. A GLB always holds its textures. FBX only. Default: the project's saved choice. |
 
@@ -5180,6 +5181,16 @@ plynth export format --embed-textures off
 
 ```
 plynth export --pack-orm
+```
+
+### export --keep-hidden-faces
+
+An export removes the faces nobody can see: wall ends buried in other walls, the underside of a floor lying on a slab, the underside of furniture standing on a floor and the back of an item flush on a wall. A face goes only when something opaque covers all of it, so the building looks the same and has fewer triangles. The answer's budget (`plynth export report`, `plynth export budget`) lists `hidden_faces_removed` and `hidden_triangles_removed`.
+
+`plynth export --keep-hidden-faces` keeps every one of them for that export. Use it when the file is edited in another program and needs closed shapes. It belongs to `export` itself.
+
+```
+plynth export --keep-hidden-faces
 ```
 
 ### look show

@@ -100,6 +100,29 @@ TEST_CASE("project set refuses an unknown quality target and changes nothing", "
     CHECK(readFile(sample.folder / "project.json") == project);
 }
 
+TEST_CASE("export removes hidden faces unless --keep-hidden-faces is given", "[cli][export][hidden]") {
+    QualitySettingsReset reset;
+    Sample sample("hidden-faces");
+    sample.drawRoomSquare();
+    const fs::path fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
+    REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
+    const fs::path reportFile = sample.folder / "export" / "export_report.json";
+
+    REQUIRE(sample.run({"export", "--blender", utf8(fake)}).exitCode == kExitOk);
+    auto budget = nlohmann::json::parse(readFile(reportFile)).at("budget");
+    CHECK(budget.at("hidden_faces_removed") == 5);
+    CHECK(budget.at("hidden_triangles_removed") == 8);
+
+    REQUIRE(sample.run({"export", "--keep-hidden-faces", "--blender", utf8(fake)}).exitCode == kExitOk);
+    budget = nlohmann::json::parse(readFile(reportFile)).at("budget");
+    CHECK(budget.at("hidden_faces_removed") == 0);
+    CHECK(budget.at("hidden_triangles_removed") == 0);
+
+    const auto stray = sample.run({"export", "report", "--keep-hidden-faces"});
+    CHECK(stray.exitCode == kExitBadArguments);
+    CHECK(errorCode(stray) == "bad_arguments");
+}
+
 TEST_CASE("export --pack-orm belongs to the export itself", "[cli][quality][orm]") {
     QualitySettingsReset reset;
     Sample sample("quality-pack");
