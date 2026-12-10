@@ -28,7 +28,8 @@ inline constexpr std::array<ToolId, kToolCount> kToolMenuOrder{ToolId::Select,  
                                                                ToolId::SlatScreen, ToolId::Dormer, ToolId::Site,
                                                                ToolId::Furniture,  ToolId::Detect, ToolId::Column,
                                                                ToolId::Awning,     ToolId::Tower,  ToolId::BayWindow,
-                                                               ToolId::CornerWindow, ToolId::FloorVoid};
+                                                               ToolId::CornerWindow, ToolId::FloorVoid,
+                                                               ToolId::Shell};
 
 // The tool rail: six tool groups, then Assets, Materials, Sources, and at the bottom Terminal, Help, Settings, the pin.
 // The rail keeps its narrow width in the window. Hovering it or moving the keyboard into it slides it open with

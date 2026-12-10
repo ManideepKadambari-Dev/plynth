@@ -349,7 +349,7 @@ void ToolRail::build()
          {ToolId::Wall, ToolId::Opening, ToolId::CornerWindow, ToolId::BayWindow, ToolId::Room, ToolId::Scale,
           ToolId::Detect}},
         {QStringLiteral("stairs"), tr("Stairs and levels"), "group-stairs",
-         {ToolId::Stair, ToolId::FloorVoid, ToolId::Tower, ToolId::Column}},
+         {ToolId::Stair, ToolId::FloorVoid, ToolId::Tower, ToolId::Shell, ToolId::Column}},
         {QStringLiteral("outside"), tr("Outside"), "group-outside",
          {ToolId::Canopy, ToolId::Deck, ToolId::Railing, ToolId::Awning, ToolId::SlatScreen, ToolId::Dormer,
           ToolId::Site}},
@@ -749,6 +749,7 @@ QString ToolRail::toolName(ToolId id)
     case ToolId::BayWindow: return tr("Bay window");
     case ToolId::CornerWindow: return tr("Corner window");
     case ToolId::FloorVoid: return tr("Floor void");
+    case ToolId::Shell: return tr("Shell");
     case ToolId::Furniture: return tr("Furniture");
     case ToolId::Detect: return tr("Detect");
     }
@@ -779,6 +780,7 @@ QString ToolRail::toolKey(ToolId id)
     case ToolId::BayWindow: return QStringLiteral("I");
     case ToolId::CornerWindow: return QStringLiteral("X");
     case ToolId::FloorVoid: return QStringLiteral("Q");
+    case ToolId::Shell: return QStringLiteral("Z");
     case ToolId::Furniture: return QStringLiteral("P");
     case ToolId::Detect: return QStringLiteral("D");
     }
@@ -809,6 +811,7 @@ std::string_view ToolRail::toolIcon(ToolId id)
     case ToolId::BayWindow: return "bay-window";
     case ToolId::CornerWindow: return "corner-window";
     case ToolId::FloorVoid: return "floor-void";
+    case ToolId::Shell: return "shell";
     case ToolId::Furniture: return "furniture";
     case ToolId::Detect: return "detect";
     }

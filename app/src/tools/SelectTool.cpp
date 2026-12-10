@@ -133,6 +133,10 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         host_.selection().set(SelectionKind::SlatScreen, screen);
         return;
     }
+    if (const QString shell = host_.canvas().shellEdgeAt(mouse.scene); !shell.isEmpty()) {
+        host_.selection().set(SelectionKind::Shell, shell);
+        return;
+    }
     if (const QString pergola = host_.canvas().pergolaAt(mouse.scene); !pergola.isEmpty()) {
         host_.selection().set(SelectionKind::Pergola, pergola);
         return;
@@ -203,6 +207,10 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         }
         break;
     case plynth::PickKind::None:
+        if (const QString shell = host_.canvas().shellAt(mouse.scene); !shell.isEmpty()) {
+            host_.selection().set(SelectionKind::Shell, shell);
+            break;
+        }
         if (!site_.pressSurface(mouse))
             host_.selection().clear();
         break;

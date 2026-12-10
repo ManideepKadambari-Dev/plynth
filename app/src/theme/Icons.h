@@ -11,9 +11,9 @@
 namespace plynth::app {
 
 // The names of the icons drawn for Plynth. Each is a file :/icons/<name>.svg on a 20 px grid.
-inline constexpr std::array<std::string_view, 54> kIconNames = {
+inline constexpr std::array<std::string_view, 55> kIconNames = {
     "select", "wall", "opening", "corner-window", "bay-window", "room", "scale", "detect", "stair", "floor-void",
-    "tower", "column", "canopy", "deck", "railing", "awning", "slat-screen", "dormer", "site", "light",
+    "tower", "shell", "column", "canopy", "deck", "railing", "awning", "slat-screen", "dormer", "site", "light",
     "light-strip", "furniture", "group-walls", "group-stairs", "group-outside", "group-lights", "assets",
     "materials", "sources", "terminal", "problems", "build-log", "help", "settings", "pin", "build", "export",
     "plan", "view-3d", "home", "search", "folder", "plus", "minus", "fit", "close", "chevron-down",

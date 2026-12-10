@@ -1134,7 +1134,7 @@ The plan is not changed, so unticking the box gives the whole building back. On 
 
 ## Shell buildings
 
-A shell building is one curved surface that is wall and roof together: an igloo, a dome house, a tipi or a geodesic dome. It has its own **Shell** tool in the tool rail. Click the middle, drag out the radius and let go. The shell is added with a door, and it appears on the plan as its outline with a mark at each opening.
+A shell building is one curved surface that is wall and roof together: an igloo, a dome house, a tipi or a geodesic dome. It has its own **Shell** tool in the tool rail (key Z, group Stairs and levels; + and - change the type while drawing). Click the middle, drag out the radius and let go. The shell is added with a door, and it appears on the plan as its outline with a mark at each opening.
 
 Select a shell to see the **Shell** group in the inspector:
 

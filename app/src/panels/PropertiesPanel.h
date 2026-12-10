@@ -50,6 +50,7 @@ class ItemLookGroup;
 class StairAssetGroup;
 class PartAssetGroup;
 class RailingGroup;
+class ShellGroup;
 class SlatScreenGroup;
 class PergolaGroup;
 class ColumnGroup;
@@ -173,6 +174,7 @@ private:
     plynth::Id selectedPartId(SelectionKind kind) const;
     void buildBayWindowPage();
     void buildFloorVoidPage();
+    void buildShellPage();
     void buildFixtureSetPage();
     void buildBandPage();
     void buildDormerPage();
@@ -579,6 +581,7 @@ private:
     QPushButton* resetButton_ = nullptr;
     SymbolGroup* symbolGroup_ = nullptr;
     FloorVoidGroup* floorVoidGroup_ = nullptr;
+    ShellGroup* shellGroup_ = nullptr;
     PartAssetGroup* floorVoidAssets_ = nullptr;
 };
 

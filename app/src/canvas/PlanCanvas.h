@@ -196,6 +196,28 @@ struct OverlaySlatScreen {
     QString tip;
 };
 
+// An opening of a shell as the canvas draws it, in scene units: span is the stretch of the outline it cuts, inward the
+// unit direction from the outline toward the shell's centre, and kind 0 for a door, 1 for a window and 2 for a plain
+// hole. leftOut is true when the build leaves it out.
+struct OverlayShellOpening {
+    QString id;
+    int kind = 0;
+    QLineF span;
+    QPointF inward;
+    bool leftOut = false;
+};
+
+// One shell building of the shown floor, in scene units: the outline of its foot, its centre, its openings, and a
+// tooltip with its type and size and what is wrong with it.
+struct OverlayShell {
+    QString id;
+    QPolygonF outline;
+    QPointF centre;
+    QVector<OverlayShellOpening> openings;
+    bool problem = false;
+    QString tip;
+};
+
 // One pergola of the shown floor, in scene units: its outline, the places of its posts, the centre lines of its rafters,
 // and a tooltip with its size and what is wrong with it.
 struct OverlayPergola {
@@ -329,6 +351,8 @@ struct OverlayData {
     QVector<OverlayDormer> dormers;
     // The slat screens of the shown floor.
     QVector<OverlaySlatScreen> slatScreens;
+    // The shell buildings of the shown floor.
+    QVector<OverlayShell> shells;
     // The pergolas of the shown floor.
     QVector<OverlayPergola> pergolas;
     // The columns of the shown floor.
@@ -443,6 +467,10 @@ public:
     QString dormerAt(const QPointF& scene) const;
     // The id of the slat screen of the shown floor whose footprint is under a scene point, or an empty string.
     QString slatScreenAt(const QPointF& scene) const;
+    // The id of the shell of the shown floor whose outline edge lies under a scene point, or an empty string.
+    QString shellEdgeAt(const QPointF& scene) const;
+    // The id of the shell of the shown floor whose outline holds a scene point or has its edge there, or an empty string.
+    QString shellAt(const QPointF& scene) const;
     // The id of the pergola of the shown floor whose outline edge or post lies under a scene point, or an empty string.
     QString pergolaAt(const QPointF& scene) const;
     // The id of the column whose foot holds a scene point, within a few pixels. Empty for none.
@@ -563,6 +591,7 @@ private:
     void paintDeckLabels(QPainter* painter);
     void paintRailings(QPainter* painter);
     void paintSlatScreens(QPainter* painter);
+    void paintShells(QPainter* painter);
     void paintPergolas(QPainter* painter);
     void paintColumns(QPainter* painter);
     void paintAwnings(QPainter* painter);

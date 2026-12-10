@@ -19,6 +19,7 @@
 #include "tools/LightTool.h"
 #include "tools/OpeningTool.h"
 #include "tools/RailingTool.h"
+#include "tools/ShellTool.h"
 #include "tools/SlatScreenTool.h"
 #include "tools/ColumnTool.h"
 #include "tools/TowerTool.h"
@@ -145,6 +146,7 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
     tools_[static_cast<size_t>(ToolId::BayWindow)] = std::make_unique<BayWindowTool>(*this);
     tools_[static_cast<size_t>(ToolId::CornerWindow)] = std::make_unique<CornerWindowTool>(*this);
     tools_[static_cast<size_t>(ToolId::FloorVoid)] = std::make_unique<FloorVoidTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Shell)] = std::make_unique<ShellTool>(*this);
     detection_ = new DetectionSession(*this, this);
     tools_[static_cast<size_t>(ToolId::Detect)] = std::make_unique<DetectTool>(*this);
     connect(detection_, &DetectionSession::changed, this, [this]() {
@@ -495,6 +497,14 @@ bool ToolController::placeCornerWindow(const plynth::Id& point)
     if (!isAvailable(ToolId::CornerWindow))
         return false;
     return static_cast<CornerWindowTool*>(tool(ToolId::CornerWindow))->place(point);
+}
+
+// Adds a round shell as the Shell tool does when a drag ends, for checks.
+bool ToolController::placeShell(plynth::Vec2 centre, double radius)
+{
+    if (!isAvailable(ToolId::Shell))
+        return false;
+    return static_cast<ShellTool*>(tool(ToolId::Shell))->place(centre, radius);
 }
 
 // Adds a slat screen on a wall face as the Slat screen tool does when it is clicked, for checks.
