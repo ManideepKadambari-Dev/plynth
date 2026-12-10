@@ -2239,13 +2239,23 @@ Build first. The link sends the last build, like Export does. Plynth runs the qu
 
 The building lands in your Unreal project under `Content/Plynth/<building name>/`. Plynth makes the `Plynth` folder when it is not there. A project called "My Flat" gives `Content/Plynth/My_Flat/`. Inside are folders for the meshes, textures, materials and data files. Everything of the building stays in its own folder, so you can find it and delete it as one.
 
-The meshes are named `SM_<building name>`, with collision shapes Unreal reads. What several buildings share goes into `Content/Plynth/Library/` instead (see "The shared library in Unreal"). The building is also placed in the open level, at the origin. Plynth does not save your level. Unreal marks it as changed, so save it when you are happy.
+The meshes are named `SM_<building name>`, with collision shapes Unreal reads. What several buildings share goes into `Content/Plynth/Library/` instead (see "The shared library in Unreal"). Plynth does not save your level. Unreal marks it as changed, so save it when you are happy.
+
+### One Blueprint per building
+
+The whole building is one Blueprint, `BP_<building name>`, in the building's folder. Its components hold everything: a mesh component for each floor mesh, one instanced mesh component for each mesh placed more than once (ten chairs cost one), a child actor for each door leaf and window sash, and a light component for each light strip piece and downlight. All of them hang from a scene component called `Root`.
+
+The first send places one copy of it in the open level, at the origin, labelled with the building's name in the outliner folder `Plynth`. Place as many more copies as you like, in any level. Every later send updates the Blueprint, never your copies: each copy in every level shows the new building, and stays where you put it.
+
+Each door leaf and window sash has its own small Blueprint in `Blueprints/`, `BP_<building>_<Door or Window>_<opening>_<part>`, with the leaf and a hinge. A door swings when it is pushed in play. A window stays closed until you turn its physics on.
+
+A send changes only the components whose content changed, and Unreal compiles the Blueprint once. A component you add to the Blueprint yourself is never changed or removed. If you change one of Plynth's components, your change stays until that part of the building changes in Plynth.
 
 ### Shell first, then parts
 
-A big building can arrive in two steps. **Send shell** sends only the walls, floors, slabs, ceilings and roofs. Every part (items, set dressing, doors, windows, stairs, railings and the rest) gets an empty slot in the level, an actor with no mesh, named `<building>_<id>`. **Send parts** then fills the slots. A part you swapped for a 3D asset from the library arrives as that asset. A part Plynth made arrives as Plynth's version, which is also what every part falls back to when no asset is set or it cannot fit. **Send to Unreal** does both in one go. The command line is `plynth link unreal send --part shell|parts|all`.
+A big building can arrive in two steps. **Send shell** sends only the walls, floors, slabs, ceilings and roofs, and leaves the Blueprint's other components as they are. **Send parts** then adds the parts (items, set dressing, doors, windows, stairs, railings, lights and the rest) to the same Blueprint. A part you swapped for a 3D asset from the library arrives as that asset. A part Plynth made arrives as Plynth's version, which is also what every part falls back to when no asset is set or it cannot fit. **Send to Unreal** does both in one go. The command line is `plynth link unreal send --part shell|parts|all`.
 
-A slot you moved in Unreal stays where you put it. A slot whose part is gone from the plan is removed. When a mesh is placed more than once, for example ten of the same chair, the slots are instances of one mesh, so ten chairs cost one.
+A part whose place is gone from the plan loses its component. When a mesh is placed more than once, for example ten of the same chair, the places are instances of one component, so ten chairs cost one.
 
 ### The shared library in Unreal
 
@@ -2279,7 +2289,7 @@ Two more switches are in the section, for the **Modular kit** (see "Modular kit"
 
 After the first send, Plynth remembers which Unreal project you sent to. After every good build it sends the building again by itself, and the assets are updated in place. Anything in your level that uses them keeps working. A mesh or material the building no longer has is removed from its folder.
 
-**Your moves are kept.** When a send finds a mesh already in the level, it leaves it where you put it. Move a sofa or a whole group in Unreal, build again in Plynth, and it stays where you moved it. A mesh that is no longer in the building is removed from the level. Only things of this building are touched. Your own assets and actors in Unreal are never changed or deleted.
+**Your copies are kept.** A send never moves, adds or removes a placed copy of the building's Blueprint after the first one. Move the building, place it ten times, build again in Plynth, and every copy shows the new building where you put it. Only things of this building are touched. Your own assets, actors and Blueprint components in Unreal are never changed or deleted.
 
 **When Unreal is closed.** The update is skipped, with the line "Unreal Engine is not open, so the building was not updated." The same happens when another Unreal project is open. Nothing is wrong. Open the project and press **Send to Unreal**, or build again.
 
@@ -2297,7 +2307,7 @@ After the first send, Plynth remembers which Unreal project you sent to. After e
 
 ### The last report
 
-The section shows the report of the last send: when it ran, how long it took, the Unreal project and version, the assets it made, updated or removed, and the actors in the level. It is also saved in the project as `build\links\unreal\link_report.json`, with the editor's own messages in `editor.log` beside it. Look there when a send fails. A skipped update does not replace the last report.
+The section shows the report of the last send: when it ran, how long it took, the Unreal project and version, the assets it made, updated or removed, the copy of the building's Blueprint it placed or kept, and a note of how many components it added, changed, removed and kept. It is also saved in the project as `build\links\unreal\link_report.json`, with the editor's own messages in `editor.log` beside it. Look there when a send fails. A skipped update does not replace the last report.
 
 ## The quality gate
 
