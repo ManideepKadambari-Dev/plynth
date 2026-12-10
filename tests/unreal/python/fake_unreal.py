@@ -94,13 +94,30 @@ def load_object(outer, path):
     return object() if RECORDER.functions_exist else None
 
 
+class Plain:
+    # Holds whatever values a struct of the engine is made with.
+    def __init__(self, *args, **values):
+        self.args = args
+        self.values = values
+
+    # Remembers a property, as a struct of the engine does.
+    def set_editor_property(self, name, value):
+        self.values[name] = value
+
+    # Returns a remembered property.
+    def get_editor_property(self, name):
+        if name not in self.values:
+            raise AttributeError(name)
+        return self.values[name]
+
+
 # Makes any engine class a test asks for, named like it, so class lookups work.
 def module_getattr(name):
     if name.startswith("__"):
         raise AttributeError(name)
     if name in ENUMS:
         return EnumStandIn(name)
-    base = Expression if name.startswith("MaterialExpression") else object
+    base = Expression if name.startswith("MaterialExpression") else Plain
     return type(name, (base,), {})
 
 

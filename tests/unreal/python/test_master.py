@@ -54,7 +54,7 @@ def named(recorder):
 class TablesTest(unittest.TestCase):
     # Every parameter name is used once across the settings and the features.
     def test_names_are_unique(self):
-        everything = [p.name for p in parameters.SETTINGS.params]
+        everything = [p.name for p in parameters.SETTINGS.params + parameters.VARIATION.params]
         everything += [feature.switch for feature in parameters.FEATURES.values()]
         for feature in parameters.FEATURES.values():
             everything += [p.name for p in feature.params]
@@ -80,6 +80,9 @@ class TablesTest(unittest.TestCase):
                              "ClearCoatRoughnessMap", "UseClearCoatNormal", "ClearCoatNormalMap"},
             "UseSpecular": {"UseSpecularMap", "SpecularMap", "Specular"},
             "UseWeathering": {"DirtColor", "DirtStrength", "StreakColor", "StreakStrength", "WearColor", "WearStrength"},
+            "UseShapeWear": set(),
+            "UseInteriorMapping": {"InteriorAtlas", "InteriorGrid", "InteriorRoomSize", "InteriorLight",
+                                   "InteriorReflection"},
         }
         found = dict((f.switch, set(p.name for p in f.params)) for f in parameters.FEATURES.values())
         self.assertEqual(found, wanted)

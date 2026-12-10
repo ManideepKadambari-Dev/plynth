@@ -64,10 +64,12 @@ def bring_in(ctx, relative, names, translucent):
         ctx.mesh_assets[name] = path
 
 
-# Returns True when the materials file has the building's weathering, so the meshes keep their vertex colours.
+# Returns True when the materials file has the building's weathering, or the job sends the baked shape layer (issue
+# 245), so the meshes keep their vertex colours.
 def weathered(ctx):
     doc = getattr(ctx, "doc", None)
-    return isinstance(doc, dict) and doc.get("weathering") is not None
+    looks = ctx.job.get("looks") or {}
+    return (isinstance(doc, dict) and doc.get("weathering") is not None) or bool(looks.get("shape_wear"))
 
 
 # Sets Nanite and the collision complexity of one mesh, and marks it updated when that changed it.

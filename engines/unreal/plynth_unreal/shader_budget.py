@@ -50,7 +50,15 @@ STATIC_SWITCHES = {
     "UseSpecular": "Most materials keep the engine's plain specular; only some set their own.",
     "UseSpecularMap": "Specular from a picture reads a texture a plain value does not.",
     "UseWeathering": "Building surfaces with weathering blend the vertex colours; furniture and glass skip it.",
+    "UseShapeWear": "Only meshes sent with the baked Plynth_Shape layer read their vertex colours to put the copy's dirt "
+                    "in real corners and its wear on real edges; the others spread it evenly without the read.",
+    "UseInteriorMapping": "Only windows of a building sent with fake interiors follow the view into a room picture; "
+                          "that ray and atlas read cost too much to run on every surface.",
 }
+
+# Issue 245: the per copy variation (tint, wear, dirt and the random amount) is read from custom primitive data and
+# per instance custom data on every surface, with no switch: at its defaults it changes nothing, and a switch would
+# double the shaders for a few cheap reads.
 
 
 # Returns the static switch names the parameter tables give the master.
