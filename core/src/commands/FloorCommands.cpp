@@ -565,7 +565,7 @@ bool hasContent(const Floor& f)
     return !(f.points.empty() && f.walls.empty() && f.rooms.empty() && f.openings.empty() && f.items.empty() &&
              f.stairs.empty() && f.lights.empty() && f.decks.empty() && f.railings.empty() && f.canopies.empty() &&
              f.dormers.empty() && f.lightStrips.empty() && f.slatScreens.empty() && f.flats.empty() &&
-             f.voids.empty() && f.fixtures.empty());
+             f.voids.empty() && f.fixtures.empty() && f.decals.empty() && f.shells.empty());
 }
 
 // Fills the empty floor at index with a copy of src, giving every object a fresh id. Each object goes into the plan
@@ -732,6 +732,19 @@ void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std:
         c.room = mapped(rooms, f.room);
         floor().fixtures.push_back(std::move(c));
     }
+    for (const Decal& d : src.decals) {
+        Decal c = d;
+        c.id = fresh(kDecalIdPrefix);
+        if (d.wall) c.wall = mapped(walls, *d.wall);
+        floor().decals.push_back(std::move(c));
+    }
+    for (const Shell& sh : src.shells) {
+        Shell c = sh;
+        c.id = fresh(kShellIdPrefix);
+        floor().shells.push_back(std::move(c));
+        for (ShellOpening& o : floor().shells.back().openings) o.id = fresh(kShellOpeningIdPrefix);
+    }
+    floor().stepsAtDoors = src.stepsAtDoors;
 }
 
 }
