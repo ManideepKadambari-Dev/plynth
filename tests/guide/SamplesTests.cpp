@@ -257,9 +257,11 @@ TEST_CASE("The shipped samples index lists every sample model and material", "[s
         }
     }
     std::set<std::string> materialFolders;
-    for (const auto& entry : std::filesystem::directory_iterator(samples / "materials")) {
-        if (entry.is_directory() && std::filesystem::is_regular_file(entry.path() / "material.json")) {
-            materialFolders.insert(entry.path().filename().string());
+    for (const char* group : {"materials", "decals"}) {
+        for (const auto& entry : std::filesystem::directory_iterator(samples / group)) {
+            if (entry.is_directory() && std::filesystem::is_regular_file(entry.path() / "material.json")) {
+                materialFolders.insert(entry.path().filename().string());
+            }
         }
     }
     CHECK(listedModels == modelFolders);

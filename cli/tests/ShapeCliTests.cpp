@@ -17,6 +17,7 @@ using plynth::cli::kExitFailed;
 using plynth::cli::kExitOk;
 using plynth::cli::testing::errorCode;
 using plynth::cli::testing::readFile;
+using plynth::cli::testing::runChecked;
 using plynth::cli::testing::Sample;
 
 namespace {
@@ -292,7 +293,7 @@ TEST_CASE("shell add makes a round shell with openings and list, set and remove 
 TEST_CASE("shell types lists dome, cone and geodesic and add and set refuse any other type", "[cli][shapes]") {
     Sample sample("shape-shell-types");
     drawHouse(sample);
-    const auto types = sample.run({"shell", "types"});
+    const auto types = runChecked({"shell", "types"});
     REQUIRE(types.exitCode == kExitOk);
     const auto& list = types.answer.at("result").at("types");
     REQUIRE(list.size() >= 3);
@@ -372,7 +373,7 @@ TEST_CASE("room ceiling sets a room's own ceiling height and none clears it", "[
 TEST_CASE("opening patterns lists the jali registry and the picture mask, and a bad pattern is refused", "[cli][shapes][jali]") {
     Sample sample("shape-jali-patterns");
     drawHouse(sample);
-    const auto list = sample.run({"opening", "patterns"});
+    const auto list = runChecked({"opening", "patterns"});
     REQUIRE(list.exitCode == kExitOk);
     std::vector<std::string> ids;
     for (const auto& entry : list.answer.at("result").at("patterns")) {
@@ -398,7 +399,7 @@ TEST_CASE("the jali fill can be set from opening set on a window and is refused 
     REQUIRE(set.exitCode == kExitOk);
     CHECK(planOf(sample).at("floors").at(0).at("openings").at(1).at("fill") == "jali");
     CHECK(errorCode(sample.run({"opening", "set", "o1", "--fill", "jali"})) == "invalid_value");
-    const auto fills = sample.run({"opening", "fills"});
+    const auto fills = runChecked({"opening", "fills"});
     REQUIRE(fills.exitCode == kExitOk);
     bool listed = false;
     for (const auto& fill : fills.answer.at("result").at("fills")) {
@@ -408,8 +409,7 @@ TEST_CASE("the jali fill can be set from opening set on a window and is refused 
 }
 
 TEST_CASE("decal catalog and decal rules list the library", "[cli][shapes][decal]") {
-    Sample sample("shape-decal-catalog");
-    const auto catalog = sample.run({"decal", "catalog"});
+    const auto catalog = runChecked({"decal", "catalog"});
     REQUIRE(catalog.exitCode == kExitOk);
     const auto& decals = catalog.answer.at("result").at("decals");
     CHECK(decals.size() >= 12);
@@ -423,7 +423,7 @@ TEST_CASE("decal catalog and decal rules list the library", "[cli][shapes][decal
         }
     }
     CHECK(crack);
-    const auto rules = sample.run({"decal", "rules"});
+    const auto rules = runChecked({"decal", "rules"});
     REQUIRE(rules.exitCode == kExitOk);
     CHECK(rules.answer.at("result").at("rules").size() >= 3);
 }
