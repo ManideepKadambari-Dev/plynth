@@ -341,6 +341,25 @@ class AssemblyTests(unittest.TestCase):
         with self.assertRaises(LinkError):
             assembly.validate({"format": "plynth-export-assembly", "version": 2, "meshes": [], "components": []})
 
+    # With the import places of a send, building meshes come from Meshes, moving pieces from Openings and library
+    # meshes from the shared library by their tags; a door without a leaf mesh and no class of the user's is left out.
+    def test_import_places(self):
+        doc = make_assembly()
+        doc["meshes"].append({"id": "library:sofa:blue", "role": "library", "asset": "Sofa", "folder": "Library"})
+        doc["components"].append({"name": "Lib_sofa_blue", "kind": "instanced", "mesh": "library:sofa:blue",
+                                  "materials": [], "group": "props", "tags": ["Library.Asset:sofa", "Library.Variant:blue"],
+                                  "instances": [{"transform": {"location": [0, 0, 0]}}]})
+        doc["components"].append({"name": "Door_o9", "kind": "door", "opening": "o9", "leaf_mesh": None, "hinge": [0, 0, 0],
+                                  "open_angle": 90, "group": "openings", "transform": {"location": [0, 0, 0]}})
+        places = {"shell": CONTENT + "/Meshes", "opening": CONTENT + "/Openings",
+                  "library": lambda mesh, tags: "/Game/Plynth/Library/Assets/%s/%s" % (mesh["asset"], tags[-1])}
+        specs, pieces = assembly.from_assembly(self.job(), doc, "Square", places)
+        named = dict((item["name"], item) for item in specs)
+        self.assertEqual(named["Shell_f1"]["values"]["mesh"], CONTENT + "/Meshes/SM_Square_Shell_f1")
+        self.assertEqual(pieces[0]["path"], CONTENT + "/Openings/SM_Square_Leaf_o3")
+        self.assertEqual(named["Lib_sofa_blue"]["values"]["mesh"], "/Game/Plynth/Library/Assets/Sofa/Library.Variant:blue")
+        self.assertNotIn("Door_o9", named)
+
     # The route is the Blueprint unless the job asks for another.
     def test_route(self):
         self.assertEqual(assembly.route_of({}), "blueprint")
@@ -569,9 +588,10 @@ class StepTests(unittest.TestCase):
             json.dump(doc, handle)
         job = copy.deepcopy(older(self.source))
         job["assembly_file"] = "Square_assembly.json"
-        self.editor.assets[CONTENT + "/Meshes/Shell/SM_Square_Shell_f1"] = "shell f1"
+        self.editor.assets[CONTENT + "/Meshes/SM_Square_Shell_f1"] = "shell f1"
         ctx = self.send(self.context(job=job))
         self.assertIn("Shell_f1", self.names())
+        self.assertEqual(ctx.components[0]["values"]["mesh"], CONTENT + "/Meshes/SM_Square_Shell_f1")
         self.assertEqual(ctx.components[0]["values"]["materials"], ["brick"])
 
 

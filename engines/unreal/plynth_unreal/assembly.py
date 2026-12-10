@@ -101,9 +101,15 @@ def strip_kit(mesh_id):
 
 
 # Returns the package path of an assembly mesh: kit pieces under the shared kit folder, the rest under the
-# building's folder.
-def mesh_path(job, meshes, mesh_id):
+# building's folder. places, when given, maps a mesh role to the folder this send imports that role into, or to a
+# function of the mesh entry and its component's tags for library meshes, which live in the shared library.
+def mesh_path(job, meshes, mesh_id, places=None, tags=()):
     mesh = meshes[mesh_id] if mesh_id in meshes else meshes[strip_kit(mesh_id)]
+    place = (places or {}).get(mesh["role"])
+    if callable(place):
+        return place(mesh, tags)
+    if place is not None:
+        return place + "/" + mesh["asset"]
     kit = job.get("kit")
     if mesh["role"] == "kit" and isinstance(kit, dict) and isinstance(kit.get("content_path"), str):
         base = kit["content_path"]
@@ -143,8 +149,13 @@ def unreal_transform(t):
 
 # Returns the planned components of an assembly document, and the moving pieces that need a Blueprint of their
 # own: (specs, pieces). Each piece is the door or window component with its leaf mesh path and Blueprint name.
-def from_assembly(job, doc, building):
+def from_assembly(job, doc, building, places=None):
     meshes = dict((mesh["id"], mesh) for mesh in doc["meshes"])
+
+    # Returns the package path of a component's mesh.
+    def path_of(component, key="mesh"):
+        return mesh_path(job, meshes, component[key], places, component.get("tags") or [])
+
     specs = []
     pieces = []
     for component in doc["components"]:
@@ -155,17 +166,19 @@ def from_assembly(job, doc, building):
         materials = [str(key) for key in component.get("materials") or []]
         if kind == "mesh":
             specs.append(bp.spec(component["name"], "mesh", group, transform=where, tags=tags, materials=materials,
-                                 mesh=mesh_path(job, meshes, component["mesh"])))
+                                 mesh=path_of(component)))
         elif kind == "instanced":
             instances = [unreal_transform(item.get("transform")) for item in component.get("instances") or []]
             specs.append(bp.spec(component["name"], "instanced", group, tags=tags, materials=materials,
-                                 mesh=mesh_path(job, meshes, component["mesh"]), instances=instances))
+                                 mesh=path_of(component), instances=instances))
         elif kind in ("door", "window"):
             chosen = user_class(job, kind)
             piece_bp = "BP_%s_%s" % (building, bp.component_name(component["name"]))
+            if chosen is None and not component.get("leaf_mesh"):
+                continue
             if chosen is None and component.get("leaf_mesh"):
                 pieces.append({"name": piece_bp, "label": component["name"], "kind": kind,
-                               "path": mesh_path(job, meshes, component["leaf_mesh"]),
+                               "path": path_of(component, "leaf_mesh"),
                                "open_angle": float(component.get("open_angle") or 90.0)})
             hinge = component.get("hinge")
             if isinstance(hinge, list) and len(hinge) == 3:
@@ -212,6 +225,23 @@ def light_spec(component, group, where, tags):
     return bp.spec(component["name"], "light", group, **values)
 
 
+# Returns where this send's import steps put each mesh role: the building's meshes and parts in Meshes, the moving
+# pieces in Openings and library meshes in the shared library, named by their Library.Asset and Library.Variant
+# tags. Kit pieces keep the shared kit folder the assembly names.
+def import_places(ctx):
+    from .steps.part_slots import library_mesh_path
+
+    # Returns the shared library path of a library mesh.
+    def library(mesh, tags):
+        variant = ""
+        for tag in tags:
+            if str(tag).startswith("Library.Variant:"):
+                variant = str(tag)[len("Library.Variant:"):]
+        return library_mesh_path(ctx, mesh["asset"], {"variant": variant})
+    return {"shell": ctx.meshes_folder, "part": ctx.meshes_folder, "far": ctx.meshes_folder,
+            "opening": ctx.openings_folder, "library": library}
+
+
 # Returns the assembly file the job names, or None for a job of the older form without one.
 def assembly_path(ctx):
     name = ctx.job.get("assembly_file")
@@ -229,6 +259,9 @@ def assembly_path(ctx):
 def plan(ctx):
     path = assembly_path(ctx)
     if path is not None:
-        return from_assembly(ctx.job, read(path), ctx.building)
+        specs, pieces = from_assembly(ctx.job, read(path), ctx.building, import_places(ctx))
+        ctx.strip_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "rect"]
+        ctx.spot_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "spot"]
+        return specs, pieces
     from . import older_job
     return older_job.plan(ctx)
