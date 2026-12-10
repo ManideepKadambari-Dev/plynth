@@ -1,16 +1,22 @@
+#include "RoomFixtures.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
 
+#include <plynth/core/Export.h>
 #include <plynth/core/ExportAssembly.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <string>
+#include <vector>
 
 using namespace plynth;
 using namespace plynth::test;
@@ -201,16 +207,20 @@ TEST_CASE("an assembly with every component kind round trips and fits its schema
     CHECK(exportAssemblyToJson(read.assembly) == json);
 }
 
-TEST_CASE("an empty assembly and the stub", "[core][assembly]")
+TEST_CASE("an export with nothing written has no meshes and still round trips", "[core][assembly]")
 {
     Project project = squareProjectWithWalls();
     project.settings.name = "My Flat";
     const ExportAssembly made = makeExportAssembly(ExportReport{}, nullptr, project);
     CHECK(made.building == "My_Flat");
     CHECK(made.meshes.empty());
-    CHECK(made.components.empty());
+    CHECK(made.materials.empty());
+    CHECK(made.textures.empty());
     CHECK(made.tags == std::vector<std::string>{"Plynth.Building"});
     CHECK_FALSE(made.budgets);
+    for (const AssemblyComponent& c : made.components) {
+        CHECK((c.kind == AssemblyComponentKind::Spline || c.kind == AssemblyComponentKind::Marker || c.kind == AssemblyComponentKind::Light));
+    }
 
     const Json json = exportAssemblyToJson(made);
     CHECK(json["budgets"].is_null());
@@ -277,4 +287,306 @@ TEST_CASE("the assembly reader names the first bad value", "[core][assembly]")
     zero["version"] = 0;
     CHECK(exportAssemblyFromJson(zero).status.code == ErrorCode::BadFile);
     CHECK(exportAssemblyFromJson(Json::array()).status.code == ErrorCode::BadFile);
+}
+
+namespace {
+
+// Writes a text file, making its folder first.
+void writeText(const fs::path& file, const std::string& text)
+{
+    fs::create_directories(file.parent_path());
+    std::ofstream(file, std::ios::binary) << text;
+}
+
+// A matrix row by row for a copy turned by a quarter turn about Z and moved to x, y, z.
+Json quarterTurnAt(double x, double y, double z)
+{
+    return Json::array({0, -1, 0, x, 1, 0, 0, y, 0, 0, 1, z, 0, 0, 0, 1});
+}
+
+// The split house with rooms r1 and r2, an outer door o2 on wall w1, and a light marker.
+Project houseProject()
+{
+    Project p = test::splitHouseProject();
+    p.settings.name = "My Flat";
+    Floor& f = p.plan.floors[0];
+    Room r1;
+    r1.id = "r1";
+    r1.walls = {"w1", "w7", "w5", "w6"};
+    Room r2;
+    r2.id = "r2";
+    r2.walls = {"w2", "w3", "w4", "w7"};
+    f.rooms = {r1, r2};
+    Opening door;
+    door.id = "o2";
+    door.wall = "w1";
+    door.type = OpeningType::Door;
+    door.offset = 1.5;
+    door.width = 0.9;
+    door.height = 2.1;
+    f.openings = {door};
+    LightMarker marker;
+    marker.id = "l1";
+    marker.room = "r1";
+    marker.x = 1.5;
+    marker.y = 2.0;
+    marker.z = 2.4;
+    f.lights = {marker};
+    return p;
+}
+
+// The files and report of an export of the house: a shell file with two meshes, a parts file with one part model placed
+// twice and one library asset, the materials, the openings file and one texture. Files go into dir.
+ExportReport houseReport(const fs::path& dir, const std::string& shellHash = std::string(40, 'a'))
+{
+    ExportReport report;
+    report.reportFile = dir / "export_report.json";
+    report.materialsFile = dir / "My_Flat_materials.json";
+    report.partsData = dir / "My_Flat_parts.json";
+    report.texturesFolder = dir / "Textures";
+
+    ExportFileOutput shell;
+    shell.group = "structure";
+    shell.file = "My_Flat.fbx";
+    ExportMeshOutput floor1;
+    floor1.name = "SM_My_Flat_f1";
+    floor1.slotCount = 2;
+    floor1.triangles = 100;
+    floor1.hash = shellHash;
+    floor1.slotNames = {"Wall_Outside", "Wall_Inside"};
+    floor1.collision = "ucx";
+    ExportMeshOutput glass;
+    glass.name = "SM_My_Flat_f1_Glass";
+    glass.slotCount = 1;
+    glass.triangles = 8;
+    glass.translucent = true;
+    glass.hash = std::string(40, 'b');
+    glass.slotNames = {"Glass"};
+    shell.meshes = {glass, floor1};
+    ExportFileOutput parts;
+    parts.group = "structure";
+    parts.file = "My_Flat_Parts.fbx";
+    parts.role = "parts";
+    ExportMeshOutput column;
+    column.name = "SM_My_Flat_Column_cccccc";
+    column.slotCount = 1;
+    column.triangles = 60;
+    column.hash = std::string(40, 'c');
+    column.slotNames = {"Wall_Inside"};
+    column.collision = "box";
+    parts.meshes = {column};
+    report.fileOutputs = {shell, parts};
+
+    ExportTextureOutput texture;
+    texture.file = "T_Plaster_BaseColor.png";
+    texture.bytes = 12;
+    texture.hash = std::string(40, 'd');
+    report.budget.textures = {texture};
+
+    writeText(report.materialsFile,
+              R"({"materials": [{"key": "BrickRed", "material": "brick_red"}, {"key": "Plaster", "material": "plaster"}, {"key": "Glass", "material": null}],
+                  "slots": [{"slot": "Wall_Outside", "material": "BrickRed"}, {"slot": "Wall_Inside", "material": "Plaster"}, {"slot": "Glass", "material": "Glass"}]})");
+    Json partsFile = Json::object();
+    partsFile["format"] = "plynth-export-instances";
+    partsFile["version"] = 1;
+    partsFile["building"] = "My_Flat";
+    partsFile["file"] = "My_Flat_Parts.fbx";
+    partsFile["frame"] = Json{{"units", "metres"}, {"up", "z"}};
+    Json model = Json{{"mesh", "SM_My_Flat_Column_cccccc"}, {"asset", "part_column"}, {"kind", "part"}, {"mirrored", false},
+                      {"slots", 1}, {"triangles", 60},
+                      {"model", Json{{"kind", "column"}, {"hash", std::string(40, 'c')}, {"collision", "box"}}},
+                      {"placements", Json::array({Json{{"id", "c1"}, {"group", "structure"}, {"matrix", quarterTurnAt(1, 2, 0)}},
+                                                  Json{{"id", "c2"}, {"group", "structure"}, {"matrix", quarterTurnAt(4, 2, 0)}}})}};
+    Json library = Json{{"mesh", "Armchair"}, {"asset", "armchair"}, {"kind", "item"}, {"library", Json{{"asset", "armchair"}, {"variant", ""}}},
+                        {"mirrored", false}, {"slots", 2}, {"triangles", 3000},
+                        {"placements", Json::array({Json{{"id", "i1"}, {"group", "furniture"}, {"matrix", quarterTurnAt(2, 1, 0)}}})}};
+    partsFile["meshes"] = Json::array({model, library});
+    writeText(report.partsData, partsFile.dump(2));
+    writeText(dir / "My_Flat_openings.json",
+              R"({"format": "plynth-openings", "version": 1, "unit": "m", "file": "My_Flat_Openings.fbx", "pieces": [
+                  {"mesh": "SM_My_Flat_Door_o2_Leaf", "opening": "o2", "kind": "door", "part": "leaf", "hinge": [1.0, 0.0, 0.0],
+                   "axis": [0, 0, 1], "open_angle": 90, "size": [0.9, 0.04, 2.1], "triangles": 12}]})");
+    return report;
+}
+
+// Finds a component by name; fails the test when there is none.
+const AssemblyComponent& componentNamed(const ExportAssembly& assembly, const std::string& name)
+{
+    for (const AssemblyComponent& c : assembly.components) {
+        if (c.name == name) return c;
+    }
+    FAIL("no component named " << name);
+    return assembly.components.front();
+}
+
+// Finds a mesh by id; fails the test when there is none.
+const AssemblyMesh& meshWithId(const ExportAssembly& assembly, const std::string& id)
+{
+    for (const AssemblyMesh& m : assembly.meshes) {
+        if (m.id == id) return m;
+    }
+    FAIL("no mesh with id " << id);
+    return assembly.meshes.front();
+}
+
+}
+
+TEST_CASE("a sample building gives its shell, part, library, door, light, footprint and front door components", "[core][assembly]")
+{
+    TempDir tmp("assembly-make");
+    const Project project = houseProject();
+    const ExportReport report = houseReport(tmp.path());
+    const ExportAssembly assembly = makeExportAssembly(report, nullptr, project);
+
+    CHECK(assembly.building == "My_Flat");
+    CHECK(assembly.tags == std::vector<std::string>{"Plynth.Building"});
+
+    const AssemblyMesh& shell = meshWithId(assembly, "shell_My_Flat_f1");
+    CHECK(shell.role == AssemblyMeshRole::Shell);
+    CHECK(shell.file == "My_Flat.fbx");
+    CHECK(shell.asset == "SM_My_Flat_f1");
+    CHECK(shell.folder == "Meshes/Shell");
+    CHECK(shell.hash == std::string(40, 'a'));
+    CHECK(shell.slots == std::vector<std::string>{"Wall_Outside", "Wall_Inside"});
+    CHECK(shell.collision == AssemblyCollision::Ucx);
+    const AssemblyMesh& glass = meshWithId(assembly, "shell_My_Flat_f1_Glass");
+    CHECK(glass.translucent);
+    CHECK(glass.collision == AssemblyCollision::None);
+
+    const AssemblyComponent& floorComponent = componentNamed(assembly, "Shell_f1");
+    CHECK(floorComponent.kind == AssemblyComponentKind::Mesh);
+    CHECK(floorComponent.group == "shell");
+    CHECK(floorComponent.materials == std::vector<std::string>{"BrickRed", "Plaster"});
+    CHECK(componentNamed(assembly, "Shell_f1_Glass").materials == std::vector<std::string>{"Glass"});
+
+    const AssemblyMesh& column = meshWithId(assembly, "part_column_cccccc");
+    CHECK(column.role == AssemblyMeshRole::Part);
+    CHECK(column.file == "My_Flat_Parts.fbx");
+    CHECK(column.folder == "Meshes/Parts");
+    CHECK(column.collision == AssemblyCollision::Box);
+    const AssemblyComponent& columns = componentNamed(assembly, "Part_cccccc_0");
+    CHECK(columns.kind == AssemblyComponentKind::Instanced);
+    CHECK(columns.group == "props");
+    REQUIRE(columns.instances.size() == 2);
+    CHECK_THAT(columns.instances[0].transform.rotationZDegrees, Catch::Matchers::WithinAbs(90.0, 1e-9));
+    CHECK_THAT(columns.instances[1].transform.location.x, Catch::Matchers::WithinAbs(4.0, 1e-9));
+    CHECK_FALSE(columns.instances[0].transform.rotation.has_value());
+
+    const AssemblyMesh& armchair = meshWithId(assembly, "library:armchair");
+    CHECK(armchair.role == AssemblyMeshRole::Library);
+    CHECK(armchair.collision == AssemblyCollision::Ucx);
+    const AssemblyComponent& lib = componentNamed(assembly, "Lib_armchair_0");
+    CHECK(lib.kind == AssemblyComponentKind::Instanced);
+    CHECK(std::find(lib.tags.begin(), lib.tags.end(), "Library.Asset:armchair") != lib.tags.end());
+
+    const AssemblyComponent& door = componentNamed(assembly, "Door_o2");
+    CHECK(door.kind == AssemblyComponentKind::Door);
+    CHECK(door.group == "openings");
+    CHECK(door.leafMesh == "opening_SM_My_Flat_Door_o2_Leaf");
+    CHECK(door.hinge == Vec3{1.0, 0.0, 0.0});
+    CHECK(door.openAngle == 90.0);
+    CHECK(meshWithId(assembly, door.leafMesh).role == AssemblyMeshRole::Opening);
+
+    const AssemblyComponent& light = componentNamed(assembly, "Light_l1");
+    CHECK(light.kind == AssemblyComponentKind::Light);
+    CHECK(light.light == AssemblyLightKind::Point);
+    CHECK_THAT(light.transform.location.x, Catch::Matchers::WithinAbs(1.5, 1e-9));
+    CHECK_THAT(light.transform.location.z, Catch::Matchers::WithinAbs(2.4, 1e-9));
+
+    const AssemblyComponent& footprint = componentNamed(assembly, "Footprint");
+    CHECK(footprint.kind == AssemblyComponentKind::Spline);
+    CHECK(footprint.closed);
+    CHECK(footprint.points.size() >= 4);
+    CHECK(footprint.tags == std::vector<std::string>{"PCG.Footprint"});
+
+    const AssemblyComponent& front = componentNamed(assembly, "FrontDoor");
+    CHECK(front.kind == AssemblyComponentKind::Marker);
+    CHECK(front.tags == std::vector<std::string>{"PCG.FrontDoor"});
+    CHECK_THAT(front.transform.rotationZDegrees, Catch::Matchers::WithinAbs(90.0, 1e-6));
+
+    REQUIRE(assembly.materials.size() == 3);
+    CHECK(assembly.materials[0].key == "BrickRed");
+    REQUIRE(assembly.textures.size() == 1);
+    CHECK(assembly.textures[0].file == "Textures/T_Plaster_BaseColor.png");
+    CHECK(assembly.textures[0].hash == std::string(40, 'd'));
+
+    // The file form is valid by the reader and the schema, and every component names a mesh that is listed.
+    const Json json = exportAssemblyToJson(assembly);
+    INFO(schemaProblem("export-assembly.schema.json", plain(json)));
+    REQUIRE(schemaProblem("export-assembly.schema.json", plain(json)).empty());
+    const ExportAssemblyRead read = exportAssemblyFromJson(json);
+    requireOk(read.status);
+    CHECK(read.assembly == assembly);
+}
+
+TEST_CASE("two exports of the same building give the same ids, and a hash changes only with its mesh", "[core][assembly]")
+{
+    TempDir tmp("assembly-stable");
+    const Project project = houseProject();
+    const ExportAssembly first = makeExportAssembly(houseReport(tmp.path()), nullptr, project);
+    const ExportAssembly second = makeExportAssembly(houseReport(tmp.path()), nullptr, project);
+    CHECK(first == second);
+    CHECK(exportAssemblyToJson(first) == exportAssemblyToJson(second));
+
+    const ExportAssembly changed = makeExportAssembly(houseReport(tmp.path(), std::string(40, 'e')), nullptr, project);
+    REQUIRE(changed.meshes.size() == first.meshes.size());
+    for (std::size_t i = 0; i < first.meshes.size(); ++i) {
+        CHECK(changed.meshes[i].id == first.meshes[i].id);
+        if (first.meshes[i].id == "shell_My_Flat_f1") {
+            CHECK(changed.meshes[i].hash == std::string(40, 'e'));
+        } else {
+            CHECK(changed.meshes[i].hash == first.meshes[i].hash);
+        }
+    }
+    CHECK(changed.components == first.components);
+    CHECK(changed.materials == first.materials);
+}
+
+TEST_CASE("kit pieces are listed, and placed only when the shell no longer holds the walls", "[core][assembly]")
+{
+    TempDir tmp("assembly-kit");
+    ExportReport report = houseReport(tmp.path());
+    report.kit.written = true;
+    report.kit.file = tmp.path() / "My_Flat_Kit.fbx";
+    ModularKit kit;
+    KitPiece piece;
+    piece.id = "Wall_300x300x20_a1b2c3d4e5f6";
+    piece.hash = "a1b2c3d4e5f60708";
+    piece.mesh = "SM_Kit_Wall_300x300x20_a1b2c3d4e5f6";
+    piece.kind = KitPieceKind::Wall;
+    piece.slots = {"S0", "S1"};
+    CollisionPiece hull;
+    piece.collision = {hull};
+    kit.pieces = {piece};
+    KitPlacement first;
+    first.piece = piece.id;
+    first.location = {1.0, 2.0, 0.0};
+    first.rotationZ = 3.14159265358979323846 / 2.0;
+    first.materials = {"brick_red", "plaster"};
+    KitPlacement second = first;
+    second.location = {4.0, 2.0, 0.0};
+    KitPlacement third = first;
+    third.location = {7.0, 2.0, 0.0};
+    third.materials = {"plaster", "plaster"};
+    kit.placements = {first, second, third};
+
+    const ExportAssembly listed = makeExportAssembly(report, &kit, houseProject());
+    const AssemblyMesh& mesh = meshWithId(listed, "kit:Wall_300x300x20_a1b2c3d4e5f6");
+    CHECK(mesh.role == AssemblyMeshRole::Kit);
+    CHECK(mesh.file == "My_Flat_Kit.fbx");
+    CHECK(mesh.folder == "Kit/Wall");
+    CHECK(mesh.collision == AssemblyCollision::Ucx);
+    CHECK(mesh.slots == std::vector<std::string>{"S0", "S1"});
+    for (const AssemblyComponent& c : listed.components) CHECK(c.name.rfind("Kit_", 0) != 0);
+
+    report.kit.replacesWalls = true;
+    const ExportAssembly placed = makeExportAssembly(report, &kit, houseProject());
+    const AssemblyComponent& zero = componentNamed(placed, "Kit_Wall_300x300x20_a1b2c3d4e5f6_0");
+    CHECK(zero.kind == AssemblyComponentKind::Instanced);
+    CHECK(zero.materials == std::vector<std::string>{"BrickRed", "Plaster"});
+    REQUIRE(zero.instances.size() == 2);
+    CHECK_THAT(zero.instances[0].transform.rotationZDegrees, Catch::Matchers::WithinAbs(90.0, 1e-9));
+    const AssemblyComponent& one = componentNamed(placed, "Kit_Wall_300x300x20_a1b2c3d4e5f6_1");
+    CHECK(one.materials == std::vector<std::string>{"Plaster", "Plaster"});
+    CHECK(one.instances.size() == 1);
 }

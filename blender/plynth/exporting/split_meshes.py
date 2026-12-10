@@ -2,7 +2,7 @@ import bmesh
 import bpy
 import numpy as np
 
-from . import COLLISION_KIND
+from . import COLLISION_KIND, mesh_hash
 from . import shape_rules as rules
 from .. import scene
 
@@ -149,21 +149,29 @@ def cut_slots(obj, limit, namer):
 
 
 # Describes one mesh object for the output: its name, the slots it has, its triangles and whether a slot of it is
-# translucent.
-def mesh_summary(obj, translucent):
+# translucent. With covered, the names of the meshes that have collision meshes, it also gives what an engine needs to
+# tell meshes apart (Unreal 2.0): the hash of the mesh data, its slot names in slot order and its collision word, the one
+# a part model keeps in plynth_collision_kind or "ucx" for a mesh with collision meshes, else "none".
+def mesh_summary(obj, translucent, covered=None):
     obj.data.calc_loop_triangles()
     slots = sorted({m.name for m in obj.data.materials if m is not None})
-    return {"name": obj.name, "slots": len(slots), "triangles": len(obj.data.loop_triangles),
-            "translucent": any(name in translucent for name in slots)}
+    found = {"name": obj.name, "slots": len(slots), "triangles": len(obj.data.loop_triangles),
+             "translucent": any(name in translucent for name in slots)}
+    if covered is not None:
+        found["hash"] = mesh_hash.object_hash(obj)
+        found["slot_names"] = [m.name if m is not None else "" for m in obj.data.materials]
+        found["collision"] = (obj.get("plynth_collision_kind") or "ucx") if obj.name in covered else "none"
+    return found
 
 
 # Describes the meshes among the named objects of one written file: returns (the slots over all of them, the list
-# of mesh summaries in the order the names have). Collision meshes and lights are left out.
-def file_summary(names, translucent):
+# of mesh summaries in the order the names have). Collision meshes and lights are left out. covered is as for
+# mesh_summary.
+def file_summary(names, translucent, covered=None):
     found = []
     for name in names:
         obj = bpy.data.objects.get(name)
         if obj is None or obj.type != "MESH" or obj.get("plynth_kind") == COLLISION_KIND:
             continue
-        found.append(mesh_summary(obj, translucent))
+        found.append(mesh_summary(obj, translucent, covered))
     return sum(entry["slots"] for entry in found), found

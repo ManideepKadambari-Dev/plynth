@@ -1,6 +1,7 @@
 #include "plynth/core/UnrealLink.h"
 
 #include "plynth/core/EngineLibrary.h"
+#include "plynth/core/EngineSync.h"
 #include "plynth/core/Exporter.h"
 #include "plynth/core/Kit.h"
 #include "plynth/core/ProjectFiles.h"
@@ -326,6 +327,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
                               {"extras", target->extras}};
     }
     if (!delivery.reuse) job["reuse"] = false;
+    job["changed"] = changesToJson(delivery.changes);
 
     if (checks.enabled) {
         Json bounds = nullptr;

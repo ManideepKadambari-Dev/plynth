@@ -36,6 +36,9 @@ struct ExportBudgetReport {
     int placements = 0;
     long long hiddenFacesRemoved = 0;
     long long ormSavedBytes = 0;        // texture memory the packed ORM images save (textureMemoryBytes)
+    // Issue 248: the part models and meshes left without collision (tiny props and doors and windows, which are walked
+    // through), by mesh name, sorted. "no_collision", written only when not empty.
+    std::vector<std::string> noCollision;
 
     bool operator==(const ExportBudgetReport&) const = default;
 };

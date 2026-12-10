@@ -3,6 +3,7 @@
 #include "Blender.h"
 #include "EditSession.h"
 #include "EngineLibrarySend.h"
+#include "EngineSync.h"
 #include "Export.h"
 #include "ExportGroups.h"
 #include "Library.h"
@@ -136,8 +137,9 @@ struct EngineDelivery {
     std::filesystem::path screenshot;
     std::string swapProbe;                  // from the request, UnrealJobChecks::swapProbe
     EngineSendPart part = EngineSendPart::All; // from the request (issue 169), the old form of send
-    EngineSendSet send;                        // from the request: the parts to deliver (issue 241)
+    EngineSendSet send;                        // from the request, or the project's stored one: the parts to deliver (issue 241)
     EngineAction action = EngineAction::Send;  // from the request
+    EngineChanges changes;                     // issue 241: what changed since the last good send; everything when unsure
     // Issue 168: what the link needs to export the library items the building uses, from the request.
     std::optional<LibraryPaths> library;
     BlenderInstall blender;
@@ -217,6 +219,27 @@ struct EngineLinkReport {
     // Issue 189: engine limits said once per send, never as warnings; link_report.json "notes", written only when
     // not empty.
     std::vector<std::string> notes;
+    // Issue 241, fast sync. changes counts what core found changed before the editor ran ("sync", written when the run
+    // reached the editor); timing says where the time went ("timing").
+    struct Sync {
+        bool everything = false;       // no usable record, so everything was sent
+        int changedMeshes = 0, unchangedMeshes = 0;
+        int changedMaterials = 0, unchangedMaterials = 0;
+        int changedTextures = 0, unchangedTextures = 0;
+
+        bool operator==(const Sync&) const = default;
+    };
+    struct Timing {
+        long long exportMs = 0;   // the prepare step as a whole
+        long long workerMs = 0;   // inside it, the Blender worker's steps added together; 0 when the export was kept
+        long long libraryMs = 0;  // the shared library step inside the delivery
+        long long editorMs = 0;   // what the editor script reports for its own work (UnrealResult::ms)
+        long long deliverMs = 0;  // the whole delivery: library, job file, the editor run
+
+        bool operator==(const Timing&) const = default;
+    };
+    std::optional<Sync> sync;
+    std::optional<Timing> timing;
 };
 
 class EngineLink {
@@ -280,16 +303,18 @@ struct EngineLinkRequest {
     bool selfCheck = false;
     std::filesystem::path screenshot;
     std::string swapProbe; // headless test only, UnrealJobChecks::swapProbe
-    EngineSendPart part = EngineSendPart::All; // issue 169, the old form of send; a sync sends the parts of the last report
+    EngineSendPart part = EngineSendPart::All; // issue 169, the old form of send, kept one release
     // Issue 241: what to deliver. The run sends what both send and part allow, so a caller that only sets part keeps
     // working for one release.
-    EngineSendSet send;
+    // Unset: the project's stored send set (export-options.json, links.<id>.send), all three when none is stored. A
+    // sync after a build always leaves it unset. Assigning a set sends exactly that for this run only.
+    std::optional<EngineSendSet> send;
     EngineAction action = EngineAction::Send;  // issue 242
     bool reuse = true;                         // issue 170; false exports everything again
 };
 
-// The parts a request delivers: its send set cut down by its old part.
-EngineSendSet effectiveSendSet(const EngineLinkRequest& request);
+// The parts a request delivers: its send set (stored is used when the request has none) cut down by its old part.
+EngineSendSet effectiveSendSet(const EngineLinkRequest& request, const EngineSendSet& stored = {});
 
 // Runs one link as the header says. Blocks; the app runs it on a worker thread and passes stop for Cancel.
 EngineLinkReport runEngineLink(const EngineLinkRequest& request,

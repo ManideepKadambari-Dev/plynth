@@ -265,7 +265,7 @@ fs::path freshCopy(const fs::path& library) {
 TEST_CASE("help lists the link commands", "[cli][link]") {
     const auto outcome = plynth::cli::testing::runChecked({"help"});
     REQUIRE(outcome.exitCode == kExitOk);
-    for (const char* words : {"link list", "link unreal status", "link unreal send", "link unreal set",
+    for (const char* words : {"link list", "link unreal status", "link unreal send", "link unreal sync", "link unreal set",
                               "link unreal unlink", "link unreal report"}) {
         INFO(words);
         CHECK(outcome.text.find(std::string("\"") + words + "\"") != std::string::npos);
@@ -293,6 +293,8 @@ TEST_CASE("link list names the Unreal Engine link and the project's settings", "
     CHECK(settings.at("gameplay") == false);
     CHECK(settings.at("starter_level") == true);
     CHECK(settings.at("sync_after_build") == true);
+    CHECK(settings.at("auto_sync") == true);
+    CHECK(settings.at("send") == nlohmann::json::array({"shell", "openings", "props"}));
     CHECK(settings.at("target").is_null());
 }
 
@@ -313,27 +315,24 @@ TEST_CASE("link unreal set switches the starter level and keeps it in the option
 
 TEST_CASE("link unreal set changes only the settings given and refuses bad values", "[cli][link]") {
     LinkSample flat("link-set", 7041);
-    const auto set = flat.link({"set", "--pack-materials", "off", "--grouped", "on", "--kit", "on"});
+    const auto set = flat.link({"set", "--pack-materials", "off", "--kit", "on"});
     REQUIRE(set.exitCode == kExitOk);
     CHECK(set.answer.at("command") == "link unreal set");
     const auto& settings = set.answer.at("result").at("settings");
     CHECK(settings.at("pack_materials") == false);
-    CHECK(settings.at("grouped") == true);
-    CHECK(settings.at("grouped_now") == true);
     CHECK(settings.at("kit") == true);
     CHECK(settings.at("gameplay") == false);
     nlohmann::json saved = flat.options();
     requireSchema("export-options.schema.json", saved);
     CHECK(saved.at("links").at("unreal").at("pack_materials") == false);
-    CHECK(saved.at("links").at("unreal").at("grouped") == true);
     CHECK(flat.sample.run({"export", "kit"}).answer.at("result").at("enabled") == true);
 
-    const auto automatic = flat.link({"set", "--grouped", "auto", "--sync", "off"});
+    const auto automatic = flat.link({"set", "--auto-sync", "off"});
     REQUIRE(automatic.exitCode == kExitOk);
-    CHECK(automatic.answer.at("result").at("settings").at("grouped").is_null());
-    CHECK(automatic.answer.at("result").at("settings").at("grouped_now") == false);
     CHECK(automatic.answer.at("result").at("settings").at("pack_materials") == false);
     CHECK(automatic.answer.at("result").at("settings").at("sync_after_build") == false);
+    CHECK(automatic.answer.at("result").at("settings").at("auto_sync") == false);
+    CHECK_FALSE(automatic.answer.contains("warnings"));
 
     const std::string before = readFile(flat.sample.folder / "export-options.json");
     const auto nothing = flat.link({"set"});
@@ -345,6 +344,37 @@ TEST_CASE("link unreal set changes only the settings given and refuses bad value
 
     REQUIRE(flat.sample.run({"export", "gameplay", "on"}).exitCode == kExitOk);
     CHECK(flat.link({"status"}).answer.at("result").at("settings").at("gameplay") == true);
+}
+
+TEST_CASE("link unreal set stores what to send, takes the older --sync with a note and refuses a grouped switch", "[cli][link][sync]") {
+    LinkSample flat("link-set-send", 7060);
+    const auto stored = flat.link({"set", "--send", "shell, props"});
+    REQUIRE(stored.exitCode == kExitOk);
+    CHECK(stored.answer.at("result").at("settings").at("send") == nlohmann::json::array({"shell", "props"}));
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("send") == nlohmann::json::array({"shell", "props"}));
+    CHECK(flat.link({"status"}).answer.at("result").at("settings").at("send") == nlohmann::json::array({"shell", "props"}));
+
+    const std::string before = readFile(flat.sample.folder / "export-options.json");
+    CHECK(flat.link({"set", "--send", "walls"}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--send", ""}).exitCode == kExitBadArguments);
+    CHECK(flat.link({"set", "--auto-sync", "on", "--sync", "on"}).exitCode == kExitBadArguments);
+    const auto grouped = flat.link({"set", "--grouped", "on"});
+    CHECK(grouped.exitCode != kExitOk);
+    CHECK(errorCode(grouped) == "invalid_value");
+    CHECK(readFile(flat.sample.folder / "export-options.json") == before);
+
+    const auto old = flat.link({"set", "--sync", "off"});
+    REQUIRE(old.exitCode == kExitOk);
+    CHECK(old.answer.at("result").at("settings").at("auto_sync") == false);
+    REQUIRE(old.answer.at("warnings").size() == 1);
+    CHECK(old.answer.at("warnings").at(0).at("code") == "flag_renamed");
+    CHECK(old.answer.at("result").at("settings").at("send") == nlohmann::json::array({"shell", "props"}));
+
+    const auto all = flat.link({"set", "--send", "shell,openings,props"});
+    REQUIRE(all.exitCode == kExitOk);
+    CHECK_FALSE(flat.options().at("links").at("unreal").contains("send"));
 }
 
 TEST_CASE("link unreal send puts the building into the open editor and links it", "[cli][link]") {
@@ -401,6 +431,73 @@ TEST_CASE("a second send updates the assets in place and keeps the actors", "[cl
         CHECK(actor.at("action") == "kept");
     }
     CHECK(flat.script.runs() == 2);
+}
+
+TEST_CASE("link unreal send --what picks the parts, --part still works with a note", "[cli][link][sync]") {
+    LinkSample flat("link-what", 7061);
+    flat.openEditor("Game");
+    const auto shell = flat.send({"--what", "shell"});
+    REQUIRE(shell.exitCode == kExitOk);
+    CHECK(flat.script.job().at("send") == nlohmann::json{{"shell", true}, {"openings", false}, {"props", false}});
+    CHECK(shell.answer.at("result").at("parts") == nlohmann::json::array({"shell"}));
+    CHECK_FALSE(shell.answer.contains("warnings"));
+
+    const auto two = flat.send({"--what", "openings,props"});
+    REQUIRE(two.exitCode == kExitOk);
+    CHECK(flat.script.job().at("send") == nlohmann::json{{"shell", false}, {"openings", true}, {"props", true}});
+
+    const auto old = flat.send({"--part", "parts"});
+    REQUIRE(old.exitCode == kExitOk);
+    CHECK(flat.script.job().at("send") == nlohmann::json{{"shell", false}, {"openings", true}, {"props", true}});
+    REQUIRE(old.answer.at("warnings").size() == 1);
+    CHECK(old.answer.at("warnings").at(0).at("code") == "flag_renamed");
+
+    const int runs = flat.script.runs();
+    CHECK(flat.send({"--what", "doors"}).exitCode == kExitBadArguments);
+    CHECK(flat.send({"--what", "shell", "--part", "all"}).exitCode == kExitBadArguments);
+    CHECK(flat.send({"--part", "everything"}).exitCode == kExitBadArguments);
+    CHECK(flat.script.runs() == runs);
+}
+
+TEST_CASE("link unreal sync needs a send first, then sends the stored parts and only what changed", "[cli][link][sync]") {
+    LinkSample flat("link-sync", 7062);
+    flat.openEditor("Game");
+    const auto early = flat.link({"sync", "--blender", utf8(flat.fake)});
+    CHECK(early.exitCode != kExitOk);
+    CHECK(errorCode(early) == "not_found");
+    CHECK(flat.script.runs() == 0);
+
+    REQUIRE(flat.send().exitCode == kExitOk);
+    CHECK(flat.script.job().at("changed").at("everything") == true);
+    REQUIRE(flat.link({"set", "--send", "shell,props"}).exitCode == kExitOk);
+
+    const auto synced = flat.link({"sync", "--blender", utf8(flat.fake)});
+    REQUIRE(synced.exitCode == kExitOk);
+    CHECK(synced.answer.at("command") == "link unreal sync");
+    const auto& report = synced.answer.at("result");
+    requireSchema("link-report.schema.json", report);
+    CHECK(flat.script.job().at("send") == nlohmann::json{{"shell", true}, {"openings", false}, {"props", true}});
+    const auto& changed = flat.script.job().at("changed");
+    CHECK(changed.at("everything") == false);
+    REQUIRE_FALSE(changed.at("meshes").empty());
+    for (const auto& [name, flag] : changed.at("meshes").items()) {
+        CHECK(flag == false);
+    }
+    CHECK(report.at("sync").at("everything") == false);
+    CHECK(report.at("sync").at("meshes").at("changed") == 0);
+    CHECK(report.at("sync").at("meshes").at("unchanged").get<int>() > 0);
+    CHECK(report.at("timing").at("editor_ms") == 900);
+    CHECK(report.at("timing").at("deliver_ms").get<long long>() >= 0);
+
+    const auto again = flat.link({"sync", "--blender", utf8(flat.fake), "--no-reuse"});
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(flat.script.job().at("changed").at("everything") == true);
+
+    CHECK(flat.link({"sync", "--what", "shell"}).exitCode == kExitBadArguments);
+    flat.closeEditor();
+    const auto closed = flat.link({"sync", "--blender", utf8(flat.fake)});
+    CHECK(closed.exitCode != kExitOk);
+    CHECK(errorCode(closed) == "engine_not_found");
 }
 
 TEST_CASE("a send with no editor, or with several and none chosen, names the problem", "[cli][link]") {
@@ -541,10 +638,10 @@ TEST_CASE("unlink and --sync off stop the sync after a build", "[cli][link][sync
     flat.openEditor("Game");
     REQUIRE(flat.send().exitCode == kExitOk);
 
-    REQUIRE(flat.link({"set", "--sync", "off"}).exitCode == kExitOk);
+    REQUIRE(flat.link({"set", "--auto-sync", "off"}).exitCode == kExitOk);
     CHECK_FALSE(flat.build().answer.at("result").contains("links"));
     CHECK(flat.script.runs() == 1);
-    REQUIRE(flat.link({"set", "--sync", "on"}).exitCode == kExitOk);
+    REQUIRE(flat.link({"set", "--auto-sync", "on"}).exitCode == kExitOk);
 
     const auto unlinked = flat.link({"unlink"});
     REQUIRE(unlinked.exitCode == kExitOk);
@@ -561,19 +658,17 @@ TEST_CASE("unlink and --sync off stop the sync after a build", "[cli][link][sync
     CHECK(again.answer.at("result").at("target").is_null());
 }
 
-TEST_CASE("pack materials off sends no textures and grouped on sends every group", "[cli][link]") {
+TEST_CASE("pack materials off sends no textures", "[cli][link]") {
     LinkSample flat("link-switches", 7050);
     flat.openEditor("Game");
-    REQUIRE(flat.link({"set", "--pack-materials", "off", "--grouped", "on"}).exitCode == kExitOk);
+    REQUIRE(flat.link({"set", "--pack-materials", "off"}).exitCode == kExitOk);
     const auto sent = flat.send();
     REQUIRE(sent.exitCode == kExitOk);
     CHECK(sent.answer.at("result").at("pack_materials") == false);
-    CHECK(sent.answer.at("result").at("grouped") == true);
     const nlohmann::json job = flat.script.job();
     CHECK(job.at("pack_materials") == false);
     CHECK(job.at("version") == 4);
     CHECK(job.at("materials_file").is_null());
-    CHECK(job.at("meshes").size() > 1);
 }
 
 TEST_CASE("the link sends the gameplay data file with gameplay on", "[cli][link][gameplay]") {
@@ -758,7 +853,7 @@ TEST_CASE("the link commands never change plan.json or project.json", "[cli][lin
     const std::string plan = readFile(flat.sample.folder / "plan.json");
     const std::string project = readFile(flat.sample.folder / "project.json");
     flat.openEditor("Game");
-    REQUIRE(flat.link({"set", "--kit", "on", "--grouped", "on"}).exitCode == kExitOk);
+    REQUIRE(flat.link({"set", "--kit", "on", "--send", "shell"}).exitCode == kExitOk);
     REQUIRE(flat.send().exitCode == kExitOk);
     REQUIRE(flat.link({"unlink"}).exitCode == kExitOk);
     CHECK(readFile(flat.sample.folder / "plan.json") == plan);

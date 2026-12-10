@@ -5,6 +5,7 @@
 
 #include "plynth/core/BlenderJob.h"
 #include "plynth/core/Build.h"
+#include "plynth/core/ExportAssembly.h"
 #include "plynth/core/ProjectFiles.h"
 
 #include <algorithm>
@@ -303,11 +304,12 @@ std::string_view engineActionName(EngineAction action)
     return action == EngineAction::Remove ? "remove" : "send";
 }
 
-// The parts a request delivers: its send set cut down by its old part.
-EngineSendSet effectiveSendSet(const EngineLinkRequest& request)
+// The parts a request delivers: its send set, or the stored one when it has none, cut down by its old part.
+EngineSendSet effectiveSendSet(const EngineLinkRequest& request, const EngineSendSet& stored)
 {
     const EngineSendSet old = sendSetOfPart(request.part);
-    return EngineSendSet{request.send.shell && old.shell, request.send.openings && old.openings, request.send.props && old.props};
+    const EngineSendSet wanted = request.send ? *request.send : stored;
+    return EngineSendSet{wanted.shell && old.shell, wanted.openings && old.openings, wanted.props && old.props};
 }
 
 // Adds a link to the registry.
@@ -365,18 +367,6 @@ std::vector<std::string> deliveredParts(const EngineSendSet& send)
     if (send.shell) return {"shell"};
     if (parts) return {"parts"};
     return {};
-}
-
-// What a sync sends: what the last report delivered, everything when there is no such report.
-EngineSendPart partOfLastReport(const EngineLinkReportRead& last)
-{
-    const auto has = [&](const char* name) {
-        return std::find(last.report.parts.begin(), last.report.parts.end(), name) != last.report.parts.end();
-    };
-    if (!last.status.ok() || last.report.parts.empty()) return EngineSendPart::All;
-    if (has("shell") && !has("parts")) return EngineSendPart::Shell;
-    if (has("parts") && !has("shell")) return EngineSendPart::Parts;
-    return EngineSendPart::All;
 }
 
 }
@@ -440,6 +430,11 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     report.packMaterials = options.packMaterials;
     report.grouped = linkGrouped(options, request.project);
     report.target = options.target;
+    const EngineSendSet sendSet = effectiveSendSet(request, options.send);
+    if (request.action == EngineAction::Send && !sendSet.shell && !sendSet.openings && !sendSet.props) {
+        report.status = fail(ErrorCode::InvalidValue, "Nothing is selected to send. Switch on the shell, the doors and windows, or the furniture and props.");
+        return finish();
+    }
     if (request.sync && !options.target) return skip("This building is not linked to " + name + " yet, so it was not updated.");
 
     progress(EngineLinkStage::Finding, "Looking for " + name + ".");
@@ -519,9 +514,15 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.gameplay = options.gameplay;
     prepare.reuse = request.reuse;
     report.reportFile = work / pathFromUtf8(kLinkReportFileName);
+    const auto exportStart = std::chrono::steady_clock::now();
     report.exported = runExport(prepare, [&](const ExportProgress& p) {
         progress(EngineLinkStage::Preparing, "Preparing the building for " + name + ".", p.blender);
     }, stop);
+    EngineLinkReport::Timing timing;
+    timing.exportMs = since(exportStart);
+    for (const BuildStepTime& step : report.exported.steps) {
+        if (step.step != "prepare") timing.workerMs += step.ms;
+    }
 
     const auto record = [&]() -> EngineLinkReport {
         report.elapsedMs = since(started);
@@ -552,19 +553,58 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     delivery.screenshot = request.screenshot;
     delivery.swapProbe = request.swapProbe;
     delivery.part = request.part;
-    delivery.send = effectiveSendSet(request);
+    delivery.send = sendSet;
     delivery.action = request.action;
+    // Issue 241: what changed since the last good send to this editor project. Anything unsure counts as changed.
+    const std::vector<EngineFingerprint> fingerprints = exportFingerprints(report.exported);
+    const std::map<std::string, std::string> sentBefore =
+        request.reuse ? readSentRecord(request.projectFolder, request.link, chosen->target.projectRoot) : std::map<std::string, std::string>{};
+    delivery.changes = detectChanges(fingerprints, sentBefore, request.reuse);
+    // The assembly file says the same: mark what the editor already holds as unchanged.
+    if (!report.exported.assemblyFile.empty()) {
+        ExportAssemblyRead assembly = readExportAssembly(report.exported.assemblyFile);
+        if (assembly.status.ok()) {
+            applyChangesToAssembly(assembly.assembly, delivery.changes);
+            writeExportAssembly(report.exported.assemblyFile, assembly.assembly);
+        }
+    }
     delivery.library = request.library;
     delivery.blender = request.blender;
     delivery.run = request.run;
     delivery.reuse = request.reuse;
     report.jobId = delivery.jobId;
     progress(EngineLinkStage::Delivering, "Sending the building to " + name + ".");
+    const auto deliverStart = std::chrono::steady_clock::now();
     const Status delivered = link->deliver(delivery, report, [&](const EngineLinkProgress& p) {
         if (onProgress) onProgress(p);
     }, stop);
+    timing.deliverMs = since(deliverStart);
+    if (report.timing) {
+        timing.libraryMs = report.timing->libraryMs;
+        timing.editorMs = report.timing->editorMs;
+    }
+    report.timing = timing;
+    {
+        EngineLinkReport::Sync sync;
+        sync.everything = delivery.changes.everything;
+        sync.changedMeshes = delivery.changes.changedCount(delivery.changes.meshes);
+        sync.unchangedMeshes = delivery.changes.unchangedCount(delivery.changes.meshes);
+        sync.changedMaterials = delivery.changes.changedCount(delivery.changes.materials);
+        sync.unchangedMaterials = delivery.changes.unchangedCount(delivery.changes.materials);
+        sync.changedTextures = delivery.changes.changedCount(delivery.changes.textures);
+        sync.unchangedTextures = delivery.changes.unchangedCount(delivery.changes.textures);
+        report.sync = sync;
+    }
     if (!delivered.ok()) {
         report.status = delivered;
+        return record();
+    }
+    // The record is written only after an ok result, so a failed run leaves the last good one and the next send
+    // imports everything that run was meant to.
+    if (const Status kept = writeSentRecord(request.projectFolder, request.link, chosen->target.projectRoot,
+                                            nextSentRecord(fingerprints, sentBefore, delivery.send));
+        !kept.ok()) {
+        report.status = kept;
         return record();
     }
     report.parts = deliveredParts(delivery.send);
@@ -587,7 +627,8 @@ std::vector<EngineLinkReport> syncEngineLinks(const EngineLinkRequest& base, con
         request.link = std::string(link->id());
         request.editor.clear();
         request.sync = true;
-        request.part = partOfLastReport(readEngineLinkReport(base.projectFolder, link->id()));
+        request.part = EngineSendPart::All;
+        request.send.reset();
         out.push_back(runEngineLink(request, onProgress, stop));
     }
     return out;
@@ -688,6 +729,18 @@ Json engineLinkReportToJson(const EngineLinkReport& report)
         json["material_not_exact"] = std::move(list);
     }
     if (!report.notes.empty()) json["notes"] = report.notes;
+    if (report.sync) {
+        const EngineLinkReport::Sync& s = *report.sync;
+        json["sync"] = Json{{"everything", s.everything},
+                            {"meshes", Json{{"changed", s.changedMeshes}, {"unchanged", s.unchangedMeshes}}},
+                            {"materials", Json{{"changed", s.changedMaterials}, {"unchanged", s.unchangedMaterials}}},
+                            {"textures", Json{{"changed", s.changedTextures}, {"unchanged", s.unchangedTextures}}}};
+    }
+    if (report.timing) {
+        const EngineLinkReport::Timing& t = *report.timing;
+        json["timing"] = Json{{"export_ms", t.exportMs}, {"worker_ms", t.workerMs}, {"library_ms", t.libraryMs},
+                              {"editor_ms", t.editorMs}, {"deliver_ms", t.deliverMs}};
+    }
     json["export"] = report.exported.jobId.empty() && report.exported.status.ok() ? Json(nullptr) : exportReportToJson(report.exported);
     Json assets = Json::array();
     for (const EngineAssetResult& a : report.assets) assets.push_back(Json{{"path", a.path}, {"kind", a.kind}, {"action", a.action}});
@@ -833,6 +886,37 @@ EngineLinkReportRead readEngineLinkReport(const fs::path& projectFolder, std::st
                 if (!note.is_string()) throw std::string("/notes");
                 report.notes.push_back(note.get<std::string>());
             }
+        }
+        if (json.contains("sync")) {
+            const Json& sync = json["sync"];
+            EngineLinkReport::Sync s;
+            s.everything = flag(sync, "everything");
+            const auto counts = [&](const char* key, int& changed, int& unchanged) {
+                const Json& entry = member(sync, key, "/sync");
+                for (const auto& [name, field] : {std::pair<const char*, int*>{"changed", &changed}, std::pair<const char*, int*>{"unchanged", &unchanged}}) {
+                    const Json& v = member(entry, name, std::string("/sync/") + key);
+                    if (!v.is_number_integer() || v.get<long long>() < 0) throw std::string("/sync/") + key + "/" + name;
+                    *field = static_cast<int>(v.get<long long>());
+                }
+            };
+            counts("meshes", s.changedMeshes, s.unchangedMeshes);
+            counts("materials", s.changedMaterials, s.unchangedMaterials);
+            counts("textures", s.changedTextures, s.unchangedTextures);
+            report.sync = s;
+        }
+        if (json.contains("timing")) {
+            const Json& timing = json["timing"];
+            EngineLinkReport::Timing t;
+            for (const auto& [name, field] : {std::pair<const char*, long long*>{"export_ms", &t.exportMs},
+                                              std::pair<const char*, long long*>{"worker_ms", &t.workerMs},
+                                              std::pair<const char*, long long*>{"library_ms", &t.libraryMs},
+                                              std::pair<const char*, long long*>{"editor_ms", &t.editorMs},
+                                              std::pair<const char*, long long*>{"deliver_ms", &t.deliverMs}}) {
+                const Json& v = member(timing, name, "/timing");
+                if (!v.is_number_integer() || v.get<long long>() < 0) throw std::string("/timing/") + name;
+                *field = v.get<long long>();
+            }
+            report.timing = t;
         }
         const Json& exported = member(json, "export", "");
         if (!exported.is_null() && !exported.is_object()) throw std::string("/export");

@@ -13,6 +13,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <stop_token>
 #include <string>
@@ -36,6 +37,11 @@ using Json = nlohmann::ordered_json;
 //   export/<Stem>_instances.json   where each copy goes (ExportBudgetReport.h, schema/export-instances.schema.json)
 //   export/<Stem>_materials.json   the materials and slots of the export, engine neutral (ExportMaterials.h);
 //                                  written for both profiles whenever the files are written
+//   export/<Stem>_assembly.json    the whole building as meshes and components with hashes (ExportAssembly.h,
+//                                  schema/export-assembly.schema.json); unreal profile only, written by core after
+//                                  the files are in place and listed as ExportReport::assemblyFile
+//   export/<Stem>_parts.json       with parts apart (unreal profile): the library placements and, for each distinct
+//                                  Plynth-made part written once, a record with a "model" object and its placements
 // The gameplay data file is written for the unreal profile only, when the link's options switch it on. The
 // license report is written for both profiles when the export options switch it on.
 //   export/export_report.json   the report of the last export, written for every export that got past the
@@ -93,6 +99,9 @@ struct ExportKitReport {
     int pieces = 0;
     int placements = 0;
     long long triangles = 0;
+    // The shell files no longer hold the walls the kit covers, so the assembly places the kit pieces (ExportAssembly.h).
+    // False for every export until the shell is made without those walls.
+    bool replacesWalls = false;
 };
 
 // The gameplay data file of an export (GameplayData.h), written by core when the export options switch it on:
