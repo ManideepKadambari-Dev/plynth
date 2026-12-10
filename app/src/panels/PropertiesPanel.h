@@ -475,6 +475,10 @@ private:
     QLabel* roomArea_ = nullptr;
     QLabel* roomWalls_ = nullptr;
     QCheckBox* roomDressing_ = nullptr;
+    QDoubleSpinBox* roomLevel_ = nullptr;
+    QCheckBox* roomOwnCeiling_ = nullptr;
+    QDoubleSpinBox* roomCeiling_ = nullptr;
+    QCheckBox* stepsAtDoors_ = nullptr;
 
     TrimGroup* trimGroup_ = nullptr;
     VariationGroup* variationGroup_ = nullptr;

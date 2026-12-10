@@ -670,6 +670,9 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         entry.label = QPointF(shape.labelPoint.x * ppm, shape.labelPoint.y * ppm);
         entry.name = fromCore(plynth::roomTypeName(room.type));
         entry.area = QStringLiteral("%1 m²").arg(shape.area, 0, 'f', 2);
+        // The level badge: a room that stands above or below its floor's level says by how much.
+        if (room.levelOffset != 0.0)
+            entry.area += QStringLiteral(", level %1%2 m").arg(room.levelOffset > 0.0 ? QStringLiteral("+") : QString()).arg(room.levelOffset, 0, 'f', 2);
         overlay.rooms.append(entry);
     }
 

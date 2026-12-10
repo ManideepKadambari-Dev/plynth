@@ -76,6 +76,7 @@
 #include <plynth/core/commands/FloorCommands.h>
 #include <plynth/core/commands/FinishCommands.h>
 #include <plynth/core/commands/GeneratorCommands.h>
+#include <plynth/core/commands/ShapeCommands.h>
 #include <plynth/core/commands/GroundCommands.h>
 #include <plynth/core/commands/ItemCommands.h>
 #include <plynth/core/commands/LightCommands.h>
@@ -681,6 +682,19 @@ void PropertiesPanel::buildFloorSection(QGridLayout* grid)
         if (refreshing_ || floor == nullptr)
             return;
         if (!controller_.run(std::make_unique<plynth::SetSlabThicknessCommand>(floor->id, value, focusKey_)).ok())
+            refresh();
+    });
+
+    stepsAtDoors_ = new QCheckBox(tr("Steps at doors"), grid->parentWidget());
+    t.setText(stepsAtDoors_, TextRole::Body);
+    stepsAtDoors_->setToolTip(tr("Build steps at a door between two rooms that stand at different levels. Off leaves the drop."));
+    grid->addWidget(stepsAtDoors_, grid->rowCount(), 1);
+    editors_.push_back(stepsAtDoors_);
+    connect(stepsAtDoors_, &QCheckBox::clicked, this, [this](bool on) {
+        const plynth::Floor* floor = controller_.floor();
+        if (refreshing_ || floor == nullptr)
+            return;
+        if (!controller_.run(std::make_unique<plynth::SetFloorStepsAtDoorsCommand>(floor->id, on)).ok())
             refresh();
     });
 
@@ -1737,6 +1751,39 @@ void PropertiesPanel::buildRoomPage()
             editors_.push_back(flatsGroup_->editors()[i]);
     }
 
+    roomLevel_ = addSpinRow(grid, tr("Level"), -plynth::kMaxLevelOffset, plynth::kMaxLevelOffset, 0.05,
+                            tr("How far this room's floor stands above (positive) or below (negative) the floor's level. Its walls, "
+                               "ceiling and doors follow. A room on an upper floor cannot go below the floor's level."));
+    connect(roomLevel_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        if (refreshing_ || selection_.kind() != SelectionKind::Room)
+            return;
+        if (!controller_.run(std::make_unique<plynth::SetRoomLevelCommand>(selection_.id().toStdString(), value)).ok())
+            refresh();
+    });
+    roomOwnCeiling_ = new QCheckBox(tr("Own ceiling height"), grid->parentWidget());
+    t.setText(roomOwnCeiling_, TextRole::Body);
+    roomOwnCeiling_->setToolTip(tr("Give this room a ceiling height of its own instead of the floor's. A ceiling never goes "
+                                   "above the floor's ceiling height."));
+    grid->addWidget(roomOwnCeiling_, grid->rowCount(), 1);
+    editors_.push_back(roomOwnCeiling_);
+    roomCeiling_ = addSpinRow(grid, tr("Ceiling"), 0.5, 100.0, 0.05,
+                              tr("Height from this room's floor to its ceiling"));
+    connect(roomOwnCeiling_, &QCheckBox::clicked, this, [this](bool on) {
+        if (refreshing_ || selection_.kind() != SelectionKind::Room)
+            return;
+        const plynth::Floor* floor = controller_.floor();
+        const double height = on && floor != nullptr ? floor->ceilingHeight : 0.0;
+        const std::optional<double> value = on ? std::optional<double>(height) : std::nullopt;
+        if (!controller_.run(std::make_unique<plynth::SetRoomCeilingCommand>(selection_.id().toStdString(), value)).ok())
+            refresh();
+    });
+    connect(roomCeiling_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        if (refreshing_ || selection_.kind() != SelectionKind::Room || !roomOwnCeiling_->isChecked())
+            return;
+        if (!controller_.run(std::make_unique<plynth::SetRoomCeilingCommand>(selection_.id().toStdString(), value)).ok())
+            refresh();
+    });
+
     roomDressing_ = new QCheckBox(tr("Set dressing"), grid->parentWidget());
     t.setText(roomDressing_, TextRole::Body);
     roomDressing_->setToolTip(tr("Let the build add small props to this room: books on shelves, things on tables and "
@@ -2000,6 +2047,13 @@ void PropertiesPanel::refreshRoom()
         const QSignalBlocker blocker(roomDressing_);
         roomDressing_->setChecked(room->dressing);
     }
+    setSpin(roomLevel_, room->levelOffset);
+    {
+        const QSignalBlocker blocker(roomOwnCeiling_);
+        roomOwnCeiling_->setChecked(room->ceilingHeight.has_value());
+    }
+    roomCeiling_->setEnabled(room->ceilingHeight.has_value());
+    setSpin(roomCeiling_, room->ceilingHeight.value_or(floor->ceilingHeight));
     flatsGroup_->refreshRoom(*floor, *room);
     refreshMaterialRows(kRoomPage);
     furnishGroup_->refresh();
@@ -2704,6 +2758,10 @@ void PropertiesPanel::refreshNothing()
     }
     setSpin(ceilingSpin_, floor ? floor->ceilingHeight : 0.0);
     setSpin(slabSpin_, floor ? floor->slabThickness : plynth::kDefaultSlabThickness);
+    {
+        const QSignalBlocker blocker(stepsAtDoors_);
+        stepsAtDoors_->setChecked(floor ? floor->stepsAtDoors : true);
+    }
     setSpin(offsetX_, floor ? floor->imageOffset.x : 0.0);
     setSpin(offsetY_, floor ? floor->imageOffset.y : 0.0);
     if (floor != nullptr && !floorName_->hasFocus())
