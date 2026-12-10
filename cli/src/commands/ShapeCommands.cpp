@@ -28,6 +28,12 @@ struct RoomLevelOptions {
     std::optional<double> offset;
 };
 
+struct RoomCeilingOptions {
+    std::string project;
+    std::string id;
+    std::string height; // metres, or none
+};
+
 struct StepsOptions {
     std::string project;
     std::string floor;
@@ -270,6 +276,32 @@ Answer roomLevel(const RunContext& context, const RoomLevelOptions& options) {
         command, context, options.project,
         [&](const Plan&) { return std::make_unique<SetRoomLevelCommand>(options.id, *options.offset); },
         [&](const Plan& plan, const SetRoomLevelCommand&) { return levelEntry(plan, options.id); });
+}
+
+// Room ceiling: the room's own ceiling height, or none for its floor's.
+Answer roomCeiling(const RunContext& context, const RoomCeilingOptions& options) {
+    const std::string command = "room ceiling";
+    std::optional<double> height;
+    if (options.height.empty()) {
+        return badArguments(command, "bad_arguments", "Give --height in metres, or none for the floor's ceiling height.");
+    }
+    if (options.height != "none") {
+        std::vector<double> n;
+        if (!parseNumbers(options.height, n) || n.size() != 1) {
+            return badArguments(command, "bad_arguments", "--height is a number of metres, or none.");
+        }
+        height = n[0];
+    }
+    return edit(
+        command, context, options.project,
+        [&](const Plan&) { return std::make_unique<SetRoomCeilingCommand>(options.id, height); },
+        [&](const Plan& plan, const SetRoomCeilingCommand&) {
+            Json entry = levelEntry(plan, options.id);
+            const Floor* floor = findFloorContaining(plan, options.id);
+            const Room* room = floor == nullptr ? nullptr : findRoom(*floor, options.id);
+            entry["ceiling_height"] = room != nullptr && room->ceilingHeight ? Json(*room->ceilingHeight) : Json(nullptr);
+            return entry;
+        });
 }
 
 // Floor steps: whether doors between rooms at different levels get steps.
@@ -804,6 +836,19 @@ std::vector<CommandSpec> shapeCommands() {
         return [options](const RunContext& context) { return roomLevel(context, *options); };
     };
 
+    CommandSpec ceiling;
+    ceiling.words = {"room", "ceiling"};
+    ceiling.description = "Give a room its own ceiling height, taller or lower than its floor's. 'none' goes back to the floor's.";
+    ceiling.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<RoomCeilingOptions>();
+        addProjectOption(sub, options->project);
+        sub.add_option("id", options->id, "Id of the room.")->type_name("id")->required();
+        sub.add_option("--height", options->height,
+                       "Metres, from half to three times the floor's ceiling height, or none for the floor's.")
+            ->type_name("metres|none");
+        return [options](const RunContext& context) { return roomCeiling(context, *options); };
+    };
+
     CommandSpec steps;
     steps.words = {"floor", "steps"};
     steps.description = "Say whether doors between rooms at different levels of a floor get steps. They do by default.";
@@ -950,7 +995,7 @@ std::vector<CommandSpec> shapeCommands() {
         return [options](const RunContext& context) { return shellList(context, *options); };
     };
 
-    return {level,          steps,           lean,           jali,          decalAddSpec,    decalSetSpec,
+    return {level,          ceiling,         steps,           lean,           jali,          decalAddSpec,    decalSetSpec,
             decalRemoveSpec, decalListSpec,  shellAddSpec,   shellSetSpec,  shellRemoveSpec, shellListSpec};
 }
 

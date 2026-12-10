@@ -288,7 +288,7 @@ Wall readWall(const Json& j, const std::string& where)
 Room readRoom(const Json& j, const std::string& where)
 {
     expectObject(j, where, {"id", "type", "walls", "floor_material", "wall_material", "ceiling_material", "dressing",
-                            "false_ceiling", "interior_style", "level_offset"});
+                            "false_ceiling", "interior_style", "level_offset", "ceiling_height"});
     Room r;
     r.id = getString(j, "id", where);
     r.type = getOptionalString(j, "type", where);
@@ -305,6 +305,7 @@ Room readRoom(const Json& j, const std::string& where)
     if (auto fit = j.find("false_ceiling"); fit != j.end() && !fit->is_null()) r.falseCeiling = readFalseCeiling(*fit, child(where, "false_ceiling"));
     r.interiorStyle = getOptionalString(j, "interior_style", where);
     r.levelOffset = getNumberOr(j, "level_offset", where, 0.0);
+    r.ceilingHeight = getOptionalNumber(j, "ceiling_height", where);
     return r;
 }
 
@@ -2079,6 +2080,7 @@ Json planToJson(const Plan& plan)
             if (r.falseCeiling) jr["false_ceiling"] = falseCeilingToJson(*r.falseCeiling);
             if (r.interiorStyle) jr["interior_style"] = *r.interiorStyle;
             if (r.levelOffset != 0.0) jr["level_offset"] = r.levelOffset;
+            if (r.ceilingHeight) jr["ceiling_height"] = *r.ceilingHeight;
             rooms.push_back(std::move(jr));
         }
         jf["rooms"] = std::move(rooms);

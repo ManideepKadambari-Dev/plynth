@@ -213,6 +213,9 @@ Json roomEntry(const Floor& floor, const Room& room) {
     if (room.levelOffset != 0.0) {
         entry["level_offset"] = room.levelOffset;
     }
+    if (room.ceilingHeight) {
+        entry["ceiling_height"] = *room.ceilingHeight;
+    }
     return entry;
 }
 

@@ -312,3 +312,26 @@ TEST_CASE("a plan with shape fields is saved as plan 15 and read again by every 
     REQUIRE(info.exitCode == kExitOk);
     CHECK(info.answer.at("result").at("plan").at("version") == 15);
 }
+
+TEST_CASE("room ceiling sets a room's own ceiling height and none clears it", "[cli][shapes]") {
+    Sample sample("shape-room-ceiling");
+    drawHouse(sample);
+    const auto set = sample.run({"room", "ceiling", "r1", "--height", "4.5"});
+    REQUIRE(set.exitCode == kExitOk);
+    CHECK_THAT(set.answer.at("result").at("ceiling_height").get<double>(), WithinAbs(4.5, 1e-9));
+    CHECK_THAT(planOf(sample).at("floors").at(0).at("rooms").at(0).at("ceiling_height").get<double>(), WithinAbs(4.5, 1e-9));
+    CHECK_THAT(sample.run({"room", "list"}).answer.at("result").at("rooms").at(0).at("ceiling_height").get<double>(),
+               WithinAbs(4.5, 1e-9));
+
+    const auto far = sample.run({"room", "ceiling", "r1", "--height", "20"});
+    CHECK(far.exitCode == kExitFailed);
+    CHECK(errorCode(far) == "invalid_value");
+    CHECK(errorCode(sample.run({"room", "ceiling", "r9", "--height", "3"})) == "not_found");
+    CHECK(sample.run({"room", "ceiling", "r1"}).exitCode == kExitBadArguments);
+    CHECK(sample.run({"room", "ceiling", "r1", "--height", "tall"}).exitCode == kExitBadArguments);
+
+    const auto none = sample.run({"room", "ceiling", "r1", "--height", "none"});
+    REQUIRE(none.exitCode == kExitOk);
+    CHECK(none.answer.at("result").at("ceiling_height").is_null());
+    CHECK_FALSE(planOf(sample).at("floors").at(0).at("rooms").at(0).contains("ceiling_height"));
+}

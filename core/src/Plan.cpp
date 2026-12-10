@@ -290,6 +290,9 @@ Status checkRooms(const Floor& floor, const std::string& floorPath, IdSet& seen)
         }
         if (auto s = checkOptionalName(r.interiorStyle, "interior style", base + "/interior_style"); !s.ok()) return s;
         if (auto s = checkLevelOffset(r.levelOffset, base); !s.ok()) return s;
+        if (r.ceilingHeight) {
+            if (auto s = checkRoomCeilingHeight(*r.ceilingHeight, floor.ceilingHeight, base); !s.ok()) return s;
+        }
     }
     return {};
 }

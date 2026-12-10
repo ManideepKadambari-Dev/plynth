@@ -2,6 +2,7 @@
 
 #include "commands/CommandSupport.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string_view>
 
@@ -56,6 +57,16 @@ Status checkLevelOffset(double offset, const std::string& path)
 {
     if (!inRange(offset, -kMaxLevelOffset, kMaxLevelOffset)) {
         return refuse("The level offset must be from -3 to 3 metres.", path, "level_offset");
+    }
+    return {};
+}
+
+// Checks a room's own ceiling height.
+Status checkRoomCeilingHeight(double height, double floorCeilingHeight, const std::string& path)
+{
+    if (!inRange(height, 0.5 * floorCeilingHeight, std::min(3.0 * floorCeilingHeight, 30.0))) {
+        return refuse("The room ceiling height must be from half to three times the floor's ceiling height, at most 30 metres.",
+                      path, "ceiling_height");
     }
     return {};
 }

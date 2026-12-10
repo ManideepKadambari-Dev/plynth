@@ -290,6 +290,9 @@ struct Room {
     // (negative) the floor's level, in metres from -kMaxLevelOffset to kMaxLevelOffset. Its walls, slab and ceiling
     // follow; Floor::stepsAtDoors says whether doors to a room at another level get steps. 0 is at the floor's level.
     double levelOffset = 0.0; // "level_offset"
+    // Plan format 15 (issue 134), written only when set. The room's own ceiling height in metres, for a taller or lower
+    // room than its floor's ceiling_height. From half to three times the floor's ceiling height (PlanShapes.h).
+    std::optional<double> ceilingHeight; // "ceiling_height"
 
     bool operator==(const Room&) const = default;
 };

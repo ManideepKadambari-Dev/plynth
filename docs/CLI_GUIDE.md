@@ -1007,6 +1007,22 @@ plynth room level r1 --offset 0
 
 The answer is the room entry, as for `room list`, with `level_offset`. `room list` shows `level_offset` for a room that has one. Refusals, with nothing changed: `invalid_value` for an offset outside -3 to 3, `not_found` for an unknown room, `bad_arguments` (exit code 2) when `--offset` is missing.
 
+### room ceiling
+
+Gives a room its own ceiling height in metres, for a taller or lower room than its floor's. It must be from half to three times the floor's ceiling height and at most 30. `--height none` goes back to the floor's height and removes the key from the plan. The build of split levels uses it.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The room. |
+| `--height <metres or none>` | Required. |
+
+```
+plynth room ceiling r1 --height 4.5
+plynth room ceiling r1 --height none
+```
+
+The answer is the room entry, as for `room level`, with `ceiling_height` (a number, or `null`). `room list` shows `ceiling_height` for a room that has one. Refusals: `invalid_value` outside the range, `not_found` for an unknown room, `bad_arguments` when `--height` is missing or not a number or `none`.
+
 ### floor steps
 
 Says whether doors between rooms at different levels of a floor get steps. They do by default. `floor list` shows `steps_at_doors: false` for a floor where they are off.
@@ -7374,7 +7390,7 @@ For a script on a new machine:
 
 `plan.json` is at format version 15 and `project.json` stays at version 9. The upgrade from plan 14 changes no data: every new key is optional and written only when it is used, so a plan that uses none differs from a plan 14 file only in its version number.
 
-- Plan 15 adds a room's `level_offset` (metres, 0 when missing), a floor's `steps_at_doors` (true when missing), `decals` and `shells`, an opening's `jali` and a wall's `lean` (degrees) and `batter` (metres, both 0 when missing). The commands are `room level`, `floor steps`, `decal`, `shell`, `opening jali` and `wall lean`.
+- Plan 15 adds a room's `level_offset` (metres, 0 when missing) and `ceiling_height` (the floor's when missing), a floor's `steps_at_doors` (true when missing), `decals` and `shells`, an opening's `jali` and a wall's `lean` (degrees) and `batter` (metres, both 0 when missing). The commands are `room level`, `room ceiling`, `floor steps`, `decal`, `shell`, `opening jali` and `wall lean`.
 - A file saved in plan 15 is refused by 0.5.2 and older with `unsupported_version`. See `docs/COMPATIBILITY.md`.
 
 ## File format version 14

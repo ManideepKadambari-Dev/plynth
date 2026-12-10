@@ -31,6 +31,25 @@ private:
     double previous_ = 0.0;
 };
 
+// Sets a room's own ceiling height in metres (Room::ceilingHeight), or clears it when height is empty so the room has its
+// floor's ceiling height again. InvalidValue outside half to three times the floor's height.
+class SetRoomCeilingCommand : public Command {
+public:
+    SetRoomCeilingCommand(Id roomId, std::optional<double> height);
+
+    std::string name() const override;
+    Status apply(Project& project) override;
+    void undo(Project& project) override;
+    unsigned changes() const override;
+    Id floorId() const override;
+
+private:
+    Id roomId_;
+    std::optional<double> height_;
+    Id floorId_;
+    std::optional<double> previous_;
+};
+
 // Says whether doors between rooms at different levels of a floor get steps (Floor::stepsAtDoors). True is the default.
 class SetFloorStepsAtDoorsCommand : public Command {
 public:

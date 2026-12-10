@@ -720,3 +720,36 @@ TEST_CASE("decal surface names round trip", "[core][shapes15]")
     }
     CHECK_FALSE(decalSurfaceFromName("roof"));
 }
+
+TEST_CASE("a room's own ceiling height is written only when set, checked against the floor and set by a command", "[core][shapes15][commands]")
+{
+    Project p = squareHouse();
+    CHECK_FALSE(planToJson(p.plan)["floors"][0]["rooms"][0].contains("ceiling_height"));
+    const double floorHeight = p.plan.floors[0].ceilingHeight;
+
+    SetRoomCeilingCommand c("r1", 4.5);
+    test::requireOk(c.apply(p));
+    CHECK(p.plan.floors[0].rooms[0].ceilingHeight == std::optional<double>(4.5));
+    test::requirePlanValid(p.plan);
+    const nlohmann::ordered_json json = planToJson(p.plan);
+    CHECK(json["floors"][0]["rooms"][0]["ceiling_height"] == 4.5);
+    CHECK(schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())) == "");
+    CHECK(planFromJson(json).plan == p.plan);
+    c.undo(p);
+    CHECK_FALSE(p.plan.floors[0].rooms[0].ceilingHeight);
+
+    const Plan before = p.plan;
+    CHECK(SetRoomCeilingCommand("r1", floorHeight * 3.5).apply(p).code == ErrorCode::InvalidValue);
+    CHECK(SetRoomCeilingCommand("r1", floorHeight * 0.4).apply(p).code == ErrorCode::InvalidValue);
+    CHECK(SetRoomCeilingCommand("r9", 3.0).apply(p).code == ErrorCode::NotFound);
+    CHECK(p.plan == before);
+
+    p.plan.floors[0].rooms[0].ceilingHeight = floorHeight * 4.0;
+    const Status s = checkPlan(p.plan);
+    CHECK(s.where == "/floors/0/rooms/0/ceiling_height");
+    CHECK(s.message.find("half to three times") != std::string::npos);
+
+    p.plan.floors[0].rooms[0].ceilingHeight = 4.0;
+    test::requireOk(SetRoomCeilingCommand("r1", std::nullopt).apply(p));
+    CHECK_FALSE(p.plan.floors[0].rooms[0].ceilingHeight);
+}

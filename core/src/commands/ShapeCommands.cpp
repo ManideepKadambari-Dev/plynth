@@ -98,6 +98,48 @@ Id SetRoomLevelCommand::floorId() const
     return floorId_;
 }
 
+SetRoomCeilingCommand::SetRoomCeilingCommand(Id roomId, std::optional<double> height)
+    : roomId_(std::move(roomId)), height_(height)
+{
+}
+
+std::string SetRoomCeilingCommand::name() const
+{
+    return "Set room ceiling height";
+}
+
+// Checks the height against the floor and puts it on the room.
+Status SetRoomCeilingCommand::apply(Project& project)
+{
+    Floor* floor = findFloorContaining(project.plan, roomId_);
+    Room* room = floor ? findRoom(*floor, roomId_) : nullptr;
+    if (!room) return fail(ErrorCode::NotFound, "There is no room " + roomId_ + ".");
+    if (height_) {
+        if (Status s = checkRoomCeilingHeight(*height_, floor->ceilingHeight, {}); !s.ok()) return s;
+    }
+    floorId_ = floor->id;
+    previous_ = room->ceilingHeight;
+    room->ceilingHeight = height_;
+    return {};
+}
+
+// Puts the old height back.
+void SetRoomCeilingCommand::undo(Project& project)
+{
+    Floor* floor = findFloor(project.plan, floorId_);
+    if (Room* room = floor ? findRoom(*floor, roomId_) : nullptr) room->ceilingHeight = previous_;
+}
+
+unsigned SetRoomCeilingCommand::changes() const
+{
+    return Change::Rooms | Change::Walls;
+}
+
+Id SetRoomCeilingCommand::floorId() const
+{
+    return floorId_;
+}
+
 SetFloorStepsAtDoorsCommand::SetFloorStepsAtDoorsCommand(Id floorId, bool stepsAtDoors)
     : floorId_(std::move(floorId)), stepsAtDoors_(stepsAtDoors)
 {

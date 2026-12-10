@@ -24,6 +24,10 @@ namespace plynth {
 // A room's level offset: finite and from -kMaxLevelOffset to kMaxLevelOffset metres.
 Status checkLevelOffset(double offset, const std::string& path);
 
+// A room's own ceiling height against the ceiling height of its floor: finite, from half to three times the floor's, and
+// at most 30 metres.
+Status checkRoomCeilingHeight(double height, double floorCeilingHeight, const std::string& path);
+
 // A wall's lean and batter: both finite, lean within kMaxWallLean degrees and batter within kMaxWallBatter metres.
 Status checkWallLean(double lean, double batter, const std::string& path);
 
