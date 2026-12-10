@@ -51,7 +51,7 @@ def key_for(ctx, entry):
 # the slot names, the library meshes and the instance meshes.
 def settings_of(ctx):
     return [ctx.quality, ctx.pack, ctx.doc, ctx.slot_keys, sorted(str(item) for item in ctx.library_meshes.items()),
-            ctx.instance_meshes, ctx.job["grouped"]]
+            ctx.instance_meshes, ctx.job.get("grouped", False)]
 
 
 class CheckCache:

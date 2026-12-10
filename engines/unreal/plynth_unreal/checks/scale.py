@@ -28,7 +28,7 @@ def run(ctx):
         box = asset.get_bounding_box()
         found = (vector(box.min), vector(box.max))
         boxes[mesh["group"]] = union([boxes[mesh["group"]], found]) if mesh["group"] in boxes else found
-    if ctx.job["grouped"] and STRUCTURE_GROUP in boxes:
+    if ctx.job.get("grouped", False) and STRUCTURE_GROUP in boxes:
         box, slack, what = boxes[STRUCTURE_GROUP], STRUCTURE_SLACK_CM, "The walls group"
     else:
         box, what = union(list(boxes.values())), "The building"

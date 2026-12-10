@@ -5,7 +5,7 @@ import re
 from .errors import LinkError
 
 JOB_FORMAT = "plynth-unreal-job"
-JOB_VERSION = 3
+JOB_VERSION = 4
 
 ASSET_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 JOB_ID = re.compile(r"^link-[0-9a-f]{8}$")
@@ -23,17 +23,27 @@ LIBRARY_PATH = "/Game/Plynth/Library"
 LIBRARY_FILE = re.compile(r"^[A-Za-z0-9_.-]+_library\.json$")
 PARTS_FILE = re.compile(r"^[A-Za-z0-9_.-]+_parts\.json$")
 PARTS_MESH_FILE = re.compile(r"^[A-Za-z0-9_-]+_Parts\.fbx$")
-SEND_VALUES = ("all", "shell", "parts")
+SEND_KEYS = ("shell", "openings", "props")
+ACTIONS = ("send", "remove")
+ROUTES = ("blueprint", "level_instance")
+BLUEPRINT_NAME = re.compile(r"^BP_[A-Za-z0-9_-]+$")
+ASSEMBLY_FILE = re.compile(r"^[A-Za-z0-9_.-]+_assembly\.json$")
+CONTENT_REF = re.compile(r"^/[A-Za-z0-9_./-]+$")
+KIT_PATH = "/Game/Plynth/Kit"
 
-TOP_KEYS = ("format", "version", "job_id", "plynth_version", "building", "project_folder", "content_path",
-            "source_folder", "pack_materials", "grouped", "send", "meshes", "instances", "library", "parts", "kit",
-            "materials_file", "data_files", "level", "checks", "result_file")
+# The keys every version 4 job has. The meshes, instances and parts sections are transitional: the building's
+# meshes are listed in the assembly file, and these stay optional until the steps read the assembly alone.
+TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building", "project_folder", "content_path",
+            "source_folder", "pack_materials", "send", "blueprint", "assembly_file", "kit", "library",
+            "materials_file", "world", "data_files", "level", "checks", "result_file")
+OPTIONAL_KEYS = ("quality", "reuse", "meshes", "instances", "parts")
 QUALITY_KEYS = ("target", "nanite", "lod_count", "collision", "extras")
 TARGET = re.compile(r"^[a-z][a-z0-9_]*$")
 MAX_LOD_COUNT = 7
 
 
-# Reads the job file and checks it has the form of schema/unreal-job.schema.json. Raises bad_job when not.
+# Reads the job file and checks it has the form of schema/unreal-job.schema.json. Raises bad_job when not. A job of
+# an older version is refused with a sentence that asks for a Plynth update.
 def read(path):
     try:
         with open(path, "r", encoding="utf-8") as handle:
@@ -128,12 +138,21 @@ def plain_file(name, where):
 
 # Checks the whole job.
 def validate(job):
-    optional = tuple(name for name in ("quality", "reuse") if isinstance(job, dict) and name in job)
+    if isinstance(job, dict) and job.get("format") == JOB_FORMAT and isinstance(job.get("version"), int) \
+            and not isinstance(job.get("version"), bool) and job["version"] != JOB_VERSION:
+        if job["version"] < JOB_VERSION:
+            raise LinkError("bad_job", "The job file is version %d and this script reads version %d. Update Plynth, "
+                            "then send again." % (job["version"], JOB_VERSION))
+        raise LinkError("bad_job", "The job file is version %d and this script reads version %d. Update the Plynth "
+                        "scripts in the editor." % (job["version"], JOB_VERSION))
+    optional = tuple(name for name in OPTIONAL_KEYS if isinstance(job, dict) and name in job)
     keys(job, "the job", TOP_KEYS + optional)
     if job["format"] != JOB_FORMAT:
         fail("format", "is not %s" % JOB_FORMAT)
     if isinstance(job["version"], bool) or job["version"] != JOB_VERSION:
         fail("version", "is not %d" % JOB_VERSION)
+    if job["action"] not in ACTIONS:
+        fail("action", "is not send or remove")
     text(job["job_id"], "job_id", JOB_ID)
     text(job["plynth_version"], "plynth_version")
     asset_name(job["building"], "building")
@@ -143,13 +162,17 @@ def validate(job):
         fail("content_path", "is not /Game/Plynth/<building>")
     text(job["source_folder"], "source_folder", min_length=1)
     boolean(job["pack_materials"], "pack_materials")
-    boolean(job["grouped"], "grouped")
-    if job["send"] not in SEND_VALUES:
-        fail("send", "is not all, shell or parts")
-    validate_meshes(job["meshes"])
-    validate_instances(job["instances"])
+    validate_send(job["send"])
+    validate_blueprint(job["blueprint"])
+    validate_assembly_file(job["assembly_file"])
+    validate_world(job["world"])
+    if "meshes" in optional:
+        validate_meshes(job["meshes"])
+    if "instances" in optional:
+        validate_instances(job["instances"])
     validate_library(job["library"])
-    validate_parts(job["parts"])
+    if "parts" in optional:
+        validate_parts(job["parts"])
     validate_kit(job["kit"])
     validate_materials_file(job["materials_file"], job["pack_materials"])
     if not isinstance(job["data_files"], list):
@@ -166,6 +189,48 @@ def validate(job):
     text(job["result_file"], "result_file", min_length=1)
     if not os.path.isdir(job["source_folder"]):
         fail("source_folder", "is not a folder on this computer")
+
+
+# Checks the send object: the three parts of a send, each on or off.
+def validate_send(send):
+    keys(send, "send", SEND_KEYS)
+    for name in SEND_KEYS:
+        boolean(send[name], "send." + name)
+
+
+# Checks the content path of a user class or layer: a path that starts with a slash.
+def content_ref(value, where):
+    text(value, where, CONTENT_REF, 2, 250)
+
+
+# Checks the blueprint object: its name, route, the upgrade switch and the class paths.
+def validate_blueprint(blueprint):
+    keys(blueprint, "blueprint", ("name", "route", "upgrade_old", "classes"))
+    text(blueprint["name"], "blueprint.name", BLUEPRINT_NAME, 4, 128)
+    if blueprint["route"] not in ROUTES:
+        fail("blueprint.route", "is not blueprint or level_instance")
+    boolean(blueprint["upgrade_old"], "blueprint.upgrade_old")
+    classes = blueprint["classes"]
+    keys(classes, "blueprint.classes", ("door", "window", "light"))
+    for name in ("door", "window", "light"):
+        if classes[name] is not None:
+            content_ref(classes[name], "blueprint.classes." + name)
+
+
+# Checks the assembly file name: null until the export wrote one.
+def validate_assembly_file(name):
+    if name is None:
+        return
+    text(name, "assembly_file", ASSEMBLY_FILE, 1, 200)
+    plain_file(name, "assembly_file")
+
+
+# Checks the world object: the spatial loading switch and the HLOD layer path or null.
+def validate_world(world):
+    keys(world, "world", ("spatially_loaded", "hlod_layer"))
+    boolean(world["spatially_loaded"], "world.spatially_loaded")
+    if world["hlod_layer"] is not None:
+        content_ref(world["hlod_layer"], "world.hlod_layer")
 
 
 # Checks the quality object of a project with a quality target other than full: its id and engine switches.
@@ -264,16 +329,23 @@ def validate_parts(parts):
             boolean(asset["translucent"], inner + ".translucent")
 
 
-# Checks the kit, which is null or a file with its pieces.
+# Checks the kit, which is null or the shared kit's content path, with the transitional file and pieces of version 3
+# both present or both missing.
 def validate_kit(kit):
     if kit is None:
         return
-    keys(kit, "kit", ("file", "pieces"))
-    text(kit["file"], "kit.file", KIT_FILE)
-    if not isinstance(kit["pieces"], list):
-        fail("kit.pieces", "is not a list")
-    for index, piece in enumerate(kit["pieces"]):
-        asset_name(piece, "kit.pieces[%d]" % index)
+    if not isinstance(kit, dict):
+        fail("kit", "is not an object")
+    names = ("content_path", "file", "pieces") if "file" in kit or "pieces" in kit else ("content_path",)
+    keys(kit, "kit", names)
+    if kit["content_path"] != KIT_PATH:
+        fail("kit.content_path", "is not %s" % KIT_PATH)
+    if "file" in kit:
+        text(kit["file"], "kit.file", KIT_FILE)
+        if not isinstance(kit["pieces"], list):
+            fail("kit.pieces", "is not a list")
+        for index, piece in enumerate(kit["pieces"]):
+            asset_name(piece, "kit.pieces[%d]" % index)
 
 
 # Checks the materials file name: a file name when Pack with materials is on, null when it is off.
@@ -292,7 +364,7 @@ def validate_materials_file(name, pack):
 def validate_checks(checks):
     if checks is None:
         return
-    keys(checks, "checks", ("expected_bounds", "screenshot", "swap_probe"))
+    keys(checks, "checks", ("expected_bounds", "screenshot", "swap_probe", "perf"))
     bounds = checks["expected_bounds"]
     if bounds is not None:
         keys(bounds, "checks.expected_bounds", ("min", "max"))
@@ -302,3 +374,9 @@ def validate_checks(checks):
         text(checks["screenshot"], "checks.screenshot", min_length=1)
     if checks["swap_probe"] is not None:
         text(checks["swap_probe"], "checks.swap_probe", SLOT_NAME, 1, 128)
+    perf = checks["perf"]
+    if perf is not None:
+        keys(perf, "checks.perf", ("seconds",))
+        seconds = perf["seconds"]
+        if isinstance(seconds, bool) or not isinstance(seconds, int) or not 1 <= seconds <= 600:
+            fail("checks.perf.seconds", "is not a whole number from 1 to 600")
