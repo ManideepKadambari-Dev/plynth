@@ -5004,6 +5004,9 @@ plynth export budget set --materials 12 --texture-size 1024
 | `--no-reuse` | Export everything again, even when nothing changed since the last export. Without it, an export of an unchanged building and unchanged settings reuses the files it wrote and gives the same result. |
 | `--quiet` | Write no progress lines to standard error. |
 | `--pack-orm` | Pack each material's occlusion, roughness and metallic maps into one ORM image, without loss, for this export. See "export --pack-orm". |
+| `--atlas` | Put the pictures of small fittings and props on shared atlas pages, for this export. See "export --atlas". |
+| `--trim-sheets` | Put the pictures of skirtings, sills, casings, cornices, railings and guards on shared trim sheets, for this export. See "export --trim-sheets". |
+| `--bake-wear` | Write the vertex colour layer `Plynth_Shape` (occlusion, edge, thickness) for this export. See "export --bake-wear". |
 | `--format fbx\|glb` | The file format of this export. Default: the project's saved choice (see "export format"). With `export sheets`, `--format` still means `pdf` or `svg`. |
 | `--embed-textures [on\|off]` | Put every texture inside the file, so the export is one file and no `Textures` folder is written. Given alone it means `on`. A GLB always holds its textures. FBX only. Default: the project's saved choice. |
 
@@ -5179,6 +5182,38 @@ plynth export format --embed-textures off
 ```
 plynth export --pack-orm
 ```
+
+### export --atlas
+
+`plynth export --atlas` puts the pictures of the small fittings and props of the building on shared atlas pages, for that export. A small item is a placed library asset whose largest side is at most the small item size of the game budget (0.5 m by default). The materials that look the same apart from their pictures share one material for each page, so the engine draws them in fewer calls.
+
+Nothing is made smaller. Each picture is copied into a page at its own size, with its own edge repeated around it, so the texel density is the same as before. A page grows to the next power of two, up to 8192 pixels on a side; more pictures go on more pages. A material is left as it is when its faces repeat the picture across a face, when its pictures differ in size, when it is one colour kept as a value, when it is see-through, or when any object that is not a small item shows it. The originals stay in the library and in the project; only the export changes. A quality target whose extras name `atlas` turns it on too, and the default `full` target never does.
+
+```
+plynth export --atlas
+```
+
+The answer's `result.budget.sheets.atlas` lists the pages (`carrier`, `members`, `width`, `height`, `files`), `materials_before` and `materials_after`, `pictures_before` and `pictures_after`, `pixels_before` and `pixels_after`, and `skipped` with the reason for each material left alone. It is missing when the flag is off.
+
+### export --trim-sheets
+
+`plynth export --trim-sheets` puts the pictures of the trims (skirtings, cornices, casings, sills, railings and guards) on shared trim sheets, for that export. A sheet is as wide as the pictures on it, so the texture still repeats along the length of a trim exactly as before, and each picture is cut to the rows its faces use, with the rows next to it kept so filtering never reads another picture. Only pictures of one width share a sheet, and nothing is made smaller. A material is left as it is when its faces repeat the picture more than once across the height, or when anything but a trim shows it.
+
+```
+plynth export --trim-sheets
+```
+
+The answer's `result.budget.sheets.trim_sheet` has the same fields as the atlas. A quality target whose extras name `trim_sheet` turns it on too.
+
+### export --bake-wear
+
+`plynth export --bake-wear` gives every mesh of the building a vertex colour layer named `Plynth_Shape`, baked from the real shape of the whole building: red is ambient occlusion (1 open, 0 closed in: corners, under sills, behind frames), green is the edge (0.5 flat, up to 1 on a sharp convex edge that sticks out, down to 0 in a sharp concave corner), blue is thickness (0 paper thin, 1 at 0.5 m or more) and alpha is 1. An engine material reads the one layer to put dirt in the real corners and wear on the real edges. Meshes the bake cannot read in place (repeated assets, kit pieces) get the neutral values. The layer sits next to `Plynth_Weathering` and the weathering of the project's look settings is not changed.
+
+```
+plynth export --bake-wear
+```
+
+The answer's `result.budget.sheets.bake_wear` gives the `layer`, the `objects` baked, the `neutral` ones, the `vertices` and the `rays` cast. A quality target whose extras name `bake_wear` turns it on too. A GLB keeps only the vertex colours a material reads, so use FBX for this layer.
 
 ### look show
 
