@@ -2,6 +2,7 @@
 #include "SquareFixtures.h"
 #include "TestSupport.h"
 
+#include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/Plan.h>
 #include <plynth/core/ProjectJson.h>
@@ -409,4 +410,49 @@ TEST_CASE("a wall item keeps its tilt when it slides along its wall", "[core][it
     test::requireOk(slide.apply(p));
     CHECK(itemOf(p, id).tiltX == Approx(15.0));
     CHECK(itemMountKind(itemOf(p, id)) == ItemMountKind::Wall);
+}
+
+TEST_CASE("an upright item places as before and a tilted one keeps its middle where it was", "[core][items][tilt][build]")
+{
+    Item item;
+    item.asset = "lamp";
+    item.x = 2.0;
+    item.y = 3.0;
+    item.z = 1.0;
+    item.size = {0.4, 0.4, 1.0};
+    const ItemPlacement upright = itemPlacement(item, 0.0);
+    CHECK(upright.location.x == Approx(2.0));
+    CHECK(upright.location.y == Approx(-3.0));
+    CHECK(upright.location.z == Approx(1.0));
+    CHECK(upright.rotationX == 0.0);
+    CHECK(upright.rotationY == 0.0);
+
+    item.tiltX = 90.0;
+    const ItemPlacement forward = itemPlacement(item, 0.0);
+    CHECK(forward.rotationX == Approx(1.5707963267948966));
+    CHECK(forward.rotationY == Approx(0.0));
+    CHECK(forward.location.x == Approx(2.0));
+    CHECK(forward.location.y == Approx(-2.5));
+    CHECK(forward.location.z == Approx(1.5));
+
+    item.tiltX = 0.0;
+    item.tiltY = 30.0;
+    const ItemPlacement right = itemPlacement(item, 0.0);
+    CHECK(right.rotationX == Approx(0.0));
+    CHECK(right.rotationY == Approx(-0.5235987755982988));
+}
+
+TEST_CASE("a tilted ceiling item turns about the middle of its top", "[core][items][tilt][build]")
+{
+    Item item;
+    item.asset = "pendant";
+    item.x = 1.0;
+    item.y = 1.0;
+    item.z = 2.0;
+    item.size = {0.4, 0.4, 1.0};
+    item.onCeiling = true;
+    item.tiltX = 90.0;
+    const ItemPlacement placed = itemPlacement(item, 0.0);
+    CHECK(placed.location.y == Approx(-1.0 + 1.0));
+    CHECK(placed.location.z == Approx(3.0));
 }

@@ -1602,6 +1602,8 @@
               "asset": { "$ref": "#/definitions/catalogId" },
               "location": { "description": "Where the asset's pivot (bottom centre) goes.", "$ref": "#/definitions/xyz" },
               "rotation_z": { "description": "Radians about Z: minus the plan rotation.", "type": "number" },
+              "rotation_x": { "description": "Radians about the item's own x, applied before rotation_y and rotation_z (the tilt about its left to right axis). Left out when 0.", "type": "number" },
+              "rotation_y": { "description": "Radians about the item's own y, applied after rotation_x and before rotation_z (the tilt about its front to back axis). Left out when 0.", "type": "number" },
               "size": {
                 "type": "object",
                 "required": ["width", "depth", "height"],
@@ -1684,6 +1686,8 @@
         },
         "location": { "description": "Where the result's bottom centre goes.", "$ref": "#/definitions/xyz" },
         "rotation_z": { "description": "Radians about Z: minus the plan rotation.", "type": "number" },
+        "rotation_x": { "description": "Radians about the item's own x, applied before rotation_y and rotation_z (the tilt about its left to right axis). Left out when 0.", "type": "number" },
+        "rotation_y": { "description": "Radians about the item's own y, applied after rotation_x and before rotation_z (the tilt about its front to back axis). Left out when 0.", "type": "number" },
         "size": {
           "description": "The size the declaration gives for these values; the worker warns generator_size when the result reaches more than 1 cm past it.",
           "type": "object",

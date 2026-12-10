@@ -691,6 +691,8 @@ Json itemJson(const ItemBuild& i)
     json["asset"] = i.asset;
     json["location"] = xyz(i.location);
     json["rotation_z"] = i.rotationZ;
+    if (i.rotationX != 0.0) json["rotation_x"] = i.rotationX;
+    if (i.rotationY != 0.0) json["rotation_y"] = i.rotationY;
     json["size"] = std::move(size);
     json["wall"] = i.wall ? Json(*i.wall) : Json(nullptr);
     if (!i.materials.empty()) {
@@ -2171,6 +2173,8 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
             built.asset = item.asset;
             built.location = placement.location;
             built.rotationZ = placement.rotationZ;
+            built.rotationX = placement.rotationX;
+            built.rotationY = placement.rotationY;
             built.size = item.size;
             built.wall = item.wall;
             addWarnings(item);

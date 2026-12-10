@@ -138,6 +138,12 @@ def place_railing_assets(ctx, floor, loaded, failed):
         ctx.state["collections"][floor["id"]].objects.link(empty)
 
 
+# The turn of an item from the job: tilted about its own x then y, then turned about Z. rotation_x and rotation_y are
+# left out of the job for an upright item.
+def item_rotation(item):
+    return (item.get("rotation_x", 0.0), item.get("rotation_y", 0.0), item["rotation_z"])
+
+
 # Makes the instance empty of one item in the floor collection at the placement from the job.
 def place(ctx, floor, item, collection):
     empty = bpy.data.objects.new("%s_%s" % (item["asset"], item["id"]), None)
@@ -146,7 +152,7 @@ def place(ctx, floor, item, collection):
     empty.instance_type = "COLLECTION"
     empty.instance_collection = collection
     empty.location = tuple(item["location"])
-    empty.rotation_euler = (0.0, 0.0, item["rotation_z"])
+    empty.rotation_euler = item_rotation(item)
     empty["plynth_id"] = item["id"]
     empty["plynth_kind"] = "item"
     empty["plynth_asset"] = item["asset"]
@@ -166,7 +172,7 @@ def place_copy(ctx, floor, item, collection):
     joined = copy_asset(ctx, floor, item["asset"], collection, "%s_%s" % (item["asset"], item["id"]),
                         item.get("hidden_parts", []), item.get("materials", []))
     joined.location = tuple(item["location"])
-    joined.rotation_euler = (0.0, 0.0, item["rotation_z"])
+    joined.rotation_euler = item_rotation(item)
     joined["plynth_id"] = item["id"]
     joined["plynth_kind"] = "item"
     joined["plynth_asset"] = item["asset"]
