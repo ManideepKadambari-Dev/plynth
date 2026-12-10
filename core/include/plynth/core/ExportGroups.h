@@ -272,9 +272,19 @@ struct EngineLinkOptions {
     std::string lightClass;
     bool spatiallyLoaded = true;
     std::string hlodLayer;
+    // Issue 246: the kind of building, for example "House" or "Corner shop", sent as the actor tag "Type.<type>" so
+    // PCG rules and game code can pick buildings by it. Empty sends no type tag. File key "building_type".
+    std::string buildingType;
 
     bool operator==(const EngineLinkOptions&) const = default;
 };
+
+// True for an Unreal content path such as "/Game/Gameplay/BP_MyDoor", the form of the class and HLOD layer options:
+// a slash, then up to 249 letters, digits, "_", "-", "." or "/".
+bool isUnrealContentPath(std::string_view text);
+
+// True for a building type: 1 to 40 letters, digits, spaces, "_" or "-", starting with a letter or digit.
+bool isBuildingType(std::string_view text);
 
 // The project's export options file: projectFolder/export-options.json, schema/export-options.schema.json.
 // It belongs to the project like project.json (it is not in build/ or export/, which can be deleted).
@@ -287,8 +297,8 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // links.unreal.gameplay and the other link settings at their defaults. Raised to 4 with that step.
 // Version 5 adds "plain", the plain export's file format (issues 183 and 184). A version 4 file reads with the
 // defaults and is written as version 5.
-// Version 6 adds to links.unreal "send", "door_class", "window_class", "light_class", "spatially_loaded" and
-// "hlod_layer" (Unreal 2.0). A version 5 or older file reads with send all on, no classes, spatial loading on and
+// Version 6 adds to links.unreal "send", "door_class", "window_class", "light_class", "spatially_loaded",
+// "hlod_layer" and "building_type" (Unreal 2.0). A version 5 or older file reads with send all on, no classes, spatial loading on and
 // no HLOD layer, and is written as version 6.
 inline constexpr int kExportOptionsVersion = 6;
 

@@ -127,7 +127,8 @@ struct UnrealJobChecks {
 //    "send": {"shell": true, "openings": true, "props": true} (issue 241; "grouped" is not in the job any more, the
 //             Blueprint holds the groups as components),
 //    "blueprint": {"name": "BP_My_Flat", "route": "blueprint" | "level_instance", "upgrade_old": true,
-//                  "classes": {"door": null or "/Game/...", "window": null or "/Game/...", "light": null or "/Game/..."}},
+//                  "classes": {"door": null or "/Game/...", "window": null or "/Game/...", "light": null or "/Game/..."},
+//                  "type": null or "House" (issue 246, the actor tag Type.House)},
 //    "assembly_file": "My_Flat_assembly.json" or null until the export wrote one (ExportAssembly.h),
 //    "world": {"spatially_loaded": true, "hlod_layer": null or "/Game/..."} (issue 247),
 //    "quality": {"target": "mobile", "nanite": false, "lod_count": 3, "collision": "simple", "extras": []}

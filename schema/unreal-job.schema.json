@@ -47,7 +47,8 @@
             "window": { "oneOf": [ { "$ref": "#/definitions/contentPath" }, { "type": "null" } ] },
             "light": { "oneOf": [ { "$ref": "#/definitions/contentPath" }, { "type": "null" } ] }
           }
-        }
+        },
+        "type": { "description": "Issue 246. The kind of building, sent as the actor tag Type.<type> with spaces as _. null: no type tag.", "oneOf": [ { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$" }, { "type": "null" } ] }
       }
     },
     "assembly_file": { "description": "The export's assembly file inside source_folder (export-assembly.schema.json); null until the export wrote one.", "oneOf": [ { "type": "string", "pattern": "^[A-Za-z0-9_.-]+_assembly\\.json$" }, { "type": "null" } ] },

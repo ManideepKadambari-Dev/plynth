@@ -260,7 +260,8 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
                             {"upgrade_old", true},
                             {"classes", Json{{"door", classOrNull(delivery.options.doorClass)},
                                              {"window", classOrNull(delivery.options.windowClass)},
-                                             {"light", classOrNull(delivery.options.lightClass)}}}};
+                                             {"light", classOrNull(delivery.options.lightClass)}}},
+                            {"type", classOrNull(delivery.options.buildingType)}};
     {
         const std::string assembly = fileInside(exported.assemblyFile, source);
         job["assembly_file"] = assembly.empty() ? Json(nullptr) : Json(assembly);

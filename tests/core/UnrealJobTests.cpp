@@ -174,7 +174,8 @@ TEST_CASE("the Unreal job lists the meshes, kit, materials file and data files o
     CHECK(job["blueprint"] == nlohmann::json{{"name", "BP_My_Flat"},
                                              {"route", "blueprint"},
                                              {"upgrade_old", true},
-                                             {"classes", {{"door", nullptr}, {"window", nullptr}, {"light", nullptr}}}});
+                                             {"classes", {{"door", nullptr}, {"window", nullptr}, {"light", nullptr}}},
+                                             {"type", nullptr}});
     CHECK(job["assembly_file"].is_null());
     CHECK(job["world"] == nlohmann::json{{"spatially_loaded", true}, {"hlod_layer", nullptr}});
     CHECK_FALSE(job.contains("grouped"));
@@ -560,6 +561,7 @@ TEST_CASE("the Unreal job carries the send set, action, classes, world settings 
     f.delivery.options.lightClass = "/Game/Gameplay/BP_MyLight";
     f.delivery.options.spatiallyLoaded = false;
     f.delivery.options.hlodLayer = "/Game/Plynth/HLOD_Plynth_Buildings";
+    f.delivery.options.buildingType = "Corner shop";
     f.writeOut("My_Flat_assembly.json", "{}");
     f.exported.assemblyFile = f.out / "My_Flat_assembly.json";
     UnrealJobChecks checks;
@@ -568,6 +570,7 @@ TEST_CASE("the Unreal job carries the send set, action, classes, world settings 
     const nlohmann::json job = f.job(checks);
     CHECK(job["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", true}});
     CHECK(job["blueprint"]["classes"] == nlohmann::json{{"door", "/Game/Gameplay/BP_MyDoor"}, {"window", nullptr}, {"light", "/Game/Gameplay/BP_MyLight"}});
+    CHECK(job["blueprint"]["type"] == "Corner shop");
     CHECK(job["world"] == nlohmann::json{{"spatially_loaded", false}, {"hlod_layer", "/Game/Plynth/HLOD_Plynth_Buildings"}});
     CHECK(job["assembly_file"] == "My_Flat_assembly.json");
     CHECK(job["checks"]["perf"] == nlohmann::json{{"seconds", 10}});
