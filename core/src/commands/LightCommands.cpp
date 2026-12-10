@@ -10,6 +10,15 @@ namespace plynth {
 
 namespace {
 
+// Says whether a text is a catalog name: letters, digits, "_" and "-", at most 128 characters.
+bool plainAssetName(const std::string& name)
+{
+    if (name.empty() || name.size() > 128) return false;
+    return std::all_of(name.begin(), name.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+    });
+}
+
 // A light and the floor it is on.
 struct Located {
     Floor* floor = nullptr;
@@ -170,6 +179,47 @@ Status SetLightCommand::apply(Project& project)
     found.light->kind = kind_;
     found.light->z = z_;
     return {};
+}
+
+SetLightAssetCommand::SetLightAssetCommand(Id lightId, std::optional<std::string> asset)
+    : lightId_(std::move(lightId)), asset_(std::move(asset))
+{
+}
+
+std::string SetLightAssetCommand::name() const
+{
+    return asset_ ? "Swap light for lamp asset" : "Use the plain light";
+}
+
+// Sets or clears the lamp asset of the marker.
+Status SetLightAssetCommand::apply(Project& project)
+{
+    const Located found = locate(project, lightId_);
+    if (!found.light) return noLight(lightId_);
+    if (asset_ && !plainAssetName(*asset_)) {
+        return fail(ErrorCode::InvalidValue, "The asset name \"" + *asset_ + "\" is not valid.");
+    }
+    floorId_ = found.floor->id;
+    previous_ = *found.light;
+    found.light->asset = asset_;
+    return {};
+}
+
+// Puts the light back as it was.
+void SetLightAssetCommand::undo(Project& project)
+{
+    const Located found = locate(project, lightId_);
+    if (found.light) *found.light = previous_;
+}
+
+unsigned SetLightAssetCommand::changes() const
+{
+    return Change::Lights;
+}
+
+Id SetLightAssetCommand::floorId() const
+{
+    return floorId_;
 }
 
 // Puts the light back as it was.

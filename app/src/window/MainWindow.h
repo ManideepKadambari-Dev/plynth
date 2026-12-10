@@ -696,6 +696,8 @@ private:
     QAction* turnRightAction_ = nullptr;
     QAction* mountAction_ = nullptr;
     QAction* takeOffAction_ = nullptr;
+    QAction* mountCeilingAction_ = nullptr;
+    QAction* takeOffCeilingAction_ = nullptr;
     QAction* swapAction_ = nullptr;
     QAction* updateSizeAction_ = nullptr;
     QAction* snapGridAction_ = nullptr;

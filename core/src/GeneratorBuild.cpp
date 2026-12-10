@@ -112,6 +112,8 @@ GeneratorBuildPlan makeGeneratorBuildPlan(const Plan& plan, const GeneratorLibra
             entry.materialParams = generatorMaterialParams(*info);
             entry.location = placement.location;
             entry.rotationZ = placement.rotationZ;
+            entry.rotationX = placement.rotationX;
+            entry.rotationY = placement.rotationY;
             entry.size = size.status.ok() ? size.size : item.size;
             entry.room = item.room;
             entry.wall = item.wall;
@@ -164,6 +166,8 @@ Json generatorJobItems(const GeneratorFloorBuild& floor, const MaterialUsable& u
         entry["params"] = std::move(params);
         entry["location"] = Json::array({item.location.x, item.location.y, item.location.z});
         entry["rotation_z"] = item.rotationZ;
+        if (item.rotationX != 0.0) entry["rotation_x"] = item.rotationX;
+        if (item.rotationY != 0.0) entry["rotation_y"] = item.rotationY;
         entry["size"] = Json{{"width", item.size.width}, {"depth", item.size.depth}, {"height", item.size.height}};
         entry["room"] = item.room ? Json(*item.room) : Json(nullptr);
         entry["wall"] = item.wall ? Json(*item.wall) : Json(nullptr);

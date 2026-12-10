@@ -284,3 +284,63 @@ TEST_CASE("assets set --author saves the author and every entry shows it", "[cli
     REQUIRE(cleared.exitCode == kExitOk);
     CHECK(cleared.answer.at("result").at("author").is_null());
 }
+
+TEST_CASE("assets light sets, shows and removes the light an asset carries", "[cli][assets][light]") {
+    SettingsReset reset;
+    TempFolder temp("assets-light");
+    makeLibrary(temp);
+    {
+        const auto library = temp.path() / "Library";
+        plynth::Status status;
+        auto catalog = plynth::AssetCatalog::open(plynth::libraryPaths(library), status);
+        REQUIRE(status.ok());
+        const auto folder = catalog->paths().assetItems / "lamp";
+        std::filesystem::create_directories(folder);
+        std::ofstream(folder / "asset.blend", std::ios::binary) << "x";
+        plynth::AssetInfo info;
+        info.id = "lamp";
+        info.name = "Lamp";
+        info.categories = {"chair"};
+        info.source.kind = "local_file";
+        info.source.reference = "lamp.obj";
+        info.source.importedAt = plynth::sessionNow();
+        info.size = {0.3, 0.3, 0.5};
+        info.triangles = 12;
+        info.blendBytes = 1;
+        info.blenderVersion = "5.2.0";
+        info.materials = {"Bulb", "Brass"};
+        REQUIRE(plynth::writeAssetInfo(folder / "info.json", info).ok());
+        REQUIRE(catalog->indexAsset(info).ok());
+    }
+    const auto folder = temp.path() / "Library" / "assets" / "items" / "lamp";
+
+    const auto none = runChecked({"assets", "light", "lamp"});
+    REQUIRE(none.exitCode == kExitOk);
+    CHECK(none.answer.at("result").at("light").is_null());
+
+    const auto set = runChecked({"assets", "light", "lamp", "--type", "spot", "--power", "12", "--angle", "45", "--colour",
+                                 "1,0.8,0.6", "--offset", "0,0,0.4", "--bulb-slot", "Bulb"});
+    REQUIRE(set.exitCode == kExitOk);
+    const auto& light = set.answer.at("result").at("light");
+    CHECK(light.at("type") == "spot");
+    CHECK(light.at("power") == 12.0);
+    CHECK(light.at("angle") == 45.0);
+    CHECK(light.at("offset").at(2) == 0.4);
+    CHECK(light.at("bulb_slots").at(0) == "Bulb");
+    CHECK(readFile(folder / "info.json").find("\"light\"") != std::string::npos);
+
+    const auto shown = runChecked({"assets", "info", "lamp"});
+    REQUIRE(shown.exitCode == kExitOk);
+    CHECK(shown.answer.at("result").at("light").at("type") == "spot");
+
+    CHECK(errorCode(runChecked({"assets", "light", "lamp", "--bulb-slot", "Nothing"})) == "invalid_value");
+    CHECK(errorCode(runChecked({"assets", "light", "lamp", "--colour", "2,0,0"})) == "invalid_value");
+    CHECK(errorCode(runChecked({"assets", "light", "lamp", "--colour", "red"})) == "invalid_value");
+    CHECK(errorCode(runChecked({"assets", "light", "lamp", "--none", "--power", "3"})) == "bad_arguments");
+    CHECK(errorCode(runChecked({"assets", "light", "nothing"})) == "not_found");
+
+    const auto cleared = runChecked({"assets", "light", "lamp", "--none"});
+    REQUIRE(cleared.exitCode == kExitOk);
+    CHECK(cleared.answer.at("result").at("light").is_null());
+    CHECK(readFile(folder / "info.json").find("\"light\"") == std::string::npos);
+}

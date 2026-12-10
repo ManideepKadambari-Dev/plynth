@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace plynth {
 
@@ -19,7 +20,7 @@ public:
     std::string name() const override;
     Status apply(Project& project) override;
     void undo(Project& project) override;
-    // Rooms.
+    // Rooms, and the items hung from the ceiling.
     unsigned changes() const override;
     Id floorId() const override;
     bool mergeWith(const Command& next) override;
@@ -30,6 +31,7 @@ private:
     int mergeKey_;
     Id floorId_;
     std::optional<FalseCeiling> previous_;
+    std::vector<Item> ceilingItems_; // the ceiling items that followed the new ceiling, as they were
 };
 
 // Checks a false ceiling for a room on a floor as SetFalseCeilingCommand does.

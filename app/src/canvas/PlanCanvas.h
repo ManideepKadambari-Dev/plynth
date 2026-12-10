@@ -66,6 +66,7 @@ struct OverlayRoom {
 struct OverlayItem {
     QString id;
     QPolygonF footprint;
+    QPolygonF outline; // the outline seen from above when the item is tilted (itemTiltedOutline); empty when upright
     QPointF front;
     QString label;   // the asset or generator name, "Missing asset", "Missing generator" or "Needs <add-on>"
     QString detail;  // the id of a missing asset or generator, or the name of a generator that needs an add-on, in mono

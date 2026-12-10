@@ -32,6 +32,7 @@ Status SetItemGeneratorCommand::apply(Project& project)
     changed.hiddenParts.clear();
     changed.generator = use_;
     changed.size = size_;
+    if (changed.onCeiling) changed.z = ceilingItemZ(*floor, changed);
     if (changed.wall) {
         Item plain = changed;
         plain.wall.reset();

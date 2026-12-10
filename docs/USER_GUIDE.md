@@ -428,6 +428,8 @@ Hold **Ctrl** to move freely with no snapping. The snap distance is about 10 scr
 | Centre height | How far the middle is above the floor. It edits the same value as the bottom height. |
 | Room | The room it stands in. Read only. It follows the item when you move it. |
 | Wall | For a wall item, its wall, and **Take off wall**. For a floor item, **Mount on wall**. |
+| Ceiling | **Mount on ceiling** hangs the item from the ceiling of its room, and **Take off ceiling** undoes it. See "Ceiling items". |
+| Tilt forward, Tilt right | Lean the item about its own left to right and front to back axes, in degrees from -180 to 180. Any item. See "Tilting an item". |
 | Stands on | The item this one stands on, with **Put on floor**. Floor items only. See "Items on other items". |
 | Swap asset... | Pick another asset, see below. |
 | Delete | Remove the item. |
@@ -481,6 +483,30 @@ Nothing is mounted by itself. A TV can stand on a cabinet as a floor item, with 
 A wall item has to fit its wall. It is refused when its top would be above the wall or when it is wider than the wall. A wall item is also checked against openings: hanging a TV across a window is a warning.
 
 **When walls move.** Wall items do not follow when you move a wall point. A wall item that is no longer on its wall face shows the warning "off wall". Drag it once, or press Mount on wall again, and it is put flat against the wall. Cutting a wall in two with a T junction moves the items past the cut to the new part.
+
+**Wall items from the plan.** With the Furniture tool selected and nothing else selected, the inspector shows **Place on**: **Floor**, **Wall** or **Ceiling**. The status hint says what a click does. In **Wall** mode the item you pick hangs flat on the wall face nearest your click, at the wall item centre height; without a wall within reach the status bar says "No wall is near the click. Click closer to a wall." Holding **Alt** while you pick an asset does the same for one click whatever the mode is.
+
+### Ceiling items
+
+Pendants, chandeliers, ceiling fans and ceiling tube lights hang from the ceiling. Select the item and press **Mount on ceiling** in the inspector (or Edit > Mount item on ceiling). Its top goes to the underside of the ceiling of the room it is in, the false ceiling included, and the item no longer stands on anything or hangs on a wall. **Take off ceiling** (or Edit > Take item off ceiling) reverses it: the item keeps its place and height.
+
+A ceiling item follows its ceiling. Change the floor's ceiling height, or give the room a false ceiling or change its drop, and the item moves with it in the same undo step. Moving the item into another room puts it under that room's ceiling. While an item hangs from the ceiling its height boxes are locked; take it off first to type a height.
+
+To place one straight from the plan, choose **Ceiling** in **Place on** with the Furniture tool, or hold **Alt and Shift** for one click. The item hangs from the ceiling of the room under your click. A click outside a room is refused with a message.
+
+If a ceiling item no longer touches its ceiling, for example after you edited the plan by hand, the inspector shows the warning "does not reach its ceiling" (`off_ceiling`). Press **Mount on ceiling** again to put it back.
+
+### Tilting an item
+
+Besides the turn on the plan, any item can lean about its own axes. **Tilt forward** tips the top toward the item's front, **Tilt right** tips it toward its right. The boxes step by 5 degrees. A spot light can aim down at a painting, or a pendant can hang at an angle. Select an item on the plan and two small square handles appear: one behind it (tilts it forward) and one at its right side (tilts it to the right). Drag a handle and the item leans in 5 degree steps (hold Shift for any angle); the handle moves with the top of the item. A tilted item is drawn as the outline of its box seen from above, with its upright footprint dashed behind it. A tilted item turns about its middle (a ceiling item about the middle of its top). The 3D view, renders, FBX and glTF exports and the Unreal link all show the tilt, and a lamp's light turns with it. The wall view still sets the height by selecting the wall.
+
+### Lamp assets and glowing bulbs
+
+A lamp asset can carry a real light: a point, spot or rect light with a colour and a power, placed at the lamp's bulb. Set it with the command line (`plynth assets light`, see the CLI guide), naming the material of the bulb, tube or diffuser. Every item of that asset then lights the building at its bulb, turns and tilts with the item, and the bulb material glows with the light's colour, so the lamp looks lit. In Unreal the light moves with the building and the glow uses the master material's emissive switch.
+
+In the **Assets window**, the **Light** section of an asset's details edits this: tick **Carries a light**, then choose the type, colour, power, spot angle, rect size and the bulb position, and tick the materials that glow. Each change is saved at once.
+
+A **light marker** from the Light tool can be swapped for a lamp asset: select the marker and press **Swap for lamp asset...** in the inspector (**Use the plain light** goes back), or run `plynth light set <id> --asset <asset>`: the asset appears with its bulb at the marker, and the light keeps its power, colour and place. Ceiling fixture sets (downlights and bare bulbs) are swapped with the part asset swap, and their lights move to the asset's bulb. Without an asset, or when it cannot fit, the Plynth fixture is built, and its small glowing face glows too.
 
 ## Furniture warnings
 

@@ -193,6 +193,54 @@ private:
     std::vector<Item> stacked_; // the items that stood on it, as they were
 };
 
+// Hangs an item from its room's ceiling, or takes it off. Hanging it clears its wall and what it stands on, and puts its
+// top at the underside of the ceiling of the room its centre is in, false ceiling included (ceilingItemZ in
+// Items.h); the items that stood on it come down as when it is hung on a wall. Taking it off clears the flag and
+// keeps position, rotation and z. From then on the ceiling commands move a hung item with its ceiling. InvalidValue
+// when the item is in no room, or is taller than the space under the ceiling. NotFound for an unknown item,
+// otherwise as checkItemPlacement. Doing it to an item already in that state changes nothing.
+class SetItemCeilingCommand : public Command {
+public:
+    SetItemCeilingCommand(Id itemId, bool onCeiling);
+
+    std::string name() const override;
+    Status apply(Project& project) override;
+    void undo(Project& project) override;
+    unsigned changes() const override;
+    Id floorId() const override;
+
+private:
+    Id itemId_;
+    bool onCeiling_;
+    Id floorId_;
+    Item previous_;
+    std::vector<Item> stacked_; // the items that stood on it, as they were
+};
+
+// Leans an item: tiltX about its own left to right axis and tiltY about its own front to back axis, in degrees from
+// -180 to 180, after its turn on the plan (Item::tiltX). Works for floor, wall and ceiling items. NotFound for an
+// unknown item, InvalidValue for a tilt that is not finite or beyond the limit. Changes with the same non zero
+// mergeKey and item merge into one undo step.
+class SetItemTiltCommand : public Command {
+public:
+    SetItemTiltCommand(Id itemId, double tiltX, double tiltY, int mergeKey = 0);
+
+    std::string name() const override;
+    Status apply(Project& project) override;
+    void undo(Project& project) override;
+    unsigned changes() const override;
+    Id floorId() const override;
+    bool mergeWith(const Command& next) override;
+
+private:
+    Id itemId_;
+    double tiltX_;
+    double tiltY_;
+    int mergeKey_;
+    Id floorId_;
+    Item previous_;
+};
+
 // Removes an item. The items on it go down to where it stood. NotFound for an unknown item. Undo puts it back
 // at the same place in the list.
 class RemoveItemCommand : public Command {

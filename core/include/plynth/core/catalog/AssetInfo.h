@@ -3,6 +3,7 @@
 #include "../BlenderJob.h"
 #include "../EditSession.h"
 #include "../Status.h"
+#include "AssetLight.h"
 #include "AssetSupports.h"
 #include "CatalogNames.h"
 #include "MaterialMaps.h"
@@ -154,6 +155,8 @@ struct AssetInfo {
     // info.json "parts". Empty (no value) in files written before 0.3.0; rescan then lists the asset in
     // needsRefresh so it is cleaned once more and gets them.
     std::optional<std::vector<AssetPart>> parts;
+    // info.json "light" (plan 0.5.3): the real light the asset carries. Empty: none.
+    std::optional<AssetLight> light;
 
     bool operator==(const AssetInfo&) const = default;
 };

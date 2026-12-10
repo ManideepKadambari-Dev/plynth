@@ -66,6 +66,8 @@ These Edit menu items have no key. They work on the selected item, and are greye
 | Turn item left, Turn item right | The same as `[` and `]` |
 | Mount item on wall | Hang a floor item flat on the nearest wall |
 | Take item off wall | Make a wall item a floor item again. It stays where it is |
+| Mount item on ceiling | Hang the selected item from the ceiling of its room. Its top goes to the underside of the ceiling |
+| Take item off ceiling | Make a ceiling item a floor item again. It stays where it is |
 | Swap item asset... | Pick another asset for the item |
 | Update item size | Take the size the library has now for the item's asset |
 

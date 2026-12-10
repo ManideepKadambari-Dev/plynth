@@ -51,6 +51,7 @@ private:
     double height_;
     int mergeKey_;
     double previous_ = 0.0;
+    std::vector<Item> ceilingItems_; // the ceiling items that followed the new height, as they were
 };
 
 // The name a new floor gets when the user gives none (issue 48): "Floor N" with N the floor count plus one, or

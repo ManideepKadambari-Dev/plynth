@@ -56,6 +56,19 @@ private:
     void rotateItemTo(const ToolMouse& mouse);
     std::optional<QPointF> rotateHandleView() const;
     bool overRotateHandle(const QPoint& view) const;
+    // The tilt handles of the selected item (axis 0 tilts it forward, axis 1 to its right). Each sits beyond an edge of
+    // the item and moves with the top of the item as it tilts: where the top is, projected on the plan.
+    struct TiltGeometry {
+        QPointF base;            // the handle with no tilt, in canvas pixels
+        QPointF direction;       // the unit direction of positive tilt, in canvas pixels
+        double pixelsPerMetre = 0.0;
+        double half = 0.0;       // half the item's height, in metres
+        double tilt = 0.0;       // the item's tilt on this axis, in degrees
+    };
+    std::optional<TiltGeometry> tiltGeometry(int axis) const;
+    std::optional<QPointF> tiltHandleView(int axis) const;
+    int overTiltHandle(const QPoint& view) const;
+    void tiltItemTo(const ToolMouse& mouse);
     std::optional<QPointF> bendHandleView() const;
     bool overBendHandle(const QPoint& view) const;
     void setHandleHover(bool hover);
@@ -72,6 +85,8 @@ private:
     plynth::Id bendWall_;
     plynth::Id dragItem_;
     plynth::Id rotateItem_;
+    plynth::Id tiltItem_;
+    int tiltAxis_ = 0;
     QPointF itemGrab_;
     bool itemMoved_ = false; // a move of the dragged item ran in this drag
     bool handleHover_ = false;

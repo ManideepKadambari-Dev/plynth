@@ -4,6 +4,8 @@
 
 #include "ceilings/CeilingShapes.h"
 
+#include "StackSupport.h"
+
 #include <utility>
 
 namespace plynth {
@@ -45,19 +47,23 @@ Status SetFalseCeilingCommand::apply(Project& project)
     floorId_ = floor->id;
     previous_ = room->falseCeiling;
     room->falseCeiling = ceiling_;
+    ceilingItems_.clear();
+    followCeilings(*floor, ceilingItems_);
     return {};
 }
 
-// Puts the room's false ceiling back as it was.
+// Puts the room's false ceiling back as it was, and the ceiling items where they were.
 void SetFalseCeilingCommand::undo(Project& project)
 {
     Floor* floor = findFloor(project.plan, floorId_);
-    if (Room* room = floor ? findRoom(*floor, roomId_) : nullptr) room->falseCeiling = previous_;
+    if (!floor) return;
+    if (Room* room = findRoom(*floor, roomId_)) room->falseCeiling = previous_;
+    detail::restoreItems(*floor, ceilingItems_);
 }
 
 unsigned SetFalseCeilingCommand::changes() const
 {
-    return Change::Rooms;
+    return Change::Rooms | Change::Items;
 }
 
 Id SetFalseCeilingCommand::floorId() const
@@ -71,6 +77,7 @@ bool SetFalseCeilingCommand::mergeWith(const Command& next)
     const auto* other = dynamic_cast<const SetFalseCeilingCommand*>(&next);
     if (!other || mergeKey_ == 0 || other->mergeKey_ != mergeKey_ || other->roomId_ != roomId_) return false;
     ceiling_ = other->ceiling_;
+    detail::mergeSaved(ceilingItems_, other->ceilingItems_);
     return true;
 }
 

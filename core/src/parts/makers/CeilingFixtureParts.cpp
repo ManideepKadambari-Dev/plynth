@@ -6,6 +6,8 @@
 #include "parts/PartAssetBoxes.h"
 
 #include <algorithm>
+#include <cmath>
+#include <optional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -14,6 +16,12 @@
 namespace plynth {
 
 namespace {
+
+// The slot of the glowing face of a lamp. The build gives it the glow of the lights (blender/plynth/building/materials.py).
+constexpr std::string_view kBulbSlot = "Light_Bulb";
+// How wide the glowing face is next to the fixture, and how far it stands out under it.
+constexpr double kLensShare = 0.7;
+constexpr double kLensDepth = 0.003;
 
 // An id as it may stand in an object name: "-" becomes "_".
 std::string plain(const Id& id)
@@ -96,9 +104,12 @@ public:
                                                       set.id));
             }
             const ItemSize size = kind->size();
+            const std::size_t placedBefore = out.assets.size();
             const bool own = set.asset ? placeAsset(input, set, size, places, out) : true;
             if (own) out.parts.push_back(makePart(floor, *room, set, *kind, places));
+            const std::size_t first = out.spots.size();
             if (kind->lights()) addSpots(set, *kind, places, out);
+            if (!own) moveToBulbs(input, set, placedBefore, first, out);
         }
         return out;
     }
@@ -130,6 +141,7 @@ private:
         const ItemSize size = kind.size();
         const bool recessed = kind.cutsFalseCeiling() && room.falseCeiling && !room.falseCeiling->asset;
         const std::string slot = partSlot("Ceiling_Fixture", "Frame", set.material).slot;
+        const std::string bulbSlot = partSlot(kBulbSlot, kBulbSlot, std::nullopt).slot;
         BuildPart part;
         part.object = plain(floor.id) + "_" + plain(set.id) + "_Fixtures";
         part.kind = "ceiling_fixture";
@@ -143,8 +155,43 @@ private:
             body.top = place.underside + (recessed ? ceilings::kFixtureRecess : 0.0);
             body.slot = slot;
             part.prisms.push_back(std::move(body));
+            if (kind.lights()) {
+                // The glowing face of the lamp: a thin slab under the body, in the slot that takes the light's glow.
+                PartPrism lens;
+                const ItemSize lensSize{size.width * kLensShare, size.depth * kLensShare, size.height};
+                lens.outline = ceilings::fixtureFootprint({place.at.x, place.at.y}, lensSize, set.rotation);
+                lens.bottom = place.underside - size.height - kLensDepth;
+                lens.top = place.underside - size.height;
+                lens.slot = bulbSlot;
+                part.prisms.push_back(std::move(lens));
+            }
         }
         return part;
+    }
+
+    // When an asset stands in for the fixtures and carries a light, each spot light of the set moves to the asset's bulb
+    // (the asset's light offset, scaled and turned as the asset is placed). The set keeps its power, angle and colour: only the
+    // mesh changes. An asset with no light leaves the spots where they were.
+    static void moveToBulbs(const PartInput& input, const FixtureSet& set, std::size_t firstAsset, std::size_t firstSpot,
+                            PartOutput& out)
+    {
+        if (!set.asset || !input.asset) return;
+        const std::optional<PartAssetState> state = input.asset(set.asset->id);
+        if (!state || !state->light) return;
+        const AssetLight& light = *state->light;
+        const std::size_t count = std::min(out.assets.size() - firstAsset, out.spots.size() - firstSpot);
+        for (std::size_t i = 0; i < count; ++i) {
+            const PartAssetPlacement& placed = out.assets[firstAsset + i];
+            const Vec3 scale = placed.build.scale;
+            const double ox = light.offset[0] * scale.x;
+            const double oy = light.offset[1] * scale.y;
+            const double oz = light.offset[2] * scale.z;
+            const double c = std::cos(placed.build.rotationZ);
+            const double s = std::sin(placed.build.rotationZ);
+            SpotLight& spot = out.spots[firstSpot + i];
+            spot.position = {placed.build.location.x + ox * c - oy * s, placed.build.location.y + ox * s + oy * c,
+                             placed.build.location.z + oz};
+        }
     }
 
     // A spot light just under each fixture, shining straight down as wide as its kind spreads light.

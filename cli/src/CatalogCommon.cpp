@@ -358,6 +358,21 @@ void useSettingsRoomTypes() {
     useRoomTypes({});
 }
 
+// The JSON form of the light of an asset.
+Json assetLightEntry(const AssetLight& light) {
+    Json entry = Json::object();
+    entry["type"] = light.type;
+    entry["colour"] = Json::array({light.colour[0], light.colour[1], light.colour[2]});
+    entry["power"] = light.power;
+    entry["angle"] = light.angle;
+    entry["width"] = light.width;
+    entry["height"] = light.height;
+    entry["offset"] = Json::array({light.offset[0], light.offset[1], light.offset[2]});
+    entry["facing"] = Json::array({light.facing[0], light.facing[1], light.facing[2]});
+    entry["bulb_slots"] = light.bulbSlots;
+    return entry;
+}
+
 Json assetEntry(const AssetRecord& record) {
     Json source = Json::object();
     source["kind"] = record.sourceKind;
@@ -399,6 +414,7 @@ Json assetEntry(const AssetRecord& record) {
     }
     entry["thumbnail"] = std::move(thumbnail);
     entry["folder"] = pathToUtf8(record.folder);
+    if (info.status.ok() && info.info.light) entry["light"] = assetLightEntry(*info.info.light);
     return entry;
 }
 

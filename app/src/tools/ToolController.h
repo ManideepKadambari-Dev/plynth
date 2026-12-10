@@ -7,6 +7,7 @@
 
 #include <plynth/core/Document.h>
 #include <plynth/core/Geometry.h>
+#include <plynth/core/Items.h>
 #include <plynth/core/Plan.h>
 #include <plynth/core/catalog/AssetCatalog.h>
 
@@ -130,7 +131,11 @@ public:
     plynth::Vec2 snapItem(const plynth::Item& item, plynth::Vec2 wanted, bool free) const;
     // Places a catalog asset on the shown floor at a wanted place, snapped, and selects the new item. A
     // missing, broken or unmeasured asset is refused with a message. Returns true when placed.
-    bool placeAsset(const QString& assetId, plynth::Vec2 wanted, bool free);
+    // With mount Wall the item hangs flush on the wall face nearest the wanted place (refused with a message when
+    // no wall is near); with Ceiling it hangs from the ceiling of the room at the wanted place (refused when it is in
+    // no room).
+    bool placeAsset(const QString& assetId, plynth::Vec2 wanted, bool free,
+                    plynth::ItemMountKind mount = plynth::ItemMountKind::None);
     // Places a generator from the library on the shown floor at a wanted place, snapped, with its default
     // values and the floor's ceiling height, and selects the new item. An unknown generator or one whose
     // add-on is off is refused with a message. Returns true when placed.
@@ -235,6 +240,10 @@ public:
     // A new opening on a wall at an offset, with the tool settings and the project's default sizes. No id.
     plynth::Opening newOpening(const plynth::Id& wall, double offset) const;
     double newWallThickness() const { return newWallThickness_; }
+    // What the Furniture tool places: None on the floor, Wall on the wall nearest the click, Ceiling from the ceiling of
+    // the room under it. Alt while choosing an asset overrides it (Alt wall, Alt and Shift ceiling).
+    plynth::ItemMountKind furnitureMount() const { return furnitureMount_; }
+    void setFurnitureMount(plynth::ItemMountKind mount);
     void setNewWallThickness(double metres);
     // Grid step in image pixels for the canvas, or 0 when no grid should show.
     double gridStepPixels() const;
@@ -266,6 +275,7 @@ signals:
     void furnishingChanged();
     void gridChanged();
     void newWallThicknessChanged(double metres);
+    void furnitureMountChanged();
     void openingSettingsChanged();
 
 private:
@@ -306,6 +316,7 @@ private:
     plynth::ImageOffset alignFrom_;
     bool snapToGrid_ = true;
     double newWallThickness_ = 0.2;
+    plynth::ItemMountKind furnitureMount_ = plynth::ItemMountKind::None;
 };
 
 }

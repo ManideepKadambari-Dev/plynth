@@ -3,6 +3,7 @@
 #include "../Command.h"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
 namespace plynth {
@@ -71,6 +72,28 @@ private:
     Id lightId_;
     LightKind kind_;
     double z_;
+    Id floorId_;
+    LightMarker previous_;
+};
+
+// Swaps a light marker for a lamp asset of the library, or back to a plain light with an empty asset. Only the mesh
+// changes: the light keeps its place, power and colour, and the asset's bulb goes to the marker's place. InvalidValue for
+// an asset that is not a well formed name, NotFound for an unknown light. The command does not know the library: the
+// front ends check that the asset exists.
+class SetLightAssetCommand : public Command {
+public:
+    SetLightAssetCommand(Id lightId, std::optional<std::string> asset);
+
+    std::string name() const override;
+    Status apply(Project& project) override;
+    void undo(Project& project) override;
+    // Lights.
+    unsigned changes() const override;
+    Id floorId() const override;
+
+private:
+    Id lightId_;
+    std::optional<std::string> asset_;
     Id floorId_;
     LightMarker previous_;
 };

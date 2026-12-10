@@ -965,6 +965,24 @@ ItemPlacement itemPlacement(const Item& item, double elevation)
     ItemPlacement placement;
     placement.location = {item.x, -item.y, elevation + item.z};
     placement.rotationZ = item.rotation == 0.0 ? 0.0 : -item.rotation * std::numbers::pi / 180.0;
+    if (item.tiltX != 0.0 || item.tiltY != 0.0) {
+        const double rx = item.tiltX * std::numbers::pi / 180.0;
+        const double ry = -item.tiltY * std::numbers::pi / 180.0;
+        placement.rotationX = rx;
+        placement.rotationY = ry;
+        // The point the item turns about, above its bottom centre, and where the tilt carries it.
+        const double h = item.onCeiling ? item.size.height : item.size.height / 2.0;
+        const double carriedX = h * std::cos(rx) * std::sin(ry);
+        const double carriedY = -h * std::sin(rx);
+        const double carriedZ = h * std::cos(rx) * std::cos(ry);
+        const double dx = -carriedX;
+        const double dy = -carriedY;
+        const double cz = std::cos(placement.rotationZ);
+        const double sz = std::sin(placement.rotationZ);
+        placement.location.x += dx * cz - dy * sz;
+        placement.location.y += dx * sz + dy * cz;
+        placement.location.z += h - carriedZ;
+    }
     return placement;
 }
 

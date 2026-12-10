@@ -54,6 +54,24 @@ Status poseOnWall(const Floor& floor, Item& item, std::optional<double> offset =
     return {};
 }
 
+// Puts a ceiling item under the ceiling of its room, refusing when it has no room or is taller than the space.
+Status hangFromCeiling(const Floor& floor, Item& item)
+{
+    if (!item.room || !findRoom(floor, *item.room)) {
+        return fail(ErrorCode::InvalidValue, "The item " + item.id + " is not in a room, so it has no ceiling to hang from.");
+    }
+    const double underside = itemCeilingUnderside(floor, item);
+    if (item.size.height > underside + 1e-9) {
+        char text[160];
+        std::snprintf(text, sizeof text, "The item is %.2f m high, but only %.2f m is free under the ceiling.", item.size.height, underside);
+        return fail(ErrorCode::InvalidValue, text);
+    }
+    item.z = ceilingItemZ(floor, item);
+    item.wall.reset();
+    item.on.reset();
+    return {};
+}
+
 // Refuses a wall item that would reach past either end of its wall when its centre is at the given offset.
 Status checkWithinWall(const Floor& floor, const Item& item, double offset)
 {
@@ -138,6 +156,9 @@ Status PlaceItemCommand::apply(Project& project)
         if (const Status s = poseOnWall(*floor, item); !s.ok()) return s;
     }
     if (!item.room) setRoomFromPosition(*floor, item);
+    if (item.onCeiling) {
+        if (const Status s = hangFromCeiling(*floor, item); !s.ok()) return s;
+    }
     if (item.id.empty()) {
         item.id = newId(project.plan, kItemIdPrefix);
     } else if (idInUse(project.plan, item.id)) {
@@ -191,6 +212,9 @@ Status MoveItemCommand::apply(Project& project)
         if (const Status s = poseOnWall(*found.floor, moved); !s.ok()) return s;
     }
     setRoomFromPosition(*found.floor, moved);
+    if (moved.onCeiling) {
+        if (const Status s = hangFromCeiling(*found.floor, moved); !s.ok()) return s;
+    }
     if (moved.on) {
         const Item* below = findItem(*found.floor, *moved.on);
         if (released_ || !below || !footprintHoldsPoint(*below, {moved.x, moved.y})) {
@@ -303,6 +327,9 @@ Status SetItemHeightCommand::apply(Project& project)
 {
     const Located found = locate(project, itemId_);
     if (!found.item) return noItem(itemId_);
+    if (found.item->onCeiling) {
+        return fail(ErrorCode::InvalidValue, "The item " + itemId_ + " hangs from the ceiling, so its height follows the ceiling. Take it off the ceiling first.");
+    }
     Item changed = *found.item;
     changed.z = z_;
     if (changed.on) {
@@ -423,6 +450,9 @@ Status SwapItemAssetCommand::apply(Project& project)
     Item plain = swapped;
     plain.wall.reset();
     if (const Status s = checkItemPlacement(*found.floor, plain); !s.ok()) return s;
+    if (swapped.onCeiling) {
+        if (const Status s = hangFromCeiling(*found.floor, swapped); !s.ok()) return s;
+    }
     if (swapped.wall) {
         const double centre = itemCentreHeight(*found.item);
         swapped.z = std::max(0.0, centre - size_.height / 2.0);
@@ -473,6 +503,7 @@ Status SetItemWallCommand::apply(Project& project)
         }
         changed.wall = wallId_;
         changed.on.reset();
+        changed.onCeiling = false;
         if (!(changed.z > 0.0)) changed.z = defaultWallItemZ(project.settings.defaults, changed.size.height);
         if (const Status s = checkItemPlacement(*found.floor, changed); !s.ok()) return s;
         if (const Status s = poseOnWall(*found.floor, changed); !s.ok()) return s;
@@ -508,6 +539,100 @@ RemoveItemCommand::RemoveItemCommand(Id itemId) : itemId_(std::move(itemId)) {}
 std::string RemoveItemCommand::name() const
 {
     return "Remove item";
+}
+
+SetItemCeilingCommand::SetItemCeilingCommand(Id itemId, bool onCeiling) : itemId_(std::move(itemId)), onCeiling_(onCeiling) {}
+
+std::string SetItemCeilingCommand::name() const
+{
+    return onCeiling_ ? "Mount item on ceiling" : "Take item off ceiling";
+}
+
+// Hangs the item from its room's ceiling, or takes it off and leaves it where it is.
+Status SetItemCeilingCommand::apply(Project& project)
+{
+    const Located found = locate(project, itemId_);
+    if (!found.item) return noItem(itemId_);
+    Item changed = *found.item;
+    changed.onCeiling = onCeiling_;
+    if (onCeiling_) {
+        changed.wall.reset();
+        changed.on.reset();
+        setRoomFromPosition(*found.floor, changed);
+        if (const Status s = hangFromCeiling(*found.floor, changed); !s.ok()) return s;
+    }
+    if (const Status s = checkItemPlacement(*found.floor, changed); !s.ok()) return s;
+    floorId_ = found.floor->id;
+    previous_ = *found.item;
+    *found.item = std::move(changed);
+    stacked_.clear();
+    if (onCeiling_) detail::releaseStack(*found.floor, previous_, stacked_);
+    return {};
+}
+
+void SetItemCeilingCommand::undo(Project& project)
+{
+    restore(project, floorId_, previous_, stacked_);
+}
+
+unsigned SetItemCeilingCommand::changes() const
+{
+    return Change::Items;
+}
+
+Id SetItemCeilingCommand::floorId() const
+{
+    return floorId_;
+}
+
+SetItemTiltCommand::SetItemTiltCommand(Id itemId, double tiltX, double tiltY, int mergeKey)
+    : itemId_(std::move(itemId)), tiltX_(tiltX), tiltY_(tiltY), mergeKey_(mergeKey)
+{
+}
+
+std::string SetItemTiltCommand::name() const
+{
+    return "Tilt item";
+}
+
+// Sets both tilts of the item.
+Status SetItemTiltCommand::apply(Project& project)
+{
+    const Located found = locate(project, itemId_);
+    if (!found.item) return noItem(itemId_);
+    Item changed = *found.item;
+    changed.tiltX = tiltX_;
+    changed.tiltY = tiltY_;
+    if (const Status s = checkItemPlacement(*found.floor, changed); !s.ok()) return s;
+    floorId_ = found.floor->id;
+    previous_ = *found.item;
+    *found.item = std::move(changed);
+    return {};
+}
+
+void SetItemTiltCommand::undo(Project& project)
+{
+    restore(project, floorId_, previous_);
+}
+
+unsigned SetItemTiltCommand::changes() const
+{
+    return Change::Items;
+}
+
+Id SetItemTiltCommand::floorId() const
+{
+    return floorId_;
+}
+
+// Folds a later tilt of the same item with the same key into this one.
+bool SetItemTiltCommand::mergeWith(const Command& next)
+{
+    const auto* other = dynamic_cast<const SetItemTiltCommand*>(&next);
+    if (!other || mergeKey_ == 0 || other->mergeKey_ != mergeKey_ || other->itemId_ != itemId_) return false;
+    tiltX_ = other->tiltX_;
+    tiltY_ = other->tiltY_;
+    return true;
 }
 
 // Removes the item, remembering its place in the list.

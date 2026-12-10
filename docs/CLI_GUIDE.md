@@ -3509,7 +3509,9 @@ An unknown kind and a height below 0 or above the ceiling are `invalid_value`. A
 
 ### light set
 
-Moves a light, or changes its kind or height. What you leave out stays. Give at least one of `--x`, `--y`, `--z` and `--kind`. Changing the kind keeps the height. All changes are one step.
+Moves a light, changes its kind or height, or swaps it for a lamp asset. What you leave out stays. Give at least one of `--x`, `--y`, `--z`, `--kind` and `--asset`. Changing the kind keeps the height. All changes are one step.
+
+`--asset <id>` swaps the marker for a lamp asset of the library: the build puts the asset with its bulb (see `assets light`) at the marker's place, and the marker's light stays as it is, with its power, colour and place. Only the mesh changes. `--asset none` goes back to the plain light. An asset that is not in the library is refused with `not_found` (`--library <folder>` names another library; the default is the one in the settings). If the asset later goes missing or cannot be built, the Plynth light is built alone and the build reports `missing_asset`. The light entry has an `asset` key. Ceiling fixture sets are swapped with `part asset <set> --asset <id>`: their lights keep their power and angle and move to the asset's bulb.
 
 ```
 plynth light set l1 --x 4 --kind wall --z 2.0
@@ -3903,6 +3905,7 @@ Problems with fit and overlap never refuse. The command works and the answer has
 | `overlaps_wall` | The footprint overlaps a wall. A wall item's own wall is not counted. `other` is the wall. |
 | `overlaps_opening` | A wall item overlaps a door or window on its wall. `other` is the opening. |
 | `off_wall` | A wall item is more than 1 cm from the face of its wall, for example after you moved a wall point. Move it along the wall, or attach it again, to put it flat again. |
+| `off_ceiling` | A ceiling item's top is more than 1 cm from the underside of its room's ceiling, for example after you moved it into a room with another ceiling by hand. Run `item mount-ceiling` again to put it back. |
 | `too_tall` | A floor item reaches above the ceiling, or a wall item above its wall. |
 | `missing_asset` | The asset is not in the library. |
 | `size_changed` | The library's size for the asset is different from the size stored in the item. `item swap <id> <same asset>` updates it. |
@@ -3943,6 +3946,8 @@ Puts an asset on the floor or on a wall.
 | `--side left\|right` | With `--wall`: the face to hang on. Default: the side facing `--room` when given, else the side `--x` and `--y` are on, else right. |
 | `--snap <metres>` | Floor items only. Snap the centre to the grid, and slide the footprint flush against walls within this distance, as the app does. Default: no snapping. |
 | `--on <id>` or `--on none` | Floor items only. Stand on this item, at its top. Without `--x` and `--y` the item goes to the middle of that item. `none` keeps it on the floor, even over a rug. Default: on the rug under its centre, if there is one. `--on <id>` not with `--z` or `--centre`. |
+| `--ceiling` | Hang the item from the ceiling of its room: its top goes to the underside of the ceiling, the false ceiling included. Give `--x` and `--y` or `--room`. Not with `--wall`, `--on`, `--z` or `--centre`. |
+| `--tilt-x <degrees>` `--tilt-y <degrees>` | Lean the item about its own left to right axis and its own front to back axis, from -180 to 180. Default 0. See `item tilt`. |
 | `--floor <id>` | Default: the first floor. |
 | `--strict` | Refuse when the item would have any problem. |
 | `--library <folder>` | Default: the library in the settings. |
@@ -4164,6 +4169,37 @@ Takes an item off its wall. It keeps its place, rotation and height, and becomes
 ```
 plynth item detach i4
 ```
+
+### item mount-ceiling
+
+Hangs an item from the ceiling of the room its centre is in. Its top goes to the underside of the ceiling, the false ceiling included, so a pendant, a chandelier or a ceiling fan needs no typed height. It stops being a wall item and stops standing on anything, and what stood on it comes down. From then on its height follows the ceiling: `floor set --ceiling-height` and `ceiling set` move it in the same undo step.
+
+```
+plynth item mount-ceiling i7
+```
+
+The answer is the item entry with `"mount":"ceiling"`. An item in no room, or taller than the space under the ceiling, is refused with `invalid_value`. An unknown item is `not_found`. While an item hangs from the ceiling, `item move --z` and `--centre` are refused with `invalid_value`; take it off first.
+
+### item unmount-ceiling
+
+Takes an item off the ceiling. It keeps its place, rotation and height and becomes a floor item.
+
+```
+plynth item unmount-ceiling i7
+```
+
+### item tilt
+
+Leans an item about its own axes, after its turn on the plan. `--x` sets the lean about the item's left to right axis (positive tips the top toward the front), `--y` the lean about its front to back axis (positive tips the top toward its right), both in degrees from -180 to 180. `--by-x` and `--by-y` add to the lean instead. What you leave out stays. Give at least one option, and `--x`/`--y` or `--by-x`/`--by-y`, not both kinds. It works for floor, wall and ceiling items, for example a spot light aimed down at a painting or a pendant at an angle. A tilted item turns about its middle (about the middle of its top for a ceiling item), and Blender, the 3D view, FBX, glTF and the Unreal link all use it.
+
+```
+plynth item tilt i7 --x 20
+plynth item tilt i7 --by-y -5
+```
+
+In the app the same lean is set with the two tilt handles on the plan or the inspector fields. The answer is the item entry with `"tilt_x"` and `"tilt_y"`. A tilt beyond 180 is `invalid_value`, no option is `bad_arguments`.
+
+The item entry also has `"mount"`, which is `"none"`, `"wall"` or `"ceiling"`.
 
 ### item put-under
 
@@ -4910,7 +4946,7 @@ The stages are `preparing`, `blender` (one line per step, `index` counting from 
 | `slab_failed`, `stair_failed`, `roof_failed` | error | Blender could not make that slab, stair or roof from its outline, so it is left out. The `object` is the floor, stair or roof entry. The rest of the building is built, but `build_complete` fails and the export is blocked. |
 | `preview_failed` | warning | The preview parts could not be written, so `build\preview\parts.json` is removed and the 3D view loads `building.fbx`. |
 | `site_outline_invalid`, `gate_off_boundary`, `site_overlaps_building`, `railing_style_unknown` | error for the first two, warning for the others | The site problems listed under "The site and the foundation band". The `object` is the surface, fence, wall or gate. |
-| `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `too_tall`, `size_changed` | warning | The furniture warnings of the item (see "Furniture items"). They are shown again here because the build marks them on the plan. |
+| `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `off_ceiling`, `too_tall`, `size_changed` | warning | The furniture warnings of the item (see "Furniture items"). They are shown again here because the build marks them on the plan. |
 | `cladding_outside_wall` | warning | The cladding zone reaches past the end or top of its wall, so it is cut to fit, or it lies wholly off the wall and is left out. The `object` is the zone. |
 | `fill_unknown` | warning | The opening's fill is not registered or does not fit its type, so the type's own fill is built. The `object` is the opening. |
 | `corner_glass_mismatch` | warning | Two glass walls would meet as corner glass, but their sills or heights differ, so the corner post stays. Reported once for the pair, on the opening with the lower id. |
@@ -6613,6 +6649,29 @@ Options:
 
 The answer is the asset entry. An unknown category or license is `not_found` and nothing changes.
 
+### assets light
+
+Shows, sets or removes the real light a lamp asset carries. With no option it shows the light (`null` when there is none). Options change the light that is there, or start from the defaults. The light is stored in the asset's `info.json` and `assets info` shows it.
+
+| Option | Meaning |
+|---|---|
+| `--type point\|spot\|rect` | The kind of light. Default point. |
+| `--colour <r,g,b>` | Red, green and blue from 0 to 1. Default 1,0.9,0.8. |
+| `--power <watts>` | 0 to 100000. Default 10. |
+| `--angle <degrees>` | Spot: the full cone, above 0 up to 180. Default 60. |
+| `--size <w,h>` | Rect: width and height in metres. Default 0.2,0.2. |
+| `--offset <x,y,z>` | Where the bulb is from the asset's pivot (bottom centre), in metres in the asset's own frame: x right, y back, z up. Default 0,0,0.5. |
+| `--facing <x,y,z>` | The way a spot or rect shines, in the same frame. Default 0,0,-1 (down). |
+| `--bulb-slot <material>` | A material of the asset that glows with the light: the bulb, tube or diffuser. Repeatable. It must be one of the asset's materials (`assets info`). |
+| `--clear-bulb-slots` | Nothing of the asset glows. |
+| `--none` | Remove the light. Not with the other options. |
+
+```
+plynth assets light desk_lamp --type spot --power 12 --angle 50 --offset 0,0,0.4 --bulb-slot Bulb
+```
+
+Every item of that asset then gets the light at its bulb, turned and tilted with the item, in the build, the 3D view, renders, FBX and glTF exports and the Unreal link (as a point, spot or rect light that moves with the building). The `bulb-slot` materials glow with the light's colour, in the 3D view, renders and exports, and in Unreal through the master material's `UseEmissive` switch. An unknown asset is `not_found`, a bad value `invalid_value`.
+
 ### assets remove
 
 Deletes an asset and its whole folder. It cannot be undone, so `--yes` is required.
@@ -7115,7 +7174,7 @@ Codes in use:
 - The cleanup codes listed under `assets import`: `high_polycount`, `scale_suspicious`, `missing_texture`, `removed_objects`, `unsupported_object`, `fbx_failed`.
 - The material import codes listed under `materials import`: `ambiguous_map`, `unused_image`, `map_size_mismatch`, `visible_seams`, `low_resolution`, `picked_material`.
 - The build codes listed under `build`, including `missing_material`, `material_broken`, `material_failed`, the stair and roof codes. `build` puts one warning in the list for every problem it found, whether its severity is `error` or `warning`.
-- The furniture codes listed under "Furniture items": `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `too_tall`, `missing_asset`, `size_changed`. `place` and the `item` commands that change an item give the problems of that item. With `--strict` they are refused instead.
+- The furniture codes listed under "Furniture items": `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `off_ceiling`, `too_tall`, `missing_asset`, `size_changed`. `place` and the `item` commands that change an item give the problems of that item. With `--strict` they are refused instead.
 - The engine link codes: `link_skipped` and `link_failed` from the sync after `build`, and `check_failed` from `link unreal send --self-check`.
 - `out_of_date`: `export report` shows a report that comes from an older build than the last one. Export again.
 - `over_budget`, `budget_changed` and `report_unreadable`: the game budget codes listed under `export budget`. `over_budget` also comes with `export`, `export report` and `link unreal send`, one for each finding of the check `budget`.
@@ -7138,6 +7197,14 @@ For a script on a new machine:
 4. `plynth assets import <file>` for each model. Add `--category` and `--tag` so you do not have to edit afterwards.
 5. `plynth assets search <words>` to find the ids you need.
 6. `plynth materials import samples\materials\*` to add the fourteen sample materials, which new projects use by default. Add `--skip-existing` to run it again safely. Then `plynth materials search <words>` finds material ids.
+
+## File format version 14
+
+`plan.json` is at format version 14 and `project.json` stays at version 9. The upgrade from plan 13 changes no data: the new keys are optional and written only when used, so a plan that uses none differs from a 0.5.2 plan only in its version number.
+
+- Plan 14 adds an item's `tilt_x`, `tilt_y` (degrees, 0 when missing) and `on_ceiling` (false when missing), and a light marker's `asset`. An older item reads as upright and, by its `wall`, as hung on a wall or on neither.
+- A file saved in plan 14 is refused by 0.5.2 and older with `unsupported_version`. See `docs/COMPATIBILITY.md`.
+- An asset's `info.json` may now have a `light` key (see `assets light`). Older Plynth versions refuse such an asset as a bad file until it is updated.
 
 ## File format version 13
 
@@ -7407,7 +7474,7 @@ Every action of the app that changes or checks a project or the library has a co
 | Asset pickers of parts | `part roles`, `part asset`, `part look` |
 | Quality target, Quality check | `quality targets`, `project set --quality-target`, `check` |
 | Flats: the Flats group of a floor, the Flat row of a room, Front door of on a door | `flat add`, `flat set`, `flat remove`, `flat list` |
-| Properties: furniture, swap, mount, Update item size | `place`, `item move`, `item rotate`, `item swap`, `item attach`, `item detach`, `item params` |
+| Properties: furniture, swap, mount, tilt, Update item size | `place`, `item move`, `item rotate`, `item swap`, `item attach`, `item detach`, `item mount-ceiling`, `item unmount-ceiling`, `item tilt`, `item params` |
 | Properties: door and window assets | `opening set --frame` |
 | Properties: materials | `material set` |
 | Room set dressing | `room set --dressing` |

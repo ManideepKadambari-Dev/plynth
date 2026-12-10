@@ -679,6 +679,40 @@ Json roofJson(const RoofBuild& r, const RoofMaterialIds* ids)
     return json;
 }
 
+// Watts of a light for each unit of glow strength of its bulb material (the same as the light strip glow, 2 W).
+constexpr double kWattsPerGlowStrength = 2.0;
+
+// A vector turned the way an asset is turned in the build: about its x, then y, then z (Blender Euler XYZ).
+Vec3 turnedLikeAsset(Vec3 v, double rx, double ry, double rz)
+{
+    const double y1 = v.y * std::cos(rx) - v.z * std::sin(rx);
+    const double z1 = v.y * std::sin(rx) + v.z * std::cos(rx);
+    const double x2 = v.x * std::cos(ry) + z1 * std::sin(ry);
+    const double z2 = -v.x * std::sin(ry) + z1 * std::cos(ry);
+    return {x2 * std::cos(rz) - y1 * std::sin(rz), x2 * std::sin(rz) + y1 * std::cos(rz), z2};
+}
+
+// The light of an asset at a place: its bulb is where the asset's offset lands once the asset is placed, and a spot or rect
+// shines the way the asset's facing turns to. The light belongs to the item.
+SpotLight assetLightAt(const Id& id, const AssetLight& light, Vec3 location, double rotationX, double rotationY, double rotationZ)
+{
+    const Vec3 offset = turnedLikeAsset({light.offset[0], light.offset[1], light.offset[2]}, rotationX, rotationY, rotationZ);
+    Vec3 facing = turnedLikeAsset({light.facing[0], light.facing[1], light.facing[2]}, rotationX, rotationY, rotationZ);
+    const double length = std::sqrt(facing.x * facing.x + facing.y * facing.y + facing.z * facing.z);
+    if (length > 0.0) facing = {facing.x / length, facing.y / length, facing.z / length};
+    SpotLight spot;
+    spot.id = id;
+    spot.position = {location.x + offset.x, location.y + offset.y, location.z + offset.z};
+    spot.facing = facing;
+    spot.power = light.power;
+    spot.angle = light.angle;
+    spot.colour = {light.colour[0], light.colour[1], light.colour[2]};
+    spot.type = light.type;
+    spot.width = light.width;
+    spot.height = light.height;
+    return spot;
+}
+
 // One item as the worker reads it.
 Json itemJson(const ItemBuild& i)
 {
@@ -691,6 +725,8 @@ Json itemJson(const ItemBuild& i)
     json["asset"] = i.asset;
     json["location"] = xyz(i.location);
     json["rotation_z"] = i.rotationZ;
+    if (i.rotationX != 0.0) json["rotation_x"] = i.rotationX;
+    if (i.rotationY != 0.0) json["rotation_y"] = i.rotationY;
     json["size"] = std::move(size);
     json["wall"] = i.wall ? Json(*i.wall) : Json(nullptr);
     if (!i.materials.empty()) {
@@ -1736,7 +1772,7 @@ PartAssetLookup partAssetLookup(const BuildAssetSource& assets)
     return [&assets](std::string_view id) -> std::optional<PartAssetState> {
         const std::optional<BuildAssetState> state = assets(id);
         if (!state) return std::nullopt;
-        return PartAssetState{state->broken, state->problem, state->size};
+        return PartAssetState{state->broken, state->problem, state->size, state->light};
     };
 }
 
@@ -1880,6 +1916,11 @@ Json spotLightsJson(const std::vector<SpotLight>& spots)
         entry["power"] = spot.power;
         entry["angle"] = spot.angle;
         entry["colour"] = xyz(spot.colour);
+        if (spot.type != "spot") entry["type"] = spot.type;
+        if (spot.type == "rect") {
+            entry["width"] = spot.width;
+            entry["height"] = spot.height;
+        }
         list.push_back(std::move(entry));
     }
     return list;
@@ -2106,6 +2147,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
             build.rooms.push_back(std::move(*made));
         }
 
+        std::vector<SpotLight> assetLights;
         std::map<Id, std::vector<ItemProblem>> itemWarnings;
         if (assets) {
             for (ItemProblem& problem : itemProblems(floor)) itemWarnings[problem.item].push_back(std::move(problem));
@@ -2134,7 +2176,28 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         };
         GeneratorFloorBuild* generatorFloor = index < made.floors.size() ? &made.floors[index] : nullptr;
         std::size_t nextBuilt = 0;
-        for (const Item& item : floor.items) {
+        // A light marker with a lamp asset puts the asset where the marker is, its bulb at the marker's place. The marker's
+        // own light stays, so the asset's light is not added again.
+        std::vector<Item> placedItems = floor.items;
+        std::set<Id> markerItems;
+        if (assets) {
+            for (const LightMarker& marker : floor.lights) {
+                if (!marker.asset) continue;
+                const std::optional<BuildAssetState> lamp = assets(*marker.asset);
+                Item stand;
+                stand.id = marker.id;
+                stand.asset = *marker.asset;
+                stand.room = marker.room;
+                stand.size = lamp && lamp->size ? *lamp->size : ItemSize{0.3, 0.3, 0.3};
+                const std::array<double, 3> bulb = lamp && lamp->light ? lamp->light->offset : std::array<double, 3>{0.0, 0.0, 0.0};
+                stand.x = marker.x - bulb[0];
+                stand.y = marker.y + bulb[1];
+                stand.z = std::max(0.0, marker.z - bulb[2]);
+                placedItems.push_back(std::move(stand));
+                markerItems.insert(marker.id);
+            }
+        }
+        for (const Item& item : placedItems) {
             if (!assets) continue;
             if (isGeneratorItem(item)) {
                 while (nextProblem < made.problems.size() && made.problems[nextProblem].floor == floor.id &&
@@ -2164,17 +2227,23 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                 plan.problems.push_back(checkProblem("asset_broken", BuildSeverity::Error, message, floor.id, item.id));
                 continue;
             }
-            used.emplace(item.asset, BuildAsset{item.asset, state->blendFile, state->materials});
+            used.emplace(item.asset, BuildAsset{item.asset, state->blendFile, state->materials, state->light});
             const ItemPlacement placement = itemPlacement(item, level);
             ItemBuild built;
             built.id = item.id;
             built.asset = item.asset;
             built.location = placement.location;
             built.rotationZ = placement.rotationZ;
+            built.rotationX = placement.rotationX;
+            built.rotationY = placement.rotationY;
             built.size = item.size;
             built.wall = item.wall;
             addWarnings(item);
             addLook(item, floor, *state, built);
+            if (state->light && !markerItems.count(item.id)) {
+                assetLights.push_back(assetLightAt(item.id, *state->light, built.location, built.rotationX, built.rotationY,
+                                                   built.rotationZ));
+            }
             build.items.push_back(std::move(built));
         }
         while (nextProblem < made.problems.size() && made.problems[nextProblem].floor == floor.id) {
@@ -2208,6 +2277,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         plan.stripLights.emplace_back();
         plan.partAssets.emplace_back();
         plan.spotLights.emplace_back();
+        plan.spotLights.back() = std::move(assetLights);
         applyRoofCuts(current, plan.roofCuts);
         {
             std::vector<std::size_t> recut;
@@ -2579,6 +2649,13 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
             assetMaterials.push_back(std::move(material));
         }
         asset["materials"] = std::move(assetMaterials);
+        if (a.light && !a.light->bulbSlots.empty()) {
+            Json glow = Json::object();
+            glow["slots"] = a.light->bulbSlots;
+            glow["colour"] = Json::array({a.light->colour[0], a.light->colour[1], a.light->colour[2]});
+            glow["strength"] = a.light->power / kWattsPerGlowStrength;
+            asset["glow"] = std::move(glow);
+        }
         assetList.push_back(std::move(asset));
     }
     params["assets"] = std::move(assetList);

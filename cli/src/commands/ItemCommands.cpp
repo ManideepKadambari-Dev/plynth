@@ -49,6 +49,9 @@ struct PlaceOptions {
     std::optional<double> offset;
     std::optional<double> snap;
     std::optional<std::string> on;
+    bool ceiling = false;
+    std::optional<double> tiltX;
+    std::optional<double> tiltY;
     bool strict = false;
 };
 
@@ -110,6 +113,24 @@ struct DetachOptions {
     std::string project;
     std::string library;
     std::string id;
+};
+
+struct CeilingOptions {
+    std::string project;
+    std::string library;
+    std::string id;
+    bool strict = false;
+};
+
+struct TiltOptions {
+    std::string project;
+    std::string library;
+    std::string id;
+    std::optional<double> x;
+    std::optional<double> y;
+    std::optional<double> byX;
+    std::optional<double> byY;
+    bool strict = false;
 };
 
 struct PutUnderOptions {
@@ -328,6 +349,9 @@ Json itemEntry(const Floor& floor, const Item& item, const ItemLibrary& lib) {
     } else {
         entry["wall"] = nullptr;
     }
+    entry["mount"] = std::string(itemMountName(itemMountKind(item)));
+    entry["tilt_x"] = item.tiltX;
+    entry["tilt_y"] = item.tiltY;
     entry["wall_side"] = std::move(wallSide);
     entry["wall_offset"] = std::move(wallOffset);
     entry["centre_height"] = itemCentreHeight(item);
@@ -534,6 +558,10 @@ Answer itemPlace(const RunContext& context, const PlaceOptions& options) {
     if (options.z && options.centre) {
         return badArguments(command, "bad_arguments", "Give --z or --centre, not both.");
     }
+    if (options.ceiling && (!options.wall.empty() || on.given || options.z || options.centre)) {
+        return badArguments(command, "bad_arguments",
+                            "--ceiling hangs the item from the ceiling. Leave out --wall, --on, --z and --centre.");
+    }
     if (options.wall.empty() && (options.offset || !options.side.empty())) {
         return badArguments(command, "bad_arguments", "--offset and --side are for --wall.");
     }
@@ -552,7 +580,8 @@ Answer itemPlace(const RunContext& context, const PlaceOptions& options) {
         return invalid;
     }
     if (!checkFinite(command, {{"--x", options.x}, {"--y", options.y}, {"--rot", options.rot}, {"--z", options.z},
-                               {"--centre", options.centre}, {"--offset", options.offset}, {"--snap", options.snap}},
+                               {"--centre", options.centre}, {"--offset", options.offset}, {"--snap", options.snap},
+                               {"--tilt-x", options.tiltX}, {"--tilt-y", options.tiltY}},
                      invalid)) {
         return invalid;
     }
@@ -659,6 +688,9 @@ Answer itemPlace(const RunContext& context, const PlaceOptions& options) {
             }
         }
 
+        item.onCeiling = options.ceiling;
+        item.tiltX = options.tiltX.value_or(0.0);
+        item.tiltY = options.tiltY.value_or(0.0);
         auto placed = std::make_unique<PlaceItemCommand>(floor->id, item);
         const PlaceItemCommand* raw = placed.get();
         if (!runCommand(command, document, std::move(placed), failed)) {
@@ -840,6 +872,60 @@ Answer itemRotate(const RunContext& context, const RotateOptions& options) {
             return failed;
         }
         if (!runCommand(command, document, std::make_unique<RotateItemCommand>(options.id, rotation), failed)) {
+            return failed;
+        }
+        return itemAnswer(command, document, options.id, lib, options.strict);
+    });
+}
+
+// Hangs an item from the ceiling of its room, or takes it off. It keeps its place and turn.
+Answer itemCeiling(const RunContext& context, const CeilingOptions& options, bool onCeiling) {
+    const std::string command = onCeiling ? "item mount-ceiling" : "item unmount-ceiling";
+    return editProject(command, context, options.project, [&](Document& document) {
+        Answer failed;
+        if (resolveItem(command, document.plan(), options.id, failed) == nullptr) {
+            return failed;
+        }
+        ItemLibrary lib;
+        if (!openItemLibrary(command, context, options.library, lib, failed)) {
+            return failed;
+        }
+        if (!runCommand(command, document, std::make_unique<SetItemCeilingCommand>(options.id, onCeiling), failed)) {
+            return failed;
+        }
+        return itemAnswer(command, document, options.id, lib, options.strict);
+    });
+}
+
+// Leans an item. --x and --y set the tilt in degrees, --by-x and --by-y add to it; what is left out stays.
+Answer itemTilt(const RunContext& context, const TiltOptions& options) {
+    const std::string command = "item tilt";
+    const bool absolute = options.x || options.y;
+    const bool relative = options.byX || options.byY;
+    if (!absolute && !relative) {
+        return badArguments(command, "bad_arguments", "Give at least one of --x, --y, --by-x and --by-y.");
+    }
+    if (absolute && relative) {
+        return badArguments(command, "bad_arguments", "Give --x and --y, or --by-x and --by-y, not both.");
+    }
+    Answer invalid;
+    if (!checkFinite(command, {{"--x", options.x}, {"--y", options.y}, {"--by-x", options.byX}, {"--by-y", options.byY}},
+                     invalid)) {
+        return invalid;
+    }
+    return editProject(command, context, options.project, [&](Document& document) {
+        Answer failed;
+        const Item* item = resolveItem(command, document.plan(), options.id, failed);
+        if (item == nullptr) {
+            return failed;
+        }
+        const double tiltX = absolute ? options.x.value_or(item->tiltX) : item->tiltX + options.byX.value_or(0.0);
+        const double tiltY = absolute ? options.y.value_or(item->tiltY) : item->tiltY + options.byY.value_or(0.0);
+        ItemLibrary lib;
+        if (!openItemLibrary(command, context, options.library, lib, failed)) {
+            return failed;
+        }
+        if (!runCommand(command, document, std::make_unique<SetItemTiltCommand>(options.id, tiltX, tiltY), failed)) {
             return failed;
         }
         return itemAnswer(command, document, options.id, lib, options.strict);
@@ -1290,6 +1376,12 @@ std::vector<CommandSpec> itemCommands() {
         sub.add_option("--on", options->on,
                        "Floor items: stand on this item, or none for the floor. Default: on a rug under the centre.")
             ->type_name("id|none");
+        sub.add_flag("--ceiling", options->ceiling,
+                     "Hang the item from the ceiling of its room, its top at the underside (false ceiling included).");
+        sub.add_option("--tilt-x", options->tiltX, "Lean about the item's left to right axis, in degrees. Default: 0.")
+            ->type_name("degrees");
+        sub.add_option("--tilt-y", options->tiltY, "Lean about the item's front to back axis, in degrees. Default: 0.")
+            ->type_name("degrees");
         sub.add_option("--floor", options->floor, "Floor id. Default: the first floor.")->type_name("id");
         addStrictOption(sub, options->strict);
         return [options](const RunContext& context) { return itemPlace(context, *options); };
@@ -1417,6 +1509,48 @@ std::vector<CommandSpec> itemCommands() {
         return [options](const RunContext& context) { return itemDetach(context, *options); };
     };
 
+    CommandSpec mountCeiling;
+    mountCeiling.words = {"item", "mount-ceiling"};
+    mountCeiling.description = "Hang an item from the ceiling of its room. Its height then follows the ceiling.";
+    mountCeiling.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<CeilingOptions>();
+        addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
+        sub.add_option("id", options->id, "Id of the item.")->type_name("id")->required();
+        addStrictOption(sub, options->strict);
+        return [options](const RunContext& context) { return itemCeiling(context, *options, true); };
+    };
+
+    CommandSpec unmountCeiling;
+    unmountCeiling.words = {"item", "unmount-ceiling"};
+    unmountCeiling.description = "Take an item off the ceiling. It keeps its place and height.";
+    unmountCeiling.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<CeilingOptions>();
+        addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
+        sub.add_option("id", options->id, "Id of the item.")->type_name("id")->required();
+        addStrictOption(sub, options->strict);
+        return [options](const RunContext& context) { return itemCeiling(context, *options, false); };
+    };
+
+    CommandSpec tilt;
+    tilt.words = {"item", "tilt"};
+    tilt.description = "Lean an item about its own left to right and front to back axes, in degrees.";
+    tilt.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<TiltOptions>();
+        addProjectOption(sub, options->project);
+        addLibraryOption(sub, options->library);
+        sub.add_option("id", options->id, "Id of the item.")->type_name("id")->required();
+        sub.add_option("--x", options->x, "Set the lean about the left to right axis, from -180 to 180. Positive tips the top forward.")
+            ->type_name("degrees");
+        sub.add_option("--y", options->y, "Set the lean about the front to back axis, from -180 to 180. Positive tips the top right.")
+            ->type_name("degrees");
+        sub.add_option("--by-x", options->byX, "Add to the lean about the left to right axis.")->type_name("degrees");
+        sub.add_option("--by-y", options->byY, "Add to the lean about the front to back axis.")->type_name("degrees");
+        addStrictOption(sub, options->strict);
+        return [options](const RunContext& context) { return itemTilt(context, *options); };
+    };
+
     CommandSpec putUnder;
     putUnder.words = {"item", "put-under"};
     putUnder.description = "Put the other item on the dropped one. If the dropped one stood on it, they change places.";
@@ -1484,7 +1618,7 @@ std::vector<CommandSpec> itemCommands() {
         return [options](const RunContext& context) { return itemHide(context, *options); };
     };
 
-    return {place, list, show, move, rotate, swap, params, attach, detach, putUnder, remove, look, material, hide};
+    return {place, list, show, move, rotate, swap, params, attach, detach, mountCeiling, unmountCeiling, tilt, putUnder, remove, look, material, hide};
 }
 
 }

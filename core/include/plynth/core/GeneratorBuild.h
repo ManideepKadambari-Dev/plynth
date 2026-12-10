@@ -90,6 +90,8 @@ struct GeneratorItemBuild {
     std::vector<std::string> materialParams;  // the ids of params that are materials
     Vec3 location;
     double rotationZ = 0.0;
+    double rotationX = 0.0;                   // radians, as ItemPlacement; "rotation_x" in the job, left out at 0
+    double rotationY = 0.0;
     ItemSize size;                            // generatorSize of params
     std::optional<Id> room;
     std::optional<Id> wall;
