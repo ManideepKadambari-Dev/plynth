@@ -31,6 +31,8 @@ Each step needs the one before it. Begin with `plynth session begin --tool <your
 8. Build and check: `plynth build --check`, `plynth build`, then the check loop.
 9. `plynth export` only when the user asks for it. `--format fbx|glb` picks the file and `--embed-textures` puts the textures inside an FBX (a GLB always has them). `plynth export format` shows the saved choice. A check with the status `error` could not run: report it, it does not block.
 
+After `plynth link unreal send`, read `export.assembly_file` in the answer: it names the file that lists the whole building as components with a hash for every mesh, material and texture, and `export.budget.no_collision` lists the meshes left without collision (tiny props, doors and windows). Use them to say what was sent. Do not open the Unreal project to find out.
+
 All lengths are in metres. Get ids such as `f1`, `w3`, `r2`, `o4` from the `list` commands. Do not invent ids.
 
 ## Safety rules

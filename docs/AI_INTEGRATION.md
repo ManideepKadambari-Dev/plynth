@@ -80,6 +80,8 @@ A plan is built in this order, because each step needs the one before it. The co
 11. `plynth export` when you are happy with it. `plynth export --format glb` writes one GLB file with its textures inside, and `plynth export --embed-textures` puts the textures inside an FBX (`plynth export format` shows the saved choice and `plynth export format glb` saves it). Read `weight` and `format_notes` in the answer, and treat a check with the status `error` as a fault in the check, not in the building: it never blocks. `plynth export gameplay on` adds the room, door and light data a game needs.
 12. `plynth session end`
 
+After `plynth link unreal send`, read `export.assembly_file` in the answer: it names the file that lists the whole building as components with a hash for every mesh, material and texture, and `export.budget.no_collision` lists the meshes left without collision (tiny props, doors and windows). Use them to say what was sent. Do not open the Unreal project to find out.
+
 ## The render and check loop
 
 The assistant cannot see the app, so it checks its work with pictures.

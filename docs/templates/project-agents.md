@@ -42,6 +42,8 @@ Each step needs the one before it.
 9. Build and check: `plynth build --check`, `plynth build`, then the check loop below.
 10. `plynth export` only when the user asks for it.
 
+After `plynth link unreal send`, read `export.assembly_file` in the answer: it names the file that lists the whole building as components with a hash for every mesh, material and texture, and `export.budget.no_collision` lists the meshes left without collision (tiny props, doors and windows). Use them to say what was sent. Do not open the Unreal project to find out.
+
 ## Check before you place
 
 - Read the size of an asset from `plynth assets search` or `plynth assets info <asset>` and compare it with the room before you place it.

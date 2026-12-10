@@ -6,7 +6,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import Step, sanitize, unique_name, will_write
+from . import Step, mesh_hash, sanitize, unique_name, will_write
 from .. import exporters, scene
 from ..exporters import fbx  # noqa: F401
 from ..jobs import WorkerError
@@ -185,9 +185,10 @@ def export_stem(params):
     return prefix or stems[0]
 
 
-# Returns the plain description of one piece for the openings file: where its hinge is, how far it opens, and how
-# big it is, all in metres in the building's frame (Z up, right handed).
-def describe(piece):
+# Returns the plain description of one piece for the openings file: where its hinge is, how far it opens, how big it is,
+# all in metres in the building's frame (Z up, right handed), the hash of its mesh data, its slot names in slot order and
+# the collision it carries ("box" when it has a collision mesh, else "none").
+def describe(piece, covered=()):
     points = np.zeros(len(piece.data.vertices) * 3, dtype=np.float64)
     piece.data.vertices.foreach_get("co", points)
     points = points.reshape(-1, 3)
@@ -195,7 +196,9 @@ def describe(piece):
             "part": piece.get(PIECE), "hinge": [round(float(c), 5) for c in piece[HINGE_POINT]],
             "axis": [0.0, 0.0, 1.0], "open_angle": round(float(piece[HINGE_OPEN]), 3),
             "size": [round(float(c), 5) for c in (points.max(axis=0) - points.min(axis=0))],
-            "triangles": scene.triangle_count([piece])}
+            "triangles": scene.triangle_count([piece]), "hash": mesh_hash.object_hash(piece),
+            "slots": [m.name if m is not None else "" for m in piece.data.materials],
+            "collision": "box" if piece.name in covered else "none"}
 
 
 # Takes the pieces' collision meshes out of the scene once they are written, so the export's own counts of
@@ -223,7 +226,8 @@ def write(ctx):
     try:
         os.makedirs(folder, exist_ok=True)
         exporters.write_file("fbx", objects, os.path.join(folder, file_name), "RELATIVE")
-        entries = [describe(piece) for piece in pieces]
+        covered = {o.get("plynth_collision_for") for o in objects if o.get("plynth_kind") == "collision"}
+        entries = [describe(piece, covered) for piece in pieces]
         text = json.dumps({"format": SIDECAR_FORMAT, "version": SIDECAR_VERSION, "unit": "m", "file": file_name,
                            "pieces": entries}, indent=2) + "\n"
         with open(os.path.join(folder, data_name), "w", encoding="utf-8", newline="\n") as handle:

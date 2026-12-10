@@ -64,9 +64,10 @@ def run(ctx):
     collision = [o for o in ctx.state["collision"] if not is_standalone(o)]
     written = ctx.state["written"]
     translucent = set((ctx.params.get("shaping") or {}).get("translucent_slots") or [])
+    covered = {o.get("plynth_collision_for") for o in ctx.state["collision"]}
     ctx.output = {
         "written": written,
-        "files": [file_output(f, translucent) for f in ctx.state["written_files"]],
+        "files": [file_output(f, translucent, covered) for f in ctx.state["written_files"]],
         "textures": sorted(ctx.state["textures"]) if written else [],
         "texture_files": list(ctx.state.get("texture_files", [])) if written else [],
         "hidden_faces_removed": int(ctx.state.get("hidden_faces_removed", 0)),
@@ -85,6 +86,8 @@ def run(ctx):
         "checks": ctx.state.get("check_results", []),
         "steps": timings,
     }
+    if written and ctx.state.get("no_collision"):
+        ctx.output["no_collision"] = sorted(ctx.state["no_collision"])
     # Issue 182: the weight before and after the lossless cuts, and what the materials file needs to know of them.
     if written and ctx.state.get("weight"):
         ctx.output["weight"] = ctx.state["weight"]
@@ -95,9 +98,9 @@ def run(ctx):
 
 
 # Describes one written file for the output: its group, name, object and triangle counts, the material slots over
-# its meshes and each mesh with its own slots and triangles.
-def file_output(entry, translucent):
-    slots, meshes = split_meshes.file_summary(entry["objects"], translucent)
+# its meshes and each mesh with its own slots, triangles, hash and collision.
+def file_output(entry, translucent, covered=None):
+    slots, meshes = split_meshes.file_summary(entry["objects"], translucent, covered)
     found = {"group": entry["group"], "file": entry["file"], "objects": len(entry["objects"]),
              "triangles": entry["triangles"], "slots": slots, "meshes": meshes}
     if entry.get("role"):
