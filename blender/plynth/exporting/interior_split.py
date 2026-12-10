@@ -237,9 +237,11 @@ def cut_inside(obj, flags, new_name):
     return taken
 
 
-# Says whether the job asks for anything that needs the faces told apart.
-def wanted(shaping):
-    return bool(shaping.get("split_interior")) or bool(shaping.get("exterior_only"))
+# Says whether the job asks for anything that needs the faces told apart: the split, the outside only version, or a far
+# version of the building (which leaves the rooms out and reads the tags this step gives).
+def wanted(params):
+    shaping = params.get("shaping") or {}
+    return bool(shaping.get("split_interior")) or bool(shaping.get("exterior_only")) or bool(params.get("far_proxy"))
 
 
 # Tells every face of the building inside or outside, in the integer face attribute plynth_inside (1 inside) of every
@@ -247,12 +249,12 @@ def wanted(shaping):
 # floors and ceilings and furniture are inside, slabs, roofs and stairs by what a ray from the face can reach, doors
 # and windows by the wall their opening is in, and the other parts are outside. With shaping.split_interior each mesh
 # that has both kinds of faces is cut in two: the outside faces stay in the object under its name, the inside faces go
-# into <name>_Inside. Nothing changes when the job asks for neither the split nor the outside only version. Fills
+# into <name>_Inside. Nothing changes when the job asks for none of the split, the outside only version and a far version. Fills
 # ctx.state["zone_report"] with the counts.
 def run(ctx):
     ctx.state["zone_report"] = None
     shaping = ctx.params.get("shaping") or {}
-    if not wanted(shaping):
+    if not wanted(ctx.params):
         return
     meshes = [o for o in ctx.state["meshes"] if takes_part(o)]
     tree = blocking_tree(meshes)
