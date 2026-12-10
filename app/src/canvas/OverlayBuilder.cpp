@@ -19,6 +19,7 @@
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/Pergolas.h>
 #include <plynth/core/PlanView.h>
+#include <plynth/core/Shells.h>
 #include <plynth/core/SlatScreens.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/WallGeometry.h>
@@ -448,6 +449,59 @@ OverlayDecal makeOverlayDecal(const plynth::Floor& floor, const plynth::Decal& d
     return out;
 }
 
+// Turns a shell into its foot outline, centre and opening marks in image pixels, with a tooltip of what core finds wrong.
+OverlayShell makeOverlayShell(const plynth::Floor& floor, const plynth::Shell& shell, double ppm)
+{
+    OverlayShell out;
+    out.id = fromCore(shell.id);
+    std::vector<plynth::Vec2> ring;
+    for (const plynth::PlanXY& p : shell.outline)
+        ring.push_back(plynth::Vec2{p.x, p.y});
+    out.outline = toPolygon(ring, ppm);
+    const plynth::Vec2 centre = plynth::shellCentre(ring);
+    out.centre = QPointF(centre.x * ppm, centre.y * ppm);
+    const plynth::ShellCheck check = plynth::checkShellBuild(shell, floor.id);
+    const double radians = std::numbers::pi / 180.0;
+    for (const plynth::ShellOpening& opening : shell.openings) {
+        const double angle = opening.angle * radians;
+        const double r = plynth::shellRadius(ring, centre, angle);
+        if (!(r > 0.0))
+            continue;
+        const double half = std::clamp(opening.width / 2.0 / r, 0.0, std::numbers::pi / 2.0 - 0.01);
+        const auto onOutline = [&](double at) {
+            const double reach = plynth::shellRadius(ring, centre, at);
+            return QPointF((centre.x + std::cos(at) * reach) * ppm, (centre.y + std::sin(at) * reach) * ppm);
+        };
+        OverlayShellOpening mark;
+        mark.id = fromCore(opening.id);
+        mark.kind = opening.type == plynth::OpeningType::Door ? 0 : opening.type == plynth::OpeningType::Window ? 1 : 2;
+        mark.span = QLineF(onOutline(angle - half), onOutline(angle + half));
+        mark.inward = QPointF(-std::cos(angle), -std::sin(angle));
+        mark.leftOut = check.leftOut.count(opening.id) > 0;
+        out.openings.append(mark);
+    }
+    double xMin = 0.0;
+    double xMax = 0.0;
+    if (!ring.empty()) {
+        xMin = xMax = ring.front().x;
+        for (const plynth::Vec2& p : ring) {
+            xMin = std::min(xMin, p.x);
+            xMax = std::max(xMax, p.x);
+        }
+    }
+    const plynth::ShellType* type = plynth::findShellType(shell.type);
+    QStringList sentences{QObject::tr("Shell %1, %2, about %3 m across, rise %4 m")
+                              .arg(out.id, type ? fromCore(std::string(type->name())) : fromCore(shell.type))
+                              .arg(xMax - xMin, 0, 'f', 2)
+                              .arg(shell.rise, 0, 'f', 2)};
+    for (const plynth::BuildProblem& problem : check.problems) {
+        out.problem = true;
+        sentences << fromCore(problem.message);
+    }
+    out.tip = sentences.join(QLatin1Char('\n'));
+    return out;
+}
+
 // Turns a pergola into its outline, posts and rafter lines in image pixels.
 OverlayPergola makeOverlayPergola(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Pergola& pergola,
                                   double ppm)
@@ -670,6 +724,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         overlay.slatScreens.append(makeOverlaySlatScreen(floor, screen, ppm));
     for (const plynth::Decal& decal : floor.decals)
         overlay.decals.append(makeOverlayDecal(floor, decal, ppm));
+    for (const plynth::Shell& shell : floor.shells)
+        overlay.shells.append(makeOverlayShell(floor, shell, ppm));
     for (const plynth::Pergola& pergola : floor.pergolas)
         overlay.pergolas.append(makeOverlayPergola(plan, floor, pergola, ppm));
     for (const plynth::Column& column : floor.columns)

@@ -1220,13 +1220,13 @@ The answer holds `rule`, `added` (a count) and `decals`, the entries as for `dec
 
 ### shell add
 
-Adds a shell building: one curved surface that is wall and roof together, standing on a foot, with openings cut through it. `--type` is an entry of the shell type registry (`vault`, `dome`, `hyperbolic` and others; the build reports one that is not registered). The shell is part of the building's shell, so it has no asset swap.
+Adds a shell building: one curved surface that is wall and roof together, standing on a foot, with openings cut through it. `--type` is an entry of the shell type registry: `dome`, `cone` (a tipi) or `geodesic` (a half sphere of flat triangles); `plynth shell types` lists them, and any other name is refused. The foot must go once round its middle (a circle, an oval, a square or any shape you can see all of from the middle). The shell is made one closed solid with its two surfaces, a flat rim at the foot, each opening cut through it with a frame (a window also has glass), and a floor slab under it. The shell is part of the building's shell, so it has no asset swap; it goes into the 3D view, the FBX and glTF exports and the Unreal assembly as its own mesh.
 
 | Option | Meaning |
 |---|---|
 | `--circle <x,y,radius>` | A round foot, in metres. `--segments` sets its corners, 8 to 128. Default 32. |
 | `--outline <x,y> <x,y> ...` | A foot of any shape, at least three points. Give `--circle` or `--outline`, not both. |
-| `--type <id>` | Default `dome`. |
+| `--type <id>` | `dome`, `cone` or `geodesic`. Default `dome`. |
 | `--rise <metres>` | Height of the top above the floor's level, 0.1 to 50. Default 3. |
 | `--thickness <metres>` | Thickness of the surface, 0.02 to 3. Default 0.3. |
 | `--material <id or none>` | A library material. `none` uses the project's wall default. |
@@ -1237,25 +1237,40 @@ Adds a shell building: one curved surface that is wall and roof together, standi
 
 ```
 plynth shell add --circle 3,5,2 --rise 2.5 --door 90,0.9,2.1 --window 200,1,1.2,0.9
-plynth shell add --outline 0,0 6,0 6,4 0,4 --type vault --rise 3
+plynth shell add --outline 0,0 6,0 6,4 0,4 --type cone --rise 4
+plynth shell add --circle 10,5,4.5 --type geodesic --rise 4.5 --door 90,1,2.1 --window 200,0.8,1,1
 ```
 
 ```json
 {"ok":true,"command":"shell add","result":{"id":"sh1","floor":"f1","type":"dome","outline":[[5.0,5.0],[4.84,5.76]],"rise":2.5,"thickness":0.3,"material":null,"openings":[{"id":"so1","type":"door","shape":"rectangle","angle":90.0,"width":0.9,"height":2.1,"sill":0.0}]}}
 ```
 
-The outline in the answer is shortened here. Refusals, with nothing changed: `invalid_value` for an outline of fewer than three points or no area, a rise, thickness or opening size out of range, or more than 64 openings; `not_found` for an unknown floor or material; `bad_arguments` (exit code 2) for a missing foot, both `--circle` and `--outline`, or a door or window that is not the right numbers.
+The outline in the answer is shortened here. Refusals, with nothing changed: `invalid_value` for an outline of fewer than three points or no area, a rise, thickness or opening size out of range, or more than 64 openings; `not_found` for an unknown floor or material; `bad_arguments` (exit code 2) for a missing foot, both `--circle` and `--outline`, a type that is not registered, or a door or window that is not the right numbers.
+
+What the build says about a shell, in plain words (the same problems are in `plynth build --check` and in the `problems` list of the shell entry, which is left out when there is none): `shell_type_unknown`, `shell_outline_not_round` and `shell_too_thick` are errors and the shell is left out; `shell_opening_shape`, `shell_opening_too_wide`, `shell_opening_too_high` and `shell_openings_overlap` are warnings and only that opening is left out. A door must fit under the surface where it is cut: a dome of rise 3 allows a door 1 m wide up to about 2.7 m high after the thickness, a cone less.
 
 ### shell set
 
 Changes a shell as one step. Give its id and at least one option of `shell add`, except `--floor`. What you leave out stays. `--door`, `--window` or `--no-openings` replace all the shell's openings: the new ones get new ids.
 
 ```
-plynth shell set sh1 --type vault --rise 4
+plynth shell set sh1 --type cone --rise 4
 plynth shell set sh1 --no-openings
 ```
 
 The answer is the shell entry, as for `shell add`. An unknown id is `not_found`.
+
+### shell types
+
+Lists the shell types: `id`, `name` and a one line `description` of each.
+
+```
+plynth shell types
+```
+
+```json
+{"ok":true,"command":"shell types","result":{"types":[{"id":"dome","name":"Dome","description":"A half ellipse turned round the middle, steep at the foot and flat at the top."},{"id":"cone","name":"Cone","description":"A straight slope from the foot up to a point, like a tipi."},{"id":"geodesic","name":"Geodesic dome","description":"A half sphere made of flat triangles."}]}}
+```
 
 ### shell remove
 

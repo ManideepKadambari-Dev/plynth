@@ -1116,7 +1116,7 @@ void MainWindow::buildMenus()
     const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
                                                    Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_K, Qt::Key_C, Qt::Key_B,
                                                    Qt::Key_H, Qt::Key_J, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D, Qt::Key_U, Qt::Key_A,
-                                                   Qt::Key_N, Qt::Key_I, Qt::Key_X, Qt::Key_Q};
+                                                   Qt::Key_N, Qt::Key_I, Qt::Key_X, Qt::Key_Q, Qt::Key_Z};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolRail::toolName(id)),
@@ -1780,6 +1780,12 @@ bool MainWindow::addSlatScreenForCheck(const QString& wall, const QString& side)
 {
     const std::optional<plynth::WallSide> face = plynth::wallSideFromName(side.toStdString());
     return face.has_value() && tools_->placeSlatScreen(wall.toStdString(), *face);
+}
+
+// For checks only: adds a round shell with the Shell tool's defaults on the shown floor and selects it.
+bool MainWindow::addShellForCheck(double x, double y, double radius)
+{
+    return tools_->placeShell(plynth::Vec2{x, y}, radius);
 }
 
 // For checks only: shows the Canopy tool with an outline being drawn.
@@ -2793,6 +2799,9 @@ void MainWindow::validateSelection()
         case SelectionKind::FixtureSet:
             found = plynth::findFixtureSet(*floor, id) != nullptr;
             break;
+        case SelectionKind::Shell:
+            found = plynth::findShell(*floor, id) != nullptr;
+            break;
         case SelectionKind::Site: {
             const plynth::Plan& plan = doc_.plan();
             const bool shown = plynth::groundLevelFloor(plan).id == floor->id;
@@ -2910,6 +2919,8 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Tower;
     else if (key == QStringLiteral("floor-void"))
         id = ToolId::FloorVoid;
+    else if (key == QStringLiteral("shell"))
+        id = ToolId::Shell;
     else
         return false;
     tools_->setActive(id);
@@ -2977,10 +2988,20 @@ void MainWindow::selectById(const QString& id)
             kind = SelectionKind::FloorVoid;
         if (plynth::findFixtureSet(floor, key) != nullptr)
             kind = SelectionKind::FixtureSet;
+        // A shell is selected by its own id, or by the id of one of its openings.
+        std::string selectKey = key;
+        if (plynth::findShell(floor, key) != nullptr)
+            kind = SelectionKind::Shell;
+        for (const plynth::Shell& shell : floor.shells)
+            for (const plynth::ShellOpening& opening : shell.openings)
+                if (opening.id == key) {
+                    kind = SelectionKind::Shell;
+                    selectKey = shell.id;
+                }
         if (!kind.has_value())
             continue;
         focus_->setFloorId(QString::fromStdString(floor.id));
-        selection_->set(*kind, QString::fromStdString(key));
+        selection_->set(*kind, QString::fromStdString(selectKey));
         return;
     }
 }

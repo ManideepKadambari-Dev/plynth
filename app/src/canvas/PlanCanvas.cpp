@@ -634,6 +634,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     paintPergolas(painter);
     paintSlatScreens(painter);
     paintDecals(painter);
+    paintShells(painter);
     paintColumns(painter);
     paintAwnings(painter);
     paintBands(painter);
@@ -718,7 +719,7 @@ bool PlanCanvas::overRoofCover(const QPointF& scene) const
     if (!stairAt(scene).isEmpty() || !lightAt(scene).isEmpty() || !lightStripAt(scene).isEmpty() ||
         !canopyAt(scene).isEmpty() || !deckAt(scene).isEmpty() || !railingAt(scene).isEmpty() ||
         !dormerAt(scene).isEmpty() || !siteLineAt(scene).isEmpty() || !slatScreenAt(scene).isEmpty() ||
-        !columnAt(scene).isEmpty() ||
+        !shellAt(scene).isEmpty() || !columnAt(scene).isEmpty() ||
         !awningAt(scene).isEmpty() || !bayWindowAt(scene).isEmpty())
         return true;
     const double radius = Theme::instance().pointDot() / zoom_;
@@ -1141,6 +1142,38 @@ QString PlanCanvas::slatScreenAt(const QPointF& scene) const
     return QString();
 }
 
+// The id of the shell whose outline edge lies under a scene point, within a few pixels. The one drawn last wins.
+QString PlanCanvas::shellEdgeAt(const QPointF& scene) const
+{
+    const double reach = 4.0 / zoom_;
+    for (int i = static_cast<int>(overlay_.shells.size()) - 1; i >= 0; --i) {
+        const QPolygonF& ring = overlay_.shells[i].outline;
+        if (ring.size() < 2 || !ring.boundingRect().adjusted(-reach, -reach, reach, reach).contains(scene))
+            continue;
+        for (int k = 0; k < ring.size(); ++k) {
+            const QPointF a = ring[k];
+            const QPointF b = ring[(k + 1) % ring.size()];
+            const double dx = b.x() - a.x();
+            const double dy = b.y() - a.y();
+            const double len2 = dx * dx + dy * dy;
+            const double along =
+                len2 > 0.0 ? std::clamp(((scene.x() - a.x()) * dx + (scene.y() - a.y()) * dy) / len2, 0.0, 1.0) : 0.0;
+            if (std::hypot(a.x() + dx * along - scene.x(), a.y() + dy * along - scene.y()) <= reach)
+                return overlay_.shells[i].id;
+        }
+    }
+    return QString();
+}
+
+// The id of the shell whose outline holds a scene point or whose edge is under it. The one drawn last wins.
+QString PlanCanvas::shellAt(const QPointF& scene) const
+{
+    for (int i = static_cast<int>(overlay_.shells.size()) - 1; i >= 0; --i)
+        if (overlay_.shells[i].outline.containsPoint(scene, Qt::OddEvenFill))
+            return overlay_.shells[i].id;
+    return shellEdgeAt(scene);
+}
+
 // The id of the pergola whose outline edge or post lies under a scene point, within a few pixels. The one drawn last
 // wins. The inside of the outline is not a hit, so rooms and items under a pergola stay selectable.
 QString PlanCanvas::pergolaAt(const QPointF& scene) const
@@ -1320,6 +1353,66 @@ void PlanCanvas::paintDecals(QPainter* painter)
         painter->setBrush(fill);
         painter->drawPolygon(view.map(entry.shape));
     }
+}
+
+// Paints every shell of the shown floor: the foot outline with a light fill, a mark at its centre and, on the outline,
+// a gap with two ticks for each door, a double line for each window and a dashed line for each plain hole. The
+// selected shell is amber, and so is one with a problem.
+void PlanCanvas::paintShells(QPainter* painter)
+{
+    if (overlay_.shells.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    const qreal dash = t.proposalDash();
+    const double tick = t.gap();
+    const double arm = t.pointDot();
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    for (const OverlayShell& entry : overlay_.shells) {
+        const bool selected = selectionKind_ == SelectionKind::Shell && entry.id == selectionId_;
+        const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
+        QColor fill = accent;
+        fill.setAlpha(t.roomFillAlpha() * (selected ? 2 : 1));
+        QPen outlinePen(accent, selected ? 2.0 : 1.5);
+        if (entry.problem && !selected)
+            outlinePen.setDashPattern({dash, dash});
+        painter->setPen(outlinePen);
+        painter->setBrush(fill);
+        painter->drawPolygon(view.map(entry.outline));
+
+        const QPointF centre = view.map(entry.centre);
+        painter->setPen(QPen(accent, 1.5));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawLine(centre + QPointF(-arm, 0.0), centre + QPointF(arm, 0.0));
+        painter->drawLine(centre + QPointF(0.0, -arm), centre + QPointF(0.0, arm));
+
+        for (const OverlayShellOpening& opening : entry.openings) {
+            const QPointF from = view.map(opening.span.p1());
+            const QPointF to = view.map(opening.span.p2());
+            const QPointF inward = view.map(opening.inward) - view.map(QPointF(0.0, 0.0));
+            const double length = std::hypot(inward.x(), inward.y());
+            const QPointF step = length > 0.0 ? inward / length * tick : QPointF();
+            const QColor mark = opening.leftOut ? t.planSelection() : accent;
+            if (opening.kind == 0) {
+                painter->setPen(QPen(t.sheet(), outlinePen.widthF() + 2.0, Qt::SolidLine, Qt::FlatCap));
+                painter->drawLine(from, to);
+                painter->setPen(QPen(mark, 1.5));
+                painter->drawLine(from, from + step);
+                painter->drawLine(to, to + step);
+            } else if (opening.kind == 1) {
+                painter->setPen(QPen(mark, 1.5));
+                painter->drawLine(from, to);
+                painter->drawLine(from + step * 0.4, to + step * 0.4);
+            } else {
+                QPen plain(mark, 1.5);
+                plain.setDashPattern({dash, dash});
+                painter->setPen(plain);
+                painter->drawLine(from, to);
+            }
+        }
+    }
+    painter->restore();
 }
 
 // The id of the awning whose footprint holds a scene point, within a few pixels. The one drawn last wins.
@@ -1591,6 +1684,10 @@ bool PlanCanvas::event(QEvent* event)
         const QString screen = slatScreenAt(scene);
         for (const OverlaySlatScreen& entry : overlay_.slatScreens)
             if (!screen.isEmpty() && entry.id == screen)
+                text = entry.tip;
+        const QString shell = text.isEmpty() ? shellAt(scene) : QString();
+        for (const OverlayShell& entry : overlay_.shells)
+            if (!shell.isEmpty() && entry.id == shell)
                 text = entry.tip;
         const QString pergola = pergolaAt(scene);
         for (const OverlayPergola& entry : overlay_.pergolas)

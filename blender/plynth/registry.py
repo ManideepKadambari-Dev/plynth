@@ -43,6 +43,7 @@ EXPORT_STEPS = Registry("export step")
 QUALITY_CHECKS = Registry("quality check")
 EXPORT_PROFILES = Registry("export profile")
 ADDON_BRIDGES = Registry("add-on bridge")
+SHELL_TYPES = Registry("shell type")
 
 
 # Imports every module of a package, in name order, so each one registers itself.

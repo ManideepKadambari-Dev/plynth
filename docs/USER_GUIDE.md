@@ -1151,6 +1151,22 @@ The **Ruin** group, in the inspector when nothing is selected, builds a ruined v
 
 The plan is not changed, so unticking the box gives the whole building back. On the command line it is `plynth ruin`.
 
+## Shell buildings
+
+A shell building is one curved surface that is wall and roof together: an igloo, a dome house, a tipi or a geodesic dome. It has its own **Shell** tool in the tool rail (key Z, group Stairs and levels; + and - change the type while drawing). Click the middle, drag out the radius and let go. The shell is added with a door, and it appears on the plan as its outline with a mark at each opening.
+
+Select a shell to see the **Shell** group in the inspector:
+
+- **Type** is **Dome** (a half ellipse, steep at the foot and flat on top), **Cone** (a straight slope to a point, like a tipi) or **Geodesic dome** (a half sphere of flat triangles).
+- **Rise** is the height of the top above the floor, and **Thickness** is how thick the surface is. The surface is a closed solid, thick all the way through, and the foot is cut flat on the floor.
+- **Material** is the material of the outside. The inside, the rim, the frames and the glass use the project's defaults for walls, frames and glass.
+- Each **opening** is a door, a window or a plain hole cut straight through the shell. **Angle** is where it is round the middle (0 is to the right on the plan, and it grows toward the bottom of the plan), with its **width**, **height** and **sill**. A cut has a frame all the way round, and a window has glass. **Add door** and **Add window** add one, and the cross takes one out.
+- Under the shell Plynth builds a floor slab of its foot's shape.
+
+The foot can be any shape you can see all of from its middle: a circle, an oval or a square. The group lists what is wrong in plain words. A door that reaches above the surface where it is cut, two openings that overlap, or a shell thicker than half its height are the usual ones; the opening in question is left out of the build until it fits.
+
+A shell is a unique piece: it is not cut into the modular kit, it goes to the 3D view, the FBX and glTF exports and the Unreal assembly as its own mesh, with collision that leaves the doorways open. On the command line it is `plynth shell add`, `set`, `remove`, `list` and `types`.
+
 ## Floors below ground and ramps
 
 A basement is a floor below ground. To make one:

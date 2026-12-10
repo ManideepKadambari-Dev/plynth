@@ -1458,7 +1458,18 @@ std::string partFault(const BuildPart& part, const std::vector<std::string>& kin
     if (!isKindName(part.kind)) return "its kind " + part.kind + " is not a lower case name";
     if (std::find(kinds.begin(), kinds.end(), part.kind) == kinds.end()) return "its maker does not list the kind " + part.kind;
     if (!isValidId(part.id)) return "its plan id is not a valid id";
-    if (part.prisms.empty() && part.faces.empty() && part.sweeps.empty()) return "it has nothing to make";
+    if (part.prisms.empty() && part.faces.empty() && part.sweeps.empty() && !part.shell) return "it has nothing to make";
+    if (part.shell) {
+        const PartShell& shell = *part.shell;
+        if (shell.type.empty() || shell.outline.size() < 3) return "its shell has no type or fewer than 3 outline points";
+        if (!(shell.rise > 0.0) || !(shell.thickness > 0.0) || !std::isfinite(shell.base)) return "its shell has no size";
+        if (shell.slots.outer.empty() || shell.slots.inner.empty() || shell.slots.edge.empty()) return "its shell has no slot";
+        for (const PartShellOpening& o : shell.openings) {
+            if (!isValidId(o.id) || o.outline.size() < 3) return "a shell opening has no id or outline";
+            if (!shell.openings.empty() && shell.slots.frame.empty()) return "a shell with openings has no frame slot";
+            if (o.kind == "window" && shell.slots.glass.empty()) return "a shell with a window has no glass slot";
+        }
+    }
     for (const PartPrism& prism : part.prisms) {
         if (std::string fault = ringFault(prism.outline, "a prism outline"); !fault.empty()) return fault;
         for (const auto& hole : prism.holes) {
@@ -1672,6 +1683,13 @@ void registerPartSlots(const Project& project, std::vector<BuildPart>& parts, co
         }
         for (PartFace& face : part.faces) take(face.slot);
         for (PartSweep& sweep : part.sweeps) take(sweep.slot);
+        if (part.shell) {
+            take(part.shell->slots.outer);
+            take(part.shell->slots.inner);
+            take(part.shell->slots.edge);
+            take(part.shell->slots.frame);
+            take(part.shell->slots.glass);
+        }
     }
 }
 
@@ -2522,7 +2540,7 @@ Json buildProblemToJson(const BuildProblem& problem)
 Status checkBuildable(const Plan& plan)
 {
     for (const Floor& floor : plan.floors) {
-        if (!floor.walls.empty() || !floor.columns.empty()) return {};
+        if (!floor.walls.empty() || !floor.columns.empty() || !floor.shells.empty()) return {};
     }
     return fail(ErrorCode::InvalidValue, "The plan has no walls to build.");
 }

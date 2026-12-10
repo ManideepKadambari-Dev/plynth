@@ -153,6 +153,37 @@ Json buildPartToJson(const BuildPart& part)
     json["sweeps"] = std::move(sweeps);
     json["collision"] = std::move(collision);
     json["hulls"] = std::move(hulls);
+    if (part.shell) {
+        const PartShell& shell = *part.shell;
+        Json openings = Json::array();
+        for (const PartShellOpening& o : shell.openings) {
+            Json entry = Json::object();
+            entry["id"] = o.id;
+            entry["kind"] = o.kind;
+            entry["direction"] = xy(o.direction);
+            entry["width"] = o.width;
+            entry["height"] = o.height;
+            entry["sill"] = o.sill;
+            entry["outline"] = ring2(o.outline);
+            openings.push_back(std::move(entry));
+        }
+        Json slots = Json::object();
+        slots["outer"] = shell.slots.outer;
+        slots["inner"] = shell.slots.inner;
+        slots["edge"] = shell.slots.edge;
+        if (!shell.slots.frame.empty()) slots["frame"] = shell.slots.frame;
+        if (!shell.slots.glass.empty()) slots["glass"] = shell.slots.glass;
+        Json entry = Json::object();
+        entry["type"] = shell.type;
+        entry["centre"] = xy(shell.centre);
+        entry["base"] = shell.base;
+        entry["rise"] = shell.rise;
+        entry["thickness"] = shell.thickness;
+        entry["outline"] = ring2(shell.outline);
+        entry["slots"] = std::move(slots);
+        entry["openings"] = std::move(openings);
+        json["shell"] = std::move(entry);
+    }
     return json;
 }
 

@@ -46,6 +46,7 @@ Setting the plan image can be undone. A new project from an image starts with th
 | U | Column tool, to place columns and posts |
 | M | Dormer tool, to place a dormer on a pitched roof |
 | N | Tower tool, to draw a round tower |
+| Z | Shell tool, to add a dome, cone or geodesic shell building (click the middle, drag the radius; + and - change the type) |
 | I | Bay window tool, to put a bay window on a wall |
 | X | Corner window tool, to put a window round a corner |
 | Q | Floor void tool, to cut a hole through a floor for a double height room or an atrium |

@@ -12,10 +12,10 @@ namespace plynth::app {
 // place in roofAreasOf for that floor. A canopy, a railing and a dormer are held by their ids. A site element (a
 // fence, boundary wall, gate or site surface) is held by its id, and the ground plane by kGroundSelection. A
 // slat screen and a cladding zone are held by their ids; the wall view shows the wall that holds it. A bay window is
-// held by its id.
+// held by its id. A shell building is held by its id; its openings are edited in its Inspector group.
 enum class SelectionKind { None, Point, Wall, Room, Opening, Item, Stair, RoofSection, Light, LightStrip, Canopy, Deck,
                            Railing, Dormer, Site, Cladding, SlatScreen, Column, Pergola, Awning, Band, LightWell,
-                           BayWindow, FloorVoid, FixtureSet };
+                           BayWindow, FloorVoid, FixtureSet, Shell };
 
 // The id Selection holds for the ground plane, which has no id of its own in the plan.
 inline constexpr const char* kGroundSelection = "ground";

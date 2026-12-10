@@ -71,6 +71,10 @@ OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth
 // ceiling. A wall decal whose wall is gone has a small box at its place and is marked as a problem.
 OverlayDecal makeOverlayDecal(const plynth::Floor& floor, const plynth::Decal& decal, double ppm);
 
+// A shell building as what the canvas draws, in image pixels: its foot outline and centre, where each opening cuts the
+// outline, and a tooltip with its type, size and the problems checkShellBuild finds.
+OverlayShell makeOverlayShell(const plynth::Floor& floor, const plynth::Shell& shell, double ppm);
+
 // An awning as what the canvas draws, in image pixels: its footprint on the plan, and a tooltip with its size and
 // what is wrong.
 OverlayAwning makeOverlayAwning(const plynth::Floor& floor, const plynth::Awning& awning, double ppm);

@@ -73,6 +73,49 @@ struct PartSweep {
 // material runs along each slat or board of a part made of many.
 enum class PartUv { World, Along, Grain };
 
+// A hole through a shell building (Shells.h), in the shell's own frame: direction is the unit world direction from the
+// shell's centre to the middle of the hole, the outline is the opening shape in (u, v) with u across (to the left seen
+// from outside) and v up from the sill, both in metres. kind is "door", "window" or "plain" (a window also gets glass).
+struct PartShellOpening {
+    Id id;
+    std::string kind;
+    Vec2 direction;
+    double width = 0.0;
+    double height = 0.0;
+    double sill = 0.0;
+    std::vector<Vec2> outline;
+
+    bool operator==(const PartShellOpening&) const = default;
+};
+
+// The slots of a shell: the outer and inner surface, the rim at the foot, the sides of the openings and the glass.
+// frame and glass are empty when the shell has no opening (and no window); the worker then leaves them out.
+struct PartShellSlots {
+    std::string outer;
+    std::string inner;
+    std::string edge;
+    std::string frame;
+    std::string glass;
+
+    bool operator==(const PartShellSlots&) const = default;
+};
+
+// A shell building: one curved closed solid of a shell type (Shells.h) that is wall and roof together, which the worker
+// makes with plain mesh code instead of from prisms and faces. outline is the foot in world X and Y, anticlockwise,
+// centre the point it is turned round, base the level of the foot, rise the height of the top above it.
+struct PartShell {
+    std::string type;
+    Vec2 centre;
+    double base = 0.0;
+    double rise = 0.0;
+    double thickness = 0.0;
+    std::vector<Vec2> outline;
+    PartShellSlots slots;
+    std::vector<PartShellOpening> openings;
+
+    bool operator==(const PartShell&) const = default;
+};
+
 // One object a maker gives.
 struct BuildPart {
     std::string object;    // the object name, for example "f1_dk7k3q9xm2_Deck"
@@ -81,6 +124,7 @@ struct BuildPart {
     std::vector<PartPrism> prisms;
     std::vector<PartFace> faces;
     std::vector<PartSweep> sweeps;
+    std::optional<PartShell> shell; // a shell building; it has no prisms, faces or sweeps
     bool bevel = true;     // the build's bevel on its edges (DESIGN.md section 7.13a)
     PartUv uv = PartUv::World;
     // Its collision (Collision.h): pieces raised from bottom to top, and convex hulls. Empty for none (glass,
@@ -241,7 +285,12 @@ PartSurfaceSlot partSlot(std::string_view name, std::string_view look, const std
 //                      "side_slot": null or slot}],
 //          "faces": [{"outline": [[x, y, z], ...], "holes": [[[x, y, z], ...], ...], "slot"}],
 //          "sweeps": [{"closed", "sections": [[[x, y, z], ...], ...], "slot"}],
-//          "collision": [{"outline": [[x, y], ...], "bottom", "top"}], "hulls": [[[x, y, z], ...], ...]}
+//          "collision": [{"outline": [[x, y], ...], "bottom", "top"}], "hulls": [[[x, y, z], ...], ...],
+//          "shell": {"type", "centre": [x, y], "base", "rise", "thickness", "outline": [[x, y], ...],
+//                    "slots": {"outer", "inner", "edge", "frame", "glass"},
+//                    "openings": [{"id", "kind", "direction": [x, y], "width", "height", "sill",
+//                                  "outline": [[u, v], ...]}]}}   (only for a shell building; the worker makes its
+//          collision hulls itself)
 //   strip light: {"id", "start": [x, y, z], "end": [x, y, z], "facing": [x, y, z], "width", "power",
 //                 "colour": [r, g, b]}  (an area light, Light_<id>_<NN>, plynth_kind "light")
 // Roof cuts are not in the job: core cuts the roof faces before it writes them. Site parts go into a collection

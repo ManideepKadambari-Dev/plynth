@@ -28,6 +28,7 @@
 #include <plynth/core/OpenInBlender.h>
 #include <plynth/core/Render.h>
 #include <plynth/core/Roofs.h>
+#include <plynth/core/Shells.h>
 #include <plynth/core/SetupCheck.h>
 
 #include <QAction>
@@ -54,6 +55,25 @@
 namespace plynth::app {
 
 namespace {
+
+// Where a problem about a shell or one of its openings is: the centre of the shell. Core's problemPosition does not
+// know shells, so this covers them.
+std::optional<plynth::Vec2> shellProblemPosition(const plynth::Plan& plan, const plynth::BuildProblem& problem)
+{
+    for (const plynth::Floor& floor : plan.floors)
+        for (const plynth::Shell& shell : floor.shells) {
+            bool named = shell.id == problem.object;
+            for (const plynth::ShellOpening& opening : shell.openings)
+                named = named || opening.id == problem.object;
+            if (!named)
+                continue;
+            std::vector<plynth::Vec2> ring;
+            for (const plynth::PlanXY& p : shell.outline)
+                ring.push_back(plynth::Vec2{p.x, p.y});
+            return plynth::shellCentre(ring);
+        }
+    return std::nullopt;
+}
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -525,7 +545,9 @@ void MainWindow::refreshProblemMarkers()
         for (const plynth::BuildProblem& problem : report_->problems) {
             if (!problem.floor.empty() && problem.floor != shown.id)
                 continue;
-            const std::optional<plynth::Vec2> at = plynth::problemPosition(doc_.plan(), problem);
+            std::optional<plynth::Vec2> at = plynth::problemPosition(doc_.plan(), problem);
+            if (!at.has_value())
+                at = shellProblemPosition(doc_.plan(), problem);
             if (!at.has_value())
                 continue;
             ProblemMarker marker;
@@ -620,7 +642,9 @@ void MainWindow::showProblem(const QString& objectId)
         return;
     plynth::BuildProblem problem;
     problem.object = objectId.toStdString();
-    const std::optional<plynth::Vec2> at = plynth::problemPosition(doc_.plan(), problem);
+    std::optional<plynth::Vec2> at = plynth::problemPosition(doc_.plan(), problem);
+    if (!at.has_value())
+        at = shellProblemPosition(doc_.plan(), problem);
     if (at.has_value())
         canvas_->centerOn(QPointF(at->x * *ppm, at->y * *ppm));
 }

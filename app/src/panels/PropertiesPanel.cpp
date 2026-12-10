@@ -25,6 +25,7 @@
 #include "panels/AwningGroup.h"
 #include "panels/BayWindowGroup.h"
 #include "panels/PergolaGroup.h"
+#include "panels/ShellGroup.h"
 #include "panels/SlatScreenGroup.h"
 #include "panels/ColumnGroup.h"
 #include "panels/SurfaceUvGroup.h"
@@ -206,6 +207,7 @@ constexpr int kPergolaPage = 22;
 constexpr int kBayWindowPage = 23;
 constexpr int kFloorVoidPage = 24;
 constexpr int kFixtureSetPage = 25;
+constexpr int kShellPage = 26;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -266,6 +268,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildBayWindowPage();
     buildFloorVoidPage();
     buildFixtureSetPage();
+    buildShellPage();
     // Built last so the pages above keep their numbers.
     buildFloorPage();
     buildEmptyPage();
@@ -2548,6 +2551,10 @@ void PropertiesPanel::refresh()
         fixtureSetGroup_->refresh();
         fixtureAssets_->refresh();
         break;
+    case SelectionKind::Shell:
+        page = kShellPage;
+        shellGroup_->refresh();
+        break;
     case SelectionKind::Dormer:
         page = kDormerPage;
         refreshDormer();
@@ -2667,7 +2674,7 @@ void PropertiesPanel::updateHeader(int page)
             {kDormerPage, "Dormer"},        {kSitePage, "Site element"},   {kCladdingPage, "Cladding"},
             {kSlatScreenPage, "Slat screen"}, {kColumnPage, "Column"},     {kAwningPage, "Awning"},
             {kBandPage, "Band"},            {kPergolaPage, "Pergola"},     {kBayWindowPage, "Bay window"},
-            {kFloorVoidPage, "Floor void"}, {kFixtureSetPage, "Fixture set"},
+            {kFloorVoidPage, "Floor void"}, {kFixtureSetPage, "Fixture set"}, {kShellPage, "Shell"},
         };
         for (const auto& [index, name] : names)
             if (index == page)
@@ -3705,6 +3712,17 @@ void PropertiesPanel::buildFixtureSetPage()
         editors_.push_back(editor);
     fixtureAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
                                         [this]() { return selectedPartId(SelectionKind::FixtureSet); }, this);
+}
+
+// The page for a selected shell building: the Shell group with its type, size, material and openings. A shell has no
+// asset swap, since it is part of the building's shell.
+void PropertiesPanel::buildShellPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    shellGroup_ = new ShellGroup(document_, controller_, selection_, grid, materialHooks(), this);
+    for (QWidget* editor : shellGroup_->editors())
+        editors_.push_back(editor);
 }
 
 // The page for a selected band or cornice: the Facade trim group with the list of bands and the fields of the picked one.

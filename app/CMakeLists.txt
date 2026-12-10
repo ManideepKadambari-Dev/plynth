@@ -147,6 +147,8 @@ add_executable(plynth WIN32
     src/panels/FurnishGroup.cpp
     src/panels/FlatsGroup.h
     src/panels/FlatsGroup.cpp
+    src/panels/ShellGroup.h
+    src/panels/ShellGroup.cpp
     src/panels/SlatScreenGroup.h
     src/panels/SlatScreenGroup.cpp
     src/panels/StairCoreGroup.h
@@ -205,6 +207,8 @@ add_executable(plynth WIN32
     src/panels/InteriorStyleGroup.cpp
     src/tools/FurnitureTool.h
     src/tools/FurnitureTool.cpp
+    src/tools/ShellTool.h
+    src/tools/ShellTool.cpp
     src/tools/SlatScreenTool.h
     src/tools/SlatScreenTool.cpp
     src/tools/ColumnTool.h

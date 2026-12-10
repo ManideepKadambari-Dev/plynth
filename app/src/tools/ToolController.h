@@ -81,6 +81,9 @@ public:
     // For checks: adds a slat screen on the left or right face of a wall of the shown floor and selects it. False
     // when it was refused.
     bool placeSlatScreen(const plynth::Id& wall, plynth::WallSide side);
+    // For checks: adds a round shell with its centre and radius in metres on the shown floor, as the Shell tool does,
+    // and selects it. False when it was refused.
+    bool placeShell(plynth::Vec2 centre, double radius);
     // For checks: adds an awning on the left or right face of a wall of the shown floor and selects it. False when
     // it was refused.
     bool placeAwning(const plynth::Id& wall, plynth::WallSide side);
