@@ -8,6 +8,11 @@ MASTERS = {
         "reason": "The one graph every Plynth material is an instance of, so a project compiles and keeps one master "
                   "in step instead of one per look.",
     },
+    "M_Far": {
+        "maker": "steps/far_proxy.py",
+        "reason": "The far version of a building keeps one baked picture on a plain rough surface, so it needs no switch "
+                  "and no instance of the master, and it draws only beyond the far distance.",
+    },
 }
 
 # The blends an instance sets as a property override of the master, with why each is kept. The engine compiles every
