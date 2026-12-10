@@ -1049,6 +1049,8 @@ plynth floor steps --floor f2 --at-doors on
 - Every wall of the floor goes down to the lowest room floor, so the drop between two levels is closed. The wall solids of the build job carry `bottom` (0 or less, left out at 0).
 - An opening stands at the higher of the two levels it joins, 0 for a side with no room, and its `sill` in the build job is the plan's sill plus that level. The plan's own `sill` is not changed.
 - A door or plain opening at floor level between two levels gets steps on the lower side when `floor steps --at-doors` is on (the default): risers of at most 0.19 m and treads 0.28 m deep, one object `<floor>_<opening>_Steps` of kind `level_step` in the stair material. More than 0.9 m of difference gets no steps.
+- The steps can be swapped for a library asset: `part roles <opening id>` lists the role `level_step` for an opening that joins two levels, and `part asset <opening id> --role level_step --asset <asset>` sets it (`--asset none` goes back to Plynth's steps, which are also built when the asset cannot fit). The opening entry shows `steps_asset`.
+- A light marker's `z`, like an item's, is measured from the floor of the room it stands in.
 - A stair starts at the level of the room it stands in and climbs the rest of the way. An item stands on its room's floor, and its `z` (also a ceiling item's) is measured from there. Both use the level of the room that holds the item's or the stair's position.
 - A room on a floor that has a floor below cannot be sunk into the slab: a negative level there is built at the floor's level.
 

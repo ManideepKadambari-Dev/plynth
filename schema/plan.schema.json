@@ -1112,6 +1112,7 @@
         "corner": { "description": "Optional. true joins this window with the window on the other wall at the corner. Left out when false.", "type": "boolean", "default": false },
         "corner_post": { "description": "Optional. Width of a post at the corner; absent is glass to glass.", "$ref": "#/definitions/positiveMetres" },
         "corner_post_asset": { "description": "Optional. A catalog asset that replaces this part, role corner_post (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" },
+        "steps_asset": { "description": "Optional. A catalog asset that replaces the steps built where this opening joins two room levels, role level_step (the same shape as every part asset). Left out when there is none.", "$ref": "#/definitions/partAsset" },
         "jali": { "description": "Optional. The pattern of a jali screen, used when fill is jali and kept when it is something else. Left out when there is none.", "$ref": "#/definitions/jaliFill" }
       },
       "if": { "properties": { "fit": { "const": "repeat" } }, "required": ["fit"] },

@@ -377,6 +377,9 @@ Json openingEntry(const Floor& floor, const Opening& opening) {
     if (opening.cornerPostAsset) {
         entry["corner_post_asset"] = opening.cornerPostAsset->id;
     }
+    if (opening.stepsAsset) {
+        entry["steps_asset"] = opening.stepsAsset->id;
+    }
     if (opening.jali) {
         Json jali = Json::object();
         jali["pattern"] = opening.jali->pattern;

@@ -455,3 +455,76 @@ TEST_CASE("the level step maker lists its kind only for a plan that uses levels"
     CHECK_FALSE(found->listedFor(twoRoomProject(0.0, 0.0)));
     CHECK(found->listedFor(twoRoomProject(0.0, 0.3)));
 }
+
+TEST_CASE("the door steps take an asset and fall back to Plynth's steps", "[core][levels][partasset][build]")
+{
+    Project p = twoRoomProject(0.0, 0.3);
+    CHECK(partAssetField(p.plan, "o1", "level_step") != nullptr);
+    bool listed = false;
+    for (const PartAssetRoleOf& role : partAssetRolesFor(p.plan, "o1")) listed = listed || role.role.role == "level_step";
+    CHECK(listed);
+    // An opening that joins no two levels offers no steps role.
+    Project flat = twoRoomProject(0.0, 0.0);
+    CHECK(partAssetField(flat.plan, "o1", "level_step") == nullptr);
+
+    PartAsset asset;
+    asset.id = "stone_steps";
+    asset.size = {0.9, 0.3, 0.15};
+    SetPartAssetCommand swap("o1", "level_step", asset);
+    test::requireOk(swap.apply(p));
+    REQUIRE(p.plan.floors[0].openings[0].stepsAsset);
+    CHECK(p.plan.floors[0].openings[0].stepsAsset->id == "stone_steps");
+    test::requirePlanValid(p.plan);
+
+    const BuildAssetSource assets = [](std::string_view id) -> std::optional<BuildAssetState> {
+        if (id != "stone_steps") return std::nullopt;
+        return BuildAssetState{"C:/library/items/steps/steps.blend", false, "", {}, ItemSize{0.9, 0.3, 0.15}};
+    };
+    BuildPlan plan = makeBuildPlan(p, assets);
+    CHECK(stepParts(plan).empty());
+    REQUIRE_FALSE(plan.partAssets.empty());
+    REQUIRE(plan.partAssets[0].size() == 1);
+    CHECK(plan.partAssets[0][0].kind == "level_step");
+    CHECK(plan.partAssets[0][0].part == "o1");
+
+    plan = makeBuildPlan(p, {});
+    CHECK(stepParts(plan).size() == 1);
+
+    swap.undo(p);
+    CHECK_FALSE(p.plan.floors[0].openings[0].stepsAsset);
+    CHECK(stepParts(makeBuildPlan(p, assets)).size() == 1);
+}
+
+TEST_CASE("the steps asset is saved and read back", "[core][levels][partasset]")
+{
+    Project p = twoRoomProject(0.0, 0.3);
+    PartAsset asset;
+    asset.id = "stone_steps";
+    asset.size = {0.9, 0.3, 0.15};
+    p.plan.floors[0].openings[0].stepsAsset = asset;
+    const Json json = planToJson(p.plan);
+    CHECK(json["floors"][0]["openings"][0].contains("steps_asset"));
+    CHECK(test::schemaProblem("plan.schema.json", nlohmann::json::parse(json.dump())).empty());
+    const PlanRead back = planFromJson(json);
+    test::requireOk(back.status);
+    REQUIRE(back.plan.floors[0].openings[0].stepsAsset);
+    CHECK(back.plan.floors[0].openings[0].stepsAsset->id == "stone_steps");
+}
+
+TEST_CASE("a light stands on the floor of its room", "[core][levels][build]")
+{
+    Floor f = twoRooms(0.0, 0.3);
+    LightMarker lamp;
+    lamp.id = "l1";
+    lamp.x = 6.0;
+    lamp.y = 2.0;
+    lamp.z = 1.0;
+    LightMarker other = lamp;
+    other.id = "l2";
+    other.x = 2.0;
+    f.lights = {lamp, other};
+    const std::vector<LightBuild> lights = floorLights(f, 0.0);
+    REQUIRE(lights.size() == 2);
+    CHECK(lights[0].location.z == Approx(1.3));
+    CHECK(lights[1].location.z == Approx(1.0));
+}

@@ -1,6 +1,7 @@
 #include "plynth/core/BuildFinish.h"
 
 #include "plynth/core/Items.h"
+#include "plynth/core/SplitLevels.h"
 
 #include <algorithm>
 
@@ -24,10 +25,13 @@ std::vector<LightBuild> floorLights(const Floor& floor, double elevation)
     std::vector<LightBuild> out;
     for (const LightMarker& marker : floor.lights) {
         const Vec2 world = planToWorld({marker.x, marker.y});
+        // A light's z is measured from the floor of the room it stands in (SplitLevels.h), like an item's.
         double z = marker.z;
         const Room* room = marker.room ? findRoom(floor, *marker.room) : nullptr;
-        if (room && room->falseCeiling && z > roomCeilingUnderside(floor, *room)) z = std::max(0.0, z - room->falseCeiling->drop);
-        out.push_back({marker.id, marker.kind, {world.x, world.y, elevation + z}, lightPower(marker.kind)});
+        const double lift = levelAt(floor, {marker.x, marker.y});
+        const double underside = room ? roomCeilingUnderside(floor, *room) - roomLevel(floor, *room).floor : 0.0;
+        if (room && room->falseCeiling && z > underside) z = std::max(0.0, z - room->falseCeiling->drop);
+        out.push_back({marker.id, marker.kind, {world.x, world.y, elevation + lift + z}, lightPower(marker.kind)});
     }
     return out;
 }

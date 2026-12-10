@@ -1,5 +1,8 @@
 #include "plynth/core/BuildParts.h"
+#include "plynth/core/PartAssets.h"
 #include "plynth/core/SplitLevels.h"
+
+#include "parts/PartAssetBoxes.h"
 
 #include <algorithm>
 #include <memory>
@@ -75,13 +78,33 @@ public:
             const int risers = doorStepRisers(rise);
             if (risers < 2) continue;
             const double riser = rise / risers;
+            const double lowZ = elevation + step.lower;
+            const double highZ = elevation + step.upper;
+            const double face = step.thickness / 2.0;
+            // A library asset takes the whole run when the opening has one and it fits; Plynth's steps are the fallback.
+            if (const Opening* opening = findOpening(floor, step.opening); opening && opening->stepsAsset) {
+                const double half = step.width / 2.0;
+                const double depth = (risers - 1) * kDoorStepGoing;
+                std::vector<Vec3> points;
+                for (const double across : {-half, half}) {
+                    for (const double reach : {face, face + depth}) {
+                        const Vec2 w = planToWorld({step.centre.x + step.along.x * across + step.outward.x * reach,
+                                                    step.centre.y + step.along.y * across + step.outward.y * reach});
+                        points.push_back({w.x, w.y, lowZ});
+                        points.push_back({w.x, w.y, highZ - riser});
+                    }
+                }
+                const PartAssetTarget box = partassets::boxAround(points, planToWorld(step.outward));
+                if (!partassets::takeFit(fitPartAsset(input, step.opening, "level_step", "level_step", opening->stepsAsset,
+                                                      PartAssetFit::Box, {box}),
+                                         out)) {
+                    continue;
+                }
+            }
             BuildPart part;
             part.object = floor.id + "_" + plain(step.opening) + "_Steps";
             part.kind = "level_step";
             part.id = step.opening;
-            const double lowZ = elevation + step.lower;
-            const double highZ = elevation + step.upper;
-            const double face = step.thickness / 2.0;
             for (int j = 1; j < risers; ++j) {
                 const double d0 = face + (j - 1) * kDoorStepGoing - (j == 1 ? kStepEmbed : 0.0);
                 const double d1 = face + j * kDoorStepGoing;
