@@ -16,6 +16,12 @@ from ..thumbnail import select_eevee, try_set
 
 ORDER = 12
 SAMPLES = 32
+# Watts of the light that stands in for daylight through the window, per square metre of the window wall, and of
+# the lamp under the ceiling, per square metre of floor. Looked at on the furnished fixture and the house.
+FILL_POWER = 18.0
+TOP_POWER = 6.0
+# The view transform that keeps bright walls from burning out to flat white.
+VIEW_TRANSFORMS = ("AgX", "Filmic", "Standard")
 SCRATCH = ".interiors"
 
 
@@ -63,14 +69,14 @@ def stage(view):
     fill.shape = "RECTANGLE"
     fill.size = max(0.5, view["width"] * 0.8)
     fill.size_y = max(0.5, view["height"] * 0.8)
-    fill.energy = 60.0 * view["width"] * view["height"]
+    fill.energy = FILL_POWER * view["width"] * view["height"]
     light = bpy.data.objects.new("PlynthInteriorFill", fill)
     scene.collection.objects.link(light)
     light.location = inside
     light.rotation_euler = Vector(view["direction"]).to_track_quat("-Z", "Y").to_euler()
     made.append(light)
     top = bpy.data.lights.new("PlynthInteriorTop", "POINT")
-    top.energy = 25.0 * view["width"] * view["depth"]
+    top.energy = TOP_POWER * view["width"] * view["depth"]
     try_set(top, "shadow_soft_size", 0.5)
     lamp = bpy.data.objects.new("PlynthInteriorTop", top)
     scene.collection.objects.link(lamp)
@@ -104,8 +110,14 @@ def render_room(view, path, cell):
     render.image_settings.file_format = "PNG"
     render.image_settings.color_mode = "RGB"
     render.image_settings.color_depth = "8"
-    scene.view_settings.view_transform = "Standard"
+    for name in VIEW_TRANSFORMS:
+        try:
+            scene.view_settings.view_transform = name
+            break
+        except TypeError:
+            continue
     scene.view_settings.look = "None"
+    scene.view_settings.exposure = 0.0
     try_set(scene.eevee, "taa_render_samples", SAMPLES)
     made = stage(view)
     hidden = [obj for obj in scene.objects if obj.get("plynth_kind") == "collision" and not obj.hide_render]
