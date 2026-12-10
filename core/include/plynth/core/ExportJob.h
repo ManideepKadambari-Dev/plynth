@@ -181,7 +181,7 @@ using Json = nlohmann::ordered_json;
 // a missing blend file (import_failed), no_geometry or export_failed.
 //
 // Quality checks (blender/plynth/quality/, one registered file each, in this order). Each names the profiles it
-// runs for; collision and kit_file run for unreal only, every other check for both:
+// runs for; collision, kit_file, instances_file and part_collision run for unreal only, every other check for both:
 //   build_current   "Build is up to date": fail when the plan changed since the build or there is no build
 //                   report
 //   build_complete  "Build is complete": fail for every error of the last build (left out items, cuts that
@@ -230,6 +230,12 @@ using Json = nlohmann::ordered_json;
 //   kit_file        (order 120) phase "file", "Modular kit", unreal only: skipped without a kit or when
 //                   nothing was written; reads kit.file back; fail unless every piece's mesh is in it once, at
 //                   the origin, with at least one UCX_ mesh
+//   instances_file  (order 125) phase "file", unreal only: skipped without an instances file
+//   part_collision  (order 130) phase "file", "Part collision", unreal only: skipped without part models; reads
+//                   every parts file back; fail when a part model that should have collision has no UCX_ mesh, one
+//                   that should have none has one, or the file does not hold a model once; warning when a
+//                   collision mesh reaches more than 5 cm past its mesh's box or the collision covers under 40
+//                   percent of it
 //
 // Output in the result, schema/blender-result.schema.json "exportOutput":
 //   {"written": true,
@@ -461,6 +467,9 @@ struct ExportWorkerOutput {
     // colour as the file stores it (3 or 4 numbers from 0 to 1). Both empty when the result has none.
     std::map<std::string, std::string> textureNames;
     std::map<std::string, std::vector<double>> textureValues;
+    // Issue 248. The part models and meshes that carry no collision because they are tiny props or are walked through
+    // (doors and windows), by mesh name, sorted. The performance report lists them. Empty when the result has none.
+    std::vector<std::string> noCollision;
 };
 
 ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId);

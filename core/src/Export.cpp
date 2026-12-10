@@ -7,6 +7,7 @@
 #include "plynth/core/Build.h"
 #include "plynth/core/BuildJob.h"
 #include "plynth/core/BuildPartial.h"
+#include "plynth/core/ExportAssembly.h"
 #include "plynth/core/ExportBudgetReport.h"
 #include "plynth/core/ExportFormat.h"
 #include "plynth/core/ExportMaterials.h"
@@ -728,7 +729,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
         for (const fs::path& old : {previous.report.kit.file, previous.report.kit.layoutFile, previous.report.materialsFile,
-                                    previous.report.instancesFile, previous.report.instancesData, previous.report.partsData}) {
+                                    previous.report.instancesFile, previous.report.instancesData, previous.report.partsData,
+                                    previous.report.assemblyFile}) {
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
     }
@@ -860,6 +862,22 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         fs::remove(licensesJson, ec);
         fs::remove(licensesText, ec);
     }
+    // The assembly says how the building is put together from the meshes just written. The Unreal link reads it.
+    const fs::path assemblyFile = exportDir / pathFromUtf8(kitStem + std::string(kExportAssemblySuffix));
+    if (unreal) {
+        report.texturesFolder = textures;
+        Project built = request.project;
+        built.plan = review.plan;
+        ExportAssembly assembly = makeExportAssembly(report, kitWritten ? &kit : nullptr, built);
+        if (const Status written = writeExportAssembly(assemblyFile, assembly); !written.ok()) {
+            report.status = written;
+            finish(true);
+            return report;
+        }
+        report.assemblyFile = assemblyFile;
+    } else {
+        fs::remove(assemblyFile, ec);
+    }
     report.exported = true;
     report.texturesFolder = textures;
     report.textureCount = static_cast<int>(out.textures.size());
@@ -925,6 +943,8 @@ Json exportReportToJson(const ExportReport& report)
                                   {"triangles", mesh.triangles},
                                   {"translucent", mesh.translucent}};
                 if (!mesh.hash.empty()) entry["hash"] = mesh.hash;
+                if (!mesh.slotNames.empty()) entry["slot_names"] = mesh.slotNames;
+                if (!mesh.collision.empty()) entry["collision"] = mesh.collision;
                 meshes.push_back(std::move(entry));
             }
             entry["meshes"] = std::move(meshes);
@@ -1147,6 +1167,14 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
                     mesh.triangles = whole(meshes[k], "triangles", at);
                     mesh.translucent = flag(meshes[k], "translucent", at);
                     if (meshes[k].contains("hash")) mesh.hash = text(meshes[k], "hash", at);
+                    if (meshes[k].contains("slot_names")) {
+                        const Json& names = array(meshes[k], "slot_names", at);
+                        for (const Json& name : names) {
+                            if (!name.is_string()) throw std::string(at + "/slot_names");
+                            mesh.slotNames.push_back(name.get<std::string>());
+                        }
+                    }
+                    if (meshes[k].contains("collision")) mesh.collision = text(meshes[k], "collision", at);
                     f.meshes.push_back(std::move(mesh));
                 }
             }

@@ -121,7 +121,7 @@ class GeneratorExportTests(GeneratorTest):
     def not_passed(self, checks):
         return [check_id for check_id, check in checks.items()
                 if check["status"] != "pass"
-                and not (check_id in ("kit_file", "instances_file") and check["status"] == "skipped")]
+                and not (check_id in ("kit_file", "instances_file", "part_collision") and check["status"] == "skipped")]
 
     # Fails unless the object has the bounds it had in the build.
     def assert_bounds(self, obj):

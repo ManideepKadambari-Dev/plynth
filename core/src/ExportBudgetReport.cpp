@@ -174,6 +174,7 @@ ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportW
         return a.name < b.name;
     });
     report.hiddenFacesRemoved = output.hiddenFacesRemoved;
+    report.noCollision = output.noCollision;
     return report;
 }
 
@@ -297,6 +298,7 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
     const bool packedAny = std::any_of(report.textures.begin(), report.textures.end(),
                                        [](const ExportTextureOutput& t) { return !t.packed.empty(); });
     if (packedAny) json["orm_saved_bytes"] = report.ormSavedBytes;
+    if (!report.noCollision.empty()) json["no_collision"] = report.noCollision;
     return json;
 }
 
@@ -399,6 +401,13 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
         report.placements = static_cast<int>(whole(json, "placements", "/budget"));
         report.hiddenFacesRemoved = whole(json, "hidden_faces_removed", "/budget");
         if (json.contains("orm_saved_bytes")) report.ormSavedBytes = whole(json, "orm_saved_bytes", "/budget");
+        if (json.contains("no_collision")) {
+            if (!json["no_collision"].is_array()) return bad("/budget/no_collision");
+            for (const Json& name : json["no_collision"]) {
+                if (!name.is_string()) return bad("/budget/no_collision");
+                report.noCollision.push_back(name.get<std::string>());
+            }
+        }
         return report;
     } catch (const std::string& where) {
         return bad(where);

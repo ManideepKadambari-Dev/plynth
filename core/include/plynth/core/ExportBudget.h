@@ -135,6 +135,11 @@ struct ExportMeshOutput {
     // mixed in, as 40 lower case hex digits. Empty when the worker did not report one; the link then treats the
     // mesh as changed.
     std::string hash;
+    // Unreal 2.0 (issue 240): the material slot names of the mesh in slot order, and the simple collision it carries:
+    // "ucx" (collision meshes in the file), "box", "convex" or "none". Empty when the worker did not report them; the
+    // assembly then lists no slots and takes "ucx" for a mesh the file gives collision meshes and "none" otherwise.
+    std::vector<std::string> slotNames;
+    std::string collision;
 
     bool operator==(const ExportMeshOutput&) const = default;
 };
