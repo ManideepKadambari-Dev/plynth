@@ -2,9 +2,9 @@
 
 Run it with -ExecutePythonScript in a throwaway project. Environment:
     E2E_SCRIPTS  folder holding plynth_unreal (a copy, so no compiled files land in the source tree)
-    E2E_PHASE    send (send the job, then save the open level), resend (open the level, add a component of the
-                 user's own to the Blueprint, send the job, leave the level unsaved) or verify (open the level and
-                 report what the placed copy shows)
+    E2E_PHASE    send (send the job, then save everything), resend (open the level, add a component of the
+                 user's own to the Blueprint, send the job, save the assets but not the level) or verify (open the
+                 level and report what the placed copy shows)
     E2E_JOB      the job file for send and resend
     E2E_LEVEL    the level to open for resend and verify
     E2E_OUT      a JSON lines file the phase appends its findings to
@@ -99,6 +99,9 @@ def main():
                 note("before resend", [describe(actor) for actor in copies(path)])
             send(os.environ["E2E_JOB"])
             note("after send", [describe(actor) for actor in copies(path)])
+            # As a user would: Save All after the first send, and only the assets after the second, so the level
+            # file keeps the copy as the first send left it.
+            unreal.EditorLoadingAndSavingUtils.save_dirty_packages(phase == "send", True)
             if phase == "send":
                 note("level saved", bool(levels.save_current_level()))
                 note("level", str(unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
