@@ -609,6 +609,10 @@ void addLights(const Plan& plan, const BuildPlan& geometry, Names& names, Export
             c.intensityLm = strip.power * kLumensPerWatt;
             c.color = {strip.colour.x, strip.colour.y, strip.colour.z};
             c.radius = kStripRadius;
+            const double length = std::sqrt((strip.end.x - strip.start.x) * (strip.end.x - strip.start.x) +
+                                            (strip.end.y - strip.start.y) * (strip.end.y - strip.start.y) +
+                                            (strip.end.z - strip.start.z) * (strip.end.z - strip.start.z));
+            c.rectSize = {std::max(length, 0.001), std::max(strip.width, 0.001)};
             c.castShadows = false;
             c.tags = {"Plynth.Light"};
             out.components.push_back(std::move(c));
@@ -626,6 +630,9 @@ void addLights(const Plan& plan, const BuildPlan& geometry, Names& names, Export
             c.intensityLm = spot.power * kLumensPerWatt;
             c.color = {spot.colour.x, spot.colour.y, spot.colour.z};
             c.radius = kSpotRadius;
+            // The build gives the full cone; the engine wants half angles, the inner one half of the outer.
+            const double outer = std::clamp(spot.angle / 2.0, 1.0, 90.0);
+            c.coneAngles = {outer / 2.0, outer};
             c.castShadows = true;
             c.fixture = spot.id;
             c.tags = {"Plynth.Light"};

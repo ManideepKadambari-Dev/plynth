@@ -282,7 +282,7 @@ AssemblyComponent componentOf(const Json& json, const std::string& where)
         c.openAngle = numberOf(json, "open_angle", where);
         break;
     case AssemblyComponentKind::Light: {
-        onlyFields(json, {"name", "kind", "light", "transform", "intensity_lm", "color", "radius", "cast_shadows", "fixture", "group", "tags"}, where);
+        onlyFields(json, {"name", "kind", "light", "transform", "intensity_lm", "color", "radius", "cast_shadows", "rect_size", "cone_angles", "fixture", "group", "tags"}, where);
         c.group = groupOf(json, where, true);
         const auto light = assemblyLightKindFromName(textOf(json, "light", where));
         if (!light) throw Problem{where + "/light", "Must be point, spot or rect."};
@@ -296,6 +296,16 @@ AssemblyComponent componentOf(const Json& json, const std::string& where)
         c.color = {color.x, color.y, color.z};
         c.radius = distanceOf(json, "radius", where);
         c.castShadows = flagOf(json, "cast_shadows", where);
+        if (json.contains("rect_size")) {
+            const std::vector<double> v = numberList(json, "rect_size", where);
+            if (v.size() != 2 || v[0] <= 0.0 || v[1] <= 0.0) throw Problem{where + "/rect_size", "Must be two numbers above zero."};
+            c.rectSize = {v[0], v[1]};
+        }
+        if (json.contains("cone_angles")) {
+            const std::vector<double> v = numberList(json, "cone_angles", where);
+            if (v.size() != 2 || v[0] < 0.0 || v[1] > 90.0 || v[0] > v[1]) throw Problem{where + "/cone_angles", "Must be inner and outer angles from 0 to 90, inner not above outer."};
+            c.coneAngles = {v[0], v[1]};
+        }
         c.fixture = textOrNull(json, "fixture", where);
         break;
     }
@@ -362,6 +372,8 @@ Json componentToJson(const AssemblyComponent& c)
         json["color"] = Json::array({rounded(c.color[0]), rounded(c.color[1]), rounded(c.color[2])});
         json["radius"] = rounded(c.radius);
         json["cast_shadows"] = c.castShadows;
+        if (c.light == AssemblyLightKind::Rect) json["rect_size"] = Json::array({rounded(c.rectSize[0]), rounded(c.rectSize[1])});
+        if (c.light == AssemblyLightKind::Spot) json["cone_angles"] = Json::array({rounded(c.coneAngles[0]), rounded(c.coneAngles[1])});
         json["fixture"] = c.fixture.empty() ? Json(nullptr) : Json(c.fixture);
         break;
     case AssemblyComponentKind::Spline: {

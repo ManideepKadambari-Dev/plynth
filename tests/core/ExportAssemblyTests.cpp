@@ -131,10 +131,17 @@ ExportAssembly fullAssembly()
     light.intensityLm = 800;
     light.color = {1.0, 0.9, 0.8};
     light.radius = 6;
+    light.coneAngles = {15.0, 30.0};
     light.castShadows = true;
     light.fixture = "i12";
     light.group = "props";
     light.tags = {"Plynth.Light"};
+
+    AssemblyComponent rect = light;
+    rect.name = "Light_l5";
+    rect.light = AssemblyLightKind::Rect;
+    rect.rectSize = {2.5, 0.02};
+    rect.fixture.clear();
 
     AssemblyComponent spline;
     spline.name = "Footprint";
@@ -149,7 +156,7 @@ ExportAssembly fullAssembly()
     marker.transform = at(2, 0, 0, 180);
     marker.tags = {"PCG.FrontDoor"};
 
-    a.components = {mesh, instanced, door, window, light, spline, marker};
+    a.components = {mesh, instanced, door, window, light, spline, marker, rect};
     a.tags = {"Plynth.Building", "Style.Cottage"};
     a.budgets = AssemblyBudgets{32, std::nullopt};
     return a;
@@ -198,6 +205,10 @@ TEST_CASE("an assembly with every component kind round trips and fits its schema
     CHECK(json["components"][2]["leaf_mesh"] == "opening_o3_leaf");
     CHECK(json["components"][3]["leaf_mesh"].is_null());
     CHECK(json["components"][4]["fixture"] == "i12");
+    CHECK(json["components"][4]["cone_angles"] == Json::array({15.0, 30.0}));
+    CHECK_FALSE(json["components"][4].contains("rect_size"));
+    CHECK(json["components"][7]["rect_size"] == Json::array({2.5, 0.02}));
+    CHECK_FALSE(json["components"][7].contains("cone_angles"));
     CHECK_FALSE(json["components"][5].contains("group"));
     CHECK(json["budgets"] == Json{{"lights", 32}, {"shadowed_lights", nullptr}});
 
@@ -274,6 +285,8 @@ TEST_CASE("the assembly reader names the first bad value", "[core][assembly]")
     CHECK(where([](Json& j) { j["components"][4]["light"] = "sun"; }) == "/components/4/light");
     CHECK(where([](Json& j) { j["components"][4]["color"] = Json::array({2, 0, 0}); }) == "/components/4/color");
     CHECK(where([](Json& j) { j["components"][5]["closed"] = "yes"; }) == "/components/5/closed");
+    CHECK(where([](Json& j) { j["components"][4]["cone_angles"] = Json::array({40, 20}); }) == "/components/4/cone_angles");
+    CHECK(where([](Json& j) { j["components"][7]["rect_size"] = Json::array({0, 1}); }) == "/components/7/rect_size");
     CHECK(where([](Json& j) { j["components"][6]["points"] = Json::array(); }) == "/components/6/points");
     CHECK(where([](Json& j) { j["components"][0]["kind"] = "decal"; }) == "/components/0/kind");
     CHECK(where([](Json& j) { j["budgets"]["lights"] = -2; }) == "/budgets/lights");

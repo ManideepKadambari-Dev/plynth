@@ -136,6 +136,8 @@ struct AssemblyComponent {
     std::array<double, 3> color{1.0, 1.0, 1.0};
     double radius = 0.0;               // metres
     bool castShadows = true;
+    std::array<double, 2> rectSize{0.5, 0.5};   // Rect: width and height in metres ("rect_size")
+    std::array<double, 2> coneAngles{20.0, 40.0}; // Spot: inner and outer cone half angles in degrees ("cone_angles")
     std::string fixture;               // the plan item id of the fixture the light belongs to, or empty
 
     // Spline.
@@ -183,7 +185,7 @@ struct ExportAssembly {
 //   kit      every piece of the kit, id "kit:<piece id>", folder "Kit/<Kind>"; Kit_<piece id>_<m> instanced
 //            components only when ExportKitReport::replacesWalls says the shell no longer holds the walls the kit
 //            covers (placing them before would draw every wall twice)
-// Light components come from the plan's light markers (point), light strips (rect) and downlights (spot), a
+// Light components come from the plan's light markers (point), light strips (rect, "rect_size" = piece length by strip width) and downlights (spot, "cone_angles" = inner and outer half angles, the inner half the outer), a
 // Footprint spline from the ground floor's slab outline and a FrontDoor marker from its first door with outside on
 // one side. Transforms are in the building's frame: "rotation_z_degrees" is the yaw and "rotation" [roll, pitch, yaw]
 // in degrees of R = Rz * Ry * Rx, so a light or marker looks along +X turned by it. Everything is "changed" until

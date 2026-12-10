@@ -139,6 +139,8 @@
                 "color": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
                 "radius": { "description": "Metres.", "type": "number", "minimum": 0 },
                 "cast_shadows": { "type": "boolean" },
+                "rect_size": { "description": "Rect lights: width and height of the emitting rectangle in metres. Written only for rect lights.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0 } },
+                "cone_angles": { "description": "Spot lights: inner and outer cone half angles in degrees, inner not above outer. Written only for spot lights.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 90 } },
                 "fixture": { "description": "The plan item id of the fixture, or null.", "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] }
               }
             }
