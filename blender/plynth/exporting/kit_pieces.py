@@ -118,7 +118,7 @@ def resolve_slot(ctx, slot, look=None):
         look = neutral_look(slot)
     material = surfaces.material(clean)
     surfaces.apply_look(material, surfaces.LOOKS[look])
-    ctx.state["materials"][clean] = {"material": material, "original": slot,
+    ctx.state["materials"][clean] = {"material": material, "original": slot, "generic": generic,
                                      "entry": {"name": slot, "surface": None if generic else look}}
     return clean
 
