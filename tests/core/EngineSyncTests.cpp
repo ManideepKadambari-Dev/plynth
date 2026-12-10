@@ -26,6 +26,17 @@ std::string hashOf(char digit)
     return std::string(40, digit);
 }
 
+// A mesh result with a name and a hash; the fields in between keep their defaults.
+ExportMeshOutput meshOut(const std::string& name, int slots, long long triangles, const std::string& hash)
+{
+    ExportMeshOutput mesh;
+    mesh.name = name;
+    mesh.slotCount = slots;
+    mesh.triangles = triangles;
+    mesh.hash = hash;
+    return mesh;
+}
+
 // A materials file with the two entries the tests change.
 void writeMaterials(const fs::path& file, double red)
 {
@@ -45,16 +56,16 @@ ExportReport makeReport(const fs::path& folder)
     ExportFileOutput walls;
     walls.group = "structure";
     walls.file = "Flat_Walls.fbx";
-    walls.meshes = {ExportMeshOutput{"SM_Flat_Walls_f1", 2, 100, false, hashOf('1')}, ExportMeshOutput{"SM_Flat_Walls_f2", 2, 100, false, hashOf('2')}};
+    walls.meshes = {meshOut("SM_Flat_Walls_f1", 2, 100, hashOf('1')), meshOut("SM_Flat_Walls_f2", 2, 100, hashOf('2'))};
     ExportFileOutput parts;
     parts.group = "structure";
     parts.file = "Flat_Parts.fbx";
     parts.role = "parts";
-    parts.meshes = {ExportMeshOutput{"SM_Flat_Door_ab12cd", 1, 10, false, hashOf('3')}};
+    parts.meshes = {meshOut("SM_Flat_Door_ab12cd", 1, 10, hashOf('3'))};
     ExportFileOutput furniture;
     furniture.group = "furniture_r1";
     furniture.file = "Flat_Furniture.fbx";
-    furniture.meshes = {ExportMeshOutput{"SM_Flat_Furniture", 1, 10, false, hashOf('4')}};
+    furniture.meshes = {meshOut("SM_Flat_Furniture", 1, 10, hashOf('4'))};
     report.fileOutputs = {walls, parts, furniture};
     ExportTextureOutput texture;
     texture.file = "T_brick_C.png";
@@ -235,7 +246,7 @@ TEST_CASE("the next record keeps what a partial send did not deliver", "[core][l
     report.fileOutputs[1].meshes.clear();
     ExportFileOutput extra;
     extra.group = "furniture_r2";
-    extra.meshes = {ExportMeshOutput{"SM_Flat_Chair", 1, 10, false, hashOf('c')}};
+    extra.meshes = {meshOut("SM_Flat_Chair", 1, 10, hashOf('c'))};
     report.fileOutputs.push_back(extra);
     const std::map<std::string, std::string> third = nextSentRecord(exportFingerprints(report), next, EngineSendSet{true, true, false});
     CHECK(third.count("mesh/SM_Flat_Door_ab12cd") == 0);

@@ -101,7 +101,7 @@ nlohmann::json asVersion3(nlohmann::json job)
     job["version"] = 3;
     job["grouped"] = false;
     job["send"] = "all";
-    for (const char* key : {"action", "blueprint", "assembly_file", "world"}) job.erase(key);
+    for (const char* key : {"action", "blueprint", "assembly_file", "world", "changed", "looks", "export_choices", "remove"}) job.erase(key);
     if (job["kit"].is_object()) job["kit"].erase("content_path");
     if (job["checks"].is_object()) job["checks"].erase("perf");
     return job;
@@ -289,6 +289,8 @@ TEST_CASE("the version 1 job schema is kept for older fixtures", "[core][link][u
     JobFixture f;
     nlohmann::json old = asVersion3(f.job());
     old["version"] = 1;
+    old.erase("reuse");
+    old.erase("quality");
     old.erase("send");
     old.erase("library");
     old.erase("parts");
@@ -311,6 +313,7 @@ TEST_CASE("a version 2 Unreal job still fits its own schema and not the current 
     JobFixture f;
     nlohmann::json old = asVersion3(f.job());
     old["version"] = 2;
+    old.erase("reuse");
     old.erase("send");
     old.erase("library");
     old.erase("parts");

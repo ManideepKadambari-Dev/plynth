@@ -395,7 +395,7 @@ TEST_CASE("link unreal set stores the variation of the Blueprint and of placed c
     CHECK(farOn.answer.at("result").at("settings").at("fake_interiors") == true);
     REQUIRE(flat.link({"set", "--far-glass", "85.5"}).exitCode == kExitOk);
     fs::create_directories(flat.sample.folder / "rooms");
-    const auto folder = flat.link({"set", "--interiors-folder", (flat.sample.folder / "rooms").string()});
+    const auto folder = flat.link({"set", "--interiors-folder", utf8(flat.sample.folder / "rooms")});
     REQUIRE(folder.exitCode == kExitOk);
     CHECK_FALSE(folder.answer.at("result").at("settings").at("interiors_folder").is_null());
 
@@ -416,7 +416,7 @@ TEST_CASE("link unreal set stores the variation of the Blueprint and of placed c
     CHECK(flat.link({"set", "--far-glass", "-3"}).exitCode == kExitBadArguments);
     CHECK(flat.link({"set", "--copy", "Villa 2"}).exitCode == kExitBadArguments);
     CHECK(flat.link({"set", "--fake-interiors", "maybe"}).exitCode != kExitOk);
-    const auto nowhere = flat.link({"set", "--interiors-folder", (flat.sample.folder / "nowhere").string()});
+    const auto nowhere = flat.link({"set", "--interiors-folder", utf8(flat.sample.folder / "nowhere")});
     CHECK(nowhere.exitCode != kExitOk);
     CHECK(errorCode(nowhere) == "not_found");
     const auto unknown = flat.link({"set", "--copy-clear", "Villa 9"});
@@ -692,7 +692,7 @@ TEST_CASE("link unreal sync needs a send first, then sends the stored parts and 
     const auto& report = synced.answer.at("result");
     requireSchema("link-report.schema.json", report);
     CHECK(flat.script.job().at("send") == nlohmann::json{{"shell", true}, {"openings", false}, {"props", true}});
-    const auto& changed = flat.script.job().at("changed");
+    const nlohmann::json changed = flat.script.job().at("changed");
     CHECK(changed.at("everything") == false);
     REQUIRE_FALSE(changed.at("meshes").empty());
     for (const auto& [name, flag] : changed.at("meshes").items()) {
