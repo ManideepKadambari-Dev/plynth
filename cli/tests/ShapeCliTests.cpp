@@ -243,7 +243,7 @@ TEST_CASE("deleting a wall with the wall remove command also removes its decals"
     drawHouse(sample);
     REQUIRE(sample.run({"decal", "add", "--decal", "stain", "--wall", "w2", "--side", "left", "--x", "5", "--y", "5"}).exitCode ==
             kExitOk);
-    REQUIRE(sample.run({"wall", "remove", "w2"}).exitCode == kExitOk);
+    REQUIRE(sample.run({"wall", "remove", "w2", "--cascade"}).exitCode == kExitOk);
     CHECK(sample.run({"decal", "list"}).answer.at("result").at("decals").empty());
 }
 
