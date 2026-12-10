@@ -534,7 +534,9 @@
                   },
                   "translucent_slots": { "description": "Shared and part slot names whose material is translucent.", "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" } },
                   "lighten": { "description": "Issue 182. false turns the lossless cuts off, for comparison tests only. Written only when false.", "const": false },
-                  "share_repeats": { "description": "Issue 182. false writes every repeated placement as its own mesh, for comparison tests only. Written only when false.", "const": false }
+                  "share_repeats": { "description": "Issue 182. false writes every repeated placement as its own mesh, for comparison tests only. Written only when false.", "const": false },
+                  "split_interior": { "description": "Issue 123. Every mesh of the building is cut into the faces that look into rooms and the rest, and an engine profile joins the two apart. Written only when true.", "const": true },
+                  "exterior_only": { "description": "Issue 256. Also write <Stem>_Exterior, the outside faces of the building with every opening closed by a back plane. Written only when true.", "const": true }
                 }
               },
               "cache": {

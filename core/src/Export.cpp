@@ -271,8 +271,8 @@ long long exportedBytes(const ExportReport& report, const fs::path& exportDir)
     std::error_code ec;
     std::set<fs::path> files(report.files.begin(), report.files.end());
     for (const fs::path& file : {report.kit.file, report.kit.layoutFile, report.materialsFile, report.instancesFile,
-                                 report.instancesData, report.partsData, report.assemblyFile, report.gameplay.file, report.licenses.jsonFile,
-                                 report.licenses.textFile}) {
+                                 report.instancesData, report.partsData, report.assemblyFile, report.exteriorFile, report.exteriorData,
+                                 report.gameplay.file, report.licenses.jsonFile, report.licenses.textFile}) {
         if (!file.empty()) files.insert(file);
     }
     std::error_code exportWalk;
@@ -447,6 +447,11 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.instancesData = previous.report.instancesData;
                 report.partsData = previous.report.partsData;
                 report.assemblyFile = previous.report.assemblyFile;
+                report.exteriorFile = previous.report.exteriorFile;
+                report.exteriorData = previous.report.exteriorData;
+                report.exteriorTriangles = previous.report.exteriorTriangles;
+                report.exteriorBackPlanes = previous.report.exteriorBackPlanes;
+                report.interiorSplit = previous.report.interiorSplit;
                 report.partsPlacements = previous.report.partsPlacements;
                 report.partsAssets = previous.report.partsAssets;
             }
@@ -757,6 +762,17 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
 
+    // The outside only version comes in a file and a data file of its own.
+    if (out.exterior) {
+        for (const std::string& name : {out.exterior->file, out.exterior->data}) {
+            if (!fs::is_regular_file(staging / pathFromUtf8(name), ec)) {
+                report.status = fail(ErrorCode::BlenderFailed, "Blender did not write " + name + ".\nThe log is in " + pathToUtf8(report.logFile));
+                finish(true);
+                return report;
+            }
+        }
+    }
+
     removeExportPrints(exportDir);
     // The last good export goes only now: the files its report lists, then the old textures. Only names inside
     // the export folder are touched.
@@ -767,7 +783,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
         for (const fs::path& old : {previous.report.kit.file, previous.report.kit.layoutFile, previous.report.materialsFile,
                                     previous.report.instancesFile, previous.report.instancesData, previous.report.partsData,
-                                    previous.report.assemblyFile}) {
+                                    previous.report.assemblyFile, previous.report.exteriorFile, previous.report.exteriorData}) {
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
         if (previous.report.budget.farOutput) fs::remove(exportDir / pathFromUtf8(previous.report.budget.farOutput->file).filename(), ec);
@@ -803,6 +819,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     std::vector<std::string> engineFiles;
     if (instancesWritten) engineFiles.insert(engineFiles.end(), {out.instances->file, instancesDataName});
     if (out.openings) engineFiles.insert(engineFiles.end(), {out.openings->file, out.openings->data});
+    if (out.exterior) engineFiles.insert(engineFiles.end(), {out.exterior->file, out.exterior->data});
     if (out.parts) engineFiles.push_back(out.parts->file);
     if (out.farOutput) engineFiles.push_back(out.farOutput->file);
     if (!engineFiles.empty()) {
@@ -835,6 +852,11 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.partsData = out.parts ? exportDir / pathFromUtf8(out.parts->file) : fs::path();
     report.partsPlacements = out.parts ? out.parts->placements : 0;
     report.partsAssets = out.parts ? out.parts->assets : std::vector<ExportPartsAsset>();
+    report.exteriorFile = out.exterior ? exportDir / pathFromUtf8(out.exterior->file) : fs::path();
+    report.exteriorData = out.exterior ? exportDir / pathFromUtf8(out.exterior->data) : fs::path();
+    report.exteriorTriangles = out.exterior ? out.exterior->triangles : 0;
+    report.exteriorBackPlanes = out.exterior ? out.exterior->backPlanes : 0;
+    report.interiorSplit = out.interiorSplit;
     report.kit.written = kitWritten;
     report.kit.file = kitWritten ? exportDir / pathFromUtf8(out.kit->file) : fs::path();
     report.kit.layoutFile = kitWritten ? exportDir / pathFromUtf8(layoutName) : fs::path();
@@ -986,6 +1008,7 @@ Json exportReportToJson(const ExportReport& report)
                 if (!mesh.hash.empty()) entry["hash"] = mesh.hash;
                 if (!mesh.slotNames.empty()) entry["slot_names"] = mesh.slotNames;
                 if (!mesh.collision.empty()) entry["collision"] = mesh.collision;
+                if (!mesh.zone.empty()) entry["zone"] = mesh.zone;
                 meshes.push_back(std::move(entry));
             }
             entry["meshes"] = std::move(meshes);
@@ -1066,6 +1089,16 @@ Json exportReportToJson(const ExportReport& report)
     json["instances_file"] = pathOrNull(report.instancesFile);
     json["instances_data"] = pathOrNull(report.instancesData);
     if (!report.assemblyFile.empty()) json["assembly_file"] = pathToUtf8(report.assemblyFile);
+    if (!report.exteriorFile.empty()) {
+        json["exterior"] = Json{{"file", pathToUtf8(report.exteriorFile)}, {"data", pathToUtf8(report.exteriorData)},
+                                {"triangles", report.exteriorTriangles}, {"back_planes", report.exteriorBackPlanes}};
+    }
+    if (report.interiorSplit) {
+        json["interior_split"] = Json{{"inside_triangles", report.interiorSplit->insideTriangles},
+                                      {"outside_triangles", report.interiorSplit->outsideTriangles},
+                                      {"split_objects", report.interiorSplit->splitObjects},
+                                      {"inside_openings", report.interiorSplit->insideOpenings}};
+    }
     if (!report.partsData.empty()) {
         Json assets = Json::array();
         for (const ExportPartsAsset& a : report.partsAssets) {
@@ -1216,6 +1249,7 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
                         }
                     }
                     if (meshes[k].contains("collision")) mesh.collision = text(meshes[k], "collision", at);
+                    if (meshes[k].contains("zone")) mesh.zone = text(meshes[k], "zone", at);
                     f.meshes.push_back(std::move(mesh));
                 }
             }
@@ -1343,6 +1377,27 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
         if (json.contains("assembly_file")) {
             const std::string path = optionalText(json, "assembly_file", "");
             if (!path.empty()) report.assemblyFile = pathFromUtf8(path);
+        }
+        if (json.contains("exterior") && json["exterior"].is_object()) {
+            const Json& exterior = json["exterior"];
+            const std::string path = text(exterior, "file", "/exterior");
+            if (!path.empty()) report.exteriorFile = pathFromUtf8(path);
+            const std::string data = text(exterior, "data", "/exterior");
+            if (!data.empty()) report.exteriorData = pathFromUtf8(data);
+            report.exteriorTriangles = whole(exterior, "triangles", "/exterior");
+            report.exteriorBackPlanes = whole(exterior, "back_planes", "/exterior");
+        }
+        if (json.contains("interior_split") && json["interior_split"].is_object()) {
+            const Json& split = json["interior_split"];
+            ExportInteriorSplit found;
+            found.insideTriangles = whole(split, "inside_triangles", "/interior_split");
+            found.outsideTriangles = whole(split, "outside_triangles", "/interior_split");
+            found.splitObjects = whole(split, "split_objects", "/interior_split");
+            for (const Json& id : array(split, "inside_openings", "/interior_split")) {
+                if (!id.is_string()) throw std::string("/interior_split/inside_openings");
+                found.insideOpenings.push_back(id.get<std::string>());
+            }
+            report.interiorSplit = std::move(found);
         }
         if (json.contains("parts") && json["parts"].is_object()) {
             const Json& parts = json["parts"];

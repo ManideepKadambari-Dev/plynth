@@ -776,6 +776,47 @@ void ExportPanel::addSheetSwitches(InspectorSection* section, const ExportPanelS
         "bake_wear", bakeWear_);
 }
 
+// Ticks or clears the box that puts the rooms in objects of their own for the next export.
+void ExportPanel::setSplitInterior(bool on)
+{
+    splitInterior_ = on;
+    if (splitInteriorBox_)
+        splitInteriorBox_->setChecked(on);
+}
+
+// Ticks or clears the box that also writes the outside only version for the next export.
+void ExportPanel::setExteriorOnly(bool on)
+{
+    exteriorOnly_ = on;
+    if (exteriorOnlyBox_)
+        exteriorOnlyBox_->setChecked(on);
+}
+
+// Adds the two boxes of the next plain export that set the rooms apart: the faces that look into rooms as objects of
+// their own, and an outside only version of the building. Both are off by default, and the building's own files are
+// the same either way.
+void ExportPanel::addZoneSwitches(InspectorSection* section)
+{
+    const Theme& t = Theme::instance();
+    auto* split = new QCheckBox(tr("Rooms as objects of their own"), section);
+    splitInteriorBox_ = split;
+    t.setText(split, TextRole::Body);
+    split->setChecked(splitInterior_);
+    split->setToolTip(tr("For the next export: cut every mesh into the faces that look into rooms and the rest, and write "
+                         "them as objects of their own (the rooms end in _Inside), so a game can hide the rooms while "
+                         "the player is outside. No triangle is lost"));
+    connect(split, &QCheckBox::clicked, this, [this](bool on) { splitInterior_ = on; });
+    section->addWide(split);
+    auto* outside = new QCheckBox(tr("Also write an outside only version"), section);
+    exteriorOnlyBox_ = outside;
+    t.setText(outside, TextRole::Body);
+    outside->setChecked(exteriorOnly_);
+    outside->setToolTip(tr("For the next export: also write <name>_Exterior, the outside faces of the building as one "
+                           "mesh with every window closed by a flat back, for buildings that are never entered"));
+    connect(outside, &QCheckBox::clicked, this, [this](bool on) { exteriorOnly_ = on; });
+    section->addWide(outside);
+}
+
 // Adds what the last export wrote as a license report, with its warnings in the warning colour.
 void ExportPanel::addLicensesReport(const plynth::ExportReport& report)
 {
@@ -975,6 +1016,8 @@ void ExportPanel::clearBody()
     licensesBox_ = nullptr;
     packOrmBox_ = nullptr;
     keepHiddenBox_ = nullptr;
+    splitInteriorBox_ = nullptr;
+    exteriorOnlyBox_ = nullptr;
     repairButton_ = nullptr;
     lockLine_ = nullptr;
 }
@@ -1258,8 +1301,10 @@ Card* ExportPanel::makePlainCard(const plynth::ExportReport* report, const Expor
     addPackOrmSwitch(options, state);
     addKeepHiddenFacesSwitch(options);
     addSheetSwitches(options, state);
+    addZoneSwitches(options);
     options->setAdvanced(true);
-    if (state.licensesEnabled || packOrm_ || keepHiddenFaces_ || atlas_ || trimSheets_ || bakeWear_ || !licensesError_.isEmpty())
+    if (state.licensesEnabled || packOrm_ || keepHiddenFaces_ || atlas_ || trimSheets_ || bakeWear_ || splitInterior_ || exteriorOnly_ ||
+        !licensesError_.isEmpty())
         options->setFolded(false);
     body->addWidget(options);
 

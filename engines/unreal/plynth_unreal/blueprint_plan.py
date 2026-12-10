@@ -14,7 +14,13 @@ GROUP_PREFIX = "PlynthGroup:"
 # The component kinds and the send groups of the assembly file (plan 1.5).
 KINDS = ("mesh", "instanced", "child", "light", "spline", "marker")
 LIGHTS = ("point", "spot", "rect")
-GROUPS = ("shell", "openings", "props")
+# shell_inside and shell_outside (issue 123) are the shell split by the rooms' side; exterior (issue 256) is the mesh of
+# the outside only version. All three are sent with the shell.
+GROUPS = ("shell", "shell_inside", "shell_outside", "openings", "props", "exterior")
+SEND_GROUPS = ("shell", "openings", "props")
+EXTERIOR_BLUEPRINT = "Exterior"
+OUTSIDE_TAG = "Plynth.Outside"
+INSIDE_TAG = "Plynth.Inside"
 
 # The name of the scene component every Plynth component hangs from.
 ROOT = "Root"
@@ -26,6 +32,38 @@ DIGITS = 4
 # Returns the name of the Blueprint of a building.
 def blueprint_name(building):
     return "BP_" + building
+
+
+# Returns the name of the Blueprint of a building's outside only version.
+def exterior_blueprint_name(building):
+    return "BP_%s_%s" % (building, EXTERIOR_BLUEPRINT)
+
+
+# Returns the send group (shell, openings or props) a component group is sent with.
+def send_group(group):
+    if group == "exterior" or (group or "").startswith("shell"):
+        return "shell"
+    return group
+
+
+# Returns the components of the full building: everything but the outside only mesh.
+def full_specs(specs):
+    return [item for item in specs if item["group"] != "exterior"]
+
+
+# Returns the components of the outside only Blueprint: its own mesh, the doors and windows that are not in inside
+# walls, the parts made for the outside, and the footprint and front door markers.
+def exterior_specs(specs):
+    found = []
+    for item in specs:
+        tags = item["values"].get("tags", [])
+        if item["group"] == "exterior" or item["kind"] in ("spline", "marker"):
+            found.append(item)
+        elif item["group"] == "openings" and INSIDE_TAG not in tags:
+            found.append(item)
+        elif item["group"] == "props" and OUTSIDE_TAG in tags:
+            found.append(item)
+    return found if any(item["group"] == "exterior" for item in found) else []
 
 
 # Returns a component name made of letters, digits and underscores. A name too long for the engine keeps its start
@@ -143,7 +181,7 @@ def diff(existing, planned, groups):
     for name, found in sorted(existing.items()):
         if name.lower() in wanted or not found["made"] or name == ROOT:
             continue
-        if found["group"] in groups or found["group"] is None:
+        if send_group(found["group"]) in groups or found["group"] is None:
             plan["remove"].append(name)
         else:
             plan["keep"].append(name)

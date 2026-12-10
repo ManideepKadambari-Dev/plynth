@@ -102,6 +102,11 @@ def run(ctx):
                        ("bake_wear", ctx.state.get("wear_report"))):
         if found is not None:
             ctx.output.setdefault("sheets", {})[key] = found
+    # Issues 123 and 256: how the faces were told inside from outside, and the outside only version.
+    if ctx.state.get("zone_report"):
+        ctx.output["interior_split"] = ctx.state["zone_report"]
+    if written and ctx.state.get("exterior_output"):
+        ctx.output["exterior"] = ctx.state["exterior_output"]
     if written and ctx.state.get("no_collision"):
         ctx.output["no_collision"] = sorted(ctx.state["no_collision"])
     # Issue 182: the weight before and after the lossless cuts, and what the materials file needs to know of them.

@@ -126,6 +126,8 @@ void MainWindow::startExport(bool write, bool force)
     request.settings.shaping.atlas = exportPanel_->atlas();
     request.settings.shaping.trimSheet = exportPanel_->trimSheets();
     request.settings.shaping.bakeWear = exportPanel_->bakeWear();
+    request.settings.shaping.splitInterior = exportPanel_->splitInterior();
+    request.settings.shaping.exteriorOnly = exportPanel_->exteriorOnly();
     if (host_->hasLibrary())
         request.library = host_->paths();
     buildProgressText_ = tr("Starting");

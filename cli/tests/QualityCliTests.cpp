@@ -125,6 +125,42 @@ TEST_CASE("export removes hidden faces unless --keep-hidden-faces is given", "[c
     CHECK(errorCode(stray) == "bad_arguments");
 }
 
+TEST_CASE("export writes the outside only version and tells the faces apart only when asked", "[cli][export][zones]") {
+    QualitySettingsReset reset;
+    Sample sample("zones");
+    sample.drawRoomSquare();
+    const fs::path fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
+    REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
+    const fs::path reportFile = sample.folder / "export" / "export_report.json";
+
+    REQUIRE(sample.run({"export", "--blender", utf8(fake)}).exitCode == kExitOk);
+    auto report = nlohmann::json::parse(readFile(reportFile));
+    CHECK_FALSE(report.contains("exterior"));
+    CHECK_FALSE(report.contains("interior_split"));
+
+    const auto asked = sample.run({"export", "--split-interior", "--exterior-only", "--blender", utf8(fake)});
+    REQUIRE(asked.exitCode == kExitOk);
+    report = nlohmann::json::parse(readFile(reportFile));
+    CHECK(report.at("exterior").at("back_planes") == 3);
+    CHECK(report.at("exterior").at("triangles") == 90);
+    CHECK(report.at("interior_split").at("split_objects") == 2);
+    CHECK(report.at("interior_split").at("inside_openings") == nlohmann::json::array({"o2"}));
+    const fs::path exteriorFile = fs::path(report.at("exterior").at("file").get<std::string>());
+    CHECK(exteriorFile.filename().string().find("_Exterior.fbx") != std::string::npos);
+    CHECK(fs::is_regular_file(exteriorFile));
+
+    const auto again = sample.run({"export", "--blender", utf8(fake)});
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK_FALSE(nlohmann::json::parse(readFile(reportFile)).contains("exterior"));
+    CHECK_FALSE(fs::exists(exteriorFile));
+
+    const auto stray = sample.run({"export", "report", "--exterior-only"});
+    CHECK(stray.exitCode == kExitBadArguments);
+    CHECK(errorCode(stray) == "bad_arguments");
+    const auto strayZones = sample.run({"export", "report", "--split-interior"});
+    CHECK(strayZones.exitCode == kExitBadArguments);
+}
+
 TEST_CASE("export --pack-orm belongs to the export itself", "[cli][quality][orm]") {
     QualitySettingsReset reset;
     Sample sample("quality-pack");

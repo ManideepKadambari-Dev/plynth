@@ -818,7 +818,7 @@ TEST_CASE("stairs made of steps are one kit piece whichever way they point", "[k
     REQUIRE(pieces.size() == 1);
     CHECK(pieces[0]->count == 2);
     CHECK(pieces[0]->solids.size() == stair.steps.size());
-    CHECK(pieces[0]->slots == std::vector<std::string>{"S0"});
+    CHECK(pieces[0]->slotNames == std::vector<std::string>{"S0"});
     CHECK(pieces[0]->id.rfind("Stair_", 0) == 0);
     double top = 0.0;
     for (const StairStepBuild& step : stair.steps) top = std::max(top, step.top);
@@ -830,7 +830,7 @@ TEST_CASE("stairs made of steps are one kit piece whichever way they point", "[k
         CHECK(solid.height > solid.bottom);
     }
     for (const KitPlacement& at : kit.placements) {
-        if (at.piece == pieces[0]->id) CHECK(at.slots.size() == 1);
+        if (at.piece == pieces[0]->id) CHECK(at.slotNames.size() == 1);
     }
 }
 

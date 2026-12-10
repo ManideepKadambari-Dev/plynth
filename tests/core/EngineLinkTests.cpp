@@ -806,6 +806,39 @@ TEST_CASE("a sync sends the stored send set and a run's own set wins for that ru
     CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", true}});
 }
 
+TEST_CASE("the link's split and outside only switches reach the export and its job lists the outside only mesh", "[core][link][exterior]")
+{
+    LinkFixture f("link-exterior", 6971);
+    f.openEditor("Cottage");
+    requireOk(runEngineLink(f.request).status);
+    nlohmann::json sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
+    CHECK_FALSE(sent["shaping"].contains("split_interior"));
+    CHECK_FALSE(sent["shaping"].contains("exterior_only"));
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["meshes"].size() == 1);
+
+    ExportOptionsRead read = readExportOptions(f.projectFolder);
+    requireOk(read.status);
+    read.options.links[std::string(kUnrealLinkId)].splitInterior = true;
+    read.options.links[std::string(kUnrealLinkId)].exteriorVersion = true;
+    requireOk(writeExportOptions(f.projectFolder, read.options));
+    const EngineLinkReport report = runEngineLink(f.request);
+    requireOk(report.status);
+    sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
+    CHECK(sent["shaping"]["split_interior"] == true);
+    CHECK(sent["shaping"]["exterior_only"] == true);
+    CHECK(report.exported.exteriorFile.filename() == "Square_Exterior.fbx");
+
+    const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
+    INFO(schemaProblem("unreal-job.schema.json", job));
+    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+    REQUIRE(job["meshes"].size() == 2);
+    CHECK(job["meshes"][1]["group"] == "exterior");
+    CHECK(job["meshes"][1]["file"] == "Square_Exterior.fbx");
+    CHECK(job["meshes"][1]["assets"][0] == nlohmann::json{{"asset", "SM_Square_Exterior"}, {"translucent", false}});
+    CHECK(fs::is_regular_file(f.work() / "out" / "Square_Exterior.fbx"));
+    CHECK(fs::is_regular_file(f.work() / "out" / "Square_exterior.json"));
+}
+
 TEST_CASE("a send with nothing selected is refused before anything runs", "[core][link][send]")
 {
     LinkFixture f("link-send-none", 6953);

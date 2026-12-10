@@ -4,6 +4,7 @@
 
 MIRRORED_WORD = "Mirrored"
 GLASS_WORD = "Glass"
+INSIDE_WORD = "Inside"
 INSTANCE_KINDS = ("item", "door", "window", "dressing", "railing")
 HULL_KINDS = ("item", "dressing")
 
@@ -87,10 +88,12 @@ def part_name(base, number):
     return base if number <= 1 else "%s_%d" % (base, number)
 
 
-# Returns the name of a mesh of one floor: <group mesh>_<floor>, then _Glass for translucent faces, then the part
-# number when the slot limit cut it.
-def floor_mesh_name(group_mesh, floor_id, glass=False, number=1):
+# Returns the name of a mesh of one floor: <group mesh>_<floor>, then _Inside for the rooms' side of a split building,
+# then _Glass for translucent faces, then the part number when the slot limit cut it.
+def floor_mesh_name(group_mesh, floor_id, glass=False, number=1, inside=False):
     name = "%s_%s" % (group_mesh, floor_id) if floor_id else group_mesh
+    if inside:
+        name = "%s_%s" % (name, INSIDE_WORD)
     if glass:
         name = "%s_%s" % (name, GLASS_WORD)
     return part_name(name, number)

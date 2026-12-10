@@ -122,6 +122,33 @@ std::vector<std::string> kitPieces(const fs::path& layoutFile)
     return out;
 }
 
+// The job's mesh entry of the outside only version (issue 256), from the data file the worker wrote beside its file; null
+// when the export wrote none or its data cannot be read. Its group is "exterior".
+Json exteriorEntry(const ExportReport& exported, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
+{
+    if (exported.exteriorFile.empty() || exported.exteriorData.empty()) return Json(nullptr);
+    const std::string file = pathToUtf8(exported.exteriorFile.filename());
+    const std::string stem = pathToUtf8(exported.exteriorFile.stem());
+    if (lowered(pathToUtf8(exported.exteriorFile.extension())) != ".fbx" || !isAssetName(stem)) return Json(nullptr);
+    std::ifstream in(exported.exteriorData, std::ios::binary);
+    if (!in) return Json(nullptr);
+    const Json data = Json::parse(in, nullptr, false);
+    if (data.is_discarded() || !data.is_object() || !data.contains("meshes") || !data["meshes"].is_array()) return Json(nullptr);
+    if (!takenActors.insert(lowered(stem)).second) return Json(nullptr);
+    Json assets = Json::array();
+    for (const Json& mesh : data["meshes"]) {
+        if (!mesh.is_object() || !mesh.contains("name") || !mesh["name"].is_string()) continue;
+        const std::string name = mesh["name"].get<std::string>();
+        if (!isAssetName(name)) continue;
+        const std::string asset = assetName(name);
+        if (!takenAssets.insert(lowered(asset)).second) continue;
+        const bool translucent = mesh.contains("translucent") && mesh["translucent"].is_boolean() && mesh["translucent"].get<bool>();
+        assets.push_back(Json{{"asset", asset}, {"translucent", translucent}});
+    }
+    if (assets.empty()) return Json(nullptr);
+    return Json{{"group", "exterior"}, {"file", file}, {"actor", assetName(stem)}, {"assets", std::move(assets)}};
+}
+
 // The file name of an output inside the source folder, when it is there and has a plain name. Empty otherwise.
 std::string fileInside(const fs::path& file, const fs::path& folder)
 {
@@ -271,6 +298,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     std::set<std::string> takenAssets;
     std::set<std::string> takenActors;
     job["meshes"] = meshList(exported, source, false, takenAssets, takenActors);
+    if (Json exterior = exteriorEntry(exported, takenAssets, takenActors); !exterior.is_null()) job["meshes"].push_back(std::move(exterior));
 
     Json instances = nullptr;
     {

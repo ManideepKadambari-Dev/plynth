@@ -277,6 +277,12 @@ struct EngineLinkOptions {
     std::string lightClass;
     bool spatiallyLoaded = true;
     std::string hlodLayer;
+    // Also version 6 (issues 123 and 256), both off by default. splitInterior: the building's rooms are meshes of their own
+    // (ExportShaping::splitInterior) so the engine can hide them while the player is outside. exteriorVersion: also send
+    // BP_<Building>_Exterior, the outside only version (ExportShaping::exteriorOnly), for buildings the player never enters.
+    // File keys "split_interior" and "exterior_version", written only when on.
+    bool splitInterior = false;
+    bool exteriorVersion = false;
 
     bool operator==(const EngineLinkOptions&) const = default;
 };
@@ -293,8 +299,8 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // Version 5 adds "plain", the plain export's file format (issues 183 and 184). A version 4 file reads with the
 // defaults and is written as version 5.
 // Version 6 adds to links.unreal "send", "door_class", "window_class", "light_class", "spatially_loaded" and
-// "hlod_layer" (Unreal 2.0). A version 5 or older file reads with send all on, no classes, spatial loading on and
-// no HLOD layer, and is written as version 6.
+// "hlod_layer" (Unreal 2.0) and "split_interior" and "exterior_version" (issues 123 and 256). A version 5 or older file
+// reads with send all on, no classes, spatial loading on, no HLOD layer and both switches off, and is written as version 6.
 inline constexpr int kExportOptionsVersion = 6;
 
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".

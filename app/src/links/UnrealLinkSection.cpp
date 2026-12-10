@@ -550,8 +550,23 @@ void UnrealLinkSection::addSwitches()
                          tr("Write a vertex colour layer with occlusion, edge and thickness baked from the real shape of "
                             "the building, so materials can put dirt in real corners and wear on real edges"),
                          [this](bool on) { setSheetSwitch(plynth::ExportSheetSwitch::BakeWear, on); }));
+    more->addWide(addBox(more, tr("Rooms as meshes of their own"), options_.splitInterior,
+                         tr("Cut each floor into the faces that look into rooms and the rest, and send them as separate "
+                            "meshes (the rooms end in _Inside), so the engine can hide the rooms while the player is "
+                            "outside. Nothing is lost. Off by default"),
+                         [this](bool on) {
+                             saveLink([on](plynth::EngineLinkOptions& link) { link.splitInterior = on; });
+                         }));
+    more->addWide(addBox(more, tr("Also send an outside only version"), options_.exteriorVersion,
+                         tr("Also make BP_<building>_Exterior beside the building: one mesh of the outside faces with every "
+                            "window closed by a flat back, for buildings the player never enters. The full building is not "
+                            "changed. Off by default"),
+                         [this](bool on) {
+                             saveLink([on](plynth::EngineLinkOptions& link) { link.exteriorVersion = on; });
+                         }));
     more->setAdvanced(true);
-    if (options_.gameplay || options_.starterLevel || options_.atlas || options_.trimSheets || options_.bakeWear || options_.send != plynth::EngineSendSet{})
+    if (options_.gameplay || options_.starterLevel || options_.atlas || options_.trimSheets || options_.bakeWear || options_.send != plynth::EngineSendSet{} ||
+        options_.splitInterior || options_.exteriorVersion)
         more->setFolded(false);
     column_->addWidget(more);
 }

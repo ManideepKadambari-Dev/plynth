@@ -579,6 +579,8 @@ TEST_CASE("the version 6 link settings round trip, validate and are left out at 
     CHECK(EngineLinkOptions{}.send == EngineSendSet{});
     CHECK(EngineLinkOptions{}.spatiallyLoaded);
     CHECK(EngineLinkOptions{}.doorClass.empty());
+    CHECK_FALSE(EngineLinkOptions{}.splitInterior);
+    CHECK_FALSE(EngineLinkOptions{}.exteriorVersion);
 
     ExportOptions options;
     EngineLinkOptions& link = options.links[std::string(kUnrealLinkId)];
@@ -588,12 +590,16 @@ TEST_CASE("the version 6 link settings round trip, validate and are left out at 
     link.lightClass = "/Game/Gameplay/BP_MyLight";
     link.spatiallyLoaded = false;
     link.hlodLayer = "/Game/Plynth/HLOD_Plynth_Buildings";
+    link.splitInterior = true;
+    link.exteriorVersion = true;
     const Json json = exportOptionsToJson(options);
     CHECK(json["version"] == 6);
     CHECK(json["links"]["unreal"]["send"] == Json::array({"shell", "props"}));
     CHECK(json["links"]["unreal"]["door_class"] == "/Game/Gameplay/BP_MyDoor");
     CHECK(json["links"]["unreal"]["spatially_loaded"] == false);
     CHECK(json["links"]["unreal"]["hlod_layer"] == "/Game/Plynth/HLOD_Plynth_Buildings");
+    CHECK(json["links"]["unreal"]["split_interior"] == true);
+    CHECK(json["links"]["unreal"]["exterior_version"] == true);
     CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
     const ExportOptionsRead back = exportOptionsFromJson(json);
     REQUIRE(back.status.ok());
@@ -607,6 +613,8 @@ TEST_CASE("the version 6 link settings round trip, validate and are left out at 
     CHECK_FALSE(smallJson["links"]["unreal"].contains("door_class"));
     CHECK_FALSE(smallJson["links"]["unreal"].contains("spatially_loaded"));
     CHECK_FALSE(smallJson["links"]["unreal"].contains("hlod_layer"));
+    CHECK_FALSE(smallJson["links"]["unreal"].contains("split_interior"));
+    CHECK_FALSE(smallJson["links"]["unreal"].contains("exterior_version"));
     CHECK(schemaProblem("export-options.schema.json", plain(smallJson)).empty());
 
     // A link at its defaults still leaves no entry.
@@ -629,6 +637,8 @@ TEST_CASE("bad version 6 link settings are refused with the field named", "[core
     CHECK(where(R"({"light_class": "/Game/My Light"})") == "/links/unreal/light_class");
     CHECK(where(R"({"spatially_loaded": "yes"})") == "/links/unreal/spatially_loaded");
     CHECK(where(R"({"hlod_layer": "HLOD"})") == "/links/unreal/hlod_layer");
+    CHECK(where(R"({"split_interior": "yes"})") == "/links/unreal/split_interior");
+    CHECK(where(R"({"exterior_version": 1})") == "/links/unreal/exterior_version");
     CHECK(where(R"({"colour": 1})") == "/links/unreal/colour");
     CHECK_FALSE(schemaProblem("export-options.schema.json",
                               nlohmann::json::parse(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"send": []}}})")).empty());
@@ -645,6 +655,8 @@ TEST_CASE("a version 5 options file reads with send all on and no classes and is
     CHECK(link.lightClass.empty());
     CHECK(link.spatiallyLoaded);
     CHECK(link.hlodLayer.empty());
+    CHECK_FALSE(link.splitInterior);
+    CHECK_FALSE(link.exteriorVersion);
     CHECK_FALSE(link.packMaterials);
     CHECK_FALSE(link.kit);
     const Json written = exportOptionsToJson(old.options);

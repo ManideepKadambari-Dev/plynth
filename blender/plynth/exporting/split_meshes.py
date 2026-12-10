@@ -153,12 +153,15 @@ def cut_slots(obj, limit, namer):
 # Describes one mesh object for the output: its name, the slots it has, its triangles and whether a slot of it is
 # translucent. With covered, the names of the meshes that have collision meshes, it also gives what an engine needs to
 # tell meshes apart (Unreal 2.0): the hash of the mesh data, its slot names in slot order and its collision word, the one
-# a part model keeps in plynth_collision_kind or "ucx" for a mesh with collision meshes, else "none".
+# a part model keeps in plynth_collision_kind or "ucx" for a mesh with collision meshes, else "none". A mesh of a
+# building with the inside apart also says its zone, "inside" or "outside".
 def mesh_summary(obj, translucent, covered=None):
     obj.data.calc_loop_triangles()
     slots = sorted({m.name for m in obj.data.materials if m is not None})
     found = {"name": obj.name, "slots": len(slots), "triangles": len(obj.data.loop_triangles),
              "translucent": any(name in translucent for name in slots)}
+    if obj.get("plynth_zone") in ("inside", "outside"):
+        found["zone"] = obj["plynth_zone"]
     if covered is not None:
         found["hash"] = mesh_hash.object_hash(obj)
         found["slot_names"] = [m.name if m is not None else "" for m in obj.data.materials]

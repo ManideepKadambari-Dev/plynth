@@ -381,6 +381,64 @@ TEST_CASE("readExportResult reads the file of the moving pieces", "[core][export
     REQUIRE(readExportResult(result, "export-00000001").header.status.code == ErrorCode::BadFile);
 }
 
+TEST_CASE("readExportResult reads the outside only version, the split counts and the zone of a mesh", "[core][export]") {
+    Json result = readData("result-valid.json");
+    REQUIRE_FALSE(readExportResult(result, "export-00000001").exterior.has_value());
+    REQUIRE_FALSE(readExportResult(result, "export-00000001").interiorSplit.has_value());
+    result["output"]["exterior"] = Json{{"file", "Flat_Exterior.fbx"}, {"data", "Flat_exterior.json"}, {"meshes", 2}, {"triangles", 900}, {"back_planes", 7}};
+    result["output"]["interior_split"] = Json{{"inside_faces", 40}, {"outside_faces", 100}, {"inside_triangles", 70}, {"outside_triangles", 200},
+                                              {"split_objects", 3}, {"inside_openings", Json::array({"o2", "o5"})}};
+    result["output"]["files"][0]["meshes"] = Json::array({Json{{"name", "SM_Flat_f1"}, {"slots", 2}, {"triangles", 900}, {"translucent", false}, {"zone", "outside"}},
+                                                          Json{{"name", "SM_Flat_f1_Inside"}, {"slots", 1}, {"triangles", 70}, {"translucent", false}, {"zone", "inside"}}});
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
+    requireOk(out.header.status);
+    REQUIRE(out.exterior.has_value());
+    REQUIRE(*out.exterior == ExportExteriorOutput{"Flat_Exterior.fbx", "Flat_exterior.json", 2, 900, 7});
+    REQUIRE(out.interiorSplit.has_value());
+    CHECK(out.interiorSplit->insideFaces == 40);
+    CHECK(out.interiorSplit->outsideTriangles == 200);
+    CHECK(out.interiorSplit->splitObjects == 3);
+    CHECK(out.interiorSplit->insideOpenings == std::vector<std::string>{"o2", "o5"});
+    CHECK(out.files[0].meshes[0].zone == "outside");
+    CHECK(out.files[0].meshes[1].zone == "inside");
+
+    Json badZone = result;
+    badZone["output"]["files"][0]["meshes"][0]["zone"] = "attic";
+    CHECK_FALSE(resultProblem(badZone).empty());
+    CHECK(readExportResult(badZone, "export-00000001").header.status.code == ErrorCode::BadFile);
+    Json folder = result;
+    folder["output"]["exterior"]["file"] = "sub/Flat_Exterior.fbx";
+    CHECK(readExportResult(folder, "export-00000001").header.status.code == ErrorCode::BadFile);
+    Json none = result;
+    none["output"]["exterior"] = nullptr;
+    CHECK_FALSE(readExportResult(none, "export-00000001").exterior.has_value());
+}
+
+TEST_CASE("a job carries the split and the outside only switches only when they are on", "[core][export][schema]") {
+    TempDir tmp("exportjob-zones");
+    Project project = squareProjectWithWalls();
+    project.settings.name = "Flat";
+    ExportGroup group;
+    group.id = "building";
+    group.file = "Flat.fbx";
+    ExportSettings settings;
+    const Json plain = makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
+                                     tmp.path() / "r.json");
+    REQUIRE_FALSE(plain["params"]["shaping"].contains("split_interior"));
+    REQUIRE_FALSE(plain["params"]["shaping"].contains("exterior_only"));
+
+    settings.shaping.splitInterior = true;
+    settings.shaping.exteriorOnly = true;
+    const Json job = makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
+                                   tmp.path() / "r.json");
+    INFO(jobProblem(job));
+    REQUIRE(jobProblem(job).empty());
+    REQUIRE(job["params"]["shaping"]["split_interior"] == true);
+    REQUIRE(job["params"]["shaping"]["exterior_only"] == true);
+}
+
 TEST_CASE("readBuiltMaterials reads the tile size and makeExportJob prefers it", "[core][export]") {
     TempDir tmp("exportjob-tile");
     fs::create_directories(tmp.path() / "build");

@@ -15,7 +15,7 @@ def built(ctx):
 
 # Returns the planned components of the kinds given, of the groups this send carries.
 def planned(ctx, kinds):
-    return [item for item in getattr(ctx, "components", []) if item["kind"] in kinds and item["group"] in ctx.groups]
+    return [item for item in getattr(ctx, "components", []) if item["kind"] in kinds and bp.send_group(item["group"]) in ctx.groups]
 
 
 # Returns the planned components the Blueprint lacks or holds in another form than planned, by name.
@@ -41,7 +41,7 @@ def run(ctx):
     name = bp.blueprint_name(ctx.building)
     if found is None:
         return "fail", "The Blueprint %s is missing." % name
-    problems = differences(ctx, found, [item for item in ctx.components if item["group"] in ctx.groups])
+    problems = differences(ctx, found, [item for item in ctx.components if bp.send_group(item["group"]) in ctx.groups])
     users = [key for key, template in found.items()
              if not bp.read_tags(ue.try_get(template, "component_tags", []))["made"]]
     copies = len(steps.placed_copies(ctx))
