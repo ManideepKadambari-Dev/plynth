@@ -233,8 +233,8 @@ class ShellRenderTests(ShellBase):
     def render(self, label, shell_type, openings, **kwargs):
         self.make(shell_type, openings, **kwargs)
         self.prepare()
-        self.shoot(label + "_front", (5.0, -3.0, 2.8), (5.0, -12.0, 1.8), 32)
-        self.shoot(label + "_side", (-3.0, -12.0, 4.5), (5.0, -12.0, 1.8), 30)
+        self.shoot(label + "_front", (5.0, 3.0, 3.0), (5.0, -12.0, 1.8), 30)
+        self.shoot(label + "_side", (-9.0, -4.0, 4.0), (5.0, -12.0, 1.8), 30)
         self.shoot(label + "_above", (5.0, -12.0, 16.0), (5.0, -12.0, 0.0), 40)
 
     def test_render_dome(self):

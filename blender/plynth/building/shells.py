@@ -59,8 +59,8 @@ def make_shell(ctx, part, collection):
     panes = []
     try:
         for opening in recipe["openings"]:
-            panes += cut_opening(ctx, obj, recipe, opening)
-        finish(ctx, obj, recipe, kind, panes)
+            panes += cut_opening(ctx, obj, recipe, opening, temporary[FRAME])
+        finish(ctx, obj, recipe, kind, panes, temporary)
     finally:
         for material in temporary:
             if material.users == 0:
@@ -92,7 +92,7 @@ def cutter_outline(opening):
 
 # Cuts one opening: a prism through the shell with its sides in the frame slot, then returns the pane of a window as
 # (opening, middle) so finish can add it.
-def cut_opening(ctx, obj, recipe, opening):
+def cut_opening(ctx, obj, recipe, opening, frame_material):
     place = placer(recipe, opening)
     reach = max(_frame.radius_at(recipe, k * _frame.TAU / 72) for k in range(72)) * 2.0 + 2.0
     pane = None
@@ -103,6 +103,9 @@ def cut_opening(ctx, obj, recipe, opening):
         meshes.add_prism_uv(bm, cutter_outline(opening), [], 0.0, reach, place, FRAME)
         cutter_mesh = bpy.data.meshes.new("plynth_shell_cutter")
         bm.to_mesh(cutter_mesh)
+        cutter_mesh.materials.append(frame_material)
+        for polygon in cutter_mesh.polygons:
+            polygon.material_index = 0
     finally:
         bm.free()
     cutter = bpy.data.objects.new("plynth_shell_cutter", cutter_mesh)
@@ -113,7 +116,7 @@ def cut_opening(ctx, obj, recipe, opening):
         modifier.solver = "EXACT"
         modifier.object = cutter
         try:
-            modifier.material_mode = "INDEX"
+            modifier.material_mode = "TRANSFER"
         except (AttributeError, TypeError):
             pass
         meshes.apply_modifier(obj, modifier)
@@ -151,12 +154,16 @@ def pane_middle(obj, recipe, opening):
 
 
 # Sets the final slots, the UVs, the panes and the smooth shading, and swaps the temporary materials for the recipe's.
-def finish(ctx, obj, recipe, kind, panes):
+def finish(ctx, obj, recipe, kind, panes, temporary):
     slots = recipe["slots"]
     names = [slots.get(role) or slots["edge"] for role in ROLES]
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     try:
+        roles = {material.name: index for index, material in enumerate(temporary)}
+        slots_now = [roles.get(material.name, EDGE) if material else EDGE for material in obj.data.materials]
+        for face in bm.faces:
+            face.material_index = slots_now[face.material_index] if face.material_index < len(slots_now) else EDGE
         for opening, middle in panes:
             if middle is not None:
                 add_pane(bm, recipe, opening, middle)
