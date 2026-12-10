@@ -289,6 +289,12 @@ Json wallEntry(const Floor& floor, const Wall& wall) {
         curtain["panel_asset"] = grid.panelAsset ? Json(grid.panelAsset->id) : Json(nullptr);
         entry["curtain"] = std::move(curtain);
     }
+    if (wall.lean != 0.0) {
+        entry["lean"] = wall.lean;
+    }
+    if (wall.batter != 0.0) {
+        entry["batter"] = wall.batter;
+    }
     addWallFinishEntry(wall, entry);
     entry["rooms"] = std::move(rooms);
     entry["openings"] = std::move(onWall);
@@ -371,6 +377,15 @@ Json openingEntry(const Floor& floor, const Opening& opening) {
     if (opening.cornerPostAsset) {
         entry["corner_post_asset"] = opening.cornerPostAsset->id;
     }
+    if (opening.jali) {
+        Json jali = Json::object();
+        jali["pattern"] = opening.jali->pattern;
+        jali["image"] = opening.jali->image ? Json(*opening.jali->image) : Json(nullptr);
+        jali["thickness"] = opening.jali->thickness;
+        jali["depth"] = opening.jali->depth;
+        jali["asset"] = opening.jali->asset ? Json(opening.jali->asset->id) : Json(nullptr);
+        entry["jali"] = std::move(jali);
+    }
     return entry;
 }
 
@@ -402,6 +417,9 @@ Json floorEntry(const Plan& plan, const Floor& floor) {
     }
     entry["stairs"] = std::move(stairs);
     entry["roof_sections"] = roofAreasOf(plan, floor.id).size();
+    if (!floor.stepsAtDoors) {
+        entry["steps_at_doors"] = false;
+    }
     return entry;
 }
 
