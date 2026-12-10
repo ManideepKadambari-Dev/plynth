@@ -2,7 +2,6 @@
 #include "SampleProject.h"
 #include "SettingsGuard.h"
 
-#include <plynth/core/ExportGroups.h>
 #include <plynth/core/LicenseReport.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -156,7 +155,7 @@ TEST_CASE("export licenses shows and changes the switch and prints the report of
     CHECK(on.answer.at("command") == "export licenses on");
     CHECK(on.answer.at("result").at("enabled") == true);
     const auto options = nlohmann::json::parse(readFile(sample.folder / "export-options.json"));
-    CHECK(options.at("version") == plynth::kExportOptionsVersion);
+    CHECK(options.at("version") == 5);
     CHECK(options.at("licenses").at("enabled") == true);
     CHECK_FALSE(on.answer.at("result").contains("note"));
 
