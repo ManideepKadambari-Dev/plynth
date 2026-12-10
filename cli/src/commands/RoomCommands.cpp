@@ -210,6 +210,18 @@ Json roomEntry(const Floor& floor, const Room& room) {
     entry["area"] = roundedArea(shape.area);
     entry["label"] = std::move(label);
     entry["dressing"] = room.dressing;
+    if (room.levelOffset != 0.0) {
+        entry["level_offset"] = room.levelOffset;
+    }
+    if (room.ceilingHeight) {
+        entry["ceiling_height"] = *room.ceilingHeight;
+    }
+    if (!room.galleryRailing) {
+        entry["gallery_railing"] = false;
+    }
+    if (room.galleryRailingStyle) {
+        entry["gallery_railing_style"] = *room.galleryRailingStyle;
+    }
     return entry;
 }
 

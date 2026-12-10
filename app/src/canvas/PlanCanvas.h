@@ -28,6 +28,7 @@ struct OverlayWall {
     QString id;
     QPainterPath band;
     QPainterPath outline;
+    QPainterPath top; // where the top of a leaning or battered wall lies, drawn dashed; empty for an upright wall
 };
 
 // One opening of the overlay, in scene units. The footprint is the cut through the wall band. A door has
@@ -66,6 +67,7 @@ struct OverlayRoom {
 struct OverlayItem {
     QString id;
     QPolygonF footprint;
+    QPolygonF outline; // the outline seen from above when the item is tilted (itemTiltedOutline); empty when upright
     QPointF front;
     QString label;   // the asset or generator name, "Missing asset", "Missing generator" or "Needs <add-on>"
     QString detail;  // the id of a missing asset or generator, or the name of a generator that needs an add-on, in mono
@@ -195,6 +197,38 @@ struct OverlaySlatScreen {
     QString tip;
 };
 
+// One decal of the shown floor, in scene units: its footprint on the plan, a thin strip on the wall face for a wall decal
+// and the turned rectangle for a floor or ceiling decal. ceiling marks one on the ceiling, drawn dashed.
+struct OverlayDecal {
+    QString id;
+    QPolygonF shape;
+    bool wall = false;
+    bool ceiling = false;
+    bool problem = false;
+};
+
+// An opening of a shell as the canvas draws it, in scene units: span is the stretch of the outline it cuts, inward the
+// unit direction from the outline toward the shell's centre, and kind 0 for a door, 1 for a window and 2 for a plain
+// hole. leftOut is true when the build leaves it out.
+struct OverlayShellOpening {
+    QString id;
+    int kind = 0;
+    QLineF span;
+    QPointF inward;
+    bool leftOut = false;
+};
+
+// One shell building of the shown floor, in scene units: the outline of its foot, its centre, its openings, and a
+// tooltip with its type and size and what is wrong with it.
+struct OverlayShell {
+    QString id;
+    QPolygonF outline;
+    QPointF centre;
+    QVector<OverlayShellOpening> openings;
+    bool problem = false;
+    QString tip;
+};
+
 // One pergola of the shown floor, in scene units: its outline, the places of its posts, the centre lines of its rafters,
 // and a tooltip with its size and what is wrong with it.
 struct OverlayPergola {
@@ -302,6 +336,10 @@ struct OverlayData {
     QVector<OverlayRoom> rooms;
     // Where the plan image sits, in scene units: the floor's image offset times the scale.
     QPointF imageOffset;
+    // True for a floor without a plan image: the canvas shows a blank sheet of blankSheetRect, in scene units.
+    bool blankSheet = false;
+    QRectF blankSheetRect;
+    double blankGridStep = 0.0;
     // The walls of the floor below, drawn faint under everything else. Not selectable.
     QPainterPath below;
     // The stairs of the shown floor, and the ones that arrive on it from the floor below (locked, not selectable).
@@ -316,6 +354,10 @@ struct OverlayData {
     // Where the floor above reaches past the shown floor, drawn as a dashed outline. Not selectable.
     QPainterPath overhang;
     QString overhangTip;
+    // The openings that double height rooms of the floor below make in the shown floor, drawn as a dashed outline with a
+    // light hatch. Not selectable.
+    QPainterPath gallery;
+    QString galleryTip;
     // The light strips of the shown floor only.
     QVector<OverlayLightStrip> lightStrips;
     // The decks of the shown floor, drawn under the rooms and walls with a board hatch and their id.
@@ -328,6 +370,10 @@ struct OverlayData {
     QVector<OverlayDormer> dormers;
     // The slat screens of the shown floor.
     QVector<OverlaySlatScreen> slatScreens;
+    // The decals of the shown floor.
+    QVector<OverlayDecal> decals;
+    // The shell buildings of the shown floor.
+    QVector<OverlayShell> shells;
     // The pergolas of the shown floor.
     QVector<OverlayPergola> pergolas;
     // The columns of the shown floor.
@@ -415,6 +461,9 @@ public:
     void setImage(const QImage& image);
     void clearImage();
     bool hasImage() const { return pixmapItem_ != nullptr; }
+    // True when there is a sheet to draw on: a plan image or a blank sheet.
+    bool hasSheet() const { return pixmapItem_ != nullptr || blankSheet_; }
+    void setBlankSheet(const QRectF& rect, double gridStep);
     void setEmptyText(const QString& text);
     static QString defaultEmptyText();
     void setDimmed(bool dimmed);
@@ -442,6 +491,10 @@ public:
     QString dormerAt(const QPointF& scene) const;
     // The id of the slat screen of the shown floor whose footprint is under a scene point, or an empty string.
     QString slatScreenAt(const QPointF& scene) const;
+    // The id of the shell of the shown floor whose outline edge lies under a scene point, or an empty string.
+    QString shellEdgeAt(const QPointF& scene) const;
+    // The id of the shell of the shown floor whose outline holds a scene point or has its edge there, or an empty string.
+    QString shellAt(const QPointF& scene) const;
     // The id of the pergola of the shown floor whose outline edge or post lies under a scene point, or an empty string.
     QString pergolaAt(const QPointF& scene) const;
     // The id of the column whose foot holds a scene point, within a few pixels. Empty for none.
@@ -554,6 +607,7 @@ private:
     void paintProblems(QPainter* painter);
     void paintLights(QPainter* painter);
     void paintOverhang(QPainter* painter);
+    void paintGalleryOpening(QPainter* painter);
     void paintCanopies(QPainter* painter);
     void paintCanopyMarks(QPainter* painter);
     void paintLightStrips(QPainter* painter);
@@ -562,6 +616,8 @@ private:
     void paintDeckLabels(QPainter* painter);
     void paintRailings(QPainter* painter);
     void paintSlatScreens(QPainter* painter);
+    void paintDecals(QPainter* painter);
+    void paintShells(QPainter* painter);
     void paintPergolas(QPainter* painter);
     void paintColumns(QPainter* painter);
     void paintAwnings(QPainter* painter);
@@ -576,6 +632,9 @@ private:
 
     QGraphicsScene* scene_ = nullptr;
     QGraphicsPixmapItem* pixmapItem_ = nullptr;
+    bool blankSheet_ = false;
+    QRectF blankRect_;
+    double blankGridStep_ = 0.0;
     QString emptyText_;
     bool dimmed_ = false;
     OverlayData overlay_;

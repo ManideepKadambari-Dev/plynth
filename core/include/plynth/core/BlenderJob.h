@@ -71,6 +71,8 @@ std::string newJobId(std::string_view stem);
 // material_approximated (an asset material's maps could not show it exactly, see catalog/AssetJobs.h).
 // Material codes (catalog/MaterialJobs.h): ambiguous_map, unused_image, map_size_mismatch, visible_seams,
 // low_resolution. The cleanup of a Fab model gives ambiguous_map and unused_image too.
+// maybe_lying (a flat panel arrived with its thin side up; the message names the asset and the turn, assets orient
+// <id> --x 90).
 // Import codes of 0.5.0: geometry_not_kept (an instance, hair, curve or other copy the cleanup step
 // realize_instances could not make a mesh, named in the message), value_out_of_range (a material.json or sidecar
 // value clamped to core's range, named with the value).

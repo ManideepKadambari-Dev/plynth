@@ -160,7 +160,7 @@ TEST_CASE("SetFalseCeilingCommand sets, clears, refuses and undoes", "[core][fal
     test::requireOk(set.apply(p));
     REQUIRE(p.plan.floors[0].rooms[0].falseCeiling);
     CHECK(p.plan.floors[0].rooms[0].falseCeiling->style == "cove");
-    CHECK(set.changes() == Change::Rooms);
+    CHECK(set.changes() == (Change::Rooms | Change::Items));
     CHECK(set.floorId() == "f1");
     test::requireOk(checkPlan(p.plan));
     set.undo(p);

@@ -74,6 +74,15 @@ def apply(texture, channel, srgb=None):
             ue.try_set_if_changed(texture, "lod_group", group)
 
 
+# Sets mipmaps from the texture's group and streaming on, for a texture of a capped part kind (issue 249). Size and
+# every other setting stay as they are.
+def apply_streaming(texture):
+    mips = ue.enum_value("TextureMipGenSettings", "TMGS_FROM_TEXTURE_GROUP")
+    if mips is not None:
+        ue.try_set_if_changed(texture, "mip_gen_settings", mips)
+    ue.try_set_if_changed(texture, "never_stream", False)
+
+
 # Returns what is wrong with a texture's settings for its channel, or an empty text.
 def problem(texture, channel, srgb=None):
     srgb = is_srgb(channel)

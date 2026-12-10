@@ -1,0 +1,24 @@
+{
+  "format": "plynth-material-source",
+  "version": 1,
+  "id": "decal_water_stain",
+  "name": "Water stain",
+  "groups": [
+    "decal",
+    "stain"
+  ],
+  "tags": [
+    "decal",
+    "stain"
+  ],
+  "class": "other",
+  "tile_size": {
+    "width": 0.9,
+    "height": 0.9
+  },
+  "maps": {
+    "base_color": "decal_water_stain_basecolor.png",
+    "opacity": "decal_water_stain_opacity.png"
+  },
+  "license": "cc0"
+}

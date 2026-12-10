@@ -40,6 +40,8 @@ def deliver(job, result, result_file, started):
     discover(steps)
     discover(checks)
     ctx = Context(job, result)
+    if job["action"] == "remove":
+        return take_out(ctx, result, result_file, started)
     for entry in STEPS.ordered():
         if not entry.applies(ctx):
             continue
@@ -55,6 +57,22 @@ def deliver(job, result, result_file, started):
         if job["checks"]["screenshot"]:
             from . import screenshot
             result.screenshot = screenshot.take(ctx, job["checks"]["screenshot"])
+    return finish(result, result_file, started, None)
+
+
+# Takes the building out of the editor for a remove job, then saves the picture when the job asks for one.
+def take_out(ctx, result, result_file, started):
+    from . import remove, ue
+    try:
+        remove.run(ctx)
+    except LinkError as error:
+        return finish(result, result_file, started, error)
+    except Exception as error:
+        ue.warn("removing failed:\n%s" % traceback.format_exc())
+        return finish(result, result_file, started, LinkError("level_failed", "Removing the building failed: %s" % error))
+    if ctx.job["checks"] is not None and ctx.job["checks"]["screenshot"]:
+        from . import screenshot
+        result.screenshot = screenshot.take(ctx, ctx.job["checks"]["screenshot"])
     return finish(result, result_file, started, None)
 
 

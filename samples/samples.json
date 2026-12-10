@@ -29,7 +29,19 @@
     {"id": "stone_cladding", "folder": "materials/stone_cladding"},
     {"id": "timber_cladding", "folder": "materials/timber_cladding"},
     {"id": "white_paint", "folder": "materials/white_paint"},
-    {"id": "wood_soffit", "folder": "materials/wood_soffit"}
+    {"id": "wood_soffit", "folder": "materials/wood_soffit"},
+    {"id": "decal_damp_patch", "folder": "decals/decal_damp_patch"},
+    {"id": "decal_water_stain", "folder": "decals/decal_water_stain"},
+    {"id": "decal_rust_streak", "folder": "decals/decal_rust_streak"},
+    {"id": "decal_oil_stain", "folder": "decals/decal_oil_stain"},
+    {"id": "decal_wall_crack", "folder": "decals/decal_wall_crack"},
+    {"id": "decal_hairline_cracks", "folder": "decals/decal_hairline_cracks"},
+    {"id": "decal_floor_crack", "folder": "decals/decal_floor_crack"},
+    {"id": "decal_leak_streaks", "folder": "decals/decal_leak_streaks"},
+    {"id": "decal_ceiling_leak", "folder": "decals/decal_ceiling_leak"},
+    {"id": "decal_ground_dirt", "folder": "decals/decal_ground_dirt"},
+    {"id": "decal_soot", "folder": "decals/decal_soot"},
+    {"id": "decal_moss_patch", "folder": "decals/decal_moss_patch"}
   ],
   "projects": [
     {"id": "apartment", "name": "Apartment", "description": "A furnished one floor apartment with two bedrooms, a bathroom, a kitchen and a living room.", "folder": "projects/apartment", "image": "projects/apartment/plans/apartment-01.png"},

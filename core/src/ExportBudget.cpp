@@ -45,7 +45,25 @@ Status checkExportBudget(const ExportBudget& budget)
         return fail(ErrorCode::InvalidValue,
                     "The item triangle budget must be at least 100 and not above the building triangle budget.");
     }
-    return {};
+    if (budget.drawCalls && (*budget.drawCalls < 1 || *budget.drawCalls > 1000000)) {
+        return fail(ErrorCode::InvalidValue, "The draw call budget must be a whole number from 1 to 1000000.");
+    }
+    if (budget.textureMemory && (*budget.textureMemory < kMinTextureMemoryBudget || *budget.textureMemory > kMaxTextureMemoryBudget)) {
+        return fail(ErrorCode::InvalidValue, "The texture memory budget must be from 1 MiB to 1 TiB.");
+    }
+    if (budget.lights && (*budget.lights < 0 || *budget.lights > 100000)) {
+        return fail(ErrorCode::InvalidValue, "The light budget must be a whole number from 0 to 100000.");
+    }
+    if (budget.shadowLights && (*budget.shadowLights < 0 || *budget.shadowLights > 100000)) {
+        return fail(ErrorCode::InvalidValue, "The shadow light budget must be a whole number from 0 to 100000.");
+    }
+    if (budget.lights && budget.shadowLights && *budget.shadowLights > *budget.lights) {
+        return fail(ErrorCode::InvalidValue, "The shadow light budget must not be above the light budget.");
+    }
+    if (Status s = checkPartTextureBudget(budget.partTextures); !s.ok()) return s;
+    if (Status s = checkLightBudget(budget.lightBudget); !s.ok()) return s;
+    if (Status s = checkCullBudget(budget.cull); !s.ok()) return s;
+    return checkFarProxyBudget(budget.farProxy);
 }
 
 }

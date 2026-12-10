@@ -1,0 +1,193 @@
+import glob
+import json
+import os
+
+import unreal
+
+from .. import components, importing, instance_plan, looks, texture_settings, ue, user_slots
+from .. import blueprint_plan as bp
+from ..context import file_hash
+from ..errors import LinkError
+from ..materials_file import description_of
+from ..master import TAG_SHADING_MODE
+from ..registry import step
+from . import blueprint as blueprint_step
+from . import instances as instance_step
+
+INTERIORS_FORMAT = "plynth-interiors"
+INTERIORS_VERSION = 1
+INTERIORS_SUFFIX = "_interiors.json"
+# The slot of the back plane that closes a window of the exterior-only version (issue 256); fake interiors show the
+# rooms there too.
+BACK_SLOT = "Window_Back"
+# The asset name ending of each material version.
+VERSION_SUFFIX = {looks.FAR: "_Far", looks.INTERIOR: "_Interior", looks.KIT: "_Kit"}
+
+
+# Gives the building's components this send's looks before the Blueprint is written: the Blueprint's variation as
+# custom primitive data (issue 245), shared kit pieces their tiling (the kit's UVs are in metres), a far opaque twin
+# of every component with glass when far glass is on (issue 253), or the interior windows when fake interiors are on
+# (issue 257). The material versions these need are made as instances of the master next to the others.
+@step("looks", 86, "material_failed")
+def run(ctx):
+    found = looks.read(ctx.job)
+    if not ctx.pack:
+        found["far_glass"] = None
+        found["fake_interiors"] = False
+    interiors = import_interiors(ctx) if found["fake_interiors"] else None
+    if interiors is None:
+        found["fake_interiors"] = False
+    ctx.looks = found
+    entries = dict((entry["key"], entry) for entry in (ctx.doc or {}).get("materials", [])) if ctx.pack else {}
+
+    # Says a materials file key is see-through glass.
+    def is_glass(key):
+        entry = entries.get(key)
+        return entry is not None and description_of(entry)["overrides"]["blend"] == "translucent"
+
+    # Says a materials file key shows differently on a shared kit piece.
+    def needs_kit(key):
+        entry = entries.get(key)
+        return entry is not None and instance_plan.kit_tiling(entry) is not None
+
+    back = ctx.slot_key(BACK_SLOT) if ctx.pack else None
+    ctx.components, needed = looks.apply(ctx.components, found, lambda item: mesh_keys(ctx, item), is_glass,
+                                         needs_kit, lambda key: is_glass(key) or (back is not None and key == back))
+    for key, kind in needed:
+        make_version(ctx, entries, key, kind, interiors)
+    summary = []
+    if found["custom_data"] is not None:
+        summary.append("variation %s" % ", ".join("%g" % value for value in found["custom_data"]))
+    twins = sum(1 for item in ctx.components if "min_distance" in item["values"])
+    if twins:
+        summary.append("%d far glass twins from %g m" % (twins, found["far_glass"]))
+    if found["fake_interiors"]:
+        summary.append("interior windows from %d room pictures" % interiors["rooms"])
+    if summary:
+        ctx.result.note("%s looks: %s." % (bp.blueprint_name(ctx.building), "; ".join(summary)))
+
+
+# Returns the materials file key of each slot of a component's mesh, in slot order, or an empty list when the mesh
+# is missing or a slot shows no material of the file.
+def mesh_keys(ctx, item):
+    path = item["values"].get("mesh")
+    mesh = ue.load(path) if path else None
+    if mesh is None:
+        return []
+    keys = []
+    for slot in ue.try_get(mesh, "static_materials", []) or []:
+        key = ""
+        for name in user_slots.slot_names(slot):
+            key = ctx.slot_key(name) or ""
+            if key:
+                break
+        keys.append(key)
+    return keys
+
+
+# Makes the instance of one material version and keeps it under its version key, so components can name it.
+def make_version(ctx, entries, key, kind, interiors):
+    entry = entries.get(key)
+    if entry is None:
+        ue.warn("a component asks for the %s version of %s, which the materials file does not have" % (kind, key))
+        return
+    weathering = (ctx.doc or {}).get("weathering") is not None
+    wanted = instance_plan.plan(entry, ctx.texture_assets, weathering, ctx.looks["shape_wear"])
+    if kind == looks.FAR:
+        version_plan = instance_plan.opaque_glass_plan(entry, wanted)
+    elif kind == looks.INTERIOR:
+        version_plan = instance_plan.interior_plan(entry, wanted, interiors)
+    else:
+        version_plan = instance_plan.kit_plan(entry, wanted) or wanted
+    version = dict(entry)
+    version["key"] = key + VERSION_SUFFIX[kind]
+    parent = ctx.parents["master"]
+    mode = ue.get_tag(parent, TAG_SHADING_MODE)
+    ctx.instances[looks.variant_key(key, kind)] = instance_step.build(ctx, version, version_plan, parent, mode)
+
+
+# Returns the interiors file the export wrote next to the other files, or None.
+def interiors_file(ctx):
+    found = sorted(glob.glob(os.path.join(ctx.source_folder, "*" + INTERIORS_SUFFIX)))
+    return found[0].replace("\\", "/") if found else None
+
+
+# Reads and checks an interiors file (written by blender/plynth/exporting/fake_interiors.py). Raises bad_job when it
+# is not one.
+def read_interiors(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            doc = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise LinkError("bad_job", "The interiors file %s could not be read: %s" % (path, error))
+    if not isinstance(doc, dict) or doc.get("format") != INTERIORS_FORMAT or doc.get("version") != INTERIORS_VERSION:
+        raise LinkError("bad_job", "The interiors file %s is not a %s file of version %d."
+                        % (path, INTERIORS_FORMAT, INTERIORS_VERSION))
+    for key in ("columns", "rows", "rooms"):
+        if isinstance(doc.get(key), bool) or not isinstance(doc.get(key), int) or doc[key] < 1:
+            raise LinkError("bad_job", "The interiors file %s has no whole number %s." % (path, key))
+    size = doc.get("room_size")
+    if not isinstance(size, list) or len(size) != 3 or not all(isinstance(v, (int, float)) and v > 0 for v in size):
+        raise LinkError("bad_job", "The interiors file %s has no room size." % path)
+    fraction = doc.get("far_fraction")
+    if not isinstance(fraction, (int, float)) or not 0.05 <= fraction <= 0.95:
+        raise LinkError("bad_job", "The interiors file %s has no back wall fraction." % path)
+    if not isinstance(doc.get("atlas"), str) or not doc["atlas"].startswith("Textures/"):
+        raise LinkError("bad_job", "The interiors file %s names no atlas in Textures/." % path)
+    return doc
+
+
+# Imports the room pictures atlas of the interiors file into the building's Textures folder and returns what the
+# interior windows need, or None (with a note) when the export wrote none.
+def import_interiors(ctx):
+    path = interiors_file(ctx)
+    if path is None:
+        ctx.result.note("Fake interiors are on, but the export wrote no room pictures, so the windows keep their glass.")
+        return None
+    doc = read_interiors(path)
+    filename = ctx.source(doc["atlas"])
+    if not os.path.isfile(filename):
+        raise LinkError("material_failed", "The room pictures atlas %s is missing." % filename)
+    name = os.path.splitext(os.path.basename(filename))[0]
+    target = ctx.textures_folder + "/" + name
+    ue.make_folder(ctx.textures_folder)
+    asset = ue.load(target)
+    source_hash = file_hash(filename, "interiors", True)
+    if ctx.unchanged(asset, source_hash):
+        ctx.claim(asset, target, "unchanged")
+    else:
+        action = "created" if asset is None else "updated"
+        asset = importing.import_texture(filename, ctx.textures_folder, name)
+        texture_settings.apply(asset, "base_color", True)
+        ctx.claim(asset, target, action, source_hash)
+    # The rooms are read at coordinates the engine's streaming cannot foresee, so it would keep only the smallest mips
+    # and every window would show a blur. One atlas per building stays loaded whole instead.
+    ue.try_set_if_changed(asset, "never_stream", True)
+    return {"asset": target, "columns": doc["columns"], "rows": doc["rows"], "rooms": doc["rooms"],
+            "far_fraction": float(doc["far_fraction"]), "room_size": [float(v) for v in doc["room_size"]]}
+
+
+# Gives each placed copy the job names its own variation (issue 245): the custom primitive data of every Plynth
+# component of that copy, kept in the level as the copy's own values. A name no copy in the open level has is noted.
+@step("copy_looks", 101, "level_failed", applies=lambda ctx: bool(looks.read(ctx.job)["copies"]))
+def copies(ctx):
+    placed = dict((actor.get_actor_label(), actor) for actor in blueprint_step.placed_copies(ctx))
+    for item in looks.read(ctx.job)["copies"]:
+        actor = placed.get(item["label"])
+        if actor is None:
+            ctx.result.note("The open level has no copy of %s named %s, so its variation waits for the next send "
+                            "with that level open." % (bp.blueprint_name(ctx.building), item["label"]))
+            continue
+        count, missed = 0, 0
+        with unreal.ScopedEditorTransaction("Plynth variation of %s" % item["label"]):
+            actor.modify()
+            for component in actor.get_components_by_class(unreal.PrimitiveComponent):
+                tags = [str(tag) for tag in ue.try_get(component, "component_tags", []) or []]
+                if bp.MADE_TAG not in tags:
+                    continue
+                if components.set_copy_custom_data(component, item["custom_data"]):
+                    count += 1
+                else:
+                    missed += 1
+        ctx.result.note("%s has its own variation on %d components%s." % (
+            item["label"], count, "; %d did not take it" % missed if missed else ""))

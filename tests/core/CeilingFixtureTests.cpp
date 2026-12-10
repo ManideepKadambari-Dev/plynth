@@ -278,9 +278,12 @@ TEST_CASE("a bare bulb hangs below the ceiling and lights almost all round", "[c
     BuildPlan plan = makeBuildPlan(p, {});
     const BuildPart* part = partOf(plan, "cf1");
     REQUIRE(part);
-    REQUIRE(part->prisms.size() == 1);
+    REQUIRE(part->prisms.size() == 2);
     CHECK(part->prisms[0].bottom == Approx(2.8));
     CHECK(part->prisms[0].top == Approx(3.0));
+    CHECK(part->prisms[1].top == Approx(2.8));
+    CHECK(part->prisms[1].bottom == Approx(2.797));
+    CHECK(part->prisms[1].slot == "Light_Bulb");
     REQUIRE(plan.spotLights[0].size() == 1);
     const SpotLight& spot = plan.spotLights[0][0];
     CHECK(spot.power == findFixtureKind("bare_bulb")->defaultPower());
@@ -299,7 +302,9 @@ TEST_CASE("downlights hang from the ceiling and give a spot light each", "[core]
     const BuildPart* part = partOf(plan, "cf1");
     REQUIRE(part);
     CHECK(part->object == "f1_cf1_Fixtures");
-    REQUIRE(part->prisms.size() == 9);
+    REQUIRE(part->prisms.size() == 18);
+    CHECK(part->prisms[1].slot == "Light_Bulb");
+    CHECK(part->prisms[0].slot != "Light_Bulb");
     CHECK(part->prisms[0].bottom == Approx(2.98));
     CHECK(part->prisms[0].top == Approx(3.0));
     REQUIRE(plan.spotLights[0].size() == 9);

@@ -5,7 +5,7 @@ import bpy
 from . import Profile
 from .. import COLLISION_KIND, sanitize, unique_name, will_write
 from .. import shape_rules as rules
-from .. import part_kinds, split_meshes
+from .. import part_kinds, part_models, split_meshes, zone_rules
 from ..groups import assign, is_standalone
 from ..name_objects import (ENGINE_COLLISION_PREFIX, ENGINE_MESH_PREFIX, name_materials, plan_mesh_names,
                             rename_meshes)
@@ -14,6 +14,7 @@ from ...meshes import UV_NAME
 from ...registry import EXPORT_PROFILES
 
 JOINED_KIND = "group"
+DEFAULT_SMALL_SIZE = 0.5
 
 
 # Names every mesh SM_<name> and every collision mesh UCX_<its mesh>_<NN>, and names the materials. The scene
@@ -44,6 +45,7 @@ def share_uv_names(parts):
 # one leads the join, so that map stays the first of the result.
 def join_parts(parts, name, group_id):
     kinds = sorted({o.get("plynth_kind") or "" for o in parts})
+    floors = split_meshes.floor_triangles(parts)
     share_uv_names(parts)
     lead = next((o for o in parts if len(o.data.uv_layers) and o.data.uv_layers[0].name == UV_NAME), parts[0])
     ordered = [lead] + [o for o in parts if o != lead]
@@ -58,6 +60,7 @@ def join_parts(parts, name, group_id):
     lead["plynth_kind"] = JOINED_KIND
     lead["plynth_id"] = group_id
     lead["plynth_part_kinds"] = kinds
+    split_meshes.mark_floors(lead, floors)
     layer = lead.data.uv_layers.get(UV_NAME)
     if layer is not None:
         lead.data.uv_layers.active = layer
@@ -65,10 +68,22 @@ def join_parts(parts, name, group_id):
     return lead
 
 
-# Returns the floors of the job's shaping when it asks for a split by floor and lists any, else an empty list.
+# Returns the floors of the job's shaping when it asks for a split by floor, or for the inside of the building to
+# be apart (which is one set of meshes for each floor), and lists any, else an empty list.
 def floors_of(shaping):
     floors = shaping.get("floors") or []
-    return floors if shaping.get("split_by_floor") and floors else []
+    return floors if (shaping.get("split_by_floor") or shaping.get("split_interior")) and floors else []
+
+
+# Sorts the parts of one floor into the outside and the inside of the building by the zone each was given, outside
+# first. Returns a list of (zone word or None, parts). Without the split every part is in one entry with no zone.
+def bucket_by_zone(parts, shaping):
+    if not shaping.get("split_interior"):
+        return [(None, parts)]
+    found = {zone_rules.OUTSIDE: [], zone_rules.INSIDE: []}
+    for obj in parts:
+        found[obj.get(zone_rules.ZONE_PROPERTY) or zone_rules.OUTSIDE].append(obj)
+    return [(zone, found[zone]) for zone in (zone_rules.OUTSIDE, zone_rules.INSIDE) if found[zone]]
 
 
 # Sorts the parts of a group into floors by the height of the middle of each one's box. Returns a list of
@@ -83,13 +98,17 @@ def bucket_by_floor(parts, floors):
     return [(floor["id"], found[floor["id"]]) for floor in floors if found[floor["id"]]]
 
 
-# Joins the parts of one floor of a group into a mesh named from the group's mesh name, then cuts translucent faces
-# into a mesh of their own and any mesh with too many slots into several. Returns the meshes in the order of the
-# file: the opaque ones, then the translucent ones. Every name is reserved in taken.
-def make_floor_meshes(shaping, base, floor_id, parts, group_id, taken):
+# Joins the parts of one floor of a group into a mesh named from the group's mesh name (with _Inside after the floor
+# for the rooms' side of a split building, and the zone kept on the mesh), then cuts translucent faces into a mesh of
+# their own and any mesh with too many slots into several. Returns the meshes in the order of the file: the opaque
+# ones, then the translucent ones. Every name is reserved in taken.
+def make_floor_meshes(shaping, base, floor_id, parts, group_id, taken, zone=None):
     floor_id = sanitize(floor_id) if floor_id else None
-    name = unique_name(rules.floor_mesh_name(base, floor_id), taken)
+    inside = zone == zone_rules.INSIDE
+    name = unique_name(rules.floor_mesh_name(base, floor_id, inside=inside), taken)
     joined = join_parts(parts, name, group_id)
+    if zone:
+        joined[zone_rules.ZONE_PROPERTY] = zone
     translucent = set(shaping.get("translucent_slots") or [])
     limit = int(shaping.get("max_mesh_slots") or 0)
 
@@ -98,7 +117,7 @@ def make_floor_meshes(shaping, base, floor_id, parts, group_id, taken):
 
     main, glass = joined, None
     if shaping.get("translucent_apart") and translucent:
-        glass_name = unique_name(rules.floor_mesh_name(base, floor_id, glass=True), taken)
+        glass_name = unique_name(rules.floor_mesh_name(base, floor_id, glass=True, inside=inside), taken)
         main, glass = split_meshes.split_translucent(joined, translucent, glass_name)
         if glass is None:
             taken.discard(glass_name.lower())
@@ -123,14 +142,15 @@ def shape_group(shaping, base, parts, names, group_id, taken, wall_bounds):
         walls = [o for o in floor_parts if o.get("plynth_kind") == "walls"]
         bounds = scene.world_bounds(walls) if walls else None
         owners = {number_of[o]: names[o] for o in floor_parts}
-        made = make_floor_meshes(shaping, base, floor_id, floor_parts, group_id, taken)
-        for piece in made:
-            for number in sorted(split_meshes.part_numbers(piece)):
-                home.setdefault(owners.get(number), piece)
-            split_meshes.drop_part_marks(piece)
-            if bounds is not None:
-                wall_bounds[piece.name] = (list(bounds[0]), list(bounds[1]))
-        pieces += made
+        for zone, zone_parts in bucket_by_zone(floor_parts, shaping):
+            made = make_floor_meshes(shaping, base, floor_id, zone_parts, group_id, taken, zone)
+            for piece in made:
+                for number in sorted(split_meshes.part_numbers(piece)):
+                    home.setdefault(owners.get(number), piece)
+                split_meshes.drop_part_marks(piece)
+                if bounds is not None:
+                    wall_bounds[piece.name] = (list(bounds[0]), list(bounds[1]))
+            pieces += made
     return pieces, home
 
 
@@ -167,7 +187,8 @@ def finish_objects(ctx):
               or int(shaping.get("max_mesh_slots") or 0) > 0)
     standalone = [o for o in ctx.state["meshes"] if is_standalone(o)]
     standalone_collision = [o for o in ctx.state["collision"] if is_standalone(o)]
-    found, _ = assign(params["groups"], ctx.state["meshes"] + ctx.state.get("lights", []), ctx.state["collision"])
+    found, _ = assign(params["groups"], ctx.state["meshes"] + ctx.state.get("lights", []), ctx.state["collision"],
+                      ctx.state.get("kit_covers") or (), ctx.state.get("kit_covers_ids"))
     moving = [o for objects in found.values() for o in objects if o.type == "MESH"]
     names = {obj: obj.name for obj in moving}
     for number, obj in enumerate(moving):
@@ -175,6 +196,8 @@ def finish_objects(ctx):
     taken = {o.name.lower() for o in bpy.data.objects if o not in moving}
     meshes, collision, by_group, wall_bounds, parts_by_group = [], [], {}, {}, {}
     apart = bool(shaping.get("parts_apart"))
+    small_size = float((params.get("texture_budget") or {}).get("small_item_size", DEFAULT_SMALL_SIZE))
+    model_records, no_collision = [], []
 
     # Joins the given parts and their hulls into the meshes of one file. Returns (meshes, placed hulls).
     def make_pieces(group, stem, parts, hulls):
@@ -212,14 +235,19 @@ def finish_objects(ctx):
         collision += placed
         by_group[group["id"]] = pieces + placed + written
         if apart:
-            part_pieces, part_placed = make_pieces(group, stem + "_Parts", part_parts, part_hulls)
+            part_pieces, part_placed, records, bare = part_models.make(part_parts, part_hulls, names, stem,
+                                                                      group["id"], small_size, taken)
             meshes += part_pieces
             collision += part_placed
+            model_records += records
+            no_collision += bare
             parts_by_group[group["id"]] = part_pieces + part_placed
     ctx.state["meshes"] = meshes + standalone
     ctx.state["collision"] = collision + standalone_collision
     ctx.state["group_objects"] = by_group
     ctx.state["parts_group_objects"] = parts_by_group
+    ctx.state["part_model_records"] = model_records
+    ctx.state["no_collision"] = no_collision
     ctx.state["joined_wall_bounds"] = wall_bounds
 
 

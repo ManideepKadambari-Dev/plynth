@@ -6,6 +6,7 @@
 #include "plynth/core/UnrealRemote.h"
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -120,6 +121,7 @@ public:
         const fs::path resultFile = delivery.workFolder / pathFromUtf8(kUnrealResultFileName);
         fs::remove(resultFile, ec);
 
+        EngineLinkReport::Timing timing;
         UnrealJobChecks checks;
         checks.enabled = delivery.selfCheck;
         if (delivery.selfCheck) {
@@ -149,7 +151,9 @@ public:
                 send.reportFile = delivery.exported->reportFile;
                 send.stem = stem;
                 progress("Preparing the shared library.");
+                const auto libraryStart = std::chrono::steady_clock::now();
                 const LibrarySendOutcome sent = sendLibrary(send, [&](const BlenderProgress& p) { progress(p.message); }, stop);
+                timing.libraryMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - libraryStart).count();
                 if (!sent.status.ok()) return sent.status;
                 report.libraryMade = sent.made;
                 report.libraryReused = sent.reused;
@@ -157,7 +161,8 @@ public:
         }
         const Json job = makeUnrealJob(delivery, checks, resultFile);
         report.contentPath = job["content_path"].get<std::string>();
-        if (job["meshes"].empty()) {
+        const bool removing = delivery.action == EngineAction::Remove;
+        if (!removing && job["meshes"].empty()) {
             return fail(ErrorCode::InvalidValue, "The export wrote no building file to send to Unreal Engine.");
         }
         if (const Status written = fileio::writeAtomic(jobFile, job.dump(2) + "\n"); !written.ok()) return written;
@@ -170,9 +175,11 @@ public:
         node.user = delivery.editor.user;
         node.machine = delivery.editor.machine;
         const std::string command = "\"" + pathToUtf8(scripts / pathFromUtf8(kUnrealLinkScript)) + "\" \"" + pathToUtf8(jobFile) + "\"";
-        progress("Importing the building into " + (node.projectName.empty() ? std::string("Unreal Engine") : node.projectName) + ".");
+        const std::string project = node.projectName.empty() ? std::string("Unreal Engine") : node.projectName;
+        progress(removing ? "Taking the building out of " + project + "." : "Importing the building into " + project + ".");
         const UnrealCommandResult ran = runUnrealCommand(endpoint.endpoint, node, command, UnrealExecMode::ExecuteFile,
                                                          kUnrealDeliveryTimeout, stop);
+        report.timing = timing;
 
         report.logFile = delivery.workFolder / L"editor.log";
         std::string log;
@@ -194,16 +201,30 @@ public:
             return fail(ErrorCode::EngineFailed, result.status.message + " " + lastLines(ran.output));
         }
         if (!result.contentPath.empty()) report.contentPath = result.contentPath;
+        timing.editorMs = result.ms;
+        report.timing = timing;
         report.assets = result.assets;
         report.actors = result.actors;
         report.userSlots = result.userSlots;
+        report.blueprint = result.blueprint;
+        report.changedMeshes = 0;
+        report.unchangedMeshes = 0;
+        for (const EngineAssetResult& asset : result.assets) {
+            if (asset.kind != "static_mesh") continue;
+            if (asset.action == "unchanged") ++report.unchangedMeshes;
+            else if (asset.action == "created" || asset.action == "updated") ++report.changedMeshes;
+        }
+        report.oldActorsElsewhere = result.oldActorsElsewhere;
+        report.usedElsewhere = result.usedElsewhere;
         report.checks.clear();
         for (const UnrealCheck& c : result.checks) report.checks.push_back({c.id, c.status, c.message});
         report.materialNotExact = result.materialNotExact;
         report.notes = resultNotes(answer);
+        report.shaderPermutations = result.shaderPermutations;
         report.screenshot = result.screenshot;
         if (!result.ok) {
-            return fail(ErrorCode::EngineFailed, result.errorMessage.empty() ? "The import in Unreal Engine failed." : result.errorMessage);
+            const char* what = removing ? "Removing the building in Unreal Engine failed." : "The import in Unreal Engine failed.";
+            return fail(ErrorCode::EngineFailed, result.errorMessage.empty() ? std::string(what) : result.errorMessage);
         }
         return {};
     }

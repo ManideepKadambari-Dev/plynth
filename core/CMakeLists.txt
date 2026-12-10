@@ -50,6 +50,7 @@ add_library(plynth_core STATIC
     src/RoomTypes.cpp
     src/Rooms.cpp
     src/WallGeometry.cpp
+    src/WallSlope.cpp
     src/Openings.cpp
     src/BuildGeometry.cpp
     src/BuildJob.cpp
@@ -64,10 +65,13 @@ add_library(plynth_core STATIC
     src/Decks.cpp
     src/Site.cpp
     src/Storeys.cpp
+    src/SplitLevels.cpp
+    src/DoubleHeight.cpp
     src/Roofs.cpp
     src/roofs/Valleys.cpp
     src/roofs/Skeleton.cpp
     src/Canopies.cpp
+    src/Shells.cpp
     src/SlatScreens.cpp
     src/StairCores.cpp
     src/Flats.cpp
@@ -86,6 +90,8 @@ add_library(plynth_core STATIC
     src/railings/RailingPlace.cpp
     src/railings/RailingAssets.cpp
     src/Facade.cpp
+    src/JaliPatterns.cpp
+    src/Decals.cpp
     src/Collision.cpp
     src/MaterialSlots.cpp
     src/Exporter.cpp
@@ -97,6 +103,7 @@ add_library(plynth_core STATIC
     src/Export.cpp
     src/Render.cpp
     src/PlanPicture.cpp
+    src/PlanView.cpp
     src/PackContents.cpp
     src/PackManifest.cpp
     src/PackPolicy.cpp
@@ -105,6 +112,8 @@ add_library(plynth_core STATIC
     src/ExportGroups.cpp
     src/ExportEditGuard.cpp
     src/Kit.cpp
+    src/export/ExportAssembly.cpp
+    src/export/MakeAssembly.cpp
     src/openings/OpeningShapes.cpp
     src/openings/ShapeFiles.cpp
     src/commands/FloorCommands.cpp
@@ -159,12 +168,15 @@ add_library(plynth_core STATIC
     src/SeededChoice.cpp
     src/FinishSettings.cpp
     src/Lighting.cpp
+    src/BudgetChoices.cpp
     src/ExportBudget.cpp
     src/ExportBudgetReport.cpp
+    src/PerformanceReport.cpp
     src/commands/ExportBudgetCommands.cpp
     src/catalog/AssetSupports.cpp
     src/trim/TrimProfiles.cpp
     src/GameplayData.cpp
+    src/LightBudgetPlan.cpp
     src/OpeningAssets.cpp
     src/dressing/Dressing.cpp
     src/trim/Trim.cpp
@@ -190,6 +202,7 @@ add_library(plynth_core STATIC
     src/catalog/BuildChoices.cpp
     src/VariationCopies.cpp
     src/links/EngineLink.cpp
+    src/links/EngineSync.cpp
     src/links/unreal/UnrealJob.cpp
     src/BuildCheck.cpp
     src/SettingsChecks.cpp
@@ -211,6 +224,8 @@ add_library(plynth_core STATIC
     src/commands/BayWindowCommands.cpp
     src/FloorVoids.cpp
     src/commands/FloorVoidCommands.cpp
+    src/PlanShapes.cpp
+    src/commands/ShapeCommands.cpp
     src/RoofCoverings.cpp
     src/EaveLift.cpp
     src/Rafters.cpp
@@ -412,6 +427,16 @@ if(PLYNTH_BAY_SHAPE_SOURCES)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_bay_shapes>)
 endif()
 
+# Shell types (Shells.h) register themselves the same way: one file each in src/shells/types/.
+file(GLOB PLYNTH_SHELL_TYPE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/shells/types/*.cpp)
+if(PLYNTH_SHELL_TYPE_SOURCES)
+    add_library(plynth_shell_types OBJECT ${PLYNTH_SHELL_TYPE_SOURCES})
+    target_include_directories(plynth_shell_types PRIVATE include src)
+    target_compile_features(plynth_shell_types PUBLIC cxx_std_20)
+    target_link_libraries(plynth_shell_types PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_shell_types>)
+endif()
+
 # Quality targets (QualityTargets.h) register themselves the same way: one file each in src/quality/targets/.
 file(GLOB PLYNTH_QUALITY_TARGET_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/quality/targets/*.cpp)
 if(PLYNTH_QUALITY_TARGET_SOURCES)
@@ -460,6 +485,28 @@ if(PLYNTH_FILL_SOURCES)
     target_compile_features(plynth_opening_fills PUBLIC cxx_std_20)
     target_link_libraries(plynth_opening_fills PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_opening_fills>)
+endif()
+
+# Jali patterns (JaliPatterns.h) register themselves the same way: one file each in src/jali/patterns/.
+file(GLOB PLYNTH_JALI_PATTERN_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/jali/patterns/*.cpp)
+if(PLYNTH_JALI_PATTERN_SOURCES)
+    add_library(plynth_jali_patterns OBJECT ${PLYNTH_JALI_PATTERN_SOURCES})
+    target_include_directories(plynth_jali_patterns PRIVATE include src)
+    target_compile_features(plynth_jali_patterns PUBLIC cxx_std_20)
+    target_link_libraries(plynth_jali_patterns PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_jali_patterns>)
+endif()
+
+# Decal library entries and placement rules (Decals.h) register themselves the same way: one file each in
+# src/decals/entries/ and src/decals/rules/.
+file(GLOB PLYNTH_DECAL_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/decals/entries/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/decals/rules/*.cpp)
+if(PLYNTH_DECAL_SOURCES)
+    add_library(plynth_decals OBJECT ${PLYNTH_DECAL_SOURCES})
+    target_include_directories(plynth_decals PRIVATE include src)
+    target_compile_features(plynth_decals PUBLIC cxx_std_20)
+    target_link_libraries(plynth_decals PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_decals>)
 endif()
 
 # Exporters register themselves the same way, so they are built as an object library too.

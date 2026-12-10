@@ -19,6 +19,7 @@
 #include "tools/LightTool.h"
 #include "tools/OpeningTool.h"
 #include "tools/RailingTool.h"
+#include "tools/ShellTool.h"
 #include "tools/SlatScreenTool.h"
 #include "tools/ColumnTool.h"
 #include "tools/TowerTool.h"
@@ -34,7 +35,9 @@
 
 #include <plynth/core/Generators.h>
 #include <plynth/core/Items.h>
+#include <plynth/core/Rooms.h>
 #include <plynth/core/Openings.h>
+#include <plynth/core/PlanView.h>
 #include <plynth/core/Railings.h>
 #include <plynth/core/Site.h>
 #include <plynth/core/Snapping.h>
@@ -144,6 +147,7 @@ ToolController::ToolController(plynth::Document& document, PlanCanvas* canvas, S
     tools_[static_cast<size_t>(ToolId::BayWindow)] = std::make_unique<BayWindowTool>(*this);
     tools_[static_cast<size_t>(ToolId::CornerWindow)] = std::make_unique<CornerWindowTool>(*this);
     tools_[static_cast<size_t>(ToolId::FloorVoid)] = std::make_unique<FloorVoidTool>(*this);
+    tools_[static_cast<size_t>(ToolId::Shell)] = std::make_unique<ShellTool>(*this);
     detection_ = new DetectionSession(*this, this);
     tools_[static_cast<size_t>(ToolId::Detect)] = std::make_unique<DetectTool>(*this);
     connect(detection_, &DetectionSession::changed, this, [this]() {
@@ -202,7 +206,8 @@ bool ToolController::setActive(ToolId id)
     return true;
 }
 
-// Select is always on. The others need an image, and the drawing tools need a scale as well.
+// Select is always on. The others need a sheet, the drawing tools need a scale as well, and the Scale and
+// Detect tools need a plan image.
 bool ToolController::isAvailable(ToolId id) const
 {
     return unavailableReason(id).isEmpty() && tool(id) != nullptr;
@@ -217,6 +222,8 @@ QString ToolController::unavailableReason(ToolId id) const
         return tr("Not available yet");
     if (document_.isReadOnly())
         return tr("The project is read only");
+    if ((id == ToolId::Scale || id == ToolId::Detect) && !canvas_->hasImage())
+        return tr("Open a plan image first");
     if (!hasImage())
         return tr("Open a plan image first");
     if (id != ToolId::Scale && !pixelsPerMetre().has_value())
@@ -496,6 +503,14 @@ bool ToolController::placeCornerWindow(const plynth::Id& point)
     return static_cast<CornerWindowTool*>(tool(ToolId::CornerWindow))->place(point);
 }
 
+// Adds a round shell as the Shell tool does when a drag ends, for checks.
+bool ToolController::placeShell(plynth::Vec2 centre, double radius)
+{
+    if (!isAvailable(ToolId::Shell))
+        return false;
+    return static_cast<ShellTool*>(tool(ToolId::Shell))->place(centre, radius);
+}
+
 // Adds a slat screen on a wall face as the Slat screen tool does when it is clicked, for checks.
 bool ToolController::placeSlatScreen(const plynth::Id& wall, plynth::WallSide side)
 {
@@ -686,7 +701,7 @@ void ToolController::floorChanged()
 // True when the image cannot be aligned now: read only, no image on this floor, or no scale.
 bool ToolController::alignRefusal() const
 {
-    return document_.isReadOnly() || floor() == nullptr || !floor()->image.has_value() || !hasImage() ||
+    return document_.isReadOnly() || floor() == nullptr || !floor()->image.has_value() || !canvas_->hasImage() ||
            !pixelsPerMetre().has_value();
 }
 
@@ -734,16 +749,17 @@ void ToolController::nudgeImage(const QPoint& direction, bool big)
         true, nextMergeKey()));
 }
 
-// Pixels per metre, when the scale is set.
+// Pixels per metre the plan is drawn with: its scale, or the fixed blank sheet scale for a plan without an
+// image. Empty while a plan image waits for its scale.
 std::optional<double> ToolController::pixelsPerMetre() const
 {
-    return document_.plan().scale.pixelsPerMetre;
+    return plynth::viewPixelsPerMetre(document_.plan());
 }
 
-// True when the shown floor has an image on the sheet.
+// True when the shown floor has a sheet to draw on: its plan image or a blank sheet.
 bool ToolController::hasImage() const
 {
-    return canvas_->hasImage();
+    return canvas_->hasSheet();
 }
 
 // Turns the pixel snap radius of the theme into metres with the zoom and the scale.
@@ -753,6 +769,15 @@ double ToolController::snapRadiusMetres() const
     if (!ppm.has_value() || canvas_->zoom() <= 0.0)
         return 0.0;
     return Theme::instance().snapRadius() / canvas_->zoom() / *ppm;
+}
+
+// Sets what the Furniture tool places: floor, wall or ceiling items.
+void ToolController::setFurnitureMount(plynth::ItemMountKind mount)
+{
+    if (furnitureMount_ == mount)
+        return;
+    furnitureMount_ = mount;
+    emit furnitureMountChanged();
 }
 
 // Turns snapping to the grid on or off.
@@ -907,7 +932,7 @@ plynth::Vec2 ToolController::snapItem(const plynth::Item& item, plynth::Vec2 wan
 }
 
 // Checks the asset, snaps the place, runs PlaceItemCommand and selects the new item.
-bool ToolController::placeAsset(const QString& assetId, plynth::Vec2 wanted, bool free)
+bool ToolController::placeAsset(const QString& assetId, plynth::Vec2 wanted, bool free, plynth::ItemMountKind mount)
 {
     const plynth::Floor* current = floor();
     plynth::AssetCatalog* assets = catalog();
@@ -925,9 +950,32 @@ bool ToolController::placeAsset(const QString& assetId, plynth::Vec2 wanted, boo
     plynth::Item item;
     item.asset = assetId.toStdString();
     item.size = asset.size;
+    if (mount == plynth::ItemMountKind::Wall) {
+        const plynth::Id wallId = plynth::nearestWallForMount(*current, wanted, std::max(snapRadiusMetres(), 0.5));
+        if (wallId.empty()) {
+            showMessage(tr("No wall is near the click. Click closer to a wall."));
+            return false;
+        }
+        item.x = wanted.x;
+        item.y = wanted.y;
+        item.wall = wallId;
+        const plynth::WallItemSpot spot = plynth::wallItemSpot(*current, item);
+        if (!spot.valid) {
+            showMessage(tr("That wall has no valid shape."));
+            return false;
+        }
+        return placeWallAsset(assetId, wallId, spot.side, spot.offset);
+    }
     const plynth::Vec2 at = snapItem(item, wanted, free);
     item.x = at.x;
     item.y = at.y;
+    if (mount == plynth::ItemMountKind::Ceiling) {
+        if (plynth::roomAt(*current, at).empty()) {
+            showMessage(tr("The click is not in a room, so there is no ceiling to hang from."));
+            return false;
+        }
+        item.onCeiling = true;
+    }
     return placeFloorItem(std::move(item));
 }
 
@@ -1110,6 +1158,8 @@ bool ToolController::placeFloorItem(plynth::Item item)
     const plynth::Floor* current = floor();
     if (current == nullptr)
         return false;
+    if (item.onCeiling)
+        return placeStacked(current->id, std::move(item), {}, StackChoice::Floor);
     if (const std::optional<plynth::Id> underlay = plynth::automaticStackTarget(*current, item.x, item.y, {})) {
         item.on = *underlay;
     } else if (const std::optional<plynth::Id> other = plynth::stackTargetAt(*current, item.x, item.y, {})) {

@@ -1,6 +1,6 @@
 {
   "format": "plynth-kit-layout",
-  "version": 1,
+  "version": 2,
   "project": "m11",
   "kit_file": "m11_Kit.fbx",
   "coordinates": "blender_world_metres",
@@ -13,226 +13,415 @@
   ],
   "pieces": [
     {
-      "id": "Corner_12x300x12_071345",
-      "mesh": "SM_Kit_Corner_12x300x12_071345",
+      "id": "Corner_12x300x12_6331188c7abe",
+      "mesh": "SM_Kit_Corner_12x300x12_6331188c7abe",
       "kind": "corner",
       "length": 0.12,
       "height": 3.0,
       "thickness": 0.12,
-      "count": 3
+      "count": 3,
+      "hash": "6331188c7abe7a81",
+      "slots": [
+        "S0",
+        "S1"
+      ]
     },
     {
-      "id": "Corner_30x300x30_392340",
-      "mesh": "SM_Kit_Corner_30x300x30_392340",
+      "id": "Corner_30x300x30_7548220148c2",
+      "mesh": "SM_Kit_Corner_30x300x30_7548220148c2",
       "kind": "corner",
       "length": 0.3,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 5
+      "count": 5,
+      "hash": "7548220148c27132",
+      "slots": [
+        "S0",
+        "S1",
+        "S2",
+        "S3"
+      ]
     },
     {
-      "id": "Corner_30x300x30_ff5d5f",
-      "mesh": "SM_Kit_Corner_30x300x30_ff5d5f",
+      "id": "Corner_30x300x30_54e8949ff3c7",
+      "mesh": "SM_Kit_Corner_30x300x30_54e8949ff3c7",
       "kind": "corner",
       "length": 0.3,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 4
+      "count": 4,
+      "hash": "54e8949ff3c7d602",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     },
     {
-      "id": "Opening_150x300x12_03e6bd",
-      "mesh": "SM_Kit_Opening_150x300x12_03e6bd",
+      "id": "Opening_150x300x12_13964eacae2f",
+      "mesh": "SM_Kit_Opening_150x300x12_13964eacae2f",
       "kind": "opening",
       "length": 1.5,
       "height": 3.0,
       "thickness": 0.12,
-      "count": 1
+      "count": 1,
+      "hash": "13964eacae2f79a6",
+      "slots": [
+        "S0",
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "S6",
+        "S7"
+      ]
     },
     {
-      "id": "Opening_150x300x12_e2c8ab",
-      "mesh": "SM_Kit_Opening_150x300x12_e2c8ab",
+      "id": "Opening_150x300x12_385bba179b4a",
+      "mesh": "SM_Kit_Opening_150x300x12_385bba179b4a",
       "kind": "opening",
       "length": 1.5,
       "height": 3.0,
       "thickness": 0.12,
-      "count": 1
+      "count": 1,
+      "hash": "385bba179b4af49d",
+      "slots": [
+        "S0",
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "S6",
+        "S7"
+      ]
     },
     {
-      "id": "Opening_150x300x30_c451ed",
-      "mesh": "SM_Kit_Opening_150x300x30_c451ed",
+      "id": "Opening_150x300x30_7e083d6a3d89",
+      "mesh": "SM_Kit_Opening_150x300x30_7e083d6a3d89",
       "kind": "opening",
       "length": 1.5,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 1
+      "count": 1,
+      "hash": "7e083d6a3d896521",
+      "slots": [
+        "S0",
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "S6",
+        "S7"
+      ]
     },
     {
-      "id": "Opening_200x300x30_40676b",
-      "mesh": "SM_Kit_Opening_200x300x30_40676b",
+      "id": "Opening_200x300x30_bb556c3166a5",
+      "mesh": "SM_Kit_Opening_200x300x30_bb556c3166a5",
       "kind": "opening",
       "length": 2.0,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 1
+      "count": 1,
+      "hash": "bb556c3166a56c74",
+      "slots": [
+        "S0",
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "S6",
+        "S7"
+      ]
     },
     {
-      "id": "Opening_250x300x30_39202f",
-      "mesh": "SM_Kit_Opening_250x300x30_39202f",
+      "id": "Opening_250x300x30_954ffe1a2b04",
+      "mesh": "SM_Kit_Opening_250x300x30_954ffe1a2b04",
       "kind": "opening",
       "length": 2.5,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 1
+      "count": 1,
+      "hash": "954ffe1a2b04eb75",
+      "slots": [
+        "S0",
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "S6",
+        "S7"
+      ]
     },
     {
-      "id": "Opening_250x300x30_3ddcc7",
-      "mesh": "SM_Kit_Opening_250x300x30_3ddcc7",
+      "id": "Opening_250x300x30_30e70255912d",
+      "mesh": "SM_Kit_Opening_250x300x30_30e70255912d",
       "kind": "opening",
       "length": 2.5,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 1
+      "count": 1,
+      "hash": "30e70255912dd1de",
+      "slots": [
+        "S0",
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "S6",
+        "S7"
+      ]
     },
     {
-      "id": "Opening_300x300x12_e5e6ce",
-      "mesh": "SM_Kit_Opening_300x300x12_e5e6ce",
+      "id": "Opening_300x300x12_f4b5bbeb0347",
+      "mesh": "SM_Kit_Opening_300x300x12_f4b5bbeb0347",
       "kind": "opening",
       "length": 3.0,
       "height": 3.0,
       "thickness": 0.12,
-      "count": 1
+      "count": 1,
+      "hash": "f4b5bbeb0347b99f",
+      "slots": [
+        "S0",
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "S6",
+        "S7"
+      ]
     },
     {
-      "id": "Opening_300x300x30_0ffded",
-      "mesh": "SM_Kit_Opening_300x300x30_0ffded",
+      "id": "Opening_300x300x30_dd50cd3e2ded",
+      "mesh": "SM_Kit_Opening_300x300x30_dd50cd3e2ded",
       "kind": "opening",
       "length": 3.0,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 1
+      "count": 1,
+      "hash": "dd50cd3e2ded728b",
+      "slots": [
+        "S0",
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "S6",
+        "S7"
+      ]
     },
     {
-      "id": "Opening_88x300x12_0ec89c",
-      "mesh": "SM_Kit_Opening_88x300x12_0ec89c",
+      "id": "Opening_88x300x12_4bb082495fe8",
+      "mesh": "SM_Kit_Opening_88x300x12_4bb082495fe8",
       "kind": "opening",
       "length": 0.880234,
       "height": 3.0,
       "thickness": 0.12,
-      "count": 1
+      "count": 1,
+      "hash": "4bb082495fe8c971",
+      "slots": [
+        "S0",
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "S6",
+        "S7"
+      ]
     },
     {
-      "id": "Wall_14x300x30_3ed888",
-      "mesh": "SM_Kit_Wall_14x300x30_3ed888",
+      "id": "Wall_14x300x30_3c4dc71a9f60",
+      "mesh": "SM_Kit_Wall_14x300x30_3c4dc71a9f60",
       "kind": "wall",
       "length": 0.14,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 1
+      "count": 1,
+      "hash": "3c4dc71a9f60da08",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     },
     {
-      "id": "Wall_20x300x12_871426",
-      "mesh": "SM_Kit_Wall_20x300x12_871426",
+      "id": "Wall_20x300x12_30e3a5b12cb5",
+      "mesh": "SM_Kit_Wall_20x300x12_30e3a5b12cb5",
       "kind": "wall",
       "length": 0.2,
       "height": 3.0,
       "thickness": 0.12,
-      "count": 3
+      "count": 3,
+      "hash": "30e3a5b12cb5c603",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     },
     {
-      "id": "Wall_20x300x30_9a1d70",
-      "mesh": "SM_Kit_Wall_20x300x30_9a1d70",
+      "id": "Wall_20x300x30_bd4d07b22d27",
+      "mesh": "SM_Kit_Wall_20x300x30_bd4d07b22d27",
       "kind": "wall",
       "length": 0.2,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 5
+      "count": 5,
+      "hash": "bd4d07b22d27b856",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     },
     {
-      "id": "Wall_26x300x30_cfeefe",
-      "mesh": "SM_Kit_Wall_26x300x30_cfeefe",
+      "id": "Wall_26x300x30_c6e07884700c",
+      "mesh": "SM_Kit_Wall_26x300x30_c6e07884700c",
       "kind": "wall",
       "length": 0.26,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 2
+      "count": 2,
+      "hash": "c6e07884700c7c36",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     },
     {
-      "id": "Wall_29x300x12_aff3a1",
-      "mesh": "SM_Kit_Wall_29x300x12_aff3a1",
+      "id": "Wall_29x300x12_50854ac4ff14",
+      "mesh": "SM_Kit_Wall_29x300x12_50854ac4ff14",
       "kind": "wall",
       "length": 0.289766,
       "height": 3.0,
       "thickness": 0.12,
-      "count": 1
+      "count": 1,
+      "hash": "50854ac4ff144b63",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     },
     {
-      "id": "Wall_29x300x30_bf32ed",
-      "mesh": "SM_Kit_Wall_29x300x30_bf32ed",
+      "id": "Wall_29x300x30_c278ae0f1e52",
+      "mesh": "SM_Kit_Wall_29x300x30_c278ae0f1e52",
       "kind": "wall",
       "length": 0.29,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 1
+      "count": 1,
+      "hash": "c278ae0f1e52abfe",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     },
     {
-      "id": "Wall_35x300x12_f01ca6",
-      "mesh": "SM_Kit_Wall_35x300x12_f01ca6",
+      "id": "Wall_35x300x12_e9dc439324c7",
+      "mesh": "SM_Kit_Wall_35x300x12_e9dc439324c7",
       "kind": "wall",
       "length": 0.35,
       "height": 3.0,
       "thickness": 0.12,
-      "count": 3
+      "count": 3,
+      "hash": "e9dc439324c701b6",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     },
     {
-      "id": "Wall_35x300x30_8e584e",
-      "mesh": "SM_Kit_Wall_35x300x30_8e584e",
+      "id": "Wall_35x300x30_1be3a98d90f8",
+      "mesh": "SM_Kit_Wall_35x300x30_1be3a98d90f8",
       "kind": "wall",
       "length": 0.35,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 9
+      "count": 9,
+      "hash": "1be3a98d90f88cff",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     },
     {
-      "id": "Wall_38x300x12_55c31d",
-      "mesh": "SM_Kit_Wall_38x300x12_55c31d",
+      "id": "Wall_38x300x12_e6ceed91413e",
+      "mesh": "SM_Kit_Wall_38x300x12_e6ceed91413e",
       "kind": "wall",
       "length": 0.38,
       "height": 3.0,
       "thickness": 0.12,
-      "count": 1
+      "count": 1,
+      "hash": "e6ceed91413eb363",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     },
     {
-      "id": "Wall_44x300x12_816548",
-      "mesh": "SM_Kit_Wall_44x300x12_816548",
+      "id": "Wall_44x300x12_34b5eb469635",
+      "mesh": "SM_Kit_Wall_44x300x12_34b5eb469635",
       "kind": "wall",
       "length": 0.44,
       "height": 3.0,
       "thickness": 0.12,
-      "count": 4
+      "count": 4,
+      "hash": "34b5eb469635dbf0",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     },
     {
-      "id": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "id": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "kind": "wall",
       "length": 0.5,
       "height": 3.0,
       "thickness": 0.12,
-      "count": 30
+      "count": 30,
+      "hash": "523dc813fc522c5b",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     },
     {
-      "id": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "id": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "kind": "wall",
       "length": 0.5,
       "height": 3.0,
       "thickness": 0.3,
-      "count": 55
+      "count": 55,
+      "hash": "8eb4b58f8bc3a8de",
+      "slots": [
+        "S0",
+        "S1",
+        "S2"
+      ]
     }
   ],
   "placements": [
     {
-      "piece": "Wall_35x300x30_8e584e",
-      "mesh": "SM_Kit_Wall_35x300x30_8e584e",
+      "piece": "Wall_35x300x30_1be3a98d90f8",
+      "mesh": "SM_Kit_Wall_35x300x30_1be3a98d90f8",
       "floor": "f1",
       "wall": "w459ccepa",
       "point": null,
@@ -241,11 +430,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w459ccepa",
       "point": null,
@@ -254,11 +453,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Opening_250x300x30_39202f",
-      "mesh": "SM_Kit_Opening_250x300x30_39202f",
+      "piece": "Opening_250x300x30_954ffe1a2b04",
+      "mesh": "SM_Kit_Opening_250x300x30_954ffe1a2b04",
       "floor": "f1",
       "wall": "w459ccepa",
       "point": null,
@@ -267,11 +476,31 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint",
+        "white_paint",
+        "",
+        "",
+        "white_paint",
+        "clear_glass"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall",
+        "Room_Wall",
+        "Door",
+        "Handle",
+        "Frame",
+        "Glass"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w459ccepa",
       "point": null,
@@ -280,11 +509,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w459ccepa",
       "point": null,
@@ -293,11 +532,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_26x300x30_cfeefe",
-      "mesh": "SM_Kit_Wall_26x300x30_cfeefe",
+      "piece": "Wall_26x300x30_c6e07884700c",
+      "mesh": "SM_Kit_Wall_26x300x30_c6e07884700c",
       "floor": "f1",
       "wall": "w459ccepa",
       "point": null,
@@ -306,11 +555,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_35x300x30_8e584e",
-      "mesh": "SM_Kit_Wall_35x300x30_8e584e",
+      "piece": "Wall_35x300x30_1be3a98d90f8",
+      "mesh": "SM_Kit_Wall_35x300x30_1be3a98d90f8",
       "floor": "f1",
       "wall": "w8mpew9cm",
       "point": null,
@@ -319,11 +578,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w8mpew9cm",
       "point": null,
@@ -332,11 +601,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w8mpew9cm",
       "point": null,
@@ -345,11 +624,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w8mpew9cm",
       "point": null,
@@ -358,11 +647,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w8mpew9cm",
       "point": null,
@@ -371,11 +670,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w8mpew9cm",
       "point": null,
@@ -384,11 +693,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w8mpew9cm",
       "point": null,
@@ -397,11 +716,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_29x300x30_bf32ed",
-      "mesh": "SM_Kit_Wall_29x300x30_bf32ed",
+      "piece": "Wall_29x300x30_c278ae0f1e52",
+      "mesh": "SM_Kit_Wall_29x300x30_c278ae0f1e52",
       "floor": "f1",
       "wall": "w8mpew9cm",
       "point": null,
@@ -410,11 +739,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_35x300x30_8e584e",
-      "mesh": "SM_Kit_Wall_35x300x30_8e584e",
+      "piece": "Wall_35x300x30_1be3a98d90f8",
+      "mesh": "SM_Kit_Wall_35x300x30_1be3a98d90f8",
       "floor": "f1",
       "wall": "w4zpnnr2h",
       "point": null,
@@ -423,11 +762,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Opening_300x300x30_0ffded",
-      "mesh": "SM_Kit_Opening_300x300x30_0ffded",
+      "piece": "Opening_300x300x30_dd50cd3e2ded",
+      "mesh": "SM_Kit_Opening_300x300x30_dd50cd3e2ded",
       "floor": "f1",
       "wall": "w4zpnnr2h",
       "point": null,
@@ -436,11 +785,31 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint",
+        "white_paint",
+        "",
+        "",
+        "white_paint",
+        "clear_glass"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall",
+        "Room_Wall",
+        "Door",
+        "Handle",
+        "Frame",
+        "Glass"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w4zpnnr2h",
       "point": null,
@@ -449,11 +818,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w4zpnnr2h",
       "point": null,
@@ -462,11 +841,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_20x300x30_9a1d70",
-      "mesh": "SM_Kit_Wall_20x300x30_9a1d70",
+      "piece": "Wall_20x300x30_bd4d07b22d27",
+      "mesh": "SM_Kit_Wall_20x300x30_bd4d07b22d27",
       "floor": "f1",
       "wall": "w4zpnnr2h",
       "point": null,
@@ -475,11 +864,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_35x300x12_f01ca6",
-      "mesh": "SM_Kit_Wall_35x300x12_f01ca6",
+      "piece": "Wall_35x300x12_e9dc439324c7",
+      "mesh": "SM_Kit_Wall_35x300x12_e9dc439324c7",
       "floor": "f1",
       "wall": "w9cgxr6r5",
       "point": null,
@@ -488,11 +887,21 @@
         -8.000234,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w9cgxr6r5",
       "point": null,
@@ -501,11 +910,21 @@
         -8.000234,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w9cgxr6r5",
       "point": null,
@@ -514,11 +933,21 @@
         -8.000234,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w9cgxr6r5",
       "point": null,
@@ -527,11 +956,21 @@
         -8.000234,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w9cgxr6r5",
       "point": null,
@@ -540,11 +979,21 @@
         -8.000234,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w9cgxr6r5",
       "point": null,
@@ -553,11 +1002,21 @@
         -8.000234,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w9cgxr6r5",
       "point": null,
@@ -566,11 +1025,21 @@
         -8.000234,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w9cgxr6r5",
       "point": null,
@@ -579,11 +1048,21 @@
         -8.000234,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w9cgxr6r5",
       "point": null,
@@ -592,11 +1071,21 @@
         -8.000234,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_35x300x12_f01ca6",
-      "mesh": "SM_Kit_Wall_35x300x12_f01ca6",
+      "piece": "Wall_35x300x12_e9dc439324c7",
+      "mesh": "SM_Kit_Wall_35x300x12_e9dc439324c7",
       "floor": "f1",
       "wall": "w9cgxr6r5",
       "point": null,
@@ -605,11 +1094,21 @@
         -8.000234,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_35x300x30_8e584e",
-      "mesh": "SM_Kit_Wall_35x300x30_8e584e",
+      "piece": "Wall_35x300x30_1be3a98d90f8",
+      "mesh": "SM_Kit_Wall_35x300x30_1be3a98d90f8",
       "floor": "f1",
       "wall": "w2qafra4p",
       "point": null,
@@ -618,11 +1117,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2qafra4p",
       "point": null,
@@ -631,11 +1140,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2qafra4p",
       "point": null,
@@ -644,11 +1163,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2qafra4p",
       "point": null,
@@ -657,11 +1186,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2qafra4p",
       "point": null,
@@ -670,11 +1209,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2qafra4p",
       "point": null,
@@ -683,11 +1232,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2qafra4p",
       "point": null,
@@ -696,11 +1255,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2qafra4p",
       "point": null,
@@ -709,11 +1278,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2qafra4p",
       "point": null,
@@ -722,11 +1301,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_26x300x30_cfeefe",
-      "mesh": "SM_Kit_Wall_26x300x30_cfeefe",
+      "piece": "Wall_26x300x30_c6e07884700c",
+      "mesh": "SM_Kit_Wall_26x300x30_c6e07884700c",
       "floor": "f1",
       "wall": "w2qafra4p",
       "point": null,
@@ -735,11 +1324,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_35x300x30_8e584e",
-      "mesh": "SM_Kit_Wall_35x300x30_8e584e",
+      "piece": "Wall_35x300x30_1be3a98d90f8",
+      "mesh": "SM_Kit_Wall_35x300x30_1be3a98d90f8",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -748,11 +1347,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Opening_150x300x30_c451ed",
-      "mesh": "SM_Kit_Opening_150x300x30_c451ed",
+      "piece": "Opening_150x300x30_7e083d6a3d89",
+      "mesh": "SM_Kit_Opening_150x300x30_7e083d6a3d89",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -761,11 +1370,31 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint",
+        "white_paint",
+        "painted_wood",
+        "brushed_steel",
+        "white_paint",
+        ""
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall",
+        "Room_Wall",
+        "Door",
+        "Handle",
+        "Frame",
+        "Glass"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -774,11 +1403,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -787,11 +1426,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -800,11 +1449,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -813,11 +1472,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -826,11 +1495,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -839,11 +1518,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -852,11 +1541,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -865,11 +1564,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -878,11 +1587,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -891,11 +1610,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -904,11 +1633,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -917,11 +1656,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -930,11 +1679,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_14x300x30_3ed888",
-      "mesh": "SM_Kit_Wall_14x300x30_3ed888",
+      "piece": "Wall_14x300x30_3c4dc71a9f60",
+      "mesh": "SM_Kit_Wall_14x300x30_3c4dc71a9f60",
       "floor": "f1",
       "wall": "w2bp2enfd",
       "point": null,
@@ -943,11 +1702,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_44x300x12_816548",
-      "mesh": "SM_Kit_Wall_44x300x12_816548",
+      "piece": "Wall_44x300x12_34b5eb469635",
+      "mesh": "SM_Kit_Wall_44x300x12_34b5eb469635",
       "floor": "f1",
       "wall": "w1s4ydbke",
       "point": null,
@@ -956,11 +1725,21 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Opening_150x300x12_e2c8ab",
-      "mesh": "SM_Kit_Opening_150x300x12_e2c8ab",
+      "piece": "Opening_150x300x12_385bba179b4a",
+      "mesh": "SM_Kit_Opening_150x300x12_385bba179b4a",
       "floor": "f1",
       "wall": "w1s4ydbke",
       "point": null,
@@ -969,11 +1748,31 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint",
+        "white_paint",
+        "painted_wood",
+        "brushed_steel",
+        "white_paint",
+        ""
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall",
+        "Room_Wall",
+        "Door",
+        "Handle",
+        "Frame",
+        "Glass"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w1s4ydbke",
       "point": null,
@@ -982,11 +1781,21 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w1s4ydbke",
       "point": null,
@@ -995,11 +1804,21 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w1s4ydbke",
       "point": null,
@@ -1008,11 +1827,21 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_38x300x12_55c31d",
-      "mesh": "SM_Kit_Wall_38x300x12_55c31d",
+      "piece": "Wall_38x300x12_e6ceed91413e",
+      "mesh": "SM_Kit_Wall_38x300x12_e6ceed91413e",
       "floor": "f1",
       "wall": "w1s4ydbke",
       "point": null,
@@ -1021,11 +1850,21 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_44x300x12_816548",
-      "mesh": "SM_Kit_Wall_44x300x12_816548",
+      "piece": "Wall_44x300x12_34b5eb469635",
+      "mesh": "SM_Kit_Wall_44x300x12_34b5eb469635",
       "floor": "f1",
       "wall": "w29c293n3",
       "point": null,
@@ -1034,11 +1873,21 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w29c293n3",
       "point": null,
@@ -1047,11 +1896,21 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w29c293n3",
       "point": null,
@@ -1060,11 +1919,21 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Opening_300x300x12_e5e6ce",
-      "mesh": "SM_Kit_Opening_300x300x12_e5e6ce",
+      "piece": "Opening_300x300x12_f4b5bbeb0347",
+      "mesh": "SM_Kit_Opening_300x300x12_f4b5bbeb0347",
       "floor": "f1",
       "wall": "w29c293n3",
       "point": null,
@@ -1073,11 +1942,31 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint",
+        "white_paint",
+        "",
+        "",
+        "",
+        ""
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall",
+        "Room_Wall",
+        "Door",
+        "Handle",
+        "Frame",
+        "Glass"
+      ]
     },
     {
-      "piece": "Wall_20x300x12_871426",
-      "mesh": "SM_Kit_Wall_20x300x12_871426",
+      "piece": "Wall_20x300x12_30e3a5b12cb5",
+      "mesh": "SM_Kit_Wall_20x300x12_30e3a5b12cb5",
       "floor": "f1",
       "wall": "w29c293n3",
       "point": null,
@@ -1086,11 +1975,21 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_20x300x30_9a1d70",
-      "mesh": "SM_Kit_Wall_20x300x30_9a1d70",
+      "piece": "Wall_20x300x30_bd4d07b22d27",
+      "mesh": "SM_Kit_Wall_20x300x30_bd4d07b22d27",
       "floor": "f1",
       "wall": "w2wxvhcd6",
       "point": null,
@@ -1099,11 +1998,21 @@
         -3.3,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2wxvhcd6",
       "point": null,
@@ -1112,11 +2021,21 @@
         -3.500234,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2wxvhcd6",
       "point": null,
@@ -1125,11 +2044,21 @@
         -4.000234,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2wxvhcd6",
       "point": null,
@@ -1138,11 +2067,21 @@
         -4.500234,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2wxvhcd6",
       "point": null,
@@ -1151,11 +2090,21 @@
         -5.000234,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2wxvhcd6",
       "point": null,
@@ -1164,11 +2113,21 @@
         -5.500234,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2wxvhcd6",
       "point": null,
@@ -1177,11 +2136,21 @@
         -6.000234,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2wxvhcd6",
       "point": null,
@@ -1190,11 +2159,21 @@
         -6.500234,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w2wxvhcd6",
       "point": null,
@@ -1203,11 +2182,21 @@
         -7.000234,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_35x300x30_8e584e",
-      "mesh": "SM_Kit_Wall_35x300x30_8e584e",
+      "piece": "Wall_35x300x30_1be3a98d90f8",
+      "mesh": "SM_Kit_Wall_35x300x30_1be3a98d90f8",
       "floor": "f1",
       "wall": "w2wxvhcd6",
       "point": null,
@@ -1216,11 +2205,21 @@
         -7.500234,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_20x300x30_9a1d70",
-      "mesh": "SM_Kit_Wall_20x300x30_9a1d70",
+      "piece": "Wall_20x300x30_bd4d07b22d27",
+      "mesh": "SM_Kit_Wall_20x300x30_bd4d07b22d27",
       "floor": "f1",
       "wall": "w45cj7v3z",
       "point": null,
@@ -1229,11 +2228,21 @@
         -8.150234,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w45cj7v3z",
       "point": null,
@@ -1242,11 +2251,21 @@
         -8.35,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w45cj7v3z",
       "point": null,
@@ -1255,11 +2274,21 @@
         -8.85,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Opening_250x300x30_3ddcc7",
-      "mesh": "SM_Kit_Opening_250x300x30_3ddcc7",
+      "piece": "Opening_250x300x30_30e70255912d",
+      "mesh": "SM_Kit_Opening_250x300x30_30e70255912d",
       "floor": "f1",
       "wall": "w45cj7v3z",
       "point": null,
@@ -1268,11 +2297,31 @@
         -9.35,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint",
+        "white_paint",
+        "",
+        "",
+        "white_paint",
+        "clear_glass"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall",
+        "Room_Wall",
+        "Door",
+        "Handle",
+        "Frame",
+        "Glass"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w45cj7v3z",
       "point": null,
@@ -1281,11 +2330,21 @@
         -11.85,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_35x300x30_8e584e",
-      "mesh": "SM_Kit_Wall_35x300x30_8e584e",
+      "piece": "Wall_35x300x30_1be3a98d90f8",
+      "mesh": "SM_Kit_Wall_35x300x30_1be3a98d90f8",
       "floor": "f1",
       "wall": "w45cj7v3z",
       "point": null,
@@ -1294,11 +2353,21 @@
         -12.35,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_20x300x12_871426",
-      "mesh": "SM_Kit_Wall_20x300x12_871426",
+      "piece": "Wall_20x300x12_30e3a5b12cb5",
+      "mesh": "SM_Kit_Wall_20x300x12_30e3a5b12cb5",
       "floor": "f1",
       "wall": "w5xnzcfs1",
       "point": null,
@@ -1307,11 +2376,21 @@
         -3.3,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w5xnzcfs1",
       "point": null,
@@ -1320,11 +2399,21 @@
         -3.5,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w5xnzcfs1",
       "point": null,
@@ -1333,11 +2422,21 @@
         -4.0,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w5xnzcfs1",
       "point": null,
@@ -1346,11 +2445,21 @@
         -4.5,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w5xnzcfs1",
       "point": null,
@@ -1359,11 +2468,21 @@
         -5.0,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w5xnzcfs1",
       "point": null,
@@ -1372,11 +2491,21 @@
         -5.5,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w5xnzcfs1",
       "point": null,
@@ -1385,11 +2514,21 @@
         -6.0,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_44x300x12_816548",
-      "mesh": "SM_Kit_Wall_44x300x12_816548",
+      "piece": "Wall_44x300x12_34b5eb469635",
+      "mesh": "SM_Kit_Wall_44x300x12_34b5eb469635",
       "floor": "f1",
       "wall": "w5xnzcfs1",
       "point": null,
@@ -1398,11 +2537,21 @@
         -6.5,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Opening_88x300x12_0ec89c",
-      "mesh": "SM_Kit_Opening_88x300x12_0ec89c",
+      "piece": "Opening_88x300x12_4bb082495fe8",
+      "mesh": "SM_Kit_Opening_88x300x12_4bb082495fe8",
       "floor": "f1",
       "wall": "w06d43cxd",
       "point": null,
@@ -1411,11 +2560,31 @@
         -7.940234,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint",
+        "white_paint",
+        "painted_wood",
+        "brushed_steel",
+        "white_paint",
+        ""
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall",
+        "Room_Wall",
+        "Door",
+        "Handle",
+        "Frame",
+        "Glass"
+      ]
     },
     {
-      "piece": "Wall_29x300x12_aff3a1",
-      "mesh": "SM_Kit_Wall_29x300x12_aff3a1",
+      "piece": "Wall_29x300x12_50854ac4ff14",
+      "mesh": "SM_Kit_Wall_29x300x12_50854ac4ff14",
       "floor": "f1",
       "wall": "w740z2mcf",
       "point": null,
@@ -1424,11 +2593,21 @@
         -8.060234,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w740z2mcf",
       "point": null,
@@ -1437,11 +2616,21 @@
         -8.35,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w740z2mcf",
       "point": null,
@@ -1450,11 +2639,21 @@
         -8.85,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w740z2mcf",
       "point": null,
@@ -1463,11 +2662,21 @@
         -9.35,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Opening_150x300x12_03e6bd",
-      "mesh": "SM_Kit_Opening_150x300x12_03e6bd",
+      "piece": "Opening_150x300x12_13964eacae2f",
+      "mesh": "SM_Kit_Opening_150x300x12_13964eacae2f",
       "floor": "f1",
       "wall": "w740z2mcf",
       "point": null,
@@ -1476,11 +2685,31 @@
         -11.35,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint",
+        "white_paint",
+        "painted_wood",
+        "brushed_steel",
+        "white_paint",
+        ""
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall",
+        "Room_Wall",
+        "Door",
+        "Handle",
+        "Frame",
+        "Glass"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w740z2mcf",
       "point": null,
@@ -1489,11 +2718,21 @@
         -11.35,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w740z2mcf",
       "point": null,
@@ -1502,11 +2741,21 @@
         -11.85,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_35x300x12_f01ca6",
-      "mesh": "SM_Kit_Wall_35x300x12_f01ca6",
+      "piece": "Wall_35x300x12_e9dc439324c7",
+      "mesh": "SM_Kit_Wall_35x300x12_e9dc439324c7",
       "floor": "f1",
       "wall": "w740z2mcf",
       "point": null,
@@ -1515,11 +2764,21 @@
         -12.35,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_20x300x12_871426",
-      "mesh": "SM_Kit_Wall_20x300x12_871426",
+      "piece": "Wall_20x300x12_30e3a5b12cb5",
+      "mesh": "SM_Kit_Wall_20x300x12_30e3a5b12cb5",
       "floor": "f1",
       "wall": "w2766xwmx",
       "point": null,
@@ -1528,11 +2787,21 @@
         -3.3,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w2766xwmx",
       "point": null,
@@ -1541,11 +2810,21 @@
         -3.5,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w2766xwmx",
       "point": null,
@@ -1554,11 +2833,21 @@
         -4.0,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w2766xwmx",
       "point": null,
@@ -1567,11 +2856,21 @@
         -4.5,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w2766xwmx",
       "point": null,
@@ -1580,11 +2879,21 @@
         -5.0,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w2766xwmx",
       "point": null,
@@ -1593,11 +2902,21 @@
         -5.5,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x12_c4ebaa",
-      "mesh": "SM_Kit_Wall_50x300x12_c4ebaa",
+      "piece": "Wall_50x300x12_523dc813fc52",
+      "mesh": "SM_Kit_Wall_50x300x12_523dc813fc52",
       "floor": "f1",
       "wall": "w2766xwmx",
       "point": null,
@@ -1606,11 +2925,21 @@
         -6.0,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_44x300x12_816548",
-      "mesh": "SM_Kit_Wall_44x300x12_816548",
+      "piece": "Wall_44x300x12_34b5eb469635",
+      "mesh": "SM_Kit_Wall_44x300x12_34b5eb469635",
       "floor": "f1",
       "wall": "w2766xwmx",
       "point": null,
@@ -1619,11 +2948,21 @@
         -6.5,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_20x300x30_9a1d70",
-      "mesh": "SM_Kit_Wall_20x300x30_9a1d70",
+      "piece": "Wall_20x300x30_bd4d07b22d27",
+      "mesh": "SM_Kit_Wall_20x300x30_bd4d07b22d27",
       "floor": "f1",
       "wall": "w3an9t6nt",
       "point": null,
@@ -1632,11 +2971,21 @@
         -3.5,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w3an9t6nt",
       "point": null,
@@ -1645,11 +2994,21 @@
         -4.0,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Opening_200x300x30_40676b",
-      "mesh": "SM_Kit_Opening_200x300x30_40676b",
+      "piece": "Opening_200x300x30_bb556c3166a5",
+      "mesh": "SM_Kit_Opening_200x300x30_bb556c3166a5",
       "floor": "f1",
       "wall": "w3an9t6nt",
       "point": null,
@@ -1658,11 +3017,31 @@
         -6.0,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint",
+        "white_paint",
+        "",
+        "",
+        "white_paint",
+        "clear_glass"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall",
+        "Room_Wall",
+        "Door",
+        "Handle",
+        "Frame",
+        "Glass"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w3an9t6nt",
       "point": null,
@@ -1671,11 +3050,21 @@
         -6.5,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_35x300x30_8e584e",
-      "mesh": "SM_Kit_Wall_35x300x30_8e584e",
+      "piece": "Wall_35x300x30_1be3a98d90f8",
+      "mesh": "SM_Kit_Wall_35x300x30_1be3a98d90f8",
       "floor": "f1",
       "wall": "w3an9t6nt",
       "point": null,
@@ -1684,11 +3073,21 @@
         -6.85,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_20x300x30_9a1d70",
-      "mesh": "SM_Kit_Wall_20x300x30_9a1d70",
+      "piece": "Wall_20x300x30_bd4d07b22d27",
+      "mesh": "SM_Kit_Wall_20x300x30_bd4d07b22d27",
       "floor": "f1",
       "wall": "w1s247gfy",
       "point": null,
@@ -1697,11 +3096,21 @@
         -7.35,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w1s247gfy",
       "point": null,
@@ -1710,11 +3119,21 @@
         -7.85,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w1s247gfy",
       "point": null,
@@ -1723,11 +3142,21 @@
         -8.35,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w1s247gfy",
       "point": null,
@@ -1736,11 +3165,21 @@
         -8.85,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w1s247gfy",
       "point": null,
@@ -1749,11 +3188,21 @@
         -9.35,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w1s247gfy",
       "point": null,
@@ -1762,11 +3211,21 @@
         -9.85,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w1s247gfy",
       "point": null,
@@ -1775,11 +3234,21 @@
         -10.35,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w1s247gfy",
       "point": null,
@@ -1788,11 +3257,21 @@
         -10.85,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w1s247gfy",
       "point": null,
@@ -1801,11 +3280,21 @@
         -11.35,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w1s247gfy",
       "point": null,
@@ -1814,11 +3303,21 @@
         -11.85,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_50x300x30_7b89bb",
-      "mesh": "SM_Kit_Wall_50x300x30_7b89bb",
+      "piece": "Wall_50x300x30_8eb4b58f8bc3",
+      "mesh": "SM_Kit_Wall_50x300x30_8eb4b58f8bc3",
       "floor": "f1",
       "wall": "w1s247gfy",
       "point": null,
@@ -1827,11 +3326,21 @@
         -12.35,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Wall_35x300x30_8e584e",
-      "mesh": "SM_Kit_Wall_35x300x30_8e584e",
+      "piece": "Wall_35x300x30_1be3a98d90f8",
+      "mesh": "SM_Kit_Wall_35x300x30_1be3a98d90f8",
       "floor": "f1",
       "wall": "w1s247gfy",
       "point": null,
@@ -1840,11 +3349,21 @@
         -12.7,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Corner_12x300x12_071345",
-      "mesh": "SM_Kit_Corner_12x300x12_071345",
+      "piece": "Corner_12x300x12_6331188c7abe",
+      "mesh": "SM_Kit_Corner_12x300x12_6331188c7abe",
       "floor": "f1",
       "wall": null,
       "point": "p0tg17hxv",
@@ -1853,11 +3372,19 @@
         -8.000234,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Corner_12x300x12_071345",
-      "mesh": "SM_Kit_Corner_12x300x12_071345",
+      "piece": "Corner_12x300x12_6331188c7abe",
+      "mesh": "SM_Kit_Corner_12x300x12_6331188c7abe",
       "floor": "f1",
       "wall": null,
       "point": "p5z3n99tp",
@@ -1866,11 +3393,19 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Corner_30x300x30_ff5d5f",
-      "mesh": "SM_Kit_Corner_30x300x30_ff5d5f",
+      "piece": "Corner_30x300x30_54e8949ff3c7",
+      "mesh": "SM_Kit_Corner_30x300x30_54e8949ff3c7",
       "floor": "f1",
       "wall": null,
       "point": "p50djwvsn",
@@ -1879,11 +3414,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "red_brick"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Exterior_Wall"
+      ]
     },
     {
-      "piece": "Corner_30x300x30_392340",
-      "mesh": "SM_Kit_Corner_30x300x30_392340",
+      "piece": "Corner_30x300x30_7548220148c2",
+      "mesh": "SM_Kit_Corner_30x300x30_7548220148c2",
       "floor": "f1",
       "wall": null,
       "point": "p7w3ae6hy",
@@ -1892,11 +3437,23 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 90.0
+      "rotation_z_degrees": 90.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Corner_12x300x12_071345",
-      "mesh": "SM_Kit_Corner_12x300x12_071345",
+      "piece": "Corner_12x300x12_6331188c7abe",
+      "mesh": "SM_Kit_Corner_12x300x12_6331188c7abe",
       "floor": "f1",
       "wall": null,
       "point": "p8xw8e1yd",
@@ -1905,11 +3462,19 @@
         -7.0,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Corner_30x300x30_392340",
-      "mesh": "SM_Kit_Corner_30x300x30_392340",
+      "piece": "Corner_30x300x30_7548220148c2",
+      "mesh": "SM_Kit_Corner_30x300x30_7548220148c2",
       "floor": "f1",
       "wall": null,
       "point": "p65ckg5js",
@@ -1918,11 +3483,23 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Corner_30x300x30_392340",
-      "mesh": "SM_Kit_Corner_30x300x30_392340",
+      "piece": "Corner_30x300x30_7548220148c2",
+      "mesh": "SM_Kit_Corner_30x300x30_7548220148c2",
       "floor": "f1",
       "wall": null,
       "point": "p5jmd34xm",
@@ -1931,11 +3508,23 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Corner_30x300x30_ff5d5f",
-      "mesh": "SM_Kit_Corner_30x300x30_ff5d5f",
+      "piece": "Corner_30x300x30_54e8949ff3c7",
+      "mesh": "SM_Kit_Corner_30x300x30_54e8949ff3c7",
       "floor": "f1",
       "wall": null,
       "point": "p54y9vgmf",
@@ -1944,11 +3533,21 @@
         -12.85,
         0.0
       ],
-      "rotation_z_degrees": 0.0
+      "rotation_z_degrees": 0.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "red_brick"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Exterior_Wall"
+      ]
     },
     {
-      "piece": "Corner_30x300x30_392340",
-      "mesh": "SM_Kit_Corner_30x300x30_392340",
+      "piece": "Corner_30x300x30_7548220148c2",
+      "mesh": "SM_Kit_Corner_30x300x30_7548220148c2",
       "floor": "f1",
       "wall": null,
       "point": "p8vxenz2b",
@@ -1957,11 +3556,23 @@
         -8.000234,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     },
     {
-      "piece": "Corner_30x300x30_ff5d5f",
-      "mesh": "SM_Kit_Corner_30x300x30_ff5d5f",
+      "piece": "Corner_30x300x30_54e8949ff3c7",
+      "mesh": "SM_Kit_Corner_30x300x30_54e8949ff3c7",
       "floor": "f1",
       "wall": null,
       "point": "p1675qke7",
@@ -1970,11 +3581,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 270.0
+      "rotation_z_degrees": 270.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "red_brick"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Exterior_Wall"
+      ]
     },
     {
-      "piece": "Corner_30x300x30_ff5d5f",
-      "mesh": "SM_Kit_Corner_30x300x30_ff5d5f",
+      "piece": "Corner_30x300x30_54e8949ff3c7",
+      "mesh": "SM_Kit_Corner_30x300x30_54e8949ff3c7",
       "floor": "f1",
       "wall": null,
       "point": "p3b3gjgyp",
@@ -1983,11 +3604,21 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "red_brick"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Exterior_Wall"
+      ]
     },
     {
-      "piece": "Corner_30x300x30_392340",
-      "mesh": "SM_Kit_Corner_30x300x30_392340",
+      "piece": "Corner_30x300x30_7548220148c2",
+      "mesh": "SM_Kit_Corner_30x300x30_7548220148c2",
       "floor": "f1",
       "wall": null,
       "point": "p7mgkxgyw",
@@ -1996,7 +3627,19 @@
         -3.15,
         0.0
       ],
-      "rotation_z_degrees": 180.0
+      "rotation_z_degrees": 180.0,
+      "materials": [
+        "white_paint",
+        "red_brick",
+        "white_paint",
+        "white_paint"
+      ],
+      "slots": [
+        "Wall_Top",
+        "Exterior_Wall",
+        "Room_Wall",
+        "Room_Wall"
+      ]
     }
   ]
 }

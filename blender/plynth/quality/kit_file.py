@@ -15,7 +15,8 @@ def piece_extent(piece):
     xs = [x for solid in piece["wall_solids"] for x, _ in solid["outline"]["points"]]
     ys = [y for solid in piece["wall_solids"] for _, y in solid["outline"]["points"]]
     top = max(solid["height"] for solid in piece["wall_solids"])
-    return [min(xs), min(ys), 0.0], [max(xs), max(ys), top]
+    bottom = min(solid.get("bottom", 0.0) for solid in piece["wall_solids"])
+    return [min(xs), min(ys), bottom], [max(xs), max(ys), top]
 
 
 # Reads the kit file into the scene next to the existing objects and returns the mesh objects the import
@@ -32,7 +33,7 @@ def read_kit(path):
 def run(ctx):
     kit = ctx.params.get("kit")
     path = ctx.state.get("kit_path")
-    if not kit or not ctx.state.get("written") or not path:
+    if not kit or not path or not (ctx.state.get("written") or ctx.state.get("kit_written")):
         return result("skipped", "There is no kit file, so it was not checked.")
     findings = []
     before = snapshot()

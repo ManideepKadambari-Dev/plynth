@@ -1,0 +1,83 @@
+from . import blueprint_plan as bp
+
+# Where Plynth's own game classes live, shared by every building of the project.
+CLASSES_PATH = "/Game/Plynth/Classes"
+DOOR = "BP_PlynthDoor"
+WINDOW = "BP_PlynthWindow"
+SWITCH = "BPC_PlynthLightSwitch"
+LEAF = "Leaf"
+SWITCH_COMPONENT = "LightSwitch"
+
+# The variables of the door and window classes: name, type and whether each placed copy can set it.
+OPENABLE_VARIABLES = (("LeafMesh", "object:StaticMesh", True), ("OpenAngle", "real", True),
+                      ("Opening", "name", True), ("RoomFront", "name", True), ("RoomBack", "name", True),
+                      ("Locked", "bool", True), ("IsOpenNow", "bool", False))
+# The variables of the light switch: the lights it found at the start of play and their own brightness.
+SWITCH_VARIABLES = (("Lights", "object:LightComponent[]", False), ("Brightness", "real[]", False))
+# The calls each class answers, checked after it is made.
+OPENABLE_CALLS = ("Open", "Close", "Lock", "Unlock", "IsOpen")
+SWITCH_CALLS = ("TurnOn", "TurnOff", "SetLevel")
+# The variables a user's light class gets when it has them, with the light's values.
+LIGHT_DATA = ("Intensity", "LightColor", "AttenuationRadius", "Room")
+
+
+# Returns the asset name of Plynth's class for doors, windows or the light switch.
+def class_name(kind):
+    return {"door": DOOR, "window": WINDOW, "switch": SWITCH}[kind]
+
+
+# Returns the package path of Plynth's class for doors, windows or the light switch.
+def class_path(kind):
+    return CLASSES_PATH + "/" + class_name(kind)
+
+
+# Returns the room names a door's tags give, for its RoomFront and RoomBack variables: the first two Room: tags in
+# order, "Outside" for a side with no room.
+def door_rooms(tags):
+    rooms = [str(tag)[len("Room:"):] for tag in tags if str(tag).startswith("Room:")]
+    rooms += ["Outside"] * (2 - len(rooms))
+    return rooms[0], rooms[1]
+
+
+# Returns what a door or window's child actor gets set on its copy: the leaf mesh, the open angle, the opening and
+# the rooms on each side. Plynth's own class has all of these; a user's class gets the ones it has.
+def opening_data(mesh_path, open_angle, opening, tags):
+    front, back = door_rooms(tags)
+    data = {"OpenAngle": round(-float(open_angle), 4) + 0.0, "Opening": str(opening or ""), "RoomFront": front,
+            "RoomBack": back}
+    if mesh_path:
+        data["LeafMesh"] = mesh_path
+    return data
+
+
+# Returns what a user's light class gets set on its copy, from a light spec's values.
+def light_data(values, tags):
+    rooms = [str(tag)[len("Room:"):] for tag in tags if str(tag).startswith("Room:")]
+    return {"Intensity": float(values["lumens"]), "LightColor": list(values["color"]) + [1.0],
+            "AttenuationRadius": float(values["radius"]), "Room": rooms[0] if rooms else ""}
+
+
+# Returns the child component that places a user's light class instead of a Plynth light, with the same place,
+# tags and values.
+def user_light_spec(light_spec, class_path_of_user):
+    values = light_spec["values"]
+    return bp.spec(light_spec["name"], "child", light_spec["group"], transform=values["transform"],
+                   tags=list(values.get("tags", [])), actor_class=class_path_of_user,
+                   data=light_data(values, values.get("tags", [])))
+
+
+# Returns the light switch component, the building's one place to turn its lights on, off and dim.
+def switch_spec():
+    return bp.spec(SWITCH_COMPONENT, "switch", "props", component_class=class_path("switch"))
+
+
+# True when the planned components use one of Plynth's classes: a door or window child of Plynth's class, or a
+# light the switch drives.
+def uses_classes(specs):
+    plynth = (class_path("door"), class_path("window"))
+    for item in specs:
+        if item["kind"] == "child" and item["values"].get("actor_class") in plynth:
+            return True
+        if item["kind"] == "switch":
+            return True
+    return False

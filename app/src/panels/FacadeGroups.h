@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <plynth/core/Plan.h>
 
 #include <QObject>
@@ -118,10 +120,21 @@ private:
     QCheckBox* cornerWindow_ = nullptr;
     QLabel* cornerPostLabel_ = nullptr;
     QDoubleSpinBox* cornerPost_ = nullptr;
+    // The jali rows, shown while the fill is Jali screen: the pattern, a picture for the pattern Image, the panel's
+    // thickness and how deep the pattern is cut.
+    QLabel* jaliPatternLabel_ = nullptr;
+    QComboBox* jaliPattern_ = nullptr;
+    QPushButton* jaliImage_ = nullptr;
+    QLabel* jaliThicknessLabel_ = nullptr;
+    QDoubleSpinBox* jaliThickness_ = nullptr;
+    QLabel* jaliDepthLabel_ = nullptr;
+    QDoubleSpinBox* jaliDepth_ = nullptr;
     std::vector<QWidget*> editors_;
     bool refreshing_ = false;
 
     const plynth::Opening* selectedOpening() const;
+    void addJaliRows(QGridLayout* grid);
+    void runJali(const std::function<void(plynth::JaliFill&)>& change);
 };
 
 }

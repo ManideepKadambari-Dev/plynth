@@ -38,7 +38,7 @@ class SquareRoomTests(BuildTest):
         self.assert_result_valid(self.result)
         steps = [s["step"] for s in self.result["output"]["steps"]]
         self.assertEqual(steps, ["prepare_scene", "walls", "openings", "clean_faces", "bevel", "triangulate", "opening_fills", "floors", "slabs", "stairs", "roofs",
-                         "parts", "look_bevel", "assets", "stair_assets", "part_assets", "opening_assets", "generators", "materials", "trim", "dressing", "lights", "lighting",
+                         "parts", "look_bevel", "assets", "stair_assets", "part_assets", "opening_assets", "generators", "materials", "decals", "trim", "dressing", "lights", "lighting",
                          "weathering", "weighted_normals", "collision",
                          "save_blend", "export_fbx", "preview_parts"])
         counts = self.result["output"]["counts"]

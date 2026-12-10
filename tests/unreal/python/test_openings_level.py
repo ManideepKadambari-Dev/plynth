@@ -14,7 +14,7 @@ import fake_unreal  # noqa: E402
 fake_unreal.install()
 
 import fake_engine_pieces  # noqa: E402
-from plynth_unreal import importing, jobfile, ue  # noqa: E402
+from plynth_unreal import importing, jobfile  # noqa: E402
 from plynth_unreal.checks import lighting, openings as openings_check  # noqa: E402
 from plynth_unreal.context import Context  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
@@ -30,9 +30,12 @@ def make_job(source, starter=None, data_files=("Square_openings.json",)):
     level = {"place_actors": True, "tag": "Plynth:Square"}
     if starter is not None:
         level["starter_level"] = starter
-    return {"format": "plynth-unreal-job", "version": 3, "job_id": "link-0a0b0c0d", "plynth_version": "0.3.0",
+    return {"format": "plynth-unreal-job", "version": 4, "action": "send", "job_id": "link-0a0b0c0d", "plynth_version": "0.3.0",
             "building": BUILDING, "project_folder": "C:/Projects/Square", "content_path": CONTENT,
-            "source_folder": source, "pack_materials": False, "grouped": False, "send": "all", "library": None, "parts": None,
+            "source_folder": source, "pack_materials": False, "send": {"shell": True, "openings": True, "props": True},
+            "blueprint": {"name": "BP_Square", "route": "blueprint", "upgrade_old": True,
+                          "classes": {"door": None, "window": None, "light": None}},
+            "assembly_file": None, "world": {"spatially_loaded": True, "hlod_layer": None}, "library": None, "parts": None,
             "meshes": [{"group": "building", "file": "Square.fbx", "actor": "Square",
                         "assets": [{"asset": "SM_Square", "translucent": False}]}],
             "instances": None, "kit": None, "materials_file": None, "data_files": list(data_files), "level": level,
@@ -82,11 +85,10 @@ class Fixture(unittest.TestCase):
     def context(self, **kwargs):
         return Context(make_job(self.source, **kwargs), Result("link-0a0b0c0d"))
 
-    # Runs the steps that bring the pieces in and returns the context.
+    # Runs the step that brings the pieces in and returns the context.
     def deliver(self, **kwargs):
         ctx = self.context(**kwargs)
         openings.import_pieces(ctx)
-        openings.make_blueprint(ctx)
         return ctx
 
 
@@ -160,16 +162,15 @@ class ImportTests(Fixture):
         self.assertEqual(caught.exception.code, "import_failed")
 
 
-class BlueprintTests(Fixture):
-    # The Blueprint has a mesh component that simulates physics and a constraint locked to one turn about the
-    # vertical axis, and it is claimed as an asset of the building.
-    def test_blueprint(self):
-        ctx = self.deliver()
-        path = CONTENT + "/Blueprints/BP_Square_HingedPiece"
-        self.assertEqual(ctx.piece_blueprint, path)
-        blueprint = self.world.assets[path]
-        self.assertEqual([c.name for c in blueprint.components], ["Leaf", "Hinge"])
-        leaf, hinge = blueprint.components
+class PieceTests(Fixture):
+    # A door leaf simulates physics with the physics actor profile, a window sash does not, and the hinge is locked to
+    # one turn about the vertical axis by the piece's angle, joined to the leaf.
+    def test_leaf_and_hinge(self):
+        leaf = fake_engine_pieces.MeshComponent("Leaf")
+        hinge = fake_engine_pieces.ConstraintComponent("Hinge")
+        openings.set_up_leaf(leaf)
+        openings.set_simulating(leaf, True)
+        openings.set_up_hinge(hinge, 90.0)
         self.assertTrue(leaf.get_editor_property("body_instance").get_editor_property("simulate_physics"))
         self.assertIn(("set_collision_profile_name", "PhysicsActor"), leaf.calls)
         calls = {name: args for name, args in hinge.calls}
@@ -178,97 +179,15 @@ class BlueprintTests(Fixture):
                                          "set_angular_twist_limit", "set_linear_x_limit", "set_linear_y_limit",
                                          "set_linear_z_limit"])
         self.assertEqual(hinge.get_editor_property("component_name2").get_editor_property("component_name"), "Leaf")
-        self.assertEqual(ctx.result.asset_action(path), "created")
-        self.assertIn(path, ctx.expected)
-
-    # An existing Blueprint is left as it is.
-    def test_existing_is_kept(self):
-        first = self.deliver()
-        blueprint = self.world.assets[first.piece_blueprint]
-        blueprint.components.append(object())
-        second = self.deliver()
-        self.assertIs(self.world.assets[second.piece_blueprint], blueprint)
-        self.assertEqual(len(blueprint.components), 3)
-        self.assertEqual(second.result.asset_action(second.piece_blueprint), "unchanged")
-
-    # When the engine cannot make the Blueprint the job goes on with plain mesh pieces, and the check fails, since
-    # the pieces do not swing (issue 187). Nothing half made is left.
-    def test_engine_cannot(self):
-        self.world.blueprint_error = "no subobject subsystem"
-        ctx = self.deliver()
-        self.assertIsNone(ctx.piece_blueprint)
-        self.assertTrue(any("could not be made" in w for w in self.world.warnings))
-        self.assertEqual([p for p in self.world.assets if "/Blueprints/" in p], [])
-        openings.place_pieces(ctx)
-        self.assertEqual(len(self.world.actors), 2)
-        status, message = openings_check.run(ctx)
-        self.assertEqual(status, "fail")
-        self.assertIn("no subobject subsystem", message)
-
-
-class ActorTests(Fixture):
-    # One actor per piece at its hinge in centimetres with Y mirrored, tagged apart from the building's meshes,
-    # with the piece's mesh. A door simulates physics, a window does not, and each hinge opens by its angle.
-    def test_spawn(self):
-        ctx = self.deliver()
-        openings.place_pieces(ctx)
-        actors = {a.get_actor_label(): a for a in self.world.actors}
-        self.assertEqual(sorted(actors), ["Door_o1_Leaf", "Window_o2_Sash"])
-        door = actors["Door_o1_Leaf"]
-        self.assertEqual([door.location.x, door.location.y, door.location.z], [100.0, -200.0, 0.0])
-        self.assertEqual(door.tags, ["Plynth:Square:Openings"])
-        leaf = door.components[0]
-        self.assertEqual(leaf.mesh.name, "SM_f1_o1_Leaf")
-        self.assertTrue(leaf.get_editor_property("body_instance").get_editor_property("simulate_physics"))
-        window = actors["Window_o2_Sash"]
-        self.assertFalse(window.components[0].get_editor_property("body_instance").get_editor_property("simulate_physics"))
-        twist = dict(window.components[1].calls)["set_angular_twist_limit"]
-        self.assertEqual(twist[1], 70.0)
-        self.assertEqual([a["action"] for a in ctx.result.actors], ["spawned", "spawned"])
-        status, message = openings_check.run(ctx)
-        self.assertEqual((status, message.split()[0]), ("pass", "2"))
-
-    # A second delivery keeps the actors, even where the user moved them, and removes the ones of a piece that
-    # is gone.
-    def test_keep_and_remove(self):
-        ctx = self.deliver()
-        openings.place_pieces(ctx)
-        door = [a for a in self.world.actors if a.get_actor_label() == "Door_o1_Leaf"][0]
-        door.location.x = 5.0
-        self.sidecar["pieces"] = self.sidecar["pieces"][:1]
-        self.write_sidecar()
-        again = self.deliver()
-        openings.place_pieces(again)
-        self.assertEqual([a.get_actor_label() for a in self.world.actors], ["Door_o1_Leaf"])
-        self.assertEqual(self.world.actors[0].location.x, 5.0)
-        actions = {(a["label"], a["action"]) for a in again.result.actors}
-        self.assertEqual(actions, {("Window_o2_Sash", "removed"), ("Door_o1_Leaf", "kept")})
-
-    # The pieces follow the building's actor: they sit in its frame and hang on it.
-    def test_follow_building(self):
-        ctx = self.deliver()
-        base = fake_engine_pieces.Actor("mesh", fake_engine_pieces.Vector(1000.0, 0.0, 0.0), fake_engine_pieces.Rotator())
-        base.set_editor_property("tags", [fake_engine_pieces.Name("Plynth:Square")])
-        self.world.actors.append(base)
-        openings.place_pieces(ctx)
-        door = [a for a in self.world.actors if a.get_actor_label() == "Door_o1_Leaf"][0]
-        self.assertEqual(door.location.x, 1100.0)
-        self.assertIs(door.parent, base)
-
-    # With actors switched off nothing is placed and stale pieces are still removed.
-    def test_no_actors(self):
-        ctx = self.deliver()
-        openings.place_pieces(ctx)
-        again = self.deliver()
-        again.job["level"]["place_actors"] = False
-        again.pieces = []
-        openings.place_pieces(again)
-        self.assertEqual(self.world.actors, [])
+        sash = fake_engine_pieces.MeshComponent("Leaf")
+        openings.set_up_leaf(sash)
+        openings.set_simulating(sash, False)
+        self.assertFalse(sash.get_editor_property("body_instance").get_editor_property("simulate_physics"))
+        self.assertEqual(openings.actor_label(self.deliver().pieces[0]), "Door_o1_Leaf")
 
     # The check fails for a piece with no collision.
     def test_check_collision(self):
         ctx = self.deliver()
-        openings.place_pieces(ctx)
         self.world.assets[ctx.pieces[0]["path"]].collision = 0
         self.assertEqual(openings_check.run(ctx)[0], "fail")
 
@@ -364,17 +283,18 @@ class StarterLevelTests(Fixture):
         self.assertEqual(self.world.actors, [])
         self.assertEqual(lighting.run(ctx)[0], "warning")
 
-    # The step is registered in the delivery order before the level step and the pieces after it.
+    # The pieces are imported before the slots, and their Blueprints are made after the plan and before the
+    # building's Blueprint, which comes after the starter level.
     def test_order(self):
         from plynth_unreal import steps
         from plynth_unreal.registry import STEPS, discover
         discover(steps)
         order = {entry.name: entry.order for entry in STEPS.ordered()}
         self.assertLess(order["openings"], order["slots"])
-        self.assertLess(order["openings_blueprint"], order["level"])
-        self.assertLess(order["starter_level"], order["level"])
-        self.assertGreater(order["openings_actors"], order["level"])
-        self.assertLess(order["openings_actors"], order["cleanup"])
+        self.assertLess(order["assembly"], order["piece_blueprints"])
+        self.assertLess(order["piece_blueprints"], order["blueprint"])
+        self.assertLess(order["starter_level"], order["blueprint"])
+        self.assertLess(order["blueprint"], order["cleanup"])
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@
 #include "BuildJob.h"
 #include "Exporter.h"
 #include "Kit.h"
+#include "LightBudgetPlan.h"
 #include "PartSlots.h"
 #include "catalog/MaterialInfo.h"
 #include "Project.h"
@@ -81,7 +82,9 @@ using Json = nlohmann::ordered_json;
 //                "instances_file": null or "Flat_Instances.fbx",
 //                "floors": [{"id": "f1", "bottom": 0.0, "top": 3.0}],
 //                "translucent_slots": ["Living_Glass", "Glass_o3"],
-//                "lighten": false, "share_repeats": false (each only when off)},
+//                "lighten": false, "share_repeats": false (each only when off),
+//                "atlas": true, "trim_sheet": true, "bake_wear": true, "split_interior": true, "exterior_only": true (each only when on),
+//                "fake_interiors": {"source": "rooms" or "folder", "folder": null or path, "cell": 1024} (only when on)},
 //    "texture_budget": {"max_size": 2048 or null, "small_item_max_size": 1024 or null, "small_item_size": 0.5},
 //    "force": false, "write": true,
 //    "format": "glb" (only when not "fbx"), "embed_textures": true (only when true),
@@ -163,6 +166,45 @@ using Json = nlohmann::ordered_json;
 //                   ceiling, roof and stair objects only, a face goes when every sample point of it is covered by
 //                   an opaque face within hidden_face_gap, or lies inside a closed solid. A face partly hidden
 //                   stays whole. Counts the faces it removed
+//   hidden_part_faces (order 23.5) with the same switch, after hidden_faces: on item and dressing meshes only,
+//                   a face goes when it is part of a closed object with its normals out and every triangle of
+//                   it lies completely against an opaque building face that faces it (within 1 mm), found by
+//                   cutting the triangle out of the touching building triangles exactly. The underside of a
+//                   piece of furniture on a floor, the back of a thing on a wall. An open model is never
+//                   touched. Adds to hidden_faces_removed and hidden_triangles_removed. Kit pieces keep the faces on
+//                   their cut lines: a render of the assembled kit showed hairline leaks at the seams without them
+//   trim_sheet      (order 38) only with shaping.trim_sheet: the pictures of trim objects (skirting, cornice, casing, sill,
+//                   railing, guard) go on shared sheets as wide as the pictures, each cut to the rows its faces use
+//                   with true neighbour rows around, so no picture is made smaller. The first material of a sheet
+//                   holds it; the others' faces move to it. Written into a scratch folder the textures step copies
+//   atlas           (order 39) only with shaping.atlas: the pictures of small placed assets (largest side at most
+//                   texture_budget.small_item_size) go on atlas pages by shelves, each at its own size with its edge
+//                   repeated around it; a page grows to a power of two up to 8192, then more pages follow
+//   fake_interiors  (order 12) only with shaping.fake_interiors: before any step changes the scene, a one point
+//                   picture of each of the largest rooms (at most 8, rendered with Eevee from outside the long wall,
+//                   which is cut away) or the pictures of the folder go into Textures/T_<Stem>_Interiors.png, and
+//                   <Stem>_interiors.json says the grid, room count, room size and back wall fraction. The result's
+//                   "interiors": {"rooms", "atlas", "columns", "rows", "room_size", "file"}
+//   bake_wear       (order 54.5) only with shaping.bake_wear: every mesh gets the corner colour layer Plynth_Shape, red
+//                   occlusion, green edge, blue thickness, alpha 1
+//   interior_split  (order 28) only with shaping.split_interior or shaping.exterior_only: tells every face of every
+//                   building mesh inside (1) or outside (0) in the integer face attribute plynth_inside. Wall faces
+//                   by the room they look into (a wall that looks into a room on both sides is an inside wall and is
+//                   inside whole; on any other wall the faces that look into a room are inside, and its cut faces,
+//                   tops and ends that look into no room are outside), items and set dressing are
+//                   inside, floors, ceilings, slabs, roofs and stairs by what a ray from a face can reach (outside when any ray from
+//                   any of its sample points gets out of the building), doors and windows by the wall they stand in,
+//                   every other part is outside. With split_interior each mesh with faces of both kinds is cut in two:
+//                   the outside faces stay in the object under its name, the inside faces go into <name>_Inside, and
+//                   every mesh gets the custom property plynth_zone. The engine profile then joins the two apart
+//                   (SM_<Stem>_<floor> and SM_<Stem>_<floor>_Inside, floors always on) and each mesh of the result says
+//                   its "zone". Without split_interior no object changes. The result's "interior_split" holds the counts
+//   exterior_only   (order 63) only with shaping.exterior_only, after the group files were written: copies the outside
+//                   faces of every written mesh (an inside object is left out), closes every opening of an outside wall
+//                   with a flat back plane at the depth of its inside edge, in the slot Window_Back, joins them into
+//                   one mesh named <prefix><Stem>_Exterior (glass and too many slots cut apart as the profile does for
+//                   the group files), and writes <Stem>_Exterior.<format> and <Stem>_exterior.json beside the group
+//                   files. The building's own files and meshes are not changed. The result's "exterior" names both
 //   textures        as above, and: with a cap set, a picture larger than it is written at the cap and sides go
 //                   to a power of two (no cap: every picture keeps its size), the cap is texture_budget.small_item_max_size for pictures only small items use and max_size
 //                   for the rest, files of the same content are written once, and with shaping.pack_orm a
@@ -181,7 +223,7 @@ using Json = nlohmann::ordered_json;
 // a missing blend file (import_failed), no_geometry or export_failed.
 //
 // Quality checks (blender/plynth/quality/, one registered file each, in this order). Each names the profiles it
-// runs for; collision and kit_file run for unreal only, every other check for both:
+// runs for; collision, kit_file, instances_file and part_collision run for unreal only, every other check for both:
 //   build_current   "Build is up to date": fail when the plan changed since the build or there is no build
 //                   report
 //   build_complete  "Build is complete": fail for every error of the last build (left out items, cuts that
@@ -230,6 +272,12 @@ using Json = nlohmann::ordered_json;
 //   kit_file        (order 120) phase "file", "Modular kit", unreal only: skipped without a kit or when
 //                   nothing was written; reads kit.file back; fail unless every piece's mesh is in it once, at
 //                   the origin, with at least one UCX_ mesh
+//   instances_file  (order 125) phase "file", unreal only: skipped without an instances file
+//   part_collision  (order 130) phase "file", "Part collision", unreal only: skipped without part models; reads
+//                   every parts file back; fail when a part model that should have collision has no UCX_ mesh, one
+//                   that should have none has one, or the file does not hold a model once; warning when a
+//                   collision mesh reaches more than 5 cm past its mesh's box or the collision covers under 40
+//                   percent of it
 //
 // Output in the result, schema/blender-result.schema.json "exportOutput":
 //   {"written": true,
@@ -251,10 +299,10 @@ using Json = nlohmann::ordered_json;
 //                                      "asset": "chair_oak", "kind": "item", "mirrored": false,
 //                                      "placements": [{"id": "i3", "group": "furniture_r4",
 //                                                      "matrix": [16 numbers]}]}]},
-//    "hidden_faces_removed": 1340,
+//    "hidden_faces_removed": 1340, "hidden_triangles_removed": 2100,
 //    "weight": {"before": counts, "after": counts, "cuts": {...}} (optional, ExportBudgetReport.h)}
 // files items also hold optional "slots" (the material slots over the file) and "meshes" (each mesh with its
-// "name", "slots", "triangles" and "translucent"). texture_files, items, instances, hidden_faces_removed, slots
+// "name", "slots", "triangles" and "translucent"). texture_files, items, instances, hidden_faces_removed, hidden_triangles_removed, slots
 // and meshes are optional in the schema; missing reads as none or zero. texture_files is empty when written is
 // false. items lists every asset (by plynth_asset) and generator item, with triangles of one placement. objects
 // and triangles of the output still count the building objects only; instances has its own counts.
@@ -351,6 +399,9 @@ struct ExportSettings {
     // "embed_textures": true, written only when true and ignored for a format that always embeds.
     std::string format = "fbx";
     bool embedTextures = false;
+    // Issue 252. The light budget worked out from the gameplay data (LightBudgetPlan.h); core fills it before the job
+    // is made. Empty (not enabled) writes nothing.
+    LightBudgetPlan lights;
 
     bool operator==(const ExportSettings&) const = default;
 };
@@ -395,11 +446,37 @@ struct ExportPartsAsset {
     bool operator==(const ExportPartsAsset&) const = default;
 };
 
+// One picture of a library asset's materials, for the performance report: the image's name and what it takes in an
+// engine before compression.
+struct ExportAssetTexture {
+    std::string key;
+    long long memory = 0;
+
+    bool operator==(const ExportAssetTexture&) const = default;
+};
+
+// What the performance report counts for one library asset mesh (an asset and variant) in the parts file: the slots
+// and triangles of one placement, its pictures, and the floor of every placement. triangles is -1 when it was not
+// measured. The mesh itself is in the engine's library, not in the export.
+struct ExportPartsMesh {
+    std::string mesh;
+    std::string asset;
+    std::string variant;
+    int slotCount = 0;
+    long long triangles = -1;
+    std::vector<ExportAssetTexture> textures;
+    bool texturesUnknown = false;          // a picture could not be sized, so textures leaves it out
+    std::vector<std::string> floors;       // one entry for each placement
+
+    bool operator==(const ExportPartsMesh&) const = default;
+};
+
 // The parts file the worker wrote (issue 169): <Stem>_parts.json, every library asset placement.
 struct ExportPartsOutput {
     std::string file; // the file name inside the staging folder
     long long placements = 0;
     std::vector<ExportPartsAsset> assets;
+    std::vector<ExportPartsMesh> meshes; // empty when the result has none
 
     bool operator==(const ExportPartsOutput&) const = default;
 };
@@ -410,6 +487,8 @@ struct ExportKitOutput {
     int pieces = 0;
     long long objects = 0; // piece meshes and their collision
     long long triangles = 0;
+    std::vector<ExportMeshOutput> meshes; // each piece mesh, for the performance report; empty when the result has none
+    std::vector<std::string> covers; // the kinds of object the group files no longer hold ("walls", "floor", "ceiling")
 
     bool operator==(const ExportKitOutput&) const = default;
 };
@@ -417,6 +496,34 @@ struct ExportKitOutput {
 // The end of the names of the moving pieces' FBX file and data file, next to the group files in export/.
 inline constexpr std::string_view kOpeningsFileSuffix = "_Openings.fbx";
 inline constexpr std::string_view kOpeningsDataSuffix = "_openings.json";
+
+// The end of the stem of the outside only version's file and of its data file, next to the group files in export/.
+inline constexpr std::string_view kExteriorFileStemSuffix = "_Exterior"; // <Stem>_Exterior.<format>
+inline constexpr std::string_view kExteriorDataSuffix = "_exterior.json";
+
+// The outside only version of the building (issue 256): <Stem>_Exterior.<format> and its data file, as the worker wrote
+// them (shaping.exterior_only). The data file lists each mesh with its hash, slot names and triangles.
+struct ExportExteriorOutput {
+    std::string file;      // the mesh file name inside the staging folder
+    std::string data;      // the JSON file beside it
+    int meshes = 0;
+    long long triangles = 0;
+    long long backPlanes = 0; // openings closed with a back plane
+
+    bool operator==(const ExportExteriorOutput&) const = default;
+};
+
+// How the faces were told inside from outside (issue 123), when the job asked for the split or the outside only version.
+struct ExportInteriorSplit {
+    long long insideFaces = 0;
+    long long outsideFaces = 0;
+    long long insideTriangles = 0;
+    long long outsideTriangles = 0;
+    long long splitObjects = 0;                 // meshes cut in two; 0 unless the job asked for the split
+    std::vector<std::string> insideOpenings;    // plan ids of the doors and windows in inside walls
+
+    bool operator==(const ExportInteriorSplit&) const = default;
+};
 
 // The file of the door leaves and window sashes that swing, and its data file, as the worker wrote them (the
 // unreal profile only).
@@ -449,10 +556,20 @@ struct ExportWorkerOutput {
     std::optional<ExportKitOutput> kit;    // empty unless the kit was written
     std::vector<ExportTextureOutput> textureFiles; // the pictures written, with sizes; empty when none
     std::vector<ExportItemOutput> items;           // every asset and generator item, one placement's triangles
+    std::vector<ExportLightOutput> lights;         // the lights the export holds; empty when the result has none
     std::optional<ExportInstancesOutput> instances; // empty unless an instances file was written
     std::optional<ExportPartsOutput> parts;         // empty unless the job had parts_apart (issue 169)
     long long hiddenFacesRemoved = 0;
+    long long hiddenTrianglesRemoved = 0; // the triangles those faces made
+    // Issues 121, 122 and 161. The result's "sheets": what the atlas, the trim sheets and the baked wear did, as the
+    // worker wrote it, under "atlas", "trim_sheet" and "bake_wear", each only when that switch was on. Empty when
+    // the result has none.
+    std::optional<Json> sheets;
     std::optional<ExportOpeningsOutput> openings; // empty unless the moving pieces were written
+    std::optional<ExportFarOutput> farOutput;           // issue 124: empty unless the far version was written
+    long long culledProps = 0;                    // issue 258: props that got a cull distance; 0 when the result has none
+    std::optional<ExportExteriorOutput> exterior; // empty unless the outside only version was written (issue 256)
+    std::optional<ExportInteriorSplit> interiorSplit; // empty unless the worker told the faces apart (issue 123)
     // Issue 182. The result's "weight" (exportWeightToJson without "file_bytes", which core adds); empty when the
     // result has none.
     std::optional<ExportWeight> weight;
@@ -461,6 +578,9 @@ struct ExportWorkerOutput {
     // colour as the file stores it (3 or 4 numbers from 0 to 1). Both empty when the result has none.
     std::map<std::string, std::string> textureNames;
     std::map<std::string, std::vector<double>> textureValues;
+    // Issue 248. The part models and meshes that carry no collision because they are tiny props or are walked through
+    // (doors and windows), by mesh name, sorted. The performance report lists them. Empty when the result has none.
+    std::vector<std::string> noCollision;
 };
 
 ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId);

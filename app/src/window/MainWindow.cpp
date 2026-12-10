@@ -68,6 +68,7 @@
 #include "canvas/SitePaint.h"
 #include "tools/SiteTool.h"
 
+#include <plynth/core/PlanView.h>
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/NewProject.h>
@@ -451,7 +452,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(home_, &HomeScreen::helpPageRequested, this, [this](const QString& page) { guide_->openHelp(page); });
     connect(home_, &HomeScreen::backRequested, this, &MainWindow::showWork);
     connect(canvas_, &PlanCanvas::zoomChanged, this, [this](double zoom) {
-        if (canvas_->hasImage())
+        if (canvas_->hasSheet())
             statusBar_->setZoom(zoom);
         else
             statusBar_->clearZoom();
@@ -603,7 +604,7 @@ MainWindow::MainWindow(QWidget* parent)
         updateToolActions();
     });
     connect(canvas_, &PlanCanvas::assetDropped, this, [this](const QString& id, const QPointF& scene, bool free) {
-        const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre;
+        const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
         if (!ppm.has_value()) {
             statusBar_->showMessage(tr("Set the scale first."));
             return;
@@ -1115,7 +1116,7 @@ void MainWindow::buildMenus()
     const std::array<Qt::Key, kToolCount> toolKeys{Qt::Key_V, Qt::Key_S, Qt::Key_W, Qt::Key_O,
                                                    Qt::Key_R, Qt::Key_T, Qt::Key_L, Qt::Key_K, Qt::Key_C, Qt::Key_B,
                                                    Qt::Key_H, Qt::Key_J, Qt::Key_M, Qt::Key_Y, Qt::Key_P, Qt::Key_D, Qt::Key_U, Qt::Key_A,
-                                                   Qt::Key_N, Qt::Key_I, Qt::Key_X, Qt::Key_Q};
+                                                   Qt::Key_N, Qt::Key_I, Qt::Key_X, Qt::Key_Q, Qt::Key_Z};
     for (size_t i = 0; i < toolIds.size(); ++i) {
         const ToolId id = toolIds[i];
         QAction* action = addMenuAction(edit, tr("%1 tool").arg(ToolRail::toolName(id)),
@@ -1142,6 +1143,11 @@ void MainWindow::buildMenus()
     takeOffAction_ = addMenuAction(edit, tr("Take item off wall"), tr("Take the selected item off its wall"),
                                    {});
     connect(takeOffAction_, &QAction::triggered, this, [this]() { panel_->takeOffItem(); });
+    mountCeilingAction_ = addMenuAction(edit, tr("Mount item on ceiling"),
+                                        tr("Hang the selected item from the ceiling of its room"), {});
+    connect(mountCeilingAction_, &QAction::triggered, this, [this]() { panel_->mountItemOnCeiling(); });
+    takeOffCeilingAction_ = addMenuAction(edit, tr("Take item off ceiling"), tr("Take the selected item off the ceiling"), {});
+    connect(takeOffCeilingAction_, &QAction::triggered, this, [this]() { panel_->takeOffCeiling(); });
     swapAction_ = addMenuAction(edit, tr("Swap item asset..."), tr("Pick another asset for the selected item"),
                                 {});
     connect(swapAction_, &QAction::triggered, this, [this]() { panel_->swapItemAsset(); });
@@ -1776,6 +1782,12 @@ bool MainWindow::addSlatScreenForCheck(const QString& wall, const QString& side)
     return face.has_value() && tools_->placeSlatScreen(wall.toStdString(), *face);
 }
 
+// For checks only: adds a round shell with the Shell tool's defaults on the shown floor and selects it.
+bool MainWindow::addShellForCheck(double x, double y, double radius)
+{
+    return tools_->placeShell(plynth::Vec2{x, y}, radius);
+}
+
 // For checks only: shows the Canopy tool with an outline being drawn.
 bool MainWindow::showCanopyDraftForCheck(const std::vector<plynth::Vec2>& corners)
 {
@@ -2021,10 +2033,15 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
             text += QLatin1Char(' ') + tr("The thumbnail render failed.");
         const plynth::AssetInfoRead read = plynth::readAssetInfo(
             record->folder / plynth::pathFromUtf8(plynth::kAssetInfoFileName), record->id);
+        bool lying = false;
         if (read.status.ok())
-            for (const plynth::BlenderWarning& warning : read.info.warnings)
-                if (warning.code == "image_missing" || warning.code == "material_not_exact" || warning.code == "look_changed")
+            for (const plynth::BlenderWarning& warning : read.info.warnings) {
+                if (warning.code == "maybe_lying")
+                    lying = true;
+                if (warning.code == "image_missing" || warning.code == "material_not_exact" || warning.code == "look_changed" ||
+                    warning.code == "maybe_lying")
                     text += QLatin1Char('\n') + fromCore(warning.message);
+            }
         std::function<void()> compare;
         std::error_code compareError;
         const std::filesystem::path picture = record->folder / plynth::pathFromUtf8(plynth::kComparePictureName);
@@ -2037,7 +2054,9 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
                                      if (noCategories)
                                          assets_->showCategories();
                                  },
-                                 compare);
+                                 compare,
+                                 lying ? std::function<void()>([this, assetId]() { emit assets_->turnUprightRequested(assetId, 90, 0, 0); })
+                                       : std::function<void()>());
         statusBar_->showMessage(text, false);
         return;
     }
@@ -2120,14 +2139,14 @@ QAction* MainWindow::addViewAction(const QString& text, const QString& tip, cons
     return action;
 }
 
-// Enables the View actions only while an image is loaded.
+// Enables the View actions only while a plan image or a blank sheet is shown.
 void MainWindow::updateViewActions()
 {
     const bool in3d = centreStack_ != nullptr && centreStack_->currentWidget() == preview_;
     for (QAction* action : viewActions_)
-        action->setEnabled(canvas_->hasImage() && !in3d);
+        action->setEnabled(canvas_->hasSheet() && !in3d);
     if (fitAction_ != nullptr)
-        fitAction_->setEnabled(in3d ? preview_->hasModel() : canvas_->hasImage());
+        fitAction_->setEnabled(in3d ? preview_->hasModel() : canvas_->hasSheet());
 }
 
 // Shows the 3D page or the plan page in the central area and keeps the tabs and the menu in step.
@@ -2425,7 +2444,7 @@ void MainWindow::onDocumentChanged(unsigned changes)
     } else if (changes & plynth::Change::FloorImage) {
         refreshFloorTabs();
     }
-    if (changes & (plynth::Change::FloorImage | plynth::Change::Floors | plynth::Change::Folder))
+    if (changes & (plynth::Change::FloorImage | plynth::Change::Floors | plynth::Change::Folder | plynth::Change::Scale))
         refreshImage();
     if (changes & (plynth::Change::Points | plynth::Change::Walls | plynth::Change::Rooms | plynth::Change::Openings | plynth::Change::Items | plynth::Change::Scale |
                    plynth::Change::Stairs | plynth::Change::FloorImage | plynth::Change::Floors | plynth::Change::Folder))
@@ -2588,9 +2607,14 @@ void MainWindow::refreshImage()
     if (shown == nullptr || !shown->image.has_value()) {
         shownImageKey_.clear();
         imageFailed_ = false;
-        canvas_->clearImage();
-        canvas_->setEmptyText(tr("Right-click the floor tab to set a plan image"));
         statusBar_->clearImageInfo();
+        const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
+        if (shown != nullptr && ppm.has_value()) {
+            canvas_->setBlankSheet(blankSheetRect(doc_.plan(), *ppm), *ppm);
+        } else {
+            canvas_->clearImage();
+            canvas_->setEmptyText(tr("Right-click the floor tab to set a plan image"));
+        }
         updateViewActions();
         return;
     }
@@ -2775,6 +2799,9 @@ void MainWindow::validateSelection()
         case SelectionKind::FixtureSet:
             found = plynth::findFixtureSet(*floor, id) != nullptr;
             break;
+        case SelectionKind::Shell:
+            found = plynth::findShell(*floor, id) != nullptr;
+            break;
         case SelectionKind::Site: {
             const plynth::Plan& plan = doc_.plan();
             const bool shown = plynth::groundLevelFloor(plan).id == floor->id;
@@ -2821,6 +2848,10 @@ void MainWindow::updateToolActions()
         mountAction_->setEnabled(item != nullptr && !item->wall.has_value());
     if (takeOffAction_ != nullptr)
         takeOffAction_->setEnabled(item != nullptr && item->wall.has_value());
+    if (mountCeilingAction_ != nullptr)
+        mountCeilingAction_->setEnabled(item != nullptr && !item->wall.has_value() && !item->onCeiling);
+    if (takeOffCeilingAction_ != nullptr)
+        takeOffCeilingAction_->setEnabled(item != nullptr && item->onCeiling);
     const bool assetItem = item != nullptr && !plynth::isGeneratorItem(*item) && host_ != nullptr && host_->hasLibrary();
     if (swapAction_ != nullptr)
         swapAction_->setEnabled(assetItem);
@@ -2831,7 +2862,7 @@ void MainWindow::updateToolActions()
 // Shows the cursor position in metres, or nothing when it is off the plan or no scale is set.
 void MainWindow::updateCursorText(const QPointF* scene)
 {
-    const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre;
+    const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
     if (scene == nullptr || !ppm.has_value()) {
         statusBar_->setCursorMetres(std::nullopt);
         return;
@@ -2888,6 +2919,8 @@ bool MainWindow::activateToolByName(const QString& name)
         id = ToolId::Tower;
     else if (key == QStringLiteral("floor-void"))
         id = ToolId::FloorVoid;
+    else if (key == QStringLiteral("shell"))
+        id = ToolId::Shell;
     else
         return false;
     tools_->setActive(id);
@@ -2955,10 +2988,20 @@ void MainWindow::selectById(const QString& id)
             kind = SelectionKind::FloorVoid;
         if (plynth::findFixtureSet(floor, key) != nullptr)
             kind = SelectionKind::FixtureSet;
+        // A shell is selected by its own id, or by the id of one of its openings.
+        std::string selectKey = key;
+        if (plynth::findShell(floor, key) != nullptr)
+            kind = SelectionKind::Shell;
+        for (const plynth::Shell& shell : floor.shells)
+            for (const plynth::ShellOpening& opening : shell.openings)
+                if (opening.id == key) {
+                    kind = SelectionKind::Shell;
+                    selectKey = shell.id;
+                }
         if (!kind.has_value())
             continue;
         focus_->setFloorId(QString::fromStdString(floor.id));
-        selection_->set(*kind, QString::fromStdString(key));
+        selection_->set(*kind, QString::fromStdString(selectKey));
         return;
     }
 }

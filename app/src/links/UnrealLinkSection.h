@@ -44,16 +44,16 @@ using LinkContextSource = std::function<LinkContext()>;
 struct UnrealSectionState {
     std::filesystem::path projectFolder; // empty when the project is not saved
     std::string projectName;
-    bool projectGrouped = false; // the project's export mode, where the Grouped switch starts
     QString notice;              // why a send cannot start, such as no build; empty when it can
     bool running = false;        // a build or an export of the window runs
 };
 
 // The body of the Unreal Engine card on the Export page (DESIGN.md section 7.16, owner 2026-11-27): whether the
-// editor is open and with which project, the two choices Pack with materials and Grouped, the gameplay data and
-// starter level switches, Send to Unreal, Unlink, the progress of a send and the last send. The modular kit switch
-// lives in kitPart(), which the page shows in its own card. Its switches save through core; the search, the send
-// and the sync after a build run off the window's thread.
+// editor is open and with which project, the choices Pack with materials, Auto sync and Send as modular kit, the
+// Send options (what to send, gameplay data, starter level), Send to Unreal before the first send and Sync after it,
+// Unlink, Remove from Unreal (asks first, and can delete the building's content folder too), the progress of a send
+// and the last send.
+// Its switches save through core; the search, the send and the sync after a build run off the window's thread.
 class UnrealLinkSection : public QWidget {
     Q_OBJECT
 public:
@@ -76,12 +76,13 @@ public:
     void setKitEnabled(bool enabled);
     void setGameplayEnabled(bool enabled);
     void setStarterLevelEnabled(bool enabled);
+    void setSheetSwitch(plynth::ExportSheetSwitch which, bool enabled);
+    // Switches Auto sync (the sync after every good build) and what the send, the sync and Auto sync deliver.
+    void setAutoSyncEnabled(bool enabled);
+    void setSendSet(const plynth::EngineSendSet& set);
     // For screenshots: true once the first search after showing has ended.
     bool pictureReady() const;
-    // The modular kit switch and its line, for the page's Modular kit card. The section keeps it up to date and
-    // frees it.
-    QWidget* kitPart() const { return kitPart_; }
-    // True when Send to Unreal is the next step: an editor with a project is open and a send may start.
+    // True when Send to Unreal or Sync is the next step: an editor with a project is open and a send may start.
     bool sendIsMain() const;
     // The short state of the editor for the card's chip, such as "Open" or "Not open", and its tone.
     QString statusText() const;
@@ -102,7 +103,9 @@ private:
     void addEditorStatus();
     void addTargetLine();
     void addSwitches();
-    void addKitSwitch();
+    void addGameSettings(
+        const std::function<QCheckBox*(QWidget*, const QString&, bool, const QString&, std::function<void(bool)>)>& addBox);
+    void addLooks();
     void addButtons();
     void addLastSend();
     QLabel* addLine(const QString& text, Tone tone, TextRole role, const QString& tip);
@@ -115,10 +118,12 @@ private:
     void searched(const plynth::EngineEditorSearch& search);
     void sent(const plynth::EngineLinkReport& report);
     void synced(const std::vector<plynth::EngineLinkReport>& reports);
-    void send(bool force, plynth::EngineSendPart part = plynth::EngineSendPart::All);
+    void send(bool force);
     void sendAnyway();
     void unlink();
-    void saveChoice(bool packMaterials, bool on);
+    void removeFromUnreal();
+    void saveLink(const std::function<void(plynth::EngineLinkOptions&)>& change);
+    bool syncIsNext() const;
     void tookGuardResult(const plynth::ExportEditResult& result, const QString& what);
     void readOptions();
     void readReport();
@@ -147,17 +152,15 @@ private:
     QVBoxLayout* column_ = nullptr;       // redrawn: status, target, switches, buttons and notes
     QVBoxLayout* reportColumn_ = nullptr; // redrawn: the last send
     ProgressLine* progressLine_ = nullptr; // kept across redraws, so its clock runs on
-    QPointer<QWidget> kitPart_;
-    QVBoxLayout* kitColumn_ = nullptr;
     QList<QPointer<QWidget>> switches_;
     QPointer<QPushButton> sendButton_;
-    QPointer<QPushButton> sendShellButton_;
-    QPointer<QPushButton> sendPartsButton_;
-    // The part the last send asked for, so Send anyway sends the same one.
-    plynth::EngineSendPart lastPart_ = plynth::EngineSendPart::All;
+    bool lastWasSync_ = false;           // the last run was started by Sync, for the status line
+    bool lastWasRemove_ = false;         // the last run was Remove from Unreal, for the status line
     QPointer<QPushButton> anywayButton_;
     QPointer<QPushButton> unlinkButton_;
+    QPointer<QPushButton> removeButton_;
     QPointer<QComboBox> picker_;
+    std::string looksCopy_;              // the placed copy the variation rows change; empty is the whole Blueprint
 };
 
 }

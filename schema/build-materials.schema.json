@@ -20,7 +20,7 @@
           "material": { "description": "The catalog material id, or null for a neutral look and for furniture.", "oneOf": [{ "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, { "type": "null" }] },
           "surface": {
             "description": "The neutral surface, or null for a catalog material, for furniture and for the built-in light strip look, which glows in the colour of the job's strip lights.",
-            "enum": ["Wall_Inside", "Wall_Outside", "Wall_Top", "Reveal", "Threshold", "Floor", "Ceiling", "Door", "Frame", "Glass", "Handle", "Stair", "Roof", "Flat_Roof", "Soffit", "Fascia", "Generated", "Trim", "Railing", "Deck", "Foundation", "Ground", "Paving", "Fence", "Boundary_Wall", "Light_Strip", "Awning", "Thatch", null]
+            "enum": ["Wall_Inside", "Wall_Outside", "Wall_Top", "Reveal", "Threshold", "Floor", "Ceiling", "Door", "Frame", "Glass", "Handle", "Stair", "Roof", "Flat_Roof", "Soffit", "Fascia", "Generated", "Trim", "Railing", "Deck", "Foundation", "Ground", "Paving", "Fence", "Boundary_Wall", "Light_Strip", "Light_Bulb", "Awning", "Thatch", null]
           },
           "asset": { "description": "The asset id for a material of furniture. Left out for built surfaces, and in files written before milestone 10.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
           "maps": {
@@ -66,7 +66,7 @@
           "alpha_mode": { "description": "blend when there is an opacity map.", "enum": ["opaque", "blend"] },
           "glass": { "description": "Issues 185 and 191: the material is glass, by its plynth_glass mark or its transmission. Written only when true.", "const": true },
           "emission": {
-            "description": "The glow of the light strip look: linear colour and Blender emission strength. Written for that look only; older files have none.",
+            "description": "The glow of the light strip look, the light bulb look of a fixture, or the bulb material of a lamp asset: linear colour and Blender emission strength. Written for those only; older files have none.",
             "type": "object",
             "required": ["colour", "strength"],
             "additionalProperties": false,

@@ -14,8 +14,10 @@
 #include "plynth/core/Roofs.h"
 #include "plynth/core/StairAssets.h"
 #include "plynth/core/StairCores.h"
+#include "plynth/core/SplitLevels.h"
 #include "plynth/core/Stairs.h"
 #include "plynth/core/TrimProfiles.h"
+#include "plynth/core/WallSlope.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/catalog/AssetInfo.h"
 #include "railings/RailingAssetUse.h"
@@ -32,6 +34,7 @@
 #include <set>
 #include <variant>
 #include "plynth/core/Columns.h"
+#include "plynth/core/DoubleHeight.h"
 #include "plynth/core/FloorVoids.h"
 
 namespace plynth {
@@ -155,6 +158,7 @@ Json ringJson(const WallRing& ring, const FloorMaterials* materials)
     Json json = Json::object();
     json["points"] = xyList(ring.points);
     json["edges"] = std::move(edges);
+    if (!ring.slope.empty()) json["slope"] = xyList(ring.slope);
     return json;
 }
 
@@ -204,6 +208,14 @@ Json openingJson(const OpeningBuild& o, const OpeningMaterialIds& ids)
     slots["handle"] = slot(ids.handleSlot, kHandleSlot);
     json["slots"] = std::move(slots);
     if (o.fill) json["fill"] = *o.fill;
+    if (o.jali) {
+        Json jali = Json::object();
+        jali["pattern"] = o.jali->pattern;
+        jali["image"] = o.jali->image ? Json(*o.jali->image) : Json(nullptr);
+        jali["thickness"] = o.jali->thickness;
+        jali["depth"] = o.jali->depth;
+        json["jali"] = std::move(jali);
+    }
     if (o.depth != 0.0) json["depth"] = o.depth;
     if (o.curve) {
         Json curve = Json::object();
@@ -213,6 +225,7 @@ Json openingJson(const OpeningBuild& o, const OpeningMaterialIds& ids)
     }
     if (o.ruined) json["ruined"] = true;
     if (o.uncut) json["uncut"] = true;
+    if (o.shear != 0.0) json["shear"] = o.shear;
     if (o.cornerStart || o.cornerEnd) {
         const auto cornerJson = [](const std::optional<OpeningCorner>& c) {
             if (!c) return Json(nullptr);
@@ -421,7 +434,7 @@ const WallEdge* flushWallEdge(const FloorBuild& floor, Vec2 a, Vec2 b, double z,
         return nullptr;
     };
     for (const WallSolid& solid : floor.wallSolids) {
-        const double level = top ? floor.elevation + solid.height : floor.elevation;
+        const double level = top ? floor.elevation + solid.height : floor.elevation + solid.bottom;
         if (std::fabs(level - z) > kSurfaceLineTolerance) continue;
         if (const WallEdge* found = onRing(solid.outline)) return found;
         for (const WallRing& hole : solid.holes) {
@@ -679,6 +692,40 @@ Json roofJson(const RoofBuild& r, const RoofMaterialIds* ids)
     return json;
 }
 
+// Watts of a light for each unit of glow strength of its bulb material (the same as the light strip glow, 2 W).
+constexpr double kWattsPerGlowStrength = 2.0;
+
+// A vector turned the way an asset is turned in the build: about its x, then y, then z (Blender Euler XYZ).
+Vec3 turnedLikeAsset(Vec3 v, double rx, double ry, double rz)
+{
+    const double y1 = v.y * std::cos(rx) - v.z * std::sin(rx);
+    const double z1 = v.y * std::sin(rx) + v.z * std::cos(rx);
+    const double x2 = v.x * std::cos(ry) + z1 * std::sin(ry);
+    const double z2 = -v.x * std::sin(ry) + z1 * std::cos(ry);
+    return {x2 * std::cos(rz) - y1 * std::sin(rz), x2 * std::sin(rz) + y1 * std::cos(rz), z2};
+}
+
+// The light of an asset at a place: its bulb is where the asset's offset lands once the asset is placed, and a spot or rect
+// shines the way the asset's facing turns to. The light belongs to the item.
+SpotLight assetLightAt(const Id& id, const AssetLight& light, Vec3 location, double rotationX, double rotationY, double rotationZ)
+{
+    const Vec3 offset = turnedLikeAsset({light.offset[0], light.offset[1], light.offset[2]}, rotationX, rotationY, rotationZ);
+    Vec3 facing = turnedLikeAsset({light.facing[0], light.facing[1], light.facing[2]}, rotationX, rotationY, rotationZ);
+    const double length = std::sqrt(facing.x * facing.x + facing.y * facing.y + facing.z * facing.z);
+    if (length > 0.0) facing = {facing.x / length, facing.y / length, facing.z / length};
+    SpotLight spot;
+    spot.id = id;
+    spot.position = {location.x + offset.x, location.y + offset.y, location.z + offset.z};
+    spot.facing = facing;
+    spot.power = light.power;
+    spot.angle = light.angle;
+    spot.colour = {light.colour[0], light.colour[1], light.colour[2]};
+    spot.type = light.type;
+    spot.width = light.width;
+    spot.height = light.height;
+    return spot;
+}
+
 // One item as the worker reads it.
 Json itemJson(const ItemBuild& i)
 {
@@ -691,6 +738,8 @@ Json itemJson(const ItemBuild& i)
     json["asset"] = i.asset;
     json["location"] = xyz(i.location);
     json["rotation_z"] = i.rotationZ;
+    if (i.rotationX != 0.0) json["rotation_x"] = i.rotationX;
+    if (i.rotationY != 0.0) json["rotation_y"] = i.rotationY;
     json["size"] = std::move(size);
     json["wall"] = i.wall ? Json(*i.wall) : Json(nullptr);
     if (!i.materials.empty()) {
@@ -839,6 +888,7 @@ Json floorJson(const FloorBuild& f, const FloorMaterials* materials, const std::
         for (const WallRing& h : s.holes) holes.push_back(ringJson(h, materials));
         Json solid = Json::object();
         solid["height"] = s.height;
+        if (s.bottom != 0.0) solid["bottom"] = s.bottom;
         solid["top_material"] = textOrNull(materials ? materials->wallTop : std::string());
         solid["top_slot"] = materials ? materials->wallTopSlot : std::string(kWallTopSlot);
         solid["outline"] = ringJson(s.outline, materials);
@@ -1412,7 +1462,18 @@ std::string partFault(const BuildPart& part, const std::vector<std::string>& kin
     if (!isKindName(part.kind)) return "its kind " + part.kind + " is not a lower case name";
     if (std::find(kinds.begin(), kinds.end(), part.kind) == kinds.end()) return "its maker does not list the kind " + part.kind;
     if (!isValidId(part.id)) return "its plan id is not a valid id";
-    if (part.prisms.empty() && part.faces.empty() && part.sweeps.empty()) return "it has nothing to make";
+    if (part.prisms.empty() && part.faces.empty() && part.sweeps.empty() && !part.shell) return "it has nothing to make";
+    if (part.shell) {
+        const PartShell& shell = *part.shell;
+        if (shell.type.empty() || shell.outline.size() < 3) return "its shell has no type or fewer than 3 outline points";
+        if (!(shell.rise > 0.0) || !(shell.thickness > 0.0) || !std::isfinite(shell.base)) return "its shell has no size";
+        if (shell.slotSet.outer.empty() || shell.slotSet.inner.empty() || shell.slotSet.edge.empty()) return "its shell has no slot";
+        for (const PartShellOpening& o : shell.openings) {
+            if (!isValidId(o.id) || o.outline.size() < 3) return "a shell opening has no id or outline";
+            if (!shell.openings.empty() && shell.slotSet.frame.empty()) return "a shell with openings has no frame slot";
+            if (o.kind == "window" && shell.slotSet.glass.empty()) return "a shell with a window has no glass slot";
+        }
+    }
     for (const PartPrism& prism : part.prisms) {
         if (std::string fault = ringFault(prism.outline, "a prism outline"); !fault.empty()) return fault;
         for (const auto& hole : prism.holes) {
@@ -1626,6 +1687,13 @@ void registerPartSlots(const Project& project, std::vector<BuildPart>& parts, co
         }
         for (PartFace& face : part.faces) take(face.slot);
         for (PartSweep& sweep : part.sweeps) take(sweep.slot);
+        if (part.shell) {
+            take(part.shell->slotSet.outer);
+            take(part.shell->slotSet.inner);
+            take(part.shell->slotSet.edge);
+            take(part.shell->slotSet.frame);
+            take(part.shell->slotSet.glass);
+        }
     }
 }
 
@@ -1709,6 +1777,7 @@ std::vector<BuildProblem> floorProblems(const Plan& plan, const Floor& floor)
         out.push_back(checkProblem(problem.code, BuildSeverity::Warning, problem.message, floor.id, problem.object));
     }
     for (BuildProblem& problem : flatProblems(plan, floor)) out.push_back(std::move(problem));
+    for (BuildProblem& problem : slopedWallProblems(floor)) out.push_back(std::move(problem));
     return out;
 }
 
@@ -1736,7 +1805,7 @@ PartAssetLookup partAssetLookup(const BuildAssetSource& assets)
     return [&assets](std::string_view id) -> std::optional<PartAssetState> {
         const std::optional<BuildAssetState> state = assets(id);
         if (!state) return std::nullopt;
-        return PartAssetState{state->broken, state->problem, state->size};
+        return PartAssetState{state->broken, state->problem, state->size, state->light};
     };
 }
 
@@ -1880,6 +1949,11 @@ Json spotLightsJson(const std::vector<SpotLight>& spots)
         entry["power"] = spot.power;
         entry["angle"] = spot.angle;
         entry["colour"] = xyz(spot.colour);
+        if (spot.type != "spot") entry["type"] = spot.type;
+        if (spot.type == "rect") {
+            entry["width"] = spot.width;
+            entry["height"] = spot.height;
+        }
         list.push_back(std::move(entry));
     }
     return list;
@@ -1938,9 +2012,23 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         bayed = withBayWindows(afterCores);
     }
     const Project& afterBays = bayed ? *bayed : afterCores;
+    // Split levels (SplitLevels.h): rooms are held to levels that can be built. A plan that needs no change is not copied.
+    std::optional<Project> levelled;
+    if (std::optional<Plan> limitedPlan = limitedLevels(afterBays.plan)) {
+        levelled = afterBays;
+        levelled->plan = std::move(*limitedPlan);
+    }
+    const Project& afterLevels = levelled ? *levelled : afterBays;
+    // Double height rooms (DoubleHeight.h): the floor above is opened over them and their walls rise to their ceiling.
+    std::optional<Project> tall;
+    if (std::optional<Plan> tallPlan = withDoubleHeight(afterLevels.plan)) {
+        tall = afterLevels;
+        tall->plan = std::move(*tallPlan);
+    }
+    const Project& afterTall = tall ? *tall : afterLevels;
     std::optional<Project> ruined;
-    if (afterBays.plan.ruin) ruined = withRuins(afterBays);
-    const Project& project = ruined ? *ruined : afterBays;
+    if (afterTall.plan.ruin) ruined = withRuins(afterTall);
+    const Project& project = ruined ? *ruined : afterTall;
     const std::uint32_t seed = project.settings.variation.seed;
     static const std::vector<AssetChoice> noChoices;
     BuildPlan plan;
@@ -1959,6 +2047,9 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         plan.problems.push_back(checkProblem(problem.code, problem.error ? BuildSeverity::Error : BuildSeverity::Warning,
                                              problem.message, {}, problem.core));
     }
+
+    for (BuildProblem& problem : levelProblems(afterBays.plan)) plan.problems.push_back(std::move(problem));
+    for (BuildProblem& problem : doubleHeightProblems(afterBays.plan)) plan.problems.push_back(std::move(problem));
 
     bool anyItems = false;
     for (const Floor& floor : project.plan.floors) anyItems = anyItems || !floor.items.empty();
@@ -2036,7 +2127,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                     const std::optional<BuildAssetState> state = assets(stair.asset->id);
                     if (state) {
                         used.emplace(stair.asset->id, BuildAsset{stair.asset->id, state->blendFile, state->materials});
-                        const OpeningAssetBuild place = stairAssetBuild(stair, layout, level);
+                        const OpeningAssetBuild place = stairAssetBuild(stair, layout, level + layout.startLevel);
                         StairAssetBuild asset;
                         asset.id = place.asset;
                         asset.location = place.location;
@@ -2054,7 +2145,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                             if (state->parts && !checkItemPart(info, part).ok()) continue;
                             asset.hiddenParts.push_back(part);
                         }
-                        asset.hull = straightStairHull(stair, layout.rise, level);
+                        asset.hull = straightStairHull(stair, layout.rise, level + layout.startLevel);
                         built.asset = std::move(asset);
                     }
                 }
@@ -2103,9 +2194,11 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                                                      floor.id, room.id));
                 continue;
             }
+            if (floorHasSlopedWalls(floor)) followWallTops(*made, build.wallSolids, floor.ceilingHeight);
             build.rooms.push_back(std::move(*made));
         }
 
+        std::vector<SpotLight> assetLights;
         std::map<Id, std::vector<ItemProblem>> itemWarnings;
         if (assets) {
             for (ItemProblem& problem : itemProblems(floor)) itemWarnings[problem.item].push_back(std::move(problem));
@@ -2134,7 +2227,28 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         };
         GeneratorFloorBuild* generatorFloor = index < made.floors.size() ? &made.floors[index] : nullptr;
         std::size_t nextBuilt = 0;
-        for (const Item& item : floor.items) {
+        // A light marker with a lamp asset puts the asset where the marker is, its bulb at the marker's place. The marker's
+        // own light stays, so the asset's light is not added again.
+        std::vector<Item> placedItems = floor.items;
+        std::set<Id> markerItems;
+        if (assets) {
+            for (const LightMarker& marker : floor.lights) {
+                if (!marker.asset) continue;
+                const std::optional<BuildAssetState> lamp = assets(*marker.asset);
+                Item stand;
+                stand.id = marker.id;
+                stand.asset = *marker.asset;
+                stand.room = marker.room;
+                stand.size = lamp && lamp->size ? *lamp->size : ItemSize{0.3, 0.3, 0.3};
+                const std::array<double, 3> bulb = lamp && lamp->light ? lamp->light->offset : std::array<double, 3>{0.0, 0.0, 0.0};
+                stand.x = marker.x - bulb[0];
+                stand.y = marker.y + bulb[1];
+                stand.z = std::max(0.0, marker.z - bulb[2]);
+                placedItems.push_back(std::move(stand));
+                markerItems.insert(marker.id);
+            }
+        }
+        for (const Item& item : placedItems) {
             if (!assets) continue;
             if (isGeneratorItem(item)) {
                 while (nextProblem < made.problems.size() && made.problems[nextProblem].floor == floor.id &&
@@ -2164,17 +2278,23 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
                 plan.problems.push_back(checkProblem("asset_broken", BuildSeverity::Error, message, floor.id, item.id));
                 continue;
             }
-            used.emplace(item.asset, BuildAsset{item.asset, state->blendFile, state->materials});
-            const ItemPlacement placement = itemPlacement(item, level);
+            used.emplace(item.asset, BuildAsset{item.asset, state->blendFile, state->materials, state->light});
+            const ItemPlacement placement = itemPlacement(item, level + levelAt(floor, {item.x, item.y}));
             ItemBuild built;
             built.id = item.id;
             built.asset = item.asset;
             built.location = placement.location;
             built.rotationZ = placement.rotationZ;
+            built.rotationX = placement.rotationX;
+            built.rotationY = placement.rotationY;
             built.size = item.size;
             built.wall = item.wall;
             addWarnings(item);
             addLook(item, floor, *state, built);
+            if (state->light && !markerItems.count(item.id)) {
+                assetLights.push_back(assetLightAt(item.id, *state->light, built.location, built.rotationX, built.rotationY,
+                                                   built.rotationZ));
+            }
             build.items.push_back(std::move(built));
         }
         while (nextProblem < made.problems.size() && made.problems[nextProblem].floor == floor.id) {
@@ -2208,6 +2328,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
         plan.stripLights.emplace_back();
         plan.partAssets.emplace_back();
         plan.spotLights.emplace_back();
+        plan.spotLights.back() = std::move(assetLights);
         applyRoofCuts(current, plan.roofCuts);
         {
             std::vector<std::size_t> recut;
@@ -2433,7 +2554,7 @@ Json buildProblemToJson(const BuildProblem& problem)
 Status checkBuildable(const Plan& plan)
 {
     for (const Floor& floor : plan.floors) {
-        if (!floor.walls.empty() || !floor.columns.empty()) return {};
+        if (!floor.walls.empty() || !floor.columns.empty() || !floor.shells.empty()) return {};
     }
     return fail(ErrorCode::InvalidValue, "The plan has no walls to build.");
 }
@@ -2579,6 +2700,13 @@ Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSett
             assetMaterials.push_back(std::move(material));
         }
         asset["materials"] = std::move(assetMaterials);
+        if (a.light && !a.light->bulbSlots.empty()) {
+            Json glow = Json::object();
+            glow["slots"] = a.light->bulbSlots;
+            glow["colour"] = Json::array({a.light->colour[0], a.light->colour[1], a.light->colour[2]});
+            glow["strength"] = a.light->power / kWattsPerGlowStrength;
+            asset["glow"] = std::move(glow);
+        }
         assetList.push_back(std::move(asset));
     }
     params["assets"] = std::move(assetList);

@@ -29,7 +29,9 @@ PARENT_CHANNELS = {
     "translucent": CHANNELS,
 }
 
-# The textures the master's samplers show until an instance sets its own: name, color, channel, sRGB.
+# The textures the master's samplers show until an instance sets its own: name, color, channel, sRGB. The channel
+# gives each one the settings of the sampler that reads it. The engine checks a sampler against its default texture
+# when it compiles, and a mismatch fails the whole material, which then shows the engine's grey checker (issue 212).
 DEFAULT_TEXTURES = {
     "color": ("T_Plynth_Default_Color", (255, 255, 255), "base_color", True),
     "normal": ("T_Plynth_Default_Normal", (128, 128, 255), "normal", False),
@@ -37,7 +39,7 @@ DEFAULT_TEXTURES = {
     "height": ("T_Plynth_Default_Height", (128, 128, 128), "roughness", False),
     "emissive": ("T_Plynth_Default_Emissive", (0, 0, 0), "base_color", True),
     "orm": ("T_Plynth_Default_ORM", (255, 128, 0), "roughness", False),
-    "color_linear": ("T_Plynth_Default_ColorLinear", (255, 255, 255), "base_color", False),
+    "color_linear": ("T_Plynth_Default_ColorLinear", (255, 255, 255), "subsurface_radius", False),
 }
 
 # The one default texture that is not a flat color: a small grey noise for macro variation. The size is the
@@ -101,6 +103,22 @@ SETTINGS = Feature(None, [
     Param("NormalStrength", "scalar", 1.0),
     Param("OcclusionStrength", "scalar", 1.0),
 ])
+
+# Issue 245: the variation every placed copy can have without a material of its own, read from the custom primitive
+# data of each component (and, for instanced components, from the per instance custom data when an instance has its
+# own). PlynthVariation holds the tint in red, green and blue and the wear in alpha, PlynthDirt the dirt and
+# PlynthRandom how much each placed copy varies by its own place in the world. At these defaults nothing changes.
+VARIATION = Feature(None, [
+    Param("PlynthVariation", "vector", (1.0, 1.0, 1.0, 0.0)),
+    Param("PlynthDirt", "scalar", 0.0),
+    Param("PlynthRandom", "scalar", 0.0),
+])
+
+# Where each variation parameter starts in a component's custom primitive data, and how many floats the variation
+# takes in all: tint red, green, blue, wear, dirt, random.
+CUSTOM_DATA_INDEX = {"PlynthVariation": 0, "PlynthDirt": 4, "PlynthRandom": 5}
+CUSTOM_DATA_FLOATS = 6
+CUSTOM_DATA_DEFAULT = (1.0, 1.0, 1.0, 0.0, 0.0, 0.0)
 
 # The features, each behind one static switch that is off by default. Texture parameters name the default texture
 # role they start with and the channel they are read as.
@@ -182,6 +200,19 @@ FEATURES = {
         Param("WearColor", "vector", (0.78, 0.76, 0.72, 1.0)),
         Param("WearStrength", "scalar", 0.6),
     ]),
+    # Issue 245: the vertex colours hold the baked Plynth_Shape layer (red occlusion, green edge, blue thickness), so
+    # the variation's dirt goes into real corners and its wear onto real edges.
+    "shape_wear": Feature("UseShapeWear", []),
+    # Issue 257: a window that shows a room picture from the interiors atlas by the angle it is seen from.
+    # InteriorGrid holds the atlas columns, rows, the number of rooms in it and the fraction of the picture the back
+    # wall takes; InteriorRoomSize the width, height and depth of one room in centimetres.
+    "interior": Feature("UseInteriorMapping", [
+        Param("InteriorAtlas", "texture", None, "color", "base_color"),
+        Param("InteriorGrid", "vector", (4.0, 2.0, 8.0, 0.5)),
+        Param("InteriorRoomSize", "vector", (400.0, 300.0, 400.0, 0.0)),
+        Param("InteriorLight", "scalar", 1.0),
+        Param("InteriorReflection", "vector", (0.03, 0.035, 0.04, 1.0)),
+    ]),
 }
 
 # The blends that take the building's weathering.
@@ -232,7 +263,7 @@ def expected_parameters():
         found[map_name] = "texture"
         if channel in VALUE_PARAMETERS:
             found[VALUE_PARAMETERS[channel]] = "vector" if channel == "base_color" else "scalar"
-    for param in SETTINGS.params:
+    for param in SETTINGS.params + VARIATION.params:
         found[param.name] = param.kind
     for feature in FEATURES.values():
         found[feature.switch] = "switch"
@@ -248,7 +279,7 @@ def feature_switches():
 
 # Returns the default value of a parameter by name, searching the settings and the features.
 def default_of(name):
-    for feature in [SETTINGS] + list(FEATURES.values()):
+    for feature in [SETTINGS, VARIATION] + list(FEATURES.values()):
         if feature.switch == name:
             return False
         for param in feature.params:

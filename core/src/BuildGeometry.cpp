@@ -8,8 +8,10 @@
 #include "plynth/core/OpeningShapes.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/Rooms.h"
+#include "plynth/core/SplitLevels.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/WallSlope.h"
 
 #include "ClipperInclude.h"
 
@@ -603,11 +605,13 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
 
     conformTouchingSolids(pieces);
 
+    const double bottom = lowestLevel(floor);
     std::vector<WallSolid> solids;
     for (const SolidRings& piece : pieces) {
         if (piece.outline.size() < 3) continue;
         WallSolid solid;
         solid.height = piece.height;
+        solid.bottom = bottom;
         solid.outline = makeRing(piece.outline, *piece.group, rooms);
         for (const std::vector<Vec2>& ring : piece.holes) {
             if (ring.size() >= 3) solid.holes.push_back(makeRing(ring, *piece.group, rooms));
@@ -624,6 +628,7 @@ std::vector<WallSolid> wallSolids(const Floor& floor)
         const Vec2 q = b.outline.points.front();
         return p.x != q.x ? p.x < q.x : p.y < q.y;
     });
+    applyWallSlopes(floor, solids);
     return solids;
 }
 
@@ -710,17 +715,20 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
 
     out.width = opening.width;
     out.height = opening.height;
-    out.sill = opening.sill;
+    const double base = openingLevel(floor, opening).base();
+    out.sill = opening.sill + base;
     out.hinge = opening.hinge;
     out.swing = opening.swing;
     out.frame = opening.frame;
     out.fill = openingFill(opening);
+    if (out.fill == std::optional<std::string>("jali")) out.jali = opening.jali.value_or(JaliFill{});
     out.fit = opening.fit;
     out.depth = opening.depth.value_or(0.0);
     out.plynthFrame = plynthFrameOn(opening);
     out.cornerStart = openingCorner(floor, opening, HingeEnd::Start);
     out.cornerEnd = openingCorner(floor, opening, HingeEnd::End);
-    out.thickness = wall->thickness;
+    out.thickness = thicknessAt(floor, *wall, opening.sill + opening.height / 2.0);
+    out.shear = leanShiftAt(*wall, 1.0);
     out.curved = curve.curved;
     if (curve.curved) out.curve = OpeningCurve{planToWorld(curve.centre), curve.radius};
 
@@ -748,7 +756,7 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
     }
 
     const double wallTop = wallHeight(floor, *wall);
-    const bool touchesTop = opening.sill + opening.height >= wallTop - 1e-9;
+    const bool touchesTop = base + opening.sill + opening.height >= wallTop - 1e-9;
     const bool touchesFloor = opening.sill <= 1e-9;
     const double reach = wall->thickness / 2.0 + kBuildCutMargin;
     for (const Vec2& uv : cutOutline) {
@@ -762,11 +770,18 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
             centre = detail::plus(centre, tangentPlan, uv.x);
         }
         const Vec2 normal = rightOf(tangent);
-        double z = elevation + opening.sill + uv.y;
+        double z = elevation + out.sill + uv.y;
         if (touchesFloor && uv.y <= 1e-9) z -= kBuildCutMargin;
         if (touchesTop && uv.y >= opening.height - 1e-9) z += kBuildCutMargin;
-        const Vec2 r = planToWorld(detail::plus(centre, normal, reach));
-        const Vec2 l = planToWorld(detail::plus(centre, normal, -reach));
+        if (base != 0.0) z = std::min(z, elevation + wallTop + kBuildCutMargin);
+        double reachHere = reach;
+        if (out.shear != 0.0 || wall->batter != 0.0) {
+            const double up = z - elevation;
+            centre = detail::plus(centre, normal, leanShiftAt(*wall, up));
+            reachHere = std::max(reach, thicknessAt(floor, *wall, up) / 2.0 + kBuildCutMargin);
+        }
+        const Vec2 r = planToWorld(detail::plus(centre, normal, reachHere));
+        const Vec2 l = planToWorld(detail::plus(centre, normal, -reachHere));
         out.cutter.right.push_back({r.x, r.y, z});
         out.cutter.left.push_back({l.x, l.y, z});
     }
@@ -791,8 +806,9 @@ std::optional<RoomBuild> roomBuild(const Floor& floor, const Room& room, double 
     out.id = room.id;
     out.type = room.type;
     out.area = shape.area;
-    out.floorZ = elevation;
-    out.ceilingZ = elevation + floor.ceilingHeight;
+    const RoomLevel level = roomLevel(floor, room);
+    out.floorZ = elevation + level.floor;
+    out.ceilingZ = elevation + level.ceiling;
 
     std::vector<AreaRing> outers;
     std::vector<AreaRing> holes;
@@ -907,8 +923,9 @@ void slopedRing(const StairStep& step, double elevation, StairStepBuild& built)
 }
 
 // Turns a stair layout into world coordinates at a floor level.
-StairBuild stairBuild(const StairLayout& layout, double elevation)
+StairBuild stairBuild(const StairLayout& layout, double floorLevel)
 {
+    const double elevation = floorLevel + layout.startLevel;
     const auto ring = [](const std::vector<Vec2>& plan) {
         std::vector<Vec2> world;
         for (const Vec2& p : plan) world.push_back(planToWorld(p));
@@ -965,6 +982,24 @@ ItemPlacement itemPlacement(const Item& item, double elevation)
     ItemPlacement placement;
     placement.location = {item.x, -item.y, elevation + item.z};
     placement.rotationZ = item.rotation == 0.0 ? 0.0 : -item.rotation * std::numbers::pi / 180.0;
+    if (item.tiltX != 0.0 || item.tiltY != 0.0) {
+        const double rx = item.tiltX * std::numbers::pi / 180.0;
+        const double ry = -item.tiltY * std::numbers::pi / 180.0;
+        placement.rotationX = rx;
+        placement.rotationY = ry;
+        // The point the item turns about, above its bottom centre, and where the tilt carries it.
+        const double h = item.onCeiling ? item.size.height : item.size.height / 2.0;
+        const double carriedX = h * std::cos(rx) * std::sin(ry);
+        const double carriedY = -h * std::sin(rx);
+        const double carriedZ = h * std::cos(rx) * std::cos(ry);
+        const double dx = -carriedX;
+        const double dy = -carriedY;
+        const double cz = std::cos(placement.rotationZ);
+        const double sz = std::sin(placement.rotationZ);
+        placement.location.x += dx * cz - dy * sz;
+        placement.location.y += dx * sz + dy * cz;
+        placement.location.z += h - carriedZ;
+    }
     return placement;
 }
 

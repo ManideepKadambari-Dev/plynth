@@ -76,9 +76,10 @@ public:
     // Shows a sentence under the import buttons of a card, such as why nothing was imported. Empty hides it.
     void showNotice(const QString& integrationId, const QString& text);
     // Adds a line under the import buttons of a card that says what an import added, with a button that shows
-    // the new item and one that removes the line.
+    // the new item and one that removes the line. standUp, when set, adds a Stand it up button that turns the
+    // new item a quarter about X.
     void showAdded(const QString& integrationId, const QString& text, const QString& showText, const QString& showTip,
-                   std::function<void()> show, std::function<void()> compare = {});
+                   std::function<void()> show, std::function<void()> compare = {}, std::function<void()> standUp = {});
 
 protected:
     void showEvent(QShowEvent* event) override;

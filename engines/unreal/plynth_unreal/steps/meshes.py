@@ -32,20 +32,27 @@ def read_placements(ctx, name):
     ctx.instance_meshes = dict((mesh["mesh"], mesh["kind"]) for mesh in ctx.instance_doc["meshes"])
 
 
-# Imports one FBX file holding the named meshes, unless every one of them is already what the file gives.
+# Imports one FBX file holding the named meshes, unless every one of them is already what the file gives, or the
+# job's changed section says none of them changed since the last send and all are there.
 def bring_in(ctx, relative, names, translucent):
     filename = ctx.source(relative)
     if not os.path.isfile(filename):
         raise LinkError("import_failed", "The mesh file %s is missing." % filename)
     paths = [ctx.mesh_path(name) for name in names]
-    source_hash = file_hash(filename, "mesh", names)
+    source_hash = None if not any(ctx.changed("meshes", name) for name in names) else file_hash(filename, "mesh", names)
     before = [ue.load(path) for path in paths]
-    same = all(ctx.unchanged(asset, source_hash) and path not in ctx.force_meshes
-               for asset, path in zip(before, paths))
+    if not any(ctx.changed("meshes", name) for name in names) and all(asset is not None for asset in before) \
+            and not any(path in ctx.force_meshes for path in paths):
+        source_hash = None
+        same = True
+    else:
+        same = all(ctx.unchanged(asset, source_hash) and path not in ctx.force_meshes
+                   for asset, path in zip(before, paths))
     if same:
         for asset, path in zip(before, paths):
             ctx.claim(asset, path, "unchanged")
     else:
+        source_hash = source_hash or file_hash(filename, "mesh", names)
         for path in paths:
             user_slots.remember(ctx, path)
         extra = {"vertex_colours": True} if weathered(ctx) else {}
@@ -57,10 +64,12 @@ def bring_in(ctx, relative, names, translucent):
         ctx.mesh_assets[name] = path
 
 
-# Returns True when the materials file has the building's weathering, so the meshes keep their vertex colours.
+# Returns True when the materials file has the building's weathering, or the job sends the baked shape layer (issue
+# 245), so the meshes keep their vertex colours.
 def weathered(ctx):
     doc = getattr(ctx, "doc", None)
-    return isinstance(doc, dict) and doc.get("weathering") is not None
+    looks = ctx.job.get("looks") or {}
+    return (isinstance(doc, dict) and doc.get("weathering") is not None) or bool(looks.get("shape_wear"))
 
 
 # Sets Nanite and the collision complexity of one mesh, and marks it updated when that changed it.

@@ -46,6 +46,7 @@ Setting the plan image can be undone. A new project from an image starts with th
 | U | Column tool, to place columns and posts |
 | M | Dormer tool, to place a dormer on a pitched roof |
 | N | Tower tool, to draw a round tower |
+| Z | Shell tool, to add a dome, cone or geodesic shell building (click the middle, drag the radius; + and - change the type) |
 | I | Bay window tool, to put a bay window on a wall |
 | X | Corner window tool, to put a window round a corner |
 | Q | Floor void tool, to cut a hole through a floor for a double height room or an atrium |
@@ -66,6 +67,8 @@ These Edit menu items have no key. They work on the selected item, and are greye
 | Turn item left, Turn item right | The same as `[` and `]` |
 | Mount item on wall | Hang a floor item flat on the nearest wall |
 | Take item off wall | Make a wall item a floor item again. It stays where it is |
+| Mount item on ceiling | Hang the selected item from the ceiling of its room. Its top goes to the underside of the ceiling |
+| Take item off ceiling | Make a ceiling item a floor item again. It stays where it is |
 | Swap item asset... | Pick another asset for the item |
 | Update item size | Take the size the library has now for the item's asset |
 
@@ -73,11 +76,11 @@ The menu shows the name of the change, for example "Undo Set plan image". The it
 
 The tool keys work when the canvas has focus. While you type in a box in the inspector, or in the terminal, a letter is typed into it and does not switch tools, and Delete and Backspace edit the text instead of deleting a plan item.
 
-The Scale tool needs a plan image. Every tool except Select also needs a scale, and the tooltip then says "Set the scale first (S)". The Furniture tool needs a library folder too. While the command line is editing the project, the tools are disabled and the Select tool is used.
+The Scale and Detect tools need a plan image. When a plan image is set, every tool except Select also needs its scale, and the tooltip then says "Set the scale first (S)". A project without a plan image is drawn on a blank sheet and needs neither. The Furniture tool needs a library folder too. While the command line is editing the project, the tools are disabled and the Select tool is used.
 
 ## View
 
-The zoom actions work once a plan image is loaded.
+The zoom actions work once a plan image or a blank sheet is shown.
 
 | Shortcut | Action |
 |---|---|

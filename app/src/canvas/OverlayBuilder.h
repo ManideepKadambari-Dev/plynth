@@ -20,7 +20,8 @@ namespace plynth::app {
 // look the same here as in every other program. Items come from core's itemFootprint and itemProblems; with a
 // catalog, items whose asset is gone or has a new size are marked, and without one they are not. The same
 // goes for generator items with a generator library and the add-on cache: a generator that is gone, one that
-// needs an add-on that is off, or one whose values no longer fit is marked. Nothing without a scale.
+// needs an add-on that is off, or one whose values no longer fit is marked. Nothing when a plan image waits for its scale
+// (viewPixelsPerMetre). A floor without an image asks for a blank sheet (OverlayData::blankSheet).
 OverlayData buildOverlay(const plynth::Plan& plan, const plynth::AssetCatalog* catalog = nullptr,
                          const plynth::GeneratorLibrary* generators = nullptr,
                          const std::optional<plynth::AddonCache>* addons = nullptr);
@@ -30,6 +31,10 @@ OverlayData buildOverlay(const plynth::Plan& plan, const plynth::AssetCatalog* c
 OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, const plynth::AssetCatalog* catalog,
                          const plynth::GeneratorLibrary* generators = nullptr,
                          const std::optional<plynth::AddonCache>* addons = nullptr);
+
+// The blank sheet shown for a floor without a plan image, in scene units at ppm pixels per metre (core's
+// blankSheetBox).
+QRectF blankSheetRect(const plynth::Plan& plan, double ppm);
 
 // What is wrong with a light strip now, in one sentence: what checkLightStrip refuses, or a stair that cannot be
 // built under step lights. Empty when nothing is wrong.
@@ -61,6 +66,14 @@ void addOverlayOpenings(OverlayData& overlay, const plynth::Floor& floor, double
 // A slat screen as what the canvas draws, in image pixels: each vertical slat's footprint, or the one band of a
 // horizontal screen, and a tooltip with the number of slats and what is wrong.
 OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth::SlatScreen& screen, double ppm);
+
+// A decal as what the canvas draws, in image pixels: a strip on its wall's face, or the turned rectangle on the floor or
+// ceiling. A wall decal whose wall is gone has a small box at its place and is marked as a problem.
+OverlayDecal makeOverlayDecal(const plynth::Floor& floor, const plynth::Decal& decal, double ppm);
+
+// A shell building as what the canvas draws, in image pixels: its foot outline and centre, where each opening cuts the
+// outline, and a tooltip with its type, size and the problems checkShellBuild finds.
+OverlayShell makeOverlayShell(const plynth::Floor& floor, const plynth::Shell& shell, double ppm);
 
 // An awning as what the canvas draws, in image pixels: its footprint on the plan, and a tooltip with its size and
 // what is wrong.

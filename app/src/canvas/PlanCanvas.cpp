@@ -150,6 +150,7 @@ PlanCanvas::PlanCanvas(QWidget* parent)
 // Shows a new image on the sheet and fits it to the window.
 void PlanCanvas::setImage(const QImage& image)
 {
+    blankSheet_ = false;
     if (pixmapItem_ != nullptr) {
         scene_->removeItem(pixmapItem_);
         delete pixmapItem_;
@@ -167,6 +168,33 @@ void PlanCanvas::setImage(const QImage& image)
     fitToWindow();
     zoomPill_->show();
     placeCompass();
+}
+
+// Shows a blank sheet in place of a plan image, for a floor without one. The rectangle is in scene units and
+// gridStep is the length of one metre in scene units, for the faint grid. The view keeps its place when the
+// sheet only grows, and fits again when it was fitted before.
+void PlanCanvas::setBlankSheet(const QRectF& rect, double gridStep)
+{
+    const bool wasBlank = blankSheet_ && pixmapItem_ == nullptr;
+    const bool same = wasBlank && rect == blankRect_ && gridStep == blankGridStep_;
+    if (pixmapItem_ != nullptr) {
+        scene_->removeItem(pixmapItem_);
+        delete pixmapItem_;
+        pixmapItem_ = nullptr;
+    }
+    blankSheet_ = true;
+    blankRect_ = rect;
+    blankGridStep_ = gridStep;
+    if (same)
+        return;
+    zoomPill_->show();
+    placeCompass();
+    if (!wasBlank || fitMode_) {
+        fitToWindow();
+        return;
+    }
+    updateSceneRect();
+    viewport()->update();
 }
 
 // The hint shown on an empty sheet when nothing else needs saying.
@@ -187,6 +215,8 @@ void PlanCanvas::setDimmed(bool dimmed)
 void PlanCanvas::setOverlay(const OverlayData& overlay)
 {
     overlay_ = overlay;
+    if (overlay.blankSheet && !hasImage())
+        setBlankSheet(overlay.blankSheetRect, overlay.blankGridStep);
     setImageOffset(overlay.imageOffset);
     QPainterPath gaps;
     for (const OverlayOpening& opening : overlay_.openings) {
@@ -304,13 +334,14 @@ void PlanCanvas::setEmptyText(const QString& text)
 void PlanCanvas::clearImage()
 {
     setImage(QImage());
+    blankSheet_ = false;
     emit zoomChanged(zoom_);
 }
 
 // Zooms in one step around the centre of the view.
 void PlanCanvas::zoomIn()
 {
-    if (!hasImage())
+    if (!hasSheet())
         return;
     fitMode_ = false;
     setZoomAt(zoom_ * kStep, viewport()->rect().center());
@@ -319,7 +350,7 @@ void PlanCanvas::zoomIn()
 // Zooms out one step around the centre of the view.
 void PlanCanvas::zoomOut()
 {
-    if (!hasImage())
+    if (!hasSheet())
         return;
     fitMode_ = false;
     setZoomAt(zoom_ / kStep, viewport()->rect().center());
@@ -328,7 +359,7 @@ void PlanCanvas::zoomOut()
 // Fits the whole sheet in the window and keeps it fitted while the window is resized.
 void PlanCanvas::fitToWindow()
 {
-    if (!hasImage())
+    if (!hasSheet())
         return;
     fitMode_ = true;
     applyFit();
@@ -337,7 +368,7 @@ void PlanCanvas::fitToWindow()
 // Shows the image at 100 percent around the centre of the view.
 void PlanCanvas::actualSize()
 {
-    if (!hasImage())
+    if (!hasSheet())
         return;
     fitMode_ = false;
     setZoomAt(1.0, viewport()->rect().center());
@@ -356,8 +387,9 @@ void PlanCanvas::applyFit()
     scale(zoom_, zoom_);
     updateSceneRect();
     centerOn(img.center());
-    pixmapItem_->setTransformationMode(zoom_ >= kSmoothBelow ? Qt::FastTransformation
-                                                             : Qt::SmoothTransformation);
+    if (pixmapItem_ != nullptr)
+        pixmapItem_->setTransformationMode(zoom_ >= kSmoothBelow ? Qt::FastTransformation
+                                                                 : Qt::SmoothTransformation);
     viewport()->update();
     emit zoomChanged(zoom_);
 }
@@ -375,8 +407,9 @@ void PlanCanvas::setZoomAt(double zoom, const QPoint& viewportAnchor)
     const QPoint delta = now - viewportAnchor;
     horizontalScrollBar()->setValue(horizontalScrollBar()->value() + delta.x());
     verticalScrollBar()->setValue(verticalScrollBar()->value() + delta.y());
-    pixmapItem_->setTransformationMode(zoom_ >= kSmoothBelow ? Qt::FastTransformation
-                                                             : Qt::SmoothTransformation);
+    if (pixmapItem_ != nullptr)
+        pixmapItem_->setTransformationMode(zoom_ >= kSmoothBelow ? Qt::FastTransformation
+                                                                 : Qt::SmoothTransformation);
     viewport()->update();
     emit zoomChanged(zoom_);
 }
@@ -385,14 +418,14 @@ void PlanCanvas::setZoomAt(double zoom, const QPoint& viewportAnchor)
 QRectF PlanCanvas::imageRect() const
 {
     if (pixmapItem_ == nullptr)
-        return QRectF();
+        return blankSheet_ ? blankRect_ : QRectF();
     return QRectF(imageOffset_, QSizeF(pixmapItem_->pixmap().size()));
 }
 
 // Grows the scene around the image so it can be pushed partly off screen but never lost.
 void PlanCanvas::updateSceneRect()
 {
-    if (pixmapItem_ == nullptr) {
+    if (!hasSheet()) {
         setSceneRect(QRectF());
         return;
     }
@@ -405,7 +438,7 @@ void PlanCanvas::drawBackground(QPainter* painter, const QRectF& rect)
 {
     const Theme& t = Theme::instance();
     painter->fillRect(rect, t.canvas());
-    if (pixmapItem_ == nullptr)
+    if (!hasSheet())
         return;
 
     const QRect img = mapFromScene(imageRect()).boundingRect();
@@ -436,6 +469,20 @@ void PlanCanvas::drawBackground(QPainter* painter, const QRectF& rect)
     }
 
     painter->fillRect(sheet, t.sheet());
+    if (pixmapItem_ == nullptr && blankGridStep_ > 0.0 && blankGridStep_ * zoom_ >= 8.0) {
+        QColor line = t.sheetInk();
+        line.setAlpha(t.roomFillAlpha());
+        painter->setPen(QPen(line, 1));
+        const QRectF area = imageRect();
+        for (double x = std::ceil(area.left() / blankGridStep_) * blankGridStep_; x <= area.right(); x += blankGridStep_) {
+            const int vx = mapFromScene(QPointF(x, area.top())).x();
+            painter->drawLine(vx, img.top(), vx, img.bottom());
+        }
+        for (double y = std::ceil(area.top() / blankGridStep_) * blankGridStep_; y <= area.bottom(); y += blankGridStep_) {
+            const int vy = mapFromScene(QPointF(area.left(), y)).y();
+            painter->drawLine(img.left(), vy, img.right(), vy);
+        }
+    }
     painter->restore();
 }
 
@@ -444,7 +491,7 @@ void PlanCanvas::drawForeground(QPainter* painter, const QRectF& rect)
 {
     Q_UNUSED(rect);
     const Theme& t = Theme::instance();
-    if (pixmapItem_ != nullptr) {
+    if (hasSheet()) {
         if (dimmed_) {
             QColor dim = t.canvas();
             dim.setAlpha(t.readOnlyDim());
@@ -521,6 +568,16 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     painter->setBrush(blue);
     for (const OverlayWall& wall : overlay_.walls)
         painter->drawPath(wall.outline);
+    {
+        QPen topPen(t.planLine(), 1.0, Qt::DashLine);
+        topPen.setCosmetic(true);
+        painter->setPen(topPen);
+        painter->setBrush(Qt::NoBrush);
+        for (const OverlayWall& wall : overlay_.walls)
+            if (!wall.top.isEmpty())
+                painter->drawPath(wall.top);
+        painter->setPen(Qt::NoPen);
+    }
 
     if (selectionKind_ == SelectionKind::Room) {
         QColor amberFill = t.planSelection();
@@ -549,6 +606,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
                 painter->drawPath(wall.outline);
     }
     paintOverhang(painter);
+    paintGalleryOpening(painter);
 
     painter->resetTransform();
     paintSiteLines(painter);
@@ -586,6 +644,8 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     paintRailings(painter);
     paintPergolas(painter);
     paintSlatScreens(painter);
+    paintDecals(painter);
+    paintShells(painter);
     paintColumns(painter);
     paintAwnings(painter);
     paintBands(painter);
@@ -670,7 +730,7 @@ bool PlanCanvas::overRoofCover(const QPointF& scene) const
     if (!stairAt(scene).isEmpty() || !lightAt(scene).isEmpty() || !lightStripAt(scene).isEmpty() ||
         !canopyAt(scene).isEmpty() || !deckAt(scene).isEmpty() || !railingAt(scene).isEmpty() ||
         !dormerAt(scene).isEmpty() || !siteLineAt(scene).isEmpty() || !slatScreenAt(scene).isEmpty() ||
-        !columnAt(scene).isEmpty() ||
+        !shellAt(scene).isEmpty() || !columnAt(scene).isEmpty() ||
         !awningAt(scene).isEmpty() || !bayWindowAt(scene).isEmpty())
         return true;
     const double radius = Theme::instance().pointDot() / zoom_;
@@ -1093,6 +1153,38 @@ QString PlanCanvas::slatScreenAt(const QPointF& scene) const
     return QString();
 }
 
+// The id of the shell whose outline edge lies under a scene point, within a few pixels. The one drawn last wins.
+QString PlanCanvas::shellEdgeAt(const QPointF& scene) const
+{
+    const double reach = 4.0 / zoom_;
+    for (int i = static_cast<int>(overlay_.shells.size()) - 1; i >= 0; --i) {
+        const QPolygonF& ring = overlay_.shells[i].outline;
+        if (ring.size() < 2 || !ring.boundingRect().adjusted(-reach, -reach, reach, reach).contains(scene))
+            continue;
+        for (int k = 0; k < ring.size(); ++k) {
+            const QPointF a = ring[k];
+            const QPointF b = ring[(k + 1) % ring.size()];
+            const double dx = b.x() - a.x();
+            const double dy = b.y() - a.y();
+            const double len2 = dx * dx + dy * dy;
+            const double along =
+                len2 > 0.0 ? std::clamp(((scene.x() - a.x()) * dx + (scene.y() - a.y()) * dy) / len2, 0.0, 1.0) : 0.0;
+            if (std::hypot(a.x() + dx * along - scene.x(), a.y() + dy * along - scene.y()) <= reach)
+                return overlay_.shells[i].id;
+        }
+    }
+    return QString();
+}
+
+// The id of the shell whose outline holds a scene point or whose edge is under it. The one drawn last wins.
+QString PlanCanvas::shellAt(const QPointF& scene) const
+{
+    for (int i = static_cast<int>(overlay_.shells.size()) - 1; i >= 0; --i)
+        if (overlay_.shells[i].outline.containsPoint(scene, Qt::OddEvenFill))
+            return overlay_.shells[i].id;
+    return shellEdgeAt(scene);
+}
+
 // The id of the pergola whose outline edge or post lies under a scene point, within a few pixels. The one drawn last
 // wins. The inside of the outline is not a hit, so rooms and items under a pergola stay selectable.
 QString PlanCanvas::pergolaAt(const QPointF& scene) const
@@ -1252,6 +1344,88 @@ void PlanCanvas::paintSlatScreens(QPainter* painter)
     }
 }
 
+// Paints every decal of the shown floor as a small filled shape: a strip on the wall face, or the turned rectangle on the
+// floor, dashed for a ceiling decal and amber when its wall is gone.
+void PlanCanvas::paintDecals(QPainter* painter)
+{
+    if (overlay_.decals.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    const qreal dash = t.proposalDash();
+    for (const OverlayDecal& entry : overlay_.decals) {
+        const QColor accent = entry.problem ? t.planSelection() : t.planLine();
+        QColor fill = accent;
+        fill.setAlpha(t.roomFillAlpha() * 2);
+        QPen pen(accent, 1.0);
+        if (entry.ceiling || entry.problem)
+            pen.setDashPattern({dash, dash});
+        painter->setPen(pen);
+        painter->setBrush(fill);
+        painter->drawPolygon(view.map(entry.shape));
+    }
+}
+
+// Paints every shell of the shown floor: the foot outline with a light fill, a mark at its centre and, on the outline,
+// a gap with two ticks for each door, a double line for each window and a dashed line for each plain hole. The
+// selected shell is amber, and so is one with a problem.
+void PlanCanvas::paintShells(QPainter* painter)
+{
+    if (overlay_.shells.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    const qreal dash = t.proposalDash();
+    const double tick = t.gap();
+    const double arm = t.pointDot();
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    for (const OverlayShell& entry : overlay_.shells) {
+        const bool selected = selectionKind_ == SelectionKind::Shell && entry.id == selectionId_;
+        const QColor accent = selected || entry.problem ? t.planSelection() : t.planLine();
+        QColor fill = accent;
+        fill.setAlpha(t.roomFillAlpha() * (selected ? 2 : 1));
+        QPen outlinePen(accent, selected ? 2.0 : 1.5);
+        if (entry.problem && !selected)
+            outlinePen.setDashPattern({dash, dash});
+        painter->setPen(outlinePen);
+        painter->setBrush(fill);
+        painter->drawPolygon(view.map(entry.outline));
+
+        const QPointF centre = view.map(entry.centre);
+        painter->setPen(QPen(accent, 1.5));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawLine(centre + QPointF(-arm, 0.0), centre + QPointF(arm, 0.0));
+        painter->drawLine(centre + QPointF(0.0, -arm), centre + QPointF(0.0, arm));
+
+        for (const OverlayShellOpening& opening : entry.openings) {
+            const QPointF from = view.map(opening.span.p1());
+            const QPointF to = view.map(opening.span.p2());
+            const QPointF inward = view.map(opening.inward) - view.map(QPointF(0.0, 0.0));
+            const double length = std::hypot(inward.x(), inward.y());
+            const QPointF step = length > 0.0 ? inward / length * tick : QPointF();
+            const QColor mark = opening.leftOut ? t.planSelection() : accent;
+            if (opening.kind == 0) {
+                painter->setPen(QPen(t.sheet(), outlinePen.widthF() + 2.0, Qt::SolidLine, Qt::FlatCap));
+                painter->drawLine(from, to);
+                painter->setPen(QPen(mark, 1.5));
+                painter->drawLine(from, from + step);
+                painter->drawLine(to, to + step);
+            } else if (opening.kind == 1) {
+                painter->setPen(QPen(mark, 1.5));
+                painter->drawLine(from, to);
+                painter->drawLine(from + step * 0.4, to + step * 0.4);
+            } else {
+                QPen plain(mark, 1.5);
+                plain.setDashPattern({dash, dash});
+                painter->setPen(plain);
+                painter->drawLine(from, to);
+            }
+        }
+    }
+    painter->restore();
+}
+
 // The id of the awning whose footprint holds a scene point, within a few pixels. The one drawn last wins.
 QString PlanCanvas::awningAt(const QPointF& scene) const
 {
@@ -1395,6 +1569,28 @@ void PlanCanvas::paintOverhang(QPainter* painter)
     painter->restore();
 }
 
+// Paints the opening a double height room of the floor below makes in this floor: a dashed ink outline over a light hatch.
+void PlanCanvas::paintGalleryOpening(QPainter* painter)
+{
+    if (overlay_.gallery.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    painter->save();
+    const QPainterPath path = viewportTransform().map(overlay_.gallery);
+    painter->resetTransform();
+    QColor hatch = t.sheetInk();
+    hatch.setAlpha(45);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(QBrush(hatch, Qt::BDiagPattern));
+    painter->drawPath(path);
+    QPen dashed(t.sheetInk(), t.markStroke(), Qt::CustomDashLine);
+    dashed.setDashPattern({static_cast<qreal>(t.proposalDash()), static_cast<qreal>(t.proposalDash())});
+    painter->setPen(dashed);
+    painter->setBrush(Qt::NoBrush);
+    painter->drawPath(path);
+    painter->restore();
+}
+
 // Paints every canopy as a light fill with a sparse hatch and a thin outline, amber for the selected one. Drawn
 // under the rooms and walls, like the roof sections.
 void PlanCanvas::paintCanopies(QPainter* painter)
@@ -1489,6 +1685,8 @@ bool PlanCanvas::event(QEvent* event)
                     text = roof.tip;
         if (!overlay_.overhang.isEmpty() && overlay_.overhang.contains(scene))
             text = overlay_.overhangTip;
+        if (!overlay_.gallery.isEmpty() && overlay_.gallery.contains(scene))
+            text = overlay_.galleryTip;
         const QString canopy = canopyAt(scene);
         for (const OverlayCanopy& entry : overlay_.canopies)
             if (!canopy.isEmpty() && entry.id == canopy)
@@ -1521,6 +1719,10 @@ bool PlanCanvas::event(QEvent* event)
         const QString screen = slatScreenAt(scene);
         for (const OverlaySlatScreen& entry : overlay_.slatScreens)
             if (!screen.isEmpty() && entry.id == screen)
+                text = entry.tip;
+        const QString shell = text.isEmpty() ? shellAt(scene) : QString();
+        for (const OverlayShell& entry : overlay_.shells)
+            if (!shell.isEmpty() && entry.id == shell)
                 text = entry.tip;
         const QString pergola = pergolaAt(scene);
         for (const OverlayPergola& entry : overlay_.pergolas)
@@ -1597,7 +1799,20 @@ void PlanCanvas::paintItems(QPainter* painter)
         if (item.problem && !selected && (!item.unavailable || item.otherProblem))
             outline.setDashPattern({4.0, 3.0});
         painter->setPen(outline);
-        painter->drawPolygon(shape);
+        if (item.outline.size() >= 3) {
+            // A tilted item is drawn as the outline of its box seen from above, with its upright footprint dashed behind.
+            QPen faint = outline;
+            faint.setDashPattern({3.0, 3.0});
+            painter->setPen(faint);
+            painter->drawPolygon(shape);
+            QPolygonF tilted;
+            for (const QPointF& corner : item.outline)
+                tilted << mapFromScene(corner);
+            painter->setPen(outline);
+            painter->drawPolygon(tilted);
+        } else {
+            painter->drawPolygon(shape);
+        }
 
         const QPointF frontMid = (shape[2] + shape[3]) / 2.0;
         const QPointF centre = (shape[0] + shape[2]) / 2.0;
@@ -1857,7 +2072,7 @@ void PlanCanvas::paintLabels(QPainter* painter)
 // Zooms at the cursor. One notch is 1.25 times, touchpad deltas count in proportion.
 void PlanCanvas::wheelEvent(QWheelEvent* event)
 {
-    if (!hasImage()) {
+    if (!hasSheet()) {
         event->ignore();
         return;
     }
@@ -1893,7 +2108,7 @@ void PlanCanvas::mousePressEvent(QMouseEvent* event)
 {
     const bool middle = event->button() == Qt::MiddleButton;
     const bool spaceLeft = event->button() == Qt::LeftButton && spaceHeld_;
-    if (hasImage() && (middle || spaceLeft)) {
+    if (hasSheet() && (middle || spaceLeft)) {
         panning_ = true;
         panButton_ = event->button();
         lastPanPos_ = event->pos();
@@ -1909,7 +2124,7 @@ void PlanCanvas::mousePressEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    if (hasImage() && roofsShown_ && tool_ != nullptr && tool_->id() == ToolId::Select &&
+    if (hasSheet() && roofsShown_ && tool_ != nullptr && tool_->id() == ToolId::Select &&
         event->button() == Qt::LeftButton) {
         const ToolMouse mouse = toolMouse(*this, event);
         const QString roof = roofAt(mouse.scene);
@@ -1919,7 +2134,7 @@ void PlanCanvas::mousePressEvent(QMouseEvent* event)
             return;
         }
     }
-    if (hasImage() && tool_ != nullptr) {
+    if (hasSheet() && tool_ != nullptr) {
         tool_->mousePressed(toolMouse(*this, event));
         event->accept();
         return;
@@ -1945,7 +2160,7 @@ void PlanCanvas::mouseMoveEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    if (hasImage()) {
+    if (hasSheet()) {
         const ToolMouse mouse = toolMouse(*this, event);
         emit cursorMoved(mouse.scene);
         if (tool_ != nullptr)
@@ -1973,7 +2188,7 @@ void PlanCanvas::mouseReleaseEvent(QMouseEvent* event)
         event->accept();
         return;
     }
-    if (hasImage() && tool_ != nullptr) {
+    if (hasSheet() && tool_ != nullptr) {
         tool_->mouseReleased(toolMouse(*this, event));
         event->accept();
         return;
@@ -2065,7 +2280,7 @@ void PlanCanvas::resizeEvent(QResizeEvent* event)
 {
     QGraphicsView::resizeEvent(event);
     placeCompass();
-    if (!hasImage())
+    if (!hasSheet())
         return;
     if (fitMode_)
         applyFit();
@@ -2101,7 +2316,7 @@ void PlanCanvas::placeCompass()
 void PlanCanvas::showEvent(QShowEvent* event)
 {
     QGraphicsView::showEvent(event);
-    if (hasImage() && fitMode_)
+    if (hasSheet() && fitMode_)
         applyFit();
 }
 
@@ -2118,7 +2333,7 @@ static bool hasImageFile(const QMimeData& mime)
 void PlanCanvas::dragEnterEvent(QDragEnterEvent* event)
 {
     if (event->mimeData()->hasFormat(QStringLiteral("application/x-plynth-asset"))) {
-        if (hasImage())
+        if (hasSheet())
             event->acceptProposedAction();
         else
             event->ignore();
@@ -2130,7 +2345,7 @@ void PlanCanvas::dragEnterEvent(QDragEnterEvent* event)
 // Keeps accepting the tile, or the image file, while it moves over the plan.
 void PlanCanvas::dragMoveEvent(QDragMoveEvent* event)
 {
-    if (event->mimeData()->hasFormat(QStringLiteral("application/x-plynth-asset")) && hasImage())
+    if (event->mimeData()->hasFormat(QStringLiteral("application/x-plynth-asset")) && hasSheet())
         event->acceptProposedAction();
     else if (event->mimeData()->hasUrls() && hasImageFile(*event->mimeData()))
         event->acceptProposedAction();
@@ -2142,7 +2357,7 @@ void PlanCanvas::dragMoveEvent(QDragMoveEvent* event)
 void PlanCanvas::dropEvent(QDropEvent* event)
 {
     if (event->mimeData()->hasFormat(QStringLiteral("application/x-plynth-asset"))) {
-        if (!hasImage()) {
+        if (!hasSheet()) {
             event->ignore();
             return;
         }

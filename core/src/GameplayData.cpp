@@ -1,4 +1,5 @@
 #include "plynth/core/GameplayData.h"
+#include "plynth/core/LightBudgetPlan.h"
 
 #include "plynth/core/Collision.h"
 #include "plynth/core/Items.h"
@@ -226,7 +227,7 @@ std::vector<GameplayLight> planSpotLights(const Plan& plan, const std::vector<st
             light.floor = floor.id;
             light.position = l.position;
             light.room = roomAtWorld(floor, {l.position.x, l.position.y});
-            light.spot = GameplaySpot{l.facing, l.angle, l.power, l.colour};
+            light.spot = GameplaySpot{l.facing, l.angle, l.power, l.colour, l.type, l.width, l.height};
             out.push_back(std::move(light));
         }
     }
@@ -234,7 +235,7 @@ std::vector<GameplayLight> planSpotLights(const Plan& plan, const std::vector<st
 }
 
 // Writes the gameplay file's JSON.
-Json gameplayToJson(const GameplayData& data)
+Json gameplayToJson(const GameplayData& data, const LightBudgetPlan* plan)
 {
     Json out;
     out["format"] = std::string(kGameplayFormat);
@@ -295,7 +296,7 @@ Json gameplayToJson(const GameplayData& data)
         light["floor"] = l.floor;
         light["room"] = optionalText(l.room);
         light["kind"] = l.strip  ? std::string("strip")
-                        : l.spot ? std::string("spot")
+                        : l.spot ? l.spot->type
                                  : std::string(lightKindName(l.kind));
         light["position"] = pointJson(l.position);
         if (l.strip) {
@@ -305,10 +306,20 @@ Json gameplayToJson(const GameplayData& data)
             light["width"] = l.strip->width;
             light["power"] = l.strip->power;
         } else if (l.spot) {
-            light["facing"] = pointJson(l.spot->facing);
-            light["angle"] = l.spot->angle;
+            if (l.spot->type != "point") light["facing"] = pointJson(l.spot->facing);
+            if (l.spot->type == "spot") light["angle"] = l.spot->angle;
+            if (l.spot->type == "rect") {
+                light["width"] = l.spot->width;
+                light["height"] = l.spot->height;
+            }
             light["power"] = l.spot->power;
             light["colour"] = pointJson(l.spot->colour);
+        }
+        if (plan && plan->enabled) {
+            if (const PlannedLight* planned = plan->find(l.id)) {
+                light["shadow"] = planned->shadow;
+                if (planned->range) light["range"] = *planned->range;
+            }
         }
         lights.push_back(std::move(light));
     }

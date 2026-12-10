@@ -6,6 +6,7 @@
 #include "Fnv.h"
 
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/WallSlope.h"
 
 #include <algorithm>
 #include <cmath>
@@ -299,6 +300,7 @@ KitSolid makeKitSolid(const Poly& poly, const WallSolid& source, const std::vect
 {
     KitSolid solid;
     solid.height = source.height;
+    solid.bottom = source.bottom;
     solid.topMaterial = materials.wallTop;
     solid.topSlot = materials.wallTopSlot.empty() ? std::string(kWallTopSlot) : materials.wallTopSlot;
     KitEdge cut;
@@ -307,6 +309,16 @@ KitSolid makeKitSolid(const Poly& poly, const WallSolid& source, const std::vect
     cut.cut = true;
     solid.outline = makeKitRing(poly.outline, edges, cut);
     for (const std::vector<Vec2>& hole : poly.holes) solid.holes.push_back(makeKitRing(hole, edges, cut));
+    const bool sloped = !source.outline.slope.empty() ||
+                        std::any_of(source.holes.begin(), source.holes.end(), [](const WallRing& h) { return !h.slope.empty(); });
+    if (sloped) {
+        const std::vector<WallSolid> only{source};
+        const auto follow = [&only](KitRing& ring) {
+            for (const Vec2& p : ring.points) ring.slope.push_back(slopeAt(only, p));
+        };
+        follow(solid.outline);
+        for (KitRing& hole : solid.holes) follow(hole);
+    }
     return solid;
 }
 
@@ -382,6 +394,7 @@ struct WallInfo {
     double half = 0.0;
     PathsD bands;           // world, anticlockwise
     bool straight = true;   // two points: no bend, no rounded end
+    bool sloped = false;    // the wall leans or has a batter: one piece, like a curved wall
     bool reversed = false;  // drawn from its higher end: grid stations count from the other end
     std::vector<std::pair<double, double>> junctions;
 };
@@ -597,7 +610,7 @@ std::vector<Region> regionsOf(const FloorCtx& ctx, const WallInfo& w)
         r.polygon = regionBetween(w, r.from, r.to);
         out.push_back(std::move(r));
     };
-    if (w.straight) {
+    if (w.straight && !w.sloped) {
         const std::vector<double> stations = stationsOf(ctx, w);
         for (std::size_t i = 0; i + 1 < stations.size(); ++i) {
             const double a = stations[i];
@@ -612,7 +625,7 @@ std::vector<Region> regionsOf(const FloorCtx& ctx, const WallInfo& w)
     double b = w.length;
     if (!w.junctions.empty() && w.junctions.front().first < 1e-9) a = w.junctions.front().second;
     if (!w.junctions.empty() && w.junctions.back().second > w.length - 1e-9) b = w.junctions.back().first;
-    if (b - a > 1e-6) add(a, b, KitPieceKind::Curved);
+    if (b - a > 1e-6) add(a, b, w.sloped ? KitPieceKind::Sloped : KitPieceKind::Curved);
     return out;
 }
 
@@ -879,6 +892,9 @@ void rotateToLowest(KitRing& r)
     }
     std::rotate(r.points.begin(), r.points.begin() + static_cast<std::ptrdiff_t>(best), r.points.end());
     std::rotate(r.edges.begin(), r.edges.begin() + static_cast<std::ptrdiff_t>(best), r.edges.end());
+    if (r.slope.size() == r.points.size()) {
+        std::rotate(r.slope.begin(), r.slope.begin() + static_cast<std::ptrdiff_t>(best), r.slope.end());
+    }
 }
 
 // Puts the parts of a piece in a fixed order, so equal pieces list equal data.
@@ -930,6 +946,7 @@ KitRing ringInFrame(const KitRing& ring, const Frame& f)
     KitRing out;
     out.edges = ring.edges;
     for (const Vec2& p : ring.points) out.points.push_back(toLocal(p, f));
+    for (const Vec2& v : ring.slope) out.slope.push_back(dirToLocal(v, f));
     return out;
 }
 
@@ -942,6 +959,7 @@ KitPiece localPiece(const Cand& c, const FloorCtx& ctx, const Frame& f)
     for (const KitSolid& s : c.solids) {
         KitSolid local;
         local.height = s.height;
+        local.bottom = s.bottom;
         local.topMaterial = s.topMaterial;
         local.topSlot = s.topSlot;
         local.outline = ringInFrame(s.outline, f);
@@ -1011,7 +1029,89 @@ OpeningKey keyOf(const OpeningBuild& b)
     return k;
 }
 
-// All the data of a piece that makes it the same as another, to the millimetre, as text.
+// Calls f(slot, material, fallback slot name, own) for every face of a piece that holds a look, in the order of its
+// canonical text: for each solid its top, then the faces of its outline and of its holes; then for each opening its
+// reveal and, when this piece holds the opening's fill, the door, handle, frame and glass. A slot name left empty
+// stands for the fallback. own is true for a face that gets a slot of its own (a face on a side of a wall, the
+// reveal and each part of a fill) and false for the faces that share slot 0: tops, end faces and kit cuts, which
+// the build gives the top look. Works on a const piece and on one that may change.
+template <class Piece, class F>
+void forEachFace(Piece& p, F&& f)
+{
+    for (auto& s : p.solids) {
+        f(s.topSlot, s.topMaterial, kWallTopSlot, false);
+        const auto ring = [&](auto& r) {
+            for (auto& e : r.edges) f(e.slot, e.material, kWallTopSlot, e.edge.side.has_value());
+        };
+        ring(s.outline);
+        for (auto& h : s.holes) ring(h);
+    }
+    for (auto& k : p.openings) {
+        auto& m = k.materials;
+        f(m.revealSlot, m.reveal, kExteriorWallSlot, true);
+        if (!k.fill) continue;
+        f(m.doorSlot, m.door, kDoorSlot, true);
+        f(m.handleSlot, m.handle, kHandleSlot, true);
+        f(m.frameSlot, m.frame, kFrameSlot, true);
+        f(m.glassSlot, m.glass, kGlassSlot, true);
+    }
+}
+
+// The slots of a piece, which depend on its geometry alone (rule 9): for every face, in the order of forEachFace, the
+// number of its slot; and for every slot the build's slot name and catalog material the face it first holds has.
+struct SlotWalk {
+    std::vector<int> pattern;
+    std::vector<std::string> names;
+    std::vector<std::string> materials;
+};
+
+// Works out the slot walk of a piece.
+SlotWalk walkSlots(const KitPiece& p)
+{
+    SlotWalk walk;
+    forEachFace(p, [&](const std::string& slot, const std::string& material, std::string_view fallback, bool own) {
+        if (!own && !walk.names.empty()) {
+            walk.pattern.push_back(0);
+            return;
+        }
+        walk.names.push_back(slot.empty() ? std::string(fallback) : slot);
+        walk.materials.push_back(material);
+        walk.pattern.push_back(static_cast<int>(walk.names.size()) - 1);
+    });
+    return walk;
+}
+
+// The generic name of slot number n of a piece.
+std::string genericSlot(int n)
+{
+    return "S" + std::to_string(n);
+}
+
+// Replaces the build's slot names of a piece by S0, S1, ... in the order of its text, and takes the materials off,
+// so the piece holds geometry only. The looks go on the placements.
+void makeGeneric(KitPiece& p)
+{
+    const SlotWalk walk = walkSlots(p);
+    std::size_t at = 0;
+    forEachFace(p, [&](std::string& slot, std::string& material, std::string_view, bool) {
+        slot = genericSlot(walk.pattern[at++]);
+        material.clear();
+    });
+    for (KitOpening& k : p.openings) {
+        OpeningMaterialIds& m = k.materials;
+        m.threshold.clear();
+        m.thresholdSlot.clear();
+        if (k.fill) continue;
+        for (std::string* text : {&m.door, &m.handle, &m.frame, &m.glass, &m.doorSlot, &m.handleSlot, &m.frameSlot, &m.glassSlot}) {
+            text->clear();
+        }
+    }
+    p.slotNames.clear();
+    for (std::size_t i = 0; i < walk.names.size(); ++i) p.slotNames.push_back(genericSlot(static_cast<int>(i)));
+}
+
+// All the geometry of a piece that makes it the same as another, to the millimetre, as text. Slot names and
+// materials are not in it: which face has which slot follows from the geometry (see walkSlots).
 std::string serialize(const KitPiece& p)
 {
     std::ostringstream o;
@@ -1019,12 +1119,14 @@ std::string serialize(const KitPiece& p)
     const auto ring = [&](const KitRing& r) {
         for (std::size_t i = 0; i < r.points.size(); ++i) {
             const KitEdge& e = r.edges[i];
-            o << q(r.points[i].x) << ',' << q(r.points[i].y) << ',' << e.slot << ',' << e.material << ',' << e.cut << ','
-              << e.edge.side.has_value() << ';';
+            o << q(r.points[i].x) << ',' << q(r.points[i].y) << ',' << e.cut << ',' << e.edge.side.has_value() << ';';
+            if (i < r.slope.size()) o << 'k' << q(r.slope[i].x) << ',' << q(r.slope[i].y) << ';';
         }
     };
     for (const KitSolid& s : p.solids) {
-        o << 'S' << q(s.height) << ',' << s.topSlot << ',' << s.topMaterial << '{';
+        o << 'S' << q(s.height);
+        if (q(s.bottom) != 0) o << 'B' << q(s.bottom);
+        o << '{';
         ring(s.outline);
         for (const KitRing& h : s.holes) {
             o << 'H';
@@ -1034,13 +1136,10 @@ std::string serialize(const KitPiece& p)
     }
     for (const KitOpening& k : p.openings) {
         const OpeningBuild& b = k.opening;
-        const OpeningMaterialIds& m = k.materials;
         const OpeningKey key = keyOf(b);
         o << 'O' << static_cast<int>(b.type) << ',' << b.shape << ',' << q(b.width) << ',' << q(b.height) << ',' << q(b.sill) << ','
           << key.hingeSide << ',' << key.swingSide << ',' << q(b.centre.x) << ',' << q(b.centre.y) << ',' << q(b.thickness) << ','
-          << b.curved << ',' << k.fill << ',' << m.reveal << ',' << m.threshold << ',' << m.door << ',' << m.frame << ',' << m.glass
-          << ',' << m.handle << ',' << m.revealSlot << ',' << m.thresholdSlot << ',' << m.doorSlot << ',' << m.frameSlot << ','
-          << m.glassSlot << ',' << m.handleSlot;
+          << b.curved << ',' << k.fill;
         if (k.asset) {
             o << ",A" << k.asset->asset << ',' << q(k.asset->location.x) << ',' << q(k.asset->location.y) << ',' << q(k.asset->location.z)
               << ',' << q(k.asset->rotationZ) << ',' << q(k.asset->scale.x) << ',' << q(k.asset->scale.y) << ',' << q(k.asset->scale.z);
@@ -1060,6 +1159,13 @@ bool near(double a, double b)
     return std::fabs(a - b) <= kKitTolerance;
 }
 
+// Whether two faces are the same geometry: both on a cut or both not, and both with a side or both without. The
+// slot and material are not part of it (rule 9).
+bool sameFace(const KitEdge& a, const KitEdge& b)
+{
+    return a.cut == b.cut && a.edge.side.has_value() == b.edge.side.has_value();
+}
+
 // Whether two points are within kKitTolerance in both directions.
 bool nearV(Vec2 a, Vec2 b)
 {
@@ -1071,7 +1177,11 @@ bool sameRing(const KitRing& a, const KitRing& b)
 {
     if (a.points.size() != b.points.size()) return false;
     for (std::size_t i = 0; i < a.points.size(); ++i) {
-        if (!nearV(a.points[i], b.points[i]) || !sameLook(a.edges[i], b.edges[i])) return false;
+        if (!nearV(a.points[i], b.points[i]) || !sameFace(a.edges[i], b.edges[i])) return false;
+    }
+    if (a.slope.size() != b.slope.size()) return false;
+    for (std::size_t i = 0; i < a.slope.size(); ++i) {
+        if (!nearV(a.slope[i], b.slope[i])) return false;
     }
     return true;
 }
@@ -1111,14 +1221,10 @@ bool sameOpening(const KitOpening& a, const KitOpening& b)
             return false;
         }
     }
-    const OpeningMaterialIds& m = a.materials;
-    const OpeningMaterialIds& n = b.materials;
-    return m.reveal == n.reveal && m.threshold == n.threshold && m.door == n.door && m.frame == n.frame && m.glass == n.glass &&
-           m.handle == n.handle && m.revealSlot == n.revealSlot && m.thresholdSlot == n.thresholdSlot && m.doorSlot == n.doorSlot &&
-           m.frameSlot == n.frameSlot && m.glassSlot == n.glassSlot && m.handleSlot == n.handleSlot;
+    return true;
 }
 
-// Rule 9: the same kind and everything within kKitTolerance.
+// Rule 9: the same kind and the same geometry within kKitTolerance.
 bool nearlySame(const KitPiece& a, const KitPiece& b)
 {
     if (a.kind != b.kind || a.solids.size() != b.solids.size() || a.openings.size() != b.openings.size()) return false;
@@ -1126,7 +1232,7 @@ bool nearlySame(const KitPiece& a, const KitPiece& b)
     for (std::size_t i = 0; i < a.solids.size(); ++i) {
         const KitSolid& x = a.solids[i];
         const KitSolid& y = b.solids[i];
-        if (!near(x.height, y.height) || x.topSlot != y.topSlot || x.topMaterial != y.topMaterial) return false;
+        if (!near(x.height, y.height) || !near(x.bottom, y.bottom)) return false;
         if (!sameRing(x.outline, y.outline) || x.holes.size() != y.holes.size()) return false;
         for (std::size_t h = 0; h < x.holes.size(); ++h) {
             if (!sameRing(x.holes[h], y.holes[h])) return false;
@@ -1207,13 +1313,13 @@ std::vector<CollisionPiece> pieceCollision(const KitPiece& piece)
             if (Clipper2Lib::Area(hit) < kAreaEps) continue;
             Gap g;
             g.footprint = std::move(footprint);
-            g.low = std::clamp(k.opening.sill, 0.0, solid.height);
+            g.low = std::clamp(k.opening.sill, solid.bottom, solid.height);
             g.high = k.opening.sill + k.opening.height >= solid.height - kLevelEps ? solid.height
                                                                                   : k.opening.sill + k.opening.height;
             if (g.high - g.low < kLevelEps) continue;
             gaps.push_back(std::move(g));
         }
-        std::vector<double> levels{0.0, solid.height};
+        std::vector<double> levels{solid.bottom, solid.height};
         for (const Gap& g : gaps) {
             levels.push_back(g.low);
             levels.push_back(g.high);
@@ -1258,6 +1364,12 @@ const char* kindWord(KitPieceKind kind)
     case KitPieceKind::Corner: return "Corner";
     case KitPieceKind::Opening: return "Opening";
     case KitPieceKind::Curved: return "Curved";
+    case KitPieceKind::Floor: return "Floor";
+    case KitPieceKind::Ceiling: return "Ceiling";
+    case KitPieceKind::Roof: return "Roof";
+    case KitPieceKind::Stair: return "Stair";
+    case KitPieceKind::Railing: return "Railing";
+    case KitPieceKind::Sloped: return "Sloped";
     }
     return "Wall";
 }
@@ -1268,7 +1380,7 @@ struct Builder {
     std::vector<KitPlacement> placements;
 
     // Rule 10. A second piece that would get a name already in use gets a different hash.
-    std::string uniqueId(const KitPiece& piece, const std::string& text) const
+    std::string uniqueId(const KitPiece& piece, const std::string& text, std::string& fullHash) const
     {
         for (int salt = 0;; ++salt) {
             const std::string hashed = salt == 0 ? text : text + "#" + std::to_string(salt);
@@ -1276,14 +1388,17 @@ struct Builder {
             std::snprintf(digits, sizeof digits, "%016llx", static_cast<unsigned long long>(detail::fnv1a(hashed)));
             const std::string id = std::string(kindWord(piece.kind)) + "_" + std::to_string(centimetres(piece.length)) + "x" +
                                    std::to_string(centimetres(piece.height)) + "x" +
-                                   std::to_string(centimetres(piece.thickness)) + "_" + std::string(digits, 6);
+                                   std::to_string(centimetres(piece.thickness)) + "_" + std::string(digits, kKitIdHashDigits);
             const bool taken = std::any_of(pieces.begin(), pieces.end(), [&](const KitPiece& p) { return p.id == id; });
-            if (!taken) return id;
+            if (!taken) {
+                fullHash = digits;
+                return id;
+            }
         }
     }
 
-    // Adds one placement of a piece.
-    void record(const std::string& id, const Cand& c, const FloorCtx& ctx, const Frame& f)
+    // Adds one placement of a piece, with the slots and materials the building puts on its faces.
+    void record(const std::string& id, const Cand& c, const FloorCtx& ctx, const Frame& f, const SlotWalk& look)
     {
         KitPlacement p;
         p.piece = id;
@@ -1292,11 +1407,14 @@ struct Builder {
         p.point = c.point;
         p.location = {f.origin.x, f.origin.y, ctx.build->elevation};
         p.rotationZ = wrappedAngle(f.theta);
+        p.slotNames = look.names;
+        p.materials = look.materials;
         placements.push_back(std::move(p));
     }
 
     // Rule 9: a placement of a piece found before, or a new piece in the frame whose data sorts first, so the
-    // name and shape do not depend on which wall or direction found it.
+    // name and shape do not depend on which wall or direction found it. The piece keeps generic slots and no
+    // materials; the placement keeps what the building puts on them.
     void place(const Cand& c, const FloorCtx& ctx)
     {
         std::vector<Frame> frames = c.frames;
@@ -1323,7 +1441,7 @@ struct Builder {
         for (const KitPiece& existing : pieces) {
             for (std::size_t v = 0; v < locals.size(); ++v) {
                 if (nearlySame(locals[v], existing)) {
-                    record(existing.id, c, ctx, frames[v]);
+                    record(existing.id, c, ctx, frames[v], walkSlots(locals[v]));
                     return;
                 }
             }
@@ -1339,14 +1457,253 @@ struct Builder {
             }
         }
         KitPiece piece = std::move(locals[best]);
-        piece.id = uniqueId(piece, bestKey);
+        piece.id = uniqueId(piece, bestKey, piece.hash);
         piece.mesh = std::string(kKitMeshPrefix) + piece.id;
         piece.collision = pieceCollision(piece);
+        const SlotWalk look = walkSlots(piece);
+        makeGeneric(piece);
         const std::string id = piece.id;
         pieces.push_back(std::move(piece));
-        record(id, c, ctx, frames[best]);
+        record(id, c, ctx, frames[best], look);
+    }
+
+    // A flat tile of a floor or ceiling: a placement of a piece found before, or a new piece. The piece is in the
+    // frame of its grid cell, so equal tiles are equal whichever room or floor they lie in.
+    void placeTile(KitPiece local, const Id& floorId, const Vec3& location, const SlotWalk& look)
+    {
+        for (const KitPiece& existing : pieces) {
+            if (nearlySame(local, existing)) {
+                addPlacement(existing.id, floorId, location, look);
+                return;
+            }
+        }
+        const std::string key = serialize(local);
+        KitPiece piece = std::move(local);
+        piece.id = uniqueId(piece, key, piece.hash);
+        piece.mesh = std::string(kKitMeshPrefix) + piece.id;
+        piece.collision = pieceCollision(piece);
+        makeGeneric(piece);
+        const std::string id = piece.id;
+        pieces.push_back(std::move(piece));
+        addPlacement(id, floorId, location, look);
+    }
+
+    // A stair: a placement of a piece found before, in the first quarter turn that matches, or a new piece in the
+    // quarter turn whose text sorts first.
+    void placeStair(std::vector<KitPiece> locals, const std::vector<Frame>& frames, const std::vector<double>& bases,
+                    const Id& floorId)
+    {
+        for (const KitPiece& existing : pieces) {
+            for (std::size_t v = 0; v < locals.size(); ++v) {
+                if (nearlySame(locals[v], existing)) {
+                    addStairPlacement(existing.id, floorId, frames[v], bases[v], walkSlots(locals[v]));
+                    return;
+                }
+            }
+        }
+        std::size_t best = 0;
+        std::string bestKey = serialize(locals[0]);
+        for (std::size_t v = 1; v < locals.size(); ++v) {
+            std::string key = serialize(locals[v]);
+            if (key < bestKey) {
+                bestKey = std::move(key);
+                best = v;
+            }
+        }
+        KitPiece piece = std::move(locals[best]);
+        piece.id = uniqueId(piece, bestKey, piece.hash);
+        piece.mesh = std::string(kKitMeshPrefix) + piece.id;
+        piece.collision = pieceCollision(piece);
+        const SlotWalk look = walkSlots(piece);
+        makeGeneric(piece);
+        const std::string id = piece.id;
+        pieces.push_back(std::move(piece));
+        addStairPlacement(id, floorId, frames[best], bases[best], look);
+    }
+
+    void addStairPlacement(const std::string& id, const Id& floorId, const Frame& f, double base, const SlotWalk& look)
+    {
+        addPlacement(id, floorId, {f.origin.x, f.origin.y, base}, look);
+        placements.back().rotationZ = wrappedAngle(f.theta);
+    }
+
+    // Adds the placement of a tile, which has no wall or plan point and no turn.
+    void addPlacement(const std::string& id, const Id& floorId, const Vec3& location, const SlotWalk& look)
+    {
+        KitPlacement p;
+        p.piece = id;
+        p.floor = floorId;
+        p.location = location;
+        p.slotNames = look.names;
+        p.materials = look.materials;
+        placements.push_back(std::move(p));
     }
 };
+
+// The thickness of a floor or ceiling tile, which is a thin solid: the floor's top and the ceiling's underside are
+// the faces that show, so the tile hangs below the floor's level and rises above the ceiling's.
+constexpr double kKitTileThickness = 0.02;
+
+// A flat piece of kind Floor or Ceiling from a polygon in its cell's frame, with one look.
+KitPiece tilePiece(KitPieceKind kind, const Poly& poly, const std::string& slot, const std::string& material)
+{
+    KitPiece piece;
+    piece.kind = kind;
+    KitSolid solid;
+    solid.height = kKitTileThickness;
+    solid.topSlot = slot;
+    solid.topMaterial = material;
+    const auto ring = [&](const std::vector<Vec2>& points) {
+        KitRing r;
+        r.points = points;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            KitEdge e;
+            e.slot = slot;
+            e.material = material;
+            r.edges.push_back(e);
+        }
+        return r;
+    };
+    solid.outline = ring(poly.outline);
+    for (const std::vector<Vec2>& hole : poly.holes) solid.holes.push_back(ring(hole));
+    piece.solids.push_back(std::move(solid));
+    normalize(piece);
+    measure(piece);
+    return piece;
+}
+
+// A flight of steps as a piece in the frame that turns the world by -theta and puts the lowest corner of the steps at
+// the origin, with the steps' heights counted from the lowest step bottom. frame is set to where that origin is.
+KitPiece stairPiece(const StairBuild& stair, double theta, const std::string& slot, const std::string& material, Frame& frame,
+                    double& base)
+{
+    const double c = std::cos(theta);
+    const double s = std::sin(theta);
+    const auto turned = [&](Vec2 p) { return Vec2{p.x * c + p.y * s, -p.x * s + p.y * c}; };
+    double minX = 1e300;
+    double minY = 1e300;
+    base = 1e300;
+    for (const StairStepBuild& step : stair.steps) {
+        base = std::min(base, step.bottom);
+        for (const Vec2& p : step.outline) {
+            const Vec2 t = turned(p);
+            minX = std::min(minX, t.x);
+            minY = std::min(minY, t.y);
+        }
+    }
+    frame.theta = theta;
+    frame.origin = {minX * c - minY * s, minX * s + minY * c};
+    KitPiece piece;
+    piece.kind = KitPieceKind::Stair;
+    for (const StairStepBuild& step : stair.steps) {
+        KitSolid solid;
+        solid.bottom = cleanValue(step.bottom - base);
+        solid.height = step.top - base;
+        solid.topSlot = slot;
+        solid.topMaterial = material;
+        KitRing ring;
+        for (const Vec2& p : step.outline) {
+            const Vec2 t = turned(p);
+            ring.points.push_back({cleanValue(t.x - minX), cleanValue(t.y - minY)});
+            KitEdge e;
+            e.slot = slot;
+            e.material = material;
+            ring.edges.push_back(e);
+        }
+        solid.outline = std::move(ring);
+        piece.solids.push_back(std::move(solid));
+    }
+    normalize(piece);
+    measure(piece);
+    return piece;
+}
+
+// Cuts the stairs of one floor that can be a kit piece: made from steps, every step with a flat top. Each stair is a
+// placement of a piece found before, in the first quarter turn that matches, or a new piece in the quarter turn
+// whose text sorts first.
+void cutStairs(const FloorBuild& build, const FloorMaterials& materials, const Id& floorId, Builder& builder,
+               std::vector<Id>& covered)
+{
+    for (std::size_t k = 0; k < build.stairs.size(); ++k) {
+        const StairBuild& stair = build.stairs[k];
+        if (stair.asset || stair.steps.empty()) continue;
+        const bool flat = std::all_of(stair.steps.begin(), stair.steps.end(), [](const StairStepBuild& step) {
+            return step.slopedTop.empty() && step.top > step.bottom && step.outline.size() >= 3;
+        });
+        if (!flat) continue;
+        std::string slot(kExteriorWallSlot);
+        std::string material;
+        for (const StairMaterialId& m : materials.stairs) {
+            if (m.stair == stair.id) {
+                slot = m.slot;
+                material = m.material;
+            }
+        }
+        std::vector<Frame> frames(4);
+        std::vector<KitPiece> locals;
+        std::vector<double> bases(4);
+        for (int quarter = 0; quarter < 4; ++quarter) {
+            locals.push_back(stairPiece(stair, quarter * std::numbers::pi / 2.0, slot, material, frames[quarter], bases[quarter]));
+        }
+        builder.placeStair(std::move(locals), frames, bases, floorId);
+        covered.push_back(stair.id);
+    }
+}
+
+// Cuts the floors and ceilings of the rooms of one floor on the grid, a tile for each grid cell a room's surface
+// touches. A cell inside a room is a whole square, the same piece everywhere; a cell at a wall or a hole is the part
+// of the cell the room covers.
+void cutSurfaces(const FloorBuild& build, const FloorMaterials& materials, double grid, const Id& floorId, Builder& builder)
+{
+    for (std::size_t r = 0; r < build.rooms.size() && r < materials.rooms.size(); ++r) {
+        const RoomBuild& room = build.rooms[r];
+        const RoomMaterialIds& ids = materials.rooms[r];
+        for (const KitPieceKind kind : {KitPieceKind::Floor, KitPieceKind::Ceiling}) {
+            const bool floorKind = kind == KitPieceKind::Floor;
+            const std::vector<WorldPolygon>& polygons = floorKind ? room.polygons : room.ceilingPolygons;
+            const std::string& slot = floorKind ? ids.floorSlot : ids.ceilingSlot;
+            const std::string& material = floorKind ? ids.floor : ids.ceiling;
+            const double z = floorKind ? room.floorZ - kKitTileThickness : room.ceilingZ;
+            for (const WorldPolygon& polygon : polygons) {
+                const PathsD area = pathsOf(polygon.outline, polygon.holes);
+                double minX = 1e300;
+                double maxX = -1e300;
+                double minY = 1e300;
+                double maxY = -1e300;
+                for (const Vec2& p : polygon.outline) {
+                    minX = std::min(minX, p.x);
+                    maxX = std::max(maxX, p.x);
+                    minY = std::min(minY, p.y);
+                    maxY = std::max(maxY, p.y);
+                }
+                const long long x0 = static_cast<long long>(std::floor(minX / grid + 1e-9));
+                const long long x1 = static_cast<long long>(std::ceil(maxX / grid - 1e-9));
+                const long long y0 = static_cast<long long>(std::floor(minY / grid + 1e-9));
+                const long long y1 = static_cast<long long>(std::ceil(maxY / grid - 1e-9));
+                for (long long gy = y0; gy < y1; ++gy) {
+                    for (long long gx = x0; gx < x1; ++gx) {
+                        const Vec2 origin{static_cast<double>(gx) * grid, static_cast<double>(gy) * grid};
+                        const PathsD cell{toPath({origin,
+                                                  {origin.x + grid, origin.y},
+                                                  {origin.x + grid, origin.y + grid},
+                                                  {origin.x, origin.y + grid}})};
+                        const PathsD hit = Clipper2Lib::Intersect(area, cell, Clipper2Lib::FillRule::NonZero, kPrecision);
+                        for (Poly& poly : polysFrom(hit, kAreaEps)) {
+                            const auto shift = [&](std::vector<Vec2>& points) {
+                                for (Vec2& p : points) p = {cleanValue(p.x - origin.x), cleanValue(p.y - origin.y)};
+                            };
+                            shift(poly.outline);
+                            for (std::vector<Vec2>& hole : poly.holes) shift(hole);
+                            KitPiece local = tilePiece(kind, poly, slot, material);
+                            const SlotWalk look = walkSlots(local);
+                            builder.placeTile(std::move(local), floorId, {origin.x, origin.y, z}, look);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 // Works out every piece of one floor and adds them to the builder.
 void cutFloor(const FloorCtx& ctx, Builder& builder)
@@ -1371,7 +1728,7 @@ void cutFloor(const FloorCtx& ctx, Builder& builder)
             for (const std::size_t i : reachedOpenings(ctx, c.solids)) c.openings.push_back({i, false});
             const Vec2 start = pointAt(w, region.a);
             Vec2 direction = tangentAt(w, region.a);
-            if (region.kind == KitPieceKind::Curved) {
+            if (region.kind == KitPieceKind::Curved || region.kind == KitPieceKind::Sloped) {
                 const Vec2 end = pointAt(w, region.b);
                 if (distance(start, end) > 1e-9) direction = {end.x - start.x, end.y - start.y};
             }
@@ -1445,6 +1802,7 @@ FloorCtx makeContext(const Project& project, const BuildPlan& plan, std::size_t 
         }
         if (w.bands.empty() || w.length < 1e-9) continue;
         w.straight = w.line.size() == 2;
+        w.sloped = wallSlope(wall).sloped();
         w.reversed = drawnFromHigherEnd(w.line.front(), w.line.back());
         ctx.walls.push_back(std::move(w));
     }
@@ -1468,6 +1826,12 @@ std::string_view kitPieceKindName(KitPieceKind kind)
     case KitPieceKind::Corner: return "corner";
     case KitPieceKind::Opening: return "opening";
     case KitPieceKind::Curved: return "curved";
+    case KitPieceKind::Floor: return "floor";
+    case KitPieceKind::Ceiling: return "ceiling";
+    case KitPieceKind::Roof: return "roof";
+    case KitPieceKind::Stair: return "stair";
+    case KitPieceKind::Railing: return "railing";
+    case KitPieceKind::Sloped: return "sloped";
     }
     return "wall";
 }
@@ -1475,14 +1839,14 @@ std::string_view kitPieceKindName(KitPieceKind kind)
 // The kind with a name, if there is one.
 std::optional<KitPieceKind> kitPieceKindFromName(std::string_view name)
 {
-    for (const KitPieceKind kind : {KitPieceKind::Wall, KitPieceKind::Corner, KitPieceKind::Opening, KitPieceKind::Curved}) {
+    for (const KitPieceKind kind : kAllKitPieceKinds) {
         if (kitPieceKindName(kind) == name) return kind;
     }
     return std::nullopt;
 }
 
 // Works out the kit of a project from its build plan.
-ModularKit modularKit(const Project& project, const BuildPlan& plan)
+ModularKit modularKit(const Project& project, const BuildPlan& plan, const KitKinds& kinds)
 {
     ModularKit kit;
     Builder builder;
@@ -1495,6 +1859,8 @@ ModularKit modularKit(const Project& project, const BuildPlan& plan)
         if (ctx.walls.empty()) continue;
         kit.floors.push_back({floor->id, build.elevation, ctx.grid});
         cutFloor(ctx, builder);
+        if (kinds.surfaces && i < plan.floorMaterials.size()) cutSurfaces(build, plan.floorMaterials[i], ctx.grid, floor->id, builder);
+        if (kinds.stairs && i < plan.floorMaterials.size()) cutStairs(build, plan.floorMaterials[i], floor->id, builder, kit.coveredStairs);
     }
     kit.pieces = std::move(builder.pieces);
     kit.placements = std::move(builder.placements);
@@ -1504,6 +1870,58 @@ ModularKit modularKit(const Project& project, const BuildPlan& plan)
     }
     std::sort(kit.pieces.begin(), kit.pieces.end(), [](const KitPiece& a, const KitPiece& b) { return a.id < b.id; });
     return kit;
+}
+
+// Groups the placements of every piece by what goes on its slots.
+std::vector<KitMaterialSet> kitMaterialSets(const ModularKit& kit)
+{
+    std::vector<KitMaterialSet> sets;
+    for (const KitPiece& piece : kit.pieces) {
+        const std::size_t first = sets.size();
+        for (std::size_t i = 0; i < kit.placements.size(); ++i) {
+            const KitPlacement& at = kit.placements[i];
+            if (at.piece != piece.id) continue;
+            std::size_t found = first;
+            while (found < sets.size() && !(sets[found].slotNames == at.slotNames && sets[found].materials == at.materials)) ++found;
+            if (found == sets.size()) {
+                KitMaterialSet set;
+                set.piece = piece.id;
+                set.index = static_cast<int>(found - first);
+                set.slotNames = at.slotNames;
+                set.materials = at.materials;
+                sets.push_back(std::move(set));
+            }
+            sets[found].placements.push_back(i);
+        }
+    }
+    return sets;
+}
+
+// The kinds of build object the kit pieces replace in the shell files.
+std::vector<std::string> kitCovers(const ModularKit& kit)
+{
+    bool walls = false;
+    bool floors = false;
+    bool ceilings = false;
+    bool stairs = false;
+    for (const KitPiece& piece : kit.pieces) {
+        switch (piece.kind) {
+        case KitPieceKind::Wall:
+        case KitPieceKind::Corner:
+        case KitPieceKind::Opening:
+        case KitPieceKind::Curved: walls = true; break;
+        case KitPieceKind::Floor: floors = true; break;
+        case KitPieceKind::Ceiling: ceilings = true; break;
+        case KitPieceKind::Stair: stairs = true; break;
+        default: break;
+        }
+    }
+    std::vector<std::string> out;
+    if (walls) out.push_back("walls");
+    if (floors) out.push_back("floor");
+    if (ceilings) out.push_back("ceiling");
+    if (stairs) out.push_back("stair");
+    return out;
 }
 
 // The layout file's form.
@@ -1539,6 +1957,8 @@ Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::s
         item["height"] = rounded(p.height);
         item["thickness"] = rounded(p.thickness);
         item["count"] = p.count;
+        item["hash"] = p.hash;
+        item["slots"] = p.slotNames;
         pieces.push_back(std::move(item));
     }
     json["pieces"] = std::move(pieces);
@@ -1560,6 +1980,8 @@ Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::s
         item["point"] = idOrNull(pl.point);
         item["location"] = Json::array({rounded(pl.location.x), rounded(pl.location.y), rounded(pl.location.z)});
         item["rotation_z_degrees"] = degrees;
+        item["materials"] = pl.materials;
+        item["slots"] = pl.slotNames;
         placements.push_back(std::move(item));
     }
     json["placements"] = std::move(placements);

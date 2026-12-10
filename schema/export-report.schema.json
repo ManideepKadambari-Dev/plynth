@@ -69,7 +69,11 @@
                     "name": { "type": "string", "minLength": 1 },
                     "slots": { "type": "integer", "minimum": 0 },
                     "triangles": { "type": "integer", "minimum": 0 },
-                    "translucent": { "type": "boolean" }
+                    "translucent": { "type": "boolean" },
+                    "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+                    "slot_names": { "description": "Unreal 2.0: the material slot names in slot order. Missing means not reported.", "type": "array", "items": { "type": "string" } },
+                    "collision": { "description": "Unreal 2.0: the simple collision the mesh carries. Missing means not reported.", "enum": ["ucx", "box", "convex", "none"] },
+                    "zone": { "description": "Issue 123: inside or outside, only on a mesh of a building whose inside was set apart. Missing means not told.", "enum": ["inside", "outside"] }
                   }
                 }
               }
@@ -161,7 +165,84 @@
             "texture_size": { "description": "null: full size, no cap.", "type": ["integer", "null"], "minimum": 1 },
             "small_item_texture_size": { "description": "null: no cap of its own.", "type": ["integer", "null"], "minimum": 1 },
             "building_triangles": { "type": "integer", "minimum": 1 },
-            "item_triangles": { "type": "integer", "minimum": 1 }
+            "item_triangles": { "type": "integer", "minimum": 1 },
+            "draw_calls": { "description": "Only when the project sets it.", "type": "integer", "minimum": 1 },
+            "texture_memory_bytes": { "description": "Only when the project sets it.", "type": "integer", "minimum": 1 },
+            "lights": { "description": "Only when the project sets it.", "type": "integer", "minimum": 0 },
+            "shadow_lights": { "description": "Only when the project sets it.", "type": "integer", "minimum": 0 },
+            "part_textures": { "description": "Only when the project sets it (issue 249): the project.json form.", "type": "object" },
+            "light_budget": { "description": "Only when the project sets it (issue 252): the project.json form.", "type": "object" },
+            "cull": { "description": "Only when the project sets it (issue 258): the project.json form.", "type": "object" },
+            "far_proxy": { "description": "Only when the project sets it (issue 124): the project.json form.", "type": "object" }
+          }
+        },
+        "light_budget": {
+          "description": "Issue 252, only when the light budget was on. What it did to the building's lights.",
+          "type": "object",
+          "required": ["lights", "shadow_lights", "fitted_ranges", "lost_shadows"],
+          "additionalProperties": false,
+          "properties": {
+            "lights": { "description": "Lights handled, by plan id.", "type": "integer", "minimum": 0 },
+            "shadow_lights": { "type": "integer", "minimum": 0 },
+            "fitted_ranges": { "type": "integer", "minimum": 0 },
+            "lost_shadows": {
+              "description": "The lights that wanted shadows but sent without, because their room was at its limit.",
+              "type": "array",
+              "items": { "type": "object", "required": ["light", "room"], "additionalProperties": false, "properties": { "light": { "type": "string" }, "room": { "type": ["string", "null"] } } }
+            }
+          }
+        },
+        "culled_props": { "description": "Issue 258, only when above 0: props that got a cull distance.", "type": "integer", "minimum": 1 },
+        "far_proxy": {
+          "description": "Issue 124, only when the far version was made.",
+          "type": "object",
+          "required": ["file", "texture", "texture_size", "triangles", "source_triangles", "distance"],
+          "additionalProperties": false,
+          "properties": {
+            "file": { "type": "string" },
+            "texture": { "type": "string" },
+            "texture_size": { "type": "integer", "minimum": 1 },
+            "triangles": { "type": "integer", "minimum": 0 },
+            "source_triangles": { "type": "integer", "minimum": 0 },
+            "distance": { "type": "number", "minimum": 0 }
+          }
+        },
+        "performance": {
+          "description": "What the export costs an engine, for the whole building and for each floor (core/include/plynth/core/PerformanceReport.h). Missing in older reports. Draw calls are meshes times material slots. Texture memory is in bytes before compression. A floor's textures are those its meshes show, so floors can add up to more than the building's texture memory. The last floor row with an empty id holds what is not on one floor, and is only there when it holds something.",
+          "type": "object",
+          "required": ["building", "floors"],
+          "additionalProperties": false,
+          "properties": {
+            "building": { "type": "object", "required": ["meshes", "triangles", "draw_calls", "textures", "texture_memory", "lights", "shadow_lights"], "additionalProperties": false, "properties": { "meshes": { "type": "integer", "minimum": 0 }, "triangles": { "type": "integer", "minimum": 0 }, "draw_calls": { "type": "integer", "minimum": 0 }, "textures": { "type": "integer", "minimum": 0 }, "texture_memory": { "type": "integer", "minimum": 0 }, "lights": { "type": "integer", "minimum": 0 }, "shadow_lights": { "type": "integer", "minimum": 0 }, "library_placements": { "description": "Only when above 0: how many of the meshes are placements of library assets.", "type": "integer", "minimum": 1 }, "triangles_partial": { "description": "Only when true: a library placement whose triangles were not measured is counted without them, so triangles is at least this.", "const": true }, "memory_partial": { "description": "Only when true: a picture of a library asset could not be sized, so texture_memory is at least this.", "const": true } } },
+            "kit": { "type": "object", "required": ["meshes", "triangles", "draw_calls", "textures", "texture_memory", "lights", "shadow_lights"], "additionalProperties": false, "properties": { "meshes": { "type": "integer", "minimum": 0 }, "triangles": { "type": "integer", "minimum": 0 }, "draw_calls": { "type": "integer", "minimum": 0 }, "textures": { "type": "integer", "minimum": 0 }, "texture_memory": { "type": "integer", "minimum": 0 }, "lights": { "type": "integer", "minimum": 0 }, "shadow_lights": { "type": "integer", "minimum": 0 }, "library_placements": { "description": "Only when above 0: how many of the meshes are placements of library assets.", "type": "integer", "minimum": 1 }, "triangles_partial": { "description": "Only when true: a library placement whose triangles were not measured is counted without them, so triangles is at least this.", "const": true }, "memory_partial": { "description": "Only when true: a picture of a library asset could not be sized, so texture_memory is at least this.", "const": true } } },
+            "floors": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "name", "counts"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "description": "The plan floor id; empty for the row of what is not on one floor.", "type": "string" },
+                  "name": { "type": "string" },
+                  "counts": { "type": "object", "required": ["meshes", "triangles", "draw_calls", "textures", "texture_memory", "lights", "shadow_lights"], "additionalProperties": false, "properties": { "meshes": { "type": "integer", "minimum": 0 }, "triangles": { "type": "integer", "minimum": 0 }, "draw_calls": { "type": "integer", "minimum": 0 }, "textures": { "type": "integer", "minimum": 0 }, "texture_memory": { "type": "integer", "minimum": 0 }, "lights": { "type": "integer", "minimum": 0 }, "shadow_lights": { "type": "integer", "minimum": 0 }, "library_placements": { "description": "Only when above 0: how many of the meshes are placements of library assets.", "type": "integer", "minimum": 1 }, "triangles_partial": { "description": "Only when true: a library placement whose triangles were not measured is counted without them, so triangles is at least this.", "const": true }, "memory_partial": { "description": "Only when true: a picture of a library asset could not be sized, so texture_memory is at least this.", "const": true } } }
+                }
+              }
+            },
+            "over": {
+              "description": "The performance limits of the budget the building is over. Only when something is.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["limit", "value", "budget", "message"],
+                "additionalProperties": false,
+                "properties": {
+                  "limit": { "enum": ["draw_calls", "texture_memory", "lights", "shadow_lights"] },
+                  "value": { "type": "integer", "minimum": 0 },
+                  "budget": { "type": "integer", "minimum": 0 },
+                  "message": { "type": "string" }
+                }
+              }
+            }
           }
         },
         "materials": { "description": "Unique materials of building parts, the ones the budget counts.", "type": "integer", "minimum": 0 },
@@ -186,7 +267,9 @@
               "packed": { "description": "For a packed image the channels in R, G, B order; empty otherwise.", "type": "array", "items": { "enum": ["occlusion", "roughness", "metallic"] } },
               "source_pixels": { "description": "Only on a packed image: the pixels of the separate maps it holds.", "type": "integer", "minimum": 0 },
               "constant": { "description": "Only on a picture of one colour written as a 4 by 4 PNG: a lossless cut, never counted as made smaller by a cap.", "const": true },
-              "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true }
+              "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true },
+              "part_kind": { "description": "Issue 249, only on a picture a part texture cap applied to: the kind of part (item, dressing, door, window, railing, stair or part).", "enum": ["item", "dressing", "door", "window", "railing", "stair", "part"] },
+              "hash": { "description": "SHA-1 of the file, 40 lower case hex digits. Missing means not worked out.", "type": "string", "pattern": "^[0-9a-f]{40}$" }
             }
           }
         },
@@ -228,11 +311,39 @@
         },
         "instance_meshes": { "type": "integer", "minimum": 0 },
         "placements": { "type": "integer", "minimum": 0 },
-        "hidden_faces_removed": { "type": "integer", "minimum": 0 }
+        "hidden_faces_removed": { "type": "integer", "minimum": 0 },
+        "hidden_triangles_removed": { "description": "Triangles the removed hidden faces made. Missing means 0.", "type": "integer", "minimum": 0 },
+        "sheets": { "description": "Issues 121, 122 and 161: what the atlas, trim sheets and baked wear did, as the worker's result holds it. Written only when one of them ran.", "type": "object" },
+        "no_collision": { "description": "Issue 248: part models and meshes left without collision (tiny props, doors and windows), sorted. Written only when not empty.", "type": "array", "items": { "type": "string" } }
       }
     },
     "instances_file": { "description": "export/<Stem>_Instances.fbx, or null unless written.", "type": ["string", "null"] },
     "instances_data": { "description": "export/<Stem>_instances.json, or null unless written.", "type": ["string", "null"] },
+    "assembly_file": { "description": "Unreal 2.0: export/<Stem>_assembly.json (export-assembly.schema.json), written only when the export wrote one.", "type": "string", "minLength": 1 },
+    "exterior": {
+      "description": "Issue 256: the outside only version, written only when the export wrote one.",
+      "type": "object",
+      "required": ["file", "data", "triangles", "back_planes"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "description": "export/<Stem>_Exterior.<format>, absolute.", "type": "string", "minLength": 1 },
+        "data": { "description": "export/<Stem>_exterior.json, absolute: each mesh of the file with its hash and slot names.", "type": "string", "minLength": 1 },
+        "triangles": { "type": "integer", "minimum": 0 },
+        "back_planes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "interior_split": {
+      "description": "Issue 123: how the faces were told inside from outside. Written only when the export did it.",
+      "type": "object",
+      "required": ["inside_triangles", "outside_triangles", "split_objects", "inside_openings"],
+      "additionalProperties": false,
+      "properties": {
+        "inside_triangles": { "type": "integer", "minimum": 0 },
+        "outside_triangles": { "type": "integer", "minimum": 0 },
+        "split_objects": { "type": "integer", "minimum": 0 },
+        "inside_openings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "parts": {
       "description": "Issue 169: the parts file and what it places. Written only when the export separated the parts.",
       "type": "object",

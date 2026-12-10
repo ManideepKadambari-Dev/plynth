@@ -34,6 +34,10 @@ using Json = nlohmann::ordered_json;
 //   heavy_items          items whose one placement has more triangles than the target allows
 //   neutral_materials    warning: surfaces that show the neutral look and have no textures
 //   missing_pbr_maps     warning: materials without a base colour, normal or roughness map
+//   material_albedo      warning: a plain base colour too dark or too bright for its kind (sRGB 30 to 240 for a
+//                        non-metal, at least 180 for a metal); textures are not measured
+//   material_metallic    warning: a plain metallic value between 0.1 and 0.9
+//   material_roughness   warning: a plain roughness under 0.02
 //   missing_lightmap_uvs warning: meshes without a lightmap UV map
 //   texture_over_cap     warning: textures larger than the target's cap; only for a target with a cap
 //   materials_unread     info: the materials file is missing or cannot be read; added last by scoreLastExport

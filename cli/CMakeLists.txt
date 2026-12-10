@@ -45,6 +45,7 @@ add_library(plynth_cli STATIC
     src/commands/DetectSymbols.cpp
     src/commands/DormerCommands.cpp
     src/commands/DoctorCommands.cpp
+    src/commands/BudgetChoiceCommands.cpp
     src/commands/ExportCommands.cpp
     src/commands/LinkCommands.cpp
     src/commands/HelpCommand.cpp
@@ -78,6 +79,7 @@ add_library(plynth_cli STATIC
     src/commands/LookCommands.cpp
     src/commands/SurfaceCommands.cpp
     src/commands/FloorVoidCommands.cpp
+    src/commands/ShapeCommands.cpp
     src/commands/RoofShapeCommands.cpp
     src/commands/WallFinishCommands.cpp
     src/commands/InteriorCommands.cpp

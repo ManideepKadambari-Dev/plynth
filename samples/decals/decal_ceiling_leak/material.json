@@ -1,0 +1,24 @@
+{
+  "format": "plynth-material-source",
+  "version": 1,
+  "id": "decal_ceiling_leak",
+  "name": "Ceiling leak",
+  "groups": [
+    "decal",
+    "leak"
+  ],
+  "tags": [
+    "decal",
+    "leak"
+  ],
+  "class": "other",
+  "tile_size": {
+    "width": 1.0,
+    "height": 1.0
+  },
+  "maps": {
+    "base_color": "decal_ceiling_leak_basecolor.png",
+    "opacity": "decal_ceiling_leak_opacity.png"
+  },
+  "license": "cc0"
+}

@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -222,24 +223,116 @@ struct EngineTarget {
     bool operator==(const EngineTarget&) const = default;
 };
 
+// What a link run sends (issue 241): the shell (walls, floors, slabs, ceilings and roofs), the doors and windows,
+// and the furniture and props. Named "shell", "openings" and "props" in the files and on the command line. All
+// three are on by default.
+struct EngineSendSet {
+    bool shell = true;
+    bool openings = true;
+    bool props = true;
+
+    bool operator==(const EngineSendSet&) const = default;
+};
+
+inline constexpr std::string_view kSendShell = "shell";
+inline constexpr std::string_view kSendOpenings = "openings";
+inline constexpr std::string_view kSendProps = "props";
+
+// The names of the parts that are on, in the order shell, openings, props.
+std::vector<std::string> engineSendSetNames(const EngineSendSet& set);
+
+// The set that has exactly these names on. Nullopt for an unknown name or for none at all.
+std::optional<EngineSendSet> engineSendSetFromNames(const std::vector<std::string>& names);
+
+// Splits a comma separated list such as "shell,props" into names, with spaces around each name dropped.
+std::vector<std::string> splitSendNames(std::string_view list);
+
+// Issue 245: how one building, or one placed copy of it, varies without a material of its own. tint multiplies the
+// colour (1, 1, 1 changes nothing; each part from 0 to kEngineTintLimit), wear and dirt go from 0 (none) to 1, and
+// random (0 to 1) is how much each placed copy varies by its own place in the world, so copies placed by PCG differ.
+// The engine reads them as six custom data numbers: tint red, green, blue, wear, dirt, random.
+struct EngineVariation {
+    std::array<double, 3> tint{1.0, 1.0, 1.0};
+    double wear = 0.0;
+    double dirt = 0.0;
+    double random = 0.0;
+
+    bool operator==(const EngineVariation&) const = default;
+};
+
+inline constexpr double kEngineTintLimit = 4.0;
+// The far glass distance a user gets when they switch far glass on without giving one, in metres.
+inline constexpr double kDefaultFarGlassDistance = 60.0;
+// The side of one room picture in the fake interiors atlas, in pixels.
+inline constexpr int kInteriorPictureSize = 1024;
+
+// The variation in its file form {"tint": [r, g, b], "wear", "dirt", "random"}, and back. Reading names the first
+// bad field in the status.
+nlohmann::ordered_json engineVariationToJson(const EngineVariation& variation);
+Status engineVariationFromJson(const nlohmann::ordered_json& json, const std::string& where, EngineVariation& out);
+
 // One engine link's settings for this project (owner, 2026-11-27: the link stays simple, two choices).
 // packMaterials: the materials and textures go over as ready material assets on the meshes; off, meshes only.
 // grouped: the groups of the grouped export arrive as separate assets placed in the level; off, one building
 // asset. Empty follows the project's export mode. kit and gameplay are the modular kit and the gameplay data
-// file, which belong to the link (DESIGN.md section 7.16). syncAfterBuild: once the building has a target, every
+// file, which belong to the link (DESIGN.md section 7.16). kit is on by default (issue 236): a link whose kit is
+// off differs from the defaults, so the file always keeps that choice and a file that never set it reads as on. syncAfterBuild: once the building has a target, every
 // successful build updates it when that editor is open. target is set by the first delivery and cleared by
 // "Unlink".
 struct EngineLinkOptions {
     bool packMaterials = true;
     std::optional<bool> grouped;
-    bool kit = false;
+    bool kit = true; // on unless a project turns it off; a project that turned it off keeps "kit": false in its file
     bool gameplay = false;
     bool starterLevel = true; // also make a starter level with sky, sun, fog and exposure, once, and never over a level that exists
     bool syncAfterBuild = true;
+    // Issues 121, 122 and 161: the atlas, trim sheet and wear bake of ExportShaping, switched on for every send of
+    // this link. File keys "atlas", "trim_sheets" and "bake_wear", written only when on.
+    bool atlas = false;
+    bool trimSheets = false;
+    bool bakeWear = false;
     std::optional<EngineTarget> target;
+    // Version 6 (issues 241, 259 and 247). send: what a send or sync delivers. doorClass, windowClass and lightClass:
+    // the Unreal class path the building's doors, windows and lights use ("/Game/..."); empty is Plynth's own class.
+    // spatiallyLoaded and hlodLayer: the World Partition settings of the building ("" is no HLOD layer). grouped is
+    // still read and kept but the Unreal link ignores it, the Blueprint holds the groups as components.
+    EngineSendSet send;
+    std::string doorClass;
+    std::string windowClass;
+    std::string lightClass;
+    bool spatiallyLoaded = true;
+    std::string hlodLayer;
+    // Also version 6 (issues 123 and 256), both off by default. splitInterior: the building's rooms are meshes of their own
+    // (ExportShaping::splitInterior) so the engine can hide them while the player is outside. exteriorVersion: also send
+    // BP_<Building>_Exterior, the outside only version (ExportShaping::exteriorOnly), for buildings the player never enters.
+    // File keys "split_interior" and "exterior_version", written only when on.
+    bool splitInterior = false;
+    bool exteriorVersion = false;
+    // Issue 246: the kind of building, for example "House" or "Corner shop", sent as the actor tag "Type.<type>" so
+    // PCG rules and game code can pick buildings by it. Empty sends no type tag. File key "building_type".
+    std::string buildingType;
+    // Issues 245, 253 and 257, user choices that are off by default and change nothing until set. variation: the
+    // Blueprint's own, for every placed copy ("variation", written only when not the default). copyVariations: placed
+    // copies in the open level, by their label, that have their own ("copy_variations", written only when not empty).
+    // farGlassDistance: from this many metres on, window glass shows as a cheap opaque twin; 0 is off
+    // ("far_glass_distance", written only when above 0). fakeInteriors: the windows show room pictures instead of
+    // glass, for buildings nobody enters ("fake_interiors", written only when on). interiorsFolder: a folder of room
+    // pictures used in place of renders of the building's own rooms; empty uses the rooms ("interiors_folder").
+    EngineVariation variation;
+    std::map<std::string, EngineVariation> copyVariations;
+    double farGlassDistance = 0.0;
+    bool fakeInteriors = false;
+    std::string interiorsFolder;
 
     bool operator==(const EngineLinkOptions&) const = default;
 };
+
+// True for an Unreal content path such as "/Game/Gameplay/BP_MyDoor", the form of the class and HLOD layer options:
+// a slash, then up to 249 letters, digits, "_", "-", "." or "/".
+bool isUnrealContentPath(std::string_view text);
+
+// True for a building type: 1 to 40 letters, digits, spaces, "_" or "-", starting with a letter or digit.
+bool isBuildingType(std::string_view text);
 
 // The project's export options file: projectFolder/export-options.json, schema/export-options.schema.json.
 // It belongs to the project like project.json (it is not in build/ or export/, which can be deleted).
@@ -252,7 +345,11 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // links.unreal.gameplay and the other link settings at their defaults. Raised to 4 with that step.
 // Version 5 adds "plain", the plain export's file format (issues 183 and 184). A version 4 file reads with the
 // defaults and is written as version 5.
-inline constexpr int kExportOptionsVersion = 5;
+// Version 6 adds to links.unreal "send", "door_class", "window_class", "light_class", "spatially_loaded",
+// "hlod_layer" and "building_type" (Unreal 2.0) and "split_interior" and "exterior_version" (issues 123 and 256). A version 5
+// or older file reads with send all on, no classes, spatial loading on, no HLOD layer, no building type and both switches off,
+// and is written as version 6.
+inline constexpr int kExportOptionsVersion = 6;
 
 // The id of the Unreal Engine link (EngineLink.h), its key in "links".
 inline constexpr std::string_view kUnrealLinkId = "unreal";

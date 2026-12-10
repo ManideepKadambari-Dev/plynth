@@ -17,6 +17,8 @@ namespace plynth {
 
 using Json = nlohmann::ordered_json;
 
+struct LightBudgetPlan;
+
 // Gameplay data (DESIGN.md section 7.16): a JSON side file of the export with room volumes, door positions and
 // light positions, for audio zones, navigation and spawn points. Written from the plan the build used, in
 // Blender world metres (BuildGeometry.h), Z up, in the format of schema/gameplay.schema.json.
@@ -46,6 +48,11 @@ struct GameplaySpot {
     double angle = 0.0;
     double power = 0.0;
     Vec3 colour;
+    // 0.5.3: "spot", or "point" (no facing, angle or size) or "rect" (width and height in metres) for the light of a lamp
+    // asset (catalog/AssetLight.h). The light's kind in the file is this type.
+    std::string type = "spot";
+    double width = 0.0;
+    double height = 0.0;
 
     bool operator==(const GameplaySpot&) const = default;
 };
@@ -147,7 +154,9 @@ std::vector<GameplayLight> planStripLights(const Plan& plan, const std::vector<s
 // per lamp, with the room under the lamp on the plan, or none.
 std::vector<GameplayLight> planSpotLights(const Plan& plan, const std::vector<std::vector<SpotLight>>& lights);
 
-// The data as the gameplay file's JSON.
-Json gameplayToJson(const GameplayData& data);
+// The data as the gameplay file's JSON. With a light budget plan that is on (LightBudgetPlan.h, issue 252) each light
+// also gets "shadow" and, when the plan has one, "range" in metres, the values of its plan id; without one the file is
+// as before.
+Json gameplayToJson(const GameplayData& data, const LightBudgetPlan* lights = nullptr);
 
 }

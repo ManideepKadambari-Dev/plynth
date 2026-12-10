@@ -1,0 +1,276 @@
+import math
+import os
+import traceback
+
+import bmesh
+import bpy
+import numpy as np
+
+from . import Step, far_rules
+from .. import exporters, scene
+from ..exporters import fbx  # noqa: F401
+from ..registry import EXPORT_STEPS
+
+ORDER = 24
+WELD_DISTANCE = 0.001
+BAKE_MARGIN = 4
+CAGE_EXTRUSION = 0.1
+
+
+# Makes the far version of the building when the job asks for it (issue 124): copies of the shell, the doors and the
+# windows are joined, simplified to the job's triangle limit, unwrapped into one picture and the base colour of the
+# real materials is baked into it. The far mesh is written beside the group files and its picture into the textures
+# folder, both with the names of the job. The building's own objects are never changed. Anything that goes wrong
+# only leaves the far version out: ctx.state["far_report"] stays None and ctx.state["far_warning"] says why.
+def run(ctx):
+    ctx.state["far_report"] = None
+    ctx.state["far_warning"] = None
+    far = ctx.params.get("far_proxy")
+    if not far or not ctx.params["write"]:
+        return
+    try:
+        ctx.state["far_report"] = make(ctx, far)
+    except Exception as error:
+        traceback.print_exc()
+        ctx.state["far_warning"] = "The far version could not be made: %s." % error
+
+
+# Returns the objects that make the far mesh.
+def source_objects(ctx):
+    return [o for o in ctx.state["meshes"] if far_rules.is_source_kind(o.get("plynth_kind")) and o.type == "MESH"
+            and len(o.data.polygons) > 0]
+
+
+# Makes one joined copy of the source objects in world space. Returns the new object.
+def joined_copy(sources):
+    copies = []
+    for source in sources:
+        mesh = source.data.copy()
+        mesh.transform(source.matrix_world)
+        copy = bpy.data.objects.new("far_source_%d" % len(copies), mesh)
+        bpy.context.scene.collection.objects.link(copy)
+        copies.append(copy)
+    lead = copies[0]
+    if len(copies) > 1:
+        with bpy.context.temp_override(active_object=lead, selected_editable_objects=copies, selected_objects=copies):
+            bpy.ops.object.join()
+    return lead
+
+
+# Welds the points of a mesh, drops the faces of the underside and cuts every face into triangles.
+def clean_mesh(mesh):
+    editor = bmesh.new()
+    editor.from_mesh(mesh)
+    bmesh.ops.remove_doubles(editor, verts=editor.verts[:], dist=WELD_DISTANCE)
+    if editor.verts:
+        lowest = min(v.co.z for v in editor.verts)
+        down = [f for f in editor.faces if f.normal.z < far_rules.UNDERSIDE_NORMAL
+                and all(v.co.z - lowest < far_rules.UNDERSIDE_HEIGHT for v in f.verts)]
+        if len(down) < len(editor.faces):
+            bmesh.ops.delete(editor, geom=down, context="FACES")
+    bmesh.ops.triangulate(editor, faces=editor.faces[:])
+    editor.to_mesh(mesh)
+    editor.free()
+    mesh.update()
+
+
+# Returns a new mesh with the decimate modifier applied at the ratio, taken from the source object's evaluated form.
+def decimated(obj, ratio):
+    for modifier in list(obj.modifiers):
+        obj.modifiers.remove(modifier)
+    modifier = obj.modifiers.new("far", "DECIMATE")
+    modifier.decimate_type = "COLLAPSE"
+    modifier.ratio = ratio
+    modifier.use_collapse_triangulate = True
+    bpy.context.view_layer.update()
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    return bpy.data.meshes.new_from_object(evaluated)
+
+
+# Simplifies the mesh of an object to at most wanted triangles. Returns the new mesh.
+def simplify(obj, wanted):
+    source = len(obj.data.polygons)
+    ratio = far_rules.target_ratio(source, wanted)
+    mesh = None
+    for _ in range(far_rules.MAX_TRIES):
+        if mesh is not None:
+            bpy.data.meshes.remove(mesh)
+        mesh = decimated(obj, ratio)
+        produced = len(mesh.polygons)
+        if produced <= wanted or ratio <= 0.001:
+            break
+        ratio = far_rules.next_ratio(ratio, produced, wanted)
+    return mesh
+
+
+# Gives the mesh one fresh UV map unwrapped into the whole picture.
+def unwrap(obj, size):
+    mesh = obj.data
+    for layer in list(mesh.uv_layers):
+        mesh.uv_layers.remove(layer)
+    mesh.uv_layers.new(name="FarUV")
+    view = bpy.context.view_layer
+    for other in bpy.context.scene.collection.all_objects:
+        other.select_set(False)
+    view.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66.0), island_margin=far_rules.island_margin(size))
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+
+# Makes the far material: one picture on the base colour, rough, not metallic. Returns the material and the picture node.
+def far_material(name, image):
+    material = bpy.data.materials.new(name)
+    material.use_nodes = True
+    tree = material.node_tree
+    principled = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    node = tree.nodes.new("ShaderNodeTexImage")
+    node.image = image
+    node.label = "Base Color"
+    tree.links.new(node.outputs["Color"], principled.inputs["Base Color"])
+    principled.inputs["Roughness"].default_value = 0.9
+    principled.inputs["Metallic"].default_value = 0.0
+    tree.nodes.active = node
+    node.select = True
+    return material
+
+
+# Gives the object copies of its materials that show only the base colour, as an emission: the colour a Principled
+# shader gets from its picture or its value, with no lighting, metal or roughness in it. The originals are not
+# touched. Returns the copies, to be removed by the caller.
+def flat_colour_materials(obj):
+    copies = []
+    for index, material in enumerate(obj.data.materials):
+        if material is None:
+            continue
+        copy = material.copy()
+        obj.data.materials[index] = copy
+        copies.append(copy)
+        if not copy.use_nodes or copy.node_tree is None:
+            copy.use_nodes = True
+            copy.node_tree.nodes.clear()
+            principled = None
+        else:
+            principled = next((n for n in copy.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        tree = copy.node_tree
+        emission = tree.nodes.new("ShaderNodeEmission")
+        output = next((n for n in tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output), None)
+        if output is None:
+            output = tree.nodes.new("ShaderNodeOutputMaterial")
+        socket = principled.inputs["Base Color"] if principled is not None else None
+        if socket is not None and socket.is_linked:
+            tree.links.new(socket.links[0].from_socket, emission.inputs["Color"])
+        elif socket is not None:
+            emission.inputs["Color"].default_value = socket.default_value
+        else:
+            emission.inputs["Color"].default_value = tuple(copy.diffuse_color)
+        tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
+    return copies
+
+
+# Bakes the base colour of the high object into the far object's picture.
+def bake(high, low, size, reach):
+    scene_now = bpy.context.scene
+    engine = scene_now.render.engine
+    samples = scene_now.cycles.samples if hasattr(scene_now, "cycles") else None
+    try:
+        scene_now.render.engine = "CYCLES"
+        scene_now.cycles.device = "CPU"
+        scene_now.cycles.samples = 1
+        for other in scene_now.collection.all_objects:
+            other.select_set(False)
+        high.select_set(True)
+        low.select_set(True)
+        bpy.context.view_layer.objects.active = low
+        bpy.ops.object.bake(type="EMIT", use_selected_to_active=True,
+                            cage_extrusion=CAGE_EXTRUSION, max_ray_distance=reach, margin=BAKE_MARGIN,
+                            margin_type="EXTEND", use_clear=True, target="IMAGE_TEXTURES")
+    finally:
+        scene_now.render.engine = engine
+        if samples is not None:
+            scene_now.cycles.samples = samples
+
+
+# Paints the part of the picture no face uses with the average colour of the rest, so the smaller copies of the picture
+# an engine makes never blend black into the edges of the shapes.
+def fill_empty(image):
+    pixels = np.empty(len(image.pixels), dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    pixels = pixels.reshape(-1, 4)
+    empty = np.all(pixels[:, :3] < 1e-6, axis=1)
+    if empty.all() or not empty.any():
+        return
+    pixels[empty, :3] = pixels[~empty, :3].mean(axis=0)
+    pixels[:, 3] = 1.0
+    image.pixels.foreach_set(pixels.ravel())
+    image.update()
+
+
+# Makes the far version and writes it. Returns the entry of the result's far_proxy.
+def make(ctx, far):
+    sources = source_objects(ctx)
+    if not sources:
+        raise ValueError("the building has no walls, floors or roofs to make it from")
+    size = int(far["texture_size"])
+    wanted = int(far["triangles"])
+    prefix = ctx.state["profile"].mesh_prefix
+    made = []
+    mesh = None
+    image = None
+    material = None
+    proxy = None
+    flat = []
+    try:
+        high = joined_copy(sources)
+        made.append(high)
+        flat = flat_colour_materials(high)
+        source_triangles = scene.triangle_count([high])
+        bounds = scene.world_bounds([high])
+        largest = max(b - a for a, b in zip(bounds[0], bounds[1]))
+        low_mesh = high.data.copy()
+        clean_mesh(low_mesh)
+        draft = bpy.data.objects.new("far_draft", low_mesh)
+        bpy.context.scene.collection.objects.link(draft)
+        made.append(draft)
+        mesh = simplify(draft, wanted)
+        mesh.materials.clear()
+        mesh.name = far_rules.mesh_name(far["file"], prefix)
+        proxy = bpy.data.objects.new(mesh.name, mesh)
+        bpy.context.scene.collection.objects.link(proxy)
+        made.append(proxy)
+        unwrap(proxy, size)
+        image = bpy.data.images.new(os.path.splitext(far["texture"])[0], size, size, alpha=False)
+        image.colorspace_settings.name = "sRGB"
+        material = far_material(far_rules.material_name(far["file"]), image)
+        mesh.materials.append(material)
+        bake(high, proxy, size, far_rules.ray_distance(largest))
+        fill_empty(image)
+        folder = os.path.join(ctx.params["output_folder"], ctx.params["textures_folder"])
+        os.makedirs(folder, exist_ok=True)
+        picture = os.path.join(folder, far["texture"])
+        image.filepath_raw = picture
+        image.file_format = "PNG"
+        image.save()
+        triangles = scene.triangle_count([proxy])
+        target = os.path.join(ctx.params["output_folder"], far["file"])
+        exporters.write_file("fbx", [proxy], target, "RELATIVE")
+    finally:
+        for obj in made:
+            data = obj.data
+            bpy.data.objects.remove(obj, do_unlink=True)
+            if data is not None and data.users == 0:
+                bpy.data.meshes.remove(data)
+        for copy in flat:
+            bpy.data.materials.remove(copy)
+        for datablock, store in ((material, bpy.data.materials), (image, bpy.data.images)):
+            if datablock is not None:
+                store.remove(datablock)
+    return {"file": far["file"], "texture": far["texture"], "texture_size": size, "triangles": triangles,
+            "source_triangles": source_triangles, "distance": float(far["distance"])}
+
+
+EXPORT_STEPS.register("far_proxy", Step(ORDER, "Making the far version", run))

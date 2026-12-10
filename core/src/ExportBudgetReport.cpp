@@ -174,6 +174,11 @@ ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportW
         return a.name < b.name;
     });
     report.hiddenFacesRemoved = output.hiddenFacesRemoved;
+    report.culledProps = output.culledProps;
+    report.farOutput = output.farOutput;
+    report.hiddenTrianglesRemoved = output.hiddenTrianglesRemoved;
+    if (output.sheets) report.sheets = *output.sheets;
+    report.noCollision = output.noCollision;
     return report;
 }
 
@@ -213,6 +218,9 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
                                       "The item " + item.name + " has " + std::to_string(item.triangles) +
                                           " triangles and the budget for one item is " + std::to_string(budget.itemTriangles) + "."});
         }
+    }
+    for (const PerformanceOver& over : performanceOver(report.performance, budget)) {
+        check.findings.push_back({"", "", over.message});
     }
     if (shaping.maxMeshSlots > 0 && report.maxMeshSlots > shaping.maxMeshSlots) {
         check.findings.push_back({report.maxSlotsMesh, "",
@@ -256,6 +264,8 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
         if (!t.packed.empty() && t.packedSourcePixels > 0) entry["source_pixels"] = t.packedSourcePixels;
         if (t.constant) entry["constant"] = true;
         if (t.value) entry["value"] = true;
+        if (!t.partKind.empty()) entry["part_kind"] = t.partKind;
+        if (!t.hash.empty()) entry["hash"] = t.hash;
         textures.push_back(std::move(entry));
     }
     Json items = Json::array();
@@ -273,6 +283,14 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
                           {"small_item_texture_size", b.smallItemTextureSize ? Json(*b.smallItemTextureSize) : Json(nullptr)},
                           {"building_triangles", b.buildingTriangles},
                           {"item_triangles", b.itemTriangles}};
+    if (b.drawCalls) json["limits"]["draw_calls"] = *b.drawCalls;
+    if (b.textureMemory) json["limits"]["texture_memory_bytes"] = *b.textureMemory;
+    if (b.lights) json["limits"]["lights"] = *b.lights;
+    if (b.shadowLights) json["limits"]["shadow_lights"] = *b.shadowLights;
+    if (Json v = partTextureBudgetToJson(b.partTextures); !v.is_null()) json["limits"]["part_textures"] = std::move(v);
+    if (Json v = lightBudgetToJson(b.lightBudget); !v.is_null()) json["limits"]["light_budget"] = std::move(v);
+    if (Json v = cullBudgetToJson(b.cull); !v.is_null()) json["limits"]["cull"] = std::move(v);
+    if (Json v = farProxyBudgetToJson(b.farProxy); !v.is_null()) json["limits"]["far_proxy"] = std::move(v);
     if (!report.target.empty() && report.target != "full") json["target"] = report.target;
     json["materials"] = report.materials;
     json["material_names"] = report.materialNames;
@@ -288,6 +306,7 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
     json["instance_meshes"] = report.instanceMeshes;
     json["placements"] = report.placements;
     json["hidden_faces_removed"] = report.hiddenFacesRemoved;
+    json["hidden_triangles_removed"] = report.hiddenTrianglesRemoved;
     Json reduced = Json::array();
     for (const ExportTextureReduction& r : reducedTextures(report)) {
         reduced.push_back(Json{{"file", r.file}, {"from", Json::array({r.fromWidth, r.fromHeight})}, {"to", Json::array({r.toWidth, r.toHeight})}});
@@ -296,6 +315,19 @@ Json exportBudgetToJson(const ExportBudgetReport& report)
     const bool packedAny = std::any_of(report.textures.begin(), report.textures.end(),
                                        [](const ExportTextureOutput& t) { return !t.packed.empty(); });
     if (packedAny) json["orm_saved_bytes"] = report.ormSavedBytes;
+    if (report.performance.measured) json["performance"] = performanceToJson(report.performance, b);
+    if (report.lightBudget.enabled) json["light_budget"] = lightBudgetOutcomeToJson(report.lightBudget);
+    if (report.culledProps > 0) json["culled_props"] = report.culledProps;
+    if (report.farOutput) {
+        json["far_proxy"] = Json{{"file", report.farOutput->file},
+                                 {"texture", report.farOutput->texture},
+                                 {"texture_size", report.farOutput->textureSize},
+                                 {"triangles", report.farOutput->triangles},
+                                 {"source_triangles", report.farOutput->sourceTriangles},
+                                 {"distance", report.farOutput->distance}};
+    }
+    if (!report.sheets.is_null()) json["sheets"] = report.sheets;
+    if (!report.noCollision.empty()) json["no_collision"] = report.noCollision;
     return json;
 }
 
@@ -348,6 +380,18 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
         if (json.contains("target")) report.target = text(json, "target", "/budget");
         report.budget.buildingTriangles = whole(limits, "building_triangles", "/budget/limits");
         report.budget.itemTriangles = whole(limits, "item_triangles", "/budget/limits");
+        if (limits.contains("draw_calls")) report.budget.drawCalls = static_cast<int>(whole(limits, "draw_calls", "/budget/limits"));
+        if (limits.contains("texture_memory_bytes")) report.budget.textureMemory = whole(limits, "texture_memory_bytes", "/budget/limits");
+        if (limits.contains("lights")) report.budget.lights = static_cast<int>(whole(limits, "lights", "/budget/limits"));
+        if (limits.contains("shadow_lights")) report.budget.shadowLights = static_cast<int>(whole(limits, "shadow_lights", "/budget/limits"));
+        const auto choice = [&](const char* key, auto&& read) {
+            if (!limits.contains(key)) return;
+            if (const Status s = read(limits[key]); !s.ok()) throw std::string(std::string("/budget/limits/") + key);
+        };
+        choice("part_textures", [&](const Json& v) { return partTextureBudgetFromJson(v, report.budget.partTextures); });
+        choice("light_budget", [&](const Json& v) { return lightBudgetFromJson(v, report.budget.lightBudget); });
+        choice("cull", [&](const Json& v) { return cullBudgetFromJson(v, report.budget.cull); });
+        choice("far_proxy", [&](const Json& v) { return farProxyBudgetFromJson(v, report.budget.farProxy); });
         report.materials = static_cast<int>(whole(json, "materials", "/budget"));
         if (json.contains("material_names")) {
             for (const Json& name : array(json, "material_names", "/budget")) {
@@ -376,6 +420,8 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
             if (textures[i].contains("source_pixels")) t.packedSourcePixels = whole(textures[i], "source_pixels", where);
             if (textures[i].contains("constant")) t.constant = flag(textures[i], "constant", where);
             if (textures[i].contains("value")) t.value = flag(textures[i], "value", where);
+            if (textures[i].contains("part_kind")) t.partKind = text(textures[i], "part_kind", where);
+            if (textures[i].contains("hash")) t.hash = text(textures[i], "hash", where);
             report.textures.push_back(std::move(t));
         }
         report.textureBytes = whole(json, "texture_bytes", "/budget");
@@ -396,7 +442,44 @@ std::optional<ExportBudgetReport> exportBudgetFromJson(const Json& json, Status&
         report.instanceMeshes = static_cast<int>(whole(json, "instance_meshes", "/budget"));
         report.placements = static_cast<int>(whole(json, "placements", "/budget"));
         report.hiddenFacesRemoved = whole(json, "hidden_faces_removed", "/budget");
+        if (json.contains("hidden_triangles_removed")) report.hiddenTrianglesRemoved = whole(json, "hidden_triangles_removed", "/budget");
         if (json.contains("orm_saved_bytes")) report.ormSavedBytes = whole(json, "orm_saved_bytes", "/budget");
+        if (json.contains("performance")) {
+            Status performanceStatus;
+            if (const auto performance = performanceFromJson(json["performance"], performanceStatus)) {
+                report.performance = *performance;
+            } else if (!performanceStatus.ok()) {
+                throw performanceStatus.where.empty() ? std::string("/budget/performance") : "/budget" + performanceStatus.where;
+            }
+        }
+        if (json.contains("light_budget")) {
+            Status lightStatus;
+            report.lightBudget = lightBudgetOutcomeFromJson(json["light_budget"], lightStatus);
+            if (!lightStatus.ok()) throw lightStatus.where;
+        }
+        if (json.contains("culled_props")) report.culledProps = whole(json, "culled_props", "/budget");
+        if (json.contains("far_proxy")) {
+            const Json& found = json["far_proxy"];
+            ExportFarOutput farFound;
+            farFound.file = text(found, "file", "/budget/far_proxy");
+            farFound.texture = text(found, "texture", "/budget/far_proxy");
+            farFound.textureSize = static_cast<int>(whole(found, "texture_size", "/budget/far_proxy"));
+            farFound.triangles = whole(found, "triangles", "/budget/far_proxy");
+            farFound.sourceTriangles = whole(found, "source_triangles", "/budget/far_proxy");
+            if (found.contains("distance") && found["distance"].is_number()) farFound.distance = found["distance"].get<double>();
+            report.farOutput = std::move(farFound);
+        }
+        if (json.contains("sheets")) {
+            if (!json["sheets"].is_object()) throw std::string("/budget/sheets");
+            report.sheets = json["sheets"];
+        }
+        if (json.contains("no_collision")) {
+            if (!json["no_collision"].is_array()) return bad("/budget/no_collision");
+            for (const Json& name : json["no_collision"]) {
+                if (!name.is_string()) return bad("/budget/no_collision");
+                report.noCollision.push_back(name.get<std::string>());
+            }
+        }
         return report;
     } catch (const std::string& where) {
         return bad(where);
@@ -434,13 +517,15 @@ Json exportInstancesToJson(const ExportInstancesOutput& instances, std::string_v
                                       {"group", p.placement->group},
                                       {"matrix", std::move(matrix)}});
         }
-        list.push_back(Json{{"mesh", mesh->mesh.name},
-                            {"asset", mesh->asset},
-                            {"kind", mesh->kind},
-                            {"mirrored", mesh->mirrored},
-                            {"slots", mesh->mesh.slotCount},
-                            {"triangles", mesh->mesh.triangles},
-                            {"placements", std::move(placements)}});
+        Json entry = Json{{"mesh", mesh->mesh.name},
+                          {"asset", mesh->asset},
+                          {"kind", mesh->kind},
+                          {"mirrored", mesh->mirrored},
+                          {"slots", mesh->mesh.slotCount},
+                          {"triangles", mesh->mesh.triangles},
+                          {"placements", std::move(placements)}};
+        if (mesh->cullDistance > 0.0) entry["cull_distance"] = rounded(mesh->cullDistance);
+        list.push_back(std::move(entry));
     }
     Json json = Json::object();
     json["format"] = std::string(kExportInstancesFormat);

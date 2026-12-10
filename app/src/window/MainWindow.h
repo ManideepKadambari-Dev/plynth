@@ -347,6 +347,8 @@ public:
     bool addCanopyForCheck(const std::vector<plynth::Vec2>& outline, const QString& roofType);
     // For checks only: adds a slat screen on the left or right face of a wall of the shown floor and selects it.
     bool addSlatScreenForCheck(const QString& wall, const QString& side);
+    // For checks only: adds a round shell with its centre and radius in metres on the shown floor and selects it.
+    bool addShellForCheck(double x, double y, double radius);
     // For checks only: switches to the Canopy tool and shows an outline being drawn through places in metres.
     bool showCanopyDraftForCheck(const std::vector<plynth::Vec2>& corners);
     // For checks only: adds a light strip on the shown floor as the Light strip tool does and selects it. kind is
@@ -696,6 +698,8 @@ private:
     QAction* turnRightAction_ = nullptr;
     QAction* mountAction_ = nullptr;
     QAction* takeOffAction_ = nullptr;
+    QAction* mountCeilingAction_ = nullptr;
+    QAction* takeOffCeilingAction_ = nullptr;
     QAction* swapAction_ = nullptr;
     QAction* updateSizeAction_ = nullptr;
     QAction* snapGridAction_ = nullptr;

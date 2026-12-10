@@ -9,11 +9,15 @@
 #include <plynth/core/ExportJob.h>
 #include <plynth/core/Settings.h>
 
+#include <algorithm>
 #include <cctype>
+#include <charconv>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace plynth::cli {
@@ -27,17 +31,42 @@ struct LinkArgs {
     std::string editor;
     std::string screenshot;
     std::string swapProbe;
-    std::string part = "all";
+    std::string part;
+    std::string what;
+    std::string sendSet;
+    std::string autoSync;
+    std::string splitInterior;
+    std::string exteriorVersion;
     bool force = false;
     bool noReuse = false;
     bool selfCheck = false;
     bool quiet = false;
+    bool withFolder = false;
+    bool yes = false;
     std::string packMaterials;
     std::string grouped;
     std::string kit;
     std::string gameplay;
     std::string starterLevel;
     std::string sync;
+    std::string atlas;
+    std::string trimSheets;
+    std::string bakeWear;
+    std::optional<std::string> doorClass;
+    std::optional<std::string> windowClass;
+    std::optional<std::string> lightClass;
+    std::string spatiallyLoaded;
+    std::optional<std::string> hlodLayer;
+    std::optional<std::string> buildingType;
+    std::string tint;
+    std::string wear;
+    std::string dirt;
+    std::string random;
+    std::string copy;
+    std::string copyClear;
+    std::string farGlass;
+    std::string fakeInteriors;
+    std::string interiorsFolder;
 };
 
 // Writes one progress line of a link run: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -107,6 +136,27 @@ Json settingsJson(const EngineLinkOptions& options, const Project& project) {
     json["gameplay"] = options.gameplay;
     json["starter_level"] = options.starterLevel;
     json["sync_after_build"] = options.syncAfterBuild;
+    json["atlas"] = options.atlas;
+    json["trim_sheets"] = options.trimSheets;
+    json["bake_wear"] = options.bakeWear;
+    json["auto_sync"] = options.syncAfterBuild;
+    json["send"] = engineSendSetNames(options.send);
+    json["split_interior"] = options.splitInterior;
+    json["exterior_version"] = options.exteriorVersion;
+    const auto textOrNull = [](const std::string& text) { return text.empty() ? Json(nullptr) : Json(text); };
+    json["door_class"] = textOrNull(options.doorClass);
+    json["window_class"] = textOrNull(options.windowClass);
+    json["light_class"] = textOrNull(options.lightClass);
+    json["spatially_loaded"] = options.spatiallyLoaded;
+    json["hlod_layer"] = textOrNull(options.hlodLayer);
+    json["building_type"] = textOrNull(options.buildingType);
+    json["variation"] = engineVariationToJson(options.variation);
+    Json copies = Json::object();
+    for (const auto& [label, variation] : options.copyVariations) copies[label] = engineVariationToJson(variation);
+    json["copy_variations"] = std::move(copies);
+    json["far_glass_distance"] = options.farGlassDistance;
+    json["fake_interiors"] = options.fakeInteriors;
+    json["interiors_folder"] = options.interiorsFolder.empty() ? Json(nullptr) : Json(options.interiorsFolder);
     json["target"] = targetJson(options.target);
     return json;
 }
@@ -209,19 +259,39 @@ Answer linkStatus(const EngineLink& link, const RunContext& context, const LinkA
     return success(command, std::move(result));
 }
 
-// Sends the last build to the open editor through the link: the link's export, then the import in the editor.
-Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
+// The send set a list such as "shell,props" names. Nothing for an unknown name or an empty list.
+std::optional<EngineSendSet> parseSendNames(const std::string& list) {
+    return engineSendSetFromNames(splitSendNames(list));
+}
+
+// Sends the last build to the open editor through the link: the link's export, then the import in the editor. For a
+// sync it is the same run with the stored target and the stored parts, and it needs a send first.
+Answer sendOrSync(const EngineLink& link, const RunContext& context, const LinkArgs& args, bool sync) {
     const std::string id(link.id());
-    const std::string command = "link " + id + " send";
+    const std::string command = "link " + id + (sync ? " sync" : " send");
     if (!args.screenshot.empty() && !args.selfCheck) {
         return badArguments(command, "bad_arguments", "--screenshot needs --self-check.");
     }
     if (!args.swapProbe.empty() && !args.selfCheck) {
         return badArguments(command, "bad_arguments", "--swap-probe needs --self-check.");
     }
-    const std::optional<EngineSendPart> part = engineSendPartFromName(args.part);
-    if (!part) {
-        return badArguments(command, "bad_arguments", "--part must be shell, parts or all.");
+    if (!args.what.empty() && !args.part.empty()) {
+        return badArguments(command, "bad_arguments", "Give --what or the older --part, not both.");
+    }
+    std::optional<EngineSendPart> part;
+    if (!args.part.empty()) {
+        part = engineSendPartFromName(args.part);
+        if (!part) {
+            return badArguments(command, "bad_arguments", "--part must be shell, parts or all.");
+        }
+    }
+    std::optional<EngineSendSet> what;
+    if (!args.what.empty()) {
+        what = parseSendNames(args.what);
+        if (!what) {
+            return badArguments(command, "bad_arguments",
+                                "--what is a list of shell, openings and props, for example shell,openings.");
+        }
     }
     Answer failed;
     if (refuseEmptyBlender(command, args.blender, failed)) {
@@ -231,6 +301,16 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
     Document document;
     if (!openProject(command, folder, document, failed, true)) {
         return failed;
+    }
+    if (sync) {
+        ExportOptions stored;
+        if (!readOptions(command, folder, stored, failed)) {
+            return failed;
+        }
+        if (!engineLinkOptions(stored, id).target) {
+            return failure(command, fail(ErrorCode::NotFound, "This building is not linked to " + std::string(link.name()) +
+                                                                  " yet. Run \"plynth link " + id + " send\" once first."));
+        }
     }
     const SettingsLoad loaded = loadSettings();
     if (!loaded.status.ok()) {
@@ -254,7 +334,10 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
     request.editor = args.editor;
     request.selfCheck = args.selfCheck;
     request.swapProbe = args.swapProbe;
-    request.part = *part;
+    if (part) {
+        request.part = *part;
+    }
+    request.send = what;
     if (!args.screenshot.empty()) {
         request.screenshot = userPath(context, args.screenshot);
     }
@@ -266,6 +349,11 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
         return failure(command, report.status);
     }
     Answer answer = success(command, engineLinkReportToJson(report));
+    if (part) {
+        answer.warnings.push_back({"flag_renamed", "--part is the older form of --what and stays for one more release. "
+                                                   "--part shell is --what shell, --part parts is --what openings,props, "
+                                                   "--part all is --what shell,openings,props."});
+    }
     for (const EngineCheckResult& check : report.checks) {
         if (check.status == "fail") {
             answer.warnings.push_back({"check_failed", "The check '" + check.id + "' failed in " +
@@ -287,6 +375,16 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
     return answer;
 }
 
+// Sends the building: the first send links it to the open editor's project.
+Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
+    return sendOrSync(link, context, args, false);
+}
+
+// Sends only what changed to the linked project, with the send set stored for the project.
+Answer linkSync(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
+    return sendOrSync(link, context, args, true);
+}
+
 // Reads an on or off value. Empty when the option was not given.
 std::optional<bool> onOff(const std::string& value) {
     if (value.empty()) {
@@ -296,13 +394,122 @@ std::optional<bool> onOff(const std::string& value) {
 }
 
 // Changes the link's settings that were given and answers with all of them.
+// Reads a plain number from text such as "0.25". Nullopt when it is not one.
+std::optional<double> numberOf(const std::string& text) {
+    double value = 0.0;
+    const char* end = text.data() + text.size();
+    const auto [stop, error] = std::from_chars(text.data(), end, value);
+    if (text.empty() || error != std::errc() || stop != end) return std::nullopt;
+    return value;
+}
+
+// Applies the variation flags --tint, --wear, --dirt and --random to a variation. Returns the problem as a sentence,
+// empty when every given flag was good.
+std::string applyVariation(const LinkArgs& args, EngineVariation& variation) {
+    if (!args.tint.empty()) {
+        std::vector<double> parts;
+        std::size_t start = 0;
+        while (start <= args.tint.size()) {
+            const std::size_t comma = args.tint.find(',', start);
+            const std::string piece = args.tint.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+            const auto value = numberOf(piece);
+            if (!value || *value < 0.0 || *value > kEngineTintLimit) parts.push_back(-1.0);
+            else parts.push_back(*value);
+            if (comma == std::string::npos) break;
+            start = comma + 1;
+        }
+        if (parts.size() != 3 || std::any_of(parts.begin(), parts.end(), [](double v) { return v < 0.0; })) {
+            return "--tint is three numbers from 0 to 4 for red, green and blue, for example 1,0.95,0.9. 1,1,1 "
+                   "changes nothing.";
+        }
+        variation.tint = {parts[0], parts[1], parts[2]};
+    }
+    for (const auto& [flag, text, field] : {std::tuple<const char*, const std::string*, double*>{"--wear", &args.wear, &variation.wear},
+                                            std::tuple<const char*, const std::string*, double*>{"--dirt", &args.dirt, &variation.dirt},
+                                            std::tuple<const char*, const std::string*, double*>{"--random", &args.random, &variation.random}}) {
+        if (text->empty()) continue;
+        const auto value = numberOf(*text);
+        if (!value || *value < 0.0 || *value > 1.0) return std::string(flag) + " is a number from 0 (none) to 1 (full).";
+        *field = *value;
+    }
+    return {};
+}
+
+// Changes a link's settings for the project: the switches, the send set, the variation of the Blueprint or of one
+// placed copy, the far glass and the fake interiors.
 Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
     const std::string id(link.id());
     const std::string command = "link " + id + " set";
+    const bool gameSettings = args.doorClass || args.windowClass || args.lightClass || !args.spatiallyLoaded.empty() ||
+                              args.hlodLayer || args.buildingType;
     if (args.packMaterials.empty() && args.grouped.empty() && args.kit.empty() && args.gameplay.empty() &&
-        args.starterLevel.empty() && args.sync.empty()) {
+        args.starterLevel.empty() && args.sync.empty() && args.autoSync.empty() && args.sendSet.empty() && args.atlas.empty() &&
+        args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty() && !gameSettings &&
+        args.tint.empty() && args.wear.empty() && args.dirt.empty() && args.random.empty() && args.copyClear.empty() &&
+        args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty()) {
         return badArguments(command, "bad_arguments",
-                            "Give at least one of --pack-materials, --grouped, --kit, --gameplay, --starter-level or --sync.");
+                            "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --send, --atlas, "
+                            "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --door-class, --window-class, "
+                            "--light-class, --spatially-loaded, --hlod-layer, --building-type, --tint, --wear, --dirt, --random, "
+                            "--copy-clear, --far-glass, --fake-interiors or --interiors-folder.");
+    }
+    for (const auto& [flag, value] : {std::pair{"--door-class", &args.doorClass}, std::pair{"--window-class", &args.windowClass},
+                                      std::pair{"--light-class", &args.lightClass}, std::pair{"--hlod-layer", &args.hlodLayer}}) {
+        if (*value && !(*value)->empty() && **value != "none" && !isUnrealContentPath(**value)) {
+            return badArguments(command, "bad_arguments",
+                                std::string(flag) + " takes an Unreal path such as /Game/Gameplay/BP_MyDoor, or none for "
+                                "Plynth's own.");
+        }
+    }
+    if (args.buildingType && !args.buildingType->empty() && *args.buildingType != "none" && !isBuildingType(*args.buildingType)) {
+        return badArguments(command, "bad_arguments",
+                            "--building-type takes up to 40 letters, digits, spaces, _ or -, starting with a letter or "
+                            "digit, for example House or \"Corner shop\", or none.");
+    }
+    const bool varies = !args.tint.empty() || !args.wear.empty() || !args.dirt.empty() || !args.random.empty();
+    if (!args.copy.empty() && !varies) {
+        return badArguments(command, "bad_arguments",
+                            "--copy names the placed copy that --tint, --wear, --dirt or --random change. Give at least one of them.");
+    }
+    if (args.copy.size() > 255 || args.copyClear.size() > 255) {
+        return badArguments(command, "bad_arguments", "A placed copy's name is at most 255 characters.");
+    }
+    std::optional<double> farGlass;
+    if (args.farGlass == "off") farGlass = 0.0;
+    else if (args.farGlass == "on") farGlass = kDefaultFarGlassDistance;
+    else if (!args.farGlass.empty()) {
+        farGlass = numberOf(args.farGlass);
+        if (!farGlass || *farGlass <= 0.0 || *farGlass > 100000.0) {
+            return badArguments(command, "bad_arguments",
+                                "--far-glass is a distance in metres above 0, or on (60 m) or off.");
+        }
+    }
+    std::string interiorsFolder;
+    if (!args.interiorsFolder.empty() && args.interiorsFolder != "rooms") {
+        std::error_code missing;
+        const std::filesystem::path picked = (context.currentFolder / pathFromUtf8(args.interiorsFolder)).lexically_normal();
+        if (!std::filesystem::is_directory(picked, missing)) {
+            return failure(command, fail(ErrorCode::NotFound, "The room pictures folder " + args.interiorsFolder +
+                                                                  " does not exist. Give a folder of PNG or JPEG room pictures, or rooms."));
+        }
+        interiorsFolder = pathToUtf8(picked);
+    }
+    if (!args.sync.empty() && !args.autoSync.empty()) {
+        return badArguments(command, "bad_arguments", "Give --auto-sync or the older --sync, not both.");
+    }
+    if (!args.grouped.empty() && id == kUnrealLinkId) {
+        return failure(command, fail(ErrorCode::InvalidValue,
+                                     "Unreal Engine keeps the building's groups as parts of one Blueprint, so there is no "
+                                     "grouped switch for it. Choose what to send with --send shell,openings,props."));
+    }
+    std::optional<EngineSendSet> sendSet;
+    if (!args.sendSet.empty()) {
+        sendSet = parseSendNames(args.sendSet);
+        if (!sendSet) {
+            return badArguments(command, "bad_arguments",
+                                "--send is a list of shell, openings and props, for example shell,openings. Leave out "
+                                "nothing you want to send.");
+        }
     }
     const std::filesystem::path folder = resolveProjectFolder(context, args.project);
     Document document;
@@ -333,6 +540,58 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     if (const auto value = onOff(args.sync)) {
         options.syncAfterBuild = *value;
     }
+    if (const auto value = onOff(args.atlas)) {
+        options.atlas = *value;
+    }
+    if (const auto value = onOff(args.trimSheets)) {
+        options.trimSheets = *value;
+    }
+    if (const auto value = onOff(args.bakeWear)) {
+        options.bakeWear = *value;
+    }
+    if (const auto value = onOff(args.autoSync)) {
+        options.syncAfterBuild = *value;
+    }
+    if (sendSet) {
+        options.send = *sendSet;
+    }
+    if (const auto value = onOff(args.splitInterior)) {
+        options.splitInterior = *value;
+    }
+    if (const auto value = onOff(args.exteriorVersion)) {
+        options.exteriorVersion = *value;
+    }
+    const auto chosen = [](const std::optional<std::string>& value, std::string& out) {
+        if (value) out = *value == "none" ? std::string() : *value;
+    };
+    chosen(args.doorClass, options.doorClass);
+    chosen(args.windowClass, options.windowClass);
+    chosen(args.lightClass, options.lightClass);
+    chosen(args.hlodLayer, options.hlodLayer);
+    chosen(args.buildingType, options.buildingType);
+    if (const auto value = onOff(args.spatiallyLoaded)) {
+        options.spatiallyLoaded = *value;
+    }
+    if (varies) {
+        EngineVariation& variation = args.copy.empty() ? options.variation : options.copyVariations[args.copy];
+        if (const std::string problem = applyVariation(args, variation); !problem.empty()) {
+            return badArguments(command, "bad_arguments", problem);
+        }
+    }
+    if (!args.copyClear.empty() && options.copyVariations.erase(args.copyClear) == 0) {
+        return failure(command, fail(ErrorCode::NotFound, "No placed copy named " + args.copyClear + " has its own variation."));
+    }
+    if (farGlass) {
+        options.farGlassDistance = *farGlass;
+    }
+    if (const auto value = onOff(args.fakeInteriors)) {
+        options.fakeInteriors = *value;
+    }
+    if (args.interiorsFolder == "rooms") {
+        options.interiorsFolder.clear();
+    } else if (!interiorsFolder.empty()) {
+        options.interiorsFolder = interiorsFolder;
+    }
     stored.links[id] = options;
     if (const Status written = writeExportOptions(folder, stored); !written.ok()) {
         return failure(command, written);
@@ -341,6 +600,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     result["link"] = id;
     result["settings"] = settingsJson(options, document.project());
     Answer answer = success(command, std::move(result));
+    if (!args.sync.empty()) {
+        answer.warnings.push_back({"flag_renamed", "--sync is the older form of --auto-sync and stays for one more release."});
+    }
     addNewBackups(answer, folder, kept);
     return answer;
 }
@@ -371,6 +633,55 @@ Answer linkUnlink(const EngineLink& link, const RunContext& context, const LinkA
     result["settings"] = settingsJson(engineLinkOptions(stored, id), document.project());
     Answer answer = success(command, std::move(result));
     addNewBackups(answer, folder, kept);
+    return answer;
+}
+
+// Takes the building out of the open editor: its placed copies, and with --with-folder its content folder and the
+// shared kit pieces nothing else uses. Then the building is no longer linked, so builds stop updating the editor.
+Answer linkRemove(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
+    const std::string id(link.id());
+    const std::string name(link.name());
+    const std::string command = "link " + id + " remove";
+    if (args.withFolder && !args.yes) {
+        return badArguments(command, "bad_arguments",
+                            "--with-folder deletes the building's Blueprint, meshes, materials and textures in " + name +
+                                " and cannot be undone. Add --yes to confirm.");
+    }
+    if (!args.screenshot.empty() && !args.selfCheck) {
+        return badArguments(command, "bad_arguments", "--screenshot needs --self-check.");
+    }
+    const std::filesystem::path folder = resolveProjectFolder(context, args.project);
+    Document document;
+    Answer failed;
+    if (!openProject(command, folder, document, failed, true)) {
+        return failed;
+    }
+    EngineLinkRequest request;
+    request.projectFolder = folder;
+    request.project = document.project();
+    request.link = id;
+    request.editor = args.editor;
+    request.action = EngineAction::Remove;
+    request.removeFolder = args.withFolder;
+    request.selfCheck = args.selfCheck;
+    if (!args.screenshot.empty()) {
+        request.screenshot = userPath(context, args.screenshot);
+    }
+    const SessionKeeper keeper(folder);
+    const EngineLinkReport report =
+        runEngineLink(request, linkProgress(args.quiet ? nullptr : context.progress, ""), stopToken(context));
+    if (!report.status.ok()) {
+        return failure(command, report.status);
+    }
+    Answer answer = success(command, engineLinkReportToJson(report));
+    if (!report.usedElsewhere.empty()) {
+        std::string users;
+        for (const std::string& user : report.usedElsewhere) {
+            users += (users.empty() ? "" : ", ") + user;
+        }
+        answer.warnings.push_back({"kept_in_use", "Some of the building's assets were kept in " + name +
+                                                      " because these still use them: " + users + "."});
+    }
     return answer;
 }
 
@@ -427,10 +738,43 @@ void addSendOptions(CLI::App& sub, LinkArgs& args) {
                    "With --self-check: put the engine's own material on this slot first and check that the import "
                    "keeps it. For tests.")
         ->type_name("slot");
+    sub.add_option("--what", args.what,
+                   "What to send this time: a list of shell (walls, floors, slabs, ceilings and roofs), openings "
+                   "(doors and windows) and props (furniture and everything else). Default: the list stored with "
+                   "'set --send', else all three.")
+        ->type_name("shell,openings,props");
     sub.add_option("--part", args.part,
-                   "What to send: shell (walls, floors, slabs, ceilings and roofs), parts (everything else: items, "
-                   "dressing, doors, windows, stairs, railings and the rest) or all. Default: all.")
+                   "The older form of --what, kept for one more release: shell, parts (openings and props) or all.")
         ->type_name("shell|parts|all");
+    sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
+}
+
+// Adds the options of sync.
+void addSyncOptions(CLI::App& sub, LinkArgs& args) {
+    addBlenderOption(sub, args.blender);
+    addLibraryOption(sub, args.library);
+    sub.add_option("--editor", args.editor,
+                   "The editor to sync to, by the id 'link status' lists. Default: the linked project's editor.")
+        ->type_name("id");
+    sub.add_flag("--force", args.force, "Sync even when a check of the link's export failed.");
+    sub.add_flag("--no-reuse", args.noReuse, "Export and send everything again, even what did not change.");
+    sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
+}
+
+// Adds the options of remove.
+void addRemoveOptions(CLI::App& sub, LinkArgs& args) {
+    sub.add_option("--editor", args.editor,
+                   "The editor to remove the building from, by the id 'link status' lists. Default: the linked "
+                   "project's editor, or the only one open.")
+        ->type_name("id");
+    sub.add_flag("--with-folder", args.withFolder,
+                 "Also delete the building's content folder (its Blueprint, meshes, materials and textures) and the "
+                 "shared kit pieces no other building uses. Library assets and anything another level uses are kept. "
+                 "Needs --yes.");
+    sub.add_flag("--yes", args.yes, "Confirm --with-folder.");
+    sub.add_flag("--self-check", args.selfCheck, "With --screenshot, save a picture of the level afterwards. For tests.");
+    sub.add_option("--screenshot", args.screenshot, "With --self-check: save a picture of the level to this file.")
+        ->type_name("file");
     sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
 }
 
@@ -440,17 +784,89 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "on: the materials and textures go over as ready material assets. off: meshes only.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--grouped", args.grouped,
-                   "on: each export group is its own asset in the level. off: one building asset. auto: follow the "
-                   "project's export mode.")
+                   "Not used by Unreal Engine, whose Blueprint holds the groups as parts. Kept for links that group.")
         ->check(CLI::IsMember({"on", "off", "auto"}));
-    sub.add_option("--kit", args.kit, "Send the modular kit.")->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--kit", args.kit,
+                   "on: send the building as a modular kit too. off: the building only. On unless the project turned "
+                   "it off.")
+        ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--gameplay", args.gameplay, "Send the gameplay data file.")->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--starter-level", args.starterLevel,
                    "on: also make a starter level with sky, sun, fog and exposure, once. A level that is already there "
                    "is never changed.")
         ->check(CLI::IsMember({"on", "off"}));
-    sub.add_option("--sync", args.sync, "Update the linked editor after every good build.")
+    sub.add_option("--atlas", args.atlas, "Put the pictures of small fittings and props on shared atlas pages in every send. "
+                   "No picture is made smaller.")->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--trim-sheets", args.trimSheets, "Put the pictures of trims on shared trim sheets in every send. No "
+                   "picture is made smaller.")->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--bake-wear", args.bakeWear, "Write the vertex colour layer Plynth_Shape in every send.")
         ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--tint", args.tint,
+                   "The colour every placed copy is multiplied by, red,green,blue from 0 to 4; 1,1,1 changes nothing. "
+                   "With --copy, for that placed copy only.")
+        ->type_name("R,G,B");
+    sub.add_option("--wear", args.wear, "Worn edges, from 0 (none) to 1. With --copy, for that placed copy only.")
+        ->type_name("0..1");
+    sub.add_option("--dirt", args.dirt, "Dirt in corners, from 0 (none) to 1. With --copy, for that placed copy only.")
+        ->type_name("0..1");
+    sub.add_option("--random", args.random,
+                   "How much each placed copy varies by where it stands, from 0 (not at all) to 1, so copies placed "
+                   "by PCG differ. With --copy, for that placed copy only.")
+        ->type_name("0..1");
+    sub.add_option("--copy", args.copy,
+                   "The label of a placed copy in the open Unreal level that --tint, --wear, --dirt and --random change "
+                   "instead of the whole Blueprint.")
+        ->type_name("LABEL");
+    sub.add_option("--copy-clear", args.copyClear, "Forget the own variation of a placed copy; it shows the Blueprint's again.")
+        ->type_name("LABEL");
+    sub.add_option("--far-glass", args.farGlass,
+                   "From this many metres on, windows show a cheap opaque glass instead of see-through glass. on is "
+                   "60 m, off keeps see-through glass at every distance (the default).")
+        ->type_name("METRES|on|off");
+    sub.add_option("--fake-interiors", args.fakeInteriors,
+                   "on: the windows show pictures of rooms instead of glass, for a building nobody enters.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--interiors-folder", args.interiorsFolder,
+                   "A folder of PNG or JPEG room pictures for the fake interiors, or rooms for pictures of the "
+                   "building's own rooms (the default).")
+        ->type_name("FOLDER|rooms");
+    sub.add_option("--auto-sync", args.autoSync, "Sync the linked editor after every good build.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--sync", args.sync, "The older form of --auto-sync, kept for one more release.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--send", args.sendSet,
+                   "What a send, a sync and the sync after a build deliver: a list of shell, openings (doors and "
+                   "windows) and props (furniture and everything else). Default: all three.")
+        ->type_name("shell,openings,props");
+    sub.add_option("--split-interior", args.splitInterior,
+                   "on: the rooms of the building are meshes of their own (SM_<Building>_<floor>_Inside) so the engine can "
+                   "hide them while the player is outside. Off by default.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--exterior-version", args.exteriorVersion,
+                   "on: also send BP_<Building>_Exterior, the outside only version of the building for buildings the "
+                   "player never enters. Off by default.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--door-class", args.doorClass,
+                   "Your own door Blueprint, placed in place of Plynth's door class with the same mesh, place and "
+                   "values, for example /Game/Gameplay/BP_MyDoor. none: Plynth's own.")
+        ->type_name("PATH|none");
+    sub.add_option("--window-class", args.windowClass, "Your own window Blueprint, as --door-class. none: Plynth's own.")
+        ->type_name("PATH|none");
+    sub.add_option("--light-class", args.lightClass,
+                   "Your own light Blueprint, placed in place of each light with its brightness, colour, reach and "
+                   "room. none: Plynth's lights and light switch.")
+        ->type_name("PATH|none");
+    sub.add_option("--spatially-loaded", args.spatiallyLoaded,
+                   "World Partition: on, copies stream in and out with the grid. off: always loaded.")
+        ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--hlod-layer", args.hlodLayer,
+                   "World Partition: the HLOD layer that merges far copies, made when missing, for example "
+                   "/Game/Plynth/HLOD_Plynth_Buildings. none: no layer.")
+        ->type_name("PATH|none");
+    sub.add_option("--building-type", args.buildingType,
+                   "The kind of building, sent as the actor tag Type.<type> for PCG and game code, for example House. "
+                   "none: no type tag.")
+        ->type_name("TEXT|none");
 }
 
 }
@@ -518,14 +934,25 @@ std::vector<CommandSpec> linkCommands() {
                                  "Send the last build to the project open in " + name +
                                      ". The first send links the building to that project.",
                                  &linkSend, &addSendOptions));
+        specs.push_back(linkSpec(link, "sync",
+                                 "Update the project linked to " + name + ": exports, then imports only what changed. "
+                                 "It sends the parts stored with 'set --send'. Needs a send first.",
+                                 &linkSync, &addSyncOptions));
         specs.push_back(linkSpec(link, "set",
-                                 "Change the " + name + " link's settings: --pack-materials, --grouped, --kit, "
-                                 "--gameplay, --starter-level and --sync.",
+                                 "Change the " + name + " link's settings: --pack-materials, --kit, --gameplay, "
+                                 "--starter-level, --auto-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior, --exterior-version, "
+                                 "the door, window and light classes, World Partition, the building type, the "
+                                 "variation (--tint, --wear, --dirt, --random, --copy, --copy-clear), --far-glass, "
+                                 "--fake-interiors and --interiors-folder.",
                                  &linkSet, &addSetOptions));
         specs.push_back(linkSpec(link, "unlink",
                                  "Forget the " + name + " project this building is linked to, so builds no longer "
                                  "update it. What is already in the editor stays.",
                                  &linkUnlink));
+        specs.push_back(linkSpec(link, "remove",
+                                 "Take the building out of the level open in " + name + " and unlink it. With "
+                                 "--with-folder --yes also delete its content folder there.",
+                                 &linkRemove, &addRemoveOptions));
         specs.push_back(linkSpec(link, "report", "Show the last report of the " + name + " link.", &linkReport));
     }
     return specs;

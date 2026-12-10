@@ -97,7 +97,7 @@ def finish(ctx, gen, objects, item, floor_collection, tolerance):
         obj.data.materials.append(mat)
     obj["plynth_generator"] = gen.generator
     obj.location = tuple(item["location"])
-    obj.rotation_euler = (0.0, 0.0, item["rotation_z"])
+    obj.rotation_euler = (item.get("rotation_x", 0.0), item.get("rotation_y", 0.0), item["rotation_z"])
     return obj, overshoot
 
 

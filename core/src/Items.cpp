@@ -4,6 +4,7 @@
 
 #include "plynth/core/Openings.h"
 #include "plynth/core/Rooms.h"
+#include "plynth/core/SplitLevels.h"
 #include "plynth/core/Stacking.h"
 #include "plynth/core/WallGeometry.h"
 #include "plynth/core/catalog/AssetInfo.h"
@@ -321,6 +322,46 @@ Vec2 itemFront(const Item& item)
     return frontOf(item.rotation);
 }
 
+// The convex outline of an item's box seen from above after it is tilted about its pivot.
+std::vector<Vec2> itemTiltedOutline(const Item& item)
+{
+    if (item.tiltX == 0.0 && item.tiltY == 0.0) return {};
+    const double rx = item.tiltX * std::numbers::pi / 180.0;
+    const double ry = -item.tiltY * std::numbers::pi / 180.0;
+    const double rz = -item.rotation * std::numbers::pi / 180.0;
+    const double pivot = item.onCeiling ? item.size.height : item.size.height / 2.0;
+    std::vector<Vec2> points;
+    for (const double lx : {-item.size.width / 2.0, item.size.width / 2.0}) {
+        for (const double ly : {-item.size.depth / 2.0, item.size.depth / 2.0}) {
+            for (const double lz : {0.0, item.size.height}) {
+                const double vz = lz - pivot;
+                const double y1 = ly * std::cos(rx) - vz * std::sin(rx);
+                const double z1 = ly * std::sin(rx) + vz * std::cos(rx);
+                const double x2 = lx * std::cos(ry) + z1 * std::sin(ry);
+                const double wx = x2 * std::cos(rz) - y1 * std::sin(rz);
+                const double wy = x2 * std::sin(rz) + y1 * std::cos(rz);
+                points.push_back({item.x + wx, item.y - wy});
+            }
+        }
+    }
+    std::sort(points.begin(), points.end(), [](const Vec2& a, const Vec2& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    const auto cross = [](const Vec2& o, const Vec2& a, const Vec2& b) {
+        return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    };
+    std::vector<Vec2> hull(points.size() * 2);
+    std::size_t k = 0;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        while (k >= 2 && cross(hull[k - 2], hull[k - 1], points[i]) <= 1e-12) --k;
+        hull[k++] = points[i];
+    }
+    for (std::size_t i = points.size() - 1, lower = k + 1; i > 0; --i) {
+        while (k >= lower && cross(hull[k - 2], hull[k - 1], points[i - 1]) <= 1e-12) --k;
+        hull[k++] = points[i - 1];
+    }
+    hull.resize(k > 1 ? k - 1 : k);
+    return hull;
+}
+
 // Works out an item's footprint.
 ItemFootprint itemFootprint(const Item& item)
 {
@@ -372,6 +413,16 @@ Status checkItemPlacement(const Floor& floor, const Item& item)
         return fail(ErrorCode::InvalidValue, "The size of the item must be above zero in every direction.");
     }
     if (item.z < 0.0) return fail(ErrorCode::InvalidValue, "The height above the floor cannot be below zero.");
+    if (!std::isfinite(item.tiltX) || !std::isfinite(item.tiltY) || std::fabs(item.tiltX) > kItemTiltLimit
+        || std::fabs(item.tiltY) > kItemTiltLimit) {
+        return fail(ErrorCode::InvalidValue, "The tilt must be a number from -180 to 180 degrees.");
+    }
+    if (item.onCeiling && item.wall) {
+        return fail(ErrorCode::InvalidValue, "An item hangs on a wall or from the ceiling, not both.");
+    }
+    if (item.onCeiling && item.on) {
+        return fail(ErrorCode::InvalidValue, "An item that hangs from the ceiling cannot stand on another item.");
+    }
     if (item.room && !findRoom(floor, *item.room)) {
         return fail(ErrorCode::NotFound, "There is no room " + *item.room + " on this floor.");
     }
@@ -501,6 +552,7 @@ std::string_view itemProblemName(ItemProblemKind kind)
     case ItemProblemKind::MissingGenerator: return "missing_generator";
     case ItemProblemKind::GeneratorUnavailable: return "generator_unavailable";
     case ItemProblemKind::GeneratorChanged: return "generator_changed";
+    case ItemProblemKind::OffCeiling: return "off_ceiling";
     }
     return "no_room";
 }
@@ -520,10 +572,11 @@ bool sharesStack(const Item& a, const Item& b)
 // ceiling otherwise.
 double ceilingOver(const Floor& floor, const Item& item)
 {
-    const bool any = std::any_of(floor.rooms.begin(), floor.rooms.end(), [](const Room& r) { return r.falseCeiling.has_value(); });
+    const bool any = std::any_of(floor.rooms.begin(), floor.rooms.end(),
+                                 [](const Room& r) { return r.falseCeiling.has_value() || r.levelOffset != 0.0 || r.ceilingHeight.has_value(); });
     if (!any) return floor.ceilingHeight;
     const Room* room = findRoom(floor, roomAt(floor, {item.x, item.y}));
-    return room ? roomCeilingUnderside(floor, *room) : floor.ceilingHeight;
+    return room ? roomCeilingUnderside(floor, *room) - roomLevel(floor, *room).floor : floor.ceilingHeight;
 }
 
 // The problems of one item, using the context of its floor.
@@ -601,6 +654,12 @@ std::vector<ItemProblem> problemsFor(const Floor& floor, const FloorContext& con
             wall && item.z + item.size.height > wallHeight(floor, *wall) + 1e-9) {
             add(ItemProblemKind::TooTall, wall->id, label + " is taller than wall " + wall->id + ".");
         }
+    } else if (item.onCeiling) {
+        const double top = item.z + item.size.height;
+        const double ceiling = itemCeilingUnderside(floor, item);
+        if (std::fabs(top - ceiling) > kItemOffCeilingTolerance) {
+            add(ItemProblemKind::OffCeiling, {}, label + " does not reach its ceiling.");
+        }
     } else if (const double ceiling = ceilingOver(floor, item); item.z + item.size.height > ceiling + 1e-9) {
         add(ItemProblemKind::TooTall, {}, label + (ceiling < floor.ceilingHeight - 1e-9 ? " is taller than the false ceiling."
                                                                                        : " is taller than the ceiling."));
@@ -674,7 +733,54 @@ std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& loo
 // The floor's ceiling height, less the false ceiling's drop.
 double roomCeilingUnderside(const Floor& floor, const Room& room)
 {
-    return floor.ceilingHeight - (room.falseCeiling ? room.falseCeiling->drop : 0.0);
+    return roomLevel(floor, room).ceiling - (room.falseCeiling ? room.falseCeiling->drop : 0.0);
+}
+
+// Tells how an item is fixed.
+ItemMountKind itemMountKind(const Item& item)
+{
+    if (item.wall) return ItemMountKind::Wall;
+    if (item.onCeiling) return ItemMountKind::Ceiling;
+    return ItemMountKind::None;
+}
+
+// The lower case name of a mount kind.
+std::string_view itemMountName(ItemMountKind kind)
+{
+    switch (kind) {
+    case ItemMountKind::None: return "none";
+    case ItemMountKind::Wall: return "wall";
+    case ItemMountKind::Ceiling: return "ceiling";
+    }
+    return "none";
+}
+
+// The underside of the ceiling over an item.
+double itemCeilingUnderside(const Floor& floor, const Item& item)
+{
+    const Room* room = item.room ? findRoom(floor, *item.room) : nullptr;
+    if (!room) room = findRoom(floor, roomAt(floor, {item.x, item.y}));
+    return room ? roomCeilingUnderside(floor, *room) - roomLevel(floor, *room).floor : floor.ceilingHeight;
+}
+
+// The z that puts an item's top at the ceiling over it.
+double ceilingItemZ(const Floor& floor, const Item& item)
+{
+    return std::max(0.0, itemCeilingUnderside(floor, item) - item.size.height);
+}
+
+// Puts the ceiling items back under their ceilings.
+void followCeilings(Floor& floor, std::vector<Item>& saved)
+{
+    for (Item& item : floor.items) {
+        if (!item.onCeiling) continue;
+        const double z = ceilingItemZ(floor, item);
+        if (z == item.z) continue;
+        bool kept = false;
+        for (const Item& s : saved) kept = kept || s.id == item.id;
+        if (!kept) saved.push_back(item);
+        item.z = z;
+    }
 }
 
 }

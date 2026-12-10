@@ -2,7 +2,8 @@ import hashlib
 import json
 import os
 
-from . import library_manifest, ue
+from . import kit_shared, library_manifest, ue
+from .errors import LinkError
 
 # Changes when the way assets are made changes, so every asset is made again once after an update.
 MAKER_VERSION = "plynth-unreal-1"
@@ -31,7 +32,9 @@ class Context:
         self.content_path = job["content_path"]
         self.source_folder = job["source_folder"].replace("\\", "/").rstrip("/")
         self.meshes_folder = self.content_path + "/Meshes"
-        self.kit_folder = self.content_path + "/Kit"
+        kit = job.get("kit")
+        self.kit_folder = (kit or {}).get("content_path", kit_shared.KIT_PATH)  # shared by every building of the project
+        self.old_kit_folder = self.content_path + "/Kit"  # where the versions before the shared kit put the pieces
         self.textures_folder = self.content_path + "/Textures"
         self.texture_folder = self.textures_folder  # where material instances find their textures; the library step moves it
         self.materials_folder = self.content_path + "/Materials"
@@ -67,13 +70,29 @@ class Context:
         self.instance_meshes = {}  # instance mesh name to its kind, from the placements file
         self.ownership_checked = False
         self.pieces = []           # the moving pieces: their openings file entry and the package path of their mesh
-        self.piece_blueprint = None  # the Blueprint class the moving pieces are placed with, when it was made
+        self.kit_layout = None     # the kit layout file, read the first time it is asked for
         self.strip_lights = []     # the planned light of every light strip piece, from the gameplay data file
         self.spot_lights = []      # the planned light of every spot light, such as a downlight, from the same file
+        self.components = []       # the planned components of the building's Blueprint (blueprint_plan specs)
+        self.exterior_components = []  # the planned components of the outside only Blueprint, empty when there is none
+        self.piece_specs = []      # the moving pieces that each get a Blueprint of their own
+        self.piece_blueprints = {} # a moving piece's label to the package path of its Blueprint
+        self.groups = set(("shell", "openings", "props"))  # the send groups this run writes
+        self.blueprint_plan = None  # what the blueprint step did to the components
+        self.old_actors = []       # the loose actors an older send left in the open level, replaced by the Blueprint
+        self.old_place = None      # where the building of that older send stood, or None
 
-    # Returns what the job sends: "all", "shell" or "parts". A job without the key sends everything.
+    # Returns what the job sends as the older steps know it: "all", "shell" or "parts". The job's send object (shell,
+    # openings, props) maps to shell and parts (openings or props). A job without the key sends everything.
     def send(self):
-        return self.job.get("send", "all")
+        value = self.job.get("send", "all")
+        if isinstance(value, dict):
+            shell = bool(value.get("shell", True))
+            parts = bool(value.get("openings", True)) or bool(value.get("props", True))
+            if shell and parts:
+                return "all"
+            return "shell" if shell else "parts"
+        return value
 
     # True when this run does the shell steps: the meshes, the kit, the level and the slot actors.
     def send_shell(self):
@@ -83,6 +102,14 @@ class Context:
     # the slot filling.
     def send_parts(self):
         return self.send() in ("all", "parts")
+
+    # Returns False when the job's changed section says an item is the same as at the last good send, True when it
+    # changed, is not listed or the job has no such section (issue 241). kind is meshes, materials or textures.
+    def changed(self, kind, name):
+        found = self.job.get("changed")
+        if not isinstance(found, dict) or found.get("everything", True):
+            return True
+        return bool(found.get(kind, {}).get(name, True))
 
     # Returns the materials file key a slot name shows. A part slot the file does not list, such as Glass_o3, shows
     # what its shorter base name (Glass) shows.
@@ -122,12 +149,38 @@ class Context:
         names = [asset["asset"] for mesh in parts["meshes"] for asset in mesh["assets"]]
         return [self.mesh_path(name) for name in names if name in self.mesh_assets]
 
+    # Returns the kit layout file of the job read as a dict, or None when the job has no kit pieces. Raises LinkError
+    # when the file is missing or is not a layout this version reads.
+    def read_kit_layout(self):
+        kit = self.job.get("kit")
+        if kit is None or "file" not in kit:
+            return None
+        if self.kit_layout is None:
+            name = kit_shared.layout_name(self.job["data_files"])
+            if name is None or not os.path.isfile(self.source(name)):
+                raise LinkError("import_failed", "The kit layout file is missing, so the kit pieces cannot be placed in %s."
+                                % self.kit_folder)
+            try:
+                self.kit_layout = kit_shared.read_layout(self.source(name))
+            except ValueError as error:
+                raise LinkError("import_failed", str(error))
+        return self.kit_layout
+
+    # Returns the package paths of this building's kit pieces in the shared kit folder, in layout order.
+    def kit_piece_paths(self):
+        layout = self.read_kit_layout()
+        if layout is None:
+            return []
+        return [kit_shared.piece_path(self.kit_folder, piece) for piece in layout["pieces"]]
+
     # Returns the package paths of every static mesh of the job: the meshes, the instance meshes, the kit pieces,
-    # the moving pieces, then the Plynth-made parts meshes unless with_parts is off.
-    def all_mesh_paths(self, with_parts=True):
+    # the moving pieces, then the Plynth-made parts meshes unless with_parts is off. with_kit off leaves the kit
+    # pieces out, for the work that is about the building's own meshes and their slots: the shared pieces keep
+    # generic slots and get their materials from the components that place them.
+    def all_mesh_paths(self, with_parts=True, with_kit=True):
         paths = self.job_mesh_paths()
-        if self.job["kit"] is not None:
-            paths += [self.kit_folder + "/" + piece for piece in self.job["kit"]["pieces"]]
+        if with_kit:
+            paths += self.kit_piece_paths()
         paths += [piece["path"] for piece in self.pieces]
         if with_parts:
             paths += self.part_mesh_paths()

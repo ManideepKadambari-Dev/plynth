@@ -123,6 +123,38 @@ def small_owners(ctx, limit):
     return {owner for owner, flag in flags.items() if flag}
 
 
+# Works out how each material owner is used (issue 249): the kinds of part that show it, whether the shell shows it and
+# whether it is a hero material, from the objects of the scene and the catalog material ids the job lists as hero.
+def owner_usage(ctx, hero_materials):
+    materials = ctx.state["materials"]
+    hero_ids = set(hero_materials or ())
+    usage = {}
+    for obj in ctx.state["meshes"]:
+        for material in obj.data.materials:
+            info = materials.get(material.name) if material is not None else None
+            if info is None:
+                continue
+            entry = info.get("entry") or {}
+            hero = bool(hero_ids) and entry.get("material") in hero_ids
+            texture_budget.note_usage(usage, info.get("base") or material.name, obj.get("plynth_kind"),
+                                      obj.get("plynth_instance_kind"), hero)
+    return usage
+
+
+# Sets the part cap, hero flag and kinds of part of a plan entry from the usage of its users.
+def mark_usage(entry, usage, sizes):
+    entry.update(texture_budget.entry_usage(usage, entry["users"], sizes))
+
+
+# Gives each picture a part cap applied to it, when the job asks for streaming, the kind of part it is reported under,
+# so the engine can import it with mipmaps and streaming.
+def mark_part_kinds(plan, budget):
+    sizes = budget.get("part_max_size") or {}
+    for entry in plan:
+        wanted = bool(budget.get("part_streaming")) and entry.get("part_cap") and not entry.get("hero")
+        entry["part_kind"] = texture_budget.report_kind(sizes, entry.get("part_kinds", ())) if wanted else ""
+
+
 # Reads the occlusion, roughness and metallic maps of one material from its labelled image nodes (the
 # occlusion node has no link, so it is read from the node itself). Returns the paths of the files that exist by
 # channel and the value a channel without a map takes.
@@ -185,7 +217,7 @@ def source_size(entry):
 # that cannot be measured keeps the size it has. Without a cap nothing is made smaller. An ORM entry also keeps
 # the pixels of its separate maps, for the memory the report says packing saved.
 def entry_sizes(entry, budget):
-    cap = texture_budget.cap_for(entry["small"], budget)
+    cap = texture_budget.cap_for(entry["small"], budget, entry.get("part_cap"), entry.get("hero"))
     if entry.get("orm"):
         sizes = [texture_budget.image_size(path) for path in entry["sources"].values()]
         sizes = [size for size in sizes if size[0] and size[1]]
@@ -406,7 +438,8 @@ def finish_entry(job):
             image[ORM_OCCLUSION] = "occlusion" in entry["sources"]
     constant = (entry.get("lighter") or [None])[0] == "constant"
     return texture_budget.file_entry(entry["name"], size[0], size[1], source[0], source[1],
-                                     os.path.getsize(target), job["packed"], entry.get("source_pixels", 0), constant)
+                                     os.path.getsize(target), job["packed"], entry.get("source_pixels", 0), constant,
+                                     entry.get("part_kind", ""))
 
 
 # Writes one plan entry into the textures folder at once (start_entry, then its encoding, then finish_entry).
@@ -577,6 +610,7 @@ def run(ctx):
     shaping = ctx.params.get("shaping") or {}
     lighten = shaping.get("lighten", True) is not False
     plan, missing = plan_textures(ctx.state["materials"], prefix)
+    add_sheet_stems(ctx, plan)
     ctx.state["texture_missing"] = missing
     ctx.state["textures"] = []
     ctx.state["texture_files"] = []
@@ -587,8 +621,12 @@ def run(ctx):
               "unused": []}
     ctx.state["texture_weight"] = weight
     small = small_owners(ctx, budget.get("small_item_size", 0.5)) if budget else set()
+    sizes = (budget or {}).get("part_max_size") or {}
+    usage = owner_usage(ctx, budget.get("hero_materials")) if budget and (sizes or budget.get("hero_materials")) else None
     for entry in plan:
         entry["small"] = bool(entry["users"]) and all(owner in small for owner in entry["users"])
+        if usage is not None:
+            mark_usage(entry, usage, sizes)
     plan = texture_budget.merge_same_content(plan, texture_budget.content_key)
     if lighten:
         merged = merge_wanted(plan, content_only_key)
@@ -600,8 +638,12 @@ def run(ctx):
         added = plan_orm(ctx.state["materials"], plan, prefix)
         for entry in added:
             entry["small"] = all(owner in small for owner in entry["users"])
+            if usage is not None:
+                mark_usage(entry, usage, sizes)
         weight["orm"] = len(added)
         weight["extra_before"].extend(dropped_before(separate, plan, budget))
+    if budget and usage is not None:
+        mark_part_kinds(plan, budget)
     fit_names(plan, os.path.join(ctx.params["output_folder"], ctx.params["textures_folder"]))
     ctx.state["texture_plan"] = plan
     if not ctx.params["write"]:
@@ -616,6 +658,16 @@ def run(ctx):
     ctx.state["texture_files"] = sorted(files, key=lambda entry: entry["file"])
     if lighten:
         ctx.state["texture_names"] = alias_names(plan)
+
+
+# Adds to every plan entry that is a page of an atlas or trim sheet the stems the materials merged onto it wanted
+# (sheets.py), so the materials file finds the page for a material that no longer shows a picture of its own.
+def add_sheet_stems(ctx, plan):
+    pages = ctx.state.get("sheet_wanted") or {}
+    for entry in plan:
+        stems = pages.get(normal_path(entry["source"])) if entry.get("source") else None
+        if stems:
+            entry.setdefault("wanted", set()).update(stems)
 
 
 # Merges plan entries the way merge_same_content does and keeps the stems each merged entry wanted. Each key is

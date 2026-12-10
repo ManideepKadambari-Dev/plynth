@@ -1,8 +1,10 @@
+import json
+
 import bmesh
 import bpy
 import numpy as np
 
-from . import COLLISION_KIND
+from . import COLLISION_KIND, mesh_hash
 from . import shape_rules as rules
 from .. import scene
 
@@ -149,21 +151,92 @@ def cut_slots(obj, limit, namer):
 
 
 # Describes one mesh object for the output: its name, the slots it has, its triangles and whether a slot of it is
-# translucent.
-def mesh_summary(obj, translucent):
+# translucent. With covered, the names of the meshes that have collision meshes, it also gives what an engine needs to
+# tell meshes apart (Unreal 2.0): the hash of the mesh data, its slot names in slot order and its collision word, the one
+# a part model keeps in plynth_collision_kind or "ucx" for a mesh with collision meshes, else "none". A mesh of a
+# building with the inside apart also says its zone, "inside" or "outside".
+def mesh_summary(obj, translucent, covered=None):
     obj.data.calc_loop_triangles()
     slots = sorted({m.name for m in obj.data.materials if m is not None})
-    return {"name": obj.name, "slots": len(slots), "triangles": len(obj.data.loop_triangles),
-            "translucent": any(name in translucent for name in slots)}
+    found = {"name": obj.name, "slots": len(slots), "triangles": len(obj.data.loop_triangles),
+             "translucent": any(name in translucent for name in slots)}
+    if obj.get("plynth_zone") in ("inside", "outside"):
+        found["zone"] = obj["plynth_zone"]
+    if covered is not None:
+        found["hash"] = mesh_hash.object_hash(obj)
+        found["slot_names"] = [m.name if m is not None else "" for m in obj.data.materials]
+        found["collision"] = (obj.get("plynth_collision_kind") or "ucx") if obj.name in covered else "none"
+    return found
+
+
+# Returns the id of the floor an object belongs to: the floor a joined mesh was marked with, else the name of the
+# collection it was built in (a floor's id), or "" for an object that sits directly in the scene.
+def floor_of(obj):
+    marked = obj.get("plynth_floor")
+    if marked:
+        return str(marked)
+    for collection in obj.users_collection:
+        if collection != bpy.context.scene.collection:
+            return collection.name
+    return ""
+
+
+# Counts the triangles of the parts for each floor they belong to, as {floor id: triangles}.
+def floor_triangles(parts):
+    found = {}
+    for obj in parts:
+        obj.data.calc_loop_triangles()
+        floor = floor_of(obj)
+        found[floor] = found.get(floor, 0) + len(obj.data.loop_triangles)
+    return found
+
+
+# Marks a mesh made by joining the parts with the floor they are on: the floor itself when they are all on one,
+# else the triangles each floor gave it, as JSON text.
+def mark_floors(joined, counts):
+    if len(counts) == 1:
+        joined["plynth_floor"] = next(iter(counts))
+    elif counts:
+        joined["plynth_floor_triangles"] = json.dumps(counts, sort_keys=True)
+
+
+# Returns {floor id: triangles} for a mesh joined from several floors, scaled to the mesh's own triangles (a piece
+# cut from the joined mesh keeps the mark of the whole), or {} for a mesh of one floor.
+def floor_spread(obj, triangles):
+    text = obj.get("plynth_floor_triangles")
+    if not text:
+        return {}
+    counts = {floor: int(count) for floor, count in json.loads(text).items()}
+    total = sum(counts.values())
+    if total <= 0 or total == triangles:
+        return counts
+    scaled = {floor: int(round(count * triangles / total)) for floor, count in counts.items()}
+    biggest = max(scaled, key=lambda floor: scaled[floor])
+    scaled[biggest] += triangles - sum(scaled.values())
+    return {floor: count for floor, count in scaled.items() if count > 0}
+
+
+# Describes one mesh object for the performance report: its summary, the floor it belongs to ("" with
+# floor_triangles when it joins several floors) and the names of its material slots, so core can count draw calls
+# and the textures each floor needs. covered is as for mesh_summary.
+def performance_summary(obj, translucent, covered=None):
+    entry = mesh_summary(obj, translucent, covered)
+    spread = floor_spread(obj, entry["triangles"])
+    entry["floor"] = "" if spread else floor_of(obj)
+    if spread:
+        entry["floor_triangles"] = dict(sorted(spread.items()))
+    entry["materials"] = sorted({m.name for m in obj.data.materials if m is not None})
+    return entry
 
 
 # Describes the meshes among the named objects of one written file: returns (the slots over all of them, the list
-# of mesh summaries in the order the names have). Collision meshes and lights are left out.
-def file_summary(names, translucent):
+# of mesh summaries in the order the names have). Collision meshes and lights are left out. covered is as for
+# mesh_summary.
+def file_summary(names, translucent, covered=None):
     found = []
     for name in names:
         obj = bpy.data.objects.get(name)
         if obj is None or obj.type != "MESH" or obj.get("plynth_kind") == COLLISION_KIND:
             continue
-        found.append(mesh_summary(obj, translucent))
+        found.append(performance_summary(obj, translucent, covered))
     return sum(entry["slots"] for entry in found), found

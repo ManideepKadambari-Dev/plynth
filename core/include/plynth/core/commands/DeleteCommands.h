@@ -35,6 +35,8 @@ struct DeleteSet {
     std::vector<Id> bayWindows; // bay windows named in the list or on a removed wall (RemoveBayWindowCommand)
     std::vector<Id> voids;     // floor voids named in the list (RemoveFloorVoidCommand)
     std::vector<Id> fixtureSets; // ceiling fixture sets named in the list or in a removed room (RemoveFixtureSetCommand)
+    std::vector<Id> decals;    // decals named in the list or on a removed wall (RemoveDecalCommand)
+    std::vector<Id> shells;    // shells named in the list (RemoveShellCommand)
     std::vector<Id> flats;     // flats named in the list, removed (RemoveFlatCommand)
     std::vector<Id> flatsEdited; // flats that lose a removed room or front door and stay (SetFlatCommand)
 };

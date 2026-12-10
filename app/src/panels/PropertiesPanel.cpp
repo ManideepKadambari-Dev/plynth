@@ -25,6 +25,7 @@
 #include "panels/AwningGroup.h"
 #include "panels/BayWindowGroup.h"
 #include "panels/PergolaGroup.h"
+#include "panels/ShellGroup.h"
 #include "panels/SlatScreenGroup.h"
 #include "panels/ColumnGroup.h"
 #include "panels/SurfaceUvGroup.h"
@@ -36,6 +37,7 @@
 #include "panels/PartAssetGroup.h"
 #include "panels/SiteGroup.h"
 #include "panels/CurtainWallGroup.h"
+#include "panels/DecalGroup.h"
 #include "panels/FloorVoidGroup.h"
 #include "panels/RoofShapeGroup.h"
 #include "panels/WallFinishGroup.h"
@@ -51,6 +53,7 @@
 #include "tools/ToolController.h"
 #include "widgets/EmptyState.h"
 
+#include <plynth/core/PlanView.h>
 #include <plynth/core/Decks.h>
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/BuildProblem.h>
@@ -76,11 +79,14 @@
 #include <plynth/core/commands/FloorCommands.h>
 #include <plynth/core/commands/FinishCommands.h>
 #include <plynth/core/commands/GeneratorCommands.h>
+#include <plynth/core/Railings.h>
+#include <plynth/core/commands/ShapeCommands.h>
 #include <plynth/core/commands/GroundCommands.h>
 #include <plynth/core/commands/ItemCommands.h>
 #include <plynth/core/commands/LightCommands.h>
 #include <plynth/core/commands/LightStripCommands.h>
 #include <plynth/core/commands/MaterialCommands.h>
+#include <plynth/core/commands/ShapeCommands.h>
 #include <plynth/core/commands/OpeningCommands.h>
 #include <plynth/core/commands/PointCommands.h>
 #include <plynth/core/commands/RoofCommands.h>
@@ -203,6 +209,7 @@ constexpr int kPergolaPage = 22;
 constexpr int kBayWindowPage = 23;
 constexpr int kFloorVoidPage = 24;
 constexpr int kFixtureSetPage = 25;
+constexpr int kShellPage = 26;
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -263,10 +270,12 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     buildBayWindowPage();
     buildFloorVoidPage();
     buildFixtureSetPage();
+    buildShellPage();
     // Built last so the pages above keep their numbers.
     buildFloorPage();
     buildEmptyPage();
     buildWallToolPage();
+    buildFurnitureToolPage();
     // Only the shown page scrolls. The Delete button stays below it, always in view. The page shows the
     // inspector's own fill through it.
     scroll_ = new QScrollArea(this);
@@ -309,6 +318,7 @@ PropertiesPanel::PropertiesPanel(plynth::Document& document, Selection& selectio
     connect(&controller_, &ToolController::activeChanged, this, &PropertiesPanel::refresh);
     connect(&controller_.detection(), &DetectionSession::changed, this, &PropertiesPanel::refresh);
     connect(&controller_, &ToolController::openingSettingsChanged, this, &PropertiesPanel::refresh);
+    connect(&controller_, &ToolController::furnitureMountChanged, this, &PropertiesPanel::refresh);
     if (controller_.library() != nullptr) {
         connect(controller_.library(), &LibraryHost::materialsChanged, this, &PropertiesPanel::refresh);
         connect(controller_.library(), &LibraryHost::libraryChanged, this, &PropertiesPanel::refresh);
@@ -574,6 +584,31 @@ void PropertiesPanel::buildEmptyPage()
     emptyPage_ = pages_->count() - 1;
 }
 
+// The page of the Selection view while the Furniture tool is in use and nothing is selected: what a click places.
+void PropertiesPanel::buildFurnitureToolPage()
+{
+    const Theme& t = Theme::instance();
+    QGridLayout* grid = nullptr;
+    QWidget* page = makePage(&grid);
+    furnitureToolPage_ = pages_->count() - 1;
+    furnitureMode_ = addComboRow(grid, tr("Place on"), tr("Where a click puts the item you pick"));
+    furnitureMode_->addItem(tr("Floor"), static_cast<int>(plynth::ItemMountKind::None));
+    furnitureMode_->addItem(tr("Wall"), static_cast<int>(plynth::ItemMountKind::Wall));
+    furnitureMode_->addItem(tr("Ceiling"), static_cast<int>(plynth::ItemMountKind::Ceiling));
+    auto* note = new QLabel(tr("Floor: stands where you click. Wall: hangs flat on the wall face nearest the click. "
+                               "Ceiling: hangs from the ceiling of the room under the click. Alt picks the wall for one "
+                               "click, Alt and Shift the ceiling."),
+                            page);
+    t.setText(note, TextRole::Small);
+    note->setWordWrap(true);
+    t.setRole(note, Role::Hint);
+    grid->addWidget(note, grid->rowCount(), 0, 1, 2);
+    connect(furnitureMode_, &QComboBox::activated, this, [this](int index) {
+        if (!refreshing_)
+            controller_.setFurnitureMount(static_cast<plynth::ItemMountKind>(furnitureMode_->itemData(index).toInt()));
+    });
+}
+
 // The page of the Selection view while the Wall tool is in use and nothing is selected: the thickness of new walls.
 void PropertiesPanel::buildWallToolPage()
 {
@@ -654,6 +689,19 @@ void PropertiesPanel::buildFloorSection(QGridLayout* grid)
         if (refreshing_ || floor == nullptr)
             return;
         if (!controller_.run(std::make_unique<plynth::SetSlabThicknessCommand>(floor->id, value, focusKey_)).ok())
+            refresh();
+    });
+
+    stepsAtDoors_ = new QCheckBox(tr("Steps at doors"), grid->parentWidget());
+    t.setText(stepsAtDoors_, TextRole::Body);
+    stepsAtDoors_->setToolTip(tr("Build steps at a door between two rooms that stand at different levels. Off leaves the drop."));
+    grid->addWidget(stepsAtDoors_, grid->rowCount(), 1);
+    editors_.push_back(stepsAtDoors_);
+    connect(stepsAtDoors_, &QCheckBox::clicked, this, [this](bool on) {
+        const plynth::Floor* floor = controller_.floor();
+        if (refreshing_ || floor == nullptr)
+            return;
+        if (!controller_.run(std::make_unique<plynth::SetFloorStepsAtDoorsCommand>(floor->id, on)).ok())
             refresh();
     });
 
@@ -1549,6 +1597,22 @@ void PropertiesPanel::buildWallPage()
         if (selection_.kind() == SelectionKind::Wall)
             controller_.run(std::make_unique<plynth::SetWallBulgeCommand>(selection_.id().toStdString(), 0.0));
     });
+    wallLean_ = addKeyedSpinRow(grid, tr("Lean"), -plynth::kMaxWallLean, plynth::kMaxWallLean, 0.5,
+                                tr("Tips the wall sideways, in degrees. Positive tips the top toward the right side of the wall's direction, negative toward the left. 0 is upright."));
+    wallBatter_ = addKeyedSpinRow(grid, tr("Batter"), -plynth::kMaxWallBatter, plynth::kMaxWallBatter, 0.01,
+                                  tr("Pulls the top of both faces in by this many metres, so the wall is narrower at the top. Negative flares it. The top keeps at least 0.05 m."));
+    wallLean_->setKeyboardTracking(false);
+    wallBatter_->setKeyboardTracking(false);
+    const auto setSlope = [this]() {
+        if (refreshing_ || selection_.kind() != SelectionKind::Wall)
+            return;
+        if (!controller_.run(std::make_unique<plynth::SetWallLeanCommand>(selection_.id().toStdString(),
+                                                                          wallLean_->value(), wallBatter_->value()))
+                 .ok())
+            refresh();
+    };
+    connect(wallLean_, &QDoubleSpinBox::valueChanged, this, setSlope);
+    connect(wallBatter_, &QDoubleSpinBox::valueChanged, this, setSlope);
     wallOwnHeight_ = new QCheckBox(tr("Own height"), grid->parentWidget());
     Theme::instance().setText(wallOwnHeight_, TextRole::Body);
     wallOwnHeight_->setStyle(Theme::instance().controlStyle());
@@ -1652,6 +1716,9 @@ void PropertiesPanel::buildWallPage()
 
     wallUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Wall, this);
     editors_.insert(editors_.end(), wallUvGroup_->editors().begin(), wallUvGroup_->editors().end());
+
+    wallDecalGroup_ = new DecalGroup(document_, controller_, selection_, grid, DecalGroup::Mode::Wall, this);
+    editors_.insert(editors_.end(), wallDecalGroup_->editors().begin(), wallDecalGroup_->editors().end());
 }
 
 // The page for a selected cladding zone.
@@ -1710,6 +1777,63 @@ void PropertiesPanel::buildRoomPage()
             editors_.push_back(flatsGroup_->editors()[i]);
     }
 
+    roomLevel_ = addSpinRow(grid, tr("Level"), -plynth::kMaxLevelOffset, plynth::kMaxLevelOffset, 0.05,
+                            tr("How far this room's floor stands above (positive) or below (negative) the floor's level. Its walls, "
+                               "ceiling and doors follow. A room on an upper floor cannot go below the floor's level."));
+    connect(roomLevel_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        if (refreshing_ || selection_.kind() != SelectionKind::Room)
+            return;
+        if (!controller_.run(std::make_unique<plynth::SetRoomLevelCommand>(selection_.id().toStdString(), value)).ok())
+            refresh();
+    });
+    roomOwnCeiling_ = new QCheckBox(tr("Own ceiling height"), grid->parentWidget());
+    t.setText(roomOwnCeiling_, TextRole::Body);
+    roomOwnCeiling_->setToolTip(tr("Give this room a ceiling height of its own instead of the floor's. Above the floor's "
+                                   "ceiling height, up to the ceiling of the floor above, the room is double height and the "
+                                   "floor above is cut away over it. Without a floor above, a ceiling stops at the floor's "
+                                   "ceiling height."));
+    grid->addWidget(roomOwnCeiling_, grid->rowCount(), 1);
+    editors_.push_back(roomOwnCeiling_);
+    roomCeiling_ = addSpinRow(grid, tr("Ceiling"), 0.5, 100.0, 0.05,
+                              tr("Height from this room's floor to its ceiling"));
+    connect(roomOwnCeiling_, &QCheckBox::clicked, this, [this](bool on) {
+        if (refreshing_ || selection_.kind() != SelectionKind::Room)
+            return;
+        const plynth::Floor* floor = controller_.floor();
+        const double height = on && floor != nullptr ? floor->ceilingHeight : 0.0;
+        const std::optional<double> value = on ? std::optional<double>(height) : std::nullopt;
+        if (!controller_.run(std::make_unique<plynth::SetRoomCeilingCommand>(selection_.id().toStdString(), value)).ok())
+            refresh();
+    });
+    connect(roomCeiling_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        if (refreshing_ || selection_.kind() != SelectionKind::Room || !roomOwnCeiling_->isChecked())
+            return;
+        if (!controller_.run(std::make_unique<plynth::SetRoomCeilingCommand>(selection_.id().toStdString(), value)).ok())
+            refresh();
+    });
+
+    roomGallery_ = new QCheckBox(tr("Gallery railing"), grid->parentWidget());
+    t.setText(roomGallery_, TextRole::Body);
+    roomGallery_->setToolTip(tr("For a double height room: a guard rail on the floor above, along the free edges of the "
+                                "opening. It never runs along a wall."));
+    grid->addWidget(roomGallery_, grid->rowCount(), 1);
+    editors_.push_back(roomGallery_);
+    roomGalleryStyle_ = addComboRow(grid, tr("Rail style"), tr("The railing style of the gallery railing."));
+    for (const plynth::RailingStyle* style : plynth::allRailingStyles())
+        roomGalleryStyle_->addItem(fromCore(std::string(style->name())), fromCore(std::string(style->id())));
+    // Sets the rail from the two controls: a glass rail is the default, so it is saved as no style.
+    const auto setGallery = [this]() {
+        if (refreshing_ || selection_.kind() != SelectionKind::Room)
+            return;
+        const std::string style = roomGalleryStyle_->currentData().toString().toStdString();
+        const std::optional<std::string> value = style == "glass" ? std::nullopt : std::optional<std::string>(style);
+        if (!controller_.run(std::make_unique<plynth::SetRoomGalleryCommand>(selection_.id().toStdString(),
+                                                                              roomGallery_->isChecked(), value)).ok())
+            refresh();
+    };
+    connect(roomGallery_, &QCheckBox::clicked, this, [setGallery](bool) { setGallery(); });
+    connect(roomGalleryStyle_, &QComboBox::activated, this, [setGallery](int) { setGallery(); });
+
     roomDressing_ = new QCheckBox(tr("Set dressing"), grid->parentWidget());
     t.setText(roomDressing_, TextRole::Body);
     roomDressing_->setToolTip(tr("Let the build add small props to this room: books on shelves, things on tables and "
@@ -1745,6 +1869,9 @@ void PropertiesPanel::buildRoomPage()
 
     roomUvGroup_ = new SurfaceUvGroup(document_, controller_, selection_, grid, SurfaceUvGroup::Part::Room, this);
     editors_.insert(editors_.end(), roomUvGroup_->editors().begin(), roomUvGroup_->editors().end());
+
+    roomDecalGroup_ = new DecalGroup(document_, controller_, selection_, grid, DecalGroup::Mode::Room, this);
+    editors_.insert(editors_.end(), roomDecalGroup_->editors().begin(), roomDecalGroup_->editors().end());
 
     interiorGroup_ = new InteriorGroup(document_, controller_, selection_, grid, InteriorGroup::Part::Room, materialHooks(), this);
     editors_.insert(editors_.end(), interiorGroup_->editors().begin(), interiorGroup_->editors().end());
@@ -1972,6 +2099,22 @@ void PropertiesPanel::refreshRoom()
     {
         const QSignalBlocker blocker(roomDressing_);
         roomDressing_->setChecked(room->dressing);
+    }
+    setSpin(roomLevel_, room->levelOffset);
+    {
+        const QSignalBlocker blocker(roomOwnCeiling_);
+        roomOwnCeiling_->setChecked(room->ceilingHeight.has_value());
+    }
+    roomCeiling_->setEnabled(room->ceilingHeight.has_value());
+    setSpin(roomCeiling_, room->ceilingHeight.value_or(floor->ceilingHeight));
+    {
+        const QSignalBlocker boxBlocker(roomGallery_);
+        const QSignalBlocker styleBlocker(roomGalleryStyle_);
+        roomGallery_->setChecked(room->galleryRailing);
+        int at = roomGalleryStyle_->findData(fromCore(room->galleryRailingStyle.value_or("glass")));
+        if (at < 0)
+            at = roomGalleryStyle_->findData(QStringLiteral("glass"));
+        roomGalleryStyle_->setCurrentIndex(std::max(at, 0));
     }
     flatsGroup_->refreshRoom(*floor, *room);
     refreshMaterialRows(kRoomPage);
@@ -2374,11 +2517,13 @@ void PropertiesPanel::refresh()
         curtainWallGroup_->refresh();
         wallFinishGroup_->refresh();
         wallUvGroup_->refresh();
+        wallDecalGroup_->refresh();
         break;
     case SelectionKind::Room:
         page = kRoomPage;
         refreshRoom();
         roomUvGroup_->refresh();
+        roomDecalGroup_->refresh();
         interiorGroup_->refresh();
         falseCeilingAssets_->refresh();
         break;
@@ -2457,6 +2602,10 @@ void PropertiesPanel::refresh()
         fixtureSetGroup_->refresh();
         fixtureAssets_->refresh();
         break;
+    case SelectionKind::Shell:
+        page = kShellPage;
+        shellGroup_->refresh();
+        break;
     case SelectionKind::Dormer:
         page = kDormerPage;
         refreshDormer();
@@ -2482,6 +2631,7 @@ void PropertiesPanel::refresh()
     // A new pick on the plan, or a tool with its own settings, turns the panel to the Selection view. A light well
     // has its rows on the Floor page.
     const bool wallTool = controller_.active() == ToolId::Wall && selection_.isEmpty();
+    const bool furnitureTool = controller_.active() == ToolId::Furniture && selection_.isEmpty();
     const QString followKey = QString::number(static_cast<int>(selection_.kind())) + QLatin1Char(':') + selection_.id() +
                               QLatin1Char(':') + QString::number(static_cast<int>(controller_.active()));
     bool viewMoved = false;
@@ -2490,7 +2640,7 @@ void PropertiesPanel::refresh()
         std::optional<View> follow;
         if (selection_.kind() == SelectionKind::LightWell)
             follow = View::Floor;
-        else if (page != kNothingPage || wallTool)
+        else if (page != kNothingPage || wallTool || furnitureTool)
             follow = View::Selection;
         if (follow && *follow != view_) {
             view_ = *follow;
@@ -2500,7 +2650,7 @@ void PropertiesPanel::refresh()
     switch (view_) {
     case View::Selection:
         if (page == kNothingPage)
-            page = wallTool ? wallToolPage_ : emptyPage_;
+            page = wallTool ? wallToolPage_ : furnitureTool ? furnitureToolPage_ : emptyPage_;
         break;
     case View::Project:
         page = kNothingPage;
@@ -2511,6 +2661,8 @@ void PropertiesPanel::refresh()
     }
     if (page == kNothingPage || page == floorPage_ || page == wallToolPage_)
         refreshNothing();
+    if (page == furnitureToolPage_)
+        furnitureMode_->setCurrentIndex(std::max(0, furnitureMode_->findData(static_cast<int>(controller_.furnitureMount()))));
 
     pages_->setCurrentIndex(page);
     pages_->updateGeometry();
@@ -2556,6 +2708,8 @@ void PropertiesPanel::updateHeader(int page)
             title = fromCore(floor->name);
             id = fromCore(floor->id);
         }
+    } else if (page == furnitureToolPage_) {
+        title = tr("Place furniture");
     } else if (page == wallToolPage_) {
         title = tr("New walls");
     } else if (page == kDetectPage) {
@@ -2571,7 +2725,7 @@ void PropertiesPanel::updateHeader(int page)
             {kDormerPage, "Dormer"},        {kSitePage, "Site element"},   {kCladdingPage, "Cladding"},
             {kSlatScreenPage, "Slat screen"}, {kColumnPage, "Column"},     {kAwningPage, "Awning"},
             {kBandPage, "Band"},            {kPergolaPage, "Pergola"},     {kBayWindowPage, "Bay window"},
-            {kFloorVoidPage, "Floor void"}, {kFixtureSetPage, "Fixture set"},
+            {kFloorVoidPage, "Floor void"}, {kFixtureSetPage, "Fixture set"}, {kShellPage, "Shell"},
         };
         for (const auto& [index, name] : names)
             if (index == page)
@@ -2646,7 +2800,10 @@ void PropertiesPanel::refreshNothing()
         scaleHint_->setText(QString());
     } else {
         scaleValue_->setText(tr("Not set"));
-        scaleHint_->setText(tr("Use the Scale tool (S)"));
+        scaleHint_->setText(plynth::viewPixelsPerMetre(plan).has_value()
+                                ? tr("No plan image. The plan is drawn at %1 px per m.")
+                                      .arg(plynth::kBlankSheetPixelsPerMetre, 0, 'f', 0)
+                                : tr("Use the Scale tool (S)"));
     }
     scaleHint_->setVisible(!scaleHint_->text().isEmpty());
     setSpin(gridSpin_, document_.project().settings.gridSize);
@@ -2672,6 +2829,10 @@ void PropertiesPanel::refreshNothing()
     }
     setSpin(ceilingSpin_, floor ? floor->ceilingHeight : 0.0);
     setSpin(slabSpin_, floor ? floor->slabThickness : plynth::kDefaultSlabThickness);
+    {
+        const QSignalBlocker blocker(stepsAtDoors_);
+        stepsAtDoors_->setChecked(floor ? floor->stepsAtDoors : true);
+    }
     setSpin(offsetX_, floor ? floor->imageOffset.x : 0.0);
     setSpin(offsetY_, floor ? floor->imageOffset.y : 0.0);
     if (floor != nullptr && !floorName_->hasFocus())
@@ -2770,6 +2931,8 @@ void PropertiesPanel::refreshWall()
     wallLength_->setText(tr("%1 m").arg(plynth::wallLength(*floor, *wall), 0, 'f', 3));
     setSpin(wallThickness_, wall->thickness);
     setSpin(wallBend_, wall->bulge);
+    setSpin(wallLean_, wall->lean);
+    setSpin(wallBatter_, wall->batter);
     {
         const bool before = wallOwnHeight_->blockSignals(true);
         wallOwnHeight_->setChecked(wall->height.has_value());
@@ -3232,6 +3395,24 @@ void PropertiesPanel::buildLightPage()
     lightY_ = addKeyedSpinRow(grid, tr("Y"), -10000.0, 10000.0, 0.05, tr("Place of the light down the plan"));
     lightRoom_ = addLabelRow(grid, tr("Room"));
     lightRoom_->setToolTip(tr("The room the light is in. A light outside every room still builds."));
+    lightAsset_ = addLabelRow(grid, tr("Lamp asset"));
+    lightAsset_->setToolTip(tr("The lamp asset that stands in for this marker. Its bulb is at the marker, and the light keeps "
+                               "its power and colour"));
+    lightSwap_ = new QPushButton(tr("Swap for lamp asset..."), grid->parentWidget());
+    lightSwap_->setToolTip(tr("Pick a lamp asset from the library. Only the mesh changes: the light stays where it is"));
+    lightPlain_ = new QPushButton(tr("Use the plain light"), grid->parentWidget());
+    lightPlain_->setToolTip(tr("Go back to the Plynth light with no lamp mesh"));
+    grid->addWidget(lightSwap_, grid->rowCount(), 0, 1, 2);
+    grid->addWidget(lightPlain_, grid->rowCount(), 0, 1, 2);
+    editors_.push_back(lightSwap_);
+    editors_.push_back(lightPlain_);
+    connect(lightSwap_, &QPushButton::clicked, this, &PropertiesPanel::swapLightAsset);
+    connect(lightPlain_, &QPushButton::clicked, this, [this]() {
+        const plynth::Floor* floor = controller_.floor();
+        const plynth::LightMarker* light = floor ? plynth::findLight(*floor, selection_.id().toStdString()) : nullptr;
+        if (light != nullptr && light->asset.has_value())
+            runItemCommand(std::make_unique<plynth::SetLightAssetCommand>(light->id, std::nullopt));
+    });
 
     connect(lightKind_, &QComboBox::activated, this, [this]() { editLight(false); });
     connect(lightHeight_, &QDoubleSpinBox::valueChanged, this, [this]() { editLight(false); });
@@ -3329,6 +3510,31 @@ void PropertiesPanel::refreshLight()
                     room += QStringLiteral(" (%1)").arg(QString::fromUtf8(type->name.data(), static_cast<qsizetype>(type->name.size())));
     }
     lightRoom_->setText(room);
+    lightAsset_->setText(light->asset.has_value() ? fromCore(*light->asset) : tr("None"));
+    lightPlain_->setVisible(light->asset.has_value());
+}
+
+// Picks a lamp asset for the selected light marker and swaps it in. The check that the asset is in the library is the
+// picker's own: it lists only what the library has.
+void PropertiesPanel::swapLightAsset()
+{
+    const plynth::Floor* floor = controller_.floor();
+    if (floor == nullptr || selection_.kind() != SelectionKind::Light || controller_.catalog() == nullptr)
+        return;
+    const plynth::LightMarker* light = plynth::findLight(*floor, selection_.id().toStdString());
+    if (light == nullptr)
+        return;
+    PlanCanvas& canvas = controller_.canvas();
+    const QPoint button = canvas.mapFromGlobal(lightSwap_->mapToGlobal(QPoint(0, lightSwap_->height() / 2)));
+    const plynth::Id lightId = light->id;
+    controller_.pickAsset(&canvas, QPoint(canvas.width() - 4, button.y()), QString(), [this, lightId](const QString& assetId) {
+        plynth::AssetCatalog* catalog = controller_.catalog();
+        if (catalog == nullptr || !catalog->asset(assetId.toStdString()).has_value()) {
+            controller_.showMessage(tr("The asset %1 is not in the library.").arg(assetId));
+            return;
+        }
+        runItemCommand(std::make_unique<plynth::SetLightAssetCommand>(lightId, assetId.toStdString()));
+    });
 }
 
 // The Light strip group: id, kind, height, power, the total it draws, its color, its line or stair, and its problem.
@@ -3559,6 +3765,17 @@ void PropertiesPanel::buildFixtureSetPage()
         editors_.push_back(editor);
     fixtureAssets_ = new PartAssetGroup(document_, controller_, grid, materialHooks(),
                                         [this]() { return selectedPartId(SelectionKind::FixtureSet); }, this);
+}
+
+// The page for a selected shell building: the Shell group with its type, size, material and openings. A shell has no
+// asset swap, since it is part of the building's shell.
+void PropertiesPanel::buildShellPage()
+{
+    QGridLayout* grid = nullptr;
+    makePage(&grid);
+    shellGroup_ = new ShellGroup(document_, controller_, selection_, grid, materialHooks(), this);
+    for (QWidget* editor : shellGroup_->editors())
+        editors_.push_back(editor);
 }
 
 // The page for a selected band or cornice: the Facade trim group with the list of bands and the fields of the picked one.
@@ -3849,6 +4066,10 @@ void PropertiesPanel::buildItemPage()
     itemZ_ = addKeyedSpinRow(grid, tr("Bottom height"), 0.0, 100.0, 0.05, tr("Height of the bottom of the item above the floor"));
     itemCentre_ = addKeyedSpinRow(grid, tr("Centre height"), 0.0, 100.0, 0.05,
                                   tr("Height of the middle of the item above the floor"));
+    itemTiltX_ = addKeyedSpinRow(grid, tr("Tilt forward"), -plynth::kItemTiltLimit, plynth::kItemTiltLimit, plynth::kItemTiltStep,
+                                 tr("Lean about the item's left to right axis, in degrees. Positive tips the top forward"));
+    itemTiltY_ = addKeyedSpinRow(grid, tr("Tilt right"), -plynth::kItemTiltLimit, plynth::kItemTiltLimit, plynth::kItemTiltStep,
+                                 tr("Lean about the item's front to back axis, in degrees. Positive tips the top to the right"));
     itemRoom_ = addLabelRow(grid, tr("Room"), false);
     itemRoom_->setToolTip(tr("The room the item stands in"));
     itemWall_ = addLabelRow(grid, tr("Wall"));
@@ -3873,6 +4094,20 @@ void PropertiesPanel::buildItemPage()
     grid->addWidget(wallButtons, grid->rowCount(), 0, 1, 2);
     editors_.push_back(itemMount_);
     editors_.push_back(itemTakeOff_);
+
+    auto* ceilingButtons = new QWidget(page);
+    auto* ceilingBox = new QHBoxLayout(ceilingButtons);
+    ceilingBox->setContentsMargins(0, 0, 0, 0);
+    ceilingBox->setSpacing(t.unit() * 2);
+    itemMountCeiling_ = new QPushButton(tr("Mount on ceiling"), ceilingButtons);
+    itemMountCeiling_->setToolTip(tr("Hang the item from the ceiling of its room. Its height then follows the ceiling"));
+    itemTakeOffCeiling_ = new QPushButton(tr("Take off ceiling"), ceilingButtons);
+    itemTakeOffCeiling_->setToolTip(tr("Take the item off the ceiling. It stays where it is"));
+    ceilingBox->addWidget(itemMountCeiling_);
+    ceilingBox->addWidget(itemTakeOffCeiling_);
+    grid->addWidget(ceilingButtons, grid->rowCount(), 0, 1, 2);
+    editors_.push_back(itemMountCeiling_);
+    editors_.push_back(itemTakeOffCeiling_);
 
     itemSwap_ = new QPushButton(tr("Swap asset..."), page);
     itemSwap_->setToolTip(tr("Pick another asset for this item. It keeps its place"));
@@ -3955,6 +4190,20 @@ void PropertiesPanel::buildItemPage()
             return;
         runItemCommand(std::make_unique<plynth::SetItemOnCommand>(item->id, std::nullopt));
     });
+    connect(itemTiltX_, &QDoubleSpinBox::valueChanged, this, [this, currentItem](double value) {
+        const plynth::Item* item = currentItem();
+        if (refreshing_ || item == nullptr)
+            return;
+        runItemCommand(std::make_unique<plynth::SetItemTiltCommand>(item->id, value, item->tiltY, focusKey_));
+    });
+    connect(itemTiltY_, &QDoubleSpinBox::valueChanged, this, [this, currentItem](double value) {
+        const plynth::Item* item = currentItem();
+        if (refreshing_ || item == nullptr)
+            return;
+        runItemCommand(std::make_unique<plynth::SetItemTiltCommand>(item->id, item->tiltX, value, focusKey_));
+    });
+    connect(itemMountCeiling_, &QPushButton::clicked, this, &PropertiesPanel::mountItemOnCeiling);
+    connect(itemTakeOffCeiling_, &QPushButton::clicked, this, &PropertiesPanel::takeOffCeiling);
     connect(itemTakeOff_, &QPushButton::clicked, this, &PropertiesPanel::takeOffItem);
     connect(itemMount_, &QPushButton::clicked, this, &PropertiesPanel::mountItem);
     connect(itemSwap_, &QPushButton::clicked, this, &PropertiesPanel::swapItemAsset);
@@ -3983,6 +4232,28 @@ void PropertiesPanel::mountItem()
         return;
     }
     runItemCommand(std::make_unique<plynth::SetItemWallCommand>(item->id, wall));
+}
+
+// Hangs the selected item from the ceiling of its room.
+void PropertiesPanel::mountItemOnCeiling()
+{
+    const plynth::Floor* floor = controller_.floor();
+    const plynth::Item* item = floor && selection_.kind() == SelectionKind::Item
+                                   ? plynth::findItem(*floor, selection_.id().toStdString())
+                                   : nullptr;
+    if (item != nullptr)
+        runItemCommand(std::make_unique<plynth::SetItemCeilingCommand>(item->id, true));
+}
+
+// Takes the selected item off the ceiling.
+void PropertiesPanel::takeOffCeiling()
+{
+    const plynth::Floor* floor = controller_.floor();
+    const plynth::Item* item = floor && selection_.kind() == SelectionKind::Item
+                                   ? plynth::findItem(*floor, selection_.id().toStdString())
+                                   : nullptr;
+    if (item != nullptr)
+        runItemCommand(std::make_unique<plynth::SetItemCeilingCommand>(item->id, false));
 }
 
 // Takes the selected item off its wall.
@@ -4141,6 +4412,10 @@ void PropertiesPanel::refreshItem()
     setSpin(itemZ_, item->z);
     itemCentre_->setMinimum(item->size.height / 2.0);
     setSpin(itemCentre_, plynth::itemCentreHeight(*item));
+    setSpin(itemTiltX_, item->tiltX);
+    setSpin(itemTiltY_, item->tiltY);
+    itemZ_->setReadOnly(item->onCeiling);
+    itemCentre_->setReadOnly(item->onCeiling);
 
     QString roomText = tr("None");
     if (item->room.has_value()) {
@@ -4163,7 +4438,9 @@ void PropertiesPanel::refreshItem()
         widget->setVisible(!onWall);
     for (QWidget* widget : wallOnly_)
         widget->setVisible(onWall);
-    itemMount_->setVisible(!onWall);
+    itemMount_->setVisible(!onWall && !item->onCeiling);
+    itemMountCeiling_->setVisible(!onWall && !item->onCeiling);
+    itemTakeOffCeiling_->setVisible(item->onCeiling);
     itemOn_->setVisible(!onWall);
     itemToFloor_->setVisible(!onWall && item->on.has_value());
     // The rows of a wall item and the labels of the hidden rows follow their editors.

@@ -1,15 +1,23 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:plynth:schema:link-report:1",
-  "title": "Plynth engine link report, version 1",
-  "description": "build/links/<link>/link_report.json and the result of plynth link <link> send (core/include/plynth/core/EngineLink.h). Paths are absolute, UTF-8, forward slashes.",
+  "$id": "urn:plynth:schema:link-report:2",
+  "title": "Plynth engine link report, version 2",
+  "description": "build/links/<link>/link_report.json and the result of plynth link <link> send (core/include/plynth/core/EngineLink.h). Paths are absolute, UTF-8, forward slashes. Version 2 adds blueprint, changed_meshes, unchanged_meshes, removed, old_actors_elsewhere and used_elsewhere; version 1 reports (link-report.v1.schema.json) still read.",
   "type": "object",
   "required": ["format", "version", "link", "job_id", "status", "started_at", "elapsed_ms", "skipped", "skipped_reason", "target", "content_path", "pack_materials", "grouped", "export", "assets", "actors", "report_file", "log_file"],
   "additionalProperties": false,
+  "definitions": {
+    "changeCount": {
+      "type": "object",
+      "required": ["changed", "unchanged"],
+      "additionalProperties": false,
+      "properties": { "changed": { "type": "integer", "minimum": 0 }, "unchanged": { "type": "integer", "minimum": 0 } }
+    }
+  },
   "properties": {
     "budget_line": { "description": "One plain line on the game budget of the export, added to the answer of plynth link <link> send, not saved in the report file.", "type": ["string", "null"] },
     "format": { "const": "plynth-link-report" },
-    "version": { "const": 1 },
+    "version": { "const": 2 },
     "link": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
     "job_id": { "type": "string" },
     "status": {
@@ -44,10 +52,42 @@
     "pack_materials": { "type": "boolean" },
     "grouped": { "type": "boolean" },
     "parts": { "description": "Issue 169: what this run delivered, shell and parts. Written only when something was.", "type": "array", "minItems": 1, "items": { "enum": ["shell", "parts"] } },
+    "blueprint": { "description": "Unreal 2.0: the Blueprint of the building in the editor, for example /Game/Plynth/My_Flat/BP_My_Flat. Written only when the run made or updated one.", "type": "string", "minLength": 1 },
+    "changed_meshes": { "description": "Meshes imported because they changed. Written only when above 0.", "type": "integer", "minimum": 1 },
+    "unchanged_meshes": { "description": "Meshes left as they were. Written only when above 0.", "type": "integer", "minimum": 1 },
+    "removed": { "description": "The run was a remove and took the building out of the editor. Written only when true.", "const": true },
+    "old_actors_elsewhere": { "description": "Levels that are not open and still hold actors of an older send, so the user can open and sync them. Written only when there are some.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+    "used_elsewhere": { "description": "Issue 242, after a remove: the levels and assets in the editor that still use the building, so it and what it needs were kept. Written only when there are some.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
     "library_made": { "description": "Issue 168: cached library exports made by this run. Written only when above 0.", "type": "integer", "minimum": 1 },
     "library_reused": { "description": "Issue 168: cached library exports taken from the cache. Written only when above 0.", "type": "integer", "minimum": 1 },
+    "shader_permutations": { "description": "Issue 254: the different switch and override combinations of the master the material instances of this send use, which is the number of shader permutations. Written only when above 0.", "type": "integer", "minimum": 1 },
     "notes": { "description": "Issue 189: engine limits said once per send, never as warnings. Written only when there are some.", "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
     "material_not_exact": { "description": "Issue 167: materials the engine could not show exactly, with the neutral feature names left out. Written only when there are some.", "type": "array", "minItems": 1, "items": { "type": "object", "required": ["material", "features"], "additionalProperties": false, "properties": { "material": { "type": "string" }, "features": { "type": "array", "items": { "type": "string" } } } } },
+    "sync": {
+      "description": "Issue 241: what core found changed against the last good send, before the editor ran. everything is true when there was no usable record. Written when the run reached the editor.",
+      "type": "object",
+      "required": ["everything", "meshes", "materials", "textures"],
+      "additionalProperties": false,
+      "properties": {
+        "everything": { "type": "boolean" },
+        "meshes": { "$ref": "#/definitions/changeCount" },
+        "materials": { "$ref": "#/definitions/changeCount" },
+        "textures": { "$ref": "#/definitions/changeCount" }
+      }
+    },
+    "timing": {
+      "description": "Issue 241: where the time of the run went, in milliseconds. export_ms is the whole prepare step, worker_ms the Blender worker inside it (0 when the last export was kept), library_ms the shared library step, editor_ms what the editor script reports for its own work, deliver_ms the whole delivery. Written when the run reached the delivery.",
+      "type": "object",
+      "required": ["export_ms", "worker_ms", "library_ms", "editor_ms", "deliver_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "export_ms": { "type": "integer", "minimum": 0 },
+        "worker_ms": { "type": "integer", "minimum": 0 },
+        "library_ms": { "type": "integer", "minimum": 0 },
+        "editor_ms": { "type": "integer", "minimum": 0 },
+        "deliver_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
     "export": { "description": "The prepare step's report, in the form of export-report.schema.json, or null when it did not run.", "oneOf": [ { "type": "object" }, { "type": "null" } ] },
     "assets": { "type": "array", "items": { "type": "object", "required": ["path", "kind", "action"], "properties": { "path": { "type": "string" }, "kind": { "type": "string" }, "action": { "type": "string" } } } },
     "actors": { "type": "array", "items": { "type": "object", "required": ["label", "asset", "action"], "properties": { "label": { "type": "string" }, "asset": { "type": "string" }, "action": { "type": "string" } } } },

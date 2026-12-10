@@ -59,25 +59,44 @@ def run(ctx):
             count(ctx, "lights", floor=floor["id"])
 
 
-# Makes a spot light, such as a downlight of a ceiling fixture: a spot lamp at its position shining the way it
-# faces, its cone as wide as its angle. A spot lamp shines along its own minus Z.
+# Makes a spot light, such as a downlight of a ceiling fixture or the light of a lamp asset: by its type a spot lamp at
+# its position shining the way it faces, its cone as wide as its angle (the default), a point lamp, or a rectangle area
+# lamp of the given width and height shining the way it faces. A spot or area lamp shines along its own minus Z.
 def spot_light(light, name):
+    kind = light.get("type", "spot")
+    position = Vector(tuple(float(c) for c in light["position"]))
+    if kind == "point":
+        data = bpy.data.lights.new(name, "POINT")
+        data.energy = float(light["power"])
+        data.color = tuple(float(c) for c in light["colour"])
+        obj = bpy.data.objects.new(name, data)
+        obj.location = position
+        obj["plynth_id"] = light["id"]
+        obj["plynth_kind"] = "light"
+        obj["plynth_light"] = "point"
+        return obj
     facing = Vector(tuple(float(c) for c in light["facing"]))
     if facing.length < MIN_LENGTH:
         raise ValueError("it faces no way")
     facing.normalize()
-    data = bpy.data.lights.new(name, "SPOT")
+    if kind == "rect":
+        data = bpy.data.lights.new(name, "AREA")
+        data.shape = "RECTANGLE"
+        data.size = float(light["width"])
+        data.size_y = float(light["height"])
+    else:
+        data = bpy.data.lights.new(name, "SPOT")
+        data.spot_size = math.radians(float(light["angle"]))
+        data.spot_blend = SPOT_BLEND
     data.energy = float(light["power"])
     data.color = tuple(float(c) for c in light["colour"])
-    data.spot_size = math.radians(float(light["angle"]))
-    data.spot_blend = SPOT_BLEND
     obj = bpy.data.objects.new(name, data)
     matrix = Vector((0.0, 0.0, -1.0)).rotation_difference(facing).to_matrix().to_4x4()
-    matrix.translation = Vector(tuple(float(c) for c in light["position"]))
+    matrix.translation = position
     obj.matrix_world = matrix
     obj["plynth_id"] = light["id"]
     obj["plynth_kind"] = "light"
-    obj["plynth_light"] = "spot"
+    obj["plynth_light"] = kind
     return obj
 
 

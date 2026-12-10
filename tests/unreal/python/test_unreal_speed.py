@@ -11,15 +11,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
-import fake_engine_pieces  # noqa: E402
 from fake_engine import (Material, MaterialInstanceConstant, Obj, StaticMesh, Store, Texture, context, engine,  # noqa: E402
                          temp_folder)
 from plynth_unreal import check_cache, importing, library_manifest, mesh_settings, ue  # noqa: E402
 from plynth_unreal.checks import master as master_check  # noqa: E402
-from plynth_unreal.checks import openings as openings_check  # noqa: E402
 from plynth_unreal.result import Result  # noqa: E402
 from plynth_unreal.steps import library_instances, library_meshes, openings  # noqa: E402
-from test_openings_level import CONTENT, Fixture as OpeningsFixture  # noqa: E402
+from test_openings_level import Fixture as OpeningsFixture  # noqa: E402
 
 UNREAL = fake_engine.UNREAL
 
@@ -367,6 +365,7 @@ class MasterNotesTests(unittest.TestCase):
         patches = [mock.patch.object(master_check, "compile_problems", self.fake_compile),
                    mock.patch.object(master_check, "missing_parameters", lambda found: []),
                    mock.patch.object(master_check, "found_parameters", lambda material: {}),
+                   mock.patch.object(master_check, "default_texture_problems", lambda ctx: []),
                    mock.patch.object(ue, "engine_version", lambda: "5.8.4"),
                    mock.patch.object(ue, "dirty_packages", lambda: set()),
                    mock.patch.object(ue, "package_state", lambda path, dirty: "100:1")]
@@ -428,57 +427,8 @@ class MasterNotesTests(unittest.TestCase):
         self.assertEqual(len(self.compiles), 2)
 
 
-class BrokenBlueprintTests(OpeningsFixture):
-    # Builds a Blueprint the way 0.4.4 left it on UE 5.8: both parts, the hinge joined to nothing.
-    def half_made(self):
-        path = CONTENT + "/Blueprints/BP_Square_HingedPiece"
-        blueprint = fake_engine_pieces.Blueprint("BP_Square_HingedPiece")
-        blueprint.components = [fake_engine_pieces.MeshComponent("Leaf"), fake_engine_pieces.ConstraintComponent("Hinge")]
-        self.world.assets[path] = blueprint
-        return path, blueprint
-
-    def test_a_half_made_blueprint_is_made_again(self):
-        path, old = self.half_made()
-        ctx = self.deliver()
-        self.assertEqual(ctx.piece_blueprint, path)
-        made = self.world.assets[path]
-        self.assertIsNot(made, old)
-        hinge = made.components[1]
-        self.assertEqual(hinge.get_editor_property("component_name2").get_editor_property("component_name"), "Leaf")
-        self.assertEqual(ctx.result.asset_action(path), "created")
-        self.assertNotIn(path + openings.MAKING_SUFFIX, self.world.assets)
-
-    def test_the_check_fails_on_a_broken_blueprint(self):
-        self.deliver()
-        path, _ = self.half_made()
-        ctx = self.deliver()
-        self.world.assets[path] = fake_engine_pieces.Blueprint("BP_Square_HingedPiece")
-        openings.place_pieces(ctx)
-        status, message = openings_check.run(ctx)
-        self.assertEqual(status, "fail")
-        self.assertIn("broken", message)
-
-    def test_a_blueprint_that_fails_on_the_way_is_not_kept(self):
-        self.world.blueprint_error = "no subobject subsystem"
-        ctx = self.deliver()
-        self.assertEqual([p for p in self.world.assets if "/Blueprints/" in p], [])
-        self.assertIn("no subobject subsystem", ctx.blueprint_problem)
-
-    def test_plain_pieces_become_blueprint_pieces_at_the_same_place(self):
-        self.world.blueprint_error = "no subobject subsystem"
-        first = self.deliver()
-        openings.place_pieces(first)
-        door = [a for a in self.world.actors if a.get_actor_label() == "Door_o1_Leaf"][0]
-        door.location.x = 5.0
-        self.world.blueprint_error = None
-        again = self.deliver()
-        openings.place_pieces(again)
-        actors = {a.get_actor_label(): a for a in self.world.actors}
-        self.assertEqual(sorted(actors), ["Door_o1_Leaf", "Window_o2_Sash"])
-        self.assertIsInstance(actors["Door_o1_Leaf"].actor_class, fake_engine_pieces.BlueprintClass)
-        self.assertEqual(actors["Door_o1_Leaf"].location.x, 5.0)
-        self.assertEqual(openings_check.run(again)[0], "pass")
-
+class LeafNameTests(OpeningsFixture):
+    # The name of the leaf the hinge joins is set after the value is made, as UE 5.8 takes no values at making.
     def test_the_leaf_name_works_on_an_engine_that_takes_no_values_at_making(self):
         with self.assertRaises(TypeError):
             UNREAL.ConstrainComponentPropName(component_name="Leaf")

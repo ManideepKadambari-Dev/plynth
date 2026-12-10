@@ -3,6 +3,7 @@
 #include "building/ProblemMark.h"
 #include "links/UnrealLinkSection.h"
 #include "panels/ExportBudgetGroup.h"
+#include "panels/ExportChoicesGroup.h"
 #include "panels/ExportGroupsList.h"
 #include "panels/ExportSlotsList.h"
 #include "panels/QualityCheckGroup.h"
@@ -18,6 +19,8 @@
 #include <plynth/core/EditSession.h>
 #include <plynth/core/ExportFormat.h>
 #include <plynth/core/QualityTargets.h>
+
+#include <algorithm>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -323,6 +326,8 @@ ExportPanel::ExportPanel(QWidget* parent) : QWidget(parent)
     connect(budgetGroup_, &ExportBudgetGroup::budgetEdited, this, &ExportPanel::budgetEdited);
     connect(budgetGroup_, &ExportBudgetGroup::qualityTargetPicked, this, &ExportPanel::qualityTargetPicked);
     budgetList_ = new ExportBudgetList(parking_);
+    choicesGroup_ = new ExportChoicesGroup(parking_);
+    connect(choicesGroup_, &ExportChoicesGroup::budgetEdited, this, &ExportPanel::budgetEdited);
     qualityCheck_ = new QualityCheckGroup(parking_);
 
     plainStatus_ = new QStackedWidget(parking_);
@@ -713,6 +718,105 @@ void ExportPanel::addPackOrmSwitch(InspectorSection* section, const ExportPanelS
     section->addWide(box);
 }
 
+// Ticks or clears the keep box for the next export.
+void ExportPanel::setKeepHiddenFaces(bool on)
+{
+    keepHiddenFaces_ = on;
+    if (keepHiddenBox_)
+        keepHiddenBox_->setChecked(on);
+}
+
+// Adds the box that keeps the faces nobody can see in the next plain export. Off by default: the export removes
+// them, so the files are lighter and look the same.
+void ExportPanel::addKeepHiddenFacesSwitch(InspectorSection* section)
+{
+    const Theme& t = Theme::instance();
+    auto* box = new QCheckBox(tr("Keep faces nobody can see"), section);
+    keepHiddenBox_ = box;
+    t.setText(box, TextRole::Body);
+    box->setChecked(keepHiddenFaces_);
+    box->setToolTip(tr("For the next export: keep wall ends inside walls, undersides of furniture, backs of wall "
+                       "items. Tick it when you edit the file in another program "
+                       "and need closed shapes"));
+    connect(box, &QCheckBox::clicked, this, [this](bool on) { keepHiddenFaces_ = on; });
+    section->addWide(box);
+}
+
+// Adds the boxes for the atlas, the trim sheets and the wear bake for the next export. A quality target whose extras name
+// one shows it ticked and cannot clear it.
+void ExportPanel::addSheetSwitches(InspectorSection* section, const ExportPanelState& state)
+{
+    const Theme& t = Theme::instance();
+    const plynth::QualityTarget* target =
+        state.project != nullptr ? plynth::findQualityTarget(state.project->settings.qualityTarget) : nullptr;
+    const auto byTarget = [&](const char* extra) {
+        return target != nullptr && std::find(target->extras.begin(), target->extras.end(), extra) != target->extras.end();
+    };
+    const auto add = [&](const QString& text, const QString& tip, const char* extra, bool& value) {
+        auto* box = new QCheckBox(text, section);
+        t.setText(box, TextRole::Body);
+        const bool forced = byTarget(extra);
+        box->setChecked(forced || value);
+        box->setEnabled(!forced);
+        box->setToolTip(forced ? tr("The quality target %1 switches this on in every export").arg(fromCore(target->name)) : tip);
+        connect(box, &QCheckBox::clicked, this, [&value](bool on) { value = on; });
+        section->addWide(box);
+    };
+    add(tr("Texture atlas for small parts"),
+        tr("For the next export: the pictures of small fittings and props go on shared pages, so they need fewer "
+           "materials. No picture is made smaller, and a page is only made when it saves memory"),
+        "atlas", atlas_);
+    add(tr("Trim sheets"),
+        tr("For the next export: the pictures of skirtings, sills, casings, cornices, railings and guards go on shared "
+           "sheets. No picture is made smaller"),
+        "trim_sheet", trimSheets_);
+    add(tr("Wear from the building's shape"),
+        tr("For the next export: a vertex colour layer with occlusion, edge and thickness baked from the real shape of "
+           "the building, for materials that put dirt in corners and wear on edges"),
+        "bake_wear", bakeWear_);
+}
+
+// Ticks or clears the box that puts the rooms in objects of their own for the next export.
+void ExportPanel::setSplitInterior(bool on)
+{
+    splitInterior_ = on;
+    if (splitInteriorBox_)
+        splitInteriorBox_->setChecked(on);
+}
+
+// Ticks or clears the box that also writes the outside only version for the next export.
+void ExportPanel::setExteriorOnly(bool on)
+{
+    exteriorOnly_ = on;
+    if (exteriorOnlyBox_)
+        exteriorOnlyBox_->setChecked(on);
+}
+
+// Adds the two boxes of the next plain export that set the rooms apart: the faces that look into rooms as objects of
+// their own, and an outside only version of the building. Both are off by default, and the building's own files are
+// the same either way.
+void ExportPanel::addZoneSwitches(InspectorSection* section)
+{
+    const Theme& t = Theme::instance();
+    auto* split = new QCheckBox(tr("Rooms as objects of their own"), section);
+    splitInteriorBox_ = split;
+    t.setText(split, TextRole::Body);
+    split->setChecked(splitInterior_);
+    split->setToolTip(tr("For the next export: cut every mesh into the faces that look into rooms and the rest, and write "
+                         "them as objects of their own (the rooms end in _Inside), so a game can hide the rooms while "
+                         "the player is outside. No triangle is lost"));
+    connect(split, &QCheckBox::clicked, this, [this](bool on) { splitInterior_ = on; });
+    section->addWide(split);
+    auto* outside = new QCheckBox(tr("Also write an outside only version"), section);
+    exteriorOnlyBox_ = outside;
+    t.setText(outside, TextRole::Body);
+    outside->setChecked(exteriorOnly_);
+    outside->setToolTip(tr("For the next export: also write <name>_Exterior, the outside faces of the building as one "
+                           "mesh with every window closed by a flat back, for buildings that are never entered"));
+    connect(outside, &QCheckBox::clicked, this, [this](bool on) { exteriorOnly_ = on; });
+    section->addWide(outside);
+}
+
 // Adds what the last export wrote as a license report, with its warnings in the warning colour.
 void ExportPanel::addLicensesReport(const plynth::ExportReport& report)
 {
@@ -879,8 +983,8 @@ void ExportPanel::addRow(InspectorSection* section, const QString& name, const Q
 // button that asked for the redraw may still be in its click.
 void ExportPanel::clearBody()
 {
-    for (QWidget* kept : std::initializer_list<QWidget*>{groups_, unreal_, unreal_->kitPart(), plainStatus_,
-                                                        budgetGroup_, budgetList_, qualityCheck_}) {
+    for (QWidget* kept : std::initializer_list<QWidget*>{groups_, unreal_, plainStatus_,
+                                                        budgetGroup_, choicesGroup_, budgetList_, qualityCheck_}) {
         if (kept == nullptr)
             continue;
         kept->hide();
@@ -911,6 +1015,9 @@ void ExportPanel::clearBody()
     buildButton_ = nullptr;
     licensesBox_ = nullptr;
     packOrmBox_ = nullptr;
+    keepHiddenBox_ = nullptr;
+    splitInteriorBox_ = nullptr;
+    exteriorOnlyBox_ = nullptr;
     repairButton_ = nullptr;
     lockLine_ = nullptr;
 }
@@ -1076,7 +1183,7 @@ void ExportPanel::addNotices(const ExportPanelState& state)
     }
 }
 
-// Adds the four target cards in their grid.
+// Adds the three target cards in their grid.
 void ExportPanel::addCards(const plynth::ExportReport* report, const ExportPanelState& state)
 {
     const Theme& t = Theme::instance();
@@ -1085,7 +1192,7 @@ void ExportPanel::addCards(const plynth::ExportReport* report, const ExportPanel
     cardsGrid_->setContentsMargins(0, 0, 0, 0);
     cardsGrid_->setHorizontalSpacing(t.gapWide());
     cardsGrid_->setVerticalSpacing(t.gapWide());
-    targetCards_ = {makeUnrealCard(state), makePlainCard(report, state), makeKitCard(), makePackCard(state)};
+    targetCards_ = {makeUnrealCard(state), makePlainCard(report, state), makePackCard(state)};
     layoutCards();
     column_->addWidget(cardsHost_);
 }
@@ -1099,7 +1206,7 @@ int ExportPanel::cardColumns() const
     return width >= t.dialogWidth() * 2 ? 2 : 1;
 }
 
-// Puts the target cards on the grid in reading order: Unreal Engine and the plain export, then the kit and the pack.
+// Puts the target cards on the grid in reading order: Unreal Engine and the plain export, then the pack.
 void ExportPanel::layoutCards()
 {
     if (cardsGrid_ == nullptr)
@@ -1131,7 +1238,6 @@ Card* ExportPanel::makeUnrealCard(const ExportPanelState& state)
     link.projectFolder = state.projectFolder;
     if (state.project != nullptr)
         link.projectName = state.project->settings.name;
-    link.projectGrouped = state.grouped;
     link.notice = state.notice;
     link.running = state.running;
     unreal_->setState(link);
@@ -1193,8 +1299,12 @@ Card* ExportPanel::makePlainCard(const plynth::ExportReport* report, const Expor
     options->setToolTip(tr("The license report and texture packing of the plain export"));
     addLicensesSwitch(options, state);
     addPackOrmSwitch(options, state);
+    addKeepHiddenFacesSwitch(options);
+    addSheetSwitches(options, state);
+    addZoneSwitches(options);
     options->setAdvanced(true);
-    if (state.licensesEnabled || packOrm_ || !licensesError_.isEmpty())
+    if (state.licensesEnabled || packOrm_ || keepHiddenFaces_ || atlas_ || trimSheets_ || bakeWear_ || splitInterior_ || exteriorOnly_ ||
+        !licensesError_.isEmpty())
         options->setFolded(false);
     body->addWidget(options);
 
@@ -1217,19 +1327,6 @@ Card* ExportPanel::makePlainCard(const plynth::ExportReport* report, const Expor
     write->setEnabled(state.canRun && !state.running);
     connect(write, &QPushButton::clicked, this, &ExportPanel::exportRequested);
     exportButton_ = write;
-    return card;
-}
-
-// The Modular kit card: what the kit is and the switch that sends it with the Unreal Engine link.
-Card* ExportPanel::makeKitCard()
-{
-    auto* card = new Card(cardsHost_);
-    card->setTitle(tr("Modular kit"), "wall");
-    card->setToolTip(tr("Wall, corner and opening pieces for building with in the engine"));
-    QWidget* kit = unreal_->kitPart();
-    card->body()->addWidget(kit);
-    kit->show();
-    card->body()->addStretch(1);
     return card;
 }
 
@@ -1333,6 +1430,11 @@ void ExportPanel::addDetails(const plynth::ExportReport* report, const ExportPan
     budgetGroup_->setParent(detailsBody_);
     detailsColumn_->addWidget(budgetGroup_);
     budgetGroup_->show();
+    choicesGroup_->setBudget(settings.budget, state.project != nullptr && !state.readOnly);
+    choicesGroup_->setReport(report != nullptr && (report->exported || report->checkedOnly) ? report->budget : plynth::ExportBudgetReport{});
+    choicesGroup_->setParent(detailsBody_);
+    detailsColumn_->addWidget(choicesGroup_);
+    choicesGroup_->show();
     if (report == nullptr) {
         detailsColumn_->addStretch(1);
         return;

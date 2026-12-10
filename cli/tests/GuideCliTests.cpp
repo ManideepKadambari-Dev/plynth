@@ -155,7 +155,7 @@ TEST_CASE("export licenses shows and changes the switch and prints the report of
     CHECK(on.answer.at("command") == "export licenses on");
     CHECK(on.answer.at("result").at("enabled") == true);
     const auto options = nlohmann::json::parse(readFile(sample.folder / "export-options.json"));
-    CHECK(options.at("version") == 5);
+    CHECK(options.at("version") == 6);
     CHECK(options.at("licenses").at("enabled") == true);
     CHECK_FALSE(on.answer.at("result").contains("note"));
 

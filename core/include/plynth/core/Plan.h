@@ -55,6 +55,10 @@ inline constexpr std::string_view kBayWindowIdPrefix = "bw";
 // Plan format 13 (0.4.3), optional keys.
 inline constexpr std::string_view kFloorVoidIdPrefix = "vd";
 inline constexpr std::string_view kFixtureSetIdPrefix = "cf";
+// Plan format 15 (0.5.3), optional keys.
+inline constexpr std::string_view kDecalIdPrefix = "dc";
+inline constexpr std::string_view kShellIdPrefix = "sh";
+inline constexpr std::string_view kShellOpeningIdPrefix = "so";
 
 // The characters a new id has after its prefix: digits and lower case letters without i, l, o and u, so none
 // looks like another.
@@ -74,6 +78,13 @@ inline constexpr double kDefaultStairWidth = 1.0;
 // The range checkPlan accepts for a slab thickness, in metres.
 inline constexpr double kMinSlabThickness = 0.05;
 inline constexpr double kMaxSlabThickness = 1.0;
+
+// The ranges checkPlan accepts for the plan format 15 shape fields (PlanShapes.h has the checks).
+inline constexpr double kMaxWallLean = 45.0;         // degrees either way
+inline constexpr double kMaxWallBatter = 2.0;        // metres either way
+inline constexpr double kMinWallTopThickness = 0.05; // metres, what a battered wall keeps at its top
+inline constexpr double kMaxLevelOffset = 3.0;       // metres either way
+inline constexpr std::size_t kMaxShellOpenings = 64;
 
 // How image pixels relate to metres. Empty until the user sets the scale.
 struct Scale {
@@ -234,6 +245,14 @@ struct Wall {
     // Plan 0.4.3, optional, written only when set.
     std::optional<HalfTimber> halfTimber; // "half_timber"
     std::optional<LogWall> log;           // "log", log walls only; empty uses the defaults
+    // Plan format 15 (issue 136), written only when not 0. lean tips the wall sideways from its centre line, in
+    // degrees from -kMaxWallLean to kMaxWallLean: the top of the wall moves lean degrees off the vertical toward the
+    // right side (WallSide) when positive, toward the left when negative, 0 is upright. batter pulls the top of both
+    // faces in by this many metres on each side (a wall that narrows toward the top), or out when negative, from
+    // -kMaxWallBatter to kMaxWallBatter, never so far that the top is thinner than kMinWallTopThickness
+    // (PlanShapes.h). Both 0 is a vertical wall of constant thickness, as in older files.
+    double lean = 0.0;   // "lean"
+    double batter = 0.0; // "batter"
 
     bool operator==(const Wall&) const = default;
 };
@@ -267,6 +286,19 @@ struct Room {
     // Plan 0.4.3, optional, written only when set.
     std::optional<FalseCeiling> falseCeiling;   // "false_ceiling"
     std::optional<std::string> interiorStyle;   // "interior_style" (issue 156), the id of the style last applied
+    // Plan format 15 (issue 134), written only when not 0. How far this room's floor stands above (positive) or below
+    // (negative) the floor's level, in metres from -kMaxLevelOffset to kMaxLevelOffset. Its walls, slab and ceiling
+    // follow; Floor::stepsAtDoors says whether doors to a room at another level get steps. 0 is at the floor's level.
+    double levelOffset = 0.0; // "level_offset"
+    // Plan format 15 (issue 134), written only when set. The room's own ceiling height in metres, for a taller or lower
+    // room than its floor's ceiling_height. From half to three times the floor's ceiling height (PlanShapes.h).
+    std::optional<double> ceilingHeight; // "ceiling_height"
+    // Plan format 15 (issue 266), written only when not at the default. A room whose ceiling goes above its floor's
+    // ceiling height is double height (DoubleHeight.h): the floor above is cut away over it. galleryRailing says whether
+    // the opening gets a guard rail on the upper floor (written only when false) and galleryRailingStyle names the
+    // railing style of it (written only when set, glass otherwise).
+    bool galleryRailing = true;                      // "gallery_railing"
+    std::optional<std::string> galleryRailingStyle;  // "gallery_railing_style"
 
     bool operator==(const Room&) const = default;
 };
@@ -319,6 +351,22 @@ struct OpeningSurround {
     bool operator==(const OpeningSurround&) const = default;
 };
 
+// Issue 135 (plan format 15). A screen panel with a pattern cut through it, the fill of an opening whose fill is "jali"
+// (a wall span or a free panel is an opening with a plain type). pattern names an entry of the jali pattern registry,
+// or "image" for a user picture that is the mask: image is then its path relative to the project folder (forward
+// slashes), and is empty for a registry pattern. thickness is the panel's thickness and depth how far the pattern
+// is cut through, both in metres, depth at most thickness. A catalog asset may replace the panel (role "jali", fit
+// Box over the opening, PartAssets.h) with Plynth's panel as the fallback.
+struct JaliFill {
+    std::string pattern = "lattice";
+    std::optional<std::string> image;
+    double thickness = 0.05;
+    double depth = 0.05;
+    std::optional<PartAsset> asset; // "asset"
+
+    bool operator==(const JaliFill&) const = default;
+};
+
 // A door, window or plain cutout in a wall.
 // offset is measured along the wall's true centre line (along the arc for a curved wall) from its "from"
 // point to the centre of the opening, and width along the same line. sill is the height of the bottom of
@@ -360,6 +408,12 @@ struct Opening {
     bool corner = false;                       // "corner"
     std::optional<double> cornerPost;          // "corner_post"
     std::optional<PartAsset> cornerPostAsset;  // "corner_post_asset"
+    // Plan format 15 (issue 134), optional, written only when set. A catalog asset that replaces the steps Plynth builds
+    // at this opening when it joins two room levels (SplitLevels.h), role "level_step", fit Box over the steps.
+    std::optional<PartAsset> stepsAsset;       // "steps_asset"
+    // Plan format 15, optional, written only when set. The pattern of a jali screen (JaliFill). It is used when fill
+    // is "jali" and kept as it is when the fill is something else.
+    std::optional<JaliFill> jali;              // "jali"
 
     bool operator==(const Opening&) const = default;
 };
@@ -435,6 +489,16 @@ struct Item {
     std::vector<ItemMaterial> materials;
     std::vector<std::string> hiddenParts;
 
+    // Plan format 14. tiltX and tiltY lean the item, in degrees from -180 to 180, after the turn on the plan
+    // (rotation): tiltX about the item's own left to right axis, positive tipping its top toward its front, tiltY
+    // about its own front to back axis, positive tipping its top toward its right. Both 0 is upright, as in older
+    // files. onCeiling hangs the item from its room's ceiling: its top (z plus height) is at the underside of the
+    // room's ceiling, false ceiling included, and the item commands keep it there when that changes. A ceiling
+    // item has no wall and stands on nothing (Items.h itemMountKind).
+    double tiltX = 0.0;
+    double tiltY = 0.0;
+    bool onCeiling = false;
+
     bool operator==(const Item&) const = default;
 };
 
@@ -506,6 +570,10 @@ struct LightMarker {
     double x = 0.0;
     double y = 0.0;
     double z = 0.0;
+    // Plan format 14. A lamp asset of the library that stands in for the marker: the build puts it where the marker is, its
+    // bulb (AssetLight::offset) at the marker's place, and the marker's light stays as it is (power, colour, place). Empty:
+    // the marker is only a light, as before. A missing or unusable asset leaves just the light.
+    std::optional<std::string> asset;
 
     bool operator==(const LightMarker&) const = default;
 };
@@ -856,6 +924,64 @@ struct FixtureSet {
     bool operator==(const FixtureSet&) const = default;
 };
 
+// Where a decal sticks (issue 125, plan format 15). Names in files: "wall", "floor", "ceiling".
+enum class DecalSurface { Wall, Floor, Ceiling };
+
+// Issue 125 (plan format 15). A decal: a stain, crack, leak or mark laid on a surface as cheap detail. decal is an id of
+// the decal library (names an entry of the decal catalog, which Plynth does not check, like a material id). x and y
+// are where its centre is on the plan; z is its centre's height above the floor's level for a wall decal and is 0 on
+// a floor or a ceiling. A wall decal names its wall and the side it is on (WallSide, as seen on the plan), a floor or
+// ceiling decal names neither. width and height are in metres on the surface, rotation turns it in the surface's
+// plane in degrees from 0 up to 360. A catalog asset may replace the decal (role "decal", fit Box, PartAssets.h) with
+// Plynth's decal as the fallback.
+struct Decal {
+    Id id;
+    std::string decal;
+    DecalSurface surface = DecalSurface::Wall;
+    std::optional<Id> wall;           // "wall", wall decals only
+    std::optional<WallSide> side;     // "side", wall decals only
+    double x = 0.0;
+    double y = 0.0;
+    double z = 1.0;
+    double width = 0.5;
+    double height = 0.5;
+    double rotation = 0.0;
+    std::optional<PartAsset> asset;   // "asset"
+
+    bool operator==(const Decal&) const = default;
+};
+
+// A hole through a shell, on its surface at angle degrees round the shell's centre. angle runs from 0 up
+// to 360, 0 toward plan +x and growing toward plan +y. width, height and sill are in metres, sill above the floor.
+struct ShellOpening {
+    Id id;
+    OpeningType type = OpeningType::Door;
+    std::string shape = "rectangle";
+    double angle = 0.0;
+    double width = kDefaultOpeningWidth;
+    double height = kDefaultOpeningHeight;
+    double sill = 0.0;
+
+    bool operator==(const ShellOpening&) const = default;
+};
+
+// Issue 141 (plan format 15). A shell building: one curved surface that is wall and roof together, standing on the
+// outline. type names an entry of the shell type registry ("vault", "dome", "hyperbolic" and others; it is only a
+// well formed name here and the build reports one that is not registered). outline is the foot of the shell, at
+// least three points; rise is the height of its top above the floor's level and thickness the thickness of the
+// surface, both in metres. openings are cut through it. The shell is part of the building's shell, so it has no asset swap.
+struct Shell {
+    Id id;
+    std::string type = "dome";
+    std::vector<PlanXY> outline;
+    double rise = 3.0;
+    double thickness = 0.3;
+    std::optional<std::string> material;
+    std::vector<ShellOpening> openings;
+
+    bool operator==(const Shell&) const = default;
+};
+
 // One storey. image is a path in UTF-8 with forward slashes, relative to the project folder
 // (for example "plans/floor1.png"). It may be absolute only in memory, before the project is first saved.
 // slabThickness is the slab between this floor's ceiling and the next floor (or the roof): the next floor's
@@ -893,6 +1019,11 @@ struct Floor {
     // Plan 0.4.3, each written only when not empty.
     std::vector<FloorVoid> voids;         // "voids"
     std::vector<FixtureSet> fixtures;     // "ceiling_fixtures"
+    // Plan format 15, each written only when not at its default or not empty.
+    std::vector<Decal> decals;            // "decals"
+    std::vector<Shell> shells;            // "shells"
+    // Doors between rooms at different levels (Room::levelOffset) get steps. False leaves them without steps.
+    bool stepsAtDoors = true;             // "steps_at_doors", written only when false
 
     bool operator==(const Floor&) const = default;
 };
@@ -1137,6 +1268,12 @@ const FloorVoid* findFloorVoid(const Floor& floor, std::string_view id);
 FixtureSet* findFixtureSet(Floor& floor, std::string_view id);
 const FixtureSet* findFixtureSet(const Floor& floor, std::string_view id);
 
+// Find a decal or a shell on a floor by its id. Null when there is none. A shell's openings are inside the shell.
+Decal* findDecal(Floor& floor, std::string_view id);
+const Decal* findDecal(const Floor& floor, std::string_view id);
+Shell* findShell(Floor& floor, std::string_view id);
+const Shell* findShell(const Floor& floor, std::string_view id);
+
 // Find one object on a floor by its id. Null when there is none.
 Point* findPoint(Floor& floor, std::string_view id);
 const Point* findPoint(const Floor& floor, std::string_view id);
@@ -1221,6 +1358,9 @@ bool isValidId(std::string_view id);
 // Plan 0.4.3: half-timber, log walls, false ceilings, floor voids, fixture sets, roof coverings, exposed rafters and
 // the eave lift by the check*Values of their own headers, every new PartAsset by checkPartAssetValues, the interior
 // style ids well formed names. Log settings are allowed only on a log wall.
+// Plan format 15: the shape fields by the checks of PlanShapes.h (room level offset, wall lean and batter, jali fill,
+// decals, shells and their openings), every new PartAsset by checkPartAssetValues, and the ids of decals, shells and
+// shell openings unique across the plan. A decal whose wall is gone is allowed: the build reports it.
 Status checkPlan(const Plan& plan);
 
 // Checks one part asset: id well formed, size sides finite and above 0, materials and hiddenParts by the rules of an
@@ -1317,5 +1457,9 @@ std::optional<BandKind> bandKindFromName(std::string_view name);
 // The name used in files for an opening fit, and the fit for a name. Empty for an unknown name.
 std::string_view openingFitName(OpeningFit fit);
 std::optional<OpeningFit> openingFitFromName(std::string_view name);
+
+// The names used in files for a decal surface, and the surface for a name. Empty for an unknown name.
+std::string_view decalSurfaceName(DecalSurface surface);
+std::optional<DecalSurface> decalSurfaceFromName(std::string_view name);
 
 }

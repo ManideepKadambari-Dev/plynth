@@ -21,12 +21,14 @@
 #include "window/RunningWork.h"
 #include "window/TaskStrip.h"
 
+#include <plynth/core/PlanView.h>
 #include <plynth/core/Blender.h>
 #include <plynth/core/BuildCheck.h>
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/OpenInBlender.h>
 #include <plynth/core/Render.h>
 #include <plynth/core/Roofs.h>
+#include <plynth/core/Shells.h>
 #include <plynth/core/SetupCheck.h>
 
 #include <QAction>
@@ -53,6 +55,25 @@
 namespace plynth::app {
 
 namespace {
+
+// Where a problem about a shell or one of its openings is: the centre of the shell. Core's problemPosition does not
+// know shells, so this covers them.
+std::optional<plynth::Vec2> shellProblemPosition(const plynth::Plan& plan, const plynth::BuildProblem& problem)
+{
+    for (const plynth::Floor& floor : plan.floors)
+        for (const plynth::Shell& shell : floor.shells) {
+            bool named = shell.id == problem.object;
+            for (const plynth::ShellOpening& opening : shell.openings)
+                named = named || opening.id == problem.object;
+            if (!named)
+                continue;
+            std::vector<plynth::Vec2> ring;
+            for (const plynth::PlanXY& p : shell.outline)
+                ring.push_back(plynth::Vec2{p.x, p.y});
+            return plynth::shellCentre(ring);
+        }
+    return std::nullopt;
+}
 
 // Turns a core text into Qt text.
 QString fromCore(const std::string& text)
@@ -518,13 +539,15 @@ void MainWindow::updateBuildUi()
 void MainWindow::refreshProblemMarkers()
 {
     QVector<ProblemMarker> markers;
-    const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre;
+    const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
     if (report_ && ppm.has_value() && focus_->floor() != nullptr) {
         const plynth::Floor& shown = *focus_->floor();
         for (const plynth::BuildProblem& problem : report_->problems) {
             if (!problem.floor.empty() && problem.floor != shown.id)
                 continue;
-            const std::optional<plynth::Vec2> at = plynth::problemPosition(doc_.plan(), problem);
+            std::optional<plynth::Vec2> at = plynth::problemPosition(doc_.plan(), problem);
+            if (!at.has_value())
+                at = shellProblemPosition(doc_.plan(), problem);
             if (!at.has_value())
                 continue;
             ProblemMarker marker;
@@ -544,7 +567,7 @@ QString MainWindow::overlayKey() const
 {
     std::error_code ignored;
     const std::filesystem::path fbx = preview_->fbxPath();
-    const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre;
+    const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
     if (fbx.empty() || !std::filesystem::exists(fbx, ignored) || !ppm.has_value())
         return QString();
     const QFileInfo info(QString::fromStdWString(fbx.wstring()));
@@ -575,7 +598,7 @@ void MainWindow::refreshBuilding3d()
     overlayPending_ = key;
     const std::filesystem::path fbx = preview_->fbxPath();
     overlayRenderer_->render(QUrl::fromLocalFile(QString::fromStdWString(fbx.wstring())), doc_.plan(),
-                             *doc_.plan().scale.pixelsPerMetre, focus_->floorId());
+                             *plynth::viewPixelsPerMetre(doc_.plan()), focus_->floorId());
 }
 
 // For checks only: shows the plan at 100 percent.
@@ -609,17 +632,19 @@ void MainWindow::showProblem(const QString& objectId)
                 selection_->set(SelectionKind::RoofSection, QStringLiteral("%1:%2").arg(fromCore(area.floor)).arg(area.index));
                 break;
             }
-        if (const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre)
+        if (const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan()))
             canvas_->centerOn(QPointF(entry->x * *ppm, entry->y * *ppm));
         return;
     }
     selectById(objectId);
-    const std::optional<double> ppm = doc_.plan().scale.pixelsPerMetre;
+    const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
     if (!ppm.has_value())
         return;
     plynth::BuildProblem problem;
     problem.object = objectId.toStdString();
-    const std::optional<plynth::Vec2> at = plynth::problemPosition(doc_.plan(), problem);
+    std::optional<plynth::Vec2> at = plynth::problemPosition(doc_.plan(), problem);
+    if (!at.has_value())
+        at = shellProblemPosition(doc_.plan(), problem);
     if (at.has_value())
         canvas_->centerOn(QPointF(at->x * *ppm, at->y * *ppm));
 }

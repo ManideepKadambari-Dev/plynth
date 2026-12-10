@@ -1,4 +1,5 @@
 #include "plynth/core/Build.h"
+#include "plynth/core/Shells.h"
 #include "plynth/core/LicenseReport.h"
 
 #include "BlenderPaths.h"
@@ -346,6 +347,7 @@ BuildAssetSource buildAssetSourceFor(const AssetCatalog& catalog)
             if (read.status.ok()) {
                 state.materialNames = read.info.materials;
                 state.parts = read.info.parts;
+                state.light = read.info.light;
             }
         }
         if (record->size.width > 0.0 && record->size.height > 0.0) {
@@ -473,6 +475,15 @@ std::optional<Vec2> problemPosition(const Plan& plan, const BuildProblem& proble
         std::vector<Vec2> ring;
         for (const PlanXY& p : c->outline) ring.push_back({p.x, p.y});
         return middleOfRing(ring);
+    }
+
+    for (const Shell& shell : floor->shells) {
+        const bool mine = shell.id == problem.object ||
+                          std::any_of(shell.openings.begin(), shell.openings.end(), [&](const ShellOpening& o) { return o.id == problem.object; });
+        if (!mine) continue;
+        std::vector<Vec2> ring;
+        for (const PlanXY& p : shell.outline) ring.push_back({p.x, p.y});
+        return shellCentre(ring);
     }
 
     if (const SlatScreen* s = findSlatScreen(*floor, problem.object)) {

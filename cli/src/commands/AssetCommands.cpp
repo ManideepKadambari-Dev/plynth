@@ -5,6 +5,7 @@
 #include <plynth/core/catalog/AssetInfo.h>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <optional>
 
@@ -46,6 +47,21 @@ struct SetAssetOptions {
     std::vector<std::string> removeTags;
     std::optional<std::string> license;
     std::optional<std::string> author;
+};
+
+struct LightOptions {
+    std::string library;
+    std::string id;
+    std::optional<std::string> type;
+    std::optional<std::string> colour;
+    std::optional<double> power;
+    std::optional<double> angle;
+    std::optional<std::string> size;
+    std::optional<std::string> offset;
+    std::optional<std::string> facing;
+    std::vector<std::string> bulbSlots;
+    bool clearBulbSlots = false;
+    bool none = false;
 };
 
 struct RoomAddOptions {
@@ -234,6 +250,129 @@ Answer assetsSet(const RunContext& context, const SetAssetOptions& options) {
         return failure(command, status);
     }
     return success(command, assetEntry(*opened.catalog->asset(options.id)));
+}
+
+// Reads "a,b" or "a,b,c" into numbers. False for anything else, or a different count.
+bool parseNumbers(const std::string& text, std::size_t count, std::vector<double>& out) {
+    out.clear();
+    std::size_t start = 0;
+    while (true) {
+        const std::size_t comma = text.find(',', start);
+        const std::string part = text.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+        try {
+            std::size_t used = 0;
+            const double value = std::stod(part, &used);
+            if (used != part.size() || !std::isfinite(value)) {
+                return false;
+            }
+            out.push_back(value);
+        } catch (const std::exception&) {
+            return false;
+        }
+        if (comma == std::string::npos) {
+            break;
+        }
+        start = comma + 1;
+    }
+    return out.size() == count;
+}
+
+// Shows, sets or clears the real light an asset carries. Options change the light that is there, or start from the
+// defaults; --none removes it. With no option the command shows the light.
+Answer assetsLight(const RunContext& context, const LightOptions& options) {
+    const std::string command = "assets light";
+    Answer badId;
+    if (!checkIdArgument(command, options.id, badId)) {
+        return badId;
+    }
+    const bool change = options.type || options.colour || options.power || options.angle || options.size ||
+                        options.offset || options.facing || !options.bulbSlots.empty() || options.clearBulbSlots;
+    if (options.none && change) {
+        return badArguments(command, "bad_arguments", "--none cannot be used with the other options.");
+    }
+    OpenedCatalog opened;
+    Answer failed;
+    if (!openCatalog(command, context, options.library, opened, failed)) {
+        return failed;
+    }
+    const auto record = opened.catalog->asset(options.id);
+    if (!record) {
+        return notFound(command, "asset", options.id);
+    }
+    const AssetInfoRead read = readAssetInfo(record->folder / pathFromUtf8(kAssetInfoFileName), record->id);
+    if (!read.status.ok()) {
+        return failure(command, read.status);
+    }
+    AssetLight light = read.info.light.value_or(AssetLight{});
+    if (change) {
+        std::vector<double> numbers;
+        if (options.type) {
+            light.type = *options.type;
+        }
+        if (options.colour) {
+            if (!parseNumbers(*options.colour, 3, numbers)) {
+                return failure(command, fail(ErrorCode::InvalidValue, "--colour must be three numbers as r,g,b."));
+            }
+            light.colour = {numbers[0], numbers[1], numbers[2]};
+        }
+        if (options.power) {
+            light.power = *options.power;
+        }
+        if (options.angle) {
+            light.angle = *options.angle;
+        }
+        if (options.size) {
+            if (!parseNumbers(*options.size, 2, numbers)) {
+                return failure(command, fail(ErrorCode::InvalidValue, "--size must be two numbers as width,height."));
+            }
+            light.width = numbers[0];
+            light.height = numbers[1];
+        }
+        if (options.offset) {
+            if (!parseNumbers(*options.offset, 3, numbers)) {
+                return failure(command, fail(ErrorCode::InvalidValue, "--offset must be three numbers as x,y,z."));
+            }
+            light.offset = {numbers[0], numbers[1], numbers[2]};
+        }
+        if (options.facing) {
+            if (!parseNumbers(*options.facing, 3, numbers)) {
+                return failure(command, fail(ErrorCode::InvalidValue, "--facing must be three numbers as x,y,z."));
+            }
+            light.facing = {numbers[0], numbers[1], numbers[2]};
+        }
+        if (options.clearBulbSlots) {
+            light.bulbSlots.clear();
+        }
+        for (const std::string& slot : options.bulbSlots) {
+            if (std::find(light.bulbSlots.begin(), light.bulbSlots.end(), slot) == light.bulbSlots.end()) {
+                light.bulbSlots.push_back(slot);
+            }
+        }
+        std::sort(light.bulbSlots.begin(), light.bulbSlots.end());
+        for (const std::string& slot : light.bulbSlots) {
+            if (std::find(read.info.materials.begin(), read.info.materials.end(), slot) == read.info.materials.end()) {
+                return failure(command, fail(ErrorCode::InvalidValue, "The asset has no material named \"" + slot + "\"."));
+            }
+        }
+        AssetEdit edit;
+        edit.light = light;
+        const Status status = opened.catalog->editAsset(options.id, edit);
+        if (!status.ok()) {
+            return failure(command, status);
+        }
+    } else if (options.none) {
+        AssetEdit edit;
+        edit.clearLight = true;
+        const Status status = opened.catalog->editAsset(options.id, edit);
+        if (!status.ok()) {
+            return failure(command, status);
+        }
+    }
+    const AssetInfoRead after = readAssetInfo(record->folder / pathFromUtf8(kAssetInfoFileName), record->id);
+    Json result = Json::object();
+    result["asset"] = options.id;
+    result["light"] = after.status.ok() && after.info.light ? assetLightEntry(*after.info.light) : Json(nullptr);
+    return success(command, std::move(result));
 }
 
 // Deletes an asset's folder and index row. Needs --yes.
@@ -550,6 +689,36 @@ std::vector<CommandSpec> assetCommands() {
         return [options](const RunContext& context) { return assetsSet(context, *options); };
     };
 
+    CommandSpec lightSpec;
+    lightSpec.words = {"assets", "light"};
+    lightSpec.description = "Show, set or remove the real light an asset carries (point, spot or rect), at its bulb.";
+    lightSpec.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<LightOptions>();
+        addLibraryOption(sub, options->library);
+        sub.add_option("id", options->id, "Id of the asset.")->type_name("id")->required();
+        sub.add_option("--type", options->type, "Light type. Default: point.")
+            ->type_name("point|spot|rect")
+            ->check(CLI::IsMember({"point", "spot", "rect"}));
+        sub.add_option("--colour", options->colour, "Red, green and blue from 0 to 1. Default: 1,0.9,0.8.")->type_name("r,g,b");
+        sub.add_option("--power", options->power, "Power in watts, 0 to 100000. Default: 10.")->type_name("watts");
+        sub.add_option("--angle", options->angle, "Spot: the full cone in degrees, above 0 up to 180. Default: 60.")
+            ->type_name("degrees");
+        sub.add_option("--size", options->size, "Rect: width and height in metres. Default: 0.2,0.2.")->type_name("w,h");
+        sub.add_option("--offset", options->offset,
+                       "Where the bulb is from the asset's pivot (bottom centre), as x,y,z in metres in the asset's own "
+                       "frame (x right, y back, z up). Default: 0,0,0.5.")
+            ->type_name("x,y,z");
+        sub.add_option("--facing", options->facing,
+                       "The way a spot or rect shines, in the asset's own frame. Default: 0,0,-1 (down).")
+            ->type_name("x,y,z");
+        sub.add_option("--bulb-slot", options->bulbSlots,
+                       "A material of the asset that glows with the light: the bulb, tube or diffuser. Repeatable.")
+            ->type_name("material");
+        sub.add_flag("--clear-bulb-slots", options->clearBulbSlots, "Make no material of the asset glow.");
+        sub.add_flag("--none", options->none, "Remove the light.");
+        return [options](const RunContext& context) { return assetsLight(context, *options); };
+    };
+
     CommandSpec remove;
     remove.words = {"assets", "remove"};
     remove.description = "Delete an asset and its folder. Needs --yes.";
@@ -652,7 +821,7 @@ std::vector<CommandSpec> assetCommands() {
         return [library](const RunContext& context) { return assetsLicenses(context, *library); };
     };
 
-    return {search,         list,           info,           set,           remove,
+    return {search,         list,           info,           set,           lightSpec,      remove,
             rooms,          roomAddSpec,    roomSetSpec,    roomRemoveSpec, categories,
             categoryAddSpec, categorySetSpec, categoryRemoveSpec, licenses};
 }

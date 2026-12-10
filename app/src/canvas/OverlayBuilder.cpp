@@ -10,6 +10,7 @@
 #include <plynth/core/Canopies.h>
 #include <plynth/core/Columns.h>
 #include <plynth/core/Decks.h>
+#include <plynth/core/DoubleHeight.h>
 #include <plynth/core/StairCores.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/Items.h>
@@ -18,9 +19,12 @@
 #include <plynth/core/Storeys.h>
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/Pergolas.h>
+#include <plynth/core/PlanView.h>
+#include <plynth/core/Shells.h>
 #include <plynth/core/SlatScreens.h>
 #include <plynth/core/Rooms.h>
 #include <plynth/core/WallGeometry.h>
+#include <plynth/core/WallSlope.h>
 #include <plynth/core/catalog/ItemAssets.h>
 
 #include <QObject>
@@ -409,6 +413,97 @@ OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth
     return out;
 }
 
+// Turns a decal into its footprint in image pixels.
+OverlayDecal makeOverlayDecal(const plynth::Floor& floor, const plynth::Decal& decal, double ppm)
+{
+    OverlayDecal out;
+    out.id = fromCore(decal.id);
+    out.wall = decal.surface == plynth::DecalSurface::Wall;
+    out.ceiling = decal.surface == plynth::DecalSurface::Ceiling;
+    const auto rectangle = [&](plynth::Vec2 centre, plynth::Vec2 along, plynth::Vec2 across, double length, double depth) {
+        std::vector<plynth::Vec2> ring;
+        for (const auto& [a, b] : {std::pair{-1.0, -1.0}, std::pair{1.0, -1.0}, std::pair{1.0, 1.0}, std::pair{-1.0, 1.0}})
+            ring.push_back({centre.x + along.x * a * length / 2.0 + across.x * b * depth / 2.0,
+                            centre.y + along.y * a * length / 2.0 + across.y * b * depth / 2.0});
+        return toPolygon(ring, ppm);
+    };
+    if (out.wall) {
+        const plynth::Wall* wall = decal.wall ? plynth::findWall(floor, *decal.wall) : nullptr;
+        const plynth::WallCurve curve = wall ? plynth::wallCurve(floor, *wall) : plynth::WallCurve{};
+        if (!wall || !curve.valid) {
+            out.problem = true;
+            out.shape = rectangle({decal.x, decal.y}, {1.0, 0.0}, {0.0, 1.0}, 0.2, 0.2);
+            return out;
+        }
+        const plynth::CurveProjection hit = plynth::projectOntoCurve({decal.x, decal.y}, curve);
+        const plynth::Vec2 tangent = plynth::tangentAlong(curve, hit.offset);
+        plynth::Vec2 away = plynth::rightOf(tangent);
+        if (decal.side == plynth::WallSide::Left)
+            away = {-away.x, -away.y};
+        const double reach = wall->thickness / 2.0 + 0.03;
+        out.shape = rectangle({hit.position.x + away.x * reach, hit.position.y + away.y * reach}, tangent, away, decal.width, 0.06);
+        return out;
+    }
+    const double angle = decal.rotation * std::numbers::pi / 180.0;
+    const plynth::Vec2 along{std::cos(angle), -std::sin(angle)};
+    const plynth::Vec2 across{std::sin(angle), std::cos(angle)};
+    out.shape = rectangle({decal.x, decal.y}, along, across, decal.width, decal.height);
+    return out;
+}
+
+// Turns a shell into its foot outline, centre and opening marks in image pixels, with a tooltip of what core finds wrong.
+OverlayShell makeOverlayShell(const plynth::Floor& floor, const plynth::Shell& shell, double ppm)
+{
+    OverlayShell out;
+    out.id = fromCore(shell.id);
+    std::vector<plynth::Vec2> ring;
+    for (const plynth::PlanXY& p : shell.outline)
+        ring.push_back(plynth::Vec2{p.x, p.y});
+    out.outline = toPolygon(ring, ppm);
+    const plynth::Vec2 centre = plynth::shellCentre(ring);
+    out.centre = QPointF(centre.x * ppm, centre.y * ppm);
+    const plynth::ShellCheck check = plynth::checkShellBuild(shell, floor.id);
+    const double radians = std::numbers::pi / 180.0;
+    for (const plynth::ShellOpening& opening : shell.openings) {
+        const double angle = opening.angle * radians;
+        const double r = plynth::shellRadius(ring, centre, angle);
+        if (!(r > 0.0))
+            continue;
+        const double half = std::clamp(opening.width / 2.0 / r, 0.0, std::numbers::pi / 2.0 - 0.01);
+        const auto onOutline = [&](double at) {
+            const double reach = plynth::shellRadius(ring, centre, at);
+            return QPointF((centre.x + std::cos(at) * reach) * ppm, (centre.y + std::sin(at) * reach) * ppm);
+        };
+        OverlayShellOpening mark;
+        mark.id = fromCore(opening.id);
+        mark.kind = opening.type == plynth::OpeningType::Door ? 0 : opening.type == plynth::OpeningType::Window ? 1 : 2;
+        mark.span = QLineF(onOutline(angle - half), onOutline(angle + half));
+        mark.inward = QPointF(-std::cos(angle), -std::sin(angle));
+        mark.leftOut = check.leftOut.count(opening.id) > 0;
+        out.openings.append(mark);
+    }
+    double xMin = 0.0;
+    double xMax = 0.0;
+    if (!ring.empty()) {
+        xMin = xMax = ring.front().x;
+        for (const plynth::Vec2& p : ring) {
+            xMin = std::min(xMin, p.x);
+            xMax = std::max(xMax, p.x);
+        }
+    }
+    const plynth::ShellType* type = plynth::findShellType(shell.type);
+    QStringList sentences{QObject::tr("Shell %1, %2, about %3 m across, rise %4 m")
+                              .arg(out.id, type ? fromCore(std::string(type->name())) : fromCore(shell.type))
+                              .arg(xMax - xMin, 0, 'f', 2)
+                              .arg(shell.rise, 0, 'f', 2)};
+    for (const plynth::BuildProblem& problem : check.problems) {
+        out.problem = true;
+        sentences << fromCore(problem.message);
+    }
+    out.tip = sentences.join(QLatin1Char('\n'));
+    return out;
+}
+
 // Turns a pergola into its outline, posts and rafter lines in image pixels.
 OverlayPergola makeOverlayPergola(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Pergola& pergola,
                                   double ppm)
@@ -474,6 +569,13 @@ OverlayDormer makeOverlayDormer(const plynth::Plan& plan, const plynth::Floor& f
     return out;
 }
 
+// The blank sheet of a plan without an image in scene units, from core's blankSheetBox.
+QRectF blankSheetRect(const plynth::Plan& plan, double ppm)
+{
+    const plynth::PlanBox box = plynth::blankSheetBox(plan);
+    return QRectF(QPointF(box.minX * ppm, box.minY * ppm), QPointF(box.maxX * ppm, box.maxY * ppm));
+}
+
 // Gives the canvas the points, walls and rooms of the first floor.
 OverlayData buildOverlay(const plynth::Plan& plan, const plynth::AssetCatalog* catalog,
                          const plynth::GeneratorLibrary* generators, const std::optional<plynth::AddonCache>* addons)
@@ -489,10 +591,16 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
 {
     OverlayData overlay;
     const plynth::Floor* shown = plynth::findFloor(plan, floorId);
-    if (!plan.scale.pixelsPerMetre.has_value() || shown == nullptr)
+    const std::optional<double> viewScale = plynth::viewPixelsPerMetre(plan);
+    if (!viewScale.has_value() || shown == nullptr)
         return overlay;
-    const double ppm = *plan.scale.pixelsPerMetre;
+    const double ppm = *viewScale;
     const plynth::Floor& floor = *shown;
+    if (!floor.image.has_value()) {
+        overlay.blankSheet = true;
+        overlay.blankSheetRect = blankSheetRect(plan, ppm);
+        overlay.blankGridStep = ppm;
+    }
     overlay.imageOffset = QPointF(floor.imageOffset.x * ppm, floor.imageOffset.y * ppm);
 
     if (const plynth::Floor* below = plynth::floorBelow(plan, floorId)) {
@@ -550,6 +658,30 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         if (const plynth::Floor* above = plynth::floorAbove(plan, floorId))
             overlay.overhangTip = QObject::tr("%1 reaches past this floor here. The build closes its underside with a soffit.")
                                       .arg(fromCore(above->name.empty() ? above->id : above->name));
+    }
+
+    // The openings double height rooms below make in this floor.
+    {
+        const bool anyTall = std::any_of(plan.floors.begin(), plan.floors.end(), [](const plynth::Floor& f) {
+            return std::any_of(f.rooms.begin(), f.rooms.end(), [](const plynth::Room& r) { return r.ceilingHeight.has_value(); });
+        });
+        if (anyTall) {
+            overlay.gallery.setFillRule(Qt::OddEvenFill);
+            QStringList rooms;
+            for (const plynth::DoubleHeightRoom& d : plynth::doubleHeightRooms(plan)) {
+                if (d.upperFloor != floorId)
+                    continue;
+                std::vector<plynth::Vec2> ring;
+                for (const plynth::PlanXY& p : d.opening.outline)
+                    ring.push_back({p.x, p.y});
+                overlay.gallery.addPolygon(toPolygon(ring, ppm));
+                overlay.gallery.closeSubpath();
+                rooms << fromCore(d.room);
+            }
+            if (!rooms.isEmpty())
+                overlay.galleryTip = QObject::tr("Open to the double height room %1 below. The floor is cut away here.")
+                                         .arg(rooms.join(QStringLiteral(", ")));
+        }
     }
 
     for (const plynth::LightMarker& light : floor.lights) {
@@ -616,6 +748,10 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         overlay.railings.append(makeOverlayRailing(floor, railing, ppm));
     for (const plynth::SlatScreen& screen : floor.slatScreens)
         overlay.slatScreens.append(makeOverlaySlatScreen(floor, screen, ppm));
+    for (const plynth::Decal& decal : floor.decals)
+        overlay.decals.append(makeOverlayDecal(floor, decal, ppm));
+    for (const plynth::Shell& shell : floor.shells)
+        overlay.shells.append(makeOverlayShell(floor, shell, ppm));
     for (const plynth::Pergola& pergola : floor.pergolas)
         overlay.pergolas.append(makeOverlayPergola(plan, floor, pergola, ppm));
     for (const plynth::Column& column : floor.columns)
@@ -637,6 +773,9 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
     for (const plynth::Point& point : floor.points)
         overlay.points.append({fromCore(point.id), QPointF(point.x * ppm, point.y * ppm)});
 
+    std::vector<plynth::WallSolid> slopedSolids;
+    if (plynth::floorHasSlopedWalls(floor))
+        slopedSolids = plynth::wallSolids(floor);
     for (const plynth::Wall& wall : floor.walls) {
         OverlayWall entry;
         entry.id = fromCore(wall.id);
@@ -649,6 +788,18 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         for (const std::vector<plynth::Vec2>& ring : plynth::wallOutline(floor, wall)) {
             entry.outline.addPolygon(toPolygon(ring, ppm));
             entry.outline.closeSubpath();
+        }
+        if (!slopedSolids.empty() && plynth::wallSlope(wall).sloped()) {
+            const double height = plynth::wallHeight(floor, wall);
+            for (const std::vector<plynth::Vec2>& ring : plynth::wallOutline(floor, wall)) {
+                std::vector<plynth::Vec2> top;
+                for (const plynth::Vec2& p : ring) {
+                    const plynth::Vec2 s = plynth::slopeAt(slopedSolids, plynth::planToWorld(p));
+                    top.push_back({p.x + s.x * height, p.y - s.y * height});
+                }
+                entry.top.addPolygon(toPolygon(top, ppm));
+                entry.top.closeSubpath();
+            }
         }
         if (!entry.band.isEmpty())
             overlay.walls.append(entry);
@@ -670,6 +821,9 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         entry.label = QPointF(shape.labelPoint.x * ppm, shape.labelPoint.y * ppm);
         entry.name = fromCore(plynth::roomTypeName(room.type));
         entry.area = QStringLiteral("%1 m²").arg(shape.area, 0, 'f', 2);
+        // The level badge: a room that stands above or below its floor's level says by how much.
+        if (room.levelOffset != 0.0)
+            entry.area += QStringLiteral(", level %1%2 m").arg(room.levelOffset > 0.0 ? QStringLiteral("+") : QString()).arg(room.levelOffset, 0, 'f', 2);
         overlay.rooms.append(entry);
     }
 
@@ -689,6 +843,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         for (const plynth::Vec2& corner : footprint.corners)
             entry.footprint << QPointF(corner.x * ppm, corner.y * ppm);
         entry.front = QPointF(footprint.front.x, footprint.front.y);
+        for (const plynth::Vec2& corner : plynth::itemTiltedOutline(item))
+            entry.outline << QPointF(corner.x * ppm, corner.y * ppm);
         entry.wall = item.wall.has_value();
         entry.label = fromCore(item.asset);
         if (item.generator.has_value()) {

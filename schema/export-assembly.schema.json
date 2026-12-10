@@ -1,0 +1,208 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:export-assembly:1",
+  "title": "Plynth export assembly, version 1",
+  "description": "export/<Stem>_assembly.json (core/include/plynth/core/ExportAssembly.h): how a building is put together from the meshes, materials and textures an export wrote. Engine neutral: metres, Z up, in the building frame like the placements files. An engine link builds its own form from it (a Blueprint in Unreal). 'changed' says whether the item differs from what the last good send put in the engine.",
+  "type": "object",
+  "required": ["format", "version", "building", "meshes", "materials", "textures", "components", "tags", "budgets"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "plynth-export-assembly" },
+    "version": { "const": 1 },
+    "building": { "description": "exportFileStem of the project name.", "type": "string", "minLength": 1 },
+    "meshes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "role", "file", "asset", "folder", "hash", "changed", "translucent", "slots", "collision"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "description": "Unique. Kit meshes are kit:<piece id>.", "type": "string", "minLength": 1 },
+          "role": { "enum": ["shell", "part", "opening", "kit", "library", "far", "exterior"] },
+          "file": { "description": "Inside the export folder.", "type": "string", "minLength": 1 },
+          "asset": { "description": "The asset name in the engine.", "type": "string", "pattern": "^[A-Za-z0-9_-]+$", "maxLength": 128 },
+          "folder": { "description": "Inside the building's content folder, for example Meshes/Shell.", "type": "string", "minLength": 1 },
+          "hash": { "$ref": "#/definitions/sha1" },
+          "changed": { "type": "boolean" },
+          "translucent": { "type": "boolean" },
+          "slots": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "collision": { "enum": ["ucx", "box", "convex", "none"] }
+        }
+      }
+    },
+    "materials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "hash", "changed"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "minLength": 1 },
+          "hash": { "$ref": "#/definitions/sha1" },
+          "changed": { "type": "boolean" }
+        }
+      }
+    },
+    "textures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "hash", "changed"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string", "minLength": 1 },
+          "hash": { "$ref": "#/definitions/sha1" },
+          "changed": { "type": "boolean" }
+        }
+      }
+    },
+    "components": {
+      "description": "In the order the engine makes them. Names are unique.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "kind", "tags"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "kind": { "enum": ["mesh", "instanced", "door", "window", "light", "spline", "marker"] },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "group": { "description": "The send checkbox it belongs to. A spline or marker may have none. shell_inside and shell_outside are the two halves of the shell of a building whose inside was set apart (issue 123) and exterior is the outside only mesh (issue 256); all three are sent with the shell.", "enum": ["shell", "shell_inside", "shell_outside", "openings", "props", "exterior"] }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "kind": { "const": "mesh" } } },
+            "then": {
+              "required": ["mesh", "materials", "transform", "max_distance", "min_distance", "group"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {}, "kind": {}, "tags": {}, "group": {},
+                "mesh": { "type": "string", "minLength": 1 },
+                "materials": { "$ref": "#/definitions/textList" },
+                "transform": { "$ref": "#/definitions/transform" },
+                "custom_data": { "$ref": "#/definitions/customData" },
+                "max_distance": { "type": "number", "minimum": 0 },
+                "min_distance": { "type": "number", "minimum": 0 }
+              }
+            }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "instanced" } } },
+            "then": {
+              "required": ["mesh", "materials", "instances", "max_distance", "min_distance", "group"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {}, "kind": {}, "tags": {}, "group": {},
+                "mesh": { "type": "string", "minLength": 1 },
+                "materials": { "$ref": "#/definitions/textList" },
+                "instances": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["transform"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "transform": { "$ref": "#/definitions/transform" },
+                      "custom_data": { "$ref": "#/definitions/customData" }
+                    }
+                  }
+                },
+                "max_distance": { "type": "number", "minimum": 0 },
+                "min_distance": { "type": "number", "minimum": 0 }
+              }
+            }
+          },
+          {
+            "if": { "properties": { "kind": { "enum": ["door", "window"] } } },
+            "then": {
+              "required": ["opening", "transform", "leaf_mesh", "hinge", "open_angle", "group"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {}, "kind": {}, "tags": {}, "group": {},
+                "opening": { "description": "The opening's plan id.", "type": "string", "minLength": 1 },
+                "transform": { "$ref": "#/definitions/transform" },
+                "leaf_mesh": { "description": "A mesh id, or null when the opening has no moving leaf mesh.", "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] },
+                "hinge": { "$ref": "#/definitions/xyz" },
+                "open_angle": { "description": "Degrees.", "type": "number" }
+              }
+            }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "light" } } },
+            "then": {
+              "required": ["light", "transform", "intensity_lm", "color", "radius", "cast_shadows", "fixture", "group"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {}, "kind": {}, "tags": {}, "group": {},
+                "light": { "enum": ["point", "spot", "rect"] },
+                "transform": { "$ref": "#/definitions/transform" },
+                "intensity_lm": { "type": "number", "minimum": 0 },
+                "color": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+                "radius": { "description": "Metres.", "type": "number", "minimum": 0 },
+                "cast_shadows": { "type": "boolean" },
+                "rect_size": { "description": "Rect lights: width and height of the emitting rectangle in metres. Written only for rect lights.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "exclusiveMinimum": 0 } },
+                "cone_angles": { "description": "Spot lights: inner and outer cone half angles in degrees, inner not above outer. Written only for spot lights.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0, "maximum": 90 } },
+                "fixture": { "description": "The plan item id of the fixture, or null.", "oneOf": [ { "type": "string", "minLength": 1 }, { "type": "null" } ] }
+              }
+            }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "spline" } } },
+            "then": {
+              "required": ["points", "closed"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {}, "kind": {}, "tags": {}, "group": {},
+                "points": { "type": "array", "items": { "$ref": "#/definitions/xyz" } },
+                "closed": { "type": "boolean" }
+              }
+            }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "marker" } } },
+            "then": {
+              "required": ["transform"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {}, "kind": {}, "tags": {}, "group": {},
+                "transform": { "$ref": "#/definitions/transform" }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "tags": { "description": "Actor tags of the building, for example Plynth.Building and Style.Cottage.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "budgets": {
+      "description": "The project's budget values the engine side enforces (issue 252); null when unset.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["lights", "shadowed_lights"],
+          "additionalProperties": false,
+          "properties": {
+            "lights": { "oneOf": [ { "type": "integer", "minimum": 0 }, { "type": "null" } ] },
+            "shadowed_lights": { "oneOf": [ { "type": "integer", "minimum": 0 }, { "type": "null" } ] }
+          }
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "sha1": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "xyz": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+    "textList": { "type": "array", "items": { "type": "string" } },
+    "customData": { "type": "array", "items": { "type": "number" } },
+    "transform": {
+      "type": "object",
+      "required": ["location", "rotation_z_degrees", "scale"],
+      "additionalProperties": false,
+      "properties": {
+        "location": { "$ref": "#/definitions/xyz" },
+        "rotation_z_degrees": { "type": "number" },
+        "rotation": { "$ref": "#/definitions/xyz" },
+        "scale": { "$ref": "#/definitions/xyz" }
+      }
+    }
+  }
+}

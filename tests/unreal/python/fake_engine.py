@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "engines", "unreal"))
 
 UNREAL = fake_unreal.install()
 
-from plynth_unreal import ue  # noqa: E402
+from plynth_unreal import ue, usage  # noqa: E402
 from plynth_unreal.context import Context  # noqa: E402
 from plynth_unreal.result import Result  # noqa: E402
 
@@ -163,6 +163,7 @@ class Store:
         self.assets = {}
         self.warnings = []
         self.created = []
+        self.users = {}  # package path to the packages that use it, as the asset registry would say
 
     # Adds an asset and returns it.
     def add(self, asset):
@@ -235,6 +236,8 @@ def engine(store):
         mock.patch.object(ue, "kind_of", kind_of),
         mock.patch.object(ue, "warn", lambda message: store.warnings.append(message)),
         mock.patch.object(ue, "log", lambda message: None),
+        mock.patch.object(usage, "referencers", lambda path: list(store.users.get(path, []))),
+        mock.patch.object(usage, "open_level", lambda: "/Game/Untitled"),
     ]
     for patch in patches:
         patch.start()
@@ -280,12 +283,15 @@ def document(materials, slots):
             "slots": [{"slot": slot, "material": key, "base": slot, "part": None} for slot, key in slots]}
 
 
-# Returns a job of version 2 with a source folder that exists, for the given overrides.
+# Returns a job of version 4 with a source folder that exists, for the given overrides.
 def job(source_folder, **changes):
     value = {
-        "format": "plynth-unreal-job", "version": 3, "job_id": "link-0123abcd", "plynth_version": "0.3.0",
+        "format": "plynth-unreal-job", "version": 4, "action": "send", "job_id": "link-0123abcd", "plynth_version": "0.3.0",
         "building": "House", "project_folder": "C:/Plynth/House", "content_path": "/Game/Plynth/House",
-        "source_folder": source_folder, "pack_materials": True, "grouped": False, "send": "all", "library": None, "parts": None,
+        "source_folder": source_folder, "pack_materials": True, "send": {"shell": True, "openings": True, "props": True},
+        "blueprint": {"name": "BP_House", "route": "blueprint", "upgrade_old": True,
+                      "classes": {"door": None, "window": None, "light": None}},
+        "assembly_file": None, "world": {"spatially_loaded": True, "hlod_layer": None}, "library": None, "parts": None,
         "meshes": [{"group": "walls", "file": "House.fbx", "actor": "House",
                     "assets": [{"asset": "SM_House", "translucent": False}]}],
         "instances": None,

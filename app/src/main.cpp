@@ -262,14 +262,14 @@ int main(int argc, char* argv[])
                                       QStringLiteral("Open the terminal and type this text. For checks only."),
                                       QStringLiteral("text"));
     QCommandLineOption toolOption(QStringLiteral("tool"),
-                                  QStringLiteral("Activate a tool: select, scale, wall, opening, room, stair, light, light-strip, canopy, deck, railing, slat-screen, dormer, site, furniture or detect. For checks only."),
+                                  QStringLiteral("Activate a tool: select, scale, wall, opening, room, stair, light, light-strip, canopy, deck, railing, slat-screen, shell, dormer, site, furniture or detect. For checks only."),
                                   QStringLiteral("name"));
     QCommandLineOption wallCheckOption(QStringLiteral("wall-check"),
                                        QStringLiteral("With --screenshot, drive the plan with the mouse: guides:x1,y1,x2,y2, join:point,x,y "
                                                       "or split:x,y, in metres. Writes <file>.txt and <file>-middle.png. For checks only."),
                                        QStringLiteral("spec"));
     QCommandLineOption selectOption(QStringLiteral("select"),
-                                    QStringLiteral("Select the point, wall, opening, room, item, stair, light, light strip, canopy, deck, railing, dormer or site element with this id, ground, or first-wall. For checks only."),
+                                    QStringLiteral("Select the point, wall, opening, room, item, stair, light, light strip, canopy, deck, railing, shell, dormer or site element with this id, ground, or first-wall. For checks only."),
                                     QStringLiteral("id"));
     QCommandLineOption floorOption(QStringLiteral("floor"),
                                    QStringLiteral("Show the floor with this id, such as f2. For checks only."), QStringLiteral("id"));
@@ -464,6 +464,10 @@ int main(int argc, char* argv[])
                                                           "wall-id,right, as the Slat screen tool does, and select it. For checks only. "
                                                           "May be given more than once."),
                                            QStringLiteral("wall,side"));
+    QCommandLineOption addShellOption(QStringLiteral("add-shell"),
+                                      QStringLiteral("Add a round shell on the shown floor with its centre and radius in metres, as the Shell "
+                                                     "tool does, and select it. For checks only. May be given more than once."),
+                                      QStringLiteral("x,y,radius"));
     QCommandLineOption canopyDraftOption(QStringLiteral("canopy-draft"),
                                          QStringLiteral("Activate the Canopy tool and show an outline being drawn through x,y;x,y;... in metres, "
                                                         "the last place standing for the cursor. For checks only."),
@@ -496,6 +500,7 @@ int main(int argc, char* argv[])
     parser.addOption(addCanopyOption);
     parser.addOption(canopyDraftOption);
     parser.addOption(addSlatScreenOption);
+    parser.addOption(addShellOption);
     parser.addOption(lightStripToolOption);
     parser.addOption(addLightStripOption);
     parser.addOption(lightStripDraftOption);
@@ -549,8 +554,8 @@ int main(int argc, char* argv[])
     QCommandLineOption exportLicensesOnOption(QStringLiteral("export-licenses-on"),
                                               QStringLiteral("Tick the license report box and show the Export page. For checks only."));
     parser.addOption(exportLicensesOnOption);
-    QCommandLineOption exportKitOnOption(QStringLiteral("export-kit-on"),
-                                         QStringLiteral("Tick the modular kit box of the Unreal Engine section of the Export page. For checks only."));
+    QCommandLineOption exportKitOffOption(QStringLiteral("export-kit-off"),
+                                          QStringLiteral("Untick the Send as modular kit box of the Unreal Engine section of the Export page. For checks only."));
     QCommandLineOption exportGameplayOnOption(QStringLiteral("export-gameplay-on"),
                                               QStringLiteral("Tick the gameplay data box of the Unreal Engine section and show the Export page. For checks only."));
     QCommandLineOption unrealFakeEditorOption(QStringLiteral("unreal-fake-editor"),
@@ -560,7 +565,7 @@ int main(int argc, char* argv[])
     QCommandLineOption unrealNotOpenOption(QStringLiteral("unreal-not-open"),
                                            QStringLiteral("Make the Unreal Engine link look where no editor answers, so it shows that Unreal "
                                                           "Engine is not open, and open the Export window. For checks only."));
-    parser.addOption(exportKitOnOption);
+    parser.addOption(exportKitOffOption);
     parser.addOption(exportGameplayOnOption);
     parser.addOption(unrealFakeEditorOption);
     parser.addOption(unrealNotOpenOption);
@@ -744,7 +749,7 @@ int main(int argc, char* argv[])
                                 QStringLiteral("opening"), QStringLiteral("room"), QStringLiteral("stair"),
                                 QStringLiteral("furniture"), QStringLiteral("detect"), QStringLiteral("light"),
                                 QStringLiteral("light-strip"), QStringLiteral("canopy"), QStringLiteral("deck"),
-                                QStringLiteral("railing"), QStringLiteral("slat-screen"), QStringLiteral("dormer"),
+                                QStringLiteral("railing"), QStringLiteral("slat-screen"), QStringLiteral("shell"), QStringLiteral("dormer"),
                                 QStringLiteral("site")};
         if (!names.contains(parser.value(toolOption).toLower()))
             return kExitBadArguments;
@@ -1253,6 +1258,19 @@ int main(int argc, char* argv[])
         if (parts.size() == 2)
             window.addSlatScreenForCheck(parts[0].trimmed(), parts[1].trimmed());
     }
+    for (const QString& value : parser.values(addShellOption)) {
+        const QStringList parts = value.split(QLatin1Char(','));
+        bool okX = false;
+        bool okY = false;
+        bool okR = false;
+        if (parts.size() == 3) {
+            const double x = parts[0].trimmed().toDouble(&okX);
+            const double y = parts[1].trimmed().toDouble(&okY);
+            const double radius = parts[2].trimmed().toDouble(&okR);
+            if (okX && okY && okR)
+                window.addShellForCheck(x, y, radius);
+        }
+    }
     if (!canopyDraft.empty())
         window.showCanopyDraftForCheck(canopyDraft);
     if (parser.isSet(lightStripToolOption))
@@ -1403,8 +1421,8 @@ int main(int argc, char* argv[])
         window.exportPanel()->setGroupsExpanded(true);
     if (parser.isSet(exportLicensesOnOption))
         window.exportPanel()->setLicensesEnabled(true);
-    if (parser.isSet(exportKitOnOption))
-        window.exportPanel()->setKitEnabled(true);
+    if (parser.isSet(exportKitOffOption))
+        window.exportPanel()->setKitEnabled(false);
     if (parser.isSet(exportGameplayOnOption))
         window.exportPanel()->setGameplayEnabled(true);
     if (parser.isSet(exportTabOption) || parser.isSet(exportLicensesOnOption) || parser.isSet(exportGameplayOnOption) ||

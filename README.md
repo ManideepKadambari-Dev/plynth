@@ -167,14 +167,14 @@ A refusal has `"ok":false` and an error with a short `code` a program can test a
 
 An edit session lets the app and a script work on the same project without overwriting each other. The [command line guide](docs/CLI_GUIDE.md) lists every command, option, answer and error code, and `plynth help` prints the same list for the installed version.
 
-## New in 0.5.0
+## New in 0.5.3
 
-- **One file export.** A GLB with its materials and textures inside, or an FBX that holds its textures. No `Textures` folder to keep beside it.
-- **Lighter exports with the same look.** Shared meshes for repeated items, joined slots, pictures written once, and a `weight` entry in the export report with the numbers before and after.
-- **Honest checks.** A neutral look in a slot and very blurry textures are warnings, not fails. A check that breaks is shown as "error" and never blocks an export.
-- **A steadier app.** Long work runs in the background with a task strip, a crash writes a crash file, and the window keeps the size and place you left it.
-- **Better imports.** `.blend` imports keep instanced geometry, more texture maps are read right, 16 bit maps stay 16 bit, and UDIM textures keep their detail.
-- **Glass** looks the same in the FBX, the GLB and Unreal as in the Blender build.
+- **One Blueprint per building in Unreal.** Doors, windows and lights arrive as their own classes with tags a game can use, and a building can be removed or upgraded from Plynth.
+- **A modular kit shared across buildings.** Walls, floors, ceilings, roofs, stairs and railings become kit pieces reused by every building, with material overrides instead of new meshes.
+- **Fast sync and auto sync.** A second send carries only what changed.
+- **Built for big scenes.** Budgets and a performance report, fewer meshes, hidden faces removed, cull distances, a far proxy, cheap far glass, fake interiors and an outside only version for background buildings.
+- **More shapes.** Split levels, sloped walls, jali screens, shell buildings such as domes, double height rooms and wall and ceiling items with real lights.
+- **Surface detail.** Decals, trim sheets, a texture atlas, wear baked from shape, per copy variation and a material value check.
 
 The full list is in the [release notes](https://github.com/ManideepKadambari-Dev/plynth/releases/latest).
 
@@ -182,8 +182,7 @@ The full list is in the [release notes](https://github.com/ManideepKadambari-Dev
 
 Plynth is an early preview. These are the next steps. Plans can change.
 
-- **0.5.1, more shapes and lighter game assets.** Split levels, sloped walls, perforated screens and shell buildings such as domes. Trim sheets, a texture atlas, an interior split for culling, a far proxy for distance and decals. Style presets with wear, a material value check and wear baked from shape.
-- **0.5.2, a new interface.** A docked inspector, a grouped tool rail, a bottom panel with the terminal, export as a page and a new home screen.
+- **Next.** Style presets that set wear and decals in one step, and a 500 building test level in Unreal with frame time and memory numbers.
 - **Later.** A Unity export.
 
 Planned work and known problems are in the [issues](https://github.com/ManideepKadambari-Dev/plynth/issues) and [milestones](https://github.com/ManideepKadambari-Dev/plynth/milestones). Every release opens projects saved by older releases and keeps your old files in a backup folder (see [Compatibility](docs/COMPATIBILITY.md)). Keep a copy of projects you care about.

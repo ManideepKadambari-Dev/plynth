@@ -42,7 +42,7 @@
         "required": ["code", "message"],
         "additionalProperties": false,
         "properties": {
-          "code": { "enum": ["high_polycount", "scale_suspicious", "missing_texture", "removed_objects", "unsupported_object", "fbx_failed", "ambiguous_map", "unused_image", "map_size_mismatch", "visible_seams", "low_resolution", "material_approximated", "image_missing", "material_not_exact", "look_changed", "geometry_not_kept", "value_out_of_range"] },
+          "code": { "enum": ["high_polycount", "scale_suspicious", "missing_texture", "removed_objects", "unsupported_object", "fbx_failed", "ambiguous_map", "unused_image", "map_size_mismatch", "visible_seams", "low_resolution", "material_approximated", "image_missing", "material_not_exact", "look_changed", "geometry_not_kept", "value_out_of_range", "maybe_lying"] },
           "message": { "type": "string", "minLength": 1 }
         }
       }
@@ -429,7 +429,11 @@
               "name": { "type": "string", "minLength": 1 },
               "slots": { "type": "integer", "minimum": 0 },
               "triangles": { "type": "integer", "minimum": 0 },
-              "translucent": { "type": "boolean" }
+              "translucent": { "type": "boolean" },
+              "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+              "slot_names": { "description": "Unreal 2.0: the material slot names in slot order. Missing means not reported.", "type": "array", "items": { "type": "string" } },
+              "collision": { "description": "Unreal 2.0: the simple collision the mesh carries. Missing means not reported.", "enum": ["ucx", "box", "convex", "none"] },
+              "zone": { "description": "Issue 123: inside or outside, only on a mesh of a building whose inside was set apart. Missing means not told.", "enum": ["inside", "outside"] }
             }
           }
         },
@@ -487,7 +491,14 @@
         "name": { "type": "string", "minLength": 1 },
         "slots": { "type": "integer", "minimum": 0 },
         "triangles": { "type": "integer", "minimum": 0 },
-        "translucent": { "description": "At least one slot shows a translucent material.", "type": "boolean" }
+        "translucent": { "description": "At least one slot shows a translucent material.", "type": "boolean" },
+        "floor": { "description": "The floor the mesh is on: the id of the collection it was built in. Empty for a mesh that joins several floors (floor_triangles says how many triangles each gave) or one built outside any floor. Missing in a result from before the performance report.", "type": "string" },
+        "floor_triangles": { "description": "Only on a mesh joined from several floors: the triangles each floor gave it, by floor id.", "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+        "materials": { "description": "The names of the material slots of the mesh, sorted, each once. Core finds the textures of each floor from them.", "type": "array", "items": { "type": "string" } },
+        "hash": { "description": "Unreal 2.0: SHA-1 of the mesh data with the maker version mixed in, 40 lower case hex digits. Missing means not reported.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "slot_names": { "description": "Unreal 2.0: the material slot names in slot order. Missing means not reported.", "type": "array", "items": { "type": "string" } },
+        "collision": { "description": "Unreal 2.0: the simple collision the mesh carries. Missing means not reported.", "enum": ["ucx", "box", "convex", "none"] },
+        "zone": { "description": "Issue 123: inside or outside, only on a mesh of a building whose inside was set apart. Missing means not told.", "enum": ["inside", "outside"] }
       }
     },
     "qualityCheck": {
@@ -564,9 +575,27 @@
               "source_height": { "type": "integer", "minimum": 0 },
               "bytes": { "type": "integer", "minimum": 0 },
               "packed": { "description": "For a packed image the channels in R, G, B order; empty otherwise.", "type": "array", "items": { "enum": ["occlusion", "roughness", "metallic"] } },
+              "memory": { "description": "What the picture takes in an engine before compression: pixels times its channels, a third more for its smaller copies. Missing in a result from before the performance report.", "type": "integer", "minimum": 0 },
               "source_pixels": { "description": "Only on a packed image: the pixels of the separate maps it holds, each at its own size.", "type": "integer", "minimum": 0 },
               "constant": { "description": "Only on a picture of one colour written as a 4 by 4 PNG: a lossless cut, never counted as made smaller by a cap.", "const": true },
-              "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true }
+              "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true },
+              "part_kind": { "description": "Issue 249, only on a picture a part texture cap applied to (and only when the job asked for streaming): the kind of part.", "enum": ["item", "dressing", "door", "window", "railing", "stair", "part"] },
+              "hash": { "description": "SHA-1 of the file, 40 lower case hex digits. Missing means not worked out.", "type": "string", "pattern": "^[0-9a-f]{40}$" }
+            }
+          }
+        },
+        "lights": {
+          "description": "The lights the export holds, one entry each, sorted by name: point lights at light markers, strip pieces and spot lights. Empty for a profile that leaves lights out of its files (the plain export). Missing means none.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "floor", "kind", "shadow"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "floor": { "description": "The floor id of the collection the light was built in; empty when it has none.", "type": "string" },
+              "kind": { "description": "plynth_light: point, strip or spot.", "type": "string", "minLength": 1 },
+              "shadow": { "description": "The light casts shadows.", "type": "boolean" }
             }
           }
         },
@@ -610,9 +639,13 @@
                       "slots": { "type": "integer", "minimum": 0 },
                       "triangles": { "type": "integer", "minimum": 0 },
                       "translucent": { "type": "boolean" },
+                      "floor": { "description": "As in meshSummary.", "type": "string" },
+                      "floor_triangles": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+                      "materials": { "type": "array", "items": { "type": "string" } },
                       "asset": { "type": "string", "minLength": 1 },
                       "kind": { "enum": ["item", "door", "window", "dressing", "railing"] },
                       "mirrored": { "type": "boolean" },
+                      "cull_distance": { "description": "Issue 258, only when the job gave cull classes and the asset is in one with a distance. Metres.", "type": "number", "exclusiveMinimum": 0 },
                       "placements": {
                         "type": "array",
                         "items": {
@@ -622,7 +655,8 @@
                           "properties": {
                             "id": { "description": "The plan id; null or empty for set dressing.", "type": ["string", "null"] },
                             "group": { "type": "string", "minLength": 1 },
-                            "matrix": { "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" } }
+                            "matrix": { "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" } },
+                            "floor": { "description": "The floor the placement was built on, the id of its collection. Missing or empty when it has none.", "type": "string" }
                           }
                         }
                       }
@@ -644,6 +678,25 @@
               "properties": {
                 "file": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+_parts\\.json$" },
                 "placements": { "type": "integer", "minimum": 0 },
+                "meshes": {
+                  "description": "Each library asset mesh (an asset and variant) with what the performance report counts: the slots and triangles of one placement, the pictures its materials show with their memory, and the floor of every placement. Missing means not measured.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["mesh", "asset", "variant", "slots", "triangles", "textures", "textures_unknown", "floors"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "mesh": { "type": "string", "minLength": 1 },
+                      "asset": { "type": "string", "minLength": 1 },
+                      "variant": { "type": "string" },
+                      "slots": { "type": "integer", "minimum": 0 },
+                      "triangles": { "type": "integer", "minimum": 0 },
+                      "textures": { "type": "array", "items": { "type": "object", "required": ["key", "memory"], "additionalProperties": false, "properties": { "key": { "type": "string", "minLength": 1 }, "memory": { "type": "integer", "minimum": 0 } } } },
+                      "textures_unknown": { "description": "A picture of the asset's materials could not be sized, so its memory is not in textures.", "type": "boolean" },
+                      "floors": { "description": "The floor id of each placement, in placement order; empty for one built outside every floor.", "type": "array", "items": { "type": "string" } }
+                    }
+                  }
+                },
                 "assets": {
                   "type": "array",
                   "items": {
@@ -662,7 +715,53 @@
             }
           ]
         },
-        "hidden_faces_removed": { "description": "Faces removed because nothing can see them. Missing means 0.", "type": "integer", "minimum": 0 },
+        "hidden_faces_removed": { "description": "Faces removed because nothing can see them: on the building, against it on items, and on the cut lines of kit pieces. Missing means 0.", "type": "integer", "minimum": 0 },
+        "hidden_triangles_removed": { "description": "The triangles those faces made. Missing means 0.", "type": "integer", "minimum": 0 },
+        "culled_props": { "description": "Issue 258: objects that got a plynth_cull_distance because the job gave cull classes. Missing means 0.", "type": "integer", "minimum": 0 },
+        "far_proxy": {
+          "description": "Issue 124: the far version the job asked for, or null when it could not be made (a warning check says why). Missing: none asked.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["file", "texture", "texture_size", "triangles", "source_triangles"],
+              "additionalProperties": false,
+              "properties": {
+                "file": { "type": "string", "minLength": 1 },
+                "texture": { "type": "string", "minLength": 1 },
+                "texture_size": { "type": "integer", "minimum": 1 },
+                "triangles": { "type": "integer", "minimum": 0 },
+                "source_triangles": { "type": "integer", "minimum": 0 },
+                "distance": { "type": "number", "minimum": 0 }
+              }
+            }
+          ]
+        },
+        "interiors": {
+          "description": "Issue 257: the room pictures behind the windows, written with shaping.fake_interiors. rooms is 0 and atlas null when no room could be pictured; otherwise atlas is the picture inside the textures folder and file the interiors file next to the other files (format plynth-interiors, read by the Unreal link).",
+          "type": "object",
+          "required": ["rooms", "atlas"],
+          "properties": {
+            "rooms": { "type": "integer", "minimum": 0 },
+            "atlas": { "type": ["string", "null"] },
+            "columns": { "type": "integer", "minimum": 1 },
+            "rows": { "type": "integer", "minimum": 1 },
+            "room_size": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+            "file": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "sheets": {
+          "description": "Issues 121, 122 and 161: what the atlas, the trim sheets and the baked wear did, each key only when that switch was on. atlas and trim_sheet hold pages (carrier material, member materials, size, files), materials and pictures before and after, pixels before and after, and the materials left alone with the reason; bake_wear holds the layer name and what was baked.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "atlas": { "type": "object" },
+            "trim_sheet": { "type": "object" },
+            "bake_wear": { "type": "object" }
+          }
+        },
+        "no_collision": { "description": "Issue 248: part models and meshes left without collision because they are tiny props or are walked through, sorted. Missing means none.", "type": "array", "items": { "type": "string" } },
         "weight": {
           "description": "Issue 182: what the export costs an engine, before and after the lossless cuts (core/include/plynth/core/ExportBudgetReport.h). Core adds file_bytes. Missing means not measured.",
           "type": "object",
@@ -740,7 +839,9 @@
                 "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Kit\\.fbx$" },
                 "pieces": { "type": "integer", "minimum": 1 },
                 "objects": { "description": "Piece meshes and their collision.", "type": "integer", "minimum": 1 },
-                "triangles": { "type": "integer", "minimum": 0 }
+                "triangles": { "type": "integer", "minimum": 0 },
+                "meshes": { "description": "Each piece mesh with its slots and triangles, for the performance report. Missing means not measured.", "type": "array", "items": { "$ref": "#/definitions/meshSummary" } },
+                "covers": { "description": "The kinds of build object the group files do not hold because the kit does. Missing means none.", "type": "array", "items": { "enum": ["walls", "floor", "ceiling", "stair"] } }
               }
             }
           ]
@@ -761,6 +862,33 @@
               }
             }
           ]
+        },
+        "interior_split": {
+          "description": "Issue 123: how the faces of the building were told inside from outside. Written only when the job asked for the split or the outside only version.",
+          "type": "object",
+          "required": ["inside_faces", "outside_faces", "inside_triangles", "outside_triangles", "split_objects", "inside_openings"],
+          "additionalProperties": false,
+          "properties": {
+            "inside_faces": { "type": "integer", "minimum": 0 },
+            "outside_faces": { "type": "integer", "minimum": 0 },
+            "inside_triangles": { "type": "integer", "minimum": 0 },
+            "outside_triangles": { "type": "integer", "minimum": 0 },
+            "split_objects": { "description": "Meshes cut into an outside and an inside mesh. 0 unless the job asked for the split.", "type": "integer", "minimum": 0 },
+            "inside_openings": { "description": "Plan ids of the doors and windows that stand in inside walls.", "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "exterior": {
+          "description": "Issue 256: the outside only version, written only when the job asked for it and the files were written.",
+          "type": "object",
+          "required": ["file", "data", "meshes", "triangles", "back_planes"],
+          "additionalProperties": false,
+          "properties": {
+            "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Exterior\\.[a-z]+$" },
+            "data": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_exterior\\.json$" },
+            "meshes": { "type": "integer", "minimum": 1 },
+            "triangles": { "type": "integer", "minimum": 0 },
+            "back_planes": { "description": "Openings closed with a back plane.", "type": "integer", "minimum": 0 }
+          }
         },
         "checks": { "type": "array", "items": { "$ref": "#/definitions/qualityCheck" } },
         "steps": {

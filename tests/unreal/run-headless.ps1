@@ -19,7 +19,7 @@ param(
 # Runs the Unreal Engine link against a real Unreal Editor with no window: a copy of the test project, every
 # sample project sent with the self check, a second send after a plan change that also swaps the engine's own
 # material onto one wall slot and checks it is kept, night pictures of the villa with its glowing light strips,
-# Pack with materials off and Grouped on, and last the starter level with its own picture. Every answer, report and screenshot lands in one run folder. Works in Windows PowerShell 5.1.
+# Pack with materials off, and last the starter level with its own picture. Every answer, report and screenshot lands in one run folder. Works in Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
@@ -747,10 +747,11 @@ try {
             if ($problem) { Add-Step "${label}: link unreal set --gameplay on" $false $problem }
             $night = Invoke-Send $label $first[$NightSample]
             if (-not (Get-AnswerProblem $night)) {
-                $stripLights = @(Get-Actors $night | Where-Object { $_.label -match '_Light_' })
+                # The strip lights are rect light components of the building's Blueprint, counted by their check.
                 $stripCheck = @(Get-List (Get-Value (Get-Value $night.Answer 'result') 'checks') | Where-Object { $_.id -eq 'strip_lights' })
                 $checkNote = if ($stripCheck.Count) { "check $($stripCheck[0].status): $($stripCheck[0].message)" } else { 'no strip_lights check' }
-                Add-Step "${label}: the light strips have rect lights" ($stripLights.Count -gt 0) "$($stripLights.Count) strip lights; $checkNote"
+                $lightsPassed = $stripCheck.Count -gt 0 -and $stripCheck[0].status -eq 'pass' -and $stripCheck[0].message -notmatch ' 0 strip'
+                Add-Step "${label}: the light strips have rect lights" $lightsPassed $checkNote
             }
             $strips = @(Get-Assets $firstSends[$NightSample] @('material_instance') | Where-Object { $_.path -match 'Light_?Strip' })
             Add-Step "${label}: the light strip has its own material instance" ($strips.Count -gt 0) 'look at the night picture: the strips must glow'
@@ -768,34 +769,29 @@ try {
 
     $baseName = Get-Value ([System.IO.File]::ReadAllText((Join-Path $repo "samples\projects\$ChangeSample\project.json")) | ConvertFrom-Json) 'name'
     $variants = @(
-        @{ Label = "$ChangeSample-pack-off"; Name = "$baseName Pack Off"; Pack = 'off'; Grouped = 'auto' },
-        @{ Label = "$ChangeSample-grouped"; Name = "$baseName Grouped"; Pack = 'on'; Grouped = 'on' }
+        @{ Label = "$ChangeSample-pack-off"; Name = "$baseName Pack Off"; Pack = 'off' }
     )
     foreach ($variant in $variants) {
         $label = $variant.Label
         $copy = Copy-Sample $ChangeSample $label $variant.Name
-        $set = Invoke-Plynth "$label-set" @('link', 'unreal', 'set', '--pack-materials', $variant.Pack, '--grouped', $variant.Grouped, '--project', $copy) 5
+        $set = Invoke-Plynth "$label-set" @('link', 'unreal', 'set', '--pack-materials', $variant.Pack, '--project', $copy) 5
         $problem = Get-AnswerProblem $set
-        Add-Step "${label}: link unreal set --pack-materials $($variant.Pack) --grouped $($variant.Grouped)" (-not $problem) $problem
+        Add-Step "${label}: link unreal set --pack-materials $($variant.Pack)" (-not $problem) $problem
         if ($problem) { continue }
         $built = Invoke-Build $label $copy
         if (Get-AnswerProblem $built) { continue }
         $send = Invoke-Send $label $copy
         if (Get-AnswerProblem $send) { continue }
         $result = Get-Value $send.Answer 'result'
-        if ($variant.Pack -eq 'off') {
-            $made = @(Get-Assets $send @('texture', 'material', 'material_instance'))
-            $passed = (Get-Value $result 'pack_materials') -eq $false -and $made.Count -eq 0
-            Add-Step "${label}: no texture or material asset" $passed "pack_materials $(Get-Value $result 'pack_materials'), $($made.Count) texture or material assets"
-        } else {
-            $meshes = @(Get-Assets $send @('static_mesh'))
-            $actors = @(Get-Actors $send)
-            $used = @($actors | ForEach-Object { $_.asset } | Sort-Object -Unique)
-            $groupMeshes = @($actors | Where-Object { $_.asset -match '/SM_[^/]*_Grouped_[^/]*$' })
-            $groupUsed = @($groupMeshes | ForEach-Object { $_.asset } | Sort-Object -Unique)
-            $passed = (Get-Value $result 'grouped') -eq $true -and $meshes.Count -gt 1 -and $used.Count -eq $meshes.Count -and $groupMeshes.Count -gt 0 -and $groupUsed.Count -eq $groupMeshes.Count
-            Add-Step "${label}: one actor per group" $passed "grouped $(Get-Value $result 'grouped'), $($meshes.Count) meshes, $($actors.Count) actors"
-        }
+        $made = @(Get-Assets $send @('texture', 'material', 'material_instance'))
+        $passed = (Get-Value $result 'pack_materials') -eq $false -and $made.Count -eq 0
+        Add-Step "${label}: no texture or material asset" $passed "pack_materials $(Get-Value $result 'pack_materials'), $($made.Count) texture or material assets"
+        # The building is one Blueprint; its check says every planned component is there as planned.
+        $actors = @(Get-Actors $send)
+        $blueprintCheck = @(Get-List (Get-Value $result 'checks') | Where-Object { $_.id -eq 'blueprint' })
+        $checkNote = if ($blueprintCheck.Count) { "check $($blueprintCheck[0].status): $($blueprintCheck[0].message)" } else { 'no blueprint check' }
+        $passed = $actors.Count -eq 1 -and $blueprintCheck.Count -gt 0 -and $blueprintCheck[0].status -eq 'pass'
+        Add-Step "${label}: one Blueprint holds the building" $passed "$($actors.Count) actors; $checkNote"
     }
 
     # The starter level is checked last and on its own copy, because it opens its own level and ends the lit test level.

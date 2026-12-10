@@ -121,6 +121,29 @@ class AssetBuildTests(BuildTest):
             self.assertAlmostEqual(pivot.y, -item["y"], delta=1e-6)
             self.assertAlmostEqual(pivot.z, item["z"], delta=1e-6)
 
+    # An item with rotation_x and rotation_y is tilted about its own axes before the turn: a positive rotation_x tips the
+    # top toward the asset's front (local -Y), and rotation_y is minus the plan's tilt_y, so a positive plan tilt tips the
+    # top toward the item's right (local -X).
+    def test_tilt_before_the_turn(self):
+        params = self.params()
+        item = params["floors"][0]["items"][0]
+        item["rotation_x"] = math.radians(20.0)
+        item["rotation_y"] = math.radians(-10.0)
+        result = self.run_build(params)
+        self.assertEqual(result["output"]["problems"], [])
+        bpy.ops.wm.open_mainfile(filepath=self.path("build", "building.blend"))
+        bpy.context.view_layer.update()
+        empty = bpy.data.objects["%s_%s" % (item["asset"], item["id"])]
+        turn = (Matrix.Rotation(item["rotation_z"], 3, "Z") @ Matrix.Rotation(item["rotation_y"], 3, "Y")
+                @ Matrix.Rotation(item["rotation_x"], 3, "X"))
+        wanted = Matrix.Translation(Vector(item["location"])) @ turn.to_4x4()
+        for row in range(4):
+            for column in range(4):
+                self.assertAlmostEqual(empty.matrix_world[row][column], wanted[row][column], delta=1e-6)
+        local_top = Matrix.Rotation(item["rotation_y"], 3, "Y") @ Matrix.Rotation(item["rotation_x"], 3, "X") @ Vector((0, 0, 1))
+        self.assertLess(local_top.y, 0.0)
+        self.assertLess(local_top.x, 0.0)
+
     # A missing asset.blend gives asset_load_failed for each item using it and the build goes on.
     def test_missing_asset(self):
         assets = [{"id": "sofa", "blend_file": self.path("nowhere", "asset.blend"), "collection": "sofa", "materials": []},

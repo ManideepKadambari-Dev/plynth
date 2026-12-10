@@ -50,10 +50,12 @@ class ItemLookGroup;
 class StairAssetGroup;
 class PartAssetGroup;
 class RailingGroup;
+class ShellGroup;
 class SlatScreenGroup;
 class PergolaGroup;
 class ColumnGroup;
 class CurtainWallGroup;
+class DecalGroup;
 class WallFinishGroup;
 class AwningGroup;
 class BayWindowGroup;
@@ -100,6 +102,9 @@ public:
     void swapItemAsset();
     void mountItem();
     void takeOffItem();
+    void swapLightAsset();
+    void mountItemOnCeiling();
+    void takeOffCeiling();
     void updateItemSize();
     // For checks only: selects what a material target such as "w3.outside" or "default.floor" names and opens the
     // material picker on its row. With a material id, hovers it. False when the target is unknown or not shown.
@@ -170,6 +175,7 @@ private:
     plynth::Id selectedPartId(SelectionKind kind) const;
     void buildBayWindowPage();
     void buildFloorVoidPage();
+    void buildShellPage();
     void buildFixtureSetPage();
     void buildBandPage();
     void buildDormerPage();
@@ -188,6 +194,7 @@ private:
     void buildFloorPage();
     void buildEmptyPage();
     void buildWallToolPage();
+    void buildFurnitureToolPage();
     void updateHeader(int page);
     void refreshUnusedRoofEntries();
     // The widgets of one roof settings group: the Roof default on the project page and the page of a section.
@@ -287,6 +294,8 @@ private:
     int floorPage_ = -1;
     int emptyPage_ = -1;
     int wallToolPage_ = -1;
+    int furnitureToolPage_ = -1;
+    QComboBox* furnitureMode_ = nullptr;
     std::vector<QWidget*> editors_;
     std::vector<MaterialSlot> materialSlots_;
     MaterialPicker* picker_ = nullptr;
@@ -315,6 +324,8 @@ private:
     QLabel* wallLength_ = nullptr;
     QDoubleSpinBox* wallThickness_ = nullptr;
     QDoubleSpinBox* wallBend_ = nullptr;
+    QDoubleSpinBox* wallLean_ = nullptr;
+    QDoubleSpinBox* wallBatter_ = nullptr;
     QLabel* wallOpenings_ = nullptr;
     QCheckBox* wallOwnHeight_ = nullptr;
     QDoubleSpinBox* wallHeight_ = nullptr;
@@ -357,6 +368,10 @@ private:
     QPushButton* itemSwap_ = nullptr;
     QPushButton* itemMount_ = nullptr;
     QPushButton* itemTakeOff_ = nullptr;
+    QPushButton* itemMountCeiling_ = nullptr;
+    QPushButton* itemTakeOffCeiling_ = nullptr;
+    QDoubleSpinBox* itemTiltX_ = nullptr;
+    QDoubleSpinBox* itemTiltY_ = nullptr;
     QPushButton* itemTurnLeft_ = nullptr;
     QPushButton* itemTurnRight_ = nullptr;
     struct GeneratorRow {
@@ -465,6 +480,12 @@ private:
     QLabel* roomArea_ = nullptr;
     QLabel* roomWalls_ = nullptr;
     QCheckBox* roomDressing_ = nullptr;
+    QDoubleSpinBox* roomLevel_ = nullptr;
+    QCheckBox* roomOwnCeiling_ = nullptr;
+    QDoubleSpinBox* roomCeiling_ = nullptr;
+    QCheckBox* roomGallery_ = nullptr;
+    QComboBox* roomGalleryStyle_ = nullptr;
+    QCheckBox* stepsAtDoors_ = nullptr;
 
     TrimGroup* trimGroup_ = nullptr;
     VariationGroup* variationGroup_ = nullptr;
@@ -485,6 +506,9 @@ private:
 
     QLabel* lightId_ = nullptr;
     QLabel* lightRoom_ = nullptr;
+    QLabel* lightAsset_ = nullptr;
+    QPushButton* lightSwap_ = nullptr;
+    QPushButton* lightPlain_ = nullptr;
     QComboBox* lightKind_ = nullptr;
     QDoubleSpinBox* lightHeight_ = nullptr;
     QDoubleSpinBox* lightX_ = nullptr;
@@ -514,6 +538,8 @@ private:
     FacadeTrimGroup* frameGroup_ = nullptr;
     FacadeTrimGroup* wallBandsGroup_ = nullptr;
     CurtainWallGroup* curtainWallGroup_ = nullptr;
+    DecalGroup* wallDecalGroup_ = nullptr;
+    DecalGroup* roomDecalGroup_ = nullptr;
     WallFinishGroup* wallFinishGroup_ = nullptr;
     SurfaceUvGroup* wallUvGroup_ = nullptr;
     SurfaceUvGroup* roomUvGroup_ = nullptr;
@@ -566,6 +592,7 @@ private:
     QPushButton* resetButton_ = nullptr;
     SymbolGroup* symbolGroup_ = nullptr;
     FloorVoidGroup* floorVoidGroup_ = nullptr;
+    ShellGroup* shellGroup_ = nullptr;
     PartAssetGroup* floorVoidAssets_ = nullptr;
 };
 

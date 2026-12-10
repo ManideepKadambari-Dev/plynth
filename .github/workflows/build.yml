@@ -196,6 +196,7 @@ jobs:
           retention-days: ${{ env.PLYNTH_GATE == 'true' && 30 || 14 }}
 
       - name: Finish the compiler cache
+        if: ${{ !cancelled() }}
         uses: ./.github/actions/finish-cache
         with:
           key: ${{ steps.setup.outputs.sccache-key }}
@@ -354,6 +355,7 @@ jobs:
           retention-days: ${{ env.PLYNTH_GATE == 'true' && 30 || 14 }}
 
       - name: Finish the compiler cache
+        if: ${{ !cancelled() }}
         uses: ./.github/actions/finish-cache
         with:
           key: ${{ steps.setup.outputs.sccache-key }}

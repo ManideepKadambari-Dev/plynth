@@ -465,13 +465,11 @@ TEST_CASE("K guard, the hash of these tests is the published FNV-1a", "[core][ed
 
 TEST_CASE("K kit ids are the published FNV-1a of the pieces' text", "[core][edges][m11export]") {
     // The text of each piece by Kit.h rules 9 and 10, worked out by hand: millimetres in the stored frame.
-    const std::string startText = "0|S3000,Wall_Top,{-100,-100,Exterior_Wall,,0,1;500,-100,Wall_Top,,0,0;"
-                                  "500,100,Exterior_Wall,,0,1;-100,100,Wall_Top,,1,0;}";
-    const std::string endText = "0|S3000,Wall_Top,{0,-100,Exterior_Wall,,0,1;600,-100,Wall_Top,,0,0;"
-                                "600,100,Exterior_Wall,,0,1;0,100,Wall_Top,,1,0;}";
-    const std::set<std::string> expected{"Wall_60x300x20_de43a2", "Wall_60x300x20_cd9de9"};
-    const std::set<std::string> fromText{"Wall_60x300x20_" + standardHash(startText).substr(0, 6),
-                                         "Wall_60x300x20_" + standardHash(endText).substr(0, 6)};
+    const std::string startText = "0|S3000{-100,-100,0,1;500,-100,0,0;500,100,0,1;-100,100,1,0;}";
+    const std::string endText = "0|S3000{0,-100,0,1;600,-100,0,0;600,100,0,1;0,100,1,0;}";
+    const std::set<std::string> expected{"Wall_60x300x20_659173777618", "Wall_60x300x20_b587d5dc1c05"};
+    const std::set<std::string> fromText{"Wall_60x300x20_" + standardHash(startText).substr(0, kKitIdHashDigits),
+                                         "Wall_60x300x20_" + standardHash(endText).substr(0, kKitIdHashDigits)};
     REQUIRE(expected == fromText);
 
     SECTION("along X") {
@@ -486,13 +484,11 @@ TEST_CASE("K kit ids are the published FNV-1a of the pieces' text", "[core][edge
 }
 
 TEST_CASE("K kit ids of a thicker and lower wall use the same hash", "[core][edges][m11export]") {
-    const std::string startText = "0|S2500,Wall_Top,{-150,-150,Exterior_Wall,,0,1;500,-150,Wall_Top,,0,0;"
-                                  "500,150,Exterior_Wall,,0,1;-150,150,Wall_Top,,1,0;}";
-    const std::string endText = "0|S2500,Wall_Top,{0,-150,Exterior_Wall,,0,1;650,-150,Wall_Top,,0,0;"
-                                "650,150,Exterior_Wall,,0,1;0,150,Wall_Top,,1,0;}";
-    const std::set<std::string> expected{"Wall_65x250x30_1f807a", "Wall_65x250x30_0eaa1b"};
-    const std::set<std::string> fromText{"Wall_65x250x30_" + standardHash(startText).substr(0, 6),
-                                         "Wall_65x250x30_" + standardHash(endText).substr(0, 6)};
+    const std::string startText = "0|S2500{-150,-150,0,1;500,-150,0,0;500,150,0,1;-150,150,1,0;}";
+    const std::string endText = "0|S2500{0,-150,0,1;650,-150,0,0;650,150,0,1;0,150,1,0;}";
+    const std::set<std::string> expected{"Wall_65x250x30_9fc8c118cb4c", "Wall_65x250x30_7f6dcdadd9a9"};
+    const std::set<std::string> fromText{"Wall_65x250x30_" + standardHash(startText).substr(0, kKitIdHashDigits),
+                                         "Wall_65x250x30_" + standardHash(endText).substr(0, kKitIdHashDigits)};
     REQUIRE(expected == fromText);
     REQUIRE(kitIds(oneWall({0.0, 0.0}, {1.0, 0.0}, 0.3, 2.5)) == expected);
 }
@@ -530,20 +526,20 @@ struct SaveAsFixture {
     Document document;
 };
 
-// The options the fixtures save: the walls group renamed and the kit on.
-ExportOptions shellWithKit()
+// The options the fixtures save: the walls group renamed and the kit off.
+ExportOptions shellKitOff()
 {
     ExportOptions options;
     options.groups.renames = {{"structure", "Shell"}};
-    options.links[std::string(kUnrealLinkId)].kit = true;
+    options.links[std::string(kUnrealLinkId)].kit = false;
     return options;
 }
 
 }
 
-TEST_CASE("L Save As keeps the group edits and the kit switch", "[core][edges][m11export]") {
+TEST_CASE("L Save As keeps the group edits and the kit switch off", "[core][edges][m11export]") {
     SaveAsFixture f("edges-saveas-options");
-    requireOk(writeExportOptions(f.from, shellWithKit()));
+    requireOk(writeExportOptions(f.from, shellKitOff()));
     const std::string bytes = readTextFile(optionsIn(f.from));
     REQUIRE_FALSE(bytes.empty());
 
@@ -554,7 +550,7 @@ TEST_CASE("L Save As keeps the group edits and the kit switch", "[core][edges][m
     CHECK(readTextFile(optionsIn(f.from)) == bytes);
     const ExportOptionsRead read = readExportOptions(f.to);
     requireOk(read.status);
-    CHECK(read.options == shellWithKit());
+    CHECK(read.options == shellKitOff());
 }
 
 TEST_CASE("L Save As copies the options byte for byte as they are on disk now", "[core][edges][m11export]") {
@@ -585,7 +581,7 @@ TEST_CASE("L Save As never replaces or takes over an options file already in the
     for (const bool hasOwn : {true, false}) {
         INFO("the project has options " << hasOwn);
         SaveAsFixture f("edges-saveas-stray");
-        if (hasOwn) requireOk(writeExportOptions(f.from, shellWithKit()));
+        if (hasOwn) requireOk(writeExportOptions(f.from, shellKitOff()));
         fs::create_directories(f.to);
         const std::string stray = "{\"format\":\"plynth-export-options\",\"version\":1}";
         writeExactly(optionsIn(f.to), stray);
@@ -599,7 +595,7 @@ TEST_CASE("L Save As never replaces or takes over an options file already in the
 
 TEST_CASE("L Save As fails whole when the options cannot be copied, and works once they can", "[core][edges][m11export]") {
     SaveAsFixture f("edges-saveas-blocked");
-    requireOk(writeExportOptions(f.from, shellWithKit()));
+    requireOk(writeExportOptions(f.from, shellKitOff()));
     const std::string bytes = readTextFile(optionsIn(f.from));
     requireOk(f.document.execute(std::make_unique<SetExportModeCommand>(ExportMode::Grouped)));
     REQUIRE(f.document.isModified());
@@ -632,7 +628,7 @@ TEST_CASE("L guard, Save As makes no options file where there was none", "[core]
 
 TEST_CASE("L guard, Save As into the project's own folder leaves the options alone", "[core][edges][m11export]") {
     SaveAsFixture f("edges-saveas-same");
-    requireOk(writeExportOptions(f.from, shellWithKit()));
+    requireOk(writeExportOptions(f.from, shellKitOff()));
     const std::string bytes = readTextFile(optionsIn(f.from));
     requireOk(f.document.saveAs(f.from));
     CHECK(readTextFile(optionsIn(f.from)) == bytes);
@@ -640,7 +636,7 @@ TEST_CASE("L guard, Save As into the project's own folder leaves the options alo
 
 TEST_CASE("L guard, a refused Save As writes no options into the other folder", "[core][edges][m11export]") {
     SaveAsFixture f("edges-saveas-refused");
-    requireOk(writeExportOptions(f.from, shellWithKit()));
+    requireOk(writeExportOptions(f.from, shellKitOff()));
 
     SECTION("the folder holds another project") {
         Project other = makeNewProject();

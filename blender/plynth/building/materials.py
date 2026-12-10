@@ -14,9 +14,13 @@ ORDER = 80
 NEUTRAL_TILE = (1.0, 1.0)
 GENERATED = "Generated"
 LIGHT_STRIP = "Light_Strip"
+LIGHT_BULB = "Light_Bulb"
 # Warm white and 10 W per metre, for a light strip slot in a job without strip lights.
 STRIP_COLOUR = (1.0, 0.85, 0.66)
 STRIP_POWER = 10.0
+# Warm white and 8 W, for a light bulb slot in a job without spot lights.
+BULB_COLOUR = (1.0, 0.9, 0.8)
+BULB_POWER = 8.0
 WATTS_PER_STRENGTH = 2.0
 
 
@@ -89,9 +93,9 @@ def run(ctx):
                     slot["material"], error), None, None)
                 maps = None
         glow = None
-        if maps is None and is_light_strip(slot):
-            glow = strip_glow(ctx)
-            maps = shading.apply_light_strip(mat, folder, *glow)
+        if maps is None and is_glowing(slot):
+            glow = glow_of(ctx, slot)
+            maps = shading.apply_light_strip(mat, folder, *glow, name=slot["surface"])
         if maps is None:
             surface = slot["surface"] if slot["surface"] in surfaces.LOOKS else "Wall_Inside"
             maps = shading.apply_neutral(mat, surface, folder)
@@ -159,9 +163,9 @@ def finish_late_objects(ctx, objects):
                         slot["material"], error), None, None)
                     maps = None
             glow = None
-            if maps is None and is_light_strip(slot):
-                glow = strip_glow(ctx)
-                maps = shading.apply_light_strip(mat, folder, *glow)
+            if maps is None and is_glowing(slot):
+                glow = glow_of(ctx, slot)
+                maps = shading.apply_light_strip(mat, folder, *glow, name=slot["surface"])
             if maps is None:
                 surface = slot["surface"] if slot["surface"] in surfaces.LOOKS else "Wall_Inside"
                 maps = shading.apply_neutral(mat, surface, folder)
@@ -235,6 +239,30 @@ def mark_glass(entry, mat):
 # Returns True for a light strip slot with no material of its own, which gets the built-in light strip look.
 def is_light_strip(slot):
     return slot["surface"] == LIGHT_STRIP and not slot["material"]
+
+
+# Returns True for a light strip or light bulb slot with no material of its own: both get a glowing built-in look.
+def is_glowing(slot):
+    return slot["surface"] in (LIGHT_STRIP, LIGHT_BULB) and not slot["material"]
+
+
+# Returns the glow of a glowing slot: the strips' for a light strip, the lamps' for a light bulb.
+def glow_of(ctx, slot):
+    return bulb_glow(ctx) if slot["surface"] == LIGHT_BULB else strip_glow(ctx)
+
+
+# Returns the colour and glow strength of the light bulb look from the job's lamps (spot lights, which hold the
+# downlights, bare bulbs and the lights of lamp assets, and light markers): their mean colour, warm white when there is
+# none, and a strength of one for every 2 W of their mean power.
+def bulb_glow(ctx):
+    floors = ctx.state.get("all_floors") or ctx.params.get("floors", [])
+    lamps = [(light["colour"], light["power"]) for floor in floors for light in floor.get("spot_lights", [])]
+    lamps += [(light["color"], light["power"]) for floor in floors for light in floor.get("lights", [])]
+    if not lamps:
+        return BULB_COLOUR, BULB_POWER / WATTS_PER_STRENGTH
+    colour = tuple(sum(float(light[0][i]) for light in lamps) / len(lamps) for i in range(3))
+    power = sum(float(light[1]) for light in lamps) / len(lamps)
+    return colour, power / WATTS_PER_STRENGTH
 
 
 # Returns the colour and glow strength of the light strip look from the job's strips: their mean colour, warm

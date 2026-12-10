@@ -1,0 +1,24 @@
+{
+  "format": "plynth-material-source",
+  "version": 1,
+  "id": "decal_damp_patch",
+  "name": "Damp patch",
+  "groups": [
+    "decal",
+    "stain"
+  ],
+  "tags": [
+    "decal",
+    "stain"
+  ],
+  "class": "other",
+  "tile_size": {
+    "width": 1.0,
+    "height": 0.8
+  },
+  "maps": {
+    "base_color": "decal_damp_patch_basecolor.png",
+    "opacity": "decal_damp_patch_opacity.png"
+  },
+  "license": "cc0"
+}

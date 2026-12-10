@@ -4,6 +4,7 @@
 #include "plynth/core/Decks.h"
 #include "plynth/core/Openings.h"
 #include "plynth/core/Rooms.h"
+#include "plynth/core/SplitLevels.h"
 #include "plynth/core/StairAssets.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/WallGeometry.h"
@@ -363,7 +364,10 @@ StairLayout previewStairLayout(const Plan& plan, const Floor& floor, const Stair
     }
 
     StairInput input;
-    input.rise = stair.rise ? *stair.rise : floorRise(*base);
+    // A stair that climbs from a room standing above or below its floor's level starts there and climbs the rest.
+    const double startLevel = stair.rise ? 0.0 : levelAt(*base, {stair.x, stair.y});
+    layout.startLevel = startLevel;
+    input.rise = stair.rise ? *stair.rise : floorRise(*base) - startLevel;
     input.width = stair.width;
     input.turn = stair.turn;
     input.riserCount = std::max(2, static_cast<int>(std::ceil(input.rise / kMaxRiser - 1e-9)));

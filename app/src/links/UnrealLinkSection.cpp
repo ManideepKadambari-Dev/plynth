@@ -8,6 +8,7 @@
 #include "widgets/ProgressLine.h"
 
 #include <plynth/core/EditSession.h>
+#include <plynth/core/ExportBudgetReport.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/UnrealLink.h>
 
@@ -15,9 +16,12 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
+#include <QDoubleSpinBox>
+#include <QFileDialog>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStringList>
@@ -25,6 +29,7 @@
 #include <QVBoxLayout>
 
 #include <functional>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -103,12 +108,6 @@ UnrealLinkSection::UnrealLinkSection(plynth::ExportEditGuard& guard, QWidget* pa
     reportColumn_->setSpacing(t.unit());
     outer->addLayout(reportColumn_);
 
-    // No parent: the page puts it in the Modular kit card. The section frees it.
-    kitPart_ = new QWidget;
-    kitColumn_ = new QVBoxLayout(kitPart_);
-    kitColumn_->setContentsMargins(0, 0, 0, 0);
-    kitColumn_->setSpacing(t.gapTight());
-
     runner_ = new LinkRunner(this);
     connect(runner_, &LinkRunner::searched, this, &UnrealLinkSection::searched);
     connect(runner_, &LinkRunner::sent, this, &UnrealLinkSection::sent);
@@ -126,12 +125,8 @@ UnrealLinkSection::UnrealLinkSection(plynth::ExportEditGuard& guard, QWidget* pa
     rebuild();
 }
 
-// Frees the kit part, which has no parent of its own while it is shown in another card. The runner stops its
-// workers when it goes with the section.
-UnrealLinkSection::~UnrealLinkSection()
-{
-    delete kitPart_.data();
-}
+// The runner stops its workers when it goes with the section.
+UnrealLinkSection::~UnrealLinkSection() = default;
 
 // Takes the project and the window state, reads the link's options and last report, and redraws.
 void UnrealLinkSection::setState(const UnrealSectionState& state)
@@ -277,7 +272,7 @@ void UnrealLinkSection::searched(const plynth::EngineEditorSearch& search)
 // Hides and frees every widget of the section. Deleting later keeps a button that is being clicked alive.
 void UnrealLinkSection::clear()
 {
-    for (QVBoxLayout* layout : {column_, reportColumn_, kitColumn_}) {
+    for (QVBoxLayout* layout : {column_, reportColumn_}) {
         while (QLayoutItem* item = layout->takeAt(0)) {
             if (QWidget* widget = item->widget()) {
                 widget->hide();
@@ -288,10 +283,9 @@ void UnrealLinkSection::clear()
     }
     switches_.clear();
     sendButton_ = nullptr;
-    sendShellButton_ = nullptr;
-    sendPartsButton_ = nullptr;
     anywayButton_ = nullptr;
     unlinkButton_ = nullptr;
+    removeButton_ = nullptr;
     picker_ = nullptr;
 }
 
@@ -303,7 +297,7 @@ void UnrealLinkSection::rebuild()
     addEditorStatus();
     addTargetLine();
     addSwitches();
-    addKitSwitch();
+    addLooks();
     if (!state_.notice.isEmpty())
         addLine(state_.notice, Tone::Neutral, TextRole::Small, tr("Why Send to Unreal cannot start yet"));
     if (!optionsProblem_.isEmpty())
@@ -469,13 +463,16 @@ void UnrealLinkSection::addTargetLine()
     if (options_.target) {
         const QString linked = projectOf(*options_.target);
         if (chosen && !sameProject(*options_.target, chosen->target)) {
-            addLine(tr("Linked to %1, but Unreal Engine has %2 open. Send puts the building into %2 and links it there.")
+            addLine(tr("Linked to %1, but Unreal Engine has %2 open. Send to Unreal puts the building into %2 and links it there.")
                         .arg(linked, projectOf(chosen->target)),
                     Tone::Warning, TextRole::Small, tr("Builds update only the linked project, and only while it is open"));
             return;
         }
-        addLine(tr("Linked to %1. Every good build updates Content/Plynth/%2/ while it is open.").arg(linked, building),
-                Tone::Neutral, TextRole::Body, tr("Builds update only the linked project. Unlink stops that"));
+        addLine(options_.syncAfterBuild
+                    ? tr("Linked to %1. Sync sends only what changed to Content/Plynth/%2/, and Auto sync does it after every good build.")
+                          .arg(linked, building)
+                    : tr("Linked to %1. Sync sends only what changed to Content/Plynth/%2/. Auto sync is off.").arg(linked, building),
+                Tone::Neutral, TextRole::Body, tr("Only the linked project is updated, and only while it is open. Unlink stops that"));
         return;
     }
     if (chosen) {
@@ -487,8 +484,8 @@ void UnrealLinkSection::addTargetLine()
             Tone::Neutral, TextRole::Small, tr("Nothing is sent until you press Send to Unreal"));
 }
 
-// Adds the two choices of the link, then the gameplay data and starter level switches in a folded section that
-// opens by itself when one of them is on.
+// Adds the choices of the link, then what to send, the gameplay data and the starter level switches in a folded
+// section that opens by itself when one of them is not at its default.
 void UnrealLinkSection::addSwitches()
 {
     const Theme& t = Theme::instance();
@@ -505,13 +502,38 @@ void UnrealLinkSection::addSwitches()
     column_->addWidget(addBox(this, tr("Pack with materials"), options_.packMaterials,
                               tr("On: the materials and textures go to Unreal as ready material assets on the meshes. "
                                  "Off: meshes only, with Unreal's default material in each named slot"),
-                              [this](bool on) { saveChoice(true, on); }));
-    column_->addWidget(addBox(this, tr("Grouped"), options_.grouped.value_or(state_.projectGrouped),
-                              tr("On: furniture and the other groups arrive as separate assets placed in the level, so "
-                                 "they can be moved in Unreal. Off: one building asset. It starts from the project's "
-                                 "export mode"),
-                              [this](bool on) { saveChoice(false, on); }));
+                              [this](bool on) {
+                                  saveLink([on](plynth::EngineLinkOptions& link) { link.packMaterials = on; });
+                              }));
+    column_->addWidget(addBox(this, tr("Auto sync"), options_.syncAfterBuild,
+                              tr("On: after every good build Plynth syncs the building into the linked Unreal project, "
+                                 "sending only what changed. It does nothing until the building has been sent once"),
+                              [this](bool on) { setAutoSyncEnabled(on); }));
+    column_->addWidget(addBox(this, tr("Send as modular kit"), options_.kit,
+                              tr("On: every unique wall, corner and opening piece is sent once, with collision, and a "
+                                 "layout file saying where each goes, as well as the building. Off: the building only. "
+                                 "FBX and glTF exports always write the full building"),
+                              [this](bool on) { setKitEnabled(on); }));
+    addLine(tr("Wall, corner and opening pieces to build with in the engine. They need a library folder."), Tone::Neutral,
+            TextRole::Small, tr("What the modular kit is"));
     auto* more = new InspectorSection(tr("Send options"), this);
+    const auto sendBox = [&](const QString& text, bool on, const QString& tip, bool plynth::EngineSendSet::*field) {
+        more->addWide(addBox(more, text, on, tip, [this, field](bool now) {
+            plynth::EngineSendSet set = options_.send;
+            set.*field = now;
+            setSendSet(set);
+        }));
+    };
+    sendBox(tr("Shell"), options_.send.shell,
+            tr("Send the walls, floors, slabs, ceilings and roofs. Used by Send to Unreal, Sync and Auto sync"),
+            &plynth::EngineSendSet::shell);
+    sendBox(tr("Doors and windows"), options_.send.openings,
+            tr("Send the doors and windows, each in its Plynth version or its swapped asset, with the leaves that open"),
+            &plynth::EngineSendSet::openings);
+    sendBox(tr("Furniture and props"), options_.send.props,
+            tr("Send the furniture and everything else that is not shell, doors or windows, each in its Plynth version "
+               "or its swapped asset"),
+            &plynth::EngineSendSet::props);
     more->addWide(addBox(more, tr("Also send gameplay data"), options_.gameplay,
                          tr("Also send a data file with room volumes, door positions and light positions, for audio "
                             "zones, navigation and spawn points"),
@@ -520,31 +542,282 @@ void UnrealLinkSection::addSwitches()
                          tr("Also make a level with sky, sun, fog, exposure and reflections set for buildings, the first "
                             "time. A level that is already there, and the level you have open, are never changed"),
                          [this](bool on) { setStarterLevelEnabled(on); }));
+    more->addWide(addBox(more, tr("Texture atlas for small parts"), options_.atlas,
+                         tr("Put the pictures of small fittings and props on shared pages, so they need fewer materials. "
+                            "No picture is made smaller, and a page is only made when it saves memory"),
+                         [this](bool on) { setSheetSwitch(plynth::ExportSheetSwitch::Atlas, on); }));
+    more->addWide(addBox(more, tr("Trim sheets"), options_.trimSheets,
+                         tr("Put the pictures of skirtings, sills, casings, cornices, railings and guards on shared "
+                            "sheets. No picture is made smaller"),
+                         [this](bool on) { setSheetSwitch(plynth::ExportSheetSwitch::TrimSheets, on); }));
+    more->addWide(addBox(more, tr("Wear from the building's shape"), options_.bakeWear,
+                         tr("Write a vertex colour layer with occlusion, edge and thickness baked from the real shape of "
+                            "the building, so materials can put dirt in real corners and wear on real edges"),
+                         [this](bool on) { setSheetSwitch(plynth::ExportSheetSwitch::BakeWear, on); }));
+    more->addWide(addBox(more, tr("Rooms as meshes of their own"), options_.splitInterior,
+                         tr("Cut each floor into the faces that look into rooms and the rest, and send them as separate "
+                            "meshes (the rooms end in _Inside), so the engine can hide the rooms while the player is "
+                            "outside. Nothing is lost. Off by default"),
+                         [this](bool on) {
+                             saveLink([on](plynth::EngineLinkOptions& link) { link.splitInterior = on; });
+                         }));
+    more->addWide(addBox(more, tr("Also send an outside only version"), options_.exteriorVersion,
+                         tr("Also make BP_<building>_Exterior beside the building: one mesh of the outside faces with every "
+                            "window closed by a flat back, for buildings the player never enters. The full building is not "
+                            "changed. Off by default"),
+                         [this](bool on) {
+                             saveLink([on](plynth::EngineLinkOptions& link) { link.exteriorVersion = on; });
+                         }));
     more->setAdvanced(true);
-    if (options_.gameplay || options_.starterLevel)
+    if (options_.gameplay || options_.starterLevel || options_.atlas || options_.trimSheets || options_.bakeWear || options_.send != plynth::EngineSendSet{} ||
+        options_.splitInterior || options_.exteriorVersion)
         more->setFolded(false);
     column_->addWidget(more);
+    addGameSettings(addBox);
 }
 
-// Fills the kit part: what the modular kit is and the switch that sends it with each send.
-void UnrealLinkSection::addKitSwitch()
+// Adds the folded game settings: the user's own door, window and light classes, World Partition streaming and HLOD
+// layer, and the building type tag. A text is saved when its field is left, and refused with a line saying why when
+// it is not a path or a type Unreal can take.
+void UnrealLinkSection::addGameSettings(
+    const std::function<QCheckBox*(QWidget*, const QString&, bool, const QString&, std::function<void(bool)>)>& addBox)
 {
     const Theme& t = Theme::instance();
-    auto* line = new QLabel(tr("Every unique wall, corner and opening piece once, with collision, and a layout file "
-                               "saying where each goes. It goes to Unreal with Send to Unreal."),
-                            kitPart_);
-    line->setWordWrap(true);
-    t.setText(line, TextRole::Small);
-    line->setToolTip(tr("What the modular kit is"));
-    kitColumn_->addWidget(line);
-    auto* box = new QCheckBox(tr("Also send the modular kit"), kitPart_);
-    t.setText(box, TextRole::Body);
-    box->setChecked(options_.kit);
-    box->setToolTip(tr("Also send every unique wall, corner and opening piece once, with collision, and a layout file "
-                       "saying where each goes"));
-    connect(box, &QCheckBox::clicked, this, [this](bool on) { setKitEnabled(on); }, Qt::QueuedConnection);
-    kitColumn_->addWidget(box);
-    switches_.append(box);
+    auto* game = new InspectorSection(tr("Game settings"), this);
+    const auto field = [&](const QString& label, const std::string& now, const QString& hint, const QString& tip,
+                           bool isType, std::string plynth::EngineLinkOptions::*member) {
+        auto* edit = new QLineEdit(fromCore(now), game);
+        t.setText(edit, TextRole::Body);
+        edit->setPlaceholderText(hint);
+        edit->setToolTip(tip);
+        edit->setClearButtonEnabled(true);
+        connect(edit, &QLineEdit::editingFinished, this, [this, edit, isType, member, label]() {
+            const std::string text = edit->text().trimmed().toStdString();
+            if (text == options_.*member)
+                return;
+            const bool good = text.empty() || (isType ? plynth::isBuildingType(text) : plynth::isUnrealContentPath(text));
+            if (!good) {
+                error_ = isType ? tr("%1 takes up to 40 letters, digits, spaces, _ or -, for example House.").arg(label)
+                                : tr("%1 takes an Unreal path such as /Game/Gameplay/BP_MyDoor, or nothing for "
+                                     "Plynth's own.").arg(label);
+                emit changed();
+                return;
+            }
+            saveLink([text, member](plynth::EngineLinkOptions& link) { link.*member = text; });
+        }, Qt::QueuedConnection);
+        switches_.append(edit);
+        game->addRow(label, edit);
+    };
+    field(tr("Door class"), options_.doorClass, tr("Plynth's door"),
+          tr("Your own door Blueprint, placed in place of Plynth's at each door with the same mesh, place and values "
+             "(LeafMesh, OpenAngle, Opening, RoomFront, RoomBack). Empty: Plynth's door, which opens, closes and locks"),
+          false, &plynth::EngineLinkOptions::doorClass);
+    field(tr("Window class"), options_.windowClass, tr("Plynth's window"),
+          tr("Your own window Blueprint, placed in place of Plynth's at each window. Empty: Plynth's window"),
+          false, &plynth::EngineLinkOptions::windowClass);
+    field(tr("Light class"), options_.lightClass, tr("Plynth's lights"),
+          tr("Your own light Blueprint, placed in place of each light with its Intensity, LightColor, AttenuationRadius "
+             "and Room. Empty: Plynth's lights and the building's light switch, which turns rooms on, off and dims them"),
+          false, &plynth::EngineLinkOptions::lightClass);
+    field(tr("Building type"), options_.buildingType, tr("None"),
+          tr("The kind of building, for example House. It reaches Unreal as the actor tag Type.House, next to the "
+             "size, floor and style tags, so PCG rules and game code can pick buildings by it"),
+          true, &plynth::EngineLinkOptions::buildingType);
+    game->addWide(addBox(game, tr("Stream with World Partition"), options_.spatiallyLoaded,
+                         tr("On: placed copies load and unload with the World Partition grid. Off: always loaded. It "
+                            "only matters in a World Partition level"),
+                         [this](bool on) {
+                             saveLink([on](plynth::EngineLinkOptions& link) { link.spatiallyLoaded = on; });
+                         }));
+    field(tr("HLOD layer"), options_.hlodLayer, tr("None"),
+          tr("The World Partition HLOD layer that merges far copies into one cheap mesh, for example "
+             "/Game/Plynth/HLOD_Plynth_Buildings. Plynth makes it when it is missing. Empty: no layer"),
+          false, &plynth::EngineLinkOptions::hlodLayer);
+    game->setAdvanced(true);
+    const plynth::EngineLinkOptions plain;
+    if (options_.doorClass != plain.doorClass || options_.windowClass != plain.windowClass ||
+        options_.lightClass != plain.lightClass || options_.buildingType != plain.buildingType ||
+        options_.spatiallyLoaded != plain.spatiallyLoaded || options_.hlodLayer != plain.hlodLayer)
+        game->setFolded(false);
+    column_->addWidget(game);
+}
+
+// Adds the looks of the building in a folded section that opens by itself when one is set (issues 245, 253 and
+// 257): the variation of the whole Blueprint or of one placed copy, the cheap glass far away and the fake interiors.
+void UnrealLinkSection::addLooks()
+{
+    const Theme& t = Theme::instance();
+    auto* looks = new InspectorSection(tr("Variation and windows"), this);
+    if (!looksCopy_.empty() && options_.copyVariations.count(looksCopy_) == 0)
+        looksCopy_.clear();
+
+    auto* target = new QComboBox(looks);
+    target->setToolTip(tr("Change the whole Blueprint, which every placed copy shows, or one placed copy in the open "
+                          "Unreal level, found by its label"));
+    target->addItem(tr("Every copy"), QString());
+    for (const auto& [label, variation] : options_.copyVariations) {
+        target->addItem(fromCore(label), fromCore(label));
+        if (label == looksCopy_)
+            target->setCurrentIndex(target->count() - 1);
+    }
+    connect(target, &QComboBox::currentIndexChanged, this, [this, target](int index) {
+        looksCopy_ = index < 0 ? std::string() : target->itemData(index).toString().toStdString();
+        QTimer::singleShot(0, this, &UnrealLinkSection::rebuild);
+    });
+    switches_.append(target);
+    looks->addRow(tr("Changes"), target);
+
+    auto* adding = new QWidget(looks);
+    auto* addLayout = new QHBoxLayout(adding);
+    addLayout->setContentsMargins(0, 0, 0, 0);
+    addLayout->setSpacing(t.gap());
+    auto* copyName = new QLineEdit(adding);
+    copyName->setPlaceholderText(tr("Label of a placed copy"));
+    copyName->setToolTip(tr("The label a placed copy has in the Unreal level, such as %1_2. Its own variation is "
+                            "kept in the level at the next send while that level is open")
+                             .arg(fromCore(plynth::unrealBuildingName(state_.projectName))));
+    auto* addCopy = makeButton(adding, tr("Add copy"), tr("Give this placed copy its own variation"), Role::Secondary);
+    connect(addCopy, &QPushButton::clicked, this, [this, copyName] {
+        const std::string label = copyName->text().trimmed().toStdString();
+        if (label.empty() || label.size() > 255)
+            return;
+        looksCopy_ = label;
+        const plynth::EngineVariation start = options_.variation;
+        saveLink([label, start](plynth::EngineLinkOptions& link) { link.copyVariations.emplace(label, start); });
+    });
+    addLayout->addWidget(copyName, 1);
+    addLayout->addWidget(addCopy);
+    if (!looksCopy_.empty()) {
+        auto* forget = makeButton(adding, tr("Forget copy"), tr("The copy shows the Blueprint's variation again"),
+                                  Role::Secondary);
+        const std::string label = looksCopy_;
+        connect(forget, &QPushButton::clicked, this, [this, label] {
+            looksCopy_.clear();
+            saveLink([label](plynth::EngineLinkOptions& link) { link.copyVariations.erase(label); });
+        });
+        addLayout->addWidget(forget);
+        switches_.append(forget);
+    }
+    switches_.append(copyName);
+    switches_.append(addCopy);
+    looks->addWide(adding);
+
+    const plynth::EngineVariation shown =
+        looksCopy_.empty() ? options_.variation : options_.copyVariations.at(looksCopy_);
+    const std::string copy = looksCopy_;
+    // Stores one change of the variation shown, for the Blueprint or the chosen copy.
+    const auto store = [this, copy](std::function<void(plynth::EngineVariation&)> change) {
+        saveLink([copy, change](plynth::EngineLinkOptions& link) {
+            change(copy.empty() ? link.variation : link.copyVariations[copy]);
+        });
+    };
+    const auto number = [&](double value, double top, double step, const QString& tip) {
+        auto* box = new QDoubleSpinBox(looks);
+        box->setDecimals(2);
+        box->setRange(0.0, top);
+        box->setSingleStep(step);
+        box->setValue(value);
+        box->setFont(t.font(TextRole::Mono));
+        box->setStyle(t.controlStyle());
+        box->setToolTip(tip);
+        switches_.append(box);
+        return box;
+    };
+    auto* tintRow = new QWidget(looks);
+    auto* tintLayout = new QHBoxLayout(tintRow);
+    tintLayout->setContentsMargins(0, 0, 0, 0);
+    tintLayout->setSpacing(t.gap());
+    const QStringList parts = {tr("red"), tr("green"), tr("blue")};
+    for (int i = 0; i < 3; ++i) {
+        auto* box = number(shown.tint[static_cast<std::size_t>(i)], plynth::kEngineTintLimit, 0.05,
+                           tr("How much of the %1 of every colour shows: 1 changes nothing").arg(parts[i]));
+        connect(box, &QDoubleSpinBox::editingFinished, this, [store, box, i] {
+            const double value = box->value();
+            store([i, value](plynth::EngineVariation& v) { v.tint[static_cast<std::size_t>(i)] = value; });
+        });
+        tintLayout->addWidget(box, 1);
+    }
+    looks->addRow(tr("Tint"), tintRow);
+    const auto unitRow = [&](const QString& label, double value, const QString& tip, double plynth::EngineVariation::*field) {
+        auto* box = number(value, 1.0, 0.05, tip);
+        connect(box, &QDoubleSpinBox::editingFinished, this, [store, box, field] {
+            const double now = box->value();
+            store([field, now](plynth::EngineVariation& v) { v.*field = now; });
+        });
+        looks->addRow(label, box);
+    };
+    unitRow(tr("Wear"), shown.wear, tr("Worn edges, from 0 (none) to 1. With Wear from the building's shape on, it goes "
+                                       "on the real edges"), &plynth::EngineVariation::wear);
+    unitRow(tr("Dirt"), shown.dirt, tr("Dirt, from 0 (none) to 1. With Wear from the building's shape on, it gathers in "
+                                       "the real corners"), &plynth::EngineVariation::dirt);
+    unitRow(tr("Random"), shown.random, tr("How much each placed copy varies by where it stands, from 0 to 1, so copies "
+                                           "placed by hand or by PCG do not look the same"),
+            &plynth::EngineVariation::random);
+
+    auto* farBox = new QCheckBox(tr("Cheap glass far away"), looks);
+    t.setText(farBox, TextRole::Body);
+    farBox->setChecked(options_.farGlassDistance > 0.0);
+    farBox->setToolTip(tr("From the distance below on, windows show an opaque glass that costs far less to draw. Up "
+                          "close they keep their see-through glass. Off keeps see-through glass at every distance"));
+    connect(farBox, &QCheckBox::clicked, this, [this](bool on) {
+        saveLink([on](plynth::EngineLinkOptions& link) { link.farGlassDistance = on ? plynth::kDefaultFarGlassDistance : 0.0; });
+    }, Qt::QueuedConnection);
+    switches_.append(farBox);
+    looks->addWide(farBox);
+    auto* distance = number(options_.farGlassDistance > 0.0 ? options_.farGlassDistance : plynth::kDefaultFarGlassDistance,
+                            100000.0, 5.0, tr("The distance in metres from which the opaque glass shows"));
+    distance->setDecimals(1);
+    distance->setMinimum(1.0);
+    distance->setSuffix(tr(" m"));
+    distance->setEnabled(options_.farGlassDistance > 0.0);
+    connect(distance, &QDoubleSpinBox::editingFinished, this, [this, distance] {
+        if (options_.farGlassDistance <= 0.0)
+            return;
+        const double value = distance->value();
+        saveLink([value](plynth::EngineLinkOptions& link) { link.farGlassDistance = value; });
+    });
+    looks->addRow(tr("From"), distance);
+
+    auto* interiors = new QCheckBox(tr("Fake interiors"), looks);
+    t.setText(interiors, TextRole::Body);
+    interiors->setChecked(options_.fakeInteriors);
+    interiors->setToolTip(tr("The windows show pictures of rooms that move with the view instead of glass, for a "
+                             "building nobody goes into. Its real rooms are still sent"));
+    connect(interiors, &QCheckBox::clicked, this, [this](bool on) {
+        saveLink([on](plynth::EngineLinkOptions& link) { link.fakeInteriors = on; });
+    }, Qt::QueuedConnection);
+    switches_.append(interiors);
+    looks->addWide(interiors);
+    auto* source = new QComboBox(looks);
+    source->addItem(tr("The building's own rooms"));
+    source->addItem(options_.interiorsFolder.empty() ? tr("A folder of pictures...")
+                                                     : tr("Folder %1").arg(fromCore(options_.interiorsFolder)));
+    source->setCurrentIndex(options_.interiorsFolder.empty() ? 0 : 1);
+    source->setToolTip(tr("Where the room pictures come from: renders of the largest rooms of this building, or PNG "
+                          "or JPEG pictures from a folder of your library"));
+    source->setEnabled(options_.fakeInteriors);
+    connect(source, &QComboBox::activated, this, [this](int index) {
+        if (index == 0) {
+            saveLink([](plynth::EngineLinkOptions& link) { link.interiorsFolder.clear(); });
+            return;
+        }
+        const QString folder = QFileDialog::getExistingDirectory(this, tr("Folder of room pictures"),
+                                                                 fromCore(options_.interiorsFolder));
+        if (folder.isEmpty()) {
+            QTimer::singleShot(0, this, &UnrealLinkSection::rebuild);
+            return;
+        }
+        const std::string chosen = QDir::fromNativeSeparators(folder).toStdString();
+        saveLink([chosen](plynth::EngineLinkOptions& link) { link.interiorsFolder = chosen; });
+    });
+    switches_.append(source);
+    looks->addRow(tr("Pictures"), source);
+
+    looks->setAdvanced(true);
+    if (options_.variation != plynth::EngineVariation{} || !options_.copyVariations.empty() ||
+        options_.farGlassDistance > 0.0 || options_.fakeInteriors)
+        looks->setFolded(false);
+    column_->addWidget(looks);
 }
 
 // Makes a button with a style role. The caller puts it in its row.
@@ -556,39 +829,42 @@ QPushButton* UnrealLinkSection::makeButton(QWidget* row, const QString& text, co
     return button;
 }
 
-// Adds the buttons in two rows in fixed places. Above: Send shell and Send parts, and Look again at the right.
-// Below: Send anyway after a blocked send and Unlink at the left, Send to Unreal at the right, filled when it is
-// the page's next step. Cancel is on the progress line while a send runs.
+// True when the main button is Sync: the building is linked and the open editor is that project, or none is open
+// yet. It is Send to Unreal before the first send and when another project is open.
+bool UnrealLinkSection::syncIsNext() const
+{
+    if (!options_.target)
+        return false;
+    const std::optional<plynth::EngineEditor> chosen = chosenEditor();
+    return !chosen || sameProject(*options_.target, chosen->target);
+}
+
+// Adds the buttons in two rows in fixed places. Above: Remove from Unreal at the left and Look again at the right.
+// Below: Send anyway after a blocked send and Unlink at the left, Send to Unreal or Sync at the right, filled when it
+// is the page's next step. Cancel is on the progress line while a send runs.
 void UnrealLinkSection::addButtons()
 {
     const Theme& t = Theme::instance();
     const std::optional<plynth::EngineEditor> chosen = chosenEditor();
     const QString building = fromCore(plynth::unrealBuildingName(state_.projectName));
 
-    auto* parts = new QWidget(this);
-    auto* partsRow = new QHBoxLayout(parts);
-    partsRow->setContentsMargins(0, t.unit(), 0, 0);
-    partsRow->setSpacing(t.gapTight());
-    sendShellButton_ = makeButton(parts, tr("Send shell"),
-                                  tr("Send only the walls, floors, slabs, ceilings and roofs, with empty slots for the "
-                                     "parts"),
-                                  Role::Secondary);
-    connect(sendShellButton_, &QPushButton::clicked, this, [this]() { send(false, plynth::EngineSendPart::Shell); },
-            Qt::QueuedConnection);
-    sendPartsButton_ = makeButton(parts, tr("Send parts"),
-                                  tr("Send everything else: items, set dressing, doors, windows, stairs, railings and "
-                                     "the other parts, each in its Plynth version or its swapped asset"),
-                                  Role::Secondary);
-    connect(sendPartsButton_, &QPushButton::clicked, this, [this]() { send(false, plynth::EngineSendPart::Parts); },
-            Qt::QueuedConnection);
-    QPushButton* again = makeButton(parts, tr("Look again"), tr("Ask the Unreal editors on this computer again"),
+    auto* top = new QWidget(this);
+    auto* topRow = new QHBoxLayout(top);
+    topRow->setContentsMargins(0, t.unit(), 0, 0);
+    topRow->setSpacing(t.gapTight());
+    QPushButton* again = makeButton(top, tr("Look again"), tr("Ask the Unreal editors on this computer again"),
                                     Role::Ghost);
     connect(again, &QPushButton::clicked, this, &UnrealLinkSection::lookForEditors, Qt::QueuedConnection);
-    partsRow->addWidget(sendShellButton_);
-    partsRow->addWidget(sendPartsButton_);
-    partsRow->addStretch(1);
-    partsRow->addWidget(again);
-    column_->addWidget(parts);
+    removeButton_ = makeButton(top, tr("Remove from Unreal..."),
+                               tr("Take %1 out of the level open in Unreal and unlink it. Asks first, and can also delete "
+                                  "Content/Plynth/%1/")
+                                   .arg(building),
+                               Role::Danger);
+    connect(removeButton_, &QPushButton::clicked, this, &UnrealLinkSection::removeFromUnreal, Qt::QueuedConnection);
+    topRow->addWidget(removeButton_);
+    topRow->addStretch(1);
+    topRow->addWidget(again);
+    column_->addWidget(top);
 
     auto* main = new QWidget(this);
     auto* mainRow = new QHBoxLayout(main);
@@ -607,11 +883,19 @@ void UnrealLinkSection::addButtons()
     connect(unlinkButton_, &QPushButton::clicked, this, &UnrealLinkSection::unlink, Qt::QueuedConnection);
     mainRow->addWidget(unlinkButton_);
     mainRow->addStretch(1);
-    const QString sendTip = chosen ? tr("Put the building into %1 under Content/Plynth/%2/ and link it, so every good "
-                                        "build updates it")
-                                         .arg(projectOf(chosen->target), building)
-                                   : tr("Put the building into the open Unreal project. Open Unreal first");
-    sendButton_ = makeButton(main, tr("Send to Unreal"), sendTip, Role::Secondary);
+    const bool syncing = syncIsNext();
+    QString sendTip;
+    if (syncing) {
+        sendTip = tr("Send only what changed since the last send into the linked project. Pieces that did not change are "
+                     "left alone, and the ones that did are updated in place so references to them stay");
+    } else if (chosen) {
+        sendTip = tr("Put the building into %1 under Content/Plynth/%2/ and link it, so Sync and every good build can "
+                     "update it")
+                      .arg(projectOf(chosen->target), building);
+    } else {
+        sendTip = tr("Put the building into the open Unreal project. Open Unreal first");
+    }
+    sendButton_ = makeButton(main, syncing ? tr("Sync") : tr("Send to Unreal"), sendTip, Role::Secondary);
     connect(sendButton_, &QPushButton::clicked, this, [this]() { send(false); }, Qt::QueuedConnection);
     mainRow->addWidget(sendButton_);
     column_->addWidget(main);
@@ -629,7 +913,8 @@ void UnrealLinkSection::addLastSend()
     addRow(grid, tr("Took"), tr("%1 s").arg(r.elapsedMs / 1000.0, 0, 'f', 1), true);
     const bool blocked = r.status.code == plynth::ErrorCode::QualityFailed;
     addRow(grid, tr("Result"),
-           r.status.ok()  ? (r.exported.forced ? tr("Sent past failed checks") : tr("Sent"))
+           r.status.ok() && r.removed ? tr("Removed from Unreal")
+           : r.status.ok()            ? (r.exported.forced ? tr("Sent past failed checks") : tr("Sent"))
            : blocked      ? tr("Blocked, nothing sent")
                           : fromCore(r.status.message),
            false);
@@ -641,16 +926,55 @@ void UnrealLinkSection::addLastSend()
     if (!r.parts.empty()) {
         QStringList delivered;
         for (const std::string& name : r.parts)
-            delivered.append(name == "shell" ? tr("shell") : tr("parts"));
+            delivered.append(name == "shell" ? tr("shell") : tr("doors, windows and props"));
         addRow(grid, tr("Sent parts"), delivered.join(QStringLiteral(", ")), false);
+    }
+    if (r.sync) {
+        const plynth::EngineLinkReport::Sync& s = *r.sync;
+        if (s.everything) {
+            addRow(grid, tr("Changes"), tr("Everything was sent: no earlier send to this project to compare with"), false);
+        } else {
+            addRow(grid, tr("Changes"),
+                   tr("%1 changed, %2 unchanged meshes; %3 materials and %4 textures changed")
+                       .arg(s.changedMeshes)
+                       .arg(s.unchangedMeshes)
+                       .arg(s.changedMaterials)
+                       .arg(s.changedTextures),
+                   false);
+        }
+    }
+    if (r.timing) {
+        const plynth::EngineLinkReport::Timing& tm = *r.timing;
+        const QString worker = tm.workerMs > 0 ? tr(" (Blender %1 s)").arg(tm.workerMs / 1000.0, 0, 'f', 1) : tr(" (kept)");
+        addRow(grid, tr("Time"),
+               tr("Export %1 s%2, Unreal import %3 s, whole send %4 s")
+                   .arg(tm.exportMs / 1000.0, 0, 'f', 1)
+                   .arg(worker)
+                   .arg(tm.editorMs / 1000.0, 0, 'f', 1)
+                   .arg(r.elapsedMs / 1000.0, 0, 'f', 1),
+               true);
     }
     if (!r.exported.materialsFile.empty())
         addRow(grid, tr("Materials file"), nativePath(r.exported.materialsFile), true);
-    addRow(grid, tr("Choices"),
-           QStringList{r.packMaterials ? tr("Pack with materials") : tr("Meshes only"),
-                       r.grouped ? tr("Grouped") : tr("One building asset")}
-               .join(QStringLiteral(", ")),
-           false);
+    addRow(grid, tr("Choices"), r.packMaterials ? tr("Pack with materials") : tr("Meshes only"), false);
+
+    const plynth::ExportBudgetReport& measure = r.exported.budget;
+    if (measure.performance.measured) {
+        const plynth::PerformanceCounts& b = measure.performance.building;
+        const auto of = [](long long value, const std::optional<long long>& limit) {
+            return limit ? UnrealLinkSection::tr("%1 of %2").arg(value).arg(*limit) : QString::number(value);
+        };
+        const std::optional<long long> drawLimit = measure.budget.drawCalls ? std::optional<long long>(*measure.budget.drawCalls) : std::nullopt;
+        const std::optional<long long> lightLimit = measure.budget.lights ? std::optional<long long>(*measure.budget.lights) : std::nullopt;
+        const std::optional<long long> shadowLimit = measure.budget.shadowLights ? std::optional<long long>(*measure.budget.shadowLights) : std::nullopt;
+        addRow(grid, tr("Draw calls"), of(b.drawCalls, drawLimit), false);
+        addRow(grid, tr("Texture memory"),
+               measure.budget.textureMemory ? tr("%1 of %2").arg(fromCore(plynth::memoryWords(b.textureMemory)),
+                                                                  fromCore(plynth::memoryWords(*measure.budget.textureMemory)))
+                                            : fromCore(plynth::memoryWords(b.textureMemory)),
+               false);
+        addRow(grid, tr("Lights"), tr("%1, %2 cast shadows").arg(of(b.lights, lightLimit), of(b.shadowLights, shadowLimit)), false);
+    }
 
     int meshes = 0, textures = 0, materials = 0, files = 0;
     int created = 0, updated = 0, unchanged = 0, removed = 0;
@@ -829,18 +1153,17 @@ void UnrealLinkSection::updateEnabled()
         sendButton_->setEnabled(canSend);
         Theme::setRole(sendButton_, sendIsMain() ? Role::Primary : Role::Secondary);
     }
-    if (sendShellButton_)
-        sendShellButton_->setEnabled(canSend);
-    if (sendPartsButton_)
-        sendPartsButton_->setEnabled(canSend);
     if (anywayButton_)
         anywayButton_->setEnabled(canSend);
     if (unlinkButton_)
         unlinkButton_->setEnabled(usable && !running && options_.target.has_value());
+    if (removeButton_)
+        removeButton_->setEnabled(usable && !running && !state_.running && options_.target.has_value() &&
+                                  chosenEditor().has_value());
 }
 
-// Writes Pack with materials or Grouped through core, unless a command line session has the project.
-void UnrealLinkSection::saveChoice(bool packMaterials, bool on)
+// Changes the link's options through core and writes them, unless a command line session has the project.
+void UnrealLinkSection::saveLink(const std::function<void(plynth::EngineLinkOptions&)>& change)
 {
     if (state_.projectFolder.empty())
         return;
@@ -856,10 +1179,7 @@ void UnrealLinkSection::saveChoice(bool packMaterials, bool on)
         return;
     }
     plynth::EngineLinkOptions link = plynth::engineLinkOptions(read.options, plynth::kUnrealLinkId);
-    if (packMaterials)
-        link.packMaterials = on;
-    else
-        link.grouped = on;
+    change(link);
     read.options.links[kLinkId] = link;
     const plynth::Status written = plynth::writeExportOptions(state_.projectFolder, read.options);
     error_ = written.ok() ? QString() : fromCore(written.message);
@@ -899,6 +1219,29 @@ void UnrealLinkSection::setStarterLevelEnabled(bool enabled)
     tookGuardResult(guard_.setStarterLevel(plynth::sessionNow(), enabled), tr("The starter level switch"));
 }
 
+// Switches the atlas, trim sheets or wear bake of the link through the guard.
+void UnrealLinkSection::setSheetSwitch(plynth::ExportSheetSwitch which, bool enabled)
+{
+    tookGuardResult(guard_.setUnrealSheet(plynth::sessionNow(), which, enabled), tr("The texture sheet switch"));
+}
+
+// Switches Auto sync, the sync after every good build.
+void UnrealLinkSection::setAutoSyncEnabled(bool enabled)
+{
+    saveLink([enabled](plynth::EngineLinkOptions& link) { link.syncAfterBuild = enabled; });
+}
+
+// Stores what a send delivers. At least one part must stay on.
+void UnrealLinkSection::setSendSet(const plynth::EngineSendSet& set)
+{
+    if (!set.shell && !set.openings && !set.props) {
+        error_ = tr("Keep at least one of Shell, Doors and windows, and Furniture and props switched on.");
+        rebuild();
+        return;
+    }
+    saveLink([set](plynth::EngineLinkOptions& link) { link.send = set; });
+}
+
 // Forgets the linked project through core. The assets in Unreal stay.
 void UnrealLinkSection::unlink()
 {
@@ -915,8 +1258,58 @@ void UnrealLinkSection::unlink()
     emit changed();
 }
 
+// Asks first, then takes the building out of the open Unreal level and unlinks it. A box in the question also deletes
+// the building's content folder and the shared kit pieces no other building uses. The level is left unsaved, so
+// the user can still undo it in Unreal.
+void UnrealLinkSection::removeFromUnreal()
+{
+    if (!context_ || runner_->running() || !options_.target)
+        return;
+    LinkContext context = context_();
+    if (context.projectFolder.empty())
+        return;
+    if (sessionActive(context.projectFolder)) {
+        error_ = fromCore(std::string(plynth::kExportSessionLockMessage));
+        rebuild();
+        return;
+    }
+    const std::optional<plynth::EngineEditor> chosen = chosenEditor();
+    if (!chosen)
+        return;
+    const QString building = fromCore(plynth::unrealBuildingName(state_.projectName));
+    QMessageBox ask(QMessageBox::Warning, tr("Remove from Unreal"),
+                    tr("Take %1 out of the level open in %2 and unlink it?\n\nThe level is not saved, so you can still "
+                       "undo this in Unreal until you save it.")
+                        .arg(building, projectOf(chosen->target)),
+                    QMessageBox::Cancel, this);
+    QPushButton* confirm = ask.addButton(tr("Remove"), QMessageBox::DestructiveRole);
+    ask.setDefaultButton(QMessageBox::Cancel);
+    auto* folder = new QCheckBox(tr("Also delete Content/Plynth/%1/ (its Blueprint, meshes, materials and textures) and "
+                                    "the kit pieces no other building uses. This cannot be undone.")
+                                     .arg(building),
+                                 &ask);
+    ask.setCheckBox(folder);
+    ask.exec();
+    if (ask.clickedButton() != confirm)
+        return;
+    plynth::EngineLinkRequest request;
+    request.projectFolder = context.projectFolder;
+    request.project = context.project;
+    request.link = kLinkId;
+    request.action = plynth::EngineAction::Remove;
+    request.removeFolder = folder->isChecked();
+    request.editor = chosen->id;
+    lastWasSync_ = false;
+    lastWasRemove_ = true;
+    error_.clear();
+    progress_ = tr("Starting");
+    if (runner_->send(std::move(request), std::move(context.settings)))
+        startProgress(tr("Remove from Unreal"));
+    rebuild();
+}
+
 // Starts a send of the project as it is in memory.
-void UnrealLinkSection::send(bool force, plynth::EngineSendPart part)
+void UnrealLinkSection::send(bool force)
 {
     if (!context_ || runner_->running())
         return;
@@ -935,8 +1328,8 @@ void UnrealLinkSection::send(bool force, plynth::EngineSendPart part)
     request.library = context.library;
     request.settings.write = true;
     request.settings.force = force;
-    request.part = part;
-    lastPart_ = part;
+    lastWasSync_ = syncIsNext();
+    lastWasRemove_ = false;
     if (needsPicker())
         if (const std::optional<plynth::EngineEditor> chosen = chosenEditor())
             request.editor = chosen->id;
@@ -956,12 +1349,11 @@ void UnrealLinkSection::send(bool force, plynth::EngineSendPart part)
     error_.clear();
     progress_ = tr("Starting");
     if (runner_->send(std::move(request), std::move(context.settings)))
-        startProgress(tr("Send to Unreal"));
+        startProgress(lastWasSync_ ? tr("Sync to Unreal") : tr("Send to Unreal"));
     rebuild();
 }
 
-// Asks first, then sends the same part as the blocked send, the shell, the parts or all, with the failed checks
-// of the last send left as they are.
+// Asks first, then sends again with the failed checks of the last send left as they are.
 void UnrealLinkSection::sendAnyway()
 {
     if (!report_ || runner_->running())
@@ -977,7 +1369,7 @@ void UnrealLinkSection::sendAnyway()
         tr("%1\n\nThe send will go past them and the report will say so. Send to Unreal anyway?").arg(which),
         QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
     if (answer == QMessageBox::Yes)
-        send(true, lastPart_);
+        send(true);
 }
 
 // Takes the end of a send: keeps its report, says how it went in the status bar and looks for the editor again.
@@ -991,9 +1383,16 @@ void UnrealLinkSection::sent(const plynth::EngineLinkReport& report)
     } else if (!report.status.ok()) {
         error_ = fromCore(report.status.message);
     }
-    if (report.status.ok()) {
+    if (report.status.ok() && lastWasRemove_) {
         const QString project = report.target ? projectOf(*report.target) : tr("Unreal Engine");
-        emit message(tr("Sent to Unreal: %1").arg(project), false);
+        emit message(report.usedElsewhere.empty()
+                         ? tr("Removed from Unreal: %1. Save the level there to keep it that way.").arg(project)
+                         : tr("Removed from Unreal: %1. Some assets were kept because other levels or assets use them.")
+                               .arg(project),
+                     false);
+    } else if (report.status.ok()) {
+        const QString project = report.target ? projectOf(*report.target) : tr("Unreal Engine");
+        emit message(lastWasSync_ ? tr("Synced to Unreal: %1").arg(project) : tr("Sent to Unreal: %1").arg(project), false);
     } else if (report.status.code == plynth::ErrorCode::QualityFailed) {
         const int fails = report.exported.failCount();
         emit message(fails == 1 ? tr("Not sent to Unreal: 1 quality check failed.")
@@ -1028,9 +1427,9 @@ void UnrealLinkSection::syncAfterBuild()
     base.project = context.project;
     base.library = context.library;
     base.settings.write = true;
-    progress_ = tr("Updating in Unreal: %1").arg(projectOf(*options.target));
+    progress_ = tr("Syncing to Unreal: %1").arg(projectOf(*options.target));
     if (runner_->sync(std::move(base), std::move(context.settings)))
-        startProgress(tr("Update in Unreal"));
+        startProgress(tr("Auto sync to Unreal"));
     rebuild();
 }
 
@@ -1047,14 +1446,14 @@ void UnrealLinkSection::synced(const std::vector<plynth::EngineLinkReport>& repo
         if (report.skipped) {
             text = fromCore(report.skippedReason);
         } else if (report.status.ok()) {
-            text = tr("Updated in Unreal: %1").arg(report.target ? projectOf(*report.target) : tr("Unreal Engine"));
+            text = tr("Synced to Unreal: %1").arg(report.target ? projectOf(*report.target) : tr("Unreal Engine"));
         } else if (report.status.code == plynth::ErrorCode::QualityFailed) {
             const int fails = report.exported.failCount();
-            text = fails == 1 ? tr("Not updated in Unreal: 1 quality check failed.")
-                              : tr("Not updated in Unreal: %1 quality checks failed.").arg(fails);
+            text = fails == 1 ? tr("Not synced to Unreal: 1 quality check failed.")
+                              : tr("Not synced to Unreal: %1 quality checks failed.").arg(fails);
             refusal = true;
         } else {
-            text = tr("Not updated in Unreal: %1").arg(fromCore(report.status.message));
+            text = tr("Not synced to Unreal: %1").arg(fromCore(report.status.message));
             refusal = true;
         }
         if (!report.skipped && reportWritten(report))

@@ -181,6 +181,15 @@ Vec3 faceAt(const WallCurve& curve, const Opening& opening, double thickness, do
     return {world.x, world.y, elevation + opening.sill + uv.y};
 }
 
+// How far the build lifted an opening above its plan sill: the level it stands on (SplitLevels.h), 0 without split levels.
+double liftOf(const FloorBuild& build, const Opening& opening)
+{
+    for (const OpeningBuild& o : build.openings) {
+        if (o.id == opening.id) return o.sill - opening.sill;
+    }
+    return 0.0;
+}
+
 // The outward direction of one face of a wall at a distance along it, in world axes.
 Vec3 faceNormal(const WallCurve& curve, double offset, double side)
 {
@@ -412,7 +421,7 @@ std::optional<SurroundBuild> surroundBuild(const Floor& floor, const FloorBuild&
     std::vector<Vec3> path;
     std::vector<Vec3> ups;
     for (const Vec2& uv : uvPath) {
-        path.push_back(faceAt(curve, opening, wall->thickness, side, build.elevation, uv));
+        path.push_back(faceAt(curve, opening, wall->thickness, side, build.elevation + liftOf(build, opening), uv));
         ups.push_back(faceNormal(curve, opening.offset + uv.x, side));
     }
     Sweep sweep = sweepPathWithUps(path, ups, closed, swapped);

@@ -95,6 +95,41 @@ ExportMeshOutput readMesh(const Json& object, const std::string& where)
     mesh.slotCount = static_cast<int>(count(object, "slots", where));
     mesh.triangles = count(object, "triangles", where);
     mesh.translucent = flag(object, "translucent", where);
+    if (object.contains("floor")) mesh.floor = text(object, "floor", where);
+    if (object.contains("floor_triangles")) {
+        const Json& spread = object["floor_triangles"];
+        if (!spread.is_object()) throw Problem{where + "/floor_triangles", "Must be an object."};
+        for (const auto& [floor, triangles] : spread.items()) {
+            if (!triangles.is_number_integer() || triangles.get<long long>() < 0) {
+                throw Problem{where + "/floor_triangles", "Must map floors to whole numbers of at least 0."};
+            }
+            mesh.floorTriangles[floor] = triangles.get<long long>();
+        }
+    }
+    if (object.contains("materials")) {
+        for (const Json& name : list(object, "materials", where)) {
+            if (!name.is_string()) throw Problem{where + "/materials", "Must be a list of text."};
+            mesh.materials.push_back(name.get<std::string>());
+        }
+    }
+    if (object.contains("hash")) mesh.hash = text(object, "hash", where);
+    if (object.contains("slot_names")) {
+        const Json& names = list(object, "slot_names", where);
+        for (const Json& name : names) {
+            if (!name.is_string()) throw Problem{where + "/slot_names", "Must be a list of text."};
+            mesh.slotNames.push_back(name.get<std::string>());
+        }
+    }
+    if (object.contains("collision")) {
+        mesh.collision = text(object, "collision", where);
+        if (mesh.collision != "ucx" && mesh.collision != "box" && mesh.collision != "convex" && mesh.collision != "none") {
+            throw Problem{where + "/collision", "Must be ucx, box, convex or none."};
+        }
+    }
+    if (object.contains("zone")) {
+        mesh.zone = text(object, "zone", where);
+        if (mesh.zone != "inside" && mesh.zone != "outside") throw Problem{where + "/zone", "Must be inside or outside."};
+    }
     return mesh;
 }
 
@@ -163,6 +198,7 @@ Json kitRingJson(const KitRing& ring)
     Json json = Json::object();
     json["points"] = xyList(ring.points);
     json["edges"] = std::move(edges);
+    if (!ring.slope.empty()) json["slope"] = xyList(ring.slope);
     return json;
 }
 
@@ -217,6 +253,7 @@ Json kitPieceJson(const KitPiece& piece)
         for (const KitRing& h : s.holes) holes.push_back(kitRingJson(h));
         Json solid = Json::object();
         solid["height"] = s.height;
+        if (s.bottom != 0.0) solid["bottom"] = s.bottom;
         solid["top_material"] = textOrNull(s.topMaterial);
         solid["top_slot"] = s.topSlot;
         solid["outline"] = kitRingJson(s.outline);
@@ -329,11 +366,17 @@ std::optional<ExportBounds> expectedWallBounds(const Project& project)
     bool any = false;
     for (std::size_t i = 0; i < project.plan.floors.size(); ++i) {
         for (const WallSolid& solid : wallSolids(project.plan.floors[i])) {
-            const double low = levels[i];
+            const double low = levels[i] + solid.bottom;
             const double high = levels[i] + solid.height;
-            for (const Vec2& p : solid.outline.points) {
+            for (std::size_t i2 = 0; i2 < solid.outline.points.size(); ++i2) {
+                const Vec2 p = solid.outline.points[i2];
                 bounds.min = {std::min(bounds.min.x, p.x), std::min(bounds.min.y, p.y), std::min(bounds.min.z, low)};
                 bounds.max = {std::max(bounds.max.x, p.x), std::max(bounds.max.y, p.y), std::max(bounds.max.z, high)};
+                if (i2 < solid.outline.slope.size()) {
+                    const Vec2 top{p.x + solid.outline.slope[i2].x * solid.height, p.y + solid.outline.slope[i2].y * solid.height};
+                    bounds.min = {std::min(bounds.min.x, top.x), std::min(bounds.min.y, top.y), bounds.min.z};
+                    bounds.max = {std::max(bounds.max.x, top.x), std::max(bounds.max.y, top.y), bounds.max.z};
+                }
                 any = true;
             }
         }
@@ -389,6 +432,10 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
         const double kitBevel = project.settings.look.bevel.value_or(kitBuild.bevelWidth);
         kitJson["bevel"] = Json{{"width", kitBevel}, {"segments", kitBuild.bevelSegments}};
         kitJson["pieces"] = std::move(pieces);
+        // The kinds of object the pieces replace: the worker leaves them out of the group files.
+        kitJson["covers"] = kitCovers(*kit);
+        // Of the stairs, only those the pieces hold.
+        if (!kit->coveredStairs.empty()) kitJson["covers_ids"] = Json{{"stair", kit->coveredStairs}};
         params["kit"] = std::move(kitJson);
     } else {
         params["kit"] = nullptr;
@@ -461,10 +508,44 @@ Json makeExportJob(const Project& project, const std::vector<ExportGroup>& group
     if (!shaping.libraryMaterials.empty()) params["shaping"]["library_materials"] = shaping.libraryMaterials;
     if (!shaping.lighten) params["shaping"]["lighten"] = false;
     if (!shaping.shareRepeats) params["shaping"]["share_repeats"] = false;
+    if (shaping.atlas) params["shaping"]["atlas"] = true;
+    if (shaping.trimSheet) params["shaping"]["trim_sheet"] = true;
+    if (shaping.bakeWear) params["shaping"]["bake_wear"] = true;
+    if (shaping.splitInterior) params["shaping"]["split_interior"] = true;
+    if (shaping.exteriorOnly) params["shaping"]["exterior_only"] = true;
+    if (shaping.fakeInteriors) {
+        const bool folder = !shaping.fakeInteriorsFolder.empty();
+        params["shaping"]["fake_interiors"] = Json{{"source", folder ? "folder" : "rooms"},
+                                                   {"folder", folder ? Json(shaping.fakeInteriorsFolder) : Json(nullptr)},
+                                                   {"cell", shaping.fakeInteriorsCell}};
+    }
     const auto cap = [](const std::optional<int>& size) { return size ? Json(*size) : Json(nullptr); };
     params["texture_budget"] = Json{{"max_size", cap(settings.budget.textureSize)},
                                     {"small_item_max_size", cap(settings.budget.smallItemTextureSize)},
                                     {"small_item_size", kSmallItemSize}};
+    // Issues 249, 252, 258 and 124. Each is written only when the user turned it on, so a job without them is as before.
+    const PartTextureBudget& partTextures = settings.budget.partTextures;
+    if (!partTextures.sizes.empty()) {
+        Json sizes = Json::object();
+        for (const auto& [kind, size] : partTextures.sizes) sizes[kind] = size;
+        params["texture_budget"]["part_max_size"] = std::move(sizes);
+    }
+    if (!partTextures.heroMaterials.empty()) params["texture_budget"]["hero_materials"] = partTextures.heroMaterials;
+    if (partTextures.streaming && !partTextures.sizes.empty()) params["texture_budget"]["part_streaming"] = true;
+    if (settings.lights.enabled) params["light_budget"] = lightBudgetPlanToJob(settings.lights);
+    if (const std::vector<CullClass> classes = cullClasses(settings.budget.cull); !classes.empty()) {
+        Json list = Json::array();
+        for (const CullClass& c : classes) list.push_back(Json{{"name", c.name}, {"max_side", c.maxSide}, {"distance", c.distance}});
+        params["cull"] = Json{{"classes", std::move(list)}};
+    }
+    if (settings.budget.farProxy.enabled) {
+        const std::string stem = exportFileStem(project.settings.name);
+        params["far_proxy"] = Json{{"file", stem + std::string(kFarFileSuffix)},
+                                   {"texture", stem + std::string(kFarTextureSuffix)},
+                                   {"texture_size", settings.budget.farProxy.textureSize},
+                                   {"triangles", settings.budget.farProxy.triangles},
+                                   {"distance", settings.budget.farProxy.distance}};
+    }
     params["force"] = settings.force;
     params["write"] = settings.write;
     if (settings.format != kFbxFormatId) params["format"] = settings.format;
@@ -537,6 +618,17 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             wroteKit.pieces = static_cast<int>(count(kit, "pieces", "/output/kit"));
             wroteKit.objects = count(kit, "objects", "/output/kit");
             wroteKit.triangles = count(kit, "triangles", "/output/kit");
+            if (kit.contains("meshes")) {
+                const Json& pieces = list(kit, "meshes", "/output/kit");
+                for (std::size_t i = 0; i < pieces.size(); ++i) {
+                    wroteKit.meshes.push_back(readMesh(pieces[i], "/output/kit/meshes/" + std::to_string(i)));
+                }
+            }
+            if (kit.contains("covers") && kit["covers"].is_array()) {
+                for (const Json& item : kit["covers"]) {
+                    if (item.is_string()) wroteKit.covers.push_back(item.get<std::string>());
+                }
+            }
             out.kit = std::move(wroteKit);
         }
         if (output.contains("texture_files")) {
@@ -558,6 +650,9 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 if (pictures[i].contains("source_pixels")) picture.packedSourcePixels = count(pictures[i], "source_pixels", where);
                 if (pictures[i].contains("constant")) picture.constant = flag(pictures[i], "constant", where);
                 if (pictures[i].contains("value")) picture.value = flag(pictures[i], "value", where);
+                if (pictures[i].contains("memory")) picture.memory = count(pictures[i], "memory", where);
+                if (pictures[i].contains("part_kind")) picture.partKind = text(pictures[i], "part_kind", where);
+                if (pictures[i].contains("hash")) picture.hash = text(pictures[i], "hash", where);
                 out.textureFiles.push_back(std::move(picture));
             }
         }
@@ -575,6 +670,18 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 out.items.push_back(std::move(item));
             }
         }
+        if (output.contains("lights")) {
+            const Json& found = list(output, "lights", "/output");
+            for (std::size_t i = 0; i < found.size(); ++i) {
+                const std::string where = "/output/lights/" + std::to_string(i);
+                ExportLightOutput light;
+                light.name = text(found[i], "name", where);
+                light.floor = text(found[i], "floor", where);
+                light.kind = text(found[i], "kind", where);
+                light.shadow = flag(found[i], "shadow", where);
+                out.lights.push_back(std::move(light));
+            }
+        }
         if (output.contains("instances") && !output["instances"].is_null()) {
             const Json& found = output["instances"];
             if (!found.is_object()) throw Problem{"/output/instances", "Must be an object or null."};
@@ -590,12 +697,18 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 mesh.asset = text(meshes[i], "asset", where);
                 mesh.kind = text(meshes[i], "kind", where);
                 mesh.mirrored = flag(meshes[i], "mirrored", where);
+                if (meshes[i].contains("cull_distance")) {
+                    const Json& distance = meshes[i]["cull_distance"];
+                    if (!distance.is_number() || distance.get<double>() < 0.0) throw Problem{where + "/cull_distance", "Must be a number of metres."};
+                    mesh.cullDistance = distance.get<double>();
+                }
                 const Json& placements = list(meshes[i], "placements", where);
                 for (std::size_t k = 0; k < placements.size(); ++k) {
                     const std::string at = where + "/placements/" + std::to_string(k);
                     ExportPlacement placement;
                     placement.id = optionalText(placements[k], "id", at);
                     placement.group = text(placements[k], "group", at);
+                    if (placements[k].contains("floor")) placement.floor = text(placements[k], "floor", at);
                     const Json& matrix = list(placements[k], "matrix", at);
                     if (matrix.size() != placement.matrix.size()) throw Problem{at + "/matrix", "Must hold 16 numbers."};
                     for (std::size_t n = 0; n < matrix.size(); ++n) {
@@ -632,9 +745,51 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
                 }
                 parts.assets.push_back(std::move(asset));
             }
+            if (found.contains("meshes")) {
+                const Json& meshes = list(found, "meshes", "/output/parts");
+                for (std::size_t i = 0; i < meshes.size(); ++i) {
+                    const std::string where = "/output/parts/meshes/" + std::to_string(i);
+                    ExportPartsMesh mesh;
+                    mesh.mesh = text(meshes[i], "mesh", where);
+                    mesh.asset = text(meshes[i], "asset", where);
+                    mesh.variant = text(meshes[i], "variant", where);
+                    mesh.slotCount = static_cast<int>(count(meshes[i], "slots", where));
+                    mesh.triangles = count(meshes[i], "triangles", where);
+                    mesh.texturesUnknown = flag(meshes[i], "textures_unknown", where);
+                    for (const Json& picture : list(meshes[i], "textures", where)) {
+                        ExportAssetTexture texture;
+                        texture.key = text(picture, "key", where + "/textures");
+                        texture.memory = count(picture, "memory", where + "/textures");
+                        mesh.textures.push_back(std::move(texture));
+                    }
+                    for (const Json& floor : list(meshes[i], "floors", where)) {
+                        if (!floor.is_string()) throw Problem{where + "/floors", "Must be a list of text."};
+                        mesh.floors.push_back(floor.get<std::string>());
+                    }
+                    parts.meshes.push_back(std::move(mesh));
+                }
+            }
             out.parts = std::move(parts);
         }
+        if (output.contains("far_proxy") && !output["far_proxy"].is_null()) {
+            const Json& found = output["far_proxy"];
+            if (!found.is_object()) throw Problem{"/output/far_proxy", "Must be an object or null."};
+            ExportFarOutput farFound;
+            farFound.file = fileName(found, "file", "/output/far_proxy");
+            farFound.texture = fileName(found, "texture", "/output/far_proxy");
+            farFound.textureSize = static_cast<int>(count(found, "texture_size", "/output/far_proxy"));
+            farFound.triangles = count(found, "triangles", "/output/far_proxy");
+            farFound.sourceTriangles = count(found, "source_triangles", "/output/far_proxy");
+            if (found.contains("distance") && found["distance"].is_number()) farFound.distance = found["distance"].get<double>();
+            out.farOutput = std::move(farFound);
+        }
+        if (output.contains("culled_props")) out.culledProps = count(output, "culled_props", "/output");
         if (output.contains("hidden_faces_removed")) out.hiddenFacesRemoved = count(output, "hidden_faces_removed", "/output");
+        if (output.contains("hidden_triangles_removed")) out.hiddenTrianglesRemoved = count(output, "hidden_triangles_removed", "/output");
+        if (output.contains("sheets") && !output["sheets"].is_null()) {
+            if (!output["sheets"].is_object()) throw Problem{"/output/sheets", "Must be an object or null."};
+            out.sheets = output["sheets"];
+        }
         if (output.contains("openings") && !output["openings"].is_null()) {
             const Json& openings = output["openings"];
             if (!openings.is_object()) throw Problem{"/output/openings", "Must be an object or null."};
@@ -644,6 +799,33 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             wrote.pieces = static_cast<int>(count(openings, "pieces", "/output/openings"));
             wrote.triangles = count(openings, "triangles", "/output/openings");
             out.openings = std::move(wrote);
+        }
+        if (output.contains("exterior") && !output["exterior"].is_null()) {
+            const Json& exterior = output["exterior"];
+            if (!exterior.is_object()) throw Problem{"/output/exterior", "Must be an object or null."};
+            ExportExteriorOutput wrote;
+            wrote.file = fileName(exterior, "file", "/output/exterior");
+            wrote.data = fileName(exterior, "data", "/output/exterior");
+            wrote.meshes = static_cast<int>(count(exterior, "meshes", "/output/exterior"));
+            wrote.triangles = count(exterior, "triangles", "/output/exterior");
+            wrote.backPlanes = count(exterior, "back_planes", "/output/exterior");
+            out.exterior = std::move(wrote);
+        }
+        if (output.contains("interior_split") && !output["interior_split"].is_null()) {
+            const Json& split = output["interior_split"];
+            if (!split.is_object()) throw Problem{"/output/interior_split", "Must be an object or null."};
+            ExportInteriorSplit found;
+            found.insideFaces = count(split, "inside_faces", "/output/interior_split");
+            found.outsideFaces = count(split, "outside_faces", "/output/interior_split");
+            found.insideTriangles = count(split, "inside_triangles", "/output/interior_split");
+            found.outsideTriangles = count(split, "outside_triangles", "/output/interior_split");
+            found.splitObjects = count(split, "split_objects", "/output/interior_split");
+            const Json& openings = list(split, "inside_openings", "/output/interior_split");
+            for (const Json& id : openings) {
+                if (!id.is_string()) throw Problem{"/output/interior_split/inside_openings", "Must be a list of text."};
+                found.insideOpenings.push_back(id.get<std::string>());
+            }
+            out.interiorSplit = std::move(found);
         }
         const Json& textures = list(output, "textures", "/output");
         for (std::size_t i = 0; i < textures.size(); ++i) {
@@ -686,6 +868,13 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             Status weightStatus;
             out.weight = exportWeightFromJson(output["weight"], weightStatus);
             if (!weightStatus.ok()) throw Problem{"/output/weight" + weightStatus.where, weightStatus.message};
+        }
+        if (output.contains("no_collision")) {
+            const Json& names = list(output, "no_collision", "/output");
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                if (!names[i].is_string()) throw Problem{"/output/no_collision/" + std::to_string(i), "Must be text."};
+                out.noCollision.push_back(names[i].get<std::string>());
+            }
         }
         if (output.contains("texture_names")) {
             const Json& names = output["texture_names"];

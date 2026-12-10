@@ -246,6 +246,9 @@ struct BuildSettings {
 //   overlaps_opening, off_wall, too_tall, size_changed),
 //   missing_material (warning, the surface gets its neutral look), material_broken (warning, the same),
 //   below_ground_no_walls (warning, a floor below the ground floor has no walls; object empty),
+//   wall_top_too_thin (warning, the wall's batter was reduced to keep its top 0.05 m thick; object the wall),
+//   opening_outside_sloped_wall (warning, an asset's depth reaches past the face of a battered wall; object the
+//   opening),
 //   opening_below_ground (warning, an opening whose wall has the earth against its outside face; object the
 //   opening), stair_down_no_floor (error, a stair marked down has no floor below it), light_well_not_below_ground
 //   (warning) and light_well_outline_invalid (error), both from the light well part maker (BelowGround.h).
@@ -321,6 +324,7 @@ struct BuildAssetState {
     std::optional<ItemSize> size;    // the measured size, for fitting it into an opening; empty when unknown
     std::vector<std::string> materialNames;           // AssetInfo::materials
     std::optional<std::vector<AssetPart>> parts;       // AssetInfo::parts; empty when unknown
+    std::optional<AssetLight> light;                   // AssetInfo::light
 };
 
 // Says what the library has for an asset id. Empty when the asset is not in the library.
@@ -331,6 +335,8 @@ struct BuildAsset {
     std::string id;
     std::filesystem::path blendFile;
     std::vector<BuildAssetMaterial> materials;
+    // The light of a lamp asset, when it has bulb slots: the worker makes those materials glow with its colour and power.
+    std::optional<AssetLight> light;
 
     bool operator==(const BuildAsset&) const = default;
 };

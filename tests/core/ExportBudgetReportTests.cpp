@@ -94,6 +94,7 @@ ExportWorkerOutput workerOutput()
     instances.meshes.push_back(chair);
     out.instances = instances;
     out.hiddenFacesRemoved = 1340;
+    out.hiddenTrianglesRemoved = 2100;
     return out;
 }
 
@@ -155,6 +156,7 @@ TEST_CASE("budget: slots, textures, triangles and items of a worker result", "[c
     REQUIRE(r.instanceMeshes == 1);
     REQUIRE(r.placements == 12);
     REQUIRE(r.hiddenFacesRemoved == 1340);
+    REQUIRE(r.hiddenTrianglesRemoved == 2100);
     REQUIRE(r.items.size() == 2);
     REQUIRE(r.items[0].name == "table");
     REQUIRE(r.items[1].name == "chair_oak");
@@ -203,6 +205,29 @@ TEST_CASE("budget: every warning names its thing and the check is never a failur
     REQUIRE(budgetCheck(measureExportBudget(tiny, out, &materials), shaping).status == QualityStatus::Warning);
 }
 
+TEST_CASE("budget: the meshes without collision are listed and round trip", "[core][export][budget][schema]") {
+    const ExportMaterialSet materials = materialSet(5, 2);
+    ExportWorkerOutput out = workerOutput();
+    const ExportBudgetReport none = measureExportBudget(ExportBudget{}, out, &materials);
+    REQUIRE(none.noCollision.empty());
+    REQUIRE_FALSE(exportBudgetToJson(none).contains("no_collision"));
+
+    out.noCollision = {"SM_Flat_Cup_cccccc", "SM_Flat_Door_dddddd"};
+    const ExportBudgetReport r = measureExportBudget(ExportBudget{}, out, &materials);
+    REQUIRE(r.noCollision == out.noCollision);
+    const Json json = exportBudgetToJson(r);
+    REQUIRE(json["no_collision"] == Json::array({"SM_Flat_Cup_cccccc", "SM_Flat_Door_dddddd"}));
+    Status status;
+    const std::optional<ExportBudgetReport> back = exportBudgetFromJson(json, status);
+    plynth::test::requireOk(status);
+    REQUIRE(back);
+    REQUIRE(*back == r);
+    Json broken = json;
+    broken["no_collision"] = "none";
+    REQUIRE_FALSE(exportBudgetFromJson(broken, status));
+    REQUIRE(status.code == ErrorCode::BadFile);
+}
+
 TEST_CASE("budget: the report form round trips and validates", "[core][export][budget][schema]") {
     const ExportMaterialSet materials = materialSet(5, 2);
     const ExportBudgetReport r = measureExportBudget(ExportBudget{}, workerOutput(), &materials);
@@ -236,8 +261,8 @@ TEST_CASE("budget: the report form round trips and validates", "[core][export][b
     const nlohmann::json budgetOnly = plain(json);
     nlohmann::json schema = nlohmann::json::parse(plynth::test::readTextFile(std::filesystem::path(PLYNTH_SCHEMA_DIR) / "export-report.schema.json"));
     REQUIRE(schema["properties"].contains("budget"));
-    // material_names, reduced and orm_saved_bytes are the keys that are not required.
-    REQUIRE(schema["properties"]["budget"]["required"].size() == budgetOnly.size() - 3);
+    // material_names, hidden_triangles_removed, reduced and orm_saved_bytes are the keys that are not required.
+    REQUIRE(schema["properties"]["budget"]["required"].size() == budgetOnly.size() - 4);
 }
 
 TEST_CASE("budget: one colour pictures written as 4 by 4 are not counted as made smaller", "[core][export][budget]") {
@@ -374,4 +399,29 @@ TEST_CASE("the instances file lists sorted meshes with sorted rounded placements
     std::reverse(shuffled.meshes.begin(), shuffled.meshes.end());
     std::reverse(shuffled.meshes[1].placements.begin(), shuffled.meshes[1].placements.end());
     REQUIRE(exportInstancesToJson(shuffled, "Flat") == json);
+}
+
+TEST_CASE("budget: the sheets of the worker's result go into the report and round trip", "[core][export][budget][sheets]") {
+    const ExportMaterialSet materials = materialSet(5, 2);
+    const ExportBudgetReport plain = measureExportBudget(ExportBudget{}, workerOutput(), &materials);
+    CHECK(plain.sheets.is_null());
+    CHECK_FALSE(exportBudgetToJson(plain).contains("sheets"));
+
+    ExportWorkerOutput out = workerOutput();
+    out.sheets = Json{{"atlas", Json{{"mode", "atlas"}, {"materials_before", 6}, {"materials_after", 3}}}};
+    const ExportBudgetReport r = measureExportBudget(ExportBudget{}, out, &materials);
+    REQUIRE(r.sheets.contains("atlas"));
+    const Json json = exportBudgetToJson(r);
+    CHECK(json.at("sheets").at("atlas").at("materials_after") == 3);
+
+    Status status;
+    const std::optional<ExportBudgetReport> back = exportBudgetFromJson(json, status);
+    plynth::test::requireOk(status);
+    REQUIRE(back);
+    CHECK(*back == r);
+
+    Json broken = json;
+    broken["sheets"] = 4;
+    CHECK_FALSE(exportBudgetFromJson(broken, status));
+    CHECK(status.code == ErrorCode::BadFile);
 }

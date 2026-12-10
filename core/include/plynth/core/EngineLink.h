@@ -3,6 +3,7 @@
 #include "Blender.h"
 #include "EditSession.h"
 #include "EngineLibrarySend.h"
+#include "EngineSync.h"
 #include "Export.h"
 #include "ExportGroups.h"
 #include "Library.h"
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -46,7 +48,14 @@ inline constexpr std::string_view kLinksFolderName = "links";         // inside 
 inline constexpr std::string_view kLinkOutputFolder = "out";          // inside build/links/<id>/
 inline constexpr std::string_view kLinkReportFileName = "link_report.json";
 inline constexpr std::string_view kLinkReportFormat = "plynth-link-report";
-inline constexpr int kLinkReportVersion = 1;
+// Version 2 (Unreal 2.0) adds blueprint, changed_meshes, unchanged_meshes, removed, old_actors_elsewhere and
+// used_elsewhere, each written only when set. A version 1 report still reads.
+inline constexpr int kLinkReportVersion = 2;
+// What the last good send delivered, per asset, so the next one imports only what changed (issue 241). Written by
+// the link after an ok result, in build/links/<id>/.
+inline constexpr std::string_view kLinkSentFileName = "sent.json";
+inline constexpr std::string_view kLinkSentFormat = "plynth-link-sent";
+inline constexpr int kLinkSentVersion = 1;
 
 // projectFolder/build/links/<linkId>.
 std::filesystem::path linkFolder(const std::filesystem::path& projectFolder, std::string_view linkId);
@@ -66,7 +75,7 @@ struct EngineEditorSearch {
     std::vector<EngineEditor> editors;
 };
 
-// What happened to one asset in the editor. kind: "static_mesh", "texture", "material", "material_instance",
+// What happened to one asset in the editor. kind: "static_mesh", "texture", "material", "material_instance", "blueprint",
 // "file". action: "created", "updated", "unchanged", "removed".
 struct EngineAssetResult {
     std::string path; // the editor's path, for example "/Game/Plynth/My_Flat/Meshes/SM_My_Flat"
@@ -102,9 +111,18 @@ struct EngineSlotResult {
 // else, in its Plynth version or its swapped asset), or both.
 enum class EngineSendPart { All, Shell, Parts }; // "all", "shell", "parts"
 
-// "all", "shell" or "parts", and back. Empty for an unknown value.
+// "all", "shell" or "parts", and back. Empty for an unknown value. Kept for one release as the old flags' form;
+// new code uses EngineSendSet (ExportGroups.h).
 std::string_view engineSendPartName(EngineSendPart part);
 std::optional<EngineSendPart> engineSendPartFromName(std::string_view name);
+
+// The send set an old part stands for: all is shell, openings and props; shell is shell; parts is openings and props.
+EngineSendSet sendSetOfPart(EngineSendPart part);
+
+// What a send is asked to do: put the building into the editor, or take it out again (issue 242).
+enum class EngineAction { Send, Remove }; // "send", "remove"
+
+std::string_view engineActionName(EngineAction action);
 
 struct EngineDelivery {
     std::filesystem::path projectFolder;
@@ -118,7 +136,11 @@ struct EngineDelivery {
     bool selfCheck = false;                 // from the request
     std::filesystem::path screenshot;
     std::string swapProbe;                  // from the request, UnrealJobChecks::swapProbe
-    EngineSendPart part = EngineSendPart::All; // from the request (issue 169)
+    EngineSendPart part = EngineSendPart::All; // from the request (issue 169), the old form of send
+    EngineSendSet send;                        // from the request, or the project's stored one: the parts to deliver (issue 241)
+    EngineAction action = EngineAction::Send;  // from the request
+    bool removeFolder = false;                 // from the request: a remove also deletes the building's content folder
+    EngineChanges changes;                     // issue 241: what changed since the last good send; everything when unsure
     // Issue 168: what the link needs to export the library items the building uses, from the request.
     std::optional<LibraryPaths> library;
     BlenderInstall blender;
@@ -182,16 +204,49 @@ struct EngineLinkReport {
     std::filesystem::path screenshot;      // only after a self check that asked for one
     std::filesystem::path reportFile; // build/links/<id>/link_report.json, absolute
     std::filesystem::path logFile;    // the editor's output of this run, build/links/<id>/editor.log
+    // Unreal 2.0 (link report version 2); each is written only when set.
+    std::string blueprint;                     // the Blueprint's path, "blueprint"
+    int changedMeshes = 0;                     // meshes imported because they changed, "changed_meshes"
+    int unchangedMeshes = 0;                   // meshes left as they were, "unchanged_meshes"
+    bool removed = false;                      // the run was a remove and it removed the building, "removed"
+    std::vector<std::string> oldActorsElsewhere; // levels, not open, still holding old loose actors, "old_actors_elsewhere"
+    // Issue 242: after a remove, the levels and assets that still use the building, so what they need was kept,
+    // "used_elsewhere".
+    std::vector<std::string> usedElsewhere;
     // Issues 168 and 169.
     std::vector<std::string> parts;   // what this run delivered: "shell", "parts"; link_report.json "parts"
     int libraryMade = 0;              // cached library exports made by this run; "library_made"
     int libraryReused = 0;            // "library_reused"
+    // Issue 254: the shader permutations of the master this send uses; "shader_permutations", written only when
+    // above 0.
+    int shaderPermutations = 0;
     // Issue 167: the features a material's one surface model could not show, by instance name; "material_not_exact",
     // written only when not empty.
     std::vector<EngineNotExact> materialNotExact;
     // Issue 189: engine limits said once per send, never as warnings; link_report.json "notes", written only when
     // not empty.
     std::vector<std::string> notes;
+    // Issue 241, fast sync. changes counts what core found changed before the editor ran ("sync", written when the run
+    // reached the editor); timing says where the time went ("timing").
+    struct Sync {
+        bool everything = false;       // no usable record, so everything was sent
+        int changedMeshes = 0, unchangedMeshes = 0;
+        int changedMaterials = 0, unchangedMaterials = 0;
+        int changedTextures = 0, unchangedTextures = 0;
+
+        bool operator==(const Sync&) const = default;
+    };
+    struct Timing {
+        long long exportMs = 0;   // the prepare step as a whole
+        long long workerMs = 0;   // inside it, the Blender worker's steps added together; 0 when the export was kept
+        long long libraryMs = 0;  // the shared library step inside the delivery
+        long long editorMs = 0;   // what the editor script reports for its own work (UnrealResult::ms)
+        long long deliverMs = 0;  // the whole delivery: library, job file, the editor run
+
+        bool operator==(const Timing&) const = default;
+    };
+    std::optional<Sync> sync;
+    std::optional<Timing> timing;
 };
 
 class EngineLink {
@@ -255,9 +310,21 @@ struct EngineLinkRequest {
     bool selfCheck = false;
     std::filesystem::path screenshot;
     std::string swapProbe; // headless test only, UnrealJobChecks::swapProbe
-    EngineSendPart part = EngineSendPart::All; // issue 169; a sync sends the parts of the last report
+    EngineSendPart part = EngineSendPart::All; // issue 169, the old form of send, kept one release
+    // Issue 241: what to deliver. The run sends what both send and part allow, so a caller that only sets part keeps
+    // working for one release.
+    // Unset: the project's stored send set (export-options.json, links.<id>.send), all three when none is stored. A
+    // sync after a build always leaves it unset. Assigning a set sends exactly that for this run only.
+    std::optional<EngineSendSet> send;
+    EngineAction action = EngineAction::Send;  // issue 242
+    // Issue 242, with action Remove: also delete the building's content folder in the editor (its Blueprint, meshes,
+    // materials and textures) and the shared kit pieces nothing else uses. Off: only the actors leave the open level.
+    bool removeFolder = false;
     bool reuse = true;                         // issue 170; false exports everything again
 };
+
+// The parts a request delivers: its send set (stored is used when the request has none) cut down by its old part.
+EngineSendSet effectiveSendSet(const EngineLinkRequest& request, const EngineSendSet& stored = {});
 
 // Runs one link as the header says. Blocks; the app runs it on a worker thread and passes stop for Cancel.
 EngineLinkReport runEngineLink(const EngineLinkRequest& request,
@@ -270,6 +337,25 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request,
 std::vector<EngineLinkReport> syncEngineLinks(const EngineLinkRequest& base,
                                               const std::function<void(const EngineLinkProgress&)>& onProgress = {},
                                               std::stop_token stop = {});
+
+// Issue 242. Takes the building out of the editor: runEngineLink with the action set to Remove. The editor is found as for
+// a send (the stored target's, the one named, or the only one open), but nothing is built or exported, so a project
+// that was never built can be removed too. The link destroys every placed copy of the building and the loose actors of
+// an older send in the open level (the level is left unsaved), and with removeFolder also deletes the building's
+// content folder and each shared kit piece nothing else uses. Library assets are never deleted, and an asset another
+// level or asset still uses is kept with what it needs; the report lists those users in usedElsewhere. After an ok
+// remove, removed is set, the target is forgotten (as unlinkEngine) and sent.json is deleted, so the next send places
+// the building again from scratch. Fills report and returns its status.
+Status removeFromEngine(const EngineLinkRequest& request, EngineLinkReport& report);
+
+// Reads build/links/<linkId>/sent.json, {"format": "plynth-link-sent", "version": 1, "target": "<project root>",
+// "assets": {"<package path>": "<hash>"}}: the hash of each asset the last good send put in the editor. Empty when
+// there is no file, it is not valid, or its target is not targetRoot (so everything counts as changed).
+std::map<std::string, std::string> readSentRecord(const std::filesystem::path& projectFolder, std::string_view linkId,
+                                                  const std::filesystem::path& targetRoot);
+
+// The sent record in its file form, for the writer that runs after an ok result.
+Json sentRecordToJson(const std::filesystem::path& targetRoot, const std::map<std::string, std::string>& assets);
 
 // Forgets a link's target ("Unlink"), so later builds no longer update that editor. The assets already in the
 // editor are left as they are. Ok when there was none.

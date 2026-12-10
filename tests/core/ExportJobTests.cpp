@@ -97,6 +97,7 @@ TEST_CASE("a plain job has kit null and an unreal job carries the kit", "[core][
     REQUIRE(unrealJob["params"]["kit"].is_object());
     REQUIRE(unrealJob["params"]["kit"]["file"] == "Flat_Kit.fbx");
     REQUIRE(unrealJob["params"]["kit"]["pieces"].size() == kit.pieces.size());
+    REQUIRE(unrealJob["params"]["kit"]["covers"] == Json::array({"walls"}));
 
     // An unreal job without a kit has kit null too.
     const Json noKit = makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
@@ -350,6 +351,9 @@ TEST_CASE("readExportResult reads a result with empty groups and a kit", "[core]
     REQUIRE(out.emptyGroups == std::vector<std::string>{"furniture_r2"});
     REQUIRE(out.kit.has_value());
     REQUIRE(*out.kit == ExportKitOutput{"Flat_Kit.fbx", 3, 9, 1200});
+    result["output"]["kit"]["covers"] = Json::array({"walls", "floor"});
+    REQUIRE(readExportResult(result, "export-00000001").kit->covers == std::vector<std::string>{"walls", "floor"});
+    result["output"]["kit"].erase("covers");
 
     result["output"]["kit"] = nullptr;
     REQUIRE_FALSE(readExportResult(result, "export-00000001").kit.has_value());
@@ -375,6 +379,64 @@ TEST_CASE("readExportResult reads the file of the moving pieces", "[core][export
     REQUIRE_FALSE(readExportResult(result, "export-00000001").openings.has_value());
     result["output"]["openings"] = Json{{"file", "sub/Flat_Openings.fbx"}, {"data", "Flat_openings.json"}, {"pieces", 4}, {"triangles", 96}};
     REQUIRE(readExportResult(result, "export-00000001").header.status.code == ErrorCode::BadFile);
+}
+
+TEST_CASE("readExportResult reads the outside only version, the split counts and the zone of a mesh", "[core][export]") {
+    Json result = readData("result-valid.json");
+    REQUIRE_FALSE(readExportResult(result, "export-00000001").exterior.has_value());
+    REQUIRE_FALSE(readExportResult(result, "export-00000001").interiorSplit.has_value());
+    result["output"]["exterior"] = Json{{"file", "Flat_Exterior.fbx"}, {"data", "Flat_exterior.json"}, {"meshes", 2}, {"triangles", 900}, {"back_planes", 7}};
+    result["output"]["interior_split"] = Json{{"inside_faces", 40}, {"outside_faces", 100}, {"inside_triangles", 70}, {"outside_triangles", 200},
+                                              {"split_objects", 3}, {"inside_openings", Json::array({"o2", "o5"})}};
+    result["output"]["files"][0]["meshes"] = Json::array({Json{{"name", "SM_Flat_f1"}, {"slots", 2}, {"triangles", 900}, {"translucent", false}, {"zone", "outside"}},
+                                                          Json{{"name", "SM_Flat_f1_Inside"}, {"slots", 1}, {"triangles", 70}, {"translucent", false}, {"zone", "inside"}}});
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
+    requireOk(out.header.status);
+    REQUIRE(out.exterior.has_value());
+    REQUIRE(*out.exterior == ExportExteriorOutput{"Flat_Exterior.fbx", "Flat_exterior.json", 2, 900, 7});
+    REQUIRE(out.interiorSplit.has_value());
+    CHECK(out.interiorSplit->insideFaces == 40);
+    CHECK(out.interiorSplit->outsideTriangles == 200);
+    CHECK(out.interiorSplit->splitObjects == 3);
+    CHECK(out.interiorSplit->insideOpenings == std::vector<std::string>{"o2", "o5"});
+    CHECK(out.files[0].meshes[0].zone == "outside");
+    CHECK(out.files[0].meshes[1].zone == "inside");
+
+    Json badZone = result;
+    badZone["output"]["files"][0]["meshes"][0]["zone"] = "attic";
+    CHECK_FALSE(resultProblem(badZone).empty());
+    CHECK(readExportResult(badZone, "export-00000001").header.status.code == ErrorCode::BadFile);
+    Json folder = result;
+    folder["output"]["exterior"]["file"] = "sub/Flat_Exterior.fbx";
+    CHECK(readExportResult(folder, "export-00000001").header.status.code == ErrorCode::BadFile);
+    Json none = result;
+    none["output"]["exterior"] = nullptr;
+    CHECK_FALSE(readExportResult(none, "export-00000001").exterior.has_value());
+}
+
+TEST_CASE("a job carries the split and the outside only switches only when they are on", "[core][export][schema]") {
+    TempDir tmp("exportjob-zones");
+    Project project = squareProjectWithWalls();
+    project.settings.name = "Flat";
+    ExportGroup group;
+    group.id = "building";
+    group.file = "Flat.fbx";
+    ExportSettings settings;
+    const Json plain = makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
+                                     tmp.path() / "r.json");
+    REQUIRE_FALSE(plain["params"]["shaping"].contains("split_interior"));
+    REQUIRE_FALSE(plain["params"]["shaping"].contains("exterior_only"));
+
+    settings.shaping.splitInterior = true;
+    settings.shaping.exteriorOnly = true;
+    const Json job = makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
+                                   tmp.path() / "r.json");
+    INFO(jobProblem(job));
+    REQUIRE(jobProblem(job).empty());
+    REQUIRE(job["params"]["shaping"]["split_interior"] == true);
+    REQUIRE(job["params"]["shaping"]["exterior_only"] == true);
 }
 
 TEST_CASE("readBuiltMaterials reads the tile size and makeExportJob prefers it", "[core][export]") {
@@ -496,6 +558,88 @@ TEST_CASE("a shaped job names the instances file and the translucent slots", "[c
     REQUIRE_FALSE(plynth::test::schemaProblem("blender-job.schema.json", badSize).empty());
 }
 
+TEST_CASE("the atlas, trim sheet and wear switches are written only when on, and the result's sheets are read", "[core][export][budget][sheets]") {
+    TempDir tmp("exportjob-sheets");
+    Project project = squareProjectWithWalls();
+    ExportGroup group;
+    group.id = "building";
+    group.file = "Flat.fbx";
+    const auto make = [&](const ExportSettings& settings) {
+        return makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
+                             tmp.path() / "r.json");
+    };
+    const Json off = make(ExportSettings{});
+    for (const char* key : {"atlas", "trim_sheet", "bake_wear"}) CHECK_FALSE(off["params"]["shaping"].contains(key));
+
+    ExportSettings on;
+    on.shaping.atlas = true;
+    on.shaping.trimSheet = true;
+    on.shaping.bakeWear = true;
+    const Json job = make(on);
+    INFO(jobProblem(job));
+    REQUIRE(jobProblem(job).empty());
+    for (const char* key : {"atlas", "trim_sheet", "bake_wear"}) CHECK(job["params"]["shaping"][key] == true);
+
+    ExportSettings atlasOnly;
+    atlasOnly.shaping.atlas = true;
+    const Json one = make(atlasOnly);
+    CHECK(one["params"]["shaping"]["atlas"] == true);
+    CHECK_FALSE(one["params"]["shaping"].contains("trim_sheet"));
+    CHECK_FALSE(one["params"]["shaping"].contains("bake_wear"));
+
+    Json result = readData("result-valid.json");
+    result["output"]["sheets"] = Json{{"atlas", Json{{"mode", "atlas"}, {"pages", Json::array()}}},
+                                      {"bake_wear", Json{{"layer", "Plynth_Shape"}}}};
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
+    REQUIRE(out.sheets);
+    CHECK(out.sheets->contains("atlas"));
+    CHECK((*out.sheets)["bake_wear"]["layer"] == "Plynth_Shape");
+    CHECK_FALSE(readExportResult(readData("result-valid.json"), "export-00000001").sheets);
+
+    Json wrong = result;
+    wrong["output"]["sheets"] = Json::array();
+    CHECK_FALSE(resultProblem(wrong).empty());
+    Json stray = result;
+    stray["output"]["sheets"]["gloss"] = Json::object();
+    CHECK_FALSE(resultProblem(stray).empty());
+}
+
+TEST_CASE("readExportResult reads the hash, slot names and collision of a mesh and the meshes without collision", "[core][export][assembly]") {
+    Json result = readData("result-valid.json");
+    Json& output = result["output"];
+    const std::string hash(40, 'a');
+    output["files"][0]["meshes"] = Json::array({Json{{"name", "SM_Flat_f1"}, {"slots", 2}, {"triangles", 900}, {"translucent", false}, {"hash", hash},
+                                                     {"slot_names", Json::array({"Wall_Outside", "Wall_Inside"})}, {"collision", "ucx"}},
+                                                Json{{"name", "SM_Flat_Cup_cccccc"}, {"slots", 1}, {"triangles", 12}, {"translucent", false},
+                                                     {"collision", "none"}}});
+    output["no_collision"] = Json::array({"SM_Flat_Cup_cccccc"});
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+
+    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
+    requireOk(out.header.status);
+    REQUIRE(out.files[0].meshes.size() == 2);
+    CHECK(out.files[0].meshes[0].hash == hash);
+    CHECK(out.files[0].meshes[0].slotNames == std::vector<std::string>{"Wall_Outside", "Wall_Inside"});
+    CHECK(out.files[0].meshes[0].collision == "ucx");
+    CHECK(out.files[0].meshes[1].collision == "none");
+    CHECK(out.files[0].meshes[1].slotNames.empty());
+    CHECK(out.noCollision == std::vector<std::string>{"SM_Flat_Cup_cccccc"});
+
+    Json badWord = result;
+    badWord["output"]["files"][0]["meshes"][0]["collision"] = "sphere";
+    CHECK_FALSE(resultProblem(badWord).empty());
+    CHECK(readExportResult(badWord, "export-00000001").header.status.code == ErrorCode::BadFile);
+    Json badNames = result;
+    badNames["output"]["files"][0]["meshes"][0]["slot_names"] = Json::array({1});
+    CHECK(readExportResult(badNames, "export-00000001").header.status.code == ErrorCode::BadFile);
+
+    const ExportWorkerOutput old = readExportResult(readData("result-valid.json"), "export-00000001");
+    CHECK(old.noCollision.empty());
+}
+
 TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances and hidden faces", "[core][export][budget]") {
     Json result = readData("result-valid.json");
     Json& output = result["output"];
@@ -527,6 +671,7 @@ TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances
                      {"asset", "chair_oak"},  {"kind", "item"},     {"mirrored", false}, {"placements", placements}};
     output["instances"] = Json{{"file", "Flat_Instances.fbx"}, {"objects", 2}, {"triangles", 3400}, {"meshes", Json::array({chair})}};
     output["hidden_faces_removed"] = 1340;
+    output["hidden_triangles_removed"] = 2100;
     INFO(resultProblem(result));
     REQUIRE(resultProblem(result).empty());
 
@@ -550,12 +695,14 @@ TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances
     REQUIRE(out.instances->meshes[0].placements[0].matrix[7] == 3.0);
     REQUIRE(out.instances->meshes[0].placements[1].id.empty());
     REQUIRE(out.hiddenFacesRemoved == 1340);
+    REQUIRE(out.hiddenTrianglesRemoved == 2100);
 
     const ExportWorkerOutput old = readExportResult(readData("result-valid.json"), "export-00000001");
     REQUIRE(old.textureFiles.empty());
     REQUIRE(old.items.empty());
     REQUIRE_FALSE(old.instances);
     REQUIRE(old.hiddenFacesRemoved == 0);
+    REQUIRE(old.hiddenTrianglesRemoved == 0);
     REQUIRE(old.files[0].meshes.empty());
 
     Json none = result;
@@ -566,4 +713,85 @@ TEST_CASE("readExportResult reads slots, meshes, texture files, items, instances
     bad["output"]["instances"]["meshes"][0]["placements"][0]["matrix"].erase(15);
     REQUIRE_FALSE(resultProblem(bad).empty());
     REQUIRE(readExportResult(bad, "export-00000001").header.status.code == ErrorCode::BadFile);
+}
+
+TEST_CASE("the export result's performance facts are read", "[core][exportjob][performance]")
+{
+    Json result = readData("result-valid.json");
+    Json& output = result["output"];
+    output["files"][0]["meshes"] = Json::array({Json{{"name", "SM_Flat_f1"}, {"slots", 2}, {"triangles", 900}, {"translucent", false},
+                                                     {"floor", "f1"}, {"materials", Json::array({"Brick", "Oak"})}},
+                                                Json{{"name", "SM_Joined"}, {"slots", 3}, {"triangles", 30}, {"translucent", false},
+                                                     {"floor", ""}, {"floor_triangles", Json{{"f1", 10}, {"f2", 20}}},
+                                                     {"materials", Json::array({"Brick"})}}});
+    output["lights"] = Json::array({Json{{"name", "Light_f1_l1"}, {"floor", "f1"}, {"kind", "point"}, {"shadow", true}}});
+    output["parts"] = Json{{"file", "Flat_parts.json"},
+                           {"placements", 2},
+                           {"assets", Json::array()},
+                           {"meshes", Json::array({Json{{"mesh", "SofaGrey"}, {"asset", "sofa_grey"}, {"variant", ""}, {"slots", 2},
+                                                        {"triangles", 800},
+                                                        {"textures", Json::array({Json{{"key", "sofa_base"}, {"memory", 4000}}})},
+                                                        {"textures_unknown", false},
+                                                        {"floors", Json::array({"f1", ""})}}})}};
+    output["kit"] = Json{{"file", "Flat_Kit.fbx"}, {"pieces", 1}, {"objects", 2}, {"triangles", 10},
+                         {"meshes", Json::array({Json{{"name", "SM_Kit_Wall"}, {"slots", 1}, {"triangles", 10}, {"translucent", false},
+                                                      {"floor", ""}, {"materials", Json::array({"Brick"})}}})}};
+    INFO(resultProblem(result));
+    REQUIRE(resultProblem(result).empty());
+
+    const ExportWorkerOutput out = readExportResult(result, "export-00000001");
+    requireOk(out.header.status);
+    const ExportMeshOutput& first = out.files[0].meshes[0];
+    CHECK(first.floor == "f1");
+    CHECK(first.materials == std::vector<std::string>{"Brick", "Oak"});
+    CHECK(out.files[0].meshes[1].floorTriangles == std::map<std::string, long long>{{"f1", 10}, {"f2", 20}});
+    REQUIRE(out.lights.size() == 1);
+    CHECK(out.lights[0] == ExportLightOutput{"Light_f1_l1", "f1", "point", true});
+    REQUIRE(out.parts.has_value());
+    REQUIRE(out.parts->meshes.size() == 1);
+    CHECK(out.parts->meshes[0].triangles == 800);
+    CHECK(out.parts->meshes[0].textures[0].memory == 4000);
+    CHECK(out.parts->meshes[0].floors == std::vector<std::string>{"f1", ""});
+    REQUIRE(out.kit.has_value());
+    REQUIRE(out.kit->meshes.size() == 1);
+    CHECK(out.kit->meshes[0].name == "SM_Kit_Wall");
+}
+
+TEST_CASE("the fake interiors are asked for only when on, from the rooms or from a folder", "[core][export][looks]") {
+    TempDir tmp("exportjob-interiors");
+    Project project = squareProjectWithWalls();
+    ExportGroup group;
+    group.id = "building";
+    group.file = "Flat.fbx";
+    const auto make = [&](const ExportSettings& settings) {
+        return makeExportJob(project, {group}, {}, ExportBuildState{}, settings, tmp.path(), tmp.path() / "s", "export-1a2b3c4d",
+                             tmp.path() / "r.json");
+    };
+    CHECK_FALSE(make(ExportSettings{})["params"]["shaping"].contains("fake_interiors"));
+
+    ExportSettings rooms;
+    rooms.shaping.fakeInteriors = true;
+    const Json job = make(rooms);
+    INFO(jobProblem(job));
+    REQUIRE(jobProblem(job).empty());
+    CHECK(job["params"]["shaping"]["fake_interiors"]["source"] == "rooms");
+    CHECK(job["params"]["shaping"]["fake_interiors"]["folder"].is_null());
+    CHECK(job["params"]["shaping"]["fake_interiors"]["cell"] == 1024);
+
+    ExportSettings folder = rooms;
+    folder.shaping.fakeInteriorsFolder = "D:/Pictures/Rooms";
+    folder.shaping.fakeInteriorsCell = 512;
+    const Json picked = make(folder);
+    REQUIRE(jobProblem(picked).empty());
+    CHECK(picked["params"]["shaping"]["fake_interiors"]["source"] == "folder");
+    CHECK(picked["params"]["shaping"]["fake_interiors"]["folder"] == "D:/Pictures/Rooms");
+    CHECK(picked["params"]["shaping"]["fake_interiors"]["cell"] == 512);
+
+    Json result = readData("result-valid.json");
+    result["output"]["interiors"] = Json{{"rooms", 3}, {"atlas", "Textures/T_Flat_Interiors.png"}, {"columns", 3},
+                                         {"rows", 1}, {"room_size", Json::array({4.0, 2.7, 3.5})},
+                                         {"file", "Flat_interiors.json"}};
+    INFO(resultProblem(result));
+    CHECK(resultProblem(result).empty());
+    CHECK(readExportResult(result, "export-00000001").header.status.ok());
 }

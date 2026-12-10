@@ -121,6 +121,7 @@ add_executable(plynth_core_tests
     core/RenderTests.cpp
     core/RenderCameraTests.cpp
     core/PlanPictureTests.cpp
+    core/PlanViewTests.cpp
     core/PlanSheetTests.cpp
     core/StatusTests.cpp
     core/PathLengthTests.cpp
@@ -171,8 +172,10 @@ add_executable(plynth_core_tests
     core/PlanFormat10Tests.cpp
     core/LightingTests.cpp
     core/LightingBuildTests.cpp
+    core/BudgetChoicesTests.cpp
     core/ExportBudgetTests.cpp
     core/ExportBudgetReportTests.cpp
+    core/PerformanceReportTests.cpp
     core/QualityTargetTests.cpp
     core/QualityCheckTests.cpp
     core/FacadeTests.cpp
@@ -235,7 +238,10 @@ add_executable(plynth_core_tests
     core/IdTestListener.cpp
     core/UnrealRemoteTests.cpp
     core/EngineLinkTests.cpp
+    core/EngineSyncTests.cpp
     core/UnrealJobTests.cpp
+    core/ExportAssemblyTests.cpp
+    core/Sha1Tests.cpp
     core/ShellPartsTests.cpp
     core/BuildCheckTests.cpp
     core/SettingsChecksTests.cpp
@@ -258,6 +264,14 @@ add_executable(plynth_core_tests
     core/HalfTimberTests.cpp
     core/LogWallTests.cpp
     core/FalseCeilingTests.cpp
+    core/CeilingItemTests.cpp
+    core/PlanShapeTests.cpp
+    core/JaliDecalTests.cpp
+    core/SplitLevelTests.cpp
+    core/ShellTests.cpp
+    core/SlopedWallTests.cpp
+    core/DoubleHeightTests.cpp
+    core/AssetLightTests.cpp
     core/CeilingFixtureTests.cpp
     core/InteriorStyleTests.cpp
     core/SurfaceJoinTests.cpp

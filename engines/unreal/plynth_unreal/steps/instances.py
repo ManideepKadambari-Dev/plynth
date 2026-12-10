@@ -15,11 +15,12 @@ from ..registry import step
 @step("instances", 70, "material_failed", applies=lambda ctx: ctx.pack)
 def run(ctx):
     weathering = ctx.doc.get("weathering") is not None
+    shape_wear = bool((ctx.job.get("looks") or {}).get("shape_wear"))
     parent = ctx.parents["master"]
     mode = ue.get_tag(parent, TAG_SHADING_MODE)
     ctx.not_exact = {}
     for entry in ctx.doc["materials"]:
-        wanted = instance_plan.plan(entry, ctx.texture_assets, weathering)
+        wanted = instance_plan.plan(entry, ctx.texture_assets, weathering, shape_wear)
         ctx.instances[entry["key"]] = build(ctx, entry, wanted, parent, mode)
 
 
@@ -82,11 +83,17 @@ def make(entry, name, folder):
     return instance
 
 
+# Returns the package path of a texture a plan names: a full path as it is, a name inside the folder the instances
+# find their textures in.
+def texture_path(ctx, asset_name):
+    return asset_name if asset_name.startswith("/") else ctx.texture_folder + "/" + asset_name
+
+
 # Returns the source fingerprints of the textures an instance uses, so a new texture updates the instance.
 def texture_stamps(ctx, wanted):
     stamps = {}
     for parameter, asset_name in wanted["textures"].items():
-        texture = ue.load(ctx.texture_folder + "/" + asset_name)
+        texture = ue.load(texture_path(ctx, asset_name))
         stamps[parameter] = ue.get_tag(texture, ue.TAG_SOURCE) if texture is not None else ""
     return stamps
 
@@ -99,7 +106,7 @@ def fill(ctx, instance, wanted, parent, mode=None):
     for name, state in wanted["switches"].items():
         library.set_material_instance_static_switch_parameter_value(instance, name, state)
     for parameter, asset_name in wanted["textures"].items():
-        texture = ue.load(ctx.texture_folder + "/" + asset_name)
+        texture = ue.load(texture_path(ctx, asset_name))
         if texture is None:
             raise LinkError("material_failed", "The material %s uses the texture %s, which was not imported."
                             % (instance.get_name(), asset_name))

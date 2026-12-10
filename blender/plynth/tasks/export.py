@@ -2,7 +2,7 @@ import time
 
 from .. import exporting as exporting_package
 from .. import registry
-from ..exporting import part_slots, profiles as profiles_package, split_meshes
+from ..exporting import part_slots, profiles as profiles_package, sheets, split_meshes
 from ..exporting.groups import is_standalone
 from ..jobs import WorkerError, progress
 from ..registry import EXPORT_PROFILES, TASKS
@@ -59,17 +59,20 @@ def run(ctx):
         started = time.monotonic()
         step.run(ctx)
         timings.append({"step": step_id, "ms": int((time.monotonic() - started) * 1000)})
+    sheets.clean_up(ctx)
 
     meshes = [o for o in ctx.state["meshes"] if not is_standalone(o)]
     collision = [o for o in ctx.state["collision"] if not is_standalone(o)]
     written = ctx.state["written"]
     translucent = set((ctx.params.get("shaping") or {}).get("translucent_slots") or [])
+    covered = {o.get("plynth_collision_for") for o in ctx.state["collision"]}
     ctx.output = {
         "written": written,
-        "files": [file_output(f, translucent) for f in ctx.state["written_files"]],
+        "files": [file_output(f, translucent, covered) for f in ctx.state["written_files"]],
         "textures": sorted(ctx.state["textures"]) if written else [],
         "texture_files": list(ctx.state.get("texture_files", [])) if written else [],
         "hidden_faces_removed": int(ctx.state.get("hidden_faces_removed", 0)),
+        "hidden_triangles_removed": int(ctx.state.get("hidden_triangles_removed", 0)),
         "objects": len(meshes) + len(collision),
         "triangles": sum(_triangles(o) for o in meshes),
         "collision_objects": len(collision),
@@ -79,15 +82,41 @@ def run(ctx):
         "lods": ctx.state.get("lod_report"),
         "kit": ctx.state.get("kit_output"),
         "items": ctx.state.get("item_output", []),
+        "lights": ctx.state.get("light_report", []),
         "instances": ctx.state.get("instances_output"),
         "parts": ctx.state.get("parts_output"),
         "openings": ctx.state.get("openings_output"),
         "checks": ctx.state.get("check_results", []),
         "steps": timings,
     }
+    # Issue 124: the far version, or the warning that says why there is none.
+    if ctx.params.get("far_proxy"):
+        ctx.output["far_proxy"] = ctx.state.get("far_report") if written else None
+    if ctx.state.get("far_warning"):
+        ctx.output["checks"] = list(ctx.output["checks"]) + [
+            {"id": "far_proxy", "name": "Far version", "phase": "scene", "status": "warning",
+             "message": ctx.state["far_warning"], "findings": []}]
+    # Issues 121, 122 and 161: what the atlas, the trim sheets and the baked wear did, each only when it was on.
+    for key, found in (("atlas", ctx.state.get("sheet_reports", {}).get("atlas")),
+                       ("trim_sheet", ctx.state.get("sheet_reports", {}).get("trim")),
+                       ("bake_wear", ctx.state.get("wear_report"))):
+        if found is not None:
+            ctx.output.setdefault("sheets", {})[key] = found
+    # Issues 123 and 256: how the faces were told inside from outside, and the outside only version.
+    if ctx.state.get("zone_report"):
+        ctx.output["interior_split"] = ctx.state["zone_report"]
+    if written and ctx.state.get("exterior_output"):
+        ctx.output["exterior"] = ctx.state["exterior_output"]
+    if written and ctx.state.get("no_collision"):
+        ctx.output["no_collision"] = sorted(ctx.state["no_collision"])
+    # Issue 257: the room pictures behind the windows, only when fake interiors were asked for.
+    if ctx.state.get("interiors_report") is not None:
+        ctx.output["interiors"] = ctx.state["interiors_report"]
     # Issue 182: the weight before and after the lossless cuts, and what the materials file needs to know of them.
     if written and ctx.state.get("weight"):
         ctx.output["weight"] = ctx.state["weight"]
+    if ctx.state.get("culled_props"):
+        ctx.output["culled_props"] = int(ctx.state["culled_props"])
     if written and ctx.state.get("texture_names"):
         ctx.output["texture_names"] = dict(sorted(ctx.state["texture_names"].items()))
     if written and ctx.state.get("texture_values"):
@@ -95,9 +124,9 @@ def run(ctx):
 
 
 # Describes one written file for the output: its group, name, object and triangle counts, the material slots over
-# its meshes and each mesh with its own slots and triangles.
-def file_output(entry, translucent):
-    slots, meshes = split_meshes.file_summary(entry["objects"], translucent)
+# its meshes and each mesh with its own slots, triangles, hash and collision.
+def file_output(entry, translucent, covered=None):
+    slots, meshes = split_meshes.file_summary(entry["objects"], translucent, covered)
     found = {"group": entry["group"], "file": entry["file"], "objects": len(entry["objects"]),
              "triangles": entry["triangles"], "slots": slots, "meshes": meshes}
     if entry.get("role"):

@@ -110,14 +110,17 @@
           "id": { "$ref": "#/definitions/id" },
           "floor": { "$ref": "#/definitions/id" },
           "room": { "oneOf": [{ "$ref": "#/definitions/id" }, { "type": "null" }] },
-          "kind": { "enum": ["ceiling", "wall", "standing", "strip", "spot"] },
+          "kind": { "enum": ["ceiling", "wall", "standing", "strip", "spot", "point", "rect"] },
           "position": { "$ref": "#/definitions/vec3" },
           "start": { "$ref": "#/definitions/vec3" },
           "end": { "$ref": "#/definitions/vec3" },
           "facing": { "$ref": "#/definitions/vec3" },
           "width": { "type": "number", "exclusiveMinimum": 0 },
+          "height": { "description": "The size of a rect light across its width.", "type": "number", "exclusiveMinimum": 0 },
           "power": { "type": "number", "minimum": 0 },
           "angle": { "description": "The full cone of a spot light in degrees.", "type": "number", "exclusiveMinimum": 0, "maximum": 180 },
+          "shadow": { "description": "Issue 252, only when the project's light budget is on. Whether the light casts shadows in the engine.", "type": "boolean" },
+          "range": { "description": "Issue 252, only when the light budget is on and gives the light a range. The reach of the light in metres.", "type": "number", "exclusiveMinimum": 0 },
           "colour": {
             "description": "Red, green and blue of a light, each from 0 to 1. A spot light always has it; a strip piece may.",
             "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 }
@@ -139,12 +142,26 @@
             }
           },
           {
+            "if": { "properties": { "kind": { "const": "point" } } },
+            "then": {
+              "required": ["power", "colour"],
+              "not": { "anyOf": [{ "required": ["start"] }, { "required": ["end"] }, { "required": ["facing"] }, { "required": ["width"] }, { "required": ["height"] }, { "required": ["angle"] }] }
+            }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "rect" } } },
+            "then": {
+              "required": ["facing", "width", "height", "power", "colour"],
+              "not": { "anyOf": [{ "required": ["start"] }, { "required": ["end"] }, { "required": ["angle"] }] }
+            }
+          },
+          {
             "if": { "properties": { "kind": { "enum": ["ceiling", "wall", "standing"] } } },
             "then": {
               "not": {
                 "anyOf": [
                   { "required": ["start"] }, { "required": ["end"] }, { "required": ["facing"] },
-                  { "required": ["width"] }, { "required": ["power"] }, { "required": ["angle"] },
+                  { "required": ["width"] }, { "required": ["height"] }, { "required": ["power"] }, { "required": ["angle"] },
                   { "required": ["colour"] }
                 ]
               }

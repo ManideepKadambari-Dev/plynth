@@ -4,10 +4,12 @@ import os
 import bpy
 
 from . import Step, pascal, sanitize, will_write
-from . import part_kinds
+from . import part_kinds, performance
 from . import shape_rules as rules
 from .groups import group_of
-from .instances import (asset_meshes, list_items, matrix_rows, placement_id, placing_empties,
+from .split_meshes import floor_of
+from . import cull_rules
+from .instances import (asset_extent, asset_meshes, list_items, matrix_rows, placement_id, placing_empties,
                         remove_placements)
 from ..registry import EXPORT_STEPS
 
@@ -87,6 +89,13 @@ def library_placements(ctx, empties):
     return found
 
 
+# Returns the largest side in metres of the asset a placing object stands for, before its placement.
+def asset_size(obj):
+    if obj.type == "EMPTY":
+        return max(asset_extent(obj.instance_collection, asset_meshes(obj.instance_collection)))
+    return max(float(side) for side in obj.dimensions)
+
+
 # Takes every placement of a library asset out of the scene, with shaping.parts_apart on: items, set dressing,
 # door and window assets, railing assets, stair assets and part assets, each also when its asset is placed only
 # once and each also when it is a real copy with its own look. A copy's variant (its hidden parts and slot
@@ -97,6 +106,7 @@ def library_placements(ctx, empties):
 # the engine's library supplies the mesh and its hulls. What has no asset stays a Plynth-made part.
 def run(ctx):
     ctx.state["part_records"] = []
+    ctx.state["part_performance"] = []
     ctx.state["parts_output"] = None
     if not parts_apart(ctx):
         return
@@ -106,6 +116,7 @@ def run(ctx):
     placed = library_placements(ctx, empties)
     records = {}
     variants = {}
+    facts = {}
     for entry in placed:
         variant = part_kinds.variant_name(entry["hidden"], entry["materials"])
         base = pascal(entry["asset"]) or sanitize(entry["asset"]) or "Asset"
@@ -118,20 +129,34 @@ def run(ctx):
                             "mirrored": False, "slots": entry["slots"], "triangles": entry["triangles"],
                             "placements": []}
         obj = entry["object"]
+        if key not in facts:
+            meshes = asset_meshes(obj.instance_collection) if obj.type == "EMPTY" else [obj]
+            textures, unknown = performance.asset_textures(meshes)
+            facts[key] = {"mesh": records[key]["mesh"], "asset": entry["asset"], "variant": variant,
+                          "slots": entry["slots"], "triangles": entry["triangles"], "textures": textures,
+                          "textures_unknown": unknown, "floors": []}
+        facts[key]["floors"].append(floor_of(obj))
+        if "cull_distance" not in records[key] and cull_rules.is_prop(entry["kind"]):
+            distance = cull_rules.distance_for((ctx.params.get("cull") or {}).get("classes"), asset_size(obj))
+            records[key]["cull_distance"] = distance or 0.0
         records[key]["placements"].append({"id": placement_id(obj, entry["kind"]), "group": entry["group"],
                                            "matrix": rules.flatten(matrix_rows(obj))})
     remove_placements([entry["object"] for entry in placed])
     for record in records.values():
         record["placements"].sort(key=lambda p: (p["id"] or "", p["matrix"]))
+    for record in records.values():
+        if not record.get("cull_distance"):
+            record.pop("cull_distance", None)
     ctx.state["part_records"] = [records[key] for key in sorted(records)]
+    ctx.state["part_performance"] = [facts[key] for key in sorted(facts)]
     ctx.state["part_variants"] = {key: {"hidden_parts": sorted(entry["hidden"]),
                                         "materials": dict(entry["materials"])}
                                   for key, entry in variants.items()}
 
 
 # Writes the parts file beside the group files, when the job asks for parts apart and the files were written:
-# every library placement in the form of the instances file, with the library asset of each mesh. Fills the
-# job output "parts".
+# every library placement in the form of the instances file, with the library asset of each mesh, then every part model
+# (a Plynth-made part written once, "model" on its record) with its placements. Fills the job output "parts".
 def write(ctx):
     if not parts_apart(ctx) or not will_write(ctx) or not ctx.state.get("written"):
         return
@@ -140,7 +165,7 @@ def write(ctx):
         return
     stem = file_name[:-len(PARTS_SUFFIX)]
     fbx = next((f["file"] for f in ctx.state["written_files"] if f.get("role") == "parts"), stem + "_Parts.fbx")
-    records = ctx.state["part_records"]
+    records = ctx.state["part_records"] + ctx.state.get("part_model_records", [])
     document = {"format": "plynth-export-instances", "version": 1, "building": stem, "file": fbx, "frame": FRAME,
                 "meshes": records}
     target = os.path.join(ctx.params["output_folder"], file_name)
@@ -149,8 +174,9 @@ def write(ctx):
         json.dump(document, handle, indent=2)
         handle.write("\n")
     variants = ctx.state.get("part_variants", {})
-    seen = sorted({(r["asset"], r["library"]["variant"]) for r in records})
+    seen = sorted({(r["asset"], r["library"]["variant"]) for r in records if "library" in r})
     ctx.state["parts_output"] = {"file": file_name, "placements": sum(len(r["placements"]) for r in records),
+                                 "meshes": ctx.state.get("part_performance", []),
                                  "assets": [{"asset": a, "variant": v,
                                              "hidden_parts": variants.get((a, v), {}).get("hidden_parts", []),
                                              "materials": variants.get((a, v), {}).get("materials", {})}

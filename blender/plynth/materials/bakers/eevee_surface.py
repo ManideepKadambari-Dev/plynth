@@ -110,12 +110,33 @@ def keep_inside(parts, size):
         layer.data.foreach_set("uv", uv.reshape(-1))
 
 
+# Selects exactly the given objects. The view layer is brought up to date first, because objects removed earlier
+# (the surface and camera of a finished bake, an empty the cleanup dropped) stay in its list as None until then.
+def select_only(chosen):
+    view = bpy.context.view_layer
+    view.update()
+    for other in view.objects:
+        if other is not None:
+            other.select_set(False)
+    for obj in chosen:
+        obj.select_set(True)
+
+
+# Returns the mesh objects of the scene that the view layer shows. One in a collection the layer leaves out cannot
+# be selected or edited, so it takes no part in the unwrap.
+def shown_meshes():
+    view = bpy.context.view_layer
+    view.update()
+    shown = {obj.name for obj in view.objects if obj is not None}
+    return [obj for obj in scene.mesh_objects(scene.scene_objects()) if obj.name in shown]
+
+
 # Gives every object using the material the UV map PlynthBake, a smart projection of all their faces with it packed
 # together with a margin of MARGIN_PIXELS at the bake size, and returns the layout. A face using another material
 # is not touched, so materials share the one map name without sharing space.
 def prepare(ctx, material):
     parts = []
-    for obj in scene.mesh_objects(scene.scene_objects()):
+    for obj in shown_meshes():
         faces = faces_using(obj, material)
         if len(faces):
             parts.append((obj, faces))
@@ -137,10 +158,7 @@ def prepare(ctx, material):
             made.append(obj.data)
         active.append((layers, layers.active.name if layers.active is not None else None))
         layers.active = layers[UV_NAME]
-    for other in view.objects:
-        other.select_set(False)
-    for obj, _ in parts:
-        obj.select_set(True)
+    select_only([obj for obj, _ in parts])
     view.objects.active = parts[0][0]
     tool.use_uv_select_sync = True
     try:

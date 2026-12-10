@@ -3,6 +3,8 @@
 #include "ExportBudget.h"
 #include "ExportJob.h"
 #include "ExportMaterials.h"
+#include "LightBudgetPlan.h"
+#include "PerformanceReport.h"
 
 #include <nlohmann/json.hpp>
 
@@ -35,7 +37,17 @@ struct ExportBudgetReport {
     int instanceMeshes = 0;
     int placements = 0;
     long long hiddenFacesRemoved = 0;
+    long long hiddenTrianglesRemoved = 0; // the triangles those faces made
     long long ormSavedBytes = 0;        // texture memory the packed ORM images save (textureMemoryBytes)
+    PerformanceReport performance;      // draw calls, texture memory and lights, per floor (PerformanceReport.h)
+    // The choices of BudgetChoices.h and what they did (issues 249, 252, 258 and 124). All empty when the choice is off.
+    LightBudgetOutcome lightBudget;     // the lights the light budget handled, and the ones that lost their shadows
+    long long culledProps = 0;          // props that got a cull distance
+    std::optional<ExportFarOutput> farOutput; // the far version, when one was made
+    Json sheets;                        // what the atlas, trim sheets and baked wear did (ExportJob.h); null when none
+    // Issue 248: the part models and meshes left without collision (tiny props and doors and windows, which are walked
+    // through), by mesh name, sorted. "no_collision", written only when not empty.
+    std::vector<std::string> noCollision;
 
     bool operator==(const ExportBudgetReport&) const = default;
 };
@@ -71,7 +83,8 @@ ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportW
 // building materials than the budget (the finding lists them), a texture wider or taller than its cap when a cap
 // is set (only when the worker could not resize it), more drawn triangles than buildingTriangles, an item whose
 // one placement has more than itemTriangles (object the asset id or object name), a mesh with more slots than
-// maxMeshSlots when the shaping set one. Pass with "Within the game budget: 12 of 16 materials, 1.2 million of 3
+// maxMeshSlots when the shaping set one, and one for each performance limit the budget sets and the building is over
+// (draw calls, texture memory, lights, shadow lights; performanceOver). Pass with "Within the game budget: 12 of 16 materials, 1.2 million of 3
 // million triangles." Either message then says how many textures the caps made smaller, when any, and apart from
 // that how many one colour pictures were written as 4 by 4 (issue 182, never counted as made smaller).
 QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportShaping& shaping);
@@ -83,11 +96,15 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
 //    "textures": [{"file", "width", "height", "source_width", "source_height", "bytes", "packed": []}],
 //    "texture_bytes": 52000000, "drawn_triangles": 1200000, "unique_triangles": 400000,
 //    "items": [{"name", "kind", "placed", "instanced", "small", "triangles"}],
-//    "instance_meshes": 14, "placements": 96, "hidden_faces_removed": 1340}
+//    "instance_meshes": 14, "placements": 96, "hidden_faces_removed": 1340,
+//    "hidden_triangles_removed": 2100}
+// The limits also hold "draw_calls", "texture_memory_bytes", "lights" and "shadow_lights", each written only when set,
+// and the object holds "performance" (performanceToJson) when the export measured it.
 // texture_size and small_item_texture_size are null for full size. Written only when they apply: "target" when
 // it is not "full", "reduced": [{"file", "from": [w, h], "to": [w, h]}] when a cap made a texture smaller,
 // "source_pixels" on a packed texture, "constant": true on a one colour picture written as 4 by 4, and
-// "orm_saved_bytes" when an image was packed.
+// "orm_saved_bytes" when an image was packed and "sheets" (the worker's result, ExportJob.h) when an atlas, trim sheet
+// or wear bake ran.
 Json exportBudgetToJson(const ExportBudgetReport& report);
 
 // Reads it back. Empty when the object is missing (a report from before this field); BadFile through status

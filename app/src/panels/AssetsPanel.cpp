@@ -20,10 +20,14 @@
 #include <plynth/core/catalog/AssetJobs.h>
 #include <plynth/core/ProjectFiles.h>
 
+#include <array>
 #include <filesystem>
 #include <system_error>
 
+#include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDrag>
@@ -445,6 +449,67 @@ void AssetsPanel::buildDetails()
     box->addWidget(fields);
     box->addSpacing(t.gapTight());
 
+    lightSection_ = new InspectorSection(tr("Light"), body);
+    lightSection_->setToolTip(tr("A real light the asset carries, at its bulb. Every item of the asset gets it, and the "
+                                 "bulb materials glow with it"));
+    const auto spin = [&](double min, double max, double step, const QString& tip) {
+        auto* box = new QDoubleSpinBox(body);
+        box->setStyle(t.controlStyle());
+        box->setRange(min, max);
+        box->setSingleStep(step);
+        box->setDecimals(3);
+        box->setToolTip(tip);
+        box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        connect(box, &QDoubleSpinBox::editingFinished, this, [this]() { saveLight(); });
+        return box;
+    };
+    lightOn_ = new QCheckBox(tr("Carries a light"), body);
+    lightOn_->setToolTip(tr("Switch on to give every item of this asset a light"));
+    lightSection_->addWide(lightOn_);
+    connect(lightOn_, &QCheckBox::toggled, this, [this]() { saveLight(); });
+    lightType_ = new QComboBox(body);
+    lightType_->setStyle(t.controlStyle());
+    lightType_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    lightType_->setToolTip(tr("Point shines all round, spot in a cone, rect from a panel"));
+    for (const std::string_view type : plynth::kAssetLightTypes)
+        lightType_->addItem(fromCore(std::string(type)), fromCore(std::string(type)));
+    lightSection_->addRow(tr("Type"), lightType_);
+    connect(lightType_, &QComboBox::activated, this, [this]() { saveLight(); });
+    lightColour_ = new QPushButton(body);
+    lightColour_->setToolTip(tr("The colour of the light and of the glowing bulb"));
+    lightSection_->addRow(tr("Colour"), lightColour_);
+    connect(lightColour_, &QPushButton::clicked, this, [this]() {
+        const QColor start = QColor::fromRgbF(shownColour_[0], shownColour_[1], shownColour_[2]);
+        const QColor picked = QColorDialog::getColor(start, this, tr("Light colour"));
+        if (!picked.isValid())
+            return;
+        shownColour_ = {picked.redF(), picked.greenF(), picked.blueF()};
+        saveLight();
+    });
+    lightPower_ = spin(0.0, 100000.0, 1.0, tr("Power in watts"));
+    lightSection_->addRow(tr("Power (W)"), lightPower_);
+    lightAngle_ = spin(1.0, 180.0, 5.0, tr("Spot: the full cone in degrees"));
+    lightSection_->addRow(tr("Angle"), lightAngle_);
+    lightWidth_ = spin(0.01, 100.0, 0.05, tr("Rect: width in metres"));
+    lightSection_->addRow(tr("Rect width"), lightWidth_);
+    lightHeight_ = spin(0.01, 100.0, 0.05, tr("Rect: height in metres"));
+    lightSection_->addRow(tr("Rect height"), lightHeight_);
+    const char* axes[3] = {"Bulb x", "Bulb y", "Bulb z"};
+    for (int i = 0; i < 3; ++i) {
+        lightOffset_[i] = spin(-100.0, 100.0, 0.01,
+                               tr("Where the bulb is from the asset's pivot (bottom centre), in metres in the asset's own "
+                                  "frame: x right, y back, z up"));
+        lightSection_->addRow(tr(axes[i]), lightOffset_[i]);
+    }
+    lightBulbs_ = new QListWidget(body);
+    lightBulbs_->setStyle(t.controlStyle());
+    lightBulbs_->setFixedHeight(t.unit() * 24);
+    lightBulbs_->setToolTip(tr("Tick the materials of the asset that glow with the light: the bulb, tube or diffuser"));
+    lightSection_->addWide(lightBulbs_);
+    connect(lightBulbs_, &QListWidget::itemChanged, this, [this]() { saveLight(); });
+    box->addWidget(lightSection_);
+    box->addSpacing(t.gapTight());
+
     categoriesSection_ = new InspectorSection(tr("Categories"), body);
     categories_ = new QListWidget(body);
     categories_->setStyle(t.controlStyle());
@@ -811,6 +876,7 @@ void AssetsPanel::showDetails()
     compare_->setVisible(std::filesystem::is_regular_file(
         record.folder / plynth::pathFromUtf8(plynth::kComparePictureName), compareError));
     fillMaterials(record, info.status.ok() ? info.info.materials : std::vector<std::string>());
+    showLight(info.status.ok() ? &info.info : nullptr);
 
     const bool busy = busy_.contains(fromCore(record.id));
     turnUpright_->setEnabled(retryEnabled_ && !busy);
@@ -912,6 +978,70 @@ void AssetsPanel::setImportEnabled(bool enabled, const QString& tip)
     retryEnabled_ = enabled;
     if (current_)
         showDetails();
+}
+
+// Writes the Light section into the asset: the light as the boxes show it, or none when "Carries a light" is off.
+void AssetsPanel::saveLight()
+{
+    if (refreshing_ || !current_)
+        return;
+    plynth::AssetEdit edit;
+    if (!lightOn_->isChecked()) {
+        edit.clearLight = true;
+    } else {
+        plynth::AssetLight light;
+        light.type = toCore(lightType_->currentData().toString());
+        light.colour = shownColour_;
+        light.facing = shownFacing_;
+        light.power = lightPower_->value();
+        light.angle = lightAngle_->value();
+        light.width = lightWidth_->value();
+        light.height = lightHeight_->value();
+        for (int i = 0; i < 3; ++i)
+            light.offset[static_cast<std::size_t>(i)] = lightOffset_[i]->value();
+        for (int i = 0; i < lightBulbs_->count(); ++i)
+            if (lightBulbs_->item(i)->checkState() == Qt::Checked)
+                light.bulbSlots.push_back(toCore(lightBulbs_->item(i)->text()));
+        std::sort(light.bulbSlots.begin(), light.bulbSlots.end());
+        edit.light = light;
+    }
+    applyEdit(edit);
+}
+
+// Fills the Light section from the light of the shown asset, or shows it switched off with the defaults.
+void AssetsPanel::showLight(const plynth::AssetInfo* info)
+{
+    const bool was = refreshing_;
+    refreshing_ = true;
+    const plynth::AssetLight light = info != nullptr && info->light ? *info->light : plynth::AssetLight{};
+    lightOn_->setChecked(info != nullptr && info->light.has_value());
+    lightType_->setCurrentIndex(std::max(0, lightType_->findData(fromCore(light.type))));
+    shownColour_ = light.colour;
+    shownFacing_ = light.facing;
+    lightColour_->setText(QColor::fromRgbF(light.colour[0], light.colour[1], light.colour[2]).name());
+    lightColour_->setStyleSheet(QStringLiteral("border-left: 14px solid %1;")
+                                    .arg(QColor::fromRgbF(light.colour[0], light.colour[1], light.colour[2]).name()));
+    lightPower_->setValue(light.power);
+    lightAngle_->setValue(light.angle);
+    lightWidth_->setValue(light.width);
+    lightHeight_->setValue(light.height);
+    for (int i = 0; i < 3; ++i)
+        lightOffset_[i]->setValue(light.offset[static_cast<std::size_t>(i)]);
+    lightBulbs_->clear();
+    if (info != nullptr) {
+        for (const std::string& name : info->materials) {
+            auto* item = new QListWidgetItem(fromCore(name), lightBulbs_);
+            item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+            const bool on = std::find(light.bulbSlots.begin(), light.bulbSlots.end(), name) != light.bulbSlots.end();
+            item->setCheckState(on ? Qt::Checked : Qt::Unchecked);
+        }
+    }
+    const bool shown = lightOn_->isChecked();
+    for (QWidget* widget : std::initializer_list<QWidget*>{lightType_, lightColour_, lightPower_, lightAngle_, lightWidth_,
+                                                           lightHeight_, lightOffset_[0], lightOffset_[1], lightOffset_[2],
+                                                           lightBulbs_})
+        widget->setEnabled(shown);
+    refreshing_ = was;
 }
 
 // Saves an edit of the selected asset and shows the result. A refusal goes to the status bar.

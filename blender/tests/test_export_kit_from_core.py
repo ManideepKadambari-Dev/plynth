@@ -126,33 +126,36 @@ class FromCoreKitTests(helpers.TempFolderTest):
         self.assertGreaterEqual(counts[corners[0]["id"]], 5)
         edges = ring["edges"]
         self.assertEqual([(e["slot"], bool(e.get("kit_cut"))) for e in edges],
-                         [("Exterior_Wall", False), ("Wall_Top", True), ("Room_Wall", False), ("Wall_Top", True),
-                          ("Room_Wall", False), ("Wall_Top", True)])
-        strips = [e for e in edges if e["slot"] == "Room_Wall"]
+                         [("S1", False), ("S0", True), ("S2", False), ("S0", True), ("S3", False), ("S0", True)])
+        strips = [e for e in edges if e["side"] is not None and e["room"]]
         self.assertEqual(len({e["room"] for e in strips}), 2)
         for strip in strips:
             self.assertEqual(strip["side"], "right")
             self.assertTrue(strip["wall"] and strip["room"])
         points = ring["points"]
         for index, e in enumerate(edges):
-            if e["slot"] == "Room_Wall":
+            if e in strips:
                 a, b = points[index], points[(index + 1) % 6]
                 self.assertAlmostEqual(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5, 0.09, delta=1e-6)
 
-        def lengths(solids, times=lambda piece: 1):
-            found = {}
-            for piece, solid in solids:
-                for r in [solid["outline"]] + solid["holes"]:
-                    for i, e in enumerate(r["edges"]):
-                        if not e.get("kit_cut"):
-                            a, b = r["points"][i], r["points"][(i + 1) % len(r["points"])]
-                            found[e["slot"]] = found.get(e["slot"], 0.0) + times(piece) * (
-                                (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
-            return found
+        def add(found, r, slots):
+            for i, e in enumerate(r["edges"]):
+                if not e.get("kit_cut"):
+                    a, b = r["points"][i], r["points"][(i + 1) % len(r["points"])]
+                    name = slots[int(e["slot"][1:])] if slots else e["slot"]
+                    found[name] = found.get(name, 0.0) + ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
 
         built = base.load_job("from_core_kit_build")["params"]["floors"][0]["wall_solids"]
-        wanted = lengths([(None, s) for s in built])
-        got = lengths([(p, s) for p in job["kit"]["pieces"] for s in p["wall_solids"]], lambda p: counts[p["id"]])
+        wanted = {}
+        for solid in built:
+            for r in [solid["outline"]] + solid["holes"]:
+                add(wanted, r, None)
+        by_id = {p["id"]: p for p in job["kit"]["pieces"]}
+        got = {}
+        for placement in layout["placements"]:
+            for solid in by_id[placement["piece"]]["wall_solids"]:
+                for r in [solid["outline"]] + solid["holes"]:
+                    add(got, r, placement["slots"])
         self.assertEqual(sorted(wanted), sorted(got))
         for slot in wanted:
             self.assertAlmostEqual(got[slot], wanted[slot], delta=1e-3, msg=slot)
@@ -195,23 +198,20 @@ class FromCoreKitTests(helpers.TempFolderTest):
         self.assertEqual([c["id"] for c in result["output"]["checks"] if c["status"] == "fail"], [])
         self.assertFalse(os.path.exists(self.path("export")))
 
-    # The kit pieces show each material at the size the walls do: the same metres per UV unit for every slot. A
-    # check only run keeps the walls apart from the rest of their group, so they can be measured on their own.
-    def test_texture_density_matches_walls(self):
+    # A kit piece holds no material, so its UVs are in metres (one UV unit is one metre) for every generic slot, and
+    # the material put on a placement scales them. The generic slots are materials of their own in the blend.
+    def test_kit_uvs_are_in_metres(self):
         self.assertTrue(self.export(self.job(write=False))["ok"])
-        walls = [o for o in bpy.data.objects if o.name.startswith("SM_f1_") and o.type == "MESH"
-                 and o.get("plynth_kind") not in ("slab", "stair", "roof")]
-        pieces = [o for o in bpy.data.objects if o.name.startswith("SM_Kit_")]
-        self.assertTrue(walls and pieces)
-        wanted = density(walls)
+        pieces = [o for o in bpy.data.objects if o.name.startswith("SM_Kit_") and o.type == "MESH"]
+        self.assertTrue(pieces)
         got = density(pieces)
-        self.assertNotEqual(wanted[("Exterior_Wall", "side")][0], 1.0, "the fixture has no tiled material")
         compared = 0
-        for key, (value, area) in got.items():
-            if key in wanted and min(area, wanted[key][1]) > 1.0:
-                self.assertAlmostEqual(value / wanted[key][0], 1.0, delta=0.03, msg=str(key))
+        for (name, _), (value, area) in got.items():
+            self.assertRegex(name, r"^S[0-9]+$")
+            if area > 1.0:
+                self.assertAlmostEqual(value, 1.0, delta=0.03, msg=name)
                 compared += 1
-        self.assertGreaterEqual(compared, 4)
+        self.assertGreaterEqual(compared, 2)
 
     # Placing the kit by its layout rebuilds the walls: same bounds, same area seen from above, and two pictures.
     # The unreal walls file is one joined mesh with the doors and trim, so the plain export's walls file, which
@@ -236,6 +236,28 @@ class FromCoreKitTests(helpers.TempFolderTest):
         self.assertGreater(answer["walls_top_area"], 10.0)
         for name in answer["renders"]:
             self.assertGreater(os.path.getsize(self.path("renders", name)), 1000)
+        keep = os.environ.get("PLYNTH_KIT_RENDERS")
+        if keep:
+            os.makedirs(keep, exist_ok=True)
+            for name in answer["renders"]:
+                shutil.copyfile(self.path("renders", name), os.path.join(keep, name))
+
+    # With covers the group files are written without the walls the kit pieces replace, the walls are still
+    # checked in the scene, and the files hold fewer triangles. The pieces rebuild the walls in test_layout_check.
+    def test_covers_drop_the_walls_from_the_group_files(self):
+        before = self.export(self.job())
+        covering = self.job()
+        covering["params"]["kit"]["covers"] = ["walls"]
+        after = self.export(covering)
+        self.assertTrue(before["ok"] and after["ok"], (before["error"], after["error"]))
+        self.assertEqual(validate(after, load_schema("blender-result")), [])
+        self.assertEqual(after["output"]["kit"]["covers"], ["walls"])
+        checks = {c["id"]: c["status"] for c in after["output"]["checks"]}
+        self.assertEqual([i for i, s in checks.items() if s == "fail"], [])
+        self.assertEqual(checks["scale"], "pass")
+        total = lambda output: sum(f["triangles"] for f in output["files"])
+        self.assertLess(total(after["output"]), total(before["output"]) - 100)
+        self.assertEqual(after["output"]["kit"]["pieces"], before["output"]["kit"]["pieces"])
 
 
 if __name__ == "__main__":

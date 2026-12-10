@@ -3,6 +3,7 @@
 #include "plynth/core/Openings.h"
 
 #include "CommandSupport.h"
+#include "StackSupport.h"
 
 #include <algorithm>
 #include <cmath>
@@ -194,18 +195,23 @@ Status SetCeilingHeightCommand::apply(Project& project)
     }
     previous_ = floor->ceilingHeight;
     floor->ceilingHeight = height_;
+    ceilingItems_.clear();
+    followCeilings(*floor, ceilingItems_);
     return {};
 }
 
-// Puts the old ceiling height back.
+// Puts the old ceiling height back, and the ceiling items where they were.
 void SetCeilingHeightCommand::undo(Project& project)
 {
-    if (Floor* floor = findFloor(project.plan, floorId_)) floor->ceilingHeight = previous_;
+    Floor* floor = findFloor(project.plan, floorId_);
+    if (!floor) return;
+    floor->ceilingHeight = previous_;
+    detail::restoreItems(*floor, ceilingItems_);
 }
 
 unsigned SetCeilingHeightCommand::changes() const
 {
-    return Change::Floors;
+    return Change::Floors | Change::Items;
 }
 
 Id SetCeilingHeightCommand::floorId() const
@@ -219,6 +225,7 @@ bool SetCeilingHeightCommand::mergeWith(const Command& next)
     const auto* other = dynamic_cast<const SetCeilingHeightCommand*>(&next);
     if (!other || mergeKey_ == 0 || other->mergeKey_ != mergeKey_ || other->floorId_ != floorId_) return false;
     height_ = other->height_;
+    detail::mergeSaved(ceilingItems_, other->ceilingItems_);
     return true;
 }
 
@@ -558,7 +565,7 @@ bool hasContent(const Floor& f)
     return !(f.points.empty() && f.walls.empty() && f.rooms.empty() && f.openings.empty() && f.items.empty() &&
              f.stairs.empty() && f.lights.empty() && f.decks.empty() && f.railings.empty() && f.canopies.empty() &&
              f.dormers.empty() && f.lightStrips.empty() && f.slatScreens.empty() && f.flats.empty() &&
-             f.voids.empty() && f.fixtures.empty());
+             f.voids.empty() && f.fixtures.empty() && f.decals.empty() && f.shells.empty());
 }
 
 // Fills the empty floor at index with a copy of src, giving every object a fresh id. Each object goes into the plan
@@ -725,6 +732,19 @@ void copyContent(Plan& plan, std::size_t index, const Floor& src, bool top, std:
         c.room = mapped(rooms, f.room);
         floor().fixtures.push_back(std::move(c));
     }
+    for (const Decal& d : src.decals) {
+        Decal c = d;
+        c.id = fresh(kDecalIdPrefix);
+        if (d.wall) c.wall = mapped(walls, *d.wall);
+        floor().decals.push_back(std::move(c));
+    }
+    for (const Shell& sh : src.shells) {
+        Shell c = sh;
+        c.id = fresh(kShellIdPrefix);
+        floor().shells.push_back(std::move(c));
+        for (ShellOpening& o : floor().shells.back().openings) o.id = fresh(kShellOpeningIdPrefix);
+    }
+    floor().stepsAtDoors = src.stepsAtDoors;
 }
 
 }

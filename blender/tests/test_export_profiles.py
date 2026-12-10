@@ -14,7 +14,7 @@ from schema_check import load_schema, validate
 ENGINE_PREFIXES = ("SM_", "UCX_")
 PLAIN_CHECKS = ["build_current", "build_complete", "scale", "transforms", "naming", "uvs", "texel_density",
                 "triangles", "topology", "part_slots", "materials", "groups", "fbx_scale"]
-UNREAL_CHECKS = PLAIN_CHECKS[:11] + ["collision"] + PLAIN_CHECKS[11:] + ["kit_file", "instances_file"]
+UNREAL_CHECKS = PLAIN_CHECKS[:11] + ["collision"] + PLAIN_CHECKS[11:] + ["kit_file", "instances_file", "part_collision"]
 
 
 # Returns every sample project of the export fixtures as (export job name, function giving its folders).
@@ -28,7 +28,7 @@ def samples():
 def check_summary(output):
     ids = [c["id"] for c in output["checks"]]
     bad = [c["id"] for c in output["checks"] if c["status"] in ("fail", "skipped")
-           and not (c["id"] in ("kit_file", "instances_file") and c["status"] == "skipped")]
+           and not (c["id"] in ("kit_file", "instances_file", "part_collision") and c["status"] == "skipped")]
     return ids, bad
 
 

@@ -139,6 +139,30 @@ ExportBudgetGroup::ExportBudgetGroup(QWidget* parent) : QWidget(parent)
     prepareSpin(itemTriangles_, 100, 1000000000, 10000, tr("The most triangles one placed item may have"));
     section->addRow(tr("Item triangles"), itemTriangles_);
 
+    // The four performance limits. The lowest value of each box reads "No limit", which is the same as none on the
+    // command line, so a limit is cleared by turning the box down to it.
+    drawCalls_ = new QSpinBox(section);
+    prepareSpin(drawCalls_, 0, 1000000, 100, tr("The most draw calls (meshes times material slots) the building may make"));
+    drawCalls_->setSpecialValueText(tr("No limit"));
+    section->addRow(tr("Draw calls"), drawCalls_);
+
+    textureMemory_ = new QSpinBox(section);
+    prepareSpin(textureMemory_, 0, static_cast<int>(plynth::kMaxTextureMemoryBudget / 1048576), 64,
+                tr("The most texture memory the building may take in the engine before compression"));
+    textureMemory_->setSpecialValueText(tr("No limit"));
+    textureMemory_->setSuffix(tr(" MB"));
+    section->addRow(tr("Texture memory"), textureMemory_);
+
+    lights_ = new QSpinBox(section);
+    prepareSpin(lights_, -1, 100000, 1, tr("The most lights an export may hold"));
+    lights_->setSpecialValueText(tr("No limit"));
+    section->addRow(tr("Lights"), lights_);
+
+    shadowLights_ = new QSpinBox(section);
+    prepareSpin(shadowLights_, -1, 100000, 1, tr("The most lights that cast shadows, not above the light limit"));
+    shadowLights_->setSpecialValueText(tr("No limit"));
+    section->addRow(tr("Shadow lights"), shadowLights_);
+
     // Under the fields, so a refused change is read where it was made; it blocks nothing else.
     problem_ = new QLabel(section);
     problem_->setTextFormat(Qt::PlainText);
@@ -154,8 +178,8 @@ ExportBudgetGroup::ExportBudgetGroup(QWidget* parent) : QWidget(parent)
     rowLayout->setContentsMargins(0, t.unit(), 0, 0);
     reset_ = new QPushButton(tr("Use defaults"), row);
     Theme::setRole(reset_, Role::Secondary);
-    reset_->setToolTip(tr("Put the five numbers back to 16 materials, full size textures, 3 million building "
-                          "triangles and 150 000 per item"));
+    reset_->setToolTip(tr("Put the numbers back to 16 materials, full size textures, 3 million building "
+                          "triangles, 150 000 per item and no draw call, texture memory or light limits"));
     rowLayout->addWidget(reset_);
     rowLayout->addStretch(1);
     section->addWide(row);
@@ -164,6 +188,8 @@ ExportBudgetGroup::ExportBudgetGroup(QWidget* parent) : QWidget(parent)
     connect(materials_, &QSpinBox::valueChanged, this, &ExportBudgetGroup::readControls);
     connect(buildingTriangles_, &QSpinBox::valueChanged, this, &ExportBudgetGroup::readControls);
     connect(itemTriangles_, &QSpinBox::valueChanged, this, &ExportBudgetGroup::readControls);
+    for (QSpinBox* box : {drawCalls_, textureMemory_, lights_, shadowLights_})
+        connect(box, &QSpinBox::valueChanged, this, &ExportBudgetGroup::readControls);
     connect(textureSize_, &QComboBox::activated, this, &ExportBudgetGroup::readControls);
     connect(smallTextureSize_, &QComboBox::activated, this, &ExportBudgetGroup::readControls);
     connect(reset_, &QPushButton::clicked, this, &ExportBudgetGroup::resetToDefaults);
@@ -178,7 +204,8 @@ void ExportBudgetGroup::setBudget(const plynth::ExportBudget& budget, const std:
     problem_->hide();
     fillControls(budget);
     for (QWidget* control : std::initializer_list<QWidget*>{target_, materials_, textureSize_, smallTextureSize_,
-                                                           buildingTriangles_, itemTriangles_})
+                                                           buildingTriangles_, itemTriangles_, drawCalls_, textureMemory_,
+                                                           lights_, shadowLights_})
         control->setEnabled(editable);
     reset_->setEnabled(editable && !(budget == plynth::ExportBudget{}));
 }
@@ -213,6 +240,10 @@ void ExportBudgetGroup::fillControls(const plynth::ExportBudget& budget)
     selectSize(smallTextureSize_, budget.smallItemTextureSize);
     buildingTriangles_->setValue(static_cast<int>(std::min<long long>(budget.buildingTriangles, 1000000000)));
     itemTriangles_->setValue(static_cast<int>(std::min<long long>(budget.itemTriangles, 1000000000)));
+    drawCalls_->setValue(budget.drawCalls ? *budget.drawCalls : 0);
+    textureMemory_->setValue(budget.textureMemory ? static_cast<int>(std::min<long long>(*budget.textureMemory / 1048576, textureMemory_->maximum())) : 0);
+    lights_->setValue(budget.lights ? *budget.lights : -1);
+    shadowLights_->setValue(budget.shadowLights ? *budget.shadowLights : -1);
     filling_ = false;
 }
 
@@ -221,12 +252,22 @@ void ExportBudgetGroup::readControls()
 {
     if (filling_)
         return;
-    plynth::ExportBudget budget;
+    plynth::ExportBudget budget = shown_;
     budget.materials = materials_->value();
     budget.textureSize = sizeOf(textureSize_);
     budget.smallItemTextureSize = sizeOf(smallTextureSize_);
     budget.buildingTriangles = buildingTriangles_->value();
     budget.itemTriangles = itemTriangles_->value();
+    budget.drawCalls = drawCalls_->value() > 0 ? std::optional<int>(drawCalls_->value()) : std::nullopt;
+    // A value saved in bytes that is not a whole number of megabytes is kept while the box still shows its rounding.
+    const int shownMb = shown_.textureMemory ? static_cast<int>(std::min<long long>(*shown_.textureMemory / 1048576, textureMemory_->maximum())) : 0;
+    if (textureMemory_->value() == shownMb)
+        budget.textureMemory = shown_.textureMemory;
+    else
+        budget.textureMemory = textureMemory_->value() > 0 ? std::optional<long long>(static_cast<long long>(textureMemory_->value()) * 1048576)
+                                                           : std::nullopt;
+    budget.lights = lights_->value() >= 0 ? std::optional<int>(lights_->value()) : std::nullopt;
+    budget.shadowLights = shadowLights_->value() >= 0 ? std::optional<int>(shadowLights_->value()) : std::nullopt;
     const plynth::Status status = plynth::checkExportBudget(budget);
     if (!status.ok()) {
         problem_->setText(fromCore(status.message));
@@ -240,7 +281,7 @@ void ExportBudgetGroup::readControls()
     emit budgetEdited(budget);
 }
 
-// Puts the five numbers back to the defaults.
+// Puts the numbers back to the defaults; the four limits go back to no limit.
 void ExportBudgetGroup::resetToDefaults()
 {
     const plynth::ExportBudget defaults;
@@ -362,6 +403,32 @@ void ExportBudgetList::rebuild()
     if (r.maxMeshSlots > 0 && !r.maxSlotsMesh.empty())
         slotText += tr(", most on one mesh: %1 (%2)").arg(r.maxMeshSlots).arg(fromCore(r.maxSlotsMesh));
     addRow(tr("Slots"), slotText, tr("Material slots on every written mesh"), false);
+    if (r.performance.measured) {
+        const plynth::PerformanceCounts& b = r.performance.building;
+        addHeading(tr("What it costs an engine"), tr("Whole building, then each floor. Set the limits in the Game budget above"));
+        addRow(tr("Draw calls"), r.budget.drawCalls ? tr("%1 of %2").arg(locale.toString(b.drawCalls)).arg(*r.budget.drawCalls)
+                                                    : locale.toString(b.drawCalls),
+               tr("Meshes times material slots"), r.budget.drawCalls && b.drawCalls > *r.budget.drawCalls);
+        addRow(tr("Texture memory"),
+               r.budget.textureMemory ? tr("%1 of %2").arg(fromCore(plynth::memoryWords(b.textureMemory)))
+                                            .arg(fromCore(plynth::memoryWords(*r.budget.textureMemory)))
+                                      : fromCore(plynth::memoryWords(b.textureMemory)),
+               tr("What the pictures take in the engine before compression, smaller copies included"),
+               r.budget.textureMemory && b.textureMemory > *r.budget.textureMemory);
+        addRow(tr("Lights"), r.budget.lights ? tr("%1 of %2").arg(b.lights).arg(*r.budget.lights) : QString::number(b.lights),
+               tr("Lights in the export. The plain export has none"), r.budget.lights && b.lights > *r.budget.lights);
+        addRow(tr("Shadow lights"),
+               r.budget.shadowLights ? tr("%1 of %2").arg(b.shadowLights).arg(*r.budget.shadowLights) : QString::number(b.shadowLights),
+               tr("Lights that cast shadows"), r.budget.shadowLights && b.shadowLights > *r.budget.shadowLights);
+        for (const plynth::PerformanceFloor& floor : r.performance.floors) {
+            const plynth::PerformanceCounts& c = floor.counts;
+            addWideRow(fromCore(floor.name),
+                       tr("%1 triangles, %2 draw calls, %3, %4 lights (%5 shadows)")
+                           .arg(locale.toString(c.triangles)).arg(locale.toString(c.drawCalls))
+                           .arg(fromCore(plynth::memoryWords(c.textureMemory))).arg(c.lights).arg(c.shadowLights),
+                       tr("The meshes and lights built on this floor"), false);
+        }
+    }
     addRow(tr("Triangles"), tr("%1 of %2").arg(locale.toString(r.drawnTriangles)).arg(locale.toString(r.budget.buildingTriangles)),
            tr("Triangles drawn in the whole export. A repeated item counts for each place it stands"),
            r.drawnTriangles > r.budget.buildingTriangles);
@@ -369,8 +436,9 @@ void ExportBudgetList::rebuild()
         addRow(tr("Stored once"), locale.toString(r.uniqueTriangles),
                tr("Triangles in the files when each repeated mesh is counted once"), false);
     if (r.hiddenFacesRemoved > 0)
-        addRow(tr("Hidden faces"), tr("%1 removed").arg(locale.toString(r.hiddenFacesRemoved)),
-               tr("Faces nobody can see that the export took out"), false);
+        addRow(tr("Hidden faces"),
+               tr("%1 removed, %2 triangles").arg(locale.toString(r.hiddenFacesRemoved)).arg(locale.toString(r.hiddenTrianglesRemoved)),
+               tr("Faces nobody can see that the export took out, and the triangles they made"), false);
     if (r.instanceMeshes > 0)
         addRow(tr("Instances"), tr("%1 meshes, %2 placements").arg(r.instanceMeshes).arg(r.placements),
                tr("Repeated items written once and placed again and again by the placements file"), false);

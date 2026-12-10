@@ -208,6 +208,22 @@ double lowestX(const ModularKit& kit, const KitPlacement& at)
     return low;
 }
 
+// The number in a generic slot name: 3 for "S3".
+std::size_t slotNumber(const std::string& slot)
+{
+    REQUIRE(slot.size() >= 2);
+    REQUIRE(slot[0] == 'S');
+    return static_cast<std::size_t>(std::stoul(slot.substr(1)));
+}
+
+// The build's slot name a placement puts on a generic slot of its piece.
+const std::string& buildSlot(const KitPlacement& at, const std::string& generic)
+{
+    const std::size_t number = slotNumber(generic);
+    REQUIRE(number < at.slotNames.size());
+    return at.slotNames[number];
+}
+
 int cutEdges(const KitPiece& piece)
 {
     int n = 0;
@@ -265,30 +281,37 @@ TEST_CASE("the square room is cut into one corner and two wall pieces", "[kit]")
         requireCovers(plan, kit);
     }
 
-    SECTION("cut faces are marked, outside faces keep the exterior slot and inside faces the room's") {
-        for (const KitPiece& piece : kit.pieces) {
+    SECTION("cut faces are marked, outside faces get the exterior slot and inside faces the room's through the placements") {
+        for (const KitPlacement& at : kit.placements) {
+            const KitPiece* found = pieceById(kit, at.piece);
+            REQUIRE(found);
+            const KitPiece& piece = *found;
+            REQUIRE(at.slotNames.size() == piece.slotNames.size());
+            REQUIRE(at.materials.size() == piece.slotNames.size());
             REQUIRE(piece.solids.size() == 1);
             const KitSolid& solid = piece.solids[0];
             REQUIRE(solid.outline.points.size() == 4);
+            REQUIRE(solid.topSlot == "S0");
+            REQUIRE(at.slotNames[0] == "Wall_Top");
+            int outside = 0;
+            int inside = 0;
             for (const KitEdge& e : solid.outline.edges) {
                 if (e.cut) {
                     REQUIRE_FALSE(e.edge.side.has_value());
                     REQUIRE(e.edge.room.empty());
-                    REQUIRE(e.slot == "Wall_Top");
+                    REQUIRE(e.slot == "S0");
+                } else if (e.edge.side.has_value()) {
+                    REQUIRE(e.slot != "S0");
+                    const std::string& name = buildSlot(at, e.slot);
+                    REQUIRE((name == "Exterior_Wall" || name == "Living_Wall"));
+                    if (name == "Exterior_Wall") ++outside;
+                    if (name == "Living_Wall") ++inside;
                 } else {
-                    REQUIRE(e.edge.side.has_value());
-                    REQUIRE((e.slot == "Exterior_Wall" || e.slot == "Living_Wall"));
-                    REQUIRE((e.slot == "Living_Wall") == (e.edge.room == "r1"));
+                    REQUIRE(e.slot == "S0");
                 }
             }
             REQUIRE(cutEdges(piece) == 2);
             if (piece.kind != KitPieceKind::Corner) {
-                int outside = 0;
-                int inside = 0;
-                for (const KitEdge& e : solid.outline.edges) {
-                    if (e.slot == "Exterior_Wall") ++outside;
-                    if (e.slot == "Living_Wall") ++inside;
-                }
                 REQUIRE(outside == 1);
                 REQUIRE(inside == 1);
             }
@@ -314,7 +337,7 @@ TEST_CASE("ids follow the schema pattern, repeat between runs and sort", "[kit]"
     const ModularKit b = kitOf(p);
     REQUIRE(a == b);
 
-    const std::regex pattern("^(Wall|Corner|Opening|Curved)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{6}$");
+    const std::regex pattern("^(Wall|Corner|Opening|Curved|Sloped)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{12}$");
     std::set<std::string> ids;
     for (const KitPiece& piece : a.pieces) {
         REQUIRE(std::regex_match(piece.id, pattern));
@@ -575,7 +598,7 @@ TEST_CASE("two equal rooms reuse every piece", "[kit]") {
     requireCovers(plan, b);
 }
 
-TEST_CASE("changing one wall's inside material gives new pieces for that room only", "[kit]") {
+TEST_CASE("changing one wall's inside material keeps every piece and changes only that wall's placements", "[kit]") {
     Project before = squareRoom();
     addSecondRoom(before, 6.0, "bedroom");
     Project after = before;
@@ -585,14 +608,321 @@ TEST_CASE("changing one wall's inside material gives new pieces for that room on
     const ModularKit a = kitOf(before);
     const ModularKit b = kitOf(after);
 
-    const auto idsOn = [](const ModularKit& kit, const std::string& wall) {
-        std::set<std::string> ids;
-        for (const KitPlacement* at : placementsOnWall(kit, wall)) ids.insert(at->piece);
-        return ids;
-    };
-    REQUIRE(idsOn(a, "w1") != idsOn(b, "w1"));
-    for (const char* wall : {"v1", "v2", "v3", "v4"}) REQUIRE(idsOn(a, wall) == idsOn(b, wall));
+    REQUIRE(a.pieces.size() == b.pieces.size());
+    for (std::size_t i = 0; i < a.pieces.size(); ++i) {
+        REQUIRE(a.pieces[i].id == b.pieces[i].id);
+        REQUIRE(a.pieces[i].hash == b.pieces[i].hash);
+        REQUIRE(a.pieces[i].count == b.pieces[i].count);
+    }
     REQUIRE(a.placements.size() == b.placements.size());
+    bool w1Changed = false;
+    for (std::size_t i = 0; i < a.placements.size(); ++i) {
+        const KitPlacement& x = a.placements[i];
+        const KitPlacement& y = b.placements[i];
+        REQUIRE(x.piece == y.piece);
+        REQUIRE(x.wall == y.wall);
+        REQUIRE(x.location.x == Approx(y.location.x));
+        if (x.wall == "w1") {
+            w1Changed = w1Changed || x.materials != y.materials;
+        } else if (x.wall != "w1" && x.point.empty()) {
+            REQUIRE(x.materials == y.materials);
+        }
+    }
+    REQUIRE(w1Changed);
+}
+
+TEST_CASE("the same wall in two materials is one piece with two material sets", "[kit][shared]") {
+    Project p = squareRoom();
+    addSecondRoom(p, 6.0, "living");
+    for (Wall& w : p.plan.floors[0].walls) w.materialOutside = w.id[0] == 'w' ? "tile" : "white_paint";
+    const ModularKit single = kitOf(squareRoom());
+    const ModularKit kit = kitOf(p);
+
+    REQUIRE(kit.pieces.size() == single.pieces.size());
+    for (std::size_t i = 0; i < single.pieces.size(); ++i) {
+        REQUIRE(kit.pieces[i].id == single.pieces[i].id);
+        REQUIRE(kit.pieces[i].hash == single.pieces[i].hash);
+        REQUIRE(kit.pieces[i].count == 2 * single.pieces[i].count);
+    }
+    for (const KitPiece& piece : kit.pieces) {
+        REQUIRE(piece.slotNames.size() >= 2);
+        REQUIRE(piece.slotNames[0] == "S0");
+    }
+
+    // A piece turned half a turn puts its two faces the other way round, so a material set is compared as a sorted list.
+    std::set<std::vector<std::string>> sets;
+    for (const KitPiece* wall : piecesOfKind(kit, KitPieceKind::Wall)) {
+        std::set<std::vector<std::string>> here;
+        for (const KitPlacement& at : kit.placements) {
+            if (at.piece != wall->id) continue;
+            std::vector<std::string> sorted = at.materials;
+            std::sort(sorted.begin(), sorted.end());
+            here.insert(sorted);
+        }
+        REQUIRE(here.size() == 2);
+        sets.insert(here.begin(), here.end());
+    }
+    REQUIRE(sets.size() == 2);
+    for (const std::vector<std::string>& set : sets) {
+        REQUIRE(std::count(set.begin(), set.end(), std::string("tile")) + std::count(set.begin(), set.end(), std::string("white_paint")) == 1);
+    }
+}
+
+TEST_CASE("material sets group the placements of a piece by what goes on its slots", "[kit][shared]") {
+    Project p = squareRoom();
+    addSecondRoom(p, 6.0, "living");
+    for (Wall& w : p.plan.floors[0].walls) w.materialOutside = w.id[0] == 'w' ? "tile" : "white_paint";
+    const ModularKit kit = kitOf(p);
+    const std::vector<KitMaterialSet> sets = kitMaterialSets(kit);
+
+    std::size_t grouped = 0;
+    std::set<std::pair<std::string, int>> names;
+    for (const KitMaterialSet& set : sets) {
+        REQUIRE_FALSE(set.placements.empty());
+        REQUIRE(names.insert({set.piece, set.index}).second);
+        for (const std::size_t i : set.placements) {
+            REQUIRE(kit.placements[i].piece == set.piece);
+            REQUIRE(kit.placements[i].slotNames == set.slotNames);
+            REQUIRE(kit.placements[i].materials == set.materials);
+        }
+        grouped += set.placements.size();
+    }
+    REQUIRE(grouped == kit.placements.size());
+    for (const KitPiece& piece : kit.pieces) {
+        int count = 0;
+        for (const KitMaterialSet& set : sets) {
+            if (set.piece == piece.id) {
+                REQUIRE(set.index == count);
+                ++count;
+            }
+        }
+        REQUIRE(count >= 2);
+    }
+    // One room alone needs fewer sets than two rooms made of different things.
+    std::size_t single = 0;
+    for (const KitMaterialSet& set : kitMaterialSets(kitOf(squareRoom()))) single += set.index == 0 ? 1 : 0;
+    REQUIRE(single == kitOf(squareRoom()).pieces.size());
+}
+
+namespace {
+
+// The area a room's floor or ceiling polygons cover.
+double surfaceArea(const std::vector<WorldPolygon>& polygons)
+{
+    double total = 0.0;
+    for (const WorldPolygon& polygon : polygons) {
+        total += std::fabs(signedArea(polygon.outline));
+        for (const std::vector<Vec2>& hole : polygon.holes) total -= std::fabs(signedArea(hole));
+    }
+    return total;
+}
+
+// The area the placements of one kind of tile cover.
+double tileArea(const ModularKit& kit, KitPieceKind kind)
+{
+    double total = 0.0;
+    for (const KitPlacement& at : kit.placements) {
+        const KitPiece* piece = pieceById(kit, at.piece);
+        REQUIRE(piece);
+        if (piece->kind != kind) continue;
+        for (const KitSolid& solid : piece->solids) {
+            total += std::fabs(signedArea(solid.outline.points));
+            for (const KitRing& hole : solid.holes) total -= std::fabs(signedArea(hole.points));
+        }
+    }
+    return total;
+}
+
+}
+
+TEST_CASE("the floors and ceilings of rooms are cut into tiles on the grid", "[kit][surfaces]") {
+    const Project p = squareRoom();
+    const BuildPlan plan = planOf(p);
+    REQUIRE(plan.floors[0].rooms.size() == 1);
+    const RoomBuild& room = plan.floors[0].rooms[0];
+
+    const ModularKit walls = modularKit(p, plan);
+    CHECK(piecesOfKind(walls, KitPieceKind::Floor).empty());
+    CHECK(piecesOfKind(walls, KitPieceKind::Ceiling).empty());
+
+    const ModularKit kit = modularKit(p, plan, KitKinds{true});
+    REQUIRE(kit.pieces.size() > walls.pieces.size());
+    const auto floors = piecesOfKind(kit, KitPieceKind::Floor);
+    const auto ceilings = piecesOfKind(kit, KitPieceKind::Ceiling);
+    REQUIRE_FALSE(floors.empty());
+    REQUIRE_FALSE(ceilings.empty());
+    CHECK(tileArea(kit, KitPieceKind::Floor) == Approx(surfaceArea(room.polygons)).margin(1e-6));
+    CHECK(tileArea(kit, KitPieceKind::Ceiling) == Approx(surfaceArea(room.ceilingPolygons)).margin(1e-6));
+
+    bool whole = false;
+    for (const KitPiece* piece : floors) {
+        CHECK(piece->id.rfind("Floor_", 0) == 0);
+        CHECK(piece->slotNames == std::vector<std::string>{"S0"});
+        CHECK(piece->solids.size() == 1);
+        if (std::fabs(piece->length - 0.5) < 1e-6 && std::fabs(piece->thickness - 0.5) < 1e-6) {
+            whole = true;
+            CHECK(piece->count > 10);
+        }
+    }
+    CHECK(whole);
+    for (const KitPlacement& at : kit.placements) {
+        const KitPiece* piece = pieceById(kit, at.piece);
+        REQUIRE(piece);
+        if (piece->kind == KitPieceKind::Floor) {
+            CHECK(at.location.z == Approx(room.floorZ - 0.02));
+            CHECK(at.wall.empty());
+            CHECK(at.slotNames.size() == 1);
+        } else if (piece->kind == KitPieceKind::Ceiling) {
+            CHECK(at.location.z == Approx(room.ceilingZ));
+        }
+        // A tile sits with its origin on a grid line.
+        if (piece->kind == KitPieceKind::Floor || piece->kind == KitPieceKind::Ceiling) {
+            CHECK(std::fmod(std::fabs(at.location.x) / 0.5 + 1e-6, 1.0) < 2e-6);
+        }
+    }
+}
+
+TEST_CASE("stairs made of steps are one kit piece whichever way they point", "[kit][stairs]") {
+    Project p = squareRoom();
+    Floor upper = p.plan.floors[0];
+    upper.id = "f2";
+    for (Point& pt : upper.points) pt.id = "u" + pt.id;
+    for (Wall& w : upper.walls) {
+        w.id = "u" + w.id;
+        w.from = "u" + w.from;
+        w.to = "u" + w.to;
+    }
+    for (Room& r : upper.rooms) {
+        r.id = "u" + r.id;
+        for (Id& w : r.walls) w = "u" + w;
+    }
+    p.plan.floors.push_back(upper);
+    Stair first;
+    first.id = "s1";
+    first.type = "u_shape";
+    first.x = 1.0;
+    first.y = 0.5;
+    Stair second = first;
+    second.id = "s2";
+    second.x = 6.0;
+    second.y = 0.5;
+    second.rotation = 90.0;
+    p.plan.floors[0].stairs = {first, second};
+
+    const BuildPlan plan = planOf(p);
+    REQUIRE(plan.floors[0].stairs.size() == 2);
+    const StairBuild& stair = plan.floors[0].stairs[0];
+    REQUIRE_FALSE(stair.steps.empty());
+    const ModularKit kit = modularKit(p, plan, KitKinds{false, true});
+    const auto pieces = piecesOfKind(kit, KitPieceKind::Stair);
+    REQUIRE(pieces.size() == 1);
+    CHECK(pieces[0]->count == 2);
+    CHECK(pieces[0]->solids.size() == stair.steps.size());
+    CHECK(pieces[0]->slotNames == std::vector<std::string>{"S0"});
+    CHECK(pieces[0]->id.rfind("Stair_", 0) == 0);
+    double top = 0.0;
+    for (const StairStepBuild& step : stair.steps) top = std::max(top, step.top);
+    CHECK(pieces[0]->height == Approx(top - plan.floors[0].elevation));
+    CHECK(kit.coveredStairs == std::vector<Id>{"s1", "s2"});
+    CHECK(kitCovers(kit) == std::vector<std::string>{"walls", "stair"});
+    for (const KitSolid& solid : pieces[0]->solids) {
+        CHECK(solid.bottom >= 0.0);
+        CHECK(solid.height > solid.bottom);
+    }
+    for (const KitPlacement& at : kit.placements) {
+        if (at.piece == pieces[0]->id) CHECK(at.slotNames.size() == 1);
+    }
+}
+
+TEST_CASE("the kit says which kinds of build object its pieces replace", "[kit][surfaces]") {
+    const Project p = squareRoom();
+    const BuildPlan plan = planOf(p);
+    CHECK(kitCovers(modularKit(p, plan)) == std::vector<std::string>{"walls"});
+    CHECK(kitCovers(modularKit(p, plan, KitKinds{true})) == std::vector<std::string>{"walls", "floor", "ceiling"});
+    CHECK(kitCovers(ModularKit{}).empty());
+}
+
+TEST_CASE("two rooms of one size share their floor tiles whatever the floor is made of", "[kit][surfaces][shared]") {
+    Project p = squareRoom();
+    addSecondRoom(p, 6.0, "living");
+    const BuildPlan plan = planOf(p);
+    const ModularKit one = modularKit(squareRoom(), planOf(squareRoom()), KitKinds{true});
+    const ModularKit two = modularKit(p, plan, KitKinds{true});
+    CHECK(piecesOfKind(two, KitPieceKind::Floor).size() == piecesOfKind(one, KitPieceKind::Floor).size());
+    CHECK(tileArea(two, KitPieceKind::Floor) == Approx(2.0 * tileArea(one, KitPieceKind::Floor)).margin(1e-6));
+}
+
+TEST_CASE("two buildings with the same wall share the name and hash of its piece", "[kit][shared]") {
+    const ModularKit flat = kitOf(squareRoom());
+    Project other = squareRoom(0.5);
+    for (Wall& w : other.plan.floors[0].walls) {
+        w.materialOutside = "concrete";
+        w.materialInside = "white_paint";
+    }
+    const ModularKit house = kitOf(other);
+
+    REQUIRE(flat.pieces.size() == house.pieces.size());
+    for (std::size_t i = 0; i < flat.pieces.size(); ++i) {
+        REQUIRE(flat.pieces[i].id == house.pieces[i].id);
+        REQUIRE(flat.pieces[i].hash == house.pieces[i].hash);
+        REQUIRE(flat.pieces[i].mesh == house.pieces[i].mesh);
+        REQUIRE(flat.pieces[i].slotNames == house.pieces[i].slotNames);
+    }
+    // The looks differ, so the placements say so.
+    REQUIRE(flat.placements.size() == house.placements.size());
+    bool differs = false;
+    for (std::size_t i = 0; i < flat.placements.size(); ++i) differs = differs || flat.placements[i].materials != house.placements[i].materials;
+    REQUIRE(differs);
+}
+
+TEST_CASE("a turned and moved piece still matches whatever its material", "[kit][shared]") {
+    const ModularKit plain = kitOf(squareRoom());
+    Project turned = squareRoom();
+    for (Wall& w : turned.plan.floors[0].walls) {
+        if (w.id == "w3") std::swap(w.from, w.to);
+        w.materialOutside = "tile";
+    }
+    for (Point& pt : turned.plan.floors[0].points) {
+        pt.x += 7.35;
+        pt.y -= 2.15;
+    }
+    const ModularKit moved = kitOf(turned);
+    REQUIRE(plain.pieces.size() == moved.pieces.size());
+    for (std::size_t i = 0; i < plain.pieces.size(); ++i) {
+        REQUIRE(plain.pieces[i].id == moved.pieces[i].id);
+        REQUIRE(plain.pieces[i].hash == moved.pieces[i].hash);
+    }
+}
+
+TEST_CASE("an opening piece keeps one set of slots whatever the door and the walls are made of", "[kit][shared]") {
+    Project one = squareRoom();
+    Opening door = doorOn("w1", 2.0);
+    door.id = "o1";
+    one.plan.floors[0].openings.push_back(door);
+    Project two = one;
+    for (Wall& w : two.plan.floors[0].walls) w.materialOutside = "tile";
+    const ModularKit a = kitOf(one);
+    const ModularKit b = kitOf(two);
+    const auto openings = piecesOfKind(a, KitPieceKind::Opening);
+    REQUIRE(openings.size() == 1);
+    REQUIRE(piecesOfKind(b, KitPieceKind::Opening).size() == 1);
+    REQUIRE(openings[0]->id == piecesOfKind(b, KitPieceKind::Opening)[0]->id);
+    REQUIRE(openings[0]->slotNames.size() >= 6);
+    for (const KitOpening& o : openings[0]->openings) {
+        REQUIRE(o.materials.revealSlot.rfind("S", 0) == 0);
+        REQUIRE(o.materials.reveal.empty());
+        if (o.fill) {
+            for (const std::string* slot : {&o.materials.doorSlot, &o.materials.frameSlot, &o.materials.handleSlot, &o.materials.glassSlot}) {
+                REQUIRE(slot->rfind("S", 0) == 0);
+            }
+        }
+    }
+    for (const KitPlacement& at : a.placements) {
+        const KitPiece* piece = pieceById(a, at.piece);
+        REQUIRE(piece);
+        REQUIRE(at.slotNames.size() == piece->slotNames.size());
+        REQUIRE(at.materials.size() == piece->slotNames.size());
+    }
 }
 
 TEST_CASE("a half wall meeting full walls gives pieces of both heights", "[kit]") {
@@ -1027,7 +1357,7 @@ std::map<std::string, double> kitFaceLengths(const ModularKit& kit)
             for (const KitRing* ring : rings) {
                 for (std::size_t k = 0; k < ring->points.size(); ++k) {
                     if (ring->edges[k].cut) continue;
-                    out[ring->edges[k].slot] += distance(ring->points[k], ring->points[(k + 1) % ring->points.size()]);
+                    out[buildSlot(at, ring->edges[k].slot)] += distance(ring->points[k], ring->points[(k + 1) % ring->points.size()]);
                 }
             }
         }
@@ -1195,18 +1525,143 @@ TEST_CASE("the kit leaves slabs, stairs and roofs out and takes the slot names t
     std::set<std::string> slots;
     for (const BuildSlot& slot : plan.materialSlots) slots.insert(slot.name);
     int outside = 0;
-    for (const KitPiece& piece : kit.pieces) {
-        REQUIRE(piece.height == Approx(3.0));
-        for (const KitSolid& solid : piece.solids) {
-            REQUIRE(slots.count(solid.topSlot) == 1);
+    for (const KitPlacement& at : kit.placements) {
+        const KitPiece* piece = pieceById(kit, at.piece);
+        REQUIRE(piece);
+        REQUIRE(piece->height == Approx(3.0));
+        for (const KitSolid& solid : piece->solids) {
+            REQUIRE(slots.count(buildSlot(at, solid.topSlot)) == 1);
             for (const KitEdge& e : solid.outline.edges) {
                 if (e.cut) continue;
-                INFO("slot " << e.slot);
-                REQUIRE(slots.count(e.slot) == 1);
-                REQUIRE(e.slot != plan.floorMaterials[0].slab.edgeSlot);
-                if (e.slot.rfind("Exterior_Wall_", 0) == 0) ++outside;
+                const std::string& name = buildSlot(at, e.slot);
+                INFO("slot " << name);
+                REQUIRE(slots.count(name) == 1);
+                REQUIRE(name != plan.floorMaterials[0].slab.edgeSlot);
+                if (name.rfind("Exterior_Wall_", 0) == 0) ++outside;
             }
         }
     }
     REQUIRE(outside > 0);
+}
+
+TEST_CASE("the layout is version 2 with the full hash, slots and per placement materials", "[kit][schema][contract]") {
+    CHECK(kKitLayoutVersion == 2);
+    CHECK(kKitIdHashDigits == 12);
+    Project p = squareRoom();
+    Opening door = doorOn("w1", 2.0);
+    door.id = "o1";
+    p.plan.floors[0].openings.push_back(door);
+    ModularKit kit = kitOf(p);
+    REQUIRE_FALSE(kit.pieces.empty());
+    for (const KitPiece& piece : kit.pieces) {
+        REQUIRE(piece.hash.size() == 16);
+        const std::string tail = piece.id.substr(piece.id.rfind('_') + 1);
+        CHECK(tail.size() == static_cast<std::size_t>(kKitIdHashDigits));
+        CHECK(piece.hash.rfind(tail, 0) == 0);
+    }
+
+    Json layout = kitLayoutToJson(kit, "Flat", "Flat_Kit.fbx");
+    CHECK(layout["version"] == 2);
+    CHECK(layout["pieces"][0]["hash"] == kit.pieces[0].hash);
+    CHECK(layout["pieces"][0]["slots"].is_array());
+    CHECK_FALSE(layout["pieces"][0]["slots"].empty());
+    CHECK(layout["pieces"][0]["slots"][0] == "S0");
+    CHECK(layout["placements"][0]["materials"].is_array());
+    CHECK(layout["placements"][0]["slots"].is_array());
+    CHECK(layout["placements"][0]["slots"].size() == layout["pieces"][0]["slots"].size());
+    CHECK(schemaProblem("kit-layout.schema.json", layout).empty());
+
+    // Slots and materials written by the shared kit work round trip through the form.
+    kit.pieces[0].slotNames = {"S0", "S1"};
+    for (KitPlacement& placement : kit.placements) {
+        if (placement.piece != kit.pieces[0].id) continue;
+        placement.materials = {"brick_red", ""};
+        placement.slotNames = {"Wall_Outside", "Wall_Inside"};
+    }
+    layout = kitLayoutToJson(kit, "Flat", "Flat_Kit.fbx");
+    INFO(schemaProblem("kit-layout.schema.json", layout));
+    CHECK(schemaProblem("kit-layout.schema.json", layout).empty());
+    CHECK(layout["pieces"][0]["slots"] == Json::array({"S0", "S1"}));
+    bool found = false;
+    for (const Json& at : layout["placements"]) {
+        if (at["piece"] != kit.pieces[0].id) continue;
+        CHECK(at["materials"] == Json::array({"brick_red", ""}));
+        CHECK(at["slots"] == Json::array({"Wall_Outside", "Wall_Inside"}));
+        found = true;
+    }
+    CHECK(found);
+
+    // An id with the six digit hash of version 1 is refused by version 2 and kept by the version 1 schema.
+    Json bad = layout;
+    bad["pieces"][0]["id"] = "Wall_50x300x20_3f9a07";
+    CHECK_FALSE(schemaProblem("kit-layout.schema.json", bad).empty());
+    // Version 1 only knew the wall, corner, opening and curved kinds, so keep one piece of those and its placements.
+    Json old = layout;
+    old["version"] = 1;
+    Json keptPiece;
+    for (const Json& piece : layout["pieces"]) {
+        const std::string kind = piece["kind"];
+        if (kind == "wall" || kind == "corner" || kind == "opening" || kind == "curved") {
+            keptPiece = piece;
+            break;
+        }
+    }
+    REQUIRE_FALSE(keptPiece.is_null());
+    const std::string oldId = keptPiece["id"];
+    keptPiece["id"] = "Wall_50x300x20_3f9a07";
+    keptPiece.erase("hash");
+    keptPiece.erase("slots");
+    old["pieces"] = Json::array({keptPiece});
+    old["placements"] = Json::array();
+    for (Json at : layout["placements"]) {
+        if (at["piece"] != oldId) continue;
+        at["piece"] = keptPiece["id"];
+        at.erase("materials");
+        at.erase("slots");
+        old["placements"].push_back(at);
+    }
+    INFO(schemaProblem("kit-layout.v1.schema.json", old));
+    CHECK(schemaProblem("kit-layout.v1.schema.json", old).empty());
+    CHECK_FALSE(schemaProblem("kit-layout.schema.json", old).empty());
+}
+
+TEST_CASE("the kit piece kinds include the floor, ceiling, roof, stair and railing kinds", "[kit][contract]") {
+    CHECK(kAllKitPieceKinds.size() == 10);
+    for (const KitPieceKind kind : kAllKitPieceKinds) {
+        const std::string name(kitPieceKindName(kind));
+        REQUIRE_FALSE(name.empty());
+        const auto back = kitPieceKindFromName(name);
+        REQUIRE(back);
+        CHECK(*back == kind);
+    }
+    CHECK(kitPieceKindName(KitPieceKind::Floor) == "floor");
+    CHECK(kitPieceKindName(KitPieceKind::Ceiling) == "ceiling");
+    CHECK(kitPieceKindName(KitPieceKind::Roof) == "roof");
+    CHECK(kitPieceKindName(KitPieceKind::Stair) == "stair");
+    CHECK(kitPieceKindName(KitPieceKind::Railing) == "railing");
+    CHECK_FALSE(kitPieceKindFromName("tower"));
+
+    ModularKit kit;
+    KitPiece piece;
+    piece.id = "Floor_300x20x300_a1b2c3d4e5f6";
+    piece.hash = "a1b2c3d4e5f60718";
+    piece.mesh = "SM_Kit_" + piece.id;
+    piece.kind = KitPieceKind::Floor;
+    piece.length = 3.0;
+    piece.height = 0.2;
+    piece.thickness = 3.0;
+    piece.count = 1;
+    piece.slotNames = {"S0"};
+    kit.pieces.push_back(piece);
+    KitPlacement placement;
+    placement.piece = piece.id;
+    placement.floor = "f1";
+    placement.wall = "w1";
+    placement.materials = {"oak"};
+    placement.slotNames = {"Floor_Top"};
+    kit.placements.push_back(placement);
+    const Json layout = kitLayoutToJson(kit, "Flat", "Flat_Kit.fbx");
+    INFO(schemaProblem("kit-layout.schema.json", layout));
+    CHECK(schemaProblem("kit-layout.schema.json", layout).empty());
+    CHECK(layout["pieces"][0]["kind"] == "floor");
 }

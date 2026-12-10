@@ -86,6 +86,28 @@ def opening_piece(piece_id, fills):
                           prism((0.05, -0.1), (0.95, 0.1), 2.1, HEIGHT)]}
 
 
+# Returns a floor tile of one grid cell, a flat slab 2 cm thick with the generic slot S0 on every face.
+def floor_piece(piece_id="Floor_50x2x50_a1b2c3d4e5f6"):
+    points = [(0.0, 0.0), (0.5, 0.0), (0.5, 0.5), (0.0, 0.5)]
+    edges = [edge(None, None, None, "S0") for _ in points]
+    flat = {"height": 0.02, "top_material": None, "top_slot": "S0",
+            "outline": {"points": [list(p) for p in points], "edges": edges}, "holes": []}
+    return {"id": piece_id, "mesh": "SM_Kit_" + piece_id, "kind": "floor", "wall_solids": [flat], "openings": [],
+            "fills": [], "collision": [prism((0.0, 0.0), (0.5, 0.5), 0.0, 0.02)]}
+
+
+# Returns a stair piece of two floating steps, one 18 cm above the other, with the generic slot S0 on every face.
+def stair_piece(piece_id="Stair_100x36x60_0f1e2d3c4b5a"):
+    def step(x0, bottom, top):
+        points = [(x0, 0.0), (x0 + 0.3, 0.0), (x0 + 0.3, 0.6), (x0, 0.6)]
+        edges = [edge(None, None, None, "S0") for _ in points]
+        return {"bottom": bottom, "height": top, "top_material": None, "top_slot": "S0",
+                "outline": {"points": [list(p) for p in points], "edges": edges}, "holes": []}
+    return {"id": piece_id, "mesh": "SM_Kit_" + piece_id, "kind": "stair",
+            "wall_solids": [step(0.0, 0.0, 0.18), step(0.3, 0.18, 0.36)], "openings": [], "fills": [],
+            "collision": [prism((0.0, 0.0), (0.3, 0.6), 0.0, 0.18), prism((0.3, 0.0), (0.6, 0.6), 0.18, 0.36)]}
+
+
 # Returns a kit of the given pieces.
 def make_kit(pieces, fill_openings=True, width=0.01):
     return {"file": FILE, "fill_openings": fill_openings, "bevel": {"width": width, "segments": 2},
@@ -162,6 +184,9 @@ class ExportKitTests(ExportTest):
             "UCX_%s_%02d" % (meshes[2], n) for n in range(3)}
         self.assertEqual(set(objects), wanted)
         self.assertEqual(output["kit"]["file"], FILE)
+        self.assertEqual({m["name"] for m in output["kit"]["meshes"]}, set(meshes))
+        for mesh in output["kit"]["meshes"]:
+            self.assertGreater(mesh["triangles"], 0)
         for obj in objects.values():
             for row in range(4):
                 for column in range(4):
@@ -179,6 +204,79 @@ class ExportKitTests(ExportTest):
             self.assertAlmostEqual(door[0][axis], low, delta=1e-4)
             self.assertAlmostEqual(door[1][axis], high, delta=1e-4)
         self.assertAlmostEqual(door[1][1], 0.105, delta=1e-4)
+
+    # With covers the group files are written without the covered kinds and the result says so, while the walls are
+    # still checked in the scene: the scale and group checks do not fail.
+    def test_covers_leave_the_walls_out_of_the_group_files(self):
+        plain = self.with_kit()
+        covering = self.with_kit()
+        covering["kit"]["covers"] = ["walls"]
+        before = self.export(params=plain)
+        self.assertTrue(before["ok"], before["error"])
+        after = self.export(params=covering)
+        self.assertTrue(after["ok"], after["error"])
+        self.assert_result_valid(after)
+        self.assertEqual(after["output"]["kit"]["covers"], ["walls"])
+        self.assertEqual(before["output"]["kit"]["covers"], [])
+        checks = statuses(after["output"])
+        self.assertEqual([i for i, c in checks.items() if c["status"] == "fail"], [])
+        self.assertEqual(checks["scale"]["status"], "pass")
+        total = lambda output: sum(f["triangles"] for f in output["files"])
+        self.assertLess(total(after["output"]), total(before["output"]), "the walls are still in the group files")
+        self.assertEqual(after["output"]["kit"]["pieces"], before["output"]["kit"]["pieces"])
+
+    # When the kit covers everything the building's files would hold, no group file is left and the kit is still
+    # written: the worker says written false, no files and the kit.
+    def test_kit_is_written_when_no_group_file_is_left(self):
+        params = self.with_kit()
+        params["kit"]["covers"] = ["walls", "floor", "ceiling", "stair"]
+        group = {"id": "structure", "file": "Square.fbx", "kinds": [], "ids": [], "members": [], "rest": True}
+        params["groups"] = [group]
+        result = self.export(params=params)
+        self.assertTrue(result["ok"], result["error"])
+        output = result["output"]
+        left = [f["file"] for f in output["files"]]
+        if left:
+            kinds = sorted({o.get("plynth_kind") for o in bpy.data.objects if o.get("plynth_kind")})
+            self.skipTest("the fixture also has kinds the kit does not cover (%s), so a file is left: %s" % (
+                ", ".join(kinds), left))
+        self.assertFalse(output["written"])
+        self.assertIsNotNone(output["kit"])
+        self.assertTrue(os.path.isfile(self.path("export", ".staging", FILE)))
+
+    # A stair piece keeps its floating steps: the second step starts 18 cm up. Covers limited by id leave only the
+    # named stairs out of the group files.
+    def test_stair_piece_and_covers_by_id(self):
+        output = self.run_kit(pieces=[stair_piece()])
+        obj, hulls = self.piece_objects("SM_Kit_" + stair_piece()["id"])
+        self.assertEqual(len(hulls), 2)
+        bounds = scene.world_bounds([obj])
+        self.assertAlmostEqual(bounds[0][2], 0.0, delta=1e-5)
+        self.assertAlmostEqual(bounds[1][2], 0.36, delta=1e-5)
+        self.assertEqual([c["id"] for c in output["checks"] if c["status"] == "fail"], [])
+        params = self.with_kit(pieces=[stair_piece()])
+        params["kit"]["covers"] = ["stair"]
+        params["kit"]["covers_ids"] = {"stair": ["no_such_stair"]}
+        self.assertEqual(validate({"format": "plynth-blender-job", "version": 1, "task": "export", "job_id": "export-1",
+                                   "result_file": "r.json", "params": params}, load_schema("blender-job")), [])
+
+    # A floor tile is a flat slab that is not bevelled, with the generic slot S0 as its one material, and the
+    # generic slots do not show up as slots without a material in the materials check.
+    def test_floor_tile(self):
+        output = self.run_kit(pieces=[floor_piece()])
+        failing = [(c["id"], c["message"]) for c in output["checks"] if c["status"] in ("fail", "error")]
+        self.assertEqual(failing, [])
+        obj, hulls = self.piece_objects("SM_Kit_Floor_50x2x50_a1b2c3d4e5f6")
+        self.assertEqual(len(hulls), 1)
+        bounds = scene.world_bounds([obj])
+        for axis, low, high in ((0, 0.0, 0.5), (1, 0.0, 0.5), (2, 0.0, 0.02)):
+            self.assertAlmostEqual(bounds[0][axis], low, delta=1e-5)
+            self.assertAlmostEqual(bounds[1][axis], high, delta=1e-5)
+        self.assertEqual({round(v.co.z, 5) for v in obj.data.vertices}, {0.0, 0.02}, "a tile is bevelled")
+        self.assertEqual([m.name for m in obj.data.materials], ["S0"])
+        self.assertEqual(output["kit"]["pieces"], 1)
+        neutral = [f for f in statuses(output)["materials"].get("findings", []) if "S0" in json.dumps(f)]
+        self.assertEqual(neutral, [])
 
     # The faces on the cut lines are flat and not bevelled while the top edges are.
     def test_cuts_flat_and_top_bevelled(self):

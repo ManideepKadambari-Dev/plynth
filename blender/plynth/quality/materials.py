@@ -92,6 +92,8 @@ def material_findings(ctx):
         if name in reported:
             continue
         reported.add(name)
+        if material.get("generic"):
+            continue  # a generic slot of a shared kit piece: the placements bring the material
         entry = material["entry"]
         if entry is not None and entry.get("surface") and not entry.get("asset"):
             shown = users.get(name)

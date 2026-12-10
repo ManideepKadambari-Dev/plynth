@@ -128,6 +128,8 @@ struct AssetEdit {
     std::optional<std::vector<std::string>> tags;
     std::optional<std::string> license;
     std::optional<std::string> author; // empty clears it
+    std::optional<AssetLight> light;   // sets the asset's light (checkAssetLight)
+    bool clearLight = false;           // removes it; with light set, light wins
 };
 
 // What a rescan found and did.

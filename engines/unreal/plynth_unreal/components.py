@@ -1,0 +1,347 @@
+import unreal
+
+from . import blueprint_plan as bp
+from . import game_classes as gc
+from . import ue
+from .errors import LinkError
+
+# The engine class of each class key of blueprint_plan.
+CLASS_NAMES = {"mesh": "StaticMeshComponent", "instanced": "InstancedStaticMeshComponent",
+               "child": "ChildActorComponent", "light_point": "PointLightComponent",
+               "light_spot": "SpotLightComponent", "light_rect": "RectLightComponent",
+               "spline": "SplineComponent", "marker": "ArrowComponent", "root": "SceneComponent"}
+
+LIB = None
+
+
+# Returns the engine's subobject data library, which reads a component handle.
+def library():
+    global LIB
+    if LIB is None:
+        LIB = unreal.SubobjectDataBlueprintFunctionLibrary
+    return LIB
+
+
+# Returns the subobject subsystem that adds, renames and removes a Blueprint's components.
+def subsystem():
+    return unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+
+
+# Returns the engine class of a class key. The light switch is Plynth's own component class.
+def engine_class(key):
+    if key == "switch":
+        found = unreal.EditorAssetLibrary.load_blueprint_class(gc.class_path("switch"))
+        if found is None:
+            raise LinkError("level_failed", "The light switch class %s is missing." % gc.class_path("switch"))
+        return found
+    return getattr(unreal, CLASS_NAMES[key])
+
+
+# Returns the component template a handle stands for.
+def template_of(handle):
+    data = library().get_data(handle)
+    return library().get_object(data)
+
+
+# Returns the variable name of the component a handle stands for.
+def name_of(handle):
+    return str(library().get_variable_name(library().get_data(handle)))
+
+
+# Returns the Blueprint's components as (actor root handle, {name: (handle, template)}).
+def read(blueprint):
+    handles = list(subsystem().k2_gather_subobject_data_for_blueprint(blueprint))
+    if not handles:
+        raise LinkError("level_failed", "The parts of the Blueprint %s could not be read." % blueprint.get_name())
+    found = {}
+    for handle in handles[1:]:
+        template = template_of(handle)
+        if template is not None:
+            found[name_of(handle)] = (handle, template)
+    return handles[0], found
+
+
+# Returns what Plynth noted on each component, the form blueprint_plan.diff takes.
+def notes(found):
+    return dict((name, bp.read_tags(ue.try_get(template, "component_tags", []))) for name, (_, template)
+                in found.items())
+
+
+# Adds a component of a class key under the parent handle with the name. Returns (handle, template).
+def add(blueprint, parent, key, name):
+    params = unreal.AddNewSubobjectParams(parent_handle=parent, new_class=engine_class(key),
+                                          blueprint_context=blueprint)
+    handle, reason = subsystem().add_new_subobject(params)
+    is_valid = getattr(library(), "is_handle_valid", None)
+    if handle is None or (is_valid is not None and not is_valid(handle)):
+        raise LinkError("level_failed", "The component %s could not be added to %s: %s"
+                        % (name, blueprint.get_name(), reason))
+    subsystem().rename_subobject(handle, unreal.Text(name))
+    return handle, template_of(handle)
+
+
+# Removes a component from the Blueprint. Returns True when it is gone.
+def remove(blueprint, context, handle):
+    return subsystem().delete_subobject(context, handle, blueprint) >= 1
+
+
+# Returns the root scene component Plynth's components hang from, adding it the first time.
+def root(blueprint, actor_root, found):
+    if bp.ROOT in found:
+        return found[bp.ROOT][0]
+    handle, template = add(blueprint, actor_root, "root", bp.ROOT)
+    ue.try_set(template, "component_tags", [unreal.Name(bp.MADE_TAG), unreal.Name(bp.CLASS_PREFIX + "root")])
+    return handle
+
+
+# Returns an engine transform of a blueprint_plan transform.
+def engine_transform(t):
+    pitch, yaw, roll = t["rotation"]
+    return unreal.Transform(unreal.Vector(*t["location"]), unreal.Rotator(roll, pitch, yaw), unreal.Vector(*t["scale"]))
+
+
+# Puts a template where the spec's transform says, relative to its parent.
+def place(template, t):
+    pitch, yaw, roll = t["rotation"]
+    ue.try_set(template, "relative_location", unreal.Vector(*t["location"]))
+    ue.try_set(template, "relative_rotation", unreal.Rotator(roll, pitch, yaw))
+    ue.try_set(template, "relative_scale3d", unreal.Vector(*t["scale"]))
+
+
+# Loads a mesh for a component, or fails the send when it is missing.
+def load_mesh(path, name):
+    if path is None:
+        return None
+    mesh = ue.load(path)
+    if mesh is None:
+        raise LinkError("level_failed", "The mesh %s is missing, so the component %s could not show it." % (path, name))
+    return mesh
+
+
+# Returns the material instances of material keys, in slot order. A key without a made instance leaves its slot
+# to the mesh's own material.
+def materials(ctx, keys):
+    return [ctx.instances.get(key) if key else None for key in keys]
+
+
+# Writes everything a spec holds into its template: the place, the tags and what its kind carries.
+def write(ctx, template, item):
+    values = item["values"]
+    place(template, values["transform"])
+    ue.try_set(template, "component_tags", [unreal.Name(tag) for tag in bp.spec_tags(item)])
+    kind = item["kind"]
+    if kind == "mesh":
+        write_mesh(ctx, template, item)
+        write_looks(template, values, False)
+    elif kind == "instanced":
+        write_mesh(ctx, template, item)
+        write_instances(template, values["instances"], values.get("instance_data"))
+        write_looks(template, values, True)
+    elif kind == "child":
+        write_child(template, item)
+    elif kind == "light":
+        write_light(template, values)
+    elif kind == "spline":
+        write_spline(template, values)
+
+
+# Sets the mesh and the material overrides of a mesh or instanced mesh template. Materials given with slot names go
+# on the mesh's slots of those names, wherever they are in its list; without names they go in slot order.
+def write_mesh(ctx, template, item):
+    mesh = load_mesh(item["values"].get("mesh"), item["name"])
+    ue.try_set(template, "static_mesh", mesh)
+    keys = item["values"].get("materials") or []
+    names = item["values"].get("slots")
+    if names and mesh is not None:
+        keys = keys_by_slot(mesh_slot_names(mesh), names, keys)
+    ue.try_set(template, "override_materials", materials(ctx, keys))
+
+
+# Sets how far a mesh component draws. A single mesh takes its nearest and farthest draw distance, an instanced one the
+# distance beyond which each instance stops drawing; no value takes an earlier distance away. The far version of the
+# building draws only beyond its swap distance, with no shadow and no collision.
+def write_distances(template, values, instanced):
+    farthest = values.get("max_draw_cm")
+    if instanced:
+        ue.try_set(template, "instance_end_cull_distance", int(round(farthest)) if farthest else 0)
+    else:
+        ue.try_set(template, "ld_max_draw_distance", float(farthest or 0.0))
+        ue.try_set(template, "min_draw_distance", float(values.get("min_draw_cm") or 0.0))
+    if values.get("far"):
+        ue.try_set(template, "cast_shadow", False)
+        none = ue.enum_value("CollisionEnabled", "NO_COLLISION")
+        if none is not None:
+            ue.try_set(template, "collision_enabled", none)
+
+
+# Returns the slot names of a mesh in its own order.
+def mesh_slot_names(mesh):
+    return [str(slot.get_editor_property("material_slot_name")) for slot in ue.try_get(mesh, "static_materials", [])]
+
+
+# Returns material keys in the order of the mesh's slots, from keys given for slot names. A slot the names do not
+# list, or one with an empty key, keeps the mesh's own material.
+def keys_by_slot(mesh_slots, names, keys):
+    given = dict(zip(names, keys))
+    out = [given.get(name, "") for name in mesh_slots]
+    while out and not out[-1]:
+        out.pop()
+    return out
+
+
+# Writes the instances of an instanced mesh template. The template must not be editable in placed copies, or each
+# placed copy keeps the instances it had and never shows a later change (issue 237).
+def write_instances(template, instances, instance_data=None):
+    ue.try_set(template, "editable_when_inherited", False)
+    template.clear_instances()
+    floats = max([len(data) for data in instance_data or []] or [0])
+    ue.try_set(template, "num_custom_data_floats", floats)
+    if instances:
+        template.add_instances([engine_transform(t) for t in instances], False)
+    for index, data in enumerate(instance_data or []):
+        for slot, value in enumerate(data):
+            template.set_custom_data_value(index, slot, float(value), False)
+
+
+# Writes the looks of a mesh or instanced template: its custom primitive data (issue 245, all zero length when the
+# Blueprint has no variation) and the distances it shows between in centimetres (issue 253), 0 for no limit. An
+# instanced template culls by instance, so its distances go on the instance cull range.
+def write_looks(template, values, instanced):
+    set_custom_data(template, values.get("custom_data") or [])
+    if "min_distance" not in values and "max_distance" not in values:
+        write_distances(template, values, instanced)
+        return
+    near = float(values.get("min_distance") or 0.0)
+    far = float(values.get("max_distance") or 0.0)
+    if instanced:
+        ue.try_set(template, "instance_start_cull_distance", int(round(near)))
+        ue.try_set(template, "instance_end_cull_distance", int(round(far)))
+    else:
+        ue.try_set(template, "min_draw_distance", near)
+        ue.try_set(template, "ld_max_draw_distance", far)
+
+
+# Sets the custom primitive data of a component or template to a list of numbers. Returns True when it was set.
+def set_custom_data(component, data):
+    numbers = [float(value) for value in data]
+    try:
+        found = ue.try_get(component, "custom_primitive_data")
+        if found is None:
+            found = unreal.CustomPrimitiveData()
+        found.set_editor_property("data", numbers)
+        component.set_editor_property("custom_primitive_data", found)
+        return True
+    except Exception as error:
+        first = error
+    try:
+        for index, value in enumerate(numbers):
+            component.set_custom_primitive_data_float(index, value)
+        return True
+    except Exception as error:
+        name = component.get_name() if hasattr(component, "get_name") else "a component"
+        ue.warn("could not set the custom primitive data of %s: %s; %s" % (name, first, error))
+        return False
+
+
+# Sets the custom primitive data of a component of a placed copy, kept in the level as that copy's own values. The
+# engine's setter of the default data marks the change on the copy; a whole struct set on a copy is put back from
+# the Blueprint when the copy is rebuilt. Returns True when every value reads back.
+def set_copy_custom_data(component, data):
+    numbers = [float(value) for value in data]
+    try:
+        component.modify()
+    except Exception:
+        pass
+    try:
+        for index, value in enumerate(numbers):
+            component.set_default_custom_primitive_data_float(index, value)
+    except Exception as error:
+        ue.warn("could not set the copy's custom primitive data: %s" % error)
+        return set_custom_data(component, numbers)
+    found = custom_data_of(component)
+    return len(found) >= len(numbers) and all(abs(a - b) < 1e-4 for a, b in zip(found, numbers))
+
+
+# Returns the custom primitive data of a component or template as a list of numbers, empty when it has none.
+def custom_data_of(component):
+    found = ue.try_get(component, "custom_primitive_data")
+    if found is None:
+        return []
+    return [float(value) for value in ue.try_get(found, "data", []) or []]
+
+
+# Sets the class a child actor template makes. Only the property reaches placed copies at once: the engine's
+# set_child_actor_class call leaves placed copies on the old class (issue 237).
+def write_child(template, item):
+    path = item["values"]["actor_class"]
+    actor_class = None
+    try:
+        actor_class = unreal.EditorAssetLibrary.load_blueprint_class(path)
+    except Exception:
+        actor_class = None
+    if actor_class is None:
+        actor_class = unreal.load_class(None, path) if hasattr(unreal, "load_class") else None
+    if actor_class is None:
+        raise LinkError("level_failed", "The class %s for %s could not be loaded." % (path, item["name"]))
+    template.set_editor_property("child_actor_class", actor_class)
+    write_child_data(template, item["values"].get("data") or {})
+
+
+# Sets the values a door, window or light carries on the copy its child actor component makes: the leaf mesh, the
+# open angle, the rooms and the like. A value the class has no variable for is left out, so a user's own class
+# gets only what it asks for.
+def write_child_data(template, data):
+    if not data:
+        return
+    actor = ue.try_get(template, "child_actor_template")
+    if actor is None:
+        ue.warn("the child actor of %s has no template, so its values were not set" % template.get_name())
+        return
+    for name, value in sorted(data.items()):
+        try:
+            actor.get_editor_property(name)
+        except Exception:
+            continue
+        if name == "LeafMesh":
+            value = load_mesh(value, template.get_name())
+        elif name == "LightColor":
+            value = unreal.LinearColor(*value)
+        elif name in ("Opening", "RoomFront", "RoomBack", "Room"):
+            value = unreal.Name(value)
+        try:
+            actor.set_editor_property(name, value)
+        except Exception as error:
+            ue.warn("could not set %s on the child actor of %s: %s" % (name, template.get_name(), error))
+
+
+# Sets a light template's brightness in lumens, reach, colour, shadows, and its cone or size. Lights move, so the
+# building needs no light build.
+def write_light(template, values):
+    mobility = ue.enum_value("ComponentMobility", "MOVABLE")
+    if mobility is not None:
+        ue.try_set(template, "mobility", mobility)
+    units = ue.enum_value("LightUnits", "LUMENS")
+    if units is not None:
+        ue.try_set(template, "intensity_units", units)
+    ue.try_set(template, "intensity", float(values["lumens"]))
+    ue.try_set(template, "attenuation_radius", float(values["radius"]))
+    ue.try_set(template, "cast_shadows", bool(values["shadows"]))
+    red, green, blue = values["color"]
+    try:
+        template.set_light_color(unreal.LinearColor(red, green, blue, 1.0), True)
+    except Exception as error:
+        ue.warn("could not set the colour of a light: %s" % error)
+    if values["light"] == "spot":
+        ue.try_set(template, "outer_cone_angle", float(values["outer"]))
+        ue.try_set(template, "inner_cone_angle", float(values["inner"]))
+    elif values["light"] == "rect":
+        ue.try_set(template, "source_width", float(values["width"]))
+        ue.try_set(template, "source_height", float(values["height"]))
+
+
+# Sets the points of a spline template, in its own space, and whether it closes.
+def write_spline(template, values):
+    points = [unreal.Vector(*point) for point in values["points"]]
+    space = ue.enum_value("SplineCoordinateSpace", "LOCAL")
+    template.set_spline_points(points, space, True)
+    template.set_closed_loop(bool(values.get("closed", True)), True)

@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 using plynth::cli::kExitBadArguments;
 using plynth::cli::kExitFailed;
@@ -233,4 +234,67 @@ TEST_CASE("skill install needs a folder in --out", "[cli][agent][skill]") {
     CHECK(empty.exitCode == kExitFailed);
     CHECK(errorCode(empty) == "invalid_value");
     CHECK(fs::is_empty(temp.path()));
+}
+
+TEST_CASE("a project without a plan image can be drawn and rendered in metres", "[cli][project][noimage]") {
+    TempFolder temp("no-image");
+    const ScopedEnvironment docs("PLYNTH_DOCS", PLYNTH_DOCS_DIR);
+    const fs::path folder = temp.path() / "hut";
+    const auto made = runChecked({"project", "new", "--project", utf8(folder)});
+    REQUIRE(made.exitCode == kExitOk);
+    CHECK(made.answer.at("result").at("plan").at("pixels_per_metre").is_null());
+    const std::string project = utf8(folder);
+    const auto run = [&](std::vector<std::string> args) {
+        args.push_back("--project");
+        args.push_back(project);
+        return runChecked(args);
+    };
+    REQUIRE(run({"wall", "draw", "--from-x", "0", "--from-y", "0", "--to-x", "6", "--to-y", "0"}).exitCode == kExitOk);
+    REQUIRE(run({"wall", "draw", "--from", "p2", "--to-x", "6", "--to-y", "4"}).exitCode == kExitOk);
+    REQUIRE(run({"wall", "draw", "--from", "p3", "--to-x", "0", "--to-y", "4"}).exitCode == kExitOk);
+    REQUIRE(run({"wall", "draw", "--from", "p4", "--to", "p1"}).exitCode == kExitOk);
+    const auto rooms = run({"room", "add", "--x", "3", "--y", "2", "--type", "living"});
+    REQUIRE(rooms.exitCode == kExitOk);
+
+    const auto walls = run({"wall", "list"});
+    REQUIRE(walls.exitCode == kExitOk);
+    CHECK(walls.answer.at("result").at("walls").size() == 4);
+
+    const auto plan = run({"render", "--plan"});
+    REQUIRE(plan.exitCode == kExitOk);
+    CHECK(fs::exists(answerFile(plan)));
+
+    const auto floor = run({"floor", "list"});
+    REQUIRE(floor.exitCode == kExitOk);
+    const auto& first = floor.answer.at("result").at("floors").at(0);
+    CHECK(first.at("image").is_null());
+}
+
+TEST_CASE("the AI files tell an assistant how to work without a plan image", "[cli][agent][noimage]") {
+    for (const char* name : {"SKILL.md", "project-agents.md"}) {
+        INFO(name);
+        const std::string text = readFile(fs::path(PLYNTH_DOCS_DIR) / "templates" / name);
+        CHECK(text.find("without a plan image") != std::string::npos);
+        CHECK(text.find("wall draw") != std::string::npos);
+    }
+}
+
+TEST_CASE("the agent guides name export performance", "[cli][agent][performance]") {
+    const fs::path templates = fs::path(PLYNTH_DOCS_DIR) / "templates";
+    CHECK(skillTemplate().find("plynth export performance") != std::string::npos);
+    CHECK(readFile(templates / "project-agents.md").find("plynth export performance") != std::string::npos);
+    CHECK(readFile(fs::path(PLYNTH_DOCS_DIR) / "AI_INTEGRATION.md").find("plynth export performance") != std::string::npos);
+}
+
+TEST_CASE("the agent guides name the budget choices", "[cli][agent][budget]") {
+    const fs::path templates = fs::path(PLYNTH_DOCS_DIR) / "templates";
+    const std::vector<std::string> texts = {skillTemplate(), readFile(templates / "project-agents.md"),
+                                            readFile(fs::path(PLYNTH_DOCS_DIR) / "AI_INTEGRATION.md")};
+    for (const std::string& text : texts) {
+        for (const char* command : {"plynth budget parts", "plynth budget lights", "plynth budget cull", "plynth budget far", "plynth budget show"}) {
+            INFO(command);
+            CHECK(text.find(command) != std::string::npos);
+        }
+        CHECK(text.find("plynth budget light <id>") != std::string::npos);
+    }
 }

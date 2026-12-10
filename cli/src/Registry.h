@@ -70,6 +70,7 @@ std::vector<CommandSpec> importCommands();
 std::vector<CommandSpec> itemCommands();
 std::vector<CommandSpec> buildCommands();
 std::vector<CommandSpec> exportCommands();
+std::vector<CommandSpec> budgetChoiceCommands();
 std::vector<CommandSpec> linkCommands();
 std::vector<CommandSpec> materialCommands();
 std::vector<CommandSpec> materialCatalogCommands();
@@ -102,6 +103,7 @@ std::vector<CommandSpec> roofEaveCommands();
 std::vector<CommandSpec> wallFinishCommands();
 std::vector<CommandSpec> interiorCommands();
 std::vector<CommandSpec> interiorStyleCommands();
+std::vector<CommandSpec> shapeCommands();
 
 // All commands in the order help lists them.
 const std::vector<CommandSpec>& allCommands();

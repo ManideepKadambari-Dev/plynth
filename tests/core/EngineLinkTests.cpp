@@ -14,6 +14,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -44,7 +45,7 @@ std::vector<std::string> quotedParts(const std::string& command)
 // Plays the Plynth script inside the fake editor: reads the job, checks it against the schema and writes a
 // result as the real script would. It remembers the assets and actors of earlier runs, so a second send updates.
 struct FakeLinkScript {
-    std::string mode = "ok"; // "ok", "folder_taken" or "no_result"
+    std::string mode = "ok"; // "ok", "folder_taken", "no_result" or "used_elsewhere" (a remove keeps the Blueprint)
     std::mutex mutex;
     std::set<std::string> assets;
     std::set<std::string> actors;
@@ -64,11 +65,26 @@ struct FakeLinkScript {
         if (mode == "no_result") return {{"Info", "starting"}, {"Error", "plynth_link: error import_failed"}};
 
         const std::string content = job["content_path"].get<std::string>();
-        Json result = {{"format", "plynth-unreal-result"}, {"version", 1}, {"job_id", job["job_id"]}, {"ok", true},
+        Json result = {{"format", "plynth-unreal-result"}, {"version", 2}, {"job_id", job["job_id"]}, {"ok", true},
                        {"error", nullptr}, {"engine_version", "5.8.0-test"}, {"project_name", "FakeProject"},
                        {"content_path", content}, {"assets", Json::array()}, {"actors", Json::array()},
                        {"checks", Json::array()}, {"screenshot", nullptr}, {"ms", 1200}};
-        if (mode == "folder_taken") {
+        if (job["action"] == "remove") {
+            // A remove takes every actor out, and with the folder every asset, unless another level uses them.
+            for (const std::string& label : actors) {
+                result["actors"].push_back(Json{{"label", label}, {"asset", content + "/BP_Square"}, {"action", "removed"}});
+            }
+            actors.clear();
+            if (job["remove"]["folder"].get<bool>()) {
+                for (const std::string& path : assets) {
+                    const bool keep = mode == "used_elsewhere";
+                    result["assets"].push_back(Json{{"path", path}, {"kind", "static_mesh"}, {"action", keep ? "unchanged" : "removed"}});
+                }
+                if (mode == "used_elsewhere") result["used_elsewhere"] = Json::array({"/Game/Maps/L_Town"});
+                else assets.clear();
+            }
+            result["removed"] = true;
+        } else if (mode == "folder_taken") {
             result["ok"] = false;
             result["error"] = Json{{"code", "folder_taken"},
                                    {"message", "Content/Plynth/Square belongs to the Plynth project D:/Other. Rename this project."}};
@@ -479,7 +495,8 @@ TEST_CASE("the link's own switches give a grouped send without materials", "[cor
 
     const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
-    CHECK(job["grouped"] == true);
+    CHECK_FALSE(job.contains("grouped"));
+    CHECK(job["meshes"].size() > 1);
     CHECK(job["pack_materials"] == false);
     CHECK(job["materials_file"].is_null());
     REQUIRE(job["meshes"].size() >= 2);
@@ -526,7 +543,7 @@ TEST_CASE("a send names the materials file in its job and report", "[core][link]
 
     const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
-    CHECK(job["version"] == 3);
+    CHECK(job["version"] == 4);
     CHECK(job["materials_file"] == "Square_materials.json");
     CHECK(job["checks"].is_null());
     CHECK(fs::is_regular_file(f.work() / "out" / "Square_materials.json"));
@@ -708,20 +725,21 @@ TEST_CASE("a send of the shell or the parts reaches the job and the report, and 
     const nlohmann::json sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
     CHECK(sent["shaping"]["parts_apart"] == true);
     CHECK(sent["shaping"]["parts_file"] == "Square_parts.json");
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "shell");
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", false}});
     CHECK(nlohmann::json::parse(readTextFile(f.reportFile()))["parts"] == nlohmann::json::array({"shell"}));
 
+    // A sync sends the project's stored parts, not the one off part of the last send.
     const std::vector<EngineLinkReport> synced = syncEngineLinks(f.request);
     REQUIRE(synced.size() == 1);
     requireOk(synced[0].status);
-    CHECK(synced[0].parts == std::vector<std::string>{"shell"});
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "shell");
+    CHECK(synced[0].parts == std::vector<std::string>{"shell", "parts"});
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", true}, {"props", true}});
 
     f.request.part = EngineSendPart::Parts;
     const EngineLinkReport parts = runEngineLink(f.request);
     requireOk(parts.status);
     CHECK(parts.parts == std::vector<std::string>{"parts"});
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "parts");
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", false}, {"openings", true}, {"props", true}});
 
     f.request.part = EngineSendPart::All;
     const EngineLinkReport all = runEngineLink(f.request);
@@ -729,5 +747,337 @@ TEST_CASE("a send of the shell or the parts reaches the job and the report, and 
     CHECK(all.parts == std::vector<std::string>{"shell", "parts"});
     const std::vector<EngineLinkReport> syncedAll = syncEngineLinks(f.request);
     REQUIRE(syncedAll.size() == 1);
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == "all");
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", true}, {"props", true}});
+}
+
+TEST_CASE("an old send part stands for a send set", "[core][link][send]")
+{
+    CHECK(sendSetOfPart(EngineSendPart::All) == EngineSendSet{true, true, true});
+    CHECK(sendSetOfPart(EngineSendPart::Shell) == EngineSendSet{true, false, false});
+    CHECK(sendSetOfPart(EngineSendPart::Parts) == EngineSendSet{false, true, true});
+    CHECK(engineActionName(EngineAction::Send) == "send");
+    CHECK(engineActionName(EngineAction::Remove) == "remove");
+
+    EngineLinkRequest request;
+    CHECK(request.action == EngineAction::Send);
+    CHECK(effectiveSendSet(request) == EngineSendSet{});
+    request.part = EngineSendPart::Parts;
+    CHECK(effectiveSendSet(request) == EngineSendSet{false, true, true});
+    request.send = EngineSendSet{true, true, false};
+    CHECK(effectiveSendSet(request) == EngineSendSet{false, true, false});
+    request.part = EngineSendPart::All;
+    CHECK(effectiveSendSet(request) == EngineSendSet{true, true, false});
+}
+
+TEST_CASE("a send set on the request reaches the job and the report", "[core][link][send]")
+{
+    LinkFixture f("link-send-set", 6951);
+    f.openEditor("Cottage");
+    f.request.send = EngineSendSet{false, true, false};
+    const EngineLinkReport report = runEngineLink(f.request);
+    requireOk(report.status);
+    CHECK(report.parts == std::vector<std::string>{"parts"});
+    const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
+    CHECK(job["send"] == nlohmann::json{{"shell", false}, {"openings", true}, {"props", false}});
+    CHECK(job["action"] == "send");
+    CHECK(job["blueprint"]["name"] == "BP_Square");
+}
+
+TEST_CASE("a sync sends the stored send set and a run's own set wins for that run only", "[core][link][send][sync]")
+{
+    LinkFixture f("link-send-stored", 6952);
+    f.openEditor("Cottage");
+    requireOk(runEngineLink(f.request).status);
+    ExportOptionsRead read = readExportOptions(f.projectFolder);
+    requireOk(read.status);
+    read.options.links[std::string(kUnrealLinkId)].send = EngineSendSet{true, false, true};
+    requireOk(writeExportOptions(f.projectFolder, read.options));
+
+    const std::vector<EngineLinkReport> synced = syncEngineLinks(f.request);
+    REQUIRE(synced.size() == 1);
+    requireOk(synced[0].status);
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", true}});
+
+    f.request.send = EngineSendSet{false, true, false};
+    requireOk(runEngineLink(f.request).status);
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", false}, {"openings", true}, {"props", false}});
+    f.request.send.reset();
+    requireOk(runEngineLink(f.request).status);
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", true}});
+}
+
+TEST_CASE("the link's split and outside only switches reach the export and its job lists the outside only mesh", "[core][link][exterior]")
+{
+    LinkFixture f("link-exterior", 6971);
+    f.openEditor("Cottage");
+    requireOk(runEngineLink(f.request).status);
+    nlohmann::json sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
+    CHECK_FALSE(sent["shaping"].contains("split_interior"));
+    CHECK_FALSE(sent["shaping"].contains("exterior_only"));
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["meshes"].size() == 1);
+
+    ExportOptionsRead read = readExportOptions(f.projectFolder);
+    requireOk(read.status);
+    read.options.links[std::string(kUnrealLinkId)].splitInterior = true;
+    read.options.links[std::string(kUnrealLinkId)].exteriorVersion = true;
+    requireOk(writeExportOptions(f.projectFolder, read.options));
+    const EngineLinkReport report = runEngineLink(f.request);
+    requireOk(report.status);
+    sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
+    CHECK(sent["shaping"]["split_interior"] == true);
+    CHECK(sent["shaping"]["exterior_only"] == true);
+    CHECK(report.exported.exteriorFile.filename() == "Square_Exterior.fbx");
+
+    const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
+    INFO(schemaProblem("unreal-job.schema.json", job));
+    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+    REQUIRE(job["meshes"].size() == 2);
+    CHECK(job["meshes"][1]["group"] == "exterior");
+    CHECK(job["meshes"][1]["file"] == "Square_Exterior.fbx");
+    CHECK(job["meshes"][1]["assets"][0] == nlohmann::json{{"asset", "SM_Square_Exterior"}, {"translucent", false}});
+    CHECK(fs::is_regular_file(f.work() / "out" / "Square_Exterior.fbx"));
+    CHECK(fs::is_regular_file(f.work() / "out" / "Square_exterior.json"));
+}
+
+TEST_CASE("a send with nothing selected is refused before anything runs", "[core][link][send]")
+{
+    LinkFixture f("link-send-none", 6953);
+    f.openEditor("Cottage");
+    f.request.send = EngineSendSet{false, false, false};
+    const EngineLinkReport report = runEngineLink(f.request);
+    CHECK(report.status.code == ErrorCode::InvalidValue);
+    CHECK(f.script.runs == 0);
+    CHECK_FALSE(fs::exists(f.reportFile()));
+}
+
+TEST_CASE("a second send tells the editor that nothing changed, and a changed mesh is sent again", "[core][link][sync][fingerprint]")
+{
+    LinkFixture f("link-fingerprint", 6954);
+    f.openEditor("Cottage");
+    f.request.reuse = true;
+
+    const EngineLinkReport first = runEngineLink(f.request);
+    requireOk(first.status);
+    CHECK(f.script.schemaProblem.empty());
+    const nlohmann::json firstJob = nlohmann::json::parse(readTextFile(f.jobFile()));
+    CHECK(firstJob["changed"]["everything"] == true);
+    REQUIRE(first.sync.has_value());
+    CHECK(first.sync->everything);
+    CHECK(first.sync->changedMeshes > 0);
+    CHECK(first.sync->unchangedMeshes == 0);
+    REQUIRE(first.timing.has_value());
+    CHECK(first.timing->deliverMs >= 0);
+    CHECK(first.timing->editorMs == 1200);
+    const EngineLinkReportRead written = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
+    requireOk(written.status);
+    CHECK(written.report.sync == first.sync);
+    CHECK(written.report.timing == first.timing);
+    CHECK(f.fileProblem("link-report.schema.json", f.reportFile()).empty());
+    const auto record = readSentRecord(f.projectFolder, kUnrealLinkId, first.target->projectRoot);
+    CHECK_FALSE(record.empty());
+
+    const EngineLinkReport second = runEngineLink(f.request);
+    requireOk(second.status);
+    const nlohmann::json secondJob = nlohmann::json::parse(readTextFile(f.jobFile()));
+    CHECK(secondJob["changed"]["everything"] == false);
+    REQUIRE_FALSE(secondJob["changed"]["meshes"].empty());
+    for (const auto& [name, changed] : secondJob["changed"]["meshes"].items()) CHECK_FALSE(changed.get<bool>());
+    for (const auto& [name, changed] : secondJob["changed"]["materials"].items()) CHECK_FALSE(changed.get<bool>());
+    REQUIRE(second.sync.has_value());
+    CHECK_FALSE(second.sync->everything);
+    CHECK(second.sync->changedMeshes == 0);
+    CHECK(second.sync->unchangedMeshes == first.sync->changedMeshes);
+
+    // The worker says the meshes now hold other data, so the next send marks them changed.
+    // A forced run is another export job, so the worker runs again instead of the last export being kept.
+    std::ofstream(f.blenderFolder / "fake_hash_salt.txt") << "moved";
+    f.request.settings.force = true;
+    const EngineLinkReport third = runEngineLink(f.request);
+    requireOk(third.status);
+    const nlohmann::json thirdJob = nlohmann::json::parse(readTextFile(f.jobFile()));
+    for (const auto& [name, changed] : thirdJob["changed"]["meshes"].items()) CHECK(changed.get<bool>());
+
+    // Sending everything again ignores the record.
+    f.request.reuse = false;
+    requireOk(runEngineLink(f.request).status);
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["changed"]["everything"] == true);
+}
+
+TEST_CASE("a send to another editor project, or one that failed, does not use or replace the record", "[core][link][sync][fingerprint]")
+{
+    LinkFixture f("link-fingerprint-fail", 6955);
+    f.openEditor("Cottage");
+    f.request.reuse = true;
+    requireOk(runEngineLink(f.request).status);
+    const EngineLinkReport good = readEngineLinkReport(f.projectFolder, kUnrealLinkId).report;
+    const auto before = readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot);
+    REQUIRE_FALSE(before.empty());
+
+    std::ofstream(f.blenderFolder / "fake_hash_salt.txt") << "changed";
+    f.request.settings.force = true;
+    f.script.mode = "folder_taken";
+    const EngineLinkReport failed = runEngineLink(f.request);
+    CHECK_FALSE(failed.status.ok());
+    CHECK(readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot) == before);
+
+    f.script.mode = "ok";
+    requireOk(runEngineLink(f.request).status);
+    CHECK(readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot) != before);
+}
+
+TEST_CASE("the link report of version 2 keeps the Blueprint, mesh counts and old actors and a version 1 report still reads", "[core][link][contract]")
+{
+    TempDir tmp("link-report-v2");
+    EngineLinkReport report;
+    report.link = std::string(kUnrealLinkId);
+    report.jobId = "link-3f9a07c1";
+    report.contentPath = "/Game/Plynth/Flat";
+    report.reportFile = linkFolder(tmp.path(), kUnrealLinkId) / pathFromUtf8(kLinkReportFileName);
+    const Json plain = engineLinkReportToJson(report);
+    CHECK(plain["version"] == 2);
+    for (const char* key : {"blueprint", "changed_meshes", "unchanged_meshes", "removed", "old_actors_elsewhere", "used_elsewhere"}) {
+        CHECK_FALSE(plain.contains(key));
+    }
+
+    report.blueprint = "/Game/Plynth/Flat/BP_Flat";
+    report.changedMeshes = 2;
+    report.unchangedMeshes = 7;
+    report.removed = true;
+    report.oldActorsElsewhere = {"L_Town", "L_Village"};
+    report.usedElsewhere = {"/Game/Maps/L_Town"};
+    const Json json = engineLinkReportToJson(report);
+    INFO(schemaProblem("link-report.schema.json", nlohmann::json::parse(json.dump())));
+    CHECK(schemaProblem("link-report.schema.json", nlohmann::json::parse(json.dump())).empty());
+    CHECK(json["blueprint"] == "/Game/Plynth/Flat/BP_Flat");
+    CHECK(json["changed_meshes"] == 2);
+    CHECK(json["unchanged_meshes"] == 7);
+    CHECK(json["removed"] == true);
+    fs::create_directories(report.reportFile.parent_path());
+    std::ofstream(report.reportFile, std::ios::binary) << json.dump(2);
+    const EngineLinkReportRead read = readEngineLinkReport(tmp.path(), kUnrealLinkId);
+    requireOk(read.status);
+    CHECK(read.report.blueprint == report.blueprint);
+    CHECK(read.report.changedMeshes == 2);
+    CHECK(read.report.unchangedMeshes == 7);
+    CHECK(read.report.removed);
+    CHECK(read.report.oldActorsElsewhere == report.oldActorsElsewhere);
+    CHECK(read.report.usedElsewhere == report.usedElsewhere);
+
+    // A report written before Unreal 2.0 reads with the new fields empty and fits the version 1 schema.
+    Json old = plain;
+    old["version"] = 1;
+    std::ofstream(report.reportFile, std::ios::binary) << old.dump(2);
+    const EngineLinkReportRead older = readEngineLinkReport(tmp.path(), kUnrealLinkId);
+    requireOk(older.status);
+    CHECK(older.report.blueprint.empty());
+    CHECK(older.report.changedMeshes == 0);
+    CHECK_FALSE(older.report.removed);
+    CHECK(schemaProblem("link-report.v1.schema.json", nlohmann::json::parse(old.dump())).empty());
+    CHECK_FALSE(schemaProblem("link-report.schema.json", nlohmann::json::parse(old.dump())).empty());
+}
+
+TEST_CASE("the sent record reads back only for its own target", "[core][link][sent]")
+{
+    TempDir tmp("link-sent");
+    const fs::path root = tmp.path() / "Game";
+    CHECK(readSentRecord(tmp.path(), kUnrealLinkId, root).empty());
+
+    const std::map<std::string, std::string> assets{{"/Game/Plynth/Flat/Meshes/SM_Flat_Shell_f1", std::string(40, 'a')},
+                                                    {"/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6", std::string(40, 'b')}};
+    const Json json = sentRecordToJson(root, assets);
+    CHECK(json["format"] == "plynth-link-sent");
+    CHECK(json["version"] == 1);
+    fs::create_directories(linkFolder(tmp.path(), kUnrealLinkId));
+    const fs::path file = linkFolder(tmp.path(), kUnrealLinkId) / pathFromUtf8(kLinkSentFileName);
+    std::ofstream(file, std::ios::binary) << json.dump(2);
+    CHECK(readSentRecord(tmp.path(), kUnrealLinkId, root) == assets);
+    // Another editor project: everything counts as changed.
+    CHECK(readSentRecord(tmp.path(), kUnrealLinkId, tmp.path() / "Other").empty());
+
+    std::ofstream(file, std::ios::binary) << R"({"format": "plynth-link-sent", "version": 2, "target": "x", "assets": {}})";
+    CHECK(readSentRecord(tmp.path(), kUnrealLinkId, root).empty());
+    std::ofstream(file, std::ios::binary) << "not json";
+    CHECK(readSentRecord(tmp.path(), kUnrealLinkId, root).empty());
+    Json badHash = json;
+    badHash["assets"]["/Game/x"] = 3;
+    std::ofstream(file, std::ios::binary) << badHash.dump();
+    CHECK(readSentRecord(tmp.path(), kUnrealLinkId, root).empty());
+}
+
+TEST_CASE("a remove takes the building out of the editor, forgets the target and the sent record", "[core][link][remove]")
+{
+    LinkFixture f("link-remove", 6941);
+    EngineLinkReport none;
+    EngineLinkRequest unknown = f.request;
+    unknown.link = "nothing";
+    CHECK(removeFromEngine(unknown, none).code == ErrorCode::NotFound);
+
+    f.openEditor("Cottage");
+    f.request.reuse = true;
+    requireOk(runEngineLink(f.request).status);
+    REQUIRE(f.storedOptions().target);
+    const fs::path sent = f.work() / pathFromUtf8(kLinkSentFileName);
+    REQUIRE(fs::exists(sent));
+
+    EngineLinkRequest request = f.request;
+    request.removeFolder = true;
+    EngineLinkReport report;
+    requireOk(removeFromEngine(request, report));
+    CHECK(report.removed);
+    CHECK(report.contentPath == "/Game/Plynth/Square");
+    REQUIRE(report.actors.size() == 1);
+    CHECK(report.actors[0].action == "removed");
+    REQUIRE_FALSE(report.assets.empty());
+    for (const EngineAssetResult& asset : report.assets) CHECK(asset.action == "removed");
+    CHECK(report.usedElsewhere.empty());
+    CHECK(f.editor->commands() == 2);
+
+    // The job is a remove job of the schema: the folder switch and no meshes.
+    INFO(f.script.schemaProblem);
+    CHECK(f.script.schemaProblem.empty());
+    const Json job = Json::parse(readTextFile(f.jobFile()));
+    CHECK(job["action"] == "remove");
+    CHECK(job["remove"]["folder"] == true);
+    CHECK_FALSE(job.contains("meshes"));
+
+    CHECK_FALSE(f.storedOptions().target);
+    CHECK_FALSE(fs::exists(sent));
+    INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    const EngineLinkReportRead read = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
+    requireOk(read.status);
+    CHECK(read.report.removed);
+
+    // runEngineLink with the remove action is the same run; without the folder only the actors go.
+    request.action = EngineAction::Remove;
+    request.removeFolder = false;
+    const EngineLinkReport again = runEngineLink(request);
+    requireOk(again.status);
+    CHECK(Json::parse(readTextFile(f.jobFile()))["remove"]["folder"] == false);
+}
+
+TEST_CASE("a remove needs no build, names what still uses the building, and is never a sync", "[core][link][remove]")
+{
+    LinkFixture f("link-remove-kept", 6943);
+    fs::remove(f.projectFolder / "build" / "building.blend");
+    EngineLinkReport report;
+    CHECK(removeFromEngine(f.request, report).code == ErrorCode::EngineNotFound);
+    CHECK_FALSE(report.removed);
+
+    f.openEditor("Cottage");
+    f.script.mode = "used_elsewhere";
+    f.script.assets.insert("/Game/Plynth/Square/BP_Square");
+    EngineLinkRequest request = f.request;
+    request.removeFolder = true;
+    requireOk(removeFromEngine(request, report));
+    CHECK(report.removed);
+    CHECK(report.usedElsewhere == std::vector<std::string>{"/Game/Maps/L_Town"});
+    CHECK_FALSE(f.storedOptions().target);
+    INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    CHECK(readEngineLinkReport(f.projectFolder, kUnrealLinkId).report.usedElsewhere == report.usedElsewhere);
+
+    request.action = EngineAction::Remove;
+    request.sync = true;
+    CHECK(runEngineLink(request).status.code == ErrorCode::InvalidValue);
 }

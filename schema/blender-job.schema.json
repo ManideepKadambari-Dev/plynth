@@ -177,6 +177,17 @@
                     "id": { "$ref": "#/definitions/catalogId" },
                     "blend_file": { "type": "string", "minLength": 1 },
                     "collection": { "description": "The collection in blend_file that holds the asset, named after its id.", "$ref": "#/definitions/catalogId" },
+                    "glow": {
+                      "description": "Written for a lamp asset (asset info.json light) that names bulb slots: the materials of the asset with these names glow with the light's colour at this strength, so the lamp looks lit.",
+                      "type": "object",
+                      "required": ["slots", "colour", "strength"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "slots": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+                        "colour": { "$ref": "#/definitions/xyz" },
+                        "strength": { "type": "number", "minimum": 0 }
+                      }
+                    },
                     "materials": {
                       "description": "The image maps of each material inside the asset (asset info.json material_maps), full size, absolute. Empty for an asset cleaned before milestone 10 that was not refreshed yet.",
                       "type": "array",
@@ -392,6 +403,8 @@
                     "properties": {
                       "file": { "type": "string", "pattern": "^[A-Za-z0-9_-]+_Kit\\.fbx$" },
                       "fill_openings": { "description": "Put the door or window into the pieces listed in their fills.", "type": "boolean" },
+                      "covers": { "description": "The kinds of build object the pieces replace (walls, floor, ceiling): the group files are written without them. Missing means none.", "type": "array", "items": { "enum": ["walls", "floor", "ceiling", "stair"] } },
+                      "covers_ids": { "description": "For a kind in covers, the plan ids it is limited to; a kind not listed here covers every object of it. Stairs are always listed: only the stairs made of steps are in the pieces.", "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
                       "bevel": {
                         "description": "The build's bevel. Edges of faces with kit_cut are not bevelled.",
                         "type": "object",
@@ -500,6 +513,20 @@
                   "extras": { "description": "From the quality target: further switches for the engine. Missing means none.", "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9_]+$" } },
                   "parts_apart": { "description": "Issue 169. Every part (everything but walls, floors, slabs, ceilings and roofs) leaves the shell's group files. Written only when true.", "const": true },
                   "parts_file": { "description": "Issue 169. <Stem>_parts.json, the placements of library asset parts in the form of export-instances.schema.json. Written with parts_apart.", "type": "string", "pattern": "^[A-Za-z0-9_.-]+_parts\\.json$" },
+                  "atlas": { "description": "Issue 122. The pictures of small fittings and props go on shared atlas pages, no picture made smaller. Written only when true.", "const": true },
+                  "trim_sheet": { "description": "Issue 121. The pictures of skirtings, sills, casings, cornices, railings and guards go on shared trim sheets, no picture made smaller. Written only when true.", "const": true },
+                  "fake_interiors": {
+                    "description": "Issue 257. Room pictures for the windows of a building nobody enters: source rooms renders a one point view of each of the largest rooms (at most 8), source folder uses the PNG or JPEG pictures of folder. cell is the side of one picture in the atlas in pixels. Written only when on.",
+                    "type": "object",
+                    "required": ["source", "folder", "cell"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "source": { "enum": ["rooms", "folder"] },
+                      "folder": { "type": ["string", "null"] },
+                      "cell": { "type": "integer", "minimum": 64, "maximum": 4096 }
+                    }
+                  },
+                  "bake_wear": { "description": "Issue 161. A vertex colour layer Plynth_Shape holds occlusion (red), edge (green) and thickness (blue). Written only when true.", "const": true },
                   "library_materials": { "description": "Issue 168. Library material ids whose files are not copied into the export. Written only when not empty.", "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/catalogId" } },
                   "instances_file": { "description": "<Stem>_Instances.fbx when instances is on, else null.", "oneOf": [{ "type": "string", "pattern": "^[A-Za-z0-9_.-]+_Instances\\.fbx$" }, { "type": "null" }] },
                   "floors": {
@@ -518,7 +545,9 @@
                   },
                   "translucent_slots": { "description": "Shared and part slot names whose material is translucent.", "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_]+$" } },
                   "lighten": { "description": "Issue 182. false turns the lossless cuts off, for comparison tests only. Written only when false.", "const": false },
-                  "share_repeats": { "description": "Issue 182. false writes every repeated placement as its own mesh, for comparison tests only. Written only when false.", "const": false }
+                  "share_repeats": { "description": "Issue 182. false writes every repeated placement as its own mesh, for comparison tests only. Written only when false.", "const": false },
+                  "split_interior": { "description": "Issue 123. Every mesh of the building is cut into the faces that look into rooms and the rest, and an engine profile joins the two apart. Written only when true.", "const": true },
+                  "exterior_only": { "description": "Issue 256. Also write <Stem>_Exterior, the outside faces of the building with every opening closed by a back plane. Written only when true.", "const": true }
                 }
               },
               "cache": {
@@ -538,7 +567,64 @@
                 "properties": {
                   "max_size": { "description": "null: full size, no picture is made smaller.", "enum": [128, 256, 512, 1024, 2048, 4096, 8192, null] },
                   "small_item_max_size": { "description": "null: small items get max_size.", "enum": [128, 256, 512, 1024, 2048, 4096, 8192, null] },
-                  "small_item_size": { "description": "Metres. An asset whose largest side is at most this is a small item.", "type": "number", "exclusiveMinimum": 0 }
+                  "small_item_size": { "description": "Metres. An asset whose largest side is at most this is a small item.", "type": "number", "exclusiveMinimum": 0 },
+                  "part_max_size": { "description": "Issue 249, written only when the user set it. Kind of part (item, dressing, door, window, railing, stair, part) to the largest side of the pictures only that kind uses. A picture a wall or another uncapped kind also shows keeps its size.", "type": "object", "additionalProperties": { "enum": [128, 256, 512, 1024, 2048, 4096, 8192] } },
+                  "hero_materials": { "description": "Issue 249, written only when the user set it. Catalog material ids whose pictures never get part_max_size or small_item_max_size.", "type": "array", "items": { "type": "string" } },
+                  "part_streaming": { "description": "Issue 249, written only when true. Report each picture a part cap applied to with its part_kind so the engine can import it with mipmaps and streaming.", "const": true }
+                }
+              },
+              "light_budget": {
+                "description": "Issue 252, written only when the light budget is on. The shadow and range each light (by its plan id, the object's plynth_id) gets.",
+                "type": "object",
+                "required": ["lights"],
+                "additionalProperties": false,
+                "properties": {
+                  "lights": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "required": ["shadow"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "shadow": { "type": "boolean" },
+                        "range": { "description": "Metres. Left out: the engine keeps its own range.", "type": "number", "exclusiveMinimum": 0 }
+                      }
+                    }
+                  }
+                }
+              },
+              "cull": {
+                "description": "Issue 258, written only when culling is on. Size classes by the largest side of a prop, smallest first, and the distance in metres each gets (0: never).",
+                "type": "object",
+                "required": ["classes"],
+                "additionalProperties": false,
+                "properties": {
+                  "classes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["name", "max_side", "distance"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": { "type": "string" },
+                        "max_side": { "type": "number", "exclusiveMinimum": 0 },
+                        "distance": { "type": "number", "minimum": 0 }
+                      }
+                    }
+                  }
+                }
+              },
+              "far_proxy": {
+                "description": "Issue 124, written only when the far version is on. Make one merged, simplified mesh of the shell with one baked picture, written beside the building files.",
+                "type": "object",
+                "required": ["file", "texture", "texture_size", "triangles", "distance"],
+                "additionalProperties": false,
+                "properties": {
+                  "file": { "type": "string", "minLength": 1 },
+                  "texture": { "type": "string", "minLength": 1 },
+                  "texture_size": { "type": "integer", "minimum": 128, "maximum": 8192 },
+                  "triangles": { "type": "integer", "minimum": 100 },
+                  "distance": { "type": "number", "exclusiveMinimum": 0 }
                 }
               },
               "force": { "description": "Write the files even when a scene check fails.", "type": "boolean" },
@@ -929,7 +1015,7 @@
     },
     "surfaceName": {
       "description": "The neutral surface whose look a slot gets when it has no material.",
-      "enum": ["Wall_Inside", "Wall_Outside", "Wall_Top", "Reveal", "Threshold", "Floor", "Ceiling", "Door", "Frame", "Glass", "Handle", "Stair", "Roof", "Flat_Roof", "Soffit", "Fascia", "Generated", "Trim", "Railing", "Deck", "Foundation", "Ground", "Paving", "Fence", "Boundary_Wall", "Light_Strip", "Awning", "Thatch"]
+      "enum": ["Wall_Inside", "Wall_Outside", "Wall_Top", "Reveal", "Threshold", "Floor", "Ceiling", "Door", "Frame", "Glass", "Handle", "Stair", "Roof", "Flat_Roof", "Soffit", "Fascia", "Generated", "Trim", "Railing", "Deck", "Foundation", "Ground", "Paving", "Fence", "Boundary_Wall", "Light_Strip", "Light_Bulb", "Awning", "Thatch"]
     },
     "collisionShape": {
       "description": "Convex pieces and hulls for one built object (core/include/plynth/core/Collision.h). Each becomes a closed convex mesh UCX_<object name>_<NN>, numbered from 00 over the pieces and then the hulls.",
@@ -1006,9 +1092,9 @@
       "required": ["id", "mesh", "kind", "wall_solids", "openings", "fills", "collision"],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string", "pattern": "^(Wall|Corner|Opening|Curved)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{6}$" },
+        "id": { "type": "string", "pattern": "^(Wall|Corner|Opening|Curved|Floor|Ceiling|Roof|Stair|Railing|Sloped)_[0-9]+x[0-9]+x[0-9]+_[0-9a-f]{6,12}$" },
         "mesh": { "description": "SM_Kit_ and the id.", "type": "string", "pattern": "^SM_Kit_[A-Za-z0-9_]+$" },
-        "kind": { "enum": ["wall", "corner", "opening", "curved"] },
+        "kind": { "enum": ["wall", "corner", "opening", "curved", "floor", "ceiling", "roof", "stair", "railing", "sloped"] },
         "wall_solids": {
           "description": "The piece's solids, raised from z 0, in the form of a build floor's wall_solids.",
           "type": "array",
@@ -1018,6 +1104,7 @@
             "required": ["height", "top_material", "top_slot", "outline", "holes"],
             "additionalProperties": false,
             "properties": {
+              "bottom": { "description": "Where the solid starts in the piece frame: above z 0 for a stair step that floats, below it (0 or less) for a wall that reaches under the origin plane. Left out at 0.", "type": "number" },
               "height": { "type": "number", "exclusiveMinimum": 0 },
               "top_material": { "$ref": "#/definitions/materialRef" },
               "top_slot": { "$ref": "#/definitions/slotRef" },
@@ -1080,6 +1167,7 @@
       "additionalProperties": false,
       "properties": {
         "points": { "$ref": "#/definitions/points" },
+        "slope": { "description": "Sloped walls: for each point, how far the corner moves sideways (world X and Y) for each metre of height. Left out when no wall of the ring leans or has a batter.", "$ref": "#/definitions/points" },
         "edges": {
           "type": "array",
           "minItems": 3,
@@ -1344,6 +1432,49 @@
               "$ref": "#/definitions/xyz"
             }
           }
+        },
+        "shell": {
+          "description": "Issue 141. Only for a shell building (kind shell): the worker makes one closed solid of the shell type, with each opening cut through it and framed, and its collision hulls, instead of prisms, faces and sweeps. outline is the foot in world X and Y anticlockwise, centre the point the surface is turned round, base the level of the foot, rise the height of the top above it. An opening's direction is the unit direction from the centre, its outline the opening shape in (u, v) with u across and v up from the sill.",
+          "type": "object",
+          "required": ["type", "centre", "base", "rise", "thickness", "outline", "slots", "openings"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+            "centre": { "$ref": "#/definitions/xy" },
+            "base": { "type": "number" },
+            "rise": { "type": "number", "exclusiveMinimum": 0 },
+            "thickness": { "type": "number", "exclusiveMinimum": 0 },
+            "outline": { "$ref": "#/definitions/points" },
+            "slots": {
+              "type": "object",
+              "required": ["outer", "inner", "edge"],
+              "additionalProperties": false,
+              "properties": {
+                "outer": { "type": "string", "minLength": 1 },
+                "inner": { "type": "string", "minLength": 1 },
+                "edge": { "type": "string", "minLength": 1 },
+                "frame": { "type": "string", "minLength": 1 },
+                "glass": { "type": "string", "minLength": 1 }
+              }
+            },
+            "openings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "kind", "direction", "width", "height", "sill", "outline"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
+                  "kind": { "enum": ["door", "window", "plain"] },
+                  "direction": { "$ref": "#/definitions/xy" },
+                  "width": { "type": "number", "exclusiveMinimum": 0 },
+                  "height": { "type": "number", "exclusiveMinimum": 0 },
+                  "sill": { "type": "number", "minimum": 0 },
+                  "outline": { "$ref": "#/definitions/points" }
+                }
+              }
+            }
+          }
         }
       },
       "description": "A build part (core/include/plynth/core/BuildParts.h, schema/blender-job-parts.schema.json): one object made from its prisms, faces and sweeps, each face in the material of its slot, with collision meshes <object>_Collision_<NN> from its pieces and hulls."
@@ -1358,7 +1489,10 @@
         "facing": { "$ref": "#/definitions/xyz" },
         "power": { "description": "Watts.", "type": "number", "minimum": 0 },
         "angle": { "description": "Degrees, the full cone.", "type": "number", "exclusiveMinimum": 0, "maximum": 180 },
-        "colour": { "$ref": "#/definitions/xyz" }
+        "colour": { "$ref": "#/definitions/xyz" },
+        "type": { "description": "spot (the default, left out), point (facing and angle are not used) or rect (the light of a lamp asset, shining along facing).", "enum": ["spot", "point", "rect"] },
+        "width": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0 },
+        "height": { "description": "Rect only: metres.", "type": "number", "exclusiveMinimum": 0 }
       }
     },
     "stripLight": {
@@ -1418,6 +1552,7 @@
             "additionalProperties": false,
             "properties": {
               "height": { "description": "Above the floor's level.", "type": "number", "exclusiveMinimum": 0 },
+              "bottom": { "description": "How far below the floor's level the solid starts, 0 or less. Left out at 0 (plan format 15, split levels).", "type": "number", "maximum": 0 },
               "top_material": { "description": "The material of the solid's top and bottom faces.", "$ref": "#/definitions/materialRef" },
               "top_slot": { "$ref": "#/definitions/slotRef" },
               "outline": { "$ref": "#/definitions/wallRing" },
@@ -1602,6 +1737,8 @@
               "asset": { "$ref": "#/definitions/catalogId" },
               "location": { "description": "Where the asset's pivot (bottom centre) goes.", "$ref": "#/definitions/xyz" },
               "rotation_z": { "description": "Radians about Z: minus the plan rotation.", "type": "number" },
+              "rotation_x": { "description": "Radians about the item's own x, applied before rotation_y and rotation_z (the tilt about its left to right axis). Left out when 0.", "type": "number" },
+              "rotation_y": { "description": "Radians about the item's own y, applied after rotation_x and before rotation_z (the tilt about its front to back axis). Left out when 0.", "type": "number" },
               "size": {
                 "type": "object",
                 "required": ["width", "depth", "height"],
@@ -1684,6 +1821,8 @@
         },
         "location": { "description": "Where the result's bottom centre goes.", "$ref": "#/definitions/xyz" },
         "rotation_z": { "description": "Radians about Z: minus the plan rotation.", "type": "number" },
+        "rotation_x": { "description": "Radians about the item's own x, applied before rotation_y and rotation_z (the tilt about its left to right axis). Left out when 0.", "type": "number" },
+        "rotation_y": { "description": "Radians about the item's own y, applied after rotation_x and before rotation_z (the tilt about its front to back axis). Left out when 0.", "type": "number" },
         "size": {
           "description": "The size the declaration gives for these values; the worker warns generator_size when the result reaches more than 1 cm past it.",
           "type": "object",
@@ -1734,7 +1873,7 @@
         "shape": { "type": "string", "minLength": 1 },
         "width": { "type": "number", "exclusiveMinimum": 0 },
         "height": { "type": "number", "exclusiveMinimum": 0 },
-        "sill": { "type": "number", "minimum": 0 },
+        "sill": { "description": "Above the floor's level as built: the plan's sill plus the level the opening stands on (below 0 only for an opening between two sunken rooms).", "type": "number" },
         "hinge": { "enum": ["start", "end"] },
         "swing": { "enum": ["left", "right"] },
         "frame": { "type": ["string", "null"] },
@@ -1743,9 +1882,21 @@
         "plynth_frame": { "description": "Build Plynth's frame round the fitted asset, round inner_outline.", "const": true },
         "asset_repeats": { "description": "The other copies of a repeat fit, left to right, each placed like asset.", "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/finishOpeningAsset" } },
         "fill": {
-          "description": "The registered fill to build instead of the type's own when no asset is fitted or the asset does not load, for example sliding_door, garage_door, roller_shutter, bifold_door, double_door, fixed_window, glass_wall or shop_front (Facade.h). Left out: the type's own fill.",
+          "description": "The registered fill to build instead of the type's own when no asset is fitted or the asset does not load, for example sliding_door, garage_door, roller_shutter, bifold_door, double_door, fixed_window, glass_wall, shop_front or jali (Facade.h). Left out: the type's own fill.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "jali": {
+          "description": "The values of a jali screen, written when the fill built is jali (JaliFill in Plan.h; the defaults when the opening has none). image is the picture of the pattern image, a path inside the project folder.",
+          "type": "object",
+          "required": ["pattern", "image", "thickness", "depth"],
+          "additionalProperties": false,
+          "properties": {
+            "pattern": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+            "image": { "type": ["string", "null"] },
+            "thickness": { "type": "number", "exclusiveMinimum": 0 },
+            "depth": { "type": "number", "exclusiveMinimum": 0 }
+          }
         },
         "curve": {
           "description": "The circle of the curved wall the opening stands on, in world metres. Blender bends Plynth's own fills along it. Missing on a straight wall.",
@@ -1758,6 +1909,7 @@
           }
         },
         "ruined": { "description": "No fill and no catalog asset is built in this opening. Left out when false.", "const": true },
+        "shear": { "description": "The wall leans: a point of the opening at height z above the floor's level sits shear * z metres further toward the wall's right side. Left out when 0.", "type": "number" },
         "uncut": { "description": "The opening stands in a curtain wall's grid: nothing is cut from a wall solid, while its fill or asset and its threshold are built as usual. Left out when false.", "const": true },
         "corner": {
           "description": "Corner glass at the Start and End jambs (Facade.h). Only for an opening of a corner glass pair.",

@@ -71,6 +71,7 @@ def texture_counts(files, folder, texture, left_out):
     for entry in files:
         path = os.path.join(folder, entry["file"])
         memory = texture_kinds.texture_memory(entry["width"], entry["height"], file_channels(path))
+        entry["memory"] = int(memory)
         if entry["file"] not in left_out:
             after["textures"] += 1
             after["texture_bytes"] += int(entry["bytes"])

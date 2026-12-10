@@ -1,5 +1,6 @@
 import copy
 import math
+import re
 from types import SimpleNamespace
 
 import bmesh
@@ -18,6 +19,7 @@ from ..registry import EXPORT_STEPS
 
 ORDER = 35
 KIT_KIND = "kit"
+FLAT_KINDS = ("floor", "ceiling")
 COLLECTION = "Kit"
 SIDE_CODES = {"left": 0, "right": 1, None: 2}
 TOP_SIDE = 3
@@ -29,6 +31,9 @@ FILL_SLOTS = {"door": ("door", "frame", "handle"), "window": ("frame", "glass"),
               "glass_wall": ("frame", "glass"), "garage_door": ("door", "frame", "glass", "handle"),
               "roller_shutter": ("door", "frame", "handle"), "bifold_door": ("door", "frame", "glass", "handle"),
               "double_door": ("door", "frame", "glass", "handle"), "shop_front": ("frame", "glass")}
+GENERIC_SLOT = re.compile(r"^S[0-9]+$")
+# The neutral look of each part of an opening's fill, for its generic slots.
+FILL_LOOKS = {"reveal": "Wall_Inside", "door": "Door", "frame": "Frame", "glass": "Glass", "handle": "Handle"}
 NEUTRAL_LOOKS = (("Exterior", "Wall_Outside"), ("Top", "Wall_Top"), ("Reveal", "Reveal"), ("Door", "Door"),
                  ("Frame", "Frame"), ("Glass", "Glass"), ("Handle", "Handle"))
 
@@ -42,8 +47,12 @@ def run(ctx):
     ctx.state["kit_objects"] = []
     ctx.state["kit_pieces"] = {}
     ctx.state["kit_output"] = None
+    ctx.state["kit_covers"] = ()
+    ctx.state["kit_covers_ids"] = {}
     if not kit or not ctx.state["profile"].kit:
         return
+    ctx.state["kit_covers"] = tuple(kit.get("covers") or ())
+    ctx.state["kit_covers_ids"] = kit.get("covers_ids") or {}
     collection = kit_collection()
     shim = SimpleNamespace(
         params={"settings": {"bevel_width": kit["bevel"]["width"], "bevel_segments": kit["bevel"]["segments"],
@@ -93,18 +102,24 @@ def register_known(ctx, material):
 
 # Returns the name of the Blender material a slot uses: the material the build made under that name, else the
 # same with odd characters replaced (the export names), else a new one with the neutral look, which the
-# materials check then reports.
-def resolve_slot(ctx, slot):
+# materials check then reports. A generic slot (S0, S1, ...) of a shared kit piece holds no material of its own, the
+# placements put one on it, so its neutral look is not reported. look names the look a generic slot gets; the top slot
+# S0 gets Wall_Top and any other the wall's.
+def resolve_slot(ctx, slot, look=None):
     for name in (slot, sanitize(slot)):
         if name in bpy.data.materials:
             register_known(ctx, bpy.data.materials[name])
             return name
     clean = sanitize(slot)
-    look = neutral_look(slot)
+    generic = bool(GENERIC_SLOT.match(slot))
+    if generic:
+        look = look or ("Wall_Top" if slot == "S0" else "Wall_Inside")
+    else:
+        look = neutral_look(slot)
     material = surfaces.material(clean)
     surfaces.apply_look(material, surfaces.LOOKS[look])
-    ctx.state["materials"][clean] = {"material": material, "original": slot,
-                                     "entry": {"name": slot, "surface": look}}
+    ctx.state["materials"][clean] = {"material": material, "original": slot, "generic": generic,
+                                     "entry": {"name": slot, "surface": None if generic else look}}
     return clean
 
 
@@ -162,7 +177,9 @@ def make_walls(ctx, piece, collection):
             for i, p in enumerate(ring):
                 ends.append((p, ring[(i + 1) % len(ring)]))
         top_name = resolve_slot(ctx, solid["top_slot"])
-        for face, kind, edge_index in meshes.add_prism(bm, points, 0.0, solid["height"]):
+        slopes = [ring.get("slope") or [(0.0, 0.0)] * len(ring["points"]) for ring in rings] \
+            if any(ring.get("slope") for ring in rings) else None
+        for face, kind, edge_index in meshes.add_prism(bm, points, solid.get("bottom", 0.0), solid["height"], slopes):
             if kind == "side":
                 edge = edges[edge_index]
                 face[wall_layer] = index_of(walls, edge["wall"])
@@ -197,7 +214,8 @@ def resolved_opening(ctx, opening):
     fill = opening.get("fill")
     parts = FILL_SLOTS.get(fill) if fill in FILL_SLOTS else FILL_SLOTS.get(opening["type"], ())
     keys = ["reveal"] + list(parts)
-    found["slots"] = {key: resolve_slot(ctx, slot) if key in keys else slot for key, slot in opening["slots"].items()}
+    found["slots"] = {key: resolve_slot(ctx, slot, FILL_LOOKS.get(key)) if key in keys else slot
+                      for key, slot in opening["slots"].items()}
     return found
 
 
@@ -317,7 +335,8 @@ def make_piece(ctx, shim, kit, piece, collection):
             raise WorkerError("export_failed", "The opening %s could not be cut into the kit piece %s." % (
                 opening["id"], piece["id"]))
     width = kit["bevel"]["width"]
-    if width > 0:
+    # A floor or ceiling tile is a flat slab a couple of centimetres thick, and a bevel would eat it.
+    if width > 0 and piece["kind"] not in FLAT_KINDS:
         weigh_edges(obj)
         build_bevel.bevel(shim, "kit", obj, width, kit["bevel"]["segments"], weighted=True)
     shim.state["walls_objects"] = {"kit": obj}

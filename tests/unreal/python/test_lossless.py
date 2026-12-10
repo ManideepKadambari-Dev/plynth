@@ -29,6 +29,36 @@ class Texture:
         return self.size
 
 
+class StreamingTests(unittest.TestCase):
+    # A texture of a capped part kind gets mipmaps from its group and streaming on, and keeps its size and everything else.
+    def test_apply_streaming_sets_mips_and_streaming_only(self):
+        texture = Texture(2048)
+        texture.props["never_stream"] = True
+        with mock.patch.object(texture_settings.ue, "enum_value", lambda name, value: "%s.%s" % (name, value)):
+            texture_settings.apply_streaming(texture)
+        self.assertEqual(texture.props["mip_gen_settings"], "TextureMipGenSettings.TMGS_FROM_TEXTURE_GROUP")
+        self.assertIs(texture.props["never_stream"], False)
+        self.assertEqual(texture.size, 2048)
+        self.assertEqual(sorted(texture.props), ["mip_gen_settings", "never_stream", "source_format"])
+
+    # An engine without the mip enum still gets streaming on.
+    def test_apply_streaming_without_the_enum(self):
+        texture = Texture()
+        with mock.patch.object(texture_settings.ue, "enum_value", lambda name, value: None):
+            texture_settings.apply_streaming(texture)
+        self.assertIs(texture.props["never_stream"], False)
+        self.assertNotIn("mip_gen_settings", texture.props)
+
+    # The textures step reads the file names the job lists and nothing when the job has none.
+    def test_the_step_reads_the_listed_files(self):
+        from plynth_unreal.steps import textures
+        ctx = mock.Mock()
+        ctx.job = {"export_choices": {"streaming_textures": ["T_A.png", "T_B.png"]}}
+        self.assertEqual(textures.streaming_files(ctx), {"T_A.png", "T_B.png"})
+        ctx.job = {}
+        self.assertEqual(textures.streaming_files(ctx), set())
+
+
 class RoleTests(unittest.TestCase):
     def setUp(self):
         self.patch = mock.patch.object(virtual_textures, "enabled", lambda: self.virtual)

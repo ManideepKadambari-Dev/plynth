@@ -130,6 +130,11 @@ def delete(path):
     return bool(assets().delete_asset(path))
 
 
+# Moves an asset to another package path. Returns True when it is there afterwards.
+def rename(old, new):
+    return bool(assets().rename_asset(old, new))
+
+
 # Deletes a content folder when no asset is left in it.
 def delete_folder_if_empty(path):
     tool = assets()
@@ -168,8 +173,10 @@ def set_tag(asset, tag, value):
     assets().set_metadata_tag(asset, tag, value)
 
 
-# Returns the result's kind for an asset: static_mesh, texture, material, material_instance or file.
+# Returns the result's kind for an asset: static_mesh, texture, material, material_instance, blueprint or file.
 def kind_of(asset):
+    if isinstance(asset, unreal.Blueprint):
+        return "blueprint"
     if isinstance(asset, unreal.StaticMesh):
         return "static_mesh"
     if isinstance(asset, unreal.MaterialInstanceConstant):
@@ -222,6 +229,25 @@ def try_get(obj, name, fallback=None):
         return obj.get_editor_property(name)
     except Exception:
         return fallback
+
+
+# Calls a method of an object and returns what it gives, or None when this engine has no such method or it fails.
+def try_call(obj, name, *args):
+    method = getattr(obj, name, None)
+    if method is None:
+        return None
+    try:
+        return method(*args)
+    except Exception:
+        return None
+
+
+# Returns True when an actor carries the tag.
+def has_tag(actor, tag):
+    try:
+        return any(str(item) == tag for item in actor.tags)
+    except Exception:
+        return False
 
 
 # Returns an enum value by name, or None when this engine does not have it. When the exact name is missing it

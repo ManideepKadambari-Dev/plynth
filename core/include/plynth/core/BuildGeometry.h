@@ -74,6 +74,10 @@ struct WallEdge {
 struct WallRing {
     std::vector<Vec2> points; // world X and Y
     std::vector<WallEdge> edges;
+    // Sloped walls (WallSlope.h): for every point, how far the ring's corner there moves sideways for each metre
+    // of height, in world X and Y. The corner at height z above the solid's foot is points[i] + slope[i] * z. Empty
+    // when no wall of the ring leans or has a batter, which is every plan before plan format 15 uses them.
+    std::vector<Vec2> slope;
 
     bool operator==(const WallRing&) const = default;
 };
@@ -81,6 +85,9 @@ struct WallRing {
 // A piece of a floor's walls that has one height: an outline with holes, raised from the floor's level.
 struct WallSolid {
     double height = 0.0; // above the floor's level
+    // How far below the floor's level the solid starts, 0 or less (plan format 15, SplitLevels.h: the walls of a floor
+    // go down to its lowest room floor). "bottom" in the job, left out at 0.
+    double bottom = 0.0;
     WallRing outline;
     std::vector<WallRing> holes;
 
@@ -148,6 +155,8 @@ struct OpeningBuild {
     std::string shape;
     double width = 0.0;
     double height = 0.0;
+    // Above the floor's level as built: the plan's sill plus the level the opening stands on (SplitLevels.h,
+    // OpeningLevel::base, 0 for every plan without split levels).
     double sill = 0.0;
     HingeEnd hinge = HingeEnd::Start;
     WallSide swing = WallSide::Right;
@@ -168,6 +177,9 @@ struct OpeningBuild {
     std::vector<Vec2> threshold;
     // The fill Plynth builds when no catalog asset is fitted (Facade.h, openingFill); empty for the type's own.
     std::optional<std::string> fill;
+    // Plan format 15 (issue 135): the jali values when fill is "jali" (the opening's own, or the defaults of JaliFill
+    // when it has none).
+    std::optional<JaliFill> jali;
     // Corner glass at the Start and End jambs (Facade.h, openingCorner). The cutter then reaches reach past the
     // corner point on that side.
     std::optional<OpeningCorner> cornerStart;
@@ -184,6 +196,11 @@ struct OpeningBuild {
     // Plan 0.4.1 (issue 112): the opening stands in a curtain wall's grid, so nothing is cut from a wall solid and
     // it gets no casing or sill trim; its fill or asset and its threshold are built as usual.
     bool uncut = false;
+    // Plan format 15 (issue 136): the wall leans. A point of the opening's box at height z above the floor's level
+    // sits shear * z metres further toward the wall's right side, so the cut, the frame and the fill follow the
+    // lean. 0 for an upright wall. thickness is then the wall's thickness half way up the opening (a battered
+    // wall is thinner higher up), and the cutter is as wide as the wall is thickest on its height.
+    double shear = 0.0;
 
     bool operator==(const OpeningBuild&) const = default;
 };
@@ -201,8 +218,8 @@ struct RoomBuild {
     Id id;
     std::optional<std::string> type;
     double area = 0.0;     // RoomShape::area, square metres
-    double floorZ = 0.0;   // the floor's level
-    double ceilingZ = 0.0; // the floor's level plus its ceiling height
+    double floorZ = 0.0;   // the floor's level plus the room's level offset (SplitLevels.h)
+    double ceilingZ = 0.0; // the floor's level plus the floor's ceiling height, or the room's own (SplitLevels.h)
     std::vector<WorldPolygon> polygons; // RoomShape::floorArea minus floorHoles: the floor face
     std::vector<WorldPolygon> ceilingPolygons; // RoomShape::floorArea minus ceilingHoles: the ceiling face
 
@@ -222,9 +239,16 @@ std::optional<RoomBuild> roomBuild(const Floor& floor, const Room& room, double 
 
 // Where an item's asset goes in the world, by the mapping in Items.h: location (x, -y, level + z) and a turn
 // about Z of -rotation, in radians. The asset's pivot (bottom centre) goes to location.
+//
+// A tilted item (Item::tiltX, Item::tiltY) also has rotationX and rotationY in radians: the asset is turned about its
+// own x by rotationX, then about y by rotationY, then about Z by rotationZ (Blender Euler XYZ). rotationX is tiltX and
+// rotationY is -tiltY, because the asset's front faces -Y and its right is -X. The tilt is about the middle of the item,
+// or about the middle of its top for a ceiling item, so location moves to keep that point where it was.
 struct ItemPlacement {
     Vec3 location;
     double rotationZ = 0.0;
+    double rotationX = 0.0;
+    double rotationY = 0.0;
 
     bool operator==(const ItemPlacement&) const = default;
 };
@@ -249,6 +273,8 @@ struct ItemBuild {
     std::string asset;
     Vec3 location;
     double rotationZ = 0.0;
+    double rotationX = 0.0; // radians, see ItemPlacement; "rotation_x" in the job, left out at 0
+    double rotationY = 0.0; // "rotation_y" in the job, left out at 0
     ItemSize size;
     std::optional<Id> wall;
     std::vector<ItemMaterialBuild> materials;
@@ -300,7 +326,8 @@ struct StairBuild {
     bool operator==(const StairBuild&) const = default;
 };
 
-// Turns a stair layout whose status is ok into world coordinates at a floor level.
+// Turns a stair layout whose status is ok into world coordinates at a floor level. The stair starts at that level
+// plus layout.startLevel.
 StairBuild stairBuild(const StairLayout& layout, double elevation);
 
 // What one side face of a slab is, for its material. The ring's kind does not say it: a courtyard is a hole

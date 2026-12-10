@@ -70,11 +70,12 @@ def make_collision(ctx):
     built = ctx.state.get("part_objects", {})
     for floor_id, part in job_parts(ctx.params):
         target = built.get(part["object"])
-        if target is None or not (part.get("collision") or part.get("hulls")):
+        shell_hulls = ctx.state.get("shell_hulls", {}).get(part["object"], [])
+        if target is None or not (part.get("collision") or part.get("hulls") or shell_hulls):
             continue
         collection = collection or collision_collection()
-        make_pieces(ctx, floor_id, target, part["plynth_id"], part.get("collision", []), part.get("hulls", []),
-                    collection)
+        make_pieces(ctx, floor_id, target, part["plynth_id"], part.get("collision", []),
+                    part.get("hulls", []) + shell_hulls, collection)
 
 
 # Returns every build part of the job with the id of its floor: the floors' parts, then the site parts with no

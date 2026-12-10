@@ -763,6 +763,57 @@ TEST_CASE("instances are written, moved with the group files and removed by the 
     CHECK_FALSE(fs::exists(f.exportDir() / "Square_instances.json"));
 }
 
+TEST_CASE("the outside only version is written, moved with the group files, reported and removed by the next export", "[core][export][zones][run]")
+{
+    MaterialsExportFixture f("exterior-only");
+    f.request.settings.shaping.exteriorOnly = true;
+    f.request.settings.shaping.splitInterior = true;
+    const ExportReport report = runExport(f.request);
+    requireOk(report.status);
+    REQUIRE(report.exported);
+    CHECK(report.exteriorFile == f.exportDir() / "Square_Exterior.fbx");
+    CHECK(report.exteriorData == f.exportDir() / "Square_exterior.json");
+    REQUIRE(fs::is_regular_file(report.exteriorFile));
+    REQUIRE(fs::is_regular_file(report.exteriorData));
+    CHECK(report.exteriorTriangles == 90);
+    CHECK(report.exteriorBackPlanes == 3);
+    REQUIRE(report.interiorSplit.has_value());
+    CHECK(report.interiorSplit->insideOpenings == std::vector<std::string>{"o2"});
+    CHECK(report.interiorSplit->splitObjects == 2);
+    REQUIRE_FALSE(report.fileOutputs.empty());
+    CHECK(report.fileOutputs[0].meshes[0].zone == "outside");
+    CHECK(sentParams(f)["shaping"]["exterior_only"] == true);
+    CHECK(sentParams(f)["shaping"]["split_interior"] == true);
+    CHECK_FALSE(fs::exists(f.exportDir() / ".staging"));
+
+    const nlohmann::json written = nlohmann::json::parse(readTextFile(report.reportFile));
+    INFO(schemaProblem("export-report.schema.json", written));
+    CHECK(schemaProblem("export-report.schema.json", written).empty());
+    CHECK(written["exterior"]["file"] == pathToUtf8(report.exteriorFile));
+    CHECK(written["exterior"]["back_planes"] == 3);
+    CHECK(written["interior_split"]["split_objects"] == 2);
+    CHECK(written["outputs"]["files"][0]["meshes"][0]["zone"] == "outside");
+    const ExportReport read = readExportReport(f.projectFolder).report;
+    CHECK(read.exteriorFile == report.exteriorFile);
+    CHECK(read.exteriorData == report.exteriorData);
+    CHECK(read.exteriorTriangles == 90);
+    REQUIRE(read.interiorSplit.has_value());
+    CHECK(read.interiorSplit->insideOpenings == report.interiorSplit->insideOpenings);
+    CHECK(read.fileOutputs[0].meshes[0].zone == "outside");
+
+    // An export without either switch sends neither key and removes the files of the one before.
+    f.request.settings.shaping.exteriorOnly = false;
+    f.request.settings.shaping.splitInterior = false;
+    const ExportReport again = runExport(f.request);
+    requireOk(again.status);
+    CHECK(again.exteriorFile.empty());
+    CHECK_FALSE(again.interiorSplit.has_value());
+    CHECK_FALSE(fs::exists(f.exportDir() / "Square_Exterior.fbx"));
+    CHECK_FALSE(fs::exists(f.exportDir() / "Square_exterior.json"));
+    CHECK_FALSE(sentParams(f)["shaping"].contains("exterior_only"));
+    CHECK_FALSE(sentParams(f)["shaping"].contains("split_interior"));
+}
+
 TEST_CASE("a project without a quality target sends full size caps and no target switches", "[core][export][quality][run]")
 {
     MaterialsExportFixture f("quality-full");

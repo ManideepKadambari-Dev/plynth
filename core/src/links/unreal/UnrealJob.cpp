@@ -1,6 +1,7 @@
 #include "plynth/core/UnrealLink.h"
 
 #include "plynth/core/EngineLibrary.h"
+#include "plynth/core/EngineSync.h"
 #include "plynth/core/Exporter.h"
 #include "plynth/core/Kit.h"
 #include "plynth/core/ProjectFiles.h"
@@ -121,6 +122,33 @@ std::vector<std::string> kitPieces(const fs::path& layoutFile)
     return out;
 }
 
+// The job's mesh entry of the outside only version (issue 256), from the data file the worker wrote beside its file; null
+// when the export wrote none or its data cannot be read. Its group is "exterior".
+Json exteriorEntry(const ExportReport& exported, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
+{
+    if (exported.exteriorFile.empty() || exported.exteriorData.empty()) return Json(nullptr);
+    const std::string file = pathToUtf8(exported.exteriorFile.filename());
+    const std::string stem = pathToUtf8(exported.exteriorFile.stem());
+    if (lowered(pathToUtf8(exported.exteriorFile.extension())) != ".fbx" || !isAssetName(stem)) return Json(nullptr);
+    std::ifstream in(exported.exteriorData, std::ios::binary);
+    if (!in) return Json(nullptr);
+    const Json data = Json::parse(in, nullptr, false);
+    if (data.is_discarded() || !data.is_object() || !data.contains("meshes") || !data["meshes"].is_array()) return Json(nullptr);
+    if (!takenActors.insert(lowered(stem)).second) return Json(nullptr);
+    Json assets = Json::array();
+    for (const Json& mesh : data["meshes"]) {
+        if (!mesh.is_object() || !mesh.contains("name") || !mesh["name"].is_string()) continue;
+        const std::string name = mesh["name"].get<std::string>();
+        if (!isAssetName(name)) continue;
+        const std::string asset = assetName(name);
+        if (!takenAssets.insert(lowered(asset)).second) continue;
+        const bool translucent = mesh.contains("translucent") && mesh["translucent"].is_boolean() && mesh["translucent"].get<bool>();
+        assets.push_back(Json{{"asset", asset}, {"translucent", translucent}});
+    }
+    if (assets.empty()) return Json(nullptr);
+    return Json{{"group", "exterior"}, {"file", file}, {"actor", assetName(stem)}, {"assets", std::move(assets)}};
+}
+
 // The file name of an output inside the source folder, when it is there and has a plain name. Empty otherwise.
 std::string fileInside(const fs::path& file, const fs::path& folder)
 {
@@ -161,6 +189,18 @@ fs::path unrealScriptsFolder()
     }
 #endif
     return {};
+}
+
+// The name of a route in the job.
+std::string_view unrealRouteName(UnrealRoute route)
+{
+    return route == UnrealRoute::LevelInstance ? "level_instance" : "blueprint";
+}
+
+// The Blueprint's asset name for a building.
+std::string unrealBlueprintName(std::string_view building)
+{
+    return std::string(kUnrealBlueprintPrefix) + std::string(building);
 }
 
 // Gives the building's folder name in Content/Plynth.
@@ -221,6 +261,30 @@ Json partsJob(const EngineDelivery& delivery, const fs::path& source, std::set<s
 }
 
 // Makes the job file the script in the editor reads.
+// The job's "looks" (issues 245, 253 and 257) from the link's options, or null when every one of them is at its
+// default, so a job without them stays as it was.
+Json unrealLooksJson(const EngineLinkOptions& options)
+{
+    const bool varied = options.variation != EngineVariation{};
+    const bool farGlass = options.farGlassDistance > 0.0;
+    if (!varied && options.copyVariations.empty() && !options.bakeWear && !farGlass && !options.fakeInteriors) return nullptr;
+    Json copies = Json::array();
+    for (const auto& [label, variation] : options.copyVariations) {
+        Json entry = Json::object();
+        entry["label"] = label;
+        const Json values = engineVariationToJson(variation);
+        for (const auto& item : values.items()) entry[item.key()] = item.value();
+        copies.push_back(std::move(entry));
+    }
+    Json looks = Json::object();
+    looks["variation"] = varied ? engineVariationToJson(options.variation) : Json(nullptr);
+    looks["copies"] = std::move(copies);
+    looks["shape_wear"] = options.bakeWear;
+    looks["far_glass"] = farGlass ? Json{{"distance", options.farGlassDistance}} : Json(nullptr);
+    looks["fake_interiors"] = options.fakeInteriors;
+    return looks;
+}
+
 Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks, const fs::path& resultFile)
 {
     const std::string building = unrealBuildingName(delivery.project.settings.name);
@@ -232,6 +296,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     Json job = Json::object();
     job["format"] = std::string(kUnrealJobFormat);
     job["version"] = kUnrealJobVersion;
+    job["action"] = std::string(engineActionName(delivery.action));
     job["job_id"] = delivery.jobId;
     job["plynth_version"] = std::string(version());
     job["building"] = building;
@@ -239,12 +304,26 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     job["content_path"] = std::string(kUnrealContentRoot) + "/" + building;
     job["source_folder"] = folderText(source);
     job["pack_materials"] = pack;
-    job["grouped"] = delivery.grouped;
-    job["send"] = std::string(engineSendPartName(delivery.part));
+    job["send"] = Json{{"shell", delivery.send.shell}, {"openings", delivery.send.openings}, {"props", delivery.send.props}};
+    const auto classOrNull = [](const std::string& path) { return path.empty() ? Json(nullptr) : Json(path); };
+    job["blueprint"] = Json{{"name", unrealBlueprintName(building)},
+                            {"route", std::string(unrealRouteName(kUnrealRoute))},
+                            {"upgrade_old", true},
+                            {"classes", Json{{"door", classOrNull(delivery.options.doorClass)},
+                                             {"window", classOrNull(delivery.options.windowClass)},
+                                             {"light", classOrNull(delivery.options.lightClass)}}},
+                            {"type", classOrNull(delivery.options.buildingType)}};
+    {
+        const std::string assembly = fileInside(exported.assemblyFile, source);
+        job["assembly_file"] = assembly.empty() ? Json(nullptr) : Json(assembly);
+    }
+    job["world"] = Json{{"spatially_loaded", delivery.options.spatiallyLoaded},
+                        {"hlod_layer", classOrNull(delivery.options.hlodLayer)}};
 
     std::set<std::string> takenAssets;
     std::set<std::string> takenActors;
     job["meshes"] = meshList(exported, source, false, takenAssets, takenActors);
+    if (Json exterior = exteriorEntry(exported, takenAssets, takenActors); !exterior.is_null()) job["meshes"].push_back(std::move(exterior));
 
     Json instances = nullptr;
     {
@@ -258,8 +337,12 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
 
     Json kit = nullptr;
     if (exported.kit.written) {
+        kit = Json{{"content_path", std::string(kUnrealKitContentPath)}};
         const std::string file = fileInside(exported.kit.file, source);
-        if (!file.empty()) kit = Json{{"file", file}, {"pieces", kitPieces(exported.kit.layoutFile)}};
+        if (!file.empty()) {
+            kit["file"] = file;
+            kit["pieces"] = kitPieces(exported.kit.layoutFile);
+        }
     }
     job["kit"] = std::move(kit);
 
@@ -296,14 +379,44 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
                               {"collision", target->collision},
                               {"extras", target->extras}};
     }
+    // Issues 249 and 124: the pictures to import with mipmaps and streaming, and the far version of the building. Written
+    // only when the export made them, so a job without them is as before.
+    Json choices = Json::object();
+    if (exported.budget.budget.partTextures.streaming) {
+        Json files = Json::array();
+        for (const ExportTextureOutput& texture : exported.budget.textures) {
+            if (!texture.partKind.empty()) files.push_back(texture.file);
+        }
+        if (!files.empty()) choices["streaming_textures"] = std::move(files);
+    }
+    if (exported.budget.farOutput) {
+        const ExportFarOutput& farOut = *exported.budget.farOutput;
+        const std::string file = fileInside(source / pathFromUtf8(farOut.file), source);
+        std::error_code farFound;
+        if (!file.empty() && fs::is_regular_file(source / pathFromUtf8(file), farFound)) {
+            choices["far_proxy"] = Json{{"file", file},
+                                        {"texture", farOut.texture},
+                                        {"triangles", farOut.triangles},
+                                        {"distance", farOut.distance}};
+        }
+    }
+    if (!choices.empty()) job["export_choices"] = std::move(choices);
+    if (Json looks = unrealLooksJson(delivery.options); !looks.is_null()) job["looks"] = std::move(looks);
     if (!delivery.reuse) job["reuse"] = false;
+    job["changed"] = changesToJson(delivery.changes);
+    // Issue 242: a remove job names no building files; it only says whether the content folder goes too.
+    if (delivery.action == EngineAction::Remove) {
+        job.erase("meshes");
+        job["remove"] = Json{{"folder", delivery.removeFolder}};
+    }
 
     if (checks.enabled) {
         Json bounds = nullptr;
         if (checks.expectedBounds) bounds = Json{{"min", xyz(checks.expectedBounds->min)}, {"max", xyz(checks.expectedBounds->max)}};
         job["checks"] = Json{{"expected_bounds", std::move(bounds)},
                              {"screenshot", checks.screenshot.empty() ? Json(nullptr) : Json(pathToUtf8(fs::absolute(checks.screenshot)))},
-                             {"swap_probe", checks.swapProbe.empty() ? Json(nullptr) : Json(checks.swapProbe)}};
+                             {"swap_probe", checks.swapProbe.empty() ? Json(nullptr) : Json(checks.swapProbe)},
+                             {"perf", checks.perfSeconds > 0 ? Json{{"seconds", checks.perfSeconds}} : Json(nullptr)}};
     } else {
         job["checks"] = nullptr;
     }
@@ -338,7 +451,8 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
         };
 
         if (text(json, "format", "") != kUnrealResultFormat) throw std::string("/format");
-        if (member(json, "version", "") != kUnrealResultVersion) throw std::string("/version");
+        const Json& resultVersion = member(json, "version", "");
+        if (resultVersion != kUnrealResultVersion && resultVersion != 1) throw std::string("/version");
         if (text(json, "job_id", "") != jobId) throw std::string("/job_id");
         const Json& ok = member(json, "ok", "");
         if (!ok.is_boolean()) throw std::string("/ok");
@@ -378,6 +492,43 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
             const Json& placed = json["instances"];
             if (!placed.is_number_integer() || placed.get<long long>() < 0) throw std::string("/instances");
             result.instances = static_cast<int>(placed.get<long long>());
+        }
+        if (json.contains("shader_permutations")) {
+            const Json& used = json["shader_permutations"];
+            if (!used.is_number_integer() || used.get<long long>() < 0) throw std::string("/shader_permutations");
+            result.shaderPermutations = static_cast<int>(used.get<long long>());
+        }
+        if (json.contains("blueprint")) result.blueprint = text(json, "blueprint", "");
+        for (const auto& [key, field] : {std::pair<const char*, int*>{"components_added", &result.componentsAdded},
+                                         std::pair<const char*, int*>{"components_changed", &result.componentsChanged},
+                                         std::pair<const char*, int*>{"components_removed", &result.componentsRemoved}}) {
+            if (!json.contains(key)) continue;
+            if (!json[key].is_number_integer() || json[key].get<long long>() < 0) throw std::string("/") + key;
+            *field = static_cast<int>(json[key].get<long long>());
+        }
+        if (json.contains("old_actors_elsewhere")) {
+            for (const Json& level : array(json, "old_actors_elsewhere", "")) {
+                if (!level.is_string()) throw std::string("/old_actors_elsewhere");
+                result.oldActorsElsewhere.push_back(level.get<std::string>());
+            }
+        }
+        if (json.contains("used_elsewhere")) {
+            for (const Json& user : array(json, "used_elsewhere", "")) {
+                if (!user.is_string()) throw std::string("/used_elsewhere");
+                result.usedElsewhere.push_back(user.get<std::string>());
+            }
+        }
+        if (json.contains("removed")) {
+            if (!json["removed"].is_boolean()) throw std::string("/removed");
+            result.removed = json["removed"].get<bool>();
+        }
+        if (json.contains("perf") && !json["perf"].is_null()) {
+            const Json& perf = json["perf"];
+            if (!perf.is_object() || !perf.contains("frame_ms") || !perf["frame_ms"].is_number() || !perf.contains("memory_mb") ||
+                !perf["memory_mb"].is_number()) {
+                throw std::string("/perf");
+            }
+            result.perf = UnrealResult::Perf{perf["frame_ms"].get<double>(), perf["memory_mb"].get<double>()};
         }
         const Json& checks = array(json, "checks", "");
         for (std::size_t i = 0; i < checks.size(); ++i) {

@@ -15,20 +15,21 @@ class RegistryTests(unittest.TestCase):
         discover(steps)
         discover(checks)
         names = [entry.name for entry in STEPS.ordered()]
-        planned = ["ownership", "materials_file", "folders", "swap_probe", "meshes", "parts", "lods", "lightmaps", "kit",
+        planned = ["ownership", "materials_file", "folders", "swap_probe", "meshes", "parts", "lods", "lightmaps", "far_proxy", "kit",
                    "openings", "library_textures", "textures", "library_meshes", "master", "instances", "library_instances",
-                   "old_parents", "slots", "openings_blueprint",
-                   "data_files", "starter_level", "level", "openings_actors", "placements",
-                   "spot_lights", "strip_lights", "part_slots", "cleanup", "save"]
+                   "old_parents", "slots", "assembly", "piece_blueprints", "classes", "looks", "shader_budget",
+                   "data_files", "starter_level", "upgrade", "blueprint", "copy_looks", "exterior_blueprint", "world", "cleanup", "save"]
         self.assertEqual(names, planned)
         ids = [entry.id for entry in CHECKS.ordered()]
         self.assertIn("library", ids)
         self.assertIn("user_slots", ids)
         self.assertLess(ids.index("master"), ids.index("material_slots"))
+        self.assertLess(ids.index("master"), ids.index("shader_budget"))
         self.assertIn("nanite", ids)
         self.assertIn("placements", ids)
         self.assertIn("strip_lights", ids)
         self.assertIn("spot_lights", ids)
+        self.assertIn("exterior", ids)
 
 
 if __name__ == "__main__":

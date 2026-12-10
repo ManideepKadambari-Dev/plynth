@@ -129,6 +129,7 @@ void WallFaceView::paintEvent(QPaintEvent*)
     painter.setRenderHint(QPainter::Antialiasing, true);
     paintFace(painter);
     paintCladding(painter);
+    paintDecals(painter);
     paintOpenings(painter);
     paintItems(painter);
     paintCentreLine(painter);
@@ -187,6 +188,36 @@ void WallFaceView::paintFace(QPainter& painter)
     const QPointF floorRight = toView(data_.length, 0.0);
     painter.drawLine(QPointF(std::min(floorLeft.x(), floorRight.x()) - t.gapTight(), floorLeft.y()),
                      QPointF(std::max(floorLeft.x(), floorRight.x()) + t.gapTight(), floorLeft.y()));
+}
+
+// Paints the decals of the face shown as dashed, turned boxes with their names.
+void WallFaceView::paintDecals(QPainter& painter)
+{
+    const Theme& t = Theme::instance();
+    const QFont nameFont = t.font(TextRole::Small);
+    const QPointF unit = toView(1.0, 0.0) - toView(0.0, 0.0);
+    const double scale = std::hypot(unit.x(), unit.y());
+    QColor fill = t.sheetInk();
+    fill.setAlpha(60);
+    for (const WallViewDecal& decal : data_.decals) {
+        const QPointF centre = toView(decal.along, decal.z);
+        const double angle = decal.rotation * 3.14159265358979323846 / 180.0;
+        const double c = std::cos(angle);
+        const double s = std::sin(angle);
+        QPolygonF shape;
+        for (const QPointF corner : {QPointF(-1, -1), QPointF(1, -1), QPointF(1, 1), QPointF(-1, 1)}) {
+            const double x = corner.x() * decal.width / 2.0;
+            const double y = corner.y() * decal.height / 2.0;
+            shape << centre + QPointF((x * c - y * s) * scale, -(x * s + y * c) * scale);
+        }
+        QPen pen(t.sheetInk(), 1.0);
+        pen.setDashPattern({3.0, 3.0});
+        painter.setPen(pen);
+        painter.setBrush(fill);
+        painter.drawPolygon(shape);
+        painter.setFont(nameFont);
+        painter.drawText(QRectF(centre.x() - 80.0, centre.y() - 10.0, 160.0, 20.0), Qt::AlignCenter, decal.name);
+    }
 }
 
 // Paints the cladding zones of the face shown: a hatched box with an ink outline and the material's name when it

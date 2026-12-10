@@ -16,7 +16,7 @@ class QSpinBox;
 
 namespace plynth::app {
 
-// The "Game budget" section of the Export details: the project's quality target and the five numbers of its budget.
+// The "Game budget" section of the Export details: the project's quality target and the numbers of its budget, five that always apply and four limits that are off until set.
 // A change that core accepts is announced with budgetEdited, a target picked with qualityTargetPicked; the window
 // runs it as a command and shows the project's budget again.
 class ExportBudgetGroup : public QWidget {
@@ -47,6 +47,10 @@ private:
     QComboBox* smallTextureSize_ = nullptr;
     QSpinBox* buildingTriangles_ = nullptr;
     QSpinBox* itemTriangles_ = nullptr;
+    QSpinBox* drawCalls_ = nullptr;
+    QSpinBox* textureMemory_ = nullptr;
+    QSpinBox* lights_ = nullptr;
+    QSpinBox* shadowLights_ = nullptr;
     QPushButton* reset_ = nullptr;
     QLabel* problem_ = nullptr;
 };

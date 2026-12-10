@@ -7,12 +7,14 @@
 #include "plynth/core/Build.h"
 #include "plynth/core/BuildJob.h"
 #include "plynth/core/BuildPartial.h"
+#include "plynth/core/ExportAssembly.h"
 #include "plynth/core/ExportBudgetReport.h"
 #include "plynth/core/ExportFormat.h"
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/GameplayData.h"
 #include "plynth/core/JobProgress.h"
 #include "plynth/core/PathLength.h"
+#include "plynth/core/catalog/AssetCatalog.h"
 #include "plynth/core/catalog/LicensedItems.h"
 #include "plynth/core/catalog/MaterialCatalog.h"
 #include "plynth/core/ProjectFiles.h"
@@ -269,8 +271,8 @@ long long exportedBytes(const ExportReport& report, const fs::path& exportDir)
     std::error_code ec;
     std::set<fs::path> files(report.files.begin(), report.files.end());
     for (const fs::path& file : {report.kit.file, report.kit.layoutFile, report.materialsFile, report.instancesFile,
-                                 report.instancesData, report.partsData, report.gameplay.file, report.licenses.jsonFile,
-                                 report.licenses.textFile}) {
+                                 report.instancesData, report.partsData, report.assemblyFile, report.exteriorFile, report.exteriorData,
+                                 report.gameplay.file, report.licenses.jsonFile, report.licenses.textFile}) {
         if (!file.empty()) files.insert(file);
     }
     std::error_code exportWalk;
@@ -435,6 +437,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.kit.pieces = previous.report.kit.pieces;
                 report.kit.placements = previous.report.kit.placements;
                 report.kit.triangles = previous.report.kit.triangles;
+                report.kit.replacesWalls = previous.report.kit.replacesWalls;
                 report.partSlots = previous.report.partSlots;
                 report.lightmapMeshes = previous.report.lightmapMeshes;
                 report.lodMeshes = previous.report.lodMeshes;
@@ -443,6 +446,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 report.instancesFile = previous.report.instancesFile;
                 report.instancesData = previous.report.instancesData;
                 report.partsData = previous.report.partsData;
+                report.assemblyFile = previous.report.assemblyFile;
+                report.exteriorFile = previous.report.exteriorFile;
+                report.exteriorData = previous.report.exteriorData;
+                report.exteriorTriangles = previous.report.exteriorTriangles;
+                report.exteriorBackPlanes = previous.report.exteriorBackPlanes;
+                report.interiorSplit = previous.report.interiorSplit;
                 report.partsPlacements = previous.report.partsPlacements;
                 report.partsAssets = previous.report.partsAssets;
             }
@@ -517,7 +526,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             if (bad != plan.problems.end()) {
                 report.kit.skipped = "The kit was left out because opening " + bad->object + " cannot be built. " + bad->message;
             } else {
-                kit = modularKit(boundsSource, plan);
+                kit = modularKit(boundsSource, plan, KitKinds{true, true});
                 kitInJob = !kit.pieces.empty();
                 if (!kitInJob) report.kit.skipped = "The plan has no walls, so there is no kit to make.";
             }
@@ -526,10 +535,32 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // One material slot per part, named from the plan that was built and the objects of build/materials.json.
     std::vector<PartSlot> parts;
     if (builtPlan && materials.status.ok()) parts = partSlots(builtPlan->plan, builtMaterials, materials.objects);
+    // The lights of the building with the rooms that hold them: the gameplay file's data, and the light budget's plan
+    // (issue 252). Worked out once, only when one of them needs it.
+    std::optional<GameplayData> gameplayCache;
+    const auto lightsAndRooms = [&]() -> const GameplayData& {
+        if (!gameplayCache) {
+            Project built = request.project;
+            built.plan = review.plan;
+            // The asset catalog gives the lights of lamp assets their place in the gameplay data.
+            std::unique_ptr<AssetCatalog> assetCatalog;
+            if (request.library) {
+                Status assetsOpened;
+                assetCatalog = AssetCatalog::open(*request.library, assetsOpened);
+            }
+            const BuildPlan geometry = makeBuildPlan(built, assetCatalog ? buildAssetSourceFor(*assetCatalog) : BuildAssetSource{});
+            std::vector<GameplayLight> lights = planLights(built.plan);
+            for (GameplayLight& strip : planStripLights(built.plan, geometry.stripLights)) lights.push_back(std::move(strip));
+            for (GameplayLight& spot : planSpotLights(built.plan, geometry.spotLights)) lights.push_back(std::move(spot));
+            gameplayCache = gameplayData(request.project.settings.name, built.plan, geometry.floors, lights);
+        }
+        return *gameplayCache;
+    };
     ExportSettings settings = request.settings;
     settings.format = report.format;
     settings.embedTextures = embedTextures;
     settings.budget = request.project.settings.budget;
+    if (settings.budget.lightBudget.enabled) settings.lights = planLightBudget(lightsAndRooms(), settings.budget.lightBudget);
     applyProjectQualityTarget(settings.shaping, request.project.settings);
     const std::vector<std::string> translucentSlots = translucentSlotNames(builtMaterials, parts, request.library);
     Json job = makeExportJob(boundsSource, groups, builtMaterials, buildState, settings, request.projectFolder, staging,
@@ -619,6 +650,17 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     applyLookSettings(materialSet, request.project.settings.look);
     report.budget = measureExportBudget(settings.budget, out, &materialSet);
     report.budget.target = request.project.settings.qualityTarget;
+    report.budget.lightBudget = lightBudgetOutcome(settings.lights);
+    std::vector<PerformanceKitPlacement> kitPlaced;
+    if (kitInJob && out.kit) {
+        std::map<std::string, std::string> pieceMesh;
+        for (const KitPiece& piece : kit.pieces) pieceMesh[piece.id] = piece.mesh;
+        for (const KitPlacement& placement : kit.placements) {
+            const auto it = pieceMesh.find(placement.piece);
+            if (it != pieceMesh.end()) kitPlaced.push_back({it->second, placement.floor});
+        }
+    }
+    report.budget.performance = measurePerformance(out, &materialSet, performanceFloorNames(builtPlan ? builtPlan->plan : request.project.plan), kitPlaced);
     report.checks.push_back(budgetCheck(report.budget, settings.shaping));
 
     std::vector<std::string> failed;
@@ -637,7 +679,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         finish(true);
         return report;
     }
-    if (!out.written || out.files.empty()) {
+    // A building made only of what the kit covers has no group file left; the kit file is then the output.
+    const bool kitOnly = out.files.empty() && out.kit.has_value() && kitInJob;
+    if ((!out.written || out.files.empty()) && !kitOnly) {
         report.status = fail(ErrorCode::BlenderFailed, "Blender did not write the export files.\nThe log is in " + pathToUtf8(report.logFile));
         finish(true);
         return report;
@@ -718,6 +762,17 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
 
+    // The outside only version comes in a file and a data file of its own.
+    if (out.exterior) {
+        for (const std::string& name : {out.exterior->file, out.exterior->data}) {
+            if (!fs::is_regular_file(staging / pathFromUtf8(name), ec)) {
+                report.status = fail(ErrorCode::BlenderFailed, "Blender did not write " + name + ".\nThe log is in " + pathToUtf8(report.logFile));
+                finish(true);
+                return report;
+            }
+        }
+    }
+
     removeExportPrints(exportDir);
     // The last good export goes only now: the files its report lists, then the old textures. Only names inside
     // the export folder are touched.
@@ -727,9 +782,11 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
         for (const fs::path& old : {previous.report.kit.file, previous.report.kit.layoutFile, previous.report.materialsFile,
-                                    previous.report.instancesFile, previous.report.instancesData, previous.report.partsData}) {
+                                    previous.report.instancesFile, previous.report.instancesData, previous.report.partsData,
+                                    previous.report.assemblyFile, previous.report.exteriorFile, previous.report.exteriorData}) {
             if (!old.filename().empty()) fs::remove(exportDir / old.filename(), ec);
         }
+        if (previous.report.budget.farOutput) fs::remove(exportDir / pathFromUtf8(previous.report.budget.farOutput->file).filename(), ec);
     }
     // The moving pieces of an earlier export go too, even when this one has none, so the engine never reads old ones.
     std::error_code exportWalk;
@@ -762,7 +819,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     std::vector<std::string> engineFiles;
     if (instancesWritten) engineFiles.insert(engineFiles.end(), {out.instances->file, instancesDataName});
     if (out.openings) engineFiles.insert(engineFiles.end(), {out.openings->file, out.openings->data});
+    if (out.exterior) engineFiles.insert(engineFiles.end(), {out.exterior->file, out.exterior->data});
     if (out.parts) engineFiles.push_back(out.parts->file);
+    if (out.farOutput) engineFiles.push_back(out.farOutput->file);
     if (!engineFiles.empty()) {
         for (const std::string& name : engineFiles) {
             const fs::path target = exportDir / pathFromUtf8(name);
@@ -793,25 +852,26 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.partsData = out.parts ? exportDir / pathFromUtf8(out.parts->file) : fs::path();
     report.partsPlacements = out.parts ? out.parts->placements : 0;
     report.partsAssets = out.parts ? out.parts->assets : std::vector<ExportPartsAsset>();
+    report.exteriorFile = out.exterior ? exportDir / pathFromUtf8(out.exterior->file) : fs::path();
+    report.exteriorData = out.exterior ? exportDir / pathFromUtf8(out.exterior->data) : fs::path();
+    report.exteriorTriangles = out.exterior ? out.exterior->triangles : 0;
+    report.exteriorBackPlanes = out.exterior ? out.exterior->backPlanes : 0;
+    report.interiorSplit = out.interiorSplit;
     report.kit.written = kitWritten;
     report.kit.file = kitWritten ? exportDir / pathFromUtf8(out.kit->file) : fs::path();
     report.kit.layoutFile = kitWritten ? exportDir / pathFromUtf8(layoutName) : fs::path();
     report.kit.pieces = kitWritten ? static_cast<int>(kit.pieces.size()) : 0;
     report.kit.placements = kitWritten ? static_cast<int>(kit.placements.size()) : 0;
     report.kit.triangles = kitWritten ? out.kit->triangles : 0;
+    // The worker left the covered kinds out of the group files, so the assembly places the kit in their place.
+    report.kit.replacesWalls = kitWritten && std::find(out.kit->covers.begin(), out.kit->covers.end(), "walls") != out.kit->covers.end();
 
     // The gameplay data is written by core from the plan the build used.
     report.gameplay.enabled = unreal && request.gameplay;
     const fs::path gameplayFile = exportDir / pathFromUtf8(kitStem + std::string(kGameplayFileSuffix));
     if (report.gameplay.enabled) {
-        Project built = request.project;
-        built.plan = review.plan;
-        const BuildPlan geometry = makeBuildPlan(built, {});
-        std::vector<GameplayLight> lights = planLights(built.plan);
-        for (GameplayLight& strip : planStripLights(built.plan, geometry.stripLights)) lights.push_back(std::move(strip));
-        for (GameplayLight& spot : planSpotLights(built.plan, geometry.spotLights)) lights.push_back(std::move(spot));
-        const GameplayData data = gameplayData(request.project.settings.name, built.plan, geometry.floors, lights);
-        const std::string text = gameplayToJson(data).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+        const GameplayData& data = lightsAndRooms();
+        const std::string text = gameplayToJson(data, settings.lights.enabled ? &settings.lights : nullptr).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
         if (const Status written = fileio::writeAtomic(gameplayFile, text); !written.ok()) {
             report.status = written;
             finish(true);
@@ -858,6 +918,28 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     } else {
         fs::remove(licensesJson, ec);
         fs::remove(licensesText, ec);
+    }
+    // The assembly says how the building is put together from the meshes just written. The Unreal link reads it.
+    const fs::path assemblyFile = exportDir / pathFromUtf8(kitStem + std::string(kExportAssemblySuffix));
+    if (unreal) {
+        report.texturesFolder = textures;
+        Project built = request.project;
+        built.plan = review.plan;
+        std::unique_ptr<AssetCatalog> lampCatalog;
+        if (request.library) {
+            Status lampsOpened;
+            lampCatalog = AssetCatalog::open(*request.library, lampsOpened);
+        }
+        ExportAssembly assembly = makeExportAssembly(report, kitWritten ? &kit : nullptr, built,
+                                                     lampCatalog ? buildAssetSourceFor(*lampCatalog) : BuildAssetSource{});
+        if (const Status written = writeExportAssembly(assemblyFile, assembly); !written.ok()) {
+            report.status = written;
+            finish(true);
+            return report;
+        }
+        report.assemblyFile = assemblyFile;
+    } else {
+        fs::remove(assemblyFile, ec);
     }
     report.exported = true;
     report.texturesFolder = textures;
@@ -919,10 +1001,15 @@ Json exportReportToJson(const ExportReport& report)
         if (!f.meshes.empty()) {
             Json meshes = Json::array();
             for (const ExportMeshOutput& mesh : f.meshes) {
-                meshes.push_back(Json{{"name", mesh.name},
-                                      {"slots", mesh.slotCount},
-                                      {"triangles", mesh.triangles},
-                                      {"translucent", mesh.translucent}});
+                Json entry = Json{{"name", mesh.name},
+                                  {"slots", mesh.slotCount},
+                                  {"triangles", mesh.triangles},
+                                  {"translucent", mesh.translucent}};
+                if (!mesh.hash.empty()) entry["hash"] = mesh.hash;
+                if (!mesh.slotNames.empty()) entry["slot_names"] = mesh.slotNames;
+                if (!mesh.collision.empty()) entry["collision"] = mesh.collision;
+                if (!mesh.zone.empty()) entry["zone"] = mesh.zone;
+                meshes.push_back(std::move(entry));
             }
             entry["meshes"] = std::move(meshes);
         }
@@ -1001,6 +1088,17 @@ Json exportReportToJson(const ExportReport& report)
     json["budget"] = exportBudgetToJson(report.budget);
     json["instances_file"] = pathOrNull(report.instancesFile);
     json["instances_data"] = pathOrNull(report.instancesData);
+    if (!report.assemblyFile.empty()) json["assembly_file"] = pathToUtf8(report.assemblyFile);
+    if (!report.exteriorFile.empty()) {
+        json["exterior"] = Json{{"file", pathToUtf8(report.exteriorFile)}, {"data", pathToUtf8(report.exteriorData)},
+                                {"triangles", report.exteriorTriangles}, {"back_planes", report.exteriorBackPlanes}};
+    }
+    if (report.interiorSplit) {
+        json["interior_split"] = Json{{"inside_triangles", report.interiorSplit->insideTriangles},
+                                      {"outside_triangles", report.interiorSplit->outsideTriangles},
+                                      {"split_objects", report.interiorSplit->splitObjects},
+                                      {"inside_openings", report.interiorSplit->insideOpenings}};
+    }
     if (!report.partsData.empty()) {
         Json assets = Json::array();
         for (const ExportPartsAsset& a : report.partsAssets) {
@@ -1142,6 +1240,16 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
                     mesh.slotCount = static_cast<int>(whole(meshes[k], "slots", at));
                     mesh.triangles = whole(meshes[k], "triangles", at);
                     mesh.translucent = flag(meshes[k], "translucent", at);
+                    if (meshes[k].contains("hash")) mesh.hash = text(meshes[k], "hash", at);
+                    if (meshes[k].contains("slot_names")) {
+                        const Json& names = array(meshes[k], "slot_names", at);
+                        for (const Json& name : names) {
+                            if (!name.is_string()) throw std::string(at + "/slot_names");
+                            mesh.slotNames.push_back(name.get<std::string>());
+                        }
+                    }
+                    if (meshes[k].contains("collision")) mesh.collision = text(meshes[k], "collision", at);
+                    if (meshes[k].contains("zone")) mesh.zone = text(meshes[k], "zone", at);
                     f.meshes.push_back(std::move(mesh));
                 }
             }
@@ -1265,6 +1373,31 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
         if (json.contains("instances_data")) {
             const std::string path = optionalText(json, "instances_data", "");
             if (!path.empty()) report.instancesData = pathFromUtf8(path);
+        }
+        if (json.contains("assembly_file")) {
+            const std::string path = optionalText(json, "assembly_file", "");
+            if (!path.empty()) report.assemblyFile = pathFromUtf8(path);
+        }
+        if (json.contains("exterior") && json["exterior"].is_object()) {
+            const Json& exterior = json["exterior"];
+            const std::string path = text(exterior, "file", "/exterior");
+            if (!path.empty()) report.exteriorFile = pathFromUtf8(path);
+            const std::string data = text(exterior, "data", "/exterior");
+            if (!data.empty()) report.exteriorData = pathFromUtf8(data);
+            report.exteriorTriangles = whole(exterior, "triangles", "/exterior");
+            report.exteriorBackPlanes = whole(exterior, "back_planes", "/exterior");
+        }
+        if (json.contains("interior_split") && json["interior_split"].is_object()) {
+            const Json& split = json["interior_split"];
+            ExportInteriorSplit found;
+            found.insideTriangles = whole(split, "inside_triangles", "/interior_split");
+            found.outsideTriangles = whole(split, "outside_triangles", "/interior_split");
+            found.splitObjects = whole(split, "split_objects", "/interior_split");
+            for (const Json& id : array(split, "inside_openings", "/interior_split")) {
+                if (!id.is_string()) throw std::string("/interior_split/inside_openings");
+                found.insideOpenings.push_back(id.get<std::string>());
+            }
+            report.interiorSplit = std::move(found);
         }
         if (json.contains("parts") && json["parts"].is_object()) {
             const Json& parts = json["parts"];

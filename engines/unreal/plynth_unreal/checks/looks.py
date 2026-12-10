@@ -1,0 +1,92 @@
+import unreal
+
+from .. import components, looks, ue
+from .. import blueprint_plan as bp
+from ..registry import check
+from ..steps import blueprint as steps
+from . import blueprint as blueprint_check
+
+CLOSE = 1e-3
+
+
+# True when two lists of numbers are the same within CLOSE.
+def same(found, wanted):
+    return len(found) == len(wanted) and all(abs(float(a) - float(b)) < CLOSE for a, b in zip(found, wanted))
+
+
+# Returns the problems of the Blueprint's templates against the planned looks: custom data and draw distances.
+def template_problems(ctx, found):
+    problems = []
+    for item in ctx.components:
+        if item["kind"] not in looks.MESH_KINDS or item["group"] not in ctx.groups:
+            continue
+        template = found.get(item["name"])
+        if template is None:
+            continue
+        values = item["values"]
+        wanted = values.get("custom_data") or []
+        if not same(components.custom_data_of(template), wanted):
+            problems.append("%s has the custom data %s, not %s" % (item["name"], components.custom_data_of(template),
+                                                                  wanted))
+        near, far = float(values.get("min_distance") or 0.0), float(values.get("max_distance") or 0.0)
+        if item["kind"] == "instanced":
+            shown = (ue.try_get(template, "instance_start_cull_distance", 0), ue.try_get(template, "instance_end_cull_distance", 0))
+        else:
+            shown = (ue.try_get(template, "min_draw_distance", 0.0), ue.try_get(template, "ld_max_draw_distance", 0.0))
+        if not same([float(shown[0] or 0), float(shown[1] or 0)], [round(near), round(far)] if item["kind"] == "instanced"
+                    else [near, far]):
+            problems.append("%s shows from %s to %s cm, not %g to %g" % (item["name"], shown[0], shown[1], near, far))
+    return problems
+
+
+# Returns the problems of the interior windows: each interior instance has the switch on and the atlas set.
+def interior_problems(ctx):
+    problems = []
+    library = unreal.MaterialEditingLibrary
+    for key, instance in ctx.instances.items():
+        if looks.split_key(key)[1] != looks.INTERIOR:
+            continue
+        try:
+            on = library.get_material_instance_static_switch_parameter_value(instance, "UseInteriorMapping")
+            atlas = library.get_material_instance_texture_parameter_value(instance, "InteriorAtlas")
+        except Exception as error:
+            problems.append("%s could not be read: %s" % (instance.get_name(), error))
+            continue
+        if not on or atlas is None:
+            problems.append("%s does not show the room pictures" % instance.get_name())
+    return problems
+
+
+# Returns the problems of the placed copies the job gives their own variation.
+def copy_problems(ctx):
+    problems = []
+    placed = dict((actor.get_actor_label(), actor) for actor in steps.placed_copies(ctx))
+    for item in ctx.looks["copies"]:
+        actor = placed.get(item["label"])
+        if actor is None:
+            continue
+        for component in actor.get_components_by_class(unreal.PrimitiveComponent):
+            tags = [str(tag) for tag in ue.try_get(component, "component_tags", []) or []]
+            if bp.MADE_TAG in tags and not same(components.custom_data_of(component), item["custom_data"]):
+                problems.append("%s of %s has the custom data %s" % (component.get_name(), item["label"],
+                                                                     components.custom_data_of(component)))
+                break
+    return problems
+
+
+# Checks the looks of the send (issues 245, 253 and 257): every Plynth component holds the planned custom data and
+# draw distances, every far glass twin is there, every interior window shows the room pictures and every placed copy
+# the job names holds its own variation.
+@check("looks", 59)
+def run(ctx):
+    found = blueprint_check.built(ctx)
+    if found is None or getattr(ctx, "looks", None) is None:
+        return "pass", "Nothing of the looks to check."
+    problems = template_problems(ctx, found) + interior_problems(ctx) + copy_problems(ctx)
+    if problems:
+        return "fail", "; ".join(problems[:8]) + "."
+    twins = sum(1 for item in ctx.components if "min_distance" in item["values"])
+    varied = sum(1 for item in ctx.components if item["values"].get("custom_data"))
+    interiors = sum(1 for key in ctx.instances if looks.split_key(key)[1] == looks.INTERIOR)
+    return "pass", ("%d components carry a variation, %d far glass twins, %d interior window materials, %d placed "
+                    "copies with their own variation." % (varied, twins, interiors, len(ctx.looks["copies"])))

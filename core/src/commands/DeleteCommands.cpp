@@ -11,6 +11,7 @@
 #include "plynth/core/commands/RoomCommands.h"
 #include "plynth/core/commands/FlatCommands.h"
 #include "plynth/core/commands/RemoveObjectCommands.h"
+#include "plynth/core/commands/ShapeCommands.h"
 #include "plynth/core/commands/SlatScreenCommands.h"
 #include "plynth/core/commands/SiteCommands.h"
 #include "plynth/core/commands/LightCommands.h"
@@ -58,6 +59,8 @@ struct FloorRemovals {
     std::set<Id> lightWells;
     std::set<Id> bayWindows;
     std::set<Id> voids;
+    std::set<Id> decals;
+    std::set<Id> shells;
     std::set<Id> fixtureSets;
     std::set<Id> flats;
 };
@@ -143,6 +146,16 @@ void addFloorRemovals(const Floor& floor, FloorRemovals& named, DeleteSet& remov
         if (!named.voids.count(v.id)) continue;
         removes.voids.push_back(v.id);
         group.add(std::make_unique<RemoveFloorVoidCommand>(v.id));
+    }
+    for (const Decal& d : floor.decals) {
+        if (!named.decals.count(d.id) && !(d.wall && named.walls.count(*d.wall))) continue;
+        removes.decals.push_back(d.id);
+        group.add(std::make_unique<RemoveDecalCommand>(d.id));
+    }
+    for (const Shell& sh : floor.shells) {
+        if (!named.shells.count(sh.id)) continue;
+        removes.shells.push_back(sh.id);
+        group.add(std::make_unique<RemoveShellCommand>(sh.id));
     }
     for (const FixtureSet& f : floor.fixtures) {
         if (!named.fixtureSets.count(f.id) && !named.rooms.count(f.room)) continue;
@@ -325,6 +338,10 @@ DeleteBuild makeDeleteCommand(const Plan& plan, std::span<const Id> ids)
             named.voids.insert(id);
         } else if (findFixtureSet(*found, id)) {
             named.fixtureSets.insert(id);
+        } else if (findDecal(*found, id)) {
+            named.decals.insert(id);
+        } else if (findShell(*found, id)) {
+            named.shells.insert(id);
         } else {
             return refuse(ErrorCode::NotFound, "The id " + id +
                                                    " is not a point, wall, room, opening, item, stair, light, light strip, "

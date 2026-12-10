@@ -123,6 +123,8 @@ add_executable(plynth WIN32
     src/panels/ExportPanel.cpp
     src/panels/ExportBudgetGroup.h
     src/panels/ExportBudgetGroup.cpp
+    src/panels/ExportChoicesGroup.h
+    src/panels/ExportChoicesGroup.cpp
     src/panels/QualityCheckGroup.h
     src/panels/QualityCheckGroup.cpp
     src/panels/ExportSlotsList.h
@@ -145,12 +147,16 @@ add_executable(plynth WIN32
     src/panels/FurnishGroup.cpp
     src/panels/FlatsGroup.h
     src/panels/FlatsGroup.cpp
+    src/panels/ShellGroup.h
+    src/panels/ShellGroup.cpp
     src/panels/SlatScreenGroup.h
     src/panels/SlatScreenGroup.cpp
     src/panels/StairCoreGroup.h
     src/panels/StairCoreGroup.cpp
     src/panels/CurtainWallGroup.h
     src/panels/CurtainWallGroup.cpp
+    src/panels/DecalGroup.h
+    src/panels/DecalGroup.cpp
     src/panels/RuinGroup.h
     src/panels/RuinGroup.cpp
     src/panels/ColumnGroup.h
@@ -201,6 +207,8 @@ add_executable(plynth WIN32
     src/panels/InteriorStyleGroup.cpp
     src/tools/FurnitureTool.h
     src/tools/FurnitureTool.cpp
+    src/tools/ShellTool.h
+    src/tools/ShellTool.cpp
     src/tools/SlatScreenTool.h
     src/tools/SlatScreenTool.cpp
     src/tools/ColumnTool.h

@@ -131,6 +131,9 @@ class FloorRuleTests(unittest.TestCase):
         self.assertEqual(rules.floor_mesh_name("SM_Flat", "f2", glass=True, number=3), "SM_Flat_f2_Glass_3")
         self.assertEqual(rules.floor_mesh_name("SM_Flat", None), "SM_Flat")
         self.assertEqual(rules.floor_mesh_name("SM_Flat", None, glass=True), "SM_Flat_Glass")
+        self.assertEqual(rules.floor_mesh_name("SM_Flat", "f1", inside=True), "SM_Flat_f1_Inside")
+        self.assertEqual(rules.floor_mesh_name("SM_Flat", "f1", glass=True, inside=True), "SM_Flat_f1_Inside_Glass")
+        self.assertEqual(rules.floor_mesh_name("SM_Flat", None, inside=True, number=2), "SM_Flat_Inside_2")
 
 
 if __name__ == "__main__":

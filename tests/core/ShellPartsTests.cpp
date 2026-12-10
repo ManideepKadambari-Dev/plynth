@@ -139,11 +139,12 @@ TEST_CASE("the Unreal job lists the parts file and the Plynth made parts meshes 
     delivery.workFolder = linkFolder(delivery.projectFolder, kUnrealLinkId);
     delivery.jobId = "link-3f9a07c1";
     delivery.part = EngineSendPart::Parts;
+    delivery.send = sendSetOfPart(EngineSendPart::Parts);
 
     const nlohmann::json job = nlohmann::json::parse(makeUnrealJob(delivery, {}, delivery.workFolder / "unreal_result.json").dump());
     INFO(schemaProblem("unreal-job.schema.json", job));
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
-    CHECK(job["send"] == "parts");
+    CHECK(job["send"] == nlohmann::json{{"shell", false}, {"openings", true}, {"props", true}});
     REQUIRE(job["meshes"].size() == 1);
     CHECK(job["meshes"][0]["file"] == "My_Flat.fbx");
     REQUIRE(job["parts"].is_object());

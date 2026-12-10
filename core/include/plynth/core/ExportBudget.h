@@ -1,8 +1,10 @@
 #pragma once
 
+#include "BudgetChoices.h"
 #include "Status.h"
 
 #include <array>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -30,6 +32,8 @@ inline constexpr double kSmallItemSize = 0.5;
 // The most distance versions an export makes for one mesh (exporting/lod_rules.py).
 inline constexpr int kDefaultLodCount = 3;
 inline constexpr int kMaxLodCount = 7;
+inline constexpr long long kMinTextureMemoryBudget = 1048576;       // 1 MiB
+inline constexpr long long kMaxTextureMemoryBudget = 1099511627776; // 1 TiB
 // Two faces closer than this many metres along their normal are touching for hidden face removal.
 inline constexpr double kHiddenFaceGap = 0.02;
 
@@ -39,21 +43,34 @@ struct ExportBudget {
     std::optional<int> smallItemTextureSize; // for textures only small items use; empty: the texture size cap, if any
     long long buildingTriangles = kDefaultBuildingTriangles; // drawn in the whole export, instances per placement
     long long itemTriangles = kDefaultItemTriangles;         // one placement of one item
+    // The performance limits (PerformanceReport.h), each empty (no limit) by default and saved in project.json only
+    // when set, so a project without them reads and writes as before.
+    std::optional<int> drawCalls;               // meshes times material slots drawn in the whole building
+    std::optional<long long> textureMemory;     // bytes in an engine before compression, textures of the building
+    std::optional<int> lights;                  // every light the export holds
+    std::optional<int> shadowLights;            // the lights among them that cast shadows
+    // The choices that keep an export light (BudgetChoices.h), each off or empty by default and saved only when set.
+    PartTextureBudget partTextures;             // issue 249
+    LightBudget lightBudget;                    // issue 252
+    CullBudget cull;                            // issue 258
+    FarProxyBudget farProxy;                    // issue 124
 
     bool operator==(const ExportBudget&) const = default;
 };
 
 // Checks a budget. InvalidValue with one plain sentence when materials is not 1 to 1000, a set texture size is not
 // a power of two from kMinBudgetTextureSize to kMaxBudgetTextureSize, both caps are set and smallItemTextureSize
-// is above textureSize, buildingTriangles is not 1000 to 1000000000, or itemTriangles is not 100 to
-// buildingTriangles.
+// is above textureSize, buildingTriangles is not 1000 to 1000000000, itemTriangles is not 100 to
+// buildingTriangles, a set drawCalls is not 1 to 1000000, a set textureMemory is not kMinTextureMemoryBudget to
+// kMaxTextureMemoryBudget bytes, a set lights or shadowLights is not 0 to 100000, shadowLights is above lights, or
+// one of the choices in BudgetChoices.h is out of range (their own check functions).
 Status checkExportBudget(const ExportBudget& budget);
 
 // How the worker reshapes the objects for whatever receives them, in engine neutral words. The plain export uses
 // the defaults; an engine link fills the rest for its engine (UnrealLink.h). ExportJob.h "shaping" says what each
 // does.
 struct ExportShaping {
-    bool removeHiddenFaces = true; // faces nobody can see go, both profiles
+    bool removeHiddenFaces = true; // faces nobody can see go, both profiles; the plain export can switch it off
     bool instances = false;        // a repeated asset is written once and placed by the instances file
     bool splitByFloor = false;     // a joined group mesh is one mesh per floor
     bool translucentApart = false; // faces with a translucent material go into their own mesh
@@ -79,6 +96,30 @@ struct ExportShaping {
     // "lighten" and "share_repeats", each written only when false.
     bool lighten = true;
     bool shareRepeats = true;
+    // Issues 121, 122 and 161. User choices, off in the full quality target, switched on by the CLI flags --atlas,
+    // --trim-sheets and --bake-wear or by a quality target whose extras name "atlas", "trim_sheet" or "bake_wear".
+    // atlas: the pictures of small fittings and props go on shared pages. trimSheet: the pictures of skirtings, sills,
+    // casings, cornices, railings and guards go on shared sheets. Both keep every pixel of every picture. bakeWear: a
+    // vertex colour layer Plynth_Shape holds occlusion, edge and thickness. Job shaping "atlas", "trim_sheet" and
+    // "bake_wear", each written only when on.
+    bool atlas = false;
+    bool trimSheet = false;
+    bool bakeWear = false;
+    // Issue 123. Every face of the building is told inside (it looks into a room) or outside, every mesh with both
+    // kinds is cut in two, and an engine profile joins the two apart (SM_<Stem>_<floor> and SM_<Stem>_<floor>_Inside), so
+    // an engine can hide the rooms while the player is outside. Job shaping "split_interior", written only when true.
+    bool splitInterior = false;
+    // Issue 256. Also write <Stem>_Exterior, one mesh made of the outside faces of everything, with every opening in an
+    // outside wall closed by a back plane, for buildings that are never entered. Job shaping "exterior_only", written
+    // only when true. Never changes the building's own files.
+    bool exteriorOnly = false;
+    // Issue 257. A user choice, off by default: one point pictures of the building's largest rooms (or the pictures of
+    // fakeInteriorsFolder when not empty) in one atlas, T_<Stem>_Interiors.png, with <Stem>_interiors.json, for
+    // windows that show fake rooms. Job shaping "fake_interiors": {"source": "rooms" or "folder", "folder", "cell"},
+    // written only when on.
+    bool fakeInteriors = false;
+    std::string fakeInteriorsFolder;
+    int fakeInteriorsCell = 1024;
 
     bool operator==(const ExportShaping&) const = default;
 };
@@ -131,6 +172,24 @@ struct ExportMeshOutput {
     int slotCount = 0;          // material slots on it
     long long triangles = 0;
     bool translucent = false;   // at least one slot shows a translucent material
+    // Performance report (PerformanceReport.h), all missing in a result from before it. floor is the plan floor the
+    // mesh is on; empty for a mesh built outside any floor or one that joins several floors, which then lists the
+    // triangles each floor gave it in floorTriangles. materials are the names of its material slots, each once.
+    std::string floor;
+    std::map<std::string, long long> floorTriangles;
+    std::vector<std::string> materials;
+    // Unreal 2.0 (issue 241): SHA-1 of the positions, normals, UVs, indices and slot names, with the maker version
+    // mixed in, as 40 lower case hex digits. Empty when the worker did not report one; the link then treats the
+    // mesh as changed.
+    std::string hash;
+    // Unreal 2.0 (issue 240): the material slot names of the mesh in slot order, and the simple collision it carries:
+    // "ucx" (collision meshes in the file), "box", "convex" or "none". Empty when the worker did not report them; the
+    // assembly then lists no slots and takes "ucx" for a mesh the file gives collision meshes and "none" otherwise.
+    std::vector<std::string> slotNames;
+    std::string collision;
+    // Issue 123: "inside" or "outside" on a mesh of a building whose inside was set apart (ExportShaping::splitInterior);
+    // empty on every other mesh.
+    std::string zone;
 
     bool operator==(const ExportMeshOutput&) const = default;
 };
@@ -148,6 +207,9 @@ struct ExportTextureOutput {
     long long packedSourcePixels = 0; // for a packed image the pixels of the separate maps it holds; 0 otherwise
     bool constant = false;            // issue 182: one colour written as a 4 by 4 picture, not made smaller by a cap
     bool value = false;               // a constant picture the file carries as a material value (GLB), not as a picture
+    long long memory = 0;             // what it takes in an engine before compression, pixels times channels and mips; 0 when the result has none
+    std::string partKind;             // issue 249: the kind of part a part texture cap applied to ("item", "door", ...); empty when none did
+    std::string hash;                 // SHA-1 of the file's bytes, 40 hex digits; empty when not worked out (issue 241)
 
     bool operator==(const ExportTextureOutput&) const = default;
 };
@@ -164,12 +226,23 @@ struct ExportItemOutput {
     bool operator==(const ExportItemOutput&) const = default;
 };
 
+// One light the export holds (the performance report counts them).
+struct ExportLightOutput {
+    std::string name;
+    std::string floor;          // the plan floor it was built on; empty when it has none
+    std::string kind;           // "point", "strip" or "spot"
+    bool shadow = true;         // it casts shadows
+
+    bool operator==(const ExportLightOutput&) const = default;
+};
+
 // One placement of an instanced mesh. matrix is the 4 by 4 transform, row by row, in the building's frame (metres,
 // Z up, as building.blend), always with a positive determinant: a mirrored placement uses the mirrored mesh.
 struct ExportPlacement {
     std::string id;             // the plan id of the item, opening or railing; empty for set dressing
     std::string group;          // the export group the placement belongs to
     std::array<double, 16> matrix{};
+    std::string floor;          // the plan floor it was built on; empty when the result has none
 
     bool operator==(const ExportPlacement&) const = default;
 };
@@ -180,9 +253,23 @@ struct ExportInstanceMesh {
     std::string asset;          // the asset id
     std::string kind;           // the placed object's plynth_kind: "item", "door", "window", "dressing", "railing"
     bool mirrored = false;      // the asset mirrored on its own X axis, for mirrored placements
+    double cullDistance = 0.0;  // issue 258: metres beyond which the engine stops drawing it; 0 when the budget gives none
     std::vector<ExportPlacement> placements;
 
     bool operator==(const ExportInstanceMesh&) const = default;
+};
+
+// Issue 124: the far version of the building the worker wrote: one merged mesh and one baked picture, next to the
+// full building. The picture is in Textures/.
+struct ExportFarOutput {
+    std::string file;           // the FBX file name inside the staging folder
+    std::string texture;        // the picture's file name inside Textures/
+    int textureSize = 0;        // its side in pixels
+    long long triangles = 0;    // of the far mesh
+    long long sourceTriangles = 0; // of the shell it was made from
+    double distance = 0.0;      // metres from where the engine swaps to it
+
+    bool operator==(const ExportFarOutput&) const = default;
 };
 
 struct ExportInstancesOutput {
@@ -195,6 +282,8 @@ struct ExportInstancesOutput {
 };
 
 // The name of the instances FBX and of the placements file an export writes when shaping.instances is on.
+inline constexpr std::string_view kFarFileSuffix = "_Far.fbx";
+inline constexpr std::string_view kFarTextureSuffix = "_Far_BaseColor.png";
 inline constexpr std::string_view kInstancesFileSuffix = "_Instances.fbx";
 inline constexpr std::string_view kInstancesDataSuffix = "_instances.json";
 // Issue 169: the parts file (placements, export-instances form) and the Plynth-made parts' mesh file of a group.

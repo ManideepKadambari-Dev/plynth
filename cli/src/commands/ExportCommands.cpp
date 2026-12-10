@@ -25,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace plynth::cli {
@@ -51,6 +52,12 @@ struct ExportArgs {
     bool json = false;
     bool reset = false;
     bool packOrm = false;
+    bool keepHiddenFaces = false;
+    bool atlas = false;
+    bool trimSheets = false;
+    bool bakeWear = false;
+    bool splitInterior = false;
+    bool exteriorOnly = false;
     std::string embedTextures;
     CLI::Option* embedOption = nullptr;
     std::string materials;
@@ -58,6 +65,10 @@ struct ExportArgs {
     std::string smallTextureSize;
     std::string triangles;
     std::string itemTriangles;
+    std::string drawCalls;
+    std::string textureMemory;
+    std::string lights;
+    std::string shadowLights;
 };
 
 // Writes one progress line: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -335,10 +346,31 @@ bool parseBudgetCap(const std::string& command, const char* option, const std::s
     return true;
 }
 
+// Reads a performance limit option: "none" clears the limit, else a whole number of at least 0 that fits in the
+// factor times the largest value an int takes (a bigger number is refused here, every other range by the budget check).
+bool parseBudgetLimit(const std::string& command, const char* option, const std::string& text, long long factor,
+                      std::optional<long long>& target, Answer& failed) {
+    if (text == "none") {
+        target.reset();
+        return true;
+    }
+    long long value = 0;
+    if (!parseBudgetNumber(command, option, text, value, failed)) {
+        return false;
+    }
+    if (value < 0 || value > (std::numeric_limits<int>::max)()) {
+        failed = failure(command, fail(ErrorCode::InvalidValue, std::string(option) + " is out of range: " + text + "."));
+        return false;
+    }
+    target = value * factor;
+    return true;
+}
+
 // True when a budget option was given.
 bool hasBudgetOptions(const ExportArgs& args) {
     return args.reset || !args.materials.empty() || !args.textureSize.empty() || !args.smallTextureSize.empty() ||
-           !args.triangles.empty() || !args.itemTriangles.empty();
+           !args.triangles.empty() || !args.itemTriangles.empty() || !args.drawCalls.empty() ||
+           !args.textureMemory.empty() || !args.lights.empty() || !args.shadowLights.empty();
 }
 
 // The answer of 'export budget set': the limits now, the ones before and whether now is the defaults.
@@ -415,7 +447,7 @@ Answer budgetSet(const ExportArgs& args, const RunContext& context) {
     if (!hasBudgetOptions(args)) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --materials, --texture-size, --small-texture-size, --triangles, "
-                            "--item-triangles or --reset.");
+                            "--item-triangles, --draw-calls, --texture-memory-mb, --lights, --shadow-lights or --reset.");
     }
     return editProject(command, context, args.project, [&](Document& document) {
         const ExportBudget previous = document.project().settings.budget;
@@ -442,11 +474,77 @@ Answer budgetSet(const ExportArgs& args, const RunContext& context) {
             }
             budget.itemTriangles = value;
         }
+        const auto limit = [&](const std::string& text, const char* option, long long factor, auto& target) {
+            if (text.empty()) {
+                return true;
+            }
+            std::optional<long long> found;
+            if (!parseBudgetLimit(command, option, text, factor, found, failed)) {
+                return false;
+            }
+            if (found) {
+                target = static_cast<std::decay_t<decltype(*target)>>(*found);
+            } else {
+                target.reset();
+            }
+            return true;
+        };
+        if (!limit(args.drawCalls, "--draw-calls", 1, budget.drawCalls) ||
+            !limit(args.textureMemory, "--texture-memory-mb", 1048576, budget.textureMemory) ||
+            !limit(args.lights, "--lights", 1, budget.lights) ||
+            !limit(args.shadowLights, "--shadow-lights", 1, budget.shadowLights)) {
+            return failed;
+        }
         if (!runCommand(command, document, std::make_unique<SetExportBudgetCommand>(budget), failed)) {
             return failed;
         }
         return success(command, budgetSetResult(document.project().settings.budget, previous));
     });
+}
+
+// The one line that sums up what a building costs an engine: "1240 draw calls, 38 MB of textures, 6 lights (2 cast
+// shadows), 1.2 million triangles".
+std::string performanceLine(const PerformanceReport& report) {
+    const PerformanceCounts& b = report.building;
+    return std::to_string(b.drawCalls) + (b.drawCalls == 1 ? " draw call, " : " draw calls, ") +
+           memoryWords(b.textureMemory) + " of textures, " + std::to_string(b.lights) + (b.lights == 1 ? " light" : " lights") +
+           " (" + std::to_string(b.shadowLights) + " cast shadows), " + millions(b.triangles) + " million triangles";
+}
+
+// Shows what the last export costs an engine, for the whole building and for each floor, against the project's budget.
+Answer exportPerformance(const ExportArgs& args, const RunContext& context) {
+    const std::string command = "export performance";
+    if (args.check || args.force || hasBudgetOptions(args) || !args.name.empty() || !args.into.empty() ||
+        !args.to.empty()) {
+        return badArguments(command, "bad_arguments", "'export performance' takes only --project.");
+    }
+    const std::filesystem::path folder = resolveProjectFolder(context, args.project);
+    Document document;
+    Answer failed;
+    if (!openProject(command, folder, document, failed, true)) {
+        return failed;
+    }
+    const ExportReportRead read = readExportReport(folder);
+    if (!read.status.ok()) {
+        return failure(command, read.status);
+    }
+    const PerformanceReport& performance = read.report.budget.performance;
+    if (!performance.measured) {
+        return failure(command, fail(ErrorCode::NotFound, "The last export holds no performance measure. Export again."));
+    }
+    const ExportBudget& budget = document.project().settings.budget;
+    Json result = performanceToJson(performance, budget);
+    result["limits"] = budgetLimits(budget);
+    result["line"] = performanceLine(performance);
+    Answer answer = success(command, std::move(result));
+    for (const PerformanceOver& over : performanceOver(performance, budget)) {
+        answer.warnings.push_back({"over_budget", over.message});
+    }
+    if (exportReportOutOfDate(read.report, folder)) {
+        answer.warnings.push_back({"out_of_date", "This export was made from an older build. Export again to bring the "
+                                                  "files up to date."});
+    }
+    return answer;
 }
 
 // Refuses an export the app's Export window would not start, with core's first blocker and its error: no build
@@ -515,6 +613,12 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     request.reuse = !options.noReuse;
     request.settings.write = !options.check;
     request.settings.shaping.packOrm = options.packOrm;
+    request.settings.shaping.removeHiddenFaces = !options.keepHiddenFaces;
+    request.settings.shaping.atlas = options.atlas;
+    request.settings.shaping.trimSheet = options.trimSheets;
+    request.settings.shaping.bakeWear = options.bakeWear;
+    request.settings.shaping.splitInterior = options.splitInterior;
+    request.settings.shaping.exteriorOnly = options.exteriorOnly;
 
     std::ostream* progress = options.quiet ? nullptr : context.progress;
     std::optional<ExportStage> lastStage;
@@ -953,8 +1057,17 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
     if (hasBudgetOptions(args) && (what.empty() || what[0] != "budget")) {
         return badArguments("export", "bad_arguments", "The budget options belong to 'export budget set'.");
     }
+    if (args.keepHiddenFaces && !what.empty()) {
+        return badArguments("export", "bad_arguments", "--keep-hidden-faces belongs to 'export' itself.");
+    }
+    if ((args.splitInterior || args.exteriorOnly) && !what.empty()) {
+        return badArguments("export", "bad_arguments", "--split-interior and --exterior-only belong to 'export' itself.");
+    }
     if (args.packOrm && !what.empty()) {
         return badArguments("export", "bad_arguments", "--pack-orm belongs to 'export' itself.");
+    }
+    if ((args.atlas || args.trimSheets || args.bakeWear) && !what.empty()) {
+        return badArguments("export", "bad_arguments", "--atlas, --trim-sheets and --bake-wear belong to 'export' itself.");
     }
     if (!what.empty() && what[0] == "format" && what.size() <= 2) {
         return exportFormat(what, args, context);
@@ -973,6 +1086,9 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
     }
     if (what[0] == "slots" && what.size() == 1) {
         return exportSlots(args, context);
+    }
+    if (what[0] == "performance" && what.size() == 1) {
+        return exportPerformance(args, context);
     }
     if (what[0] == "budget" && what.size() == 1) {
         return budgetShow(args, context);
@@ -999,7 +1115,7 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
         return optionSwitch(what, args, context);
     }
     return badArguments("export", "bad_arguments",
-                        "Unknown form of 'export'. Use: export, export report, export slots, export sheets, export budget, export budget set, export format, export format fbx|glb, export cancel, export groups, export groups "
+                        "Unknown form of 'export'. Use: export, export report, export performance, export slots, export sheets, export budget, export budget set, export format, export format fbx|glb, export cancel, export groups, export groups "
                         "rename|merge|move|new|reset, export kit, export kit on|off, export gameplay, export "
                         "gameplay on|off, export licenses, export licenses on|off.");
 }
@@ -1018,25 +1134,28 @@ std::vector<CommandSpec> exportCommands() {
         "--embed-textures on or off saves whether an FBX holds its textures. The report gives the weight before and "
         "after the lossless cuts and what common tools read from the format. "
         "'export report' shows the last export report and 'export cancel' stops a running export. "
+        "'export performance' shows what the last export costs an engine, for the whole building and for each floor: "
+        "triangles, draw calls, texture memory, lights and lights that cast shadows, with the limits the building is over. "
         "'export slots' lists the part slots of the last export. "
         "'export budget' shows the game budget of the project and what the last export measured against it; "
         "'export budget set' changes it with --materials, --texture-size, --small-texture-size, --triangles and "
-        "--item-triangles, or puts the defaults back with --reset. The budget only warns, and the export never "
+        "--item-triangles, --draw-calls, --texture-memory-mb, --lights and --shadow-lights (each also takes none), or puts "
+        "the defaults back with --reset. The budget only warns, and the export never "
         "writes a texture larger than its size. "
         "'export sheets' writes each floor as a measured plan sheet, as PDF or SVG, with dimensions, room names and areas; it needs no build. "
         "'export groups' lists the files a grouped export writes. "
         "'export groups rename <group> --name <text>', 'export groups merge <group> --into <group>', "
         "'export groups move <kind>:<id> --to <group>' (<kind>:* for every object of a kind), "
         "'export groups new --name <text>' and 'export groups reset' edit them. "
-        "'export kit' shows the modular kit switch of the Unreal Engine link; 'export kit on' and 'export kit off' "
-        "change it. 'export gameplay' shows the gameplay data switch of the Unreal Engine link; 'export gameplay on' "
+        "'export kit' shows the modular kit switch of the Unreal Engine link, which is on unless the project turned it off; "
+        "'export kit on' and 'export kit off' change it. 'export gameplay' shows the gameplay data switch of the Unreal Engine link; 'export gameplay on' "
         "and 'export gameplay off' change it. Plain export writes neither. "
         "'export licenses' shows the license report switch and the report of the last build; 'export licenses on' and "
         "'export licenses off' change the switch.";
     spec.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<ExportArgs>();
         sub.add_option("what", options->what,
-                       "Nothing to export; 'report'; 'slots'; 'sheets'; 'budget' or 'budget set'; 'format' with fbx or glb; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
+                       "Nothing to export; 'report'; 'performance'; 'slots'; 'sheets'; 'budget' or 'budget set'; 'format' with fbx or glb; 'cancel'; 'groups' with rename, merge, move, new or reset and its "
                        "group or member; 'kit', 'gameplay' or 'licenses' with on or off.")
             ->expected(0, 3);
         addProjectOption(sub, options->project);
@@ -1071,6 +1190,23 @@ std::vector<CommandSpec> exportCommands() {
         sub.add_flag("--no-reuse", options->noReuse, "Export everything again, even when nothing changed since the last export.");
         sub.add_flag("--pack-orm", options->packOrm, "Pack each material's occlusion, roughness and metallic maps "
                      "into one ORM image, without loss, for this export. The project's quality target may pack them too.");
+        sub.add_flag("--keep-hidden-faces", options->keepHiddenFaces, "Keep the faces nobody can see (wall ends inside "
+                     "walls, undersides of furniture, backs of wall items). Without it the export removes them.");
+        sub.add_flag("--atlas", options->atlas, "Put the pictures of small fittings and props on shared atlas pages, for this "
+                     "export. No picture is made smaller: a page grows or the pictures go on more pages. The project's "
+                     "quality target may turn it on too.");
+        sub.add_flag("--trim-sheets", options->trimSheets, "Put the pictures of skirtings, sills, casings, cornices, "
+                     "railings and guards on shared trim sheets, for this export. No picture is made smaller. The "
+                     "project's quality target may turn it on too.");
+        sub.add_flag("--bake-wear", options->bakeWear, "Write a vertex colour layer Plynth_Shape from the real shape of the "
+                     "building: occlusion in red, edge in green, thickness in blue. The project's quality target may "
+                     "turn it on too.");
+        sub.add_flag("--split-interior", options->splitInterior, "Cut the building into the faces that look into rooms and the "
+                     "rest, and write them as objects of their own (<name>_Inside), so a game can hide the rooms while "
+                     "the player is outside. Nothing is lost: the two halves hold every triangle.");
+        sub.add_flag("--exterior-only", options->exteriorOnly, "Also write <Name>_Exterior, the outside faces of the "
+                     "building as one mesh with every opening closed by a back plane, for buildings that are never "
+                     "entered. The building's own files are the same as without it.");
         sub.add_flag("--json", options->json, "Accepted for scripts. Every answer is JSON.");
         sub.add_flag("--reset", options->reset, "For 'export budget set': put every number back to its default first.");
         sub.add_option("--materials", options->materials, "For 'export budget set': most building materials, 1 to 1000.")
@@ -1088,6 +1224,18 @@ std::vector<CommandSpec> exportCommands() {
         sub.add_option("--item-triangles", options->itemTriangles, "For 'export budget set': most triangles in one "
                        "placement of one item, 100 up to --triangles.")
             ->type_name("count");
+        sub.add_option("--draw-calls", options->drawCalls, "For 'export budget set': most draw calls (meshes times "
+                       "material slots) in the building, 1 to 1000000, or none for no limit (the default).")
+            ->type_name("count|none");
+        sub.add_option("--texture-memory-mb", options->textureMemory, "For 'export budget set': most texture memory "
+                       "in megabytes before compression, 1 to 1048576, or none for no limit (the default).")
+            ->type_name("megabytes|none");
+        sub.add_option("--lights", options->lights, "For 'export budget set': most lights, 0 to 100000, or none for "
+                       "no limit (the default).")
+            ->type_name("count|none");
+        sub.add_option("--shadow-lights", options->shadowLights, "For 'export budget set': most lights that cast "
+                       "shadows, 0 to 100000 and at most --lights, or none for no limit (the default).")
+            ->type_name("count|none");
         return [options](const RunContext& context) { return exportDispatch(context, *options); };
     };
     return {spec};
