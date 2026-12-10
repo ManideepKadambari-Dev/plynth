@@ -56,6 +56,7 @@ void SelectTool::deactivate()
     dragItem_.clear();
     itemMoved_ = false;
     rotateItem_.clear();
+    tiltItem_.clear();
     bendWall_.clear();
     handleHover_ = false;
     dragging_ = false;
@@ -85,6 +86,7 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
     dragItem_.clear();
     itemMoved_ = false;
     rotateItem_.clear();
+    tiltItem_.clear();
     bendWall_.clear();
     dragging_ = false;
     const plynth::Floor* floor = host_.floor();
@@ -99,6 +101,16 @@ void SelectTool::mousePressed(const ToolMouse& mouse)
         dragKey_ = host_.nextMergeKey();
         host_.canvas().viewport()->update();
         return;
+    }
+    if (!host_.document().isReadOnly()) {
+        const int axis = overTiltHandle(mouse.view);
+        if (axis >= 0) {
+            tiltItem_ = host_.selection().id().toStdString();
+            tiltAxis_ = axis;
+            dragKey_ = host_.nextMergeKey();
+            host_.canvas().viewport()->update();
+            return;
+        }
     }
     if (!host_.document().isReadOnly() && overRotateHandle(mouse.view)) {
         rotateItem_ = host_.selection().id().toStdString();
@@ -241,10 +253,14 @@ void SelectTool::mouseMoved(const ToolMouse& mouse)
         rotateItemTo(mouse);
         return;
     }
+    if (!tiltItem_.empty() && (mouse.buttons & Qt::LeftButton)) {
+        tiltItemTo(mouse);
+        return;
+    }
     if ((dragPoint_.empty() && dragOpening_.empty() && dragItem_.empty()) || !(mouse.buttons & Qt::LeftButton)) {
         setHandleHover(!host_.document().isReadOnly() &&
                        ((host_.selection().kind() == SelectionKind::Wall && overBendHandle(mouse.view)) ||
-                        overRotateHandle(mouse.view) || stairs_.overHandle(mouse.view) ||
+                        overRotateHandle(mouse.view) || overTiltHandle(mouse.view) >= 0 || stairs_.overHandle(mouse.view) ||
                         canopies_.overHandle(mouse.view) || decks_.overHandle(mouse.view) ||
                         dormers_.overHandle(mouse.view)));
         return;
@@ -289,6 +305,7 @@ void SelectTool::mouseReleased(const ToolMouse& mouse)
     dragItem_.clear();
     itemMoved_ = false;
     rotateItem_.clear();
+    tiltItem_.clear();
     bendWall_.clear();
     dragging_ = false;
     stairs_.released();
@@ -425,6 +442,97 @@ void SelectTool::rotateItemTo(const ToolMouse& mouse)
     if (degrees == item->rotation)
         return;
     host_.run(std::make_unique<plynth::RotateItemCommand>(rotateItem_, degrees, dragKey_));
+    host_.canvas().viewport()->update();
+}
+
+// Works out where one tilt handle of the selected item sits and which way it moves.
+std::optional<SelectTool::TiltGeometry> SelectTool::tiltGeometry(int axis) const
+{
+    const plynth::Floor* floor = host_.floor();
+    const std::optional<double> ppm = host_.pixelsPerMetre();
+    if (floor == nullptr || !ppm.has_value() || host_.selection().kind() != SelectionKind::Item)
+        return std::nullopt;
+    const plynth::Item* item = plynth::findItem(*floor, host_.selection().id().toStdString());
+    if (item == nullptr)
+        return std::nullopt;
+    const plynth::ItemFootprint footprint = plynth::itemFootprint(*item);
+    plynth::Vec2 right{footprint.corners[0].x - footprint.corners[1].x, footprint.corners[0].y - footprint.corners[1].y};
+    const double rightLength = std::hypot(right.x, right.y);
+    if (rightLength < 1e-9)
+        return std::nullopt;
+    right = {right.x / rightLength, right.y / rightLength};
+    const plynth::Vec2 positive = axis == 0 ? footprint.front : right;
+    const plynth::Vec2 edge = axis == 0
+                                  ? plynth::Vec2{(footprint.corners[0].x + footprint.corners[1].x) / 2.0,
+                                                 (footprint.corners[0].y + footprint.corners[1].y) / 2.0}
+                                  : plynth::Vec2{(footprint.corners[0].x + footprint.corners[3].x) / 2.0,
+                                                 (footprint.corners[0].y + footprint.corners[3].y) / 2.0};
+    const QPointF edgeView = host_.canvas().sceneToView(QPointF(edge.x * *ppm, edge.y * *ppm));
+    const QPointF centreView = host_.canvas().sceneToView(QPointF(item->x * *ppm, item->y * *ppm));
+    const QPointF away = edgeView - centreView;
+    const double awayLength = std::hypot(away.x(), away.y());
+    if (awayLength < 1.0)
+        return std::nullopt;
+    const QPointF stepView = host_.canvas().sceneToView(
+                                 QPointF((item->x + positive.x) * *ppm, (item->y + positive.y) * *ppm)) -
+                             centreView;
+    const double perMetre = std::hypot(stepView.x(), stepView.y());
+    if (perMetre < 1e-9)
+        return std::nullopt;
+    TiltGeometry g;
+    g.base = edgeView + away / awayLength * (Theme::instance().rotationHandle() * 2.0);
+    g.direction = stepView / perMetre;
+    g.pixelsPerMetre = perMetre;
+    g.half = item->size.height / 2.0;
+    g.tilt = axis == 0 ? item->tiltX : item->tiltY;
+    return g;
+}
+
+// Where a tilt handle is in canvas pixels: its place at rest, moved along the tilt axis by how far the item's top has
+// moved on the plan.
+std::optional<QPointF> SelectTool::tiltHandleView(int axis) const
+{
+    const std::optional<TiltGeometry> g = tiltGeometry(axis);
+    if (!g.has_value())
+        return std::nullopt;
+    const double shift = g->half * std::sin(g->tilt * std::numbers::pi / 180.0) * g->pixelsPerMetre;
+    return g->base + g->direction * shift;
+}
+
+// Says which tilt handle a canvas position is on: 0 forward, 1 to the right, -1 none.
+int SelectTool::overTiltHandle(const QPoint& view) const
+{
+    for (int axis = 0; axis < 2; ++axis) {
+        const std::optional<QPointF> at = tiltHandleView(axis);
+        if (!at.has_value())
+            continue;
+        const QPointF d = QPointF(view) - *at;
+        if (std::hypot(d.x(), d.y()) <= Theme::instance().rotationHandle() / 2.0 + 3.0)
+            return axis;
+    }
+    return -1;
+}
+
+// Runs SetItemTiltCommand so the dragged handle follows the cursor: how far it is from its rest place along the tilt axis
+// is how far the top of the item has moved, which sets the angle. 5 degree steps unless Shift is held.
+void SelectTool::tiltItemTo(const ToolMouse& mouse)
+{
+    const plynth::Floor* floor = host_.floor();
+    const plynth::Item* item = floor != nullptr ? plynth::findItem(*floor, tiltItem_) : nullptr;
+    const std::optional<TiltGeometry> g = tiltGeometry(tiltAxis_);
+    if (item == nullptr || !g.has_value() || g->half <= 0.0)
+        return;
+    const QPointF d = QPointF(mouse.view) - g->base;
+    const double metres = (d.x() * g->direction.x() + d.y() * g->direction.y()) / g->pixelsPerMetre;
+    const double ratio = std::clamp(metres / g->half, -1.0, 1.0);
+    double degrees = std::asin(ratio) * 180.0 / std::numbers::pi;
+    if (!(mouse.modifiers & Qt::ShiftModifier))
+        degrees = std::round(degrees / plynth::kItemTiltStep) * plynth::kItemTiltStep;
+    const double tiltX = tiltAxis_ == 0 ? degrees : item->tiltX;
+    const double tiltY = tiltAxis_ == 1 ? degrees : item->tiltY;
+    if (tiltX == item->tiltX && tiltY == item->tiltY)
+        return;
+    host_.run(std::make_unique<plynth::SetItemTiltCommand>(tiltItem_, tiltX, tiltY, dragKey_));
     host_.canvas().viewport()->update();
 }
 
@@ -666,6 +774,21 @@ void SelectTool::paint(QPainter& painter)
         painter.setPen(QPen(active ? t.planSelection() : t.sheetInk(), 2));
         painter.setBrush(t.sheet());
         painter.drawEllipse(*turn, t.rotationHandle() / 2.0, t.rotationHandle() / 2.0);
+    }
+    for (int axis = 0; axis < 2; ++axis) {
+        const std::optional<QPointF> handle = tiltHandleView(axis);
+        const std::optional<TiltGeometry> g = tiltGeometry(axis);
+        if (!handle.has_value() || !g.has_value())
+            continue;
+        const Theme& t = Theme::instance();
+        const bool active = handleHover_ || (!tiltItem_.empty() && tiltAxis_ == axis);
+        const double r = t.rotationHandle() / 2.0;
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setPen(QPen(t.planSelection(), 1.0, Qt::DotLine));
+        painter.drawLine(g->base, *handle);
+        painter.setPen(QPen(active ? t.planSelection() : t.sheetInk(), 2));
+        painter.setBrush(t.sheet());
+        painter.drawRect(QRectF(handle->x() - r, handle->y() - r, r * 2.0, r * 2.0));
     }
     const std::optional<QPointF> at = bendHandleView();
     if (!at.has_value())

@@ -91,6 +91,11 @@ struct ItemFootprint {
 // Works out an item's footprint from its position, rotation and size.
 ItemFootprint itemFootprint(const Item& item);
 
+// The outline an item covers on the plan when it is tilted (Item::tiltX, Item::tiltY): the convex outline of its box
+// seen from above, turned about the item's middle (the middle of its top for a ceiling item). At least three points, in
+// order round the outline. Empty for an upright item, whose outline is its footprint.
+std::vector<Vec2> itemTiltedOutline(const Item& item);
+
 // The height of the middle of an item above the floor: z plus half its height.
 double itemCentreHeight(const Item& item);
 

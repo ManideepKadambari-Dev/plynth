@@ -321,6 +321,46 @@ Vec2 itemFront(const Item& item)
     return frontOf(item.rotation);
 }
 
+// The convex outline of an item's box seen from above after it is tilted about its pivot.
+std::vector<Vec2> itemTiltedOutline(const Item& item)
+{
+    if (item.tiltX == 0.0 && item.tiltY == 0.0) return {};
+    const double rx = item.tiltX * std::numbers::pi / 180.0;
+    const double ry = -item.tiltY * std::numbers::pi / 180.0;
+    const double rz = -item.rotation * std::numbers::pi / 180.0;
+    const double pivot = item.onCeiling ? item.size.height : item.size.height / 2.0;
+    std::vector<Vec2> points;
+    for (const double lx : {-item.size.width / 2.0, item.size.width / 2.0}) {
+        for (const double ly : {-item.size.depth / 2.0, item.size.depth / 2.0}) {
+            for (const double lz : {0.0, item.size.height}) {
+                const double vz = lz - pivot;
+                const double y1 = ly * std::cos(rx) - vz * std::sin(rx);
+                const double z1 = ly * std::sin(rx) + vz * std::cos(rx);
+                const double x2 = lx * std::cos(ry) + z1 * std::sin(ry);
+                const double wx = x2 * std::cos(rz) - y1 * std::sin(rz);
+                const double wy = x2 * std::sin(rz) + y1 * std::cos(rz);
+                points.push_back({item.x + wx, item.y - wy});
+            }
+        }
+    }
+    std::sort(points.begin(), points.end(), [](const Vec2& a, const Vec2& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    const auto cross = [](const Vec2& o, const Vec2& a, const Vec2& b) {
+        return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    };
+    std::vector<Vec2> hull(points.size() * 2);
+    std::size_t k = 0;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        while (k >= 2 && cross(hull[k - 2], hull[k - 1], points[i]) <= 1e-12) --k;
+        hull[k++] = points[i];
+    }
+    for (std::size_t i = points.size() - 1, lower = k + 1; i > 0; --i) {
+        while (k >= lower && cross(hull[k - 2], hull[k - 1], points[i - 1]) <= 1e-12) --k;
+        hull[k++] = points[i - 1];
+    }
+    hull.resize(k > 1 ? k - 1 : k);
+    return hull;
+}
+
 // Works out an item's footprint.
 ItemFootprint itemFootprint(const Item& item)
 {

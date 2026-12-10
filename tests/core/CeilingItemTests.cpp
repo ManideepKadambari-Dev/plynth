@@ -456,3 +456,31 @@ TEST_CASE("a tilted ceiling item turns about the middle of its top", "[core][ite
     CHECK(placed.location.y == Approx(-1.0 + 1.0));
     CHECK(placed.location.z == Approx(3.0));
 }
+
+TEST_CASE("a tilted item has a projected outline and an upright one has none", "[core][items][tilt]")
+{
+    Item item;
+    item.asset = "lamp";
+    item.x = 2.0;
+    item.y = 3.0;
+    item.size = {0.4, 0.2, 1.0};
+    CHECK(itemTiltedOutline(item).empty());
+
+    item.tiltX = 90.0;
+    const std::vector<Vec2> outline = itemTiltedOutline(item);
+    REQUIRE(outline.size() >= 3);
+    double minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+    for (const Vec2& p : outline) {
+        minX = std::min(minX, p.x);
+        maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y);
+        maxY = std::max(maxY, p.y);
+    }
+    CHECK(maxX - minX == Approx(0.4));
+    CHECK(maxY - minY == Approx(1.0));
+    CHECK((minY + maxY) / 2.0 == Approx(3.0));
+
+    item.tiltX = 0.0;
+    item.tiltY = 20.0;
+    CHECK(itemTiltedOutline(item).size() >= 3);
+}
