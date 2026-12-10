@@ -335,7 +335,7 @@ def make_thresholds(ctx, floor, openings):
             names.append(name)
         if opening["id"] not in ids:
             ids.append(opening["id"])
-        faces = meshes.add_flat(bm, opening["threshold"], [], floor["elevation"], True)
+        faces = meshes.add_flat(bm, opening["threshold"], [], floor["elevation"] + opening["sill"], True)
         meshes.world_uvs(bm, faces)
         for face in faces:
             face.material_index = names.index(name)

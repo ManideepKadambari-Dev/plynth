@@ -91,7 +91,8 @@ def build_mesh(ctx, floor, join):
         distances = ring_distances(rings)
         top_name = slot_name(ctx, solid["top_slot"])
         own = []
-        for face, kind, edge_index in meshes.add_prism(bm, points, elevation, elevation + solid["height"]):
+        for face, kind, edge_index in meshes.add_prism(bm, points, elevation + solid.get("bottom", 0.0),
+                                                       elevation + solid["height"]):
             if kind == "side":
                 own.append(face)
                 edge = edges[edge_index]

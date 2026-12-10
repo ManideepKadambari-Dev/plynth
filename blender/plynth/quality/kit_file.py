@@ -15,7 +15,8 @@ def piece_extent(piece):
     xs = [x for solid in piece["wall_solids"] for x, _ in solid["outline"]["points"]]
     ys = [y for solid in piece["wall_solids"] for _, y in solid["outline"]["points"]]
     top = max(solid["height"] for solid in piece["wall_solids"])
-    return [min(xs), min(ys), 0.0], [max(xs), max(ys), top]
+    bottom = min(solid.get("bottom", 0.0) for solid in piece["wall_solids"])
+    return [min(xs), min(ys), bottom], [max(xs), max(ys), top]
 
 
 # Reads the kit file into the scene next to the existing objects and returns the mesh objects the import
