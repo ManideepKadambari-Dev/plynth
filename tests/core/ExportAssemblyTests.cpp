@@ -216,7 +216,9 @@ TEST_CASE("an export with nothing written has no meshes and still round trips", 
     CHECK(made.meshes.empty());
     CHECK(made.materials.empty());
     CHECK(made.textures.empty());
-    CHECK(made.tags == std::vector<std::string>{"Plynth.Building"});
+    REQUIRE_FALSE(made.tags.empty());
+    CHECK(made.tags.front() == "Plynth.Building");
+    CHECK(std::find(made.tags.begin(), made.tags.end(), "Floors.1") != made.tags.end());
     CHECK_FALSE(made.budgets);
     for (const AssemblyComponent& c : made.components) {
         CHECK((c.kind == AssemblyComponentKind::Spline || c.kind == AssemblyComponentKind::Marker || c.kind == AssemblyComponentKind::Light));
@@ -439,7 +441,7 @@ TEST_CASE("a sample building gives its shell, part, library, door, light, footpr
     const ExportAssembly assembly = makeExportAssembly(report, nullptr, project);
 
     CHECK(assembly.building == "My_Flat");
-    CHECK(assembly.tags == std::vector<std::string>{"Plynth.Building"});
+    CHECK(assembly.tags == std::vector<std::string>{"Plynth.Building", "Size.Small", "Floors.1"});
 
     const AssemblyMesh& shell = meshWithId(assembly, "shell_My_Flat_f1");
     CHECK(shell.role == AssemblyMeshRole::Shell);
@@ -486,12 +488,16 @@ TEST_CASE("a sample building gives its shell, part, library, door, light, footpr
     CHECK(door.hinge == Vec3{1.0, 0.0, 0.0});
     CHECK(door.openAngle == 90.0);
     CHECK(meshWithId(assembly, door.leafMesh).role == AssemblyMeshRole::Opening);
+    CHECK(door.tags.front() == "Plynth.Door");
+    CHECK(std::find(door.tags.begin(), door.tags.end(), "Room:r1") != door.tags.end());
+    CHECK(std::find(door.tags.begin(), door.tags.end(), "Room:Outside") != door.tags.end());
 
     const AssemblyComponent& light = componentNamed(assembly, "Light_l1");
     CHECK(light.kind == AssemblyComponentKind::Light);
     CHECK(light.light == AssemblyLightKind::Point);
     CHECK_THAT(light.transform.location.x, Catch::Matchers::WithinAbs(1.5, 1e-9));
     CHECK_THAT(light.transform.location.z, Catch::Matchers::WithinAbs(2.4, 1e-9));
+    CHECK(light.tags == std::vector<std::string>{"Plynth.Light", "Room:r1"});
 
     const AssemblyComponent& footprint = componentNamed(assembly, "Footprint");
     CHECK(footprint.kind == AssemblyComponentKind::Spline);

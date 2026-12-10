@@ -34,6 +34,10 @@ constexpr std::array<double, 3> kWarmWhite{1.0, 0.9, 0.8};
 // A rotation below this many degrees counts as none.
 constexpr double kFlatDegrees = 1e-6;
 constexpr std::size_t kHashLettersInName = 6;
+// The ground floor areas, in square metres, at which a building's size tag becomes Medium and then Large.
+constexpr double kMediumArea = 100.0;
+constexpr double kLargeArea = 300.0;
+constexpr std::string_view kOutside = "Outside";
 
 // Reads a JSON file; a discarded value when it cannot be opened or parsed.
 Json readJsonFile(const fs::path& file)
@@ -579,7 +583,37 @@ void addOpenings(const ExportReport& report, const MaterialFacts& facts, Names& 
     }
 }
 
+// The tags that tell which room something is in: "Room:<id>" ("Room:Outside" for none) and, when the room has a
+// type, "Room.<Type>", the group a game finds all the kitchen lights or kitchen doors by.
+std::vector<std::string> roomTags(const Plan& plan, const std::optional<Id>& room)
+{
+    if (!room || room->empty()) return {"Room:" + std::string(kOutside)};
+    std::vector<std::string> tags{"Room:" + *room};
+    for (const Floor& floor : plan.floors) {
+        for (const Room& r : floor.rooms) {
+            if (r.id == *room && r.type && !r.type->empty()) tags.push_back("Room." + capital(plain(*r.type)));
+        }
+    }
+    return tags;
+}
+
+// The light tag followed by the tags of the room the light is in.
+std::vector<std::string> lightTags(const Plan& plan, const std::optional<Id>& room)
+{
+    std::vector<std::string> tags{"Plynth.Light"};
+    for (std::string& tag : roomTags(plan, room)) tags.push_back(std::move(tag));
+    return tags;
+}
+
+// The room of the light at an index of a list of gameplay lights, when the list has it with that id.
+std::optional<Id> roomOfLight(const std::vector<GameplayLight>& lights, std::size_t index, const Id& id)
+{
+    if (index < lights.size() && lights[index].id == id) return lights[index].room;
+    return std::nullopt;
+}
+
 // The lights of the plan and the build: markers as point lights, strips as rect lights, downlights as spot lights.
+// Each carries the tags of its room, so a game can switch the lights of one room.
 void addLights(const Plan& plan, const BuildPlan& geometry, Names& names, ExportAssembly& out)
 {
     for (const GameplayLight& marker : planLights(plan)) {
@@ -593,9 +627,11 @@ void addLights(const Plan& plan, const BuildPlan& geometry, Names& names, Export
         c.color = kWarmWhite;
         c.radius = kMarkerRadius;
         c.castShadows = true;
-        c.tags = {"Plynth.Light"};
+        c.tags = lightTags(plan, marker.room);
         out.components.push_back(std::move(c));
     }
+    const std::vector<GameplayLight> stripRooms = planStripLights(plan, geometry.stripLights);
+    std::size_t stripIndex = 0;
     for (const std::vector<StripLight>& floor : geometry.stripLights) {
         std::map<std::string, int> counts;
         for (const StripLight& strip : floor) {
@@ -610,10 +646,12 @@ void addLights(const Plan& plan, const BuildPlan& geometry, Names& names, Export
             c.color = {strip.colour.x, strip.colour.y, strip.colour.z};
             c.radius = kStripRadius;
             c.castShadows = false;
-            c.tags = {"Plynth.Light"};
+            c.tags = lightTags(plan, roomOfLight(stripRooms, stripIndex++, strip.id));
             out.components.push_back(std::move(c));
         }
     }
+    const std::vector<GameplayLight> spotRooms = planSpotLights(plan, geometry.spotLights);
+    std::size_t spotIndex = 0;
     for (const std::vector<SpotLight>& floor : geometry.spotLights) {
         std::map<std::string, int> counts;
         for (const SpotLight& spot : floor) {
@@ -628,8 +666,26 @@ void addLights(const Plan& plan, const BuildPlan& geometry, Names& names, Export
             c.radius = kSpotRadius;
             c.castShadows = true;
             c.fixture = spot.id;
-            c.tags = {"Plynth.Light"};
+            c.tags = lightTags(plan, roomOfLight(spotRooms, spotIndex++, spot.id));
             out.components.push_back(std::move(c));
+        }
+    }
+}
+
+// Adds to each door component the tags of the two rooms its door joins, front side first, from the gameplay
+// doors, so a game knows which rooms a door connects.
+void addDoorRooms(const Plan& plan, const GameplayData& data, ExportAssembly& out)
+{
+    for (AssemblyComponent& c : out.components) {
+        if (c.kind != AssemblyComponentKind::Door) continue;
+        for (const GameplayDoor& door : data.doors) {
+            if (door.id != c.opening) continue;
+            for (const std::optional<Id>& room : {door.roomFront, door.roomBack}) {
+                for (std::string& tag : roomTags(plan, room)) {
+                    if (std::find(c.tags.begin(), c.tags.end(), tag) == c.tags.end()) c.tags.push_back(std::move(tag));
+                }
+            }
+            break;
         }
     }
 }
@@ -661,13 +717,14 @@ double ringArea(const std::vector<Vec2>& ring)
     return sum / 2.0;
 }
 
-// The footprint line of the ground floor and the front door marker, for PCG.
-void addSiteMarkers(const Project& project, const BuildPlan& geometry, Names& names, ExportAssembly& out)
+// The footprint line of the ground floor and the front door marker, for PCG. Returns the area inside the
+// footprint in square metres, 0 when there is none.
+double addSiteMarkers(const Project& project, const BuildPlan& geometry, Names& names, ExportAssembly& out)
 {
     const Plan& plan = project.plan;
     const std::vector<double> levels = floorElevations(plan);
     const std::optional<std::size_t> ground = groundFloorIndex(plan, levels);
-    if (!ground || *ground >= geometry.floors.size() || *ground >= levels.size()) return;
+    if (!ground || *ground >= geometry.floors.size() || *ground >= levels.size()) return 0.0;
     const FloorBuild& floor = geometry.floors[*ground];
 
     // The outline: the largest slab polygon of the ground floor, else the largest room floor.
@@ -716,12 +773,19 @@ void addSiteMarkers(const Project& project, const BuildPlan& geometry, Names& na
         out.components.push_back(std::move(marker));
         break;
     }
+    return bestArea;
 }
 
-// The tags of the building: the building tag and the style of its interior, when it has one.
-std::vector<std::string> buildingTags(const Plan& plan)
+// The tags of the building, for PCG rules and game code to pick buildings by: the building tag, its size by the
+// ground floor area inside the footprint (Size.Small, Size.Medium or Size.Large, left out when there is no
+// footprint), its number of floors and the style of its interior, when it has one.
+std::vector<std::string> buildingTags(const Plan& plan, double footprintArea)
 {
     std::vector<std::string> tags{std::string(kTagBuilding)};
+    if (footprintArea > 0.0) {
+        tags.push_back(footprintArea < kMediumArea ? "Size.Small" : footprintArea < kLargeArea ? "Size.Medium" : "Size.Large");
+    }
+    tags.push_back("Floors." + std::to_string(plan.floors.size()));
     if (plan.interiorStyle && !plan.interiorStyle->empty()) tags.push_back("Style." + capital(plain(*plan.interiorStyle)));
     return tags;
 }
@@ -733,7 +797,6 @@ ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* 
 {
     ExportAssembly assembly;
     assembly.building = exportFileStem(project.settings.name);
-    assembly.tags = buildingTags(project.plan);
 
     const MaterialFacts facts = readMaterialFacts(report.materialsFile);
     assembly.materials = facts.materials;
@@ -756,7 +819,8 @@ ExportAssembly makeExportAssembly(const ExportReport& report, const ModularKit* 
 
     const BuildPlan geometry = makeBuildPlan(project, BuildAssetSource{});
     addLights(project.plan, geometry, names, assembly);
-    addSiteMarkers(project, geometry, names, assembly);
+    addDoorRooms(project.plan, gameplayData(project.settings.name, project.plan, geometry.floors, {}), assembly);
+    assembly.tags = buildingTags(project.plan, addSiteMarkers(project, geometry, names, assembly));
     return assembly;
 }
 
