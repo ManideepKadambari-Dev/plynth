@@ -135,12 +135,12 @@ std::vector<std::string> backupNames(const std::filesystem::path& folder) {
 
 }
 
-TEST_CASE("version answers with plan format 14 and project format 9", "[cli][format]") {
+TEST_CASE("version answers with plan format 15 and project format 9", "[cli][format]") {
     const auto outcome = plynth::cli::testing::runChecked({"version"});
     REQUIRE(outcome.exitCode == kExitOk);
-    CHECK(outcome.answer.at("result").at("plan_format") == 13);
+    CHECK(outcome.answer.at("result").at("plan_format") == 15);
     CHECK(outcome.answer.at("result").at("project_format") == 9);
-    CHECK(plynth::kPlanFormatVersion == 13);
+    CHECK(plynth::kPlanFormatVersion == 15);
     CHECK(plynth::kProjectFormatVersion == 9);
 }
 
@@ -149,7 +149,7 @@ TEST_CASE("a new project is written as plan 12 and project 9 with the new fields
     sample.drawRoomSquare();
     REQUIRE(sample.run({"opening", "add", "--wall", "w2", "--offset", "2"}).exitCode == kExitOk);
     const auto plan = readJson(sample.folder / "plan.json");
-    CHECK(plan.at("version") == 14);
+    CHECK(plan.at("version") == 15);
     const auto& floor = plan.at("floors").at(0);
     CHECK(floor.at("lights").is_array());
     CHECK(floor.at("rooms").at(0).at("dressing") == true);
@@ -173,7 +173,7 @@ TEST_CASE("plan 6 and project 5 files read with the defaults and are not written
 
     const auto info = sample.run({"project", "info"});
     REQUIRE(info.exitCode == kExitOk);
-    CHECK(info.answer.at("result").at("plan").at("version") == 14);
+    CHECK(info.answer.at("result").at("plan").at("version") == 15);
     CHECK(info.answer.at("result").at("plan").at("floors").at(0).at("rooms") == 1);
 
     const auto lights = sample.run({"light", "list"});
@@ -204,7 +204,7 @@ TEST_CASE("the first edit of plan 6 and project 5 files saves plan 12 and projec
     makeOlder(sample);
     REQUIRE(sample.run({"point", "add", "--x", "8", "--y", "8"}).exitCode == kExitOk);
     const auto plan = readJson(sample.folder / "plan.json");
-    CHECK(plan.at("version") == 14);
+    CHECK(plan.at("version") == 15);
     const auto& floor = plan.at("floors").at(0);
     CHECK(floor.at("lights").empty());
     CHECK(floor.at("rooms").at(0).at("dressing") == true);
@@ -225,10 +225,10 @@ TEST_CASE("the first edit of plan 6 and project 5 files saves plan 12 and projec
     CHECK(project.contains("variation"));
 }
 
-TEST_CASE("a plan of version 15 is refused with unsupported_version and its reason", "[cli][format]") {
+TEST_CASE("a plan of version 16 is refused with unsupported_version and its reason", "[cli][format]") {
     Sample sample("format-newer-plan");
     nlohmann::json plan = readJson(sample.folder / "plan.json");
-    plan["version"] = 15;
+    plan["version"] = 16;
     writeJson(sample.folder / "plan.json", plan);
     const std::string before = readFile(sample.folder / "plan.json");
 
@@ -270,7 +270,7 @@ TEST_CASE("the first save of a version 7 plan lists the kept files once", "[cli]
     CHECK(ids(first.answer.at("result").at("backup")) == expected);
     CHECK(readFile(folder / "backup" / "plan.v7.json") == readFile(formatsDir() / "plan.v7.json"));
     CHECK(readFile(folder / "backup" / "project.v6.json") == readFile(formatsDir() / "project.v6.json"));
-    CHECK(readJson(folder / "plan.json").at("version") == 14);
+    CHECK(readJson(folder / "plan.json").at("version") == 15);
 
     const auto second = runChecked({"point", "add", "--x", "41", "--y", "41", "--project", project});
     REQUIRE(second.exitCode == kExitOk);
@@ -308,7 +308,7 @@ TEST_CASE("a copy of a sample saved by 0.1.1 keeps its older files on an export 
     const auto edit = runChecked({"project", "set", "--grid", "0.25", "--project", project});
     REQUIRE(edit.exitCode == kExitOk);
     CHECK_FALSE(edit.answer.at("result").contains("backup"));
-    CHECK(readJson(folder / "plan.json").at("version") == 14);
+    CHECK(readJson(folder / "plan.json").at("version") == 15);
     CHECK(readJson(folder / "project.json").at("version") == 9);
     CHECK(backupNames(folder) == std::vector<std::string>{"export-options.v3.json", "plan.v7.json", "project.v6.json"});
 }

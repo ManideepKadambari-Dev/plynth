@@ -19,7 +19,7 @@
     "preview_texture_size": 1024,
     "plan": {
       "format": "plynth-plan",
-      "version": 14,
+      "version": 15,
       "scale": {
         "pixels_per_metre": null
       },

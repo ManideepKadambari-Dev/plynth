@@ -205,7 +205,7 @@ TEST_CASE("plan 0.4.1 objects and part assets round trip through the plan file a
     const Project p = projectWithEverything();
     test::requireOk(checkPlan(p.plan));
     const Json json = planToJson(p.plan);
-    CHECK(json["version"] == 14);
+    CHECK(json["version"] == 15);
     CHECK(json["floors"][0]["walls"][3]["kind"] == "curtain");
     CHECK(json["floors"][0]["walls"][3].contains("curtain"));
     CHECK(json["floors"][0]["openings"][0]["corner"] == true);
@@ -231,7 +231,7 @@ TEST_CASE("a plan that uses none of the plan 0.4.1 keys writes none of them", "[
         INFO(key);
         CHECK_FALSE(hasKey(json, key));
     }
-    CHECK(json["version"] == 14);
+    CHECK(json["version"] == 15);
     const PlanRead read = planFromJson(json);
     test::requireOk(read.status);
     CHECK(planToJson(read.plan).dump() == json.dump());
@@ -255,7 +255,7 @@ TEST_CASE("every sample plan reads and writes without a plan 0.4.1 key", "[core]
         }
         if (read.fileVersion == 11) {
             Json expected = original;
-            expected["version"] = 14;
+            expected["version"] = 15;
             CHECK(written == expected);
         }
         ++seen;
