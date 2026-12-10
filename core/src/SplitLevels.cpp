@@ -64,6 +64,8 @@ const Room* roomHolding(const Floor& floor, Vec2 position)
 {
     const Id id = roomAt(floor, position);
     return id.empty() ? nullptr : findRoom(floor, id);
+}
+
 // The highest ceiling a room of floor i may have above the floor's level: the ceiling of the floor above when there is
 // one, else the floor's own ceiling height.
 double tallestCeiling(const Plan& plan, std::size_t i)

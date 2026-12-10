@@ -304,6 +304,8 @@ Answer roomLevel(const RunContext& context, const RoomLevelOptions& options) {
         [&](const Plan& plan, const SetRoomLevelCommand&) { return levelEntry(plan, options.id); });
 }
 
+Json galleryEntry(const Plan& plan, const Id& id);
+
 // Room ceiling: the room's own ceiling height, or none for its floor's.
 Answer roomCeiling(const RunContext& context, const RoomCeilingOptions& options) {
     const std::string command = "room ceiling";

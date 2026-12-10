@@ -456,6 +456,8 @@ TEST_CASE("decal place lays decals by a rule in one step and refuses an unknown 
     CHECK(errorCode(sample.run({"decal", "place", "--rule", "no_such_rule"})) == "not_found");
     CHECK(errorCode(sample.run({"decal", "place", "--rule", "near_ground", "--decal", "no_such_decal"})) == "not_found");
     CHECK(sample.run({"decal", "place"}).exitCode == kExitBadArguments);
+}
+
 namespace {
 
 // A house of two floors, both 3 m high with 0.2 m slabs, and the square room r1 on the first.

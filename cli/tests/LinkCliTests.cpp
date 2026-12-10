@@ -22,6 +22,7 @@
 
 namespace fs = std::filesystem;
 
+using plynth::kDefaultFarGlassDistance;
 using plynth::cli::kExitBadArguments;
 using plynth::cli::kExitFailed;
 using plynth::cli::kExitOk;
@@ -388,7 +389,7 @@ TEST_CASE("link unreal set stores the variation of the Blueprint and of placed c
     CHECK(copies.at("Villa 2").at("tint") == nlohmann::json::array({1.0, 1.0, 1.0}));
     CHECK(copy.answer.at("result").at("settings").at("variation").at("dirt") == 0.4);
 
-    const auto farOn = flat.link({"set", "--farOn-glass", "on", "--fake-interiors", "on"});
+    const auto farOn = flat.link({"set", "--far-glass", "on", "--fake-interiors", "on"});
     REQUIRE(farOn.exitCode == kExitOk);
     CHECK(farOn.answer.at("result").at("settings").at("far_glass_distance") == kDefaultFarGlassDistance);
     CHECK(farOn.answer.at("result").at("settings").at("fake_interiors") == true);
