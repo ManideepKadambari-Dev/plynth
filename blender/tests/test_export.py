@@ -14,7 +14,7 @@ from export_helpers import ExportTest, fixture_project
 from plynth import quality, registry, scene
 from schema_check import load_schema, validate
 
-STEPS = ["open_blend", "parts", "instances", "prepare", "hidden_faces", "part_slots", "opening_pieces", "lighten", "name_objects",
+STEPS = ["open_blend", "fake_interiors", "parts", "instances", "prepare", "hidden_faces", "part_slots", "opening_pieces", "lighten", "name_objects",
          "kit_pieces", "trim_sheet", "atlas", "textures", "fix_uvs", "fill_slots", "checks", "opening_pieces_apart", "bake_wear", "finish_objects", "lods",
          "share_repeats", "lightmap_uvs", "opening_pivots", "texture_values", "write_fbx", "write_parts_fbx", "write_parts_file", "write_kit",
          "write_openings", "write_instances", "write_lods", "file_checks", "weight", "embedded_textures"]
