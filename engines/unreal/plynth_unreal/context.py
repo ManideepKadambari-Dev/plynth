@@ -79,6 +79,8 @@ class Context:
         self.piece_blueprints = {} # a moving piece's label to the package path of its Blueprint
         self.groups = set(("shell", "openings", "props"))  # the send groups this run writes
         self.blueprint_plan = None  # what the blueprint step did to the components
+        self.old_actors = []       # the loose actors an older send left in the open level, replaced by the Blueprint
+        self.old_place = None      # where the building of that older send stood, or None
 
     # Returns what the job sends as the older steps know it: "all", "shell" or "parts". The job's send object (shell,
     # openings, props) maps to shell and parts (openings or props). A job without the key sends everything.

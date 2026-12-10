@@ -24,6 +24,19 @@ class Result:
         self.ms = 0
         self.blueprint = None
         self.components = {"added": 0, "changed": 0, "removed": 0}
+        self.old_actors_elsewhere = []  # levels that are not open and still use assets of an older send
+        self.used_elsewhere = []        # what still uses the building after a remove: levels and other assets
+        self.removed = False            # a remove job took the building out
+
+    # Records a level that is not open and still holds actors of an older send, once.
+    def old_actors_in(self, level):
+        if level and level not in self.old_actors_elsewhere:
+            self.old_actors_elsewhere.append(level)
+
+    # Records a level or asset that still uses the building after a remove, once.
+    def used_in(self, package):
+        if package and package not in self.used_elsewhere:
+            self.used_elsewhere.append(package)
 
     # Records what happened to one asset. A later record of the same path replaces the earlier one.
     def asset(self, path, kind, action):
@@ -101,6 +114,12 @@ class Result:
             data["material_not_exact"] = self.material_not_exact
         if self.notes:
             data["notes"] = self.notes
+        if self.old_actors_elsewhere:
+            data["old_actors_elsewhere"] = sorted(self.old_actors_elsewhere)
+        if self.used_elsewhere:
+            data["used_elsewhere"] = sorted(self.used_elsewhere)
+        if self.removed:
+            data["removed"] = True
         if self.blueprint:
             data["blueprint"] = self.blueprint
             for key, count in self.components.items():

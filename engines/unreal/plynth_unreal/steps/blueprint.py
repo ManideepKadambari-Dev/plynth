@@ -7,7 +7,7 @@ from .. import blueprint_plan as bp
 from ..context import value_hash
 from ..errors import LinkError
 from ..registry import step
-from . import openings
+from . import openings, upgrade
 
 PIECE_VERSION = "piece-blueprint-1"
 MAKING = "_Making_"
@@ -190,24 +190,32 @@ def placed_copies(ctx):
     return [actor for actor in ue.actors().get_all_level_actors() if actor.get_class() == actor_class]
 
 
-# Places one copy of the Blueprint at the origin when the open level has none yet, with the building's label,
-# tags and outliner folder. A copy that is there is left where the user put it.
+# Places one copy of the Blueprint when the open level has none yet, with the building's label, tags and outliner
+# folder: at the origin, or where the building of an older send stood, whose loose actors it then replaces in the
+# same undo step. A copy that is there is left where the user put it.
 def place(ctx, blueprint):
     label = ctx.building
     copies = placed_copies(ctx)
-    if copies:
-        for actor in copies:
-            ctx.result.actor(actor.get_actor_label(), blueprint_path(ctx), "kept")
-        return
-    actor_class = unreal.EditorAssetLibrary.load_blueprint_class(blueprint_path(ctx))
-    actor = ue.actors().spawn_actor_from_class(actor_class, unreal.Vector(0.0, 0.0, 0.0), unreal.Rotator(0.0, 0.0, 0.0))
-    if actor is None:
-        raise LinkError("level_failed", "Unreal Engine could not place %s in the level." % label)
-    actor.set_actor_label(label)
-    if [str(tag) for tag in actor.get_editor_property("tags")] != actor_tags(ctx):
-        actor.set_editor_property("tags", [unreal.Name(tag) for tag in actor_tags(ctx)])
-    try:
-        actor.set_folder_path(unreal.Name(FOLDER))
-    except Exception as error:
-        ue.warn("could not put %s in an outliner folder: %s" % (label, error))
-    ctx.result.actor(label, blueprint_path(ctx), "spawned")
+    old = getattr(ctx, "old_place", None)
+    with upgrade.transaction("Plynth: place %s" % label):
+        upgrade.remove_old(ctx)
+        if copies:
+            for actor in copies:
+                ctx.result.actor(actor.get_actor_label(), blueprint_path(ctx), "kept")
+            return
+        actor_class = unreal.EditorAssetLibrary.load_blueprint_class(blueprint_path(ctx))
+        location = old["location"] if old else unreal.Vector(0.0, 0.0, 0.0)
+        rotation = old["rotation"] if old else unreal.Rotator(0.0, 0.0, 0.0)
+        actor = ue.actors().spawn_actor_from_class(actor_class, location, rotation)
+        if actor is None:
+            raise LinkError("level_failed", "Unreal Engine could not place %s in the level." % label)
+        if old and old["scale"] is not None:
+            ue.try_call(actor, "set_actor_scale3d", old["scale"])
+        actor.set_actor_label(label)
+        if [str(tag) for tag in actor.get_editor_property("tags")] != actor_tags(ctx):
+            actor.set_editor_property("tags", [unreal.Name(tag) for tag in actor_tags(ctx)])
+        try:
+            actor.set_folder_path(unreal.Name(old["folder"] if old and old["folder"] else FOLDER))
+        except Exception as error:
+            ue.warn("could not put %s in an outliner folder: %s" % (label, error))
+        ctx.result.actor(label, blueprint_path(ctx), "spawned")
