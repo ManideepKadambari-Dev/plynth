@@ -160,10 +160,7 @@ def finish(ctx, obj, recipe, kind, panes, temporary):
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     try:
-        roles = {material.name: index for index, material in enumerate(temporary)}
-        slots_now = [roles.get(material.name, EDGE) if material else EDGE for material in obj.data.materials]
-        for face in bm.faces:
-            face.material_index = slots_now[face.material_index] if face.material_index < len(slots_now) else EDGE
+        classify(bm, recipe)
         for opening, middle in panes:
             if middle is not None:
                 add_pane(bm, recipe, opening, middle)
@@ -204,6 +201,53 @@ def soften(bm):
         linked = edge.link_faces
         edge.smooth = (len(linked) == 2 and all(f.material_index in (OUTER, INNER) for f in linked)
                        and linked[0].normal.angle(linked[1].normal, math.pi) < SMOOTH_ANGLE)
+
+
+# Gives every face its role by where it is, because the cut does not keep the material of a face: the flat bottom is the
+# rim, a face with every point on the outline of an opening is that opening's frame, and of the rest the faces that
+# look away from the hollow inside are the outer surface and the others the inner surface.
+def classify(bm, recipe):
+    bm.normal_update()
+    cx, cy = recipe["centre"]
+    base = recipe["base"]
+    inside = Vector((cx, cy, base + 0.05))
+    openings = [(opening, opening_frame(recipe, opening)) for opening in recipe["openings"]]
+    for face in bm.faces:
+        centre = face.calc_center_median()
+        if face.normal.z < -0.99 and all(abs(v.co.z - base) < 1e-4 for v in face.verts):
+            face.material_index = EDGE
+        elif any(all(on_outline(frame, v.co) for v in face.verts) for _, frame in openings):
+            face.material_index = FRAME
+        elif face.normal.dot(centre - inside) > 0.0:
+            face.material_index = OUTER
+        else:
+            face.material_index = INNER
+
+
+# Returns (origin, direction, lateral, outline) of an opening: what on_outline needs to put a point on its (u, v) frame.
+def opening_frame(recipe, opening):
+    place = placer(recipe, opening)
+    origin = Vector(place(0.0, 0.0, 0.0))
+    direction = Vector(place(0.0, 0.0, 1.0)) - origin
+    lateral = Vector(place(1.0, 0.0, 0.0)) - origin
+    return origin, direction, lateral, cutter_outline(opening)
+
+
+# Says whether a point lies on the outline of an opening seen along the opening's direction.
+def on_outline(frame, point):
+    origin, direction, lateral, ring = frame
+    offset = point - origin
+    if offset.dot(direction) < -1e-6:
+        return False
+    u, v = offset.dot(lateral), offset.z
+    for i, a in enumerate(ring):
+        b = ring[(i + 1) % len(ring)]
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        length = ex * ex + ey * ey
+        t = 0.0 if length < 1e-12 else max(0.0, min(1.0, ((u - a[0]) * ex + (v - a[1]) * ey) / length))
+        if math.hypot(u - (a[0] + t * ex), v - (a[1] + t * ey)) < 2e-4:
+            return True
+    return False
 
 
 # Adds the glass of a window: a thin slab the shape of the opening, a little smaller, in the middle of the shell.
