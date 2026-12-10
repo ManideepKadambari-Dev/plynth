@@ -1009,7 +1009,7 @@ The answer is the room entry, as for `room list`, with `level_offset`. `room lis
 
 ### room ceiling
 
-Gives a room its own ceiling height in metres, for a taller or lower room than its floor's. It must be from half to three times the floor's ceiling height and at most 30. `--height none` goes back to the floor's height and removes the key from the plan. The build of split levels uses it.
+Gives a room its own ceiling height in metres, for a taller or lower room than its floor's. It must be from half to three times the floor's ceiling height and at most 30. `--height none` goes back to the floor's height and removes the key from the plan. The build of split levels uses it. A ceiling above the floor's ceiling height makes the room double height when there is a floor above: see `room gallery` and `room double-height` below.
 
 | Option | Meaning |
 |---|---|
@@ -1021,7 +1021,58 @@ plynth room ceiling r1 --height 4.5
 plynth room ceiling r1 --height none
 ```
 
-The answer is the room entry, as for `room level`, with `ceiling_height` (a number, or `null`). `room list` shows `ceiling_height` for a room that has one. Refusals: `invalid_value` outside the range, `not_found` for an unknown room, `bad_arguments` when `--height` is missing or not a number or `none`.
+The answer is the room entry, as for `room level`, with `ceiling_height` (a number, or `null`), `gallery_railing`, `gallery_railing_style` and `double_height`. For a double height room it also has `ceiling` (the ceiling as built, above the floor's level), `storey`, `upper_floor` and `raised_walls`. `room list` shows `ceiling_height` for a room that has one. Refusals: `invalid_value` outside the range, `not_found` for an unknown room, `bad_arguments` when `--height` is missing or not a number or `none`.
+
+### room gallery
+
+Sets the guard rail round the opening that a double height room makes in the floor above. What you leave out stays.
+
+| Option | Meaning |
+|---|---|
+| `<id>` | Required. The room. |
+| `--railing <on or off>` | A rail round the opening. Default: on. |
+| `--style <id or none>` | The railing style (`plynth railing styles` lists them). `none` goes back to glass. |
+
+```
+plynth room gallery r1 --railing off
+plynth room gallery r1 --style posts_rails
+```
+
+The answer is the room entry as for `room ceiling`. The plan keeps `gallery_railing` (written only when false) and `gallery_railing_style` (written only when set). Refusals: `invalid_value` for a railing style that does not exist, `not_found` for an unknown room, `bad_arguments` when both options are missing.
+
+### room double-height
+
+Lists the double height rooms as the build makes them, and the problems of the floors above them. A room is double height when its ceiling is above its floor's ceiling height and there is a floor above.
+
+| Option | Meaning |
+|---|---|
+| `--floor <id>` | Only the rooms of this floor. |
+
+```
+plynth room double-height
+plynth room double-height --floor f1
+```
+
+```json
+{"ok":true,"command":"room double-height","result":{"rooms":[{"room":"r1","floor":"f1","upper_floor":"f2","ceiling":6.2,"storey":3.0,"gallery_railing":true,"gallery_railing_style":"glass","raised_walls":["w1","w2","w3","w4"]}],"problems":[]}}
+```
+
+`ceiling` is above the floor's level. `raised_walls` are the walls built up to the ceiling: those the floor above does not stand over and that no low room shares. `problems` are the `room_over_double_height`, `item_over_double_height` and `wall_over_double_height` warnings, each with its `floor`, `object` and `message`. `not_found` for an unknown floor.
+
+**Double height rooms.** A room whose `ceiling_height` takes its ceiling above the floor's ceiling height is double height when a floor above exists. No other value is needed. In metres above the floor's level:
+
+- The ceiling has to reach past the slab above (the floor's ceiling height plus its slab thickness), else it is held to the floor's ceiling height (`room_ceiling_in_slab`). It stops at the ceiling of the floor above (`room_ceiling_too_tall`). On the top floor it is held to the floor's ceiling height.
+- The floor above is cut over the room's floor area: its floor, its own ceiling over the opening and the slab between. The room's ceiling is the real ceiling. The opening is a floor void on the upper floor with the id `dh_<room id>`, made by the build only and never saved; its rail is the part `void_railing` with that id.
+- The walls of the room that no wall of the floor above stands over are built up to the ceiling, except a wall shared with a room that is not double height: the slab edge and the rail stand over that one. The kit lists the raised walls as pieces of their own height.
+- The rail runs along the free edges of the opening, not along a wall. Turn it off with `room gallery --railing off`. It can be swapped for a library asset like any floor void rail.
+- A ceiling light of the room and a ceiling item hang from the real ceiling. A sunken double height room counts its ceiling from its own floor.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `room_ceiling_in_slab` | warning | The room's ceiling is above the floor's ceiling height but inside the slab above, so it stops at the floor's ceiling height. |
+| `room_over_double_height` | warning | A room of the floor above reaches over the opening, so part of its floor is cut away. The `floor` is the upper floor. |
+| `item_over_double_height` | warning | An item of the floor above stands in the opening, where there is no floor. |
+| `wall_over_double_height` | warning | A wall of the floor above runs through the opening. |
 
 ### floor steps
 
@@ -1045,7 +1096,7 @@ plynth floor steps --floor f2 --at-doors on
 
 **Split levels.** A plan with no room level builds exactly as before. With one, the build follows these rules, in metres above the floor's level:
 
-- A room's floor is at its `level_offset`. Its ceiling is the floor's ceiling height, or `ceiling_height` above the room's own floor when the room has one, never above the floor's ceiling height (the slab above sits there). A level that would leave less than 2 m of headroom is lowered. The build job lists `floor_z` and `ceiling_z` for every built room.
+- A room's floor is at its `level_offset`. Its ceiling is the floor's ceiling height, or `ceiling_height` above the room's own floor when the room has one. Above the floor's ceiling height it makes a double height room (below); on a floor with no floor above it is held to the floor's ceiling height. A level that would leave less than 2 m of headroom is lowered. The build job lists `floor_z` and `ceiling_z` for every built room.
 - Every wall of the floor goes down to the lowest room floor, so the drop between two levels is closed. The wall solids of the build job carry `bottom` (0 or less, left out at 0).
 - An opening stands at the higher of the two levels it joins, 0 for a side with no room, and its `sill` in the build job is the plan's sill plus that level. The plan's own `sill` is not changed.
 - A door or plain opening at floor level between two levels gets steps on the lower side when `floor steps --at-doors` is on (the default): risers of at most 0.19 m and treads 0.28 m deep, one object `<floor>_<opening>_Steps` of kind `level_step` in the stair material. More than 0.9 m of difference gets no steps.
@@ -1058,7 +1109,7 @@ plynth floor steps --floor f2 --at-doors on
 |---|---|---|
 | `room_level_sunk_in_slab` | warning | A room on a floor with a floor below has a negative level. It is built at the floor's level. The `object` is the room. |
 | `room_level_too_high` | warning | The level leaves less than 2 m of headroom, so the room is built lower. |
-| `room_ceiling_too_tall` | warning | The room's own ceiling would go through the slab above, so it stops at the floor's ceiling height. Raise the floor's ceiling height for a taller room. |
+| `room_ceiling_too_tall` | warning | The room's own ceiling would go past the ceiling of the floor above, or through the slab above when there is no floor above, so it stops there. |
 | `door_step_too_tall` | warning | A door joins two levels more than 0.9 m apart, so it has no steps. The `object` is the opening. Use a stair. |
 | `door_level_drop` | warning | A door joins two levels more than 0.45 m apart and steps at doors are off, so there is a drop at the door. |
 | `opening_above_wall` | warning | An opening in a raised room would reach above its wall's top. Make it lower or shorter. |
@@ -7772,7 +7823,7 @@ For a script on a new machine:
 
 `plan.json` is at format version 15 and `project.json` stays at version 9. The upgrade from plan 14 changes no data: every new key is optional and written only when it is used, so a plan that uses none differs from a plan 14 file only in its version number.
 
-- Plan 15 adds a room's `level_offset` (metres, 0 when missing) and `ceiling_height` (the floor's when missing), a floor's `steps_at_doors` (true when missing), `decals` and `shells`, an opening's `jali` and a wall's `lean` (degrees) and `batter` (metres, both 0 when missing). The commands are `room level`, `room ceiling`, `floor steps`, `decal`, `shell`, `opening jali` and `wall lean`.
+- Plan 15 adds a room's `level_offset` (metres, 0 when missing), `ceiling_height` (the floor's when missing), `gallery_railing` (true when missing) and `gallery_railing_style` (glass when missing), a floor's `steps_at_doors` (true when missing), `decals` and `shells`, an opening's `jali` and a wall's `lean` (degrees) and `batter` (metres, both 0 when missing). The commands are `room level`, `room ceiling`, `room gallery`, `floor steps`, `decal`, `shell`, `opening jali` and `wall lean`.
 - A file saved in plan 15 is refused by 0.5.2 and older with `unsupported_version`. See `docs/COMPATIBILITY.md`.
 
 ## File format version 14

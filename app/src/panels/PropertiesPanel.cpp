@@ -79,6 +79,7 @@
 #include <plynth/core/commands/FloorCommands.h>
 #include <plynth/core/commands/FinishCommands.h>
 #include <plynth/core/commands/GeneratorCommands.h>
+#include <plynth/core/Railings.h>
 #include <plynth/core/commands/ShapeCommands.h>
 #include <plynth/core/commands/GroundCommands.h>
 #include <plynth/core/commands/ItemCommands.h>
@@ -1787,8 +1788,10 @@ void PropertiesPanel::buildRoomPage()
     });
     roomOwnCeiling_ = new QCheckBox(tr("Own ceiling height"), grid->parentWidget());
     t.setText(roomOwnCeiling_, TextRole::Body);
-    roomOwnCeiling_->setToolTip(tr("Give this room a ceiling height of its own instead of the floor's. A ceiling never goes "
-                                   "above the floor's ceiling height."));
+    roomOwnCeiling_->setToolTip(tr("Give this room a ceiling height of its own instead of the floor's. Above the floor's "
+                                   "ceiling height, up to the ceiling of the floor above, the room is double height and the "
+                                   "floor above is cut away over it. Without a floor above, a ceiling stops at the floor's "
+                                   "ceiling height."));
     grid->addWidget(roomOwnCeiling_, grid->rowCount(), 1);
     editors_.push_back(roomOwnCeiling_);
     roomCeiling_ = addSpinRow(grid, tr("Ceiling"), 0.5, 100.0, 0.05,
@@ -1808,6 +1811,28 @@ void PropertiesPanel::buildRoomPage()
         if (!controller_.run(std::make_unique<plynth::SetRoomCeilingCommand>(selection_.id().toStdString(), value)).ok())
             refresh();
     });
+
+    roomGallery_ = new QCheckBox(tr("Gallery railing"), grid->parentWidget());
+    t.setText(roomGallery_, TextRole::Body);
+    roomGallery_->setToolTip(tr("For a double height room: a guard rail on the floor above, along the free edges of the "
+                                "opening. It never runs along a wall."));
+    grid->addWidget(roomGallery_, grid->rowCount(), 1);
+    editors_.push_back(roomGallery_);
+    roomGalleryStyle_ = addComboRow(grid, tr("Rail style"), tr("The railing style of the gallery railing."));
+    for (const plynth::RailingStyle* style : plynth::allRailingStyles())
+        roomGalleryStyle_->addItem(fromCore(std::string(style->name())), fromCore(std::string(style->id())));
+    // Sets the rail from the two controls: a glass rail is the default, so it is saved as no style.
+    const auto setGallery = [this]() {
+        if (refreshing_ || selection_.kind() != SelectionKind::Room)
+            return;
+        const std::string style = roomGalleryStyle_->currentData().toString().toStdString();
+        const std::optional<std::string> value = style == "glass" ? std::nullopt : std::optional<std::string>(style);
+        if (!controller_.run(std::make_unique<plynth::SetRoomGalleryCommand>(selection_.id().toStdString(),
+                                                                              roomGallery_->isChecked(), value)).ok())
+            refresh();
+    };
+    connect(roomGallery_, &QCheckBox::clicked, this, [setGallery](bool) { setGallery(); });
+    connect(roomGalleryStyle_, &QComboBox::activated, this, [setGallery](int) { setGallery(); });
 
     roomDressing_ = new QCheckBox(tr("Set dressing"), grid->parentWidget());
     t.setText(roomDressing_, TextRole::Body);
@@ -2082,6 +2107,15 @@ void PropertiesPanel::refreshRoom()
     }
     roomCeiling_->setEnabled(room->ceilingHeight.has_value());
     setSpin(roomCeiling_, room->ceilingHeight.value_or(floor->ceilingHeight));
+    {
+        const QSignalBlocker boxBlocker(roomGallery_);
+        const QSignalBlocker styleBlocker(roomGalleryStyle_);
+        roomGallery_->setChecked(room->galleryRailing);
+        int at = roomGalleryStyle_->findData(fromCore(room->galleryRailingStyle.value_or("glass")));
+        if (at < 0)
+            at = roomGalleryStyle_->findData(QStringLiteral("glass"));
+        roomGalleryStyle_->setCurrentIndex(std::max(at, 0));
+    }
     flatsGroup_->refreshRoom(*floor, *room);
     refreshMaterialRows(kRoomPage);
     furnishGroup_->refresh();

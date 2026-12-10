@@ -483,6 +483,8 @@ private:
     QDoubleSpinBox* roomLevel_ = nullptr;
     QCheckBox* roomOwnCeiling_ = nullptr;
     QDoubleSpinBox* roomCeiling_ = nullptr;
+    QCheckBox* roomGallery_ = nullptr;
+    QComboBox* roomGalleryStyle_ = nullptr;
     QCheckBox* stepsAtDoors_ = nullptr;
 
     TrimGroup* trimGroup_ = nullptr;

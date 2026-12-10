@@ -29,6 +29,10 @@ namespace plynth {
 //   void_on_lowest_floor (warning: nothing below it to open into; it is left out),
 //   void_floor_missing (warning: toFloor is gone or not above; it opens its own floor only),
 //   void_railing_style_unknown (warning: glass rails are built).
+//
+// A void made for a double height room (DoubleHeight.h, id prefix kDoubleHeightVoidPrefix) cuts differently: the floor and
+// the ceiling of the floor it is drawn on and the slab below it, but not the ceiling of the room below, which rises to
+// the room's own ceiling.
 
 // Checks the values of a void as plain sentences, with where starting at path (empty: no where). These are the rules
 // of plan.json.

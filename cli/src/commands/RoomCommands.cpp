@@ -216,6 +216,12 @@ Json roomEntry(const Floor& floor, const Room& room) {
     if (room.ceilingHeight) {
         entry["ceiling_height"] = *room.ceilingHeight;
     }
+    if (!room.galleryRailing) {
+        entry["gallery_railing"] = false;
+    }
+    if (room.galleryRailingStyle) {
+        entry["gallery_railing_style"] = *room.galleryRailingStyle;
+    }
     return entry;
 }
 

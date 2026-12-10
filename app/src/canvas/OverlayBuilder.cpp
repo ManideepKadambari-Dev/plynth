@@ -10,6 +10,7 @@
 #include <plynth/core/Canopies.h>
 #include <plynth/core/Columns.h>
 #include <plynth/core/Decks.h>
+#include <plynth/core/DoubleHeight.h>
 #include <plynth/core/StairCores.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/Items.h>
@@ -657,6 +658,30 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         if (const plynth::Floor* above = plynth::floorAbove(plan, floorId))
             overlay.overhangTip = QObject::tr("%1 reaches past this floor here. The build closes its underside with a soffit.")
                                       .arg(fromCore(above->name.empty() ? above->id : above->name));
+    }
+
+    // The openings double height rooms below make in this floor.
+    {
+        const bool anyTall = std::any_of(plan.floors.begin(), plan.floors.end(), [](const plynth::Floor& f) {
+            return std::any_of(f.rooms.begin(), f.rooms.end(), [](const plynth::Room& r) { return r.ceilingHeight.has_value(); });
+        });
+        if (anyTall) {
+            overlay.gallery.setFillRule(Qt::OddEvenFill);
+            QStringList rooms;
+            for (const plynth::DoubleHeightRoom& d : plynth::doubleHeightRooms(plan)) {
+                if (d.upperFloor != floorId)
+                    continue;
+                std::vector<plynth::Vec2> ring;
+                for (const plynth::PlanXY& p : d.opening.outline)
+                    ring.push_back({p.x, p.y});
+                overlay.gallery.addPolygon(toPolygon(ring, ppm));
+                overlay.gallery.closeSubpath();
+                rooms << fromCore(d.room);
+            }
+            if (!rooms.isEmpty())
+                overlay.galleryTip = QObject::tr("Open to the double height room %1 below. The floor is cut away here.")
+                                         .arg(rooms.join(QStringLiteral(", ")));
+        }
     }
 
     for (const plynth::LightMarker& light : floor.lights) {

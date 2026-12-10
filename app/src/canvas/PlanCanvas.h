@@ -354,6 +354,10 @@ struct OverlayData {
     // Where the floor above reaches past the shown floor, drawn as a dashed outline. Not selectable.
     QPainterPath overhang;
     QString overhangTip;
+    // The openings that double height rooms of the floor below make in the shown floor, drawn as a dashed outline with a
+    // light hatch. Not selectable.
+    QPainterPath gallery;
+    QString galleryTip;
     // The light strips of the shown floor only.
     QVector<OverlayLightStrip> lightStrips;
     // The decks of the shown floor, drawn under the rooms and walls with a board hatch and their id.
@@ -603,6 +607,7 @@ private:
     void paintProblems(QPainter* painter);
     void paintLights(QPainter* painter);
     void paintOverhang(QPainter* painter);
+    void paintGalleryOpening(QPainter* painter);
     void paintCanopies(QPainter* painter);
     void paintCanopyMarks(QPainter* painter);
     void paintLightStrips(QPainter* painter);

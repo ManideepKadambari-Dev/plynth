@@ -99,7 +99,12 @@ TEST_CASE("a room's level is its offset and the floor's ceiling unless it has it
     CHECK(roomLevel(f, f.rooms[1]).ceiling == Approx(2.7));
 
     f.rooms[0].ceilingHeight = 5.0;
-    CHECK(roomLevel(f, f.rooms[0]).ceiling == Approx(3.0));
+    CHECK(roomLevel(f, f.rooms[0]).ceiling == Approx(5.0));
+    Plan plan;
+    plan.floors = {f};
+    const std::optional<Plan> limited = limitedLevels(plan);
+    REQUIRE(limited);
+    CHECK(roomLevel(limited->floors[0], limited->floors[0].rooms[0]).ceiling == Approx(3.0));
 }
 
 TEST_CASE("a level that would leave too little headroom is lowered", "[core][levels]")

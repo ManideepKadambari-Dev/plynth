@@ -3,9 +3,11 @@
 #include "../PartAssetCommon.h"
 
 #include <plynth/core/Decals.h>
+#include <plynth/core/DoubleHeight.h>
 #include <plynth/core/JaliPatterns.h>
 #include <plynth/core/PlanShapes.h>
 #include <plynth/core/Shells.h>
+#include <plynth/core/SplitLevels.h>
 #include <plynth/core/catalog/MaterialCatalog.h>
 #include <plynth/core/commands/ShapeCommands.h>
 
@@ -36,6 +38,13 @@ struct RoomCeilingOptions {
     std::string project;
     std::string id;
     std::string height; // metres, or none
+};
+
+struct GalleryOptions {
+    std::string project;
+    std::string id;
+    std::string railing; // on or off
+    std::string style;   // a railing style, or none
 };
 
 struct StepsOptions {
@@ -312,13 +321,121 @@ Answer roomCeiling(const RunContext& context, const RoomCeilingOptions& options)
     return edit(
         command, context, options.project,
         [&](const Plan&) { return std::make_unique<SetRoomCeilingCommand>(options.id, height); },
-        [&](const Plan& plan, const SetRoomCeilingCommand&) {
-            Json entry = levelEntry(plan, options.id);
+        [&](const Plan& plan, const SetRoomCeilingCommand&) { return galleryEntry(plan, options.id); });
+}
+
+// What the build makes of a double height room: whether the room is one, its built ceiling, the floor that is cut and
+// the walls that rise to the ceiling. Only "double_height": false for a room that is not.
+Json doubleHeightEntry(const Plan& plan, const Id& roomId) {
+    Json entry = Json::object();
+    for (const DoubleHeightRoom& d : doubleHeightRooms(plan)) {
+        if (d.room != roomId) {
+            continue;
+        }
+        entry["double_height"] = true;
+        entry["ceiling"] = d.ceiling;
+        entry["storey"] = d.storey;
+        entry["upper_floor"] = d.upperFloor;
+        entry["gallery_railing"] = d.opening.railing;
+        entry["gallery_railing_style"] = d.opening.railingStyle;
+        entry["raised_walls"] = d.raisedWalls;
+        return entry;
+    }
+    entry["double_height"] = false;
+    return entry;
+}
+
+// The room entry with its levels, ceiling and double height values.
+Json galleryEntry(const Plan& plan, const Id& id) {
+    Json entry = levelEntry(plan, id);
+    const Floor* floor = findFloorContaining(plan, id);
+    const Room* room = floor == nullptr ? nullptr : findRoom(*floor, id);
+    if (room == nullptr) {
+        return entry;
+    }
+    entry["ceiling_height"] = room->ceilingHeight ? Json(*room->ceilingHeight) : Json(nullptr);
+    entry["gallery_railing"] = room->galleryRailing;
+    entry["gallery_railing_style"] = textOrNull(room->galleryRailingStyle);
+    const Json built = doubleHeightEntry(plan, id);
+    for (const auto& [key, value] : built.items()) {
+        if (key == "gallery_railing" || key == "gallery_railing_style") {
+            continue;
+        }
+        entry[key] = value;
+    }
+    return entry;
+}
+
+// Room gallery: the guard rail round the opening a double height room makes in the floor above.
+Answer roomGallery(const RunContext& context, const GalleryOptions& options) {
+    const std::string command = "room gallery";
+    if (options.railing.empty() && options.style.empty()) {
+        return badArguments(command, "bad_arguments",
+                            "Give --railing on or off, --style with a railing style, or both. A room is double height when "
+                            "its ceiling is above its floor's ceiling height ('room ceiling').");
+    }
+    return edit(
+        command, context, options.project,
+        [&](const Plan& plan) {
             const Floor* floor = findFloorContaining(plan, options.id);
             const Room* room = floor == nullptr ? nullptr : findRoom(*floor, options.id);
-            entry["ceiling_height"] = room != nullptr && room->ceilingHeight ? Json(*room->ceilingHeight) : Json(nullptr);
-            return entry;
-        });
+            bool railing = room == nullptr ? true : room->galleryRailing;
+            std::optional<std::string> style = room == nullptr ? std::nullopt : room->galleryRailingStyle;
+            if (!options.railing.empty()) {
+                railing = options.railing == "on";
+            }
+            if (!options.style.empty()) {
+                style = options.style == "none" ? std::nullopt : std::optional<std::string>(options.style);
+            }
+            return std::make_unique<SetRoomGalleryCommand>(options.id, railing, style);
+        },
+        [&](const Plan& plan, const SetRoomGalleryCommand&) { return galleryEntry(plan, options.id); });
+}
+
+// Room double-height: the double height rooms of every floor, or of one floor with --floor, as the build makes them.
+Answer roomDoubleHeight(const RunContext& context, const ListOptions& options) {
+    const std::string command = "room double-height";
+    Document document;
+    Answer failed;
+    if (!openProject(command, resolveProjectFolder(context, options.project), document, failed, true)) {
+        return failed;
+    }
+    const Plan& plan = document.plan();
+    if (!options.floor.empty() && findFloor(plan, options.floor) == nullptr) {
+        return failure(command, fail(ErrorCode::NotFound, "There is no floor " + options.floor + "."));
+    }
+    Json rooms = Json::array();
+    for (const DoubleHeightRoom& d : doubleHeightRooms(plan)) {
+        if (!options.floor.empty() && d.floor != options.floor) {
+            continue;
+        }
+        Json entry = Json::object();
+        entry["room"] = d.room;
+        entry["floor"] = d.floor;
+        entry["upper_floor"] = d.upperFloor;
+        entry["ceiling"] = d.ceiling;
+        entry["storey"] = d.storey;
+        entry["gallery_railing"] = d.opening.railing;
+        entry["gallery_railing_style"] = d.opening.railingStyle;
+        entry["raised_walls"] = d.raisedWalls;
+        rooms.push_back(std::move(entry));
+    }
+    Json problems = Json::array();
+    for (const BuildProblem& problem : doubleHeightProblems(plan)) {
+        if (!options.floor.empty() && problem.floor != options.floor) {
+            continue;
+        }
+        Json item = Json::object();
+        item["code"] = problem.code;
+        item["floor"] = problem.floor;
+        item["object"] = problem.object;
+        item["message"] = problem.message;
+        problems.push_back(std::move(item));
+    }
+    Json result = Json::object();
+    result["rooms"] = std::move(rooms);
+    result["problems"] = std::move(problems);
+    return success(command, std::move(result));
 }
 
 // Floor steps: whether doors between rooms at different levels get steps.
@@ -1000,7 +1117,9 @@ std::vector<CommandSpec> shapeCommands() {
 
     CommandSpec ceiling;
     ceiling.words = {"room", "ceiling"};
-    ceiling.description = "Give a room its own ceiling height, taller or lower than its floor's. 'none' goes back to the floor's.";
+    ceiling.description = "Give a room its own ceiling height, taller or lower than its floor's. 'none' goes back to the floor's. "
+                          "Above the floor's ceiling height, up to the ceiling of the floor above, the room is double height: the "
+                          "floor above is cut away over it (see 'room gallery').";
     ceiling.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<RoomCeilingOptions>();
         addProjectOption(sub, options->project);
@@ -1009,6 +1128,32 @@ std::vector<CommandSpec> shapeCommands() {
                        "Metres, from half to three times the floor's ceiling height, or none for the floor's.")
             ->type_name("metres|none");
         return [options](const RunContext& context) { return roomCeiling(context, *options); };
+    };
+
+    CommandSpec gallery;
+    gallery.words = {"room", "gallery"};
+    gallery.description = "Set the guard rail round the opening a double height room makes in the floor above: on or off, and its "
+                          "railing style. What you leave out stays.";
+    gallery.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<GalleryOptions>();
+        addProjectOption(sub, options->project);
+        sub.add_option("id", options->id, "Id of the room.")->type_name("id")->required();
+        sub.add_option("--railing", options->railing, "A rail round the opening. Default: on.")
+            ->type_name("on|off")
+            ->check(CLI::IsMember({"on", "off"}));
+        sub.add_option("--style", options->style, "Railing style id, or none for glass. Run 'railing styles' to list them.")
+            ->type_name("id|none");
+        return [options](const RunContext& context) { return roomGallery(context, *options); };
+    };
+
+    CommandSpec doubleHeight;
+    doubleHeight.words = {"room", "double-height"};
+    doubleHeight.description = "List the double height rooms as the build makes them, with the problems of the floor above.";
+    doubleHeight.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<ListOptions>();
+        addProjectOption(sub, options->project);
+        sub.add_option("--floor", options->floor, "Only the rooms of this floor.")->type_name("id");
+        return [options](const RunContext& context) { return roomDoubleHeight(context, *options); };
     };
 
     CommandSpec steps;
@@ -1198,7 +1343,7 @@ std::vector<CommandSpec> shapeCommands() {
         return [options](const RunContext& context) { return shellList(context, *options); };
     };
 
-    return {level,          ceiling,         steps,           lean,           jali,          decalAddSpec,    decalSetSpec,
+    return {level,          ceiling,         gallery,         doubleHeight,    steps,           lean,           jali,          decalAddSpec,    decalSetSpec,
             decalRemoveSpec, decalListSpec,  patternsSpec,    decalCatalogSpec, decalRulesSpec, decalPlaceSpec, shellAddSpec,   shellSetSpec,  shellRemoveSpec, shellListSpec, shellTypesSpec};
 }
 

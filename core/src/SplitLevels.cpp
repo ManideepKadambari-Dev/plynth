@@ -2,6 +2,7 @@
 
 #include "plynth/core/Openings.h"
 #include "plynth/core/Rooms.h"
+#include "plynth/core/Storeys.h"
 #include "plynth/core/WallGeometry.h"
 
 #include <algorithm>
@@ -63,6 +64,40 @@ const Room* roomHolding(const Floor& floor, Vec2 position)
 {
     const Id id = roomAt(floor, position);
     return id.empty() ? nullptr : findRoom(floor, id);
+// The highest ceiling a room of floor i may have above the floor's level: the ceiling of the floor above when there is
+// one, else the floor's own ceiling height.
+double tallestCeiling(const Plan& plan, std::size_t i)
+{
+    const Floor& floor = plan.floors[i];
+    if (i + 1 >= plan.floors.size()) return floor.ceilingHeight;
+    return floorRise(floor) + plan.floors[i + 1].ceilingHeight;
+}
+
+// Why a ceiling is held to a lower one.
+enum class CeilingLimit { None, InSlab, TooTall };
+
+// A room's ceiling above the floor's level held to what can be built, with the reason when it is lowered. Above the
+// storey it must reach the floor above (past the slab) or it is held to the storey; it never passes the ceiling of
+// the floor above.
+double limitedCeiling(const Plan& plan, std::size_t i, double ceiling, CeilingLimit& why)
+{
+    const Floor& floor = plan.floors[i];
+    why = CeilingLimit::None;
+    if (ceiling <= floor.ceilingHeight + 1e-9) return ceiling;
+    if (i + 1 >= plan.floors.size()) {
+        why = CeilingLimit::TooTall;
+        return floor.ceilingHeight;
+    }
+    if (ceiling < floorRise(floor) - 1e-9) {
+        why = CeilingLimit::InSlab;
+        return floor.ceilingHeight;
+    }
+    const double top = tallestCeiling(plan, i);
+    if (ceiling > top + 1e-9) {
+        why = CeilingLimit::TooTall;
+        return top;
+    }
+    return ceiling;
 }
 
 }
@@ -74,7 +109,7 @@ RoomLevel roomLevel(const Floor& floor, const Room& room)
     double offset = std::clamp(room.levelOffset, -kMaxLevelOffset, kMaxLevelOffset);
     offset = std::min(offset, highestOffset(floor));
     double ceiling = storey;
-    if (room.ceilingHeight) ceiling = std::min(storey, offset + *room.ceilingHeight);
+    if (room.ceilingHeight) ceiling = offset + *room.ceilingHeight;
     ceiling = std::max(ceiling, offset + kMinRoomCeiling);
     return {offset, ceiling};
 }
@@ -168,9 +203,17 @@ std::optional<Plan> limitedLevels(const Plan& plan)
             double offset = room.levelOffset;
             if (i > 0 && offset < 0.0) offset = 0.0;
             offset = std::min(offset, highestOffset(floor));
-            if (offset == room.levelOffset) continue;
+            std::optional<double> height = room.ceilingHeight;
+            if (height) {
+                CeilingLimit why = CeilingLimit::None;
+                const double ceiling = offset + *height;
+                const double allowed = limitedCeiling(plan, i, ceiling, why);
+                if (why != CeilingLimit::None) height = allowed - offset;
+            }
+            if (offset == room.levelOffset && height == room.ceilingHeight) continue;
             if (!out) out = plan;
             out->floors[i].rooms[r].levelOffset = offset;
+            out->floors[i].rooms[r].ceilingHeight = height;
         }
     }
     return out;
@@ -199,12 +242,31 @@ std::vector<BuildProblem> levelProblems(const Plan& plan)
                                            floor.id, room.id));
                 offset = highestOffset(floor);
             }
-            if (room.ceilingHeight && offset + *room.ceilingHeight > floor.ceilingHeight + 1e-9) {
-                problems.push_back(warning("room_ceiling_too_tall",
-                                           roomLabel(room) + " would have its ceiling at " + metres(offset + *room.ceilingHeight) +
-                                               ", which goes through the slab above, so it stops at the floor's ceiling height of " +
-                                               metres(floor.ceilingHeight) + ". Raise the floor's ceiling height for a taller room.",
-                                           floor.id, room.id));
+            if (room.ceilingHeight) {
+                CeilingLimit why = CeilingLimit::None;
+                const double ceiling = offset + *room.ceilingHeight;
+                const double allowed = limitedCeiling(plan, i, ceiling, why);
+                if (why == CeilingLimit::InSlab) {
+                    problems.push_back(warning("room_ceiling_in_slab",
+                                               roomLabel(room) + " would have its ceiling at " + metres(ceiling) +
+                                                   ", inside the slab above, so it stops at the floor's ceiling height of " +
+                                                   metres(floor.ceilingHeight) + ". Go up past " + metres(floorRise(floor)) +
+                                                   " for a double height room.",
+                                               floor.id, room.id));
+                } else if (why == CeilingLimit::TooTall && i + 1 < plan.floors.size()) {
+                    problems.push_back(warning("room_ceiling_too_tall",
+                                               roomLabel(room) + " would have its ceiling at " + metres(ceiling) +
+                                                   ", which is past the ceiling of the floor above, so it stops at " + metres(allowed) +
+                                                   ". Raise the ceiling height of the floor above for a taller room.",
+                                               floor.id, room.id));
+                } else if (why == CeilingLimit::TooTall) {
+                    problems.push_back(warning("room_ceiling_too_tall",
+                                               roomLabel(room) + " would have its ceiling at " + metres(ceiling) +
+                                                   ", which goes through the slab above, so it stops at the floor's ceiling height of " +
+                                                   metres(floor.ceilingHeight) +
+                                                   ". Raise the floor's ceiling height, or put a floor above, for a taller room.",
+                                               floor.id, room.id));
+                }
             }
         }
     }

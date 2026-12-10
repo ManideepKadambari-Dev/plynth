@@ -3,6 +3,8 @@
 #include "../Command.h"
 #include "RemoveObjectCommands.h"
 
+#include "../Plan.h"
+
 #include <optional>
 #include <string>
 #include <vector>
@@ -49,6 +51,29 @@ private:
     std::optional<double> height_;
     Id floorId_;
     std::optional<double> previous_;
+    std::vector<Item> ceilingItems_;
+};
+
+// Sets the gallery rail of a double height room (DoubleHeight.h): whether the opening in the floor above has a guard rail
+// and the railing style of it. A style that is empty keeps glass, the default. InvalidValue for a style name that is not
+// well formed or a railing style that does not exist, NotFound for a room that is not there.
+class SetRoomGalleryCommand : public Command {
+public:
+    SetRoomGalleryCommand(Id roomId, bool railing, std::optional<std::string> style);
+
+    std::string name() const override;
+    Status apply(Project& project) override;
+    void undo(Project& project) override;
+    unsigned changes() const override;
+    Id floorId() const override;
+
+private:
+    Id roomId_;
+    bool railing_;
+    std::optional<std::string> style_;
+    Id floorId_;
+    bool previousRailing_ = true;
+    std::optional<std::string> previousStyle_;
 };
 
 // Says whether doors between rooms at different levels of a floor get steps (Floor::stepsAtDoors). True is the default.

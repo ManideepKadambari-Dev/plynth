@@ -66,6 +66,7 @@ add_library(plynth_core STATIC
     src/Site.cpp
     src/Storeys.cpp
     src/SplitLevels.cpp
+    src/DoubleHeight.cpp
     src/Roofs.cpp
     src/roofs/Valleys.cpp
     src/roofs/Skeleton.cpp
