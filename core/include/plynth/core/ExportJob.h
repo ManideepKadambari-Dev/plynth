@@ -171,7 +171,7 @@ using Json = nlohmann::ordered_json;
 //   atlas           (order 39) only with shaping.atlas: the pictures of small placed assets (largest side at most
 //                   texture_budget.small_item_size) go on atlas pages by shelves, each at its own size with its edge
 //                   repeated around it; a page grows to a power of two up to 8192, then more pages follow
-//   bake_wear       (order 54) only with shaping.bake_wear: every mesh gets the corner colour layer Plynth_Shape, red
+//   bake_wear       (order 54.5) only with shaping.bake_wear: every mesh gets the corner colour layer Plynth_Shape, red
 //                   occlusion, green edge, blue thickness, alpha 1
 //   textures        as above, and: with a cap set, a picture larger than it is written at the cap and sides go
 //                   to a power of two (no cap: every picture keeps its size), the cap is texture_budget.small_item_max_size for pictures only small items use and max_size
