@@ -360,6 +360,46 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(named["Lib_sofa_blue"]["values"]["mesh"], "/Game/Plynth/Library/Assets/Sofa/Library.Variant:blue")
         self.assertNotIn("Door_o9", named)
 
+    # A rect light reads its size and a spot light its cone from the keys the export writes.
+    def test_light_sizes_and_cones(self):
+        doc = make_assembly()
+        doc["components"] = [
+            {"name": "Light_r", "kind": "light", "light": "rect", "intensity_lm": 100, "rect_size": [0.6, 0.3],
+             "group": "props", "transform": {"location": [0, 0, 2]}},
+            {"name": "Light_s", "kind": "light", "light": "spot", "intensity_lm": 100, "cone_angles": [15, 30],
+             "group": "props", "transform": {"location": [0, 0, 2]}}]
+        specs, _ = assembly.from_assembly(self.job(), doc, "Square")
+        named = dict((item["name"], item["values"]) for item in specs)
+        self.assertEqual((named["Light_r"]["width"], named["Light_r"]["height"]), (60.0, 30.0))
+        self.assertEqual((named["Light_s"]["inner"], named["Light_s"]["outer"]), (15.0, 30.0))
+
+    # A mesh with a cull distance in the placements file, and every mesh when the building has a far version, gets a
+    # farthest draw distance in centimetres; the far version is one more component that draws only beyond its distance.
+    def test_draw_distances(self):
+        class Stub:
+            instance_doc = {"meshes": [{"mesh": "SM_Big", "cull_distance": 30.0}, {"mesh": "SM_Far_Off", "cull_distance": 500.0}]}
+            far_proxy = None
+
+            def mesh_path(self, name):
+                return CONTENT + "/Meshes/" + name
+        ctx = Stub()
+        specs = [mesh_spec("Shell", CONTENT + "/Meshes/SM_Square"), mesh_spec("Big", CONTENT + "/Meshes/SM_Big"),
+                 bp.spec("Many", "instanced", "props", mesh=CONTENT + "/Meshes/SM_Far_Off", instances=[], materials=[])]
+        assembly.add_draw_distances(ctx, specs)
+        self.assertNotIn("max_draw_cm", specs[0]["values"])
+        self.assertEqual(specs[1]["values"]["max_draw_cm"], 3000.0)
+        self.assertEqual(specs[2]["values"]["max_draw_cm"], 50000.0)
+        self.assertEqual(len(specs), 3)
+        ctx.far_proxy = {"mesh": CONTENT + "/Meshes/Far/SM_Square_Far", "distance_cm": 20000.0}
+        assembly.add_draw_distances(ctx, specs)
+        self.assertEqual(specs[0]["values"]["max_draw_cm"], 20000.0)
+        self.assertEqual(specs[1]["values"]["max_draw_cm"], 3000.0)
+        self.assertEqual(specs[2]["values"]["max_draw_cm"], 20000.0)
+        far = specs[3]
+        self.assertEqual((far["name"], far["kind"], far["group"]), ("FarVersion", "mesh", "shell"))
+        self.assertEqual(far["values"]["min_draw_cm"], 20000.0)
+        self.assertNotIn("max_draw_cm", far["values"])
+
     # The route is the Blueprint unless the job asks for another.
     def test_route(self):
         self.assertEqual(assembly.route_of({}), "blueprint")
@@ -512,6 +552,40 @@ class StepTests(unittest.TestCase):
             self.assertEqual(placements_check.run(ctx)[0], "pass")
             chairs.instances.pop()
             self.assertEqual(placements_check.run(ctx)[0], "fail")
+
+    # The cull distance of a mesh goes on its instanced component, the far version is a component that draws beyond its
+    # swap distance without shadow or collision, and a send without them takes the distances away again.
+    def test_cull_and_far_version(self):
+        doc = make_assembly()
+        doc["components"] = [doc["components"][0], {
+            "name": "Chairs", "kind": "instanced", "mesh": "shell_f1", "materials": [], "group": "props",
+            "instances": [{"transform": {"location": [1, 2, 0]}}, {"transform": {"location": [3, 2, 0]}}]}]
+        with open(self.source + "/Square_assembly.json", "w", encoding="utf-8") as handle:
+            json.dump(doc, handle)
+        job = copy.deepcopy(older(self.source))
+        job["assembly_file"] = "Square_assembly.json"
+        shell = CONTENT + "/Meshes/SM_Square_Shell_f1"
+        self.editor.assets[shell] = "shell f1"
+        far_mesh = CONTENT + "/Meshes/Far/SM_Square_Far"
+        self.editor.assets[far_mesh] = "far mesh"
+        ctx = self.context(job=job)
+        ctx.instance_doc = {"meshes": [{"mesh": "SM_Square_Shell_f1", "cull_distance": 40.0}]}
+        ctx.far_proxy = {"mesh": far_mesh, "distance_cm": 25000.0}
+        self.send(ctx)
+        handles = dict((h.name, h.template) for h in self.blueprint().handles)
+        self.assertEqual(handles["Chairs"].props["instance_end_cull_distance"], 4000)
+        self.assertEqual(handles["Shell_f1"].props["ld_max_draw_distance"], 4000.0)
+        far = handles["FarVersion"]
+        self.assertEqual(far.props["static_mesh"], "far mesh")
+        self.assertEqual(far.props["min_draw_distance"], 25000.0)
+        self.assertEqual(far.props["ld_max_draw_distance"], 0.0)
+        self.assertFalse(far.props["cast_shadow"])
+        again = self.context(job=job)
+        self.send(again)
+        handles = dict((h.name, h.template) for h in self.blueprint().handles)
+        self.assertNotIn("FarVersion", handles)
+        self.assertEqual(handles["Chairs"].props["instance_end_cull_distance"], 0)
+        self.assertEqual(handles["Shell_f1"].props["ld_max_draw_distance"], 0.0)
 
     # A light component gets lumens, its cone and colour, moves, and is counted by its check.
     def test_lights(self):

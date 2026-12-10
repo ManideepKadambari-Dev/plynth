@@ -57,3 +57,5 @@
 - The Unreal self check now names a material that does not compile, a master default texture that does not match its sampler, each surface model feature that does not compile, a ceiling that faces up, and a mesh whose ceilings get no bounced light.
 - Removing faces nobody can see did nothing on buildings made with Blender 5, because every opaque material was read as see-through. It works again.
 - A send now saves the shared library, the shared kit and the Plynth classes in Unreal too, not only the building's folder. Before, library meshes and kit pieces could be missing after Unreal was started again unless you pressed Save All.
+- The far version of a building and the cull distances of small props now work in the Blueprint: the far mesh is a component that draws only beyond its distance (the building stops drawing there), and each mesh component takes its cull distance.
+- Rect lights and spot cones of lights in an Unreal send now take their size and angles from the assembly file; before, they kept the engine defaults. Point, spot and rect lights of lamp assets are in the assembly too.

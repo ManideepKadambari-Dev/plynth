@@ -15,6 +15,8 @@ ASSET_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 FOLDER = re.compile(r"^[A-Za-z0-9_/-]*$")
 # The light reach of a light without its own radius, in metres.
 DEFAULT_RADIUS_M = 6.0
+# The name of the component that holds the far version of the building.
+FAR_NAME = "FarVersion"
 
 
 # Returns the send groups a job carries: every group unless the job sends only some.
@@ -220,11 +222,16 @@ def light_spec(component, group, where, tags):
               "radius": round(float(radius if radius is not None else DEFAULT_RADIUS_M) * CM, 2),
               "shadows": bool(component.get("cast_shadows", True))}
     if light == "spot":
-        outer = float(component.get("outer_angle") or 40.0)
-        values["outer"] = outer
-        values["inner"] = float(component.get("inner_angle") or outer * 0.7)
+        cone = component.get("cone_angles")
+        if isinstance(cone, list) and len(cone) == 2:
+            values["inner"] = float(cone[0])
+            values["outer"] = float(cone[1])
+        else:
+            outer = float(component.get("outer_angle") or 40.0)
+            values["outer"] = outer
+            values["inner"] = float(component.get("inner_angle") or outer * 0.7)
     if light == "rect":
-        size = component.get("size") or [0.5, 0.5]
+        size = component.get("rect_size") or component.get("size") or [0.5, 0.5]
         values["width"] = round(float(size[0]) * CM, 2)
         values["height"] = round(float(size[1]) * CM, 2)
     return bp.spec(component["name"], "light", group, **values)
@@ -247,6 +254,43 @@ def import_places(ctx):
             "opening": ctx.openings_folder, "library": library}
 
 
+# Returns the cull distance in metres of each mesh of the placements file that has one, by its package path and by its
+# asset name, so a component finds it whichever way the assembly names the mesh.
+def cull_distances(ctx):
+    found = {}
+    doc = ctx.instance_doc
+    if not doc:
+        return found
+    for mesh in doc["meshes"]:
+        distance = mesh.get("cull_distance")
+        if isinstance(distance, (int, float)) and not isinstance(distance, bool) and distance > 0.0:
+            found[ctx.mesh_path(mesh["mesh"])] = float(distance)
+            found[mesh["mesh"]] = float(distance)
+    return found
+
+
+# Gives the mesh components a farthest draw distance, in centimetres: the cull distance of their mesh (issue 258) and,
+# when the send made a far version of the building, that version's swap distance, whichever is nearer. The far version
+# itself is added as one more component that draws only beyond that distance (issue 124).
+def add_draw_distances(ctx, specs):
+    culls = cull_distances(ctx)
+    far = getattr(ctx, "far_proxy", None)
+    far_cm = float(far["distance_cm"]) if far else None
+    for item in specs:
+        if item["kind"] not in ("mesh", "instanced"):
+            continue
+        mesh = item["values"].get("mesh") or ""
+        metres = culls.get(mesh) or culls.get(mesh.rsplit("/", 1)[-1])
+        limit = metres * CM if metres else None
+        if far_cm:
+            limit = far_cm if limit is None else min(limit, far_cm)
+        if limit:
+            item["values"]["max_draw_cm"] = round(limit, 2)
+    if far:
+        specs.append(bp.spec(FAR_NAME, "mesh", "shell", tags=["Plynth.Far"], materials=[], slots=[], mesh=far["mesh"],
+                             min_draw_cm=round(far_cm, 2), far=True))
+
+
 # Returns the assembly file the job names, or None for a job of the older form without one.
 def assembly_path(ctx):
     name = ctx.job.get("assembly_file")
@@ -267,6 +311,7 @@ def plan(ctx):
         specs, pieces = from_assembly(ctx.job, read(path), ctx.building, import_places(ctx))
         ctx.strip_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "rect"]
         ctx.spot_lights = [item for item in specs if item["kind"] == "light" and item["values"]["light"] == "spot"]
+        add_draw_distances(ctx, specs)
         return specs, pieces
     from . import older_job
     return older_job.plan(ctx)

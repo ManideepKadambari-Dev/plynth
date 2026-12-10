@@ -126,9 +126,11 @@ def write(ctx, template, item):
     kind = item["kind"]
     if kind == "mesh":
         write_mesh(ctx, template, item)
+        write_distances(template, values, False)
     elif kind == "instanced":
         write_mesh(ctx, template, item)
         write_instances(template, values["instances"])
+        write_distances(template, values, True)
     elif kind == "child":
         write_child(template, item)
     elif kind == "light":
@@ -147,6 +149,23 @@ def write_mesh(ctx, template, item):
     if names and mesh is not None:
         keys = keys_by_slot(mesh_slot_names(mesh), names, keys)
     ue.try_set(template, "override_materials", materials(ctx, keys))
+
+
+# Sets how far a mesh component draws. A single mesh takes its nearest and farthest draw distance, an instanced one the
+# distance beyond which each instance stops drawing; no value takes an earlier distance away. The far version of the
+# building draws only beyond its swap distance, with no shadow and no collision.
+def write_distances(template, values, instanced):
+    farthest = values.get("max_draw_cm")
+    if instanced:
+        ue.try_set(template, "instance_end_cull_distance", int(round(farthest)) if farthest else 0)
+    else:
+        ue.try_set(template, "ld_max_draw_distance", float(farthest or 0.0))
+        ue.try_set(template, "min_draw_distance", float(values.get("min_draw_cm") or 0.0))
+    if values.get("far"):
+        ue.try_set(template, "cast_shadow", False)
+        none = ue.enum_value("CollisionEnabled", "NO_COLLISION")
+        if none is not None:
+            ue.try_set(template, "collision_enabled", none)
 
 
 # Returns the slot names of a mesh in its own order.
