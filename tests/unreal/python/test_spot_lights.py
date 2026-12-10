@@ -154,6 +154,38 @@ class SpotLightTests(unittest.TestCase):
         self.assertEqual(len(ctx.spot_lights), 2)
         self.assertEqual(spot_check.run(ctx)[0], "pass")
 
+    # The light budget's shadow and range (metres) in the file are used; a light without them keeps shadows and its own reach.
+    def test_budget_values_set_shadows_and_range(self):
+        budgeted = spot("cf1", [0.8, -0.8, 2.97])
+        budgeted.update({"shadow": False, "range": 6.5})
+        plain = spot("cf2", [2.0, -0.8, 2.97])
+        self.write([budgeted, plain])
+        self.send()
+        lights = self.spots()
+        first = lights["Square_Spot_cf1_00"].get_editor_property("spot_light_component")
+        self.assertFalse(first.get_editor_property("cast_shadows"))
+        self.assertAlmostEqual(first.get_editor_property("attenuation_radius"), 650.0)
+        second = lights["Square_Spot_cf2_00"].get_editor_property("spot_light_component")
+        self.assertTrue(second.get_editor_property("cast_shadows"))
+        self.assertGreaterEqual(second.get_editor_property("attenuation_radius"), spot_lights.MIN_RADIUS_CM)
+
+    # A strip piece takes the same two values.
+    def test_budget_values_for_a_strip_piece(self):
+        piece = strip("ls1")
+        piece.update({"shadow": False, "range": 4.0})
+        self.write([piece])
+        self.send(both=True)
+        light = self.tagged("Plynth:Square:Lights")["Square_Light_ls1_00"]
+        component = light.get_editor_property("rect_light_component")
+        self.assertFalse(component.get_editor_property("cast_shadows"))
+        self.assertAlmostEqual(component.get_editor_property("attenuation_radius"), 400.0)
+
+    # Broken budget values fall back to shadows on and the engine's own range.
+    def test_broken_budget_values_are_ignored(self):
+        self.assertEqual(strip_lights.budget_values({"shadow": "no", "range": -1}), (True, None))
+        self.assertEqual(strip_lights.budget_values({"range": True}), (True, None))
+        self.assertEqual(strip_lights.budget_values({}), (True, None))
+
     # A spot shining sideways along plan Y gets its X axis turned toward Unreal's mirrored Y, and a cone wider
     # than Unreal allows is held at its limit.
     def test_turns_to_face(self):

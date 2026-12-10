@@ -53,7 +53,8 @@ def plan(ctx):
             key = (owner, mesh["mesh"])
             if key not in found:
                 found[key] = {"label": "%s_%s" % (owner, placements_file.short_name(mesh["mesh"])), "parent": owner,
-                              "mesh": mesh["mesh"], "path": ctx.mesh_path(mesh["mesh"]), "transforms": []}
+                              "mesh": mesh["mesh"], "path": ctx.mesh_path(mesh["mesh"]), "transforms": [],
+                              "cull": mesh.get("cull_distance")}
                 order.append(key)
             found[key]["transforms"].append(placements_file.to_unreal(placement["matrix"]))
     return [found[key] for key in order]
@@ -77,10 +78,31 @@ def place_item(ctx, item, asset, ours, parent, tag, kept):
     component.clear_instances()
     for location, rotation, scale in item["transforms"]:
         component.add_instance(transform_of(location, rotation, scale), False)
+    apply_cull(component, item.get("cull"))
     kept.add(item["label"])
     attach(actor, parent)
     ctx.result.actor(item["label"], item["path"], action)
     return len(item["transforms"])
+
+
+# Sets the distance, in metres in the file and centimetres in the engine, beyond which the instances stop drawing
+# (issue 258). Without a distance a component that holds one from an earlier send gets it taken off again.
+def apply_cull(component, metres):
+    if metres:
+        ue.try_set_if_changed(component, "instance_end_cull_distance", int(round(metres * 100.0)))
+    elif ue.try_get(component, "instance_end_cull_distance", 0):
+        ue.try_set_if_changed(component, "instance_end_cull_distance", 0)
+
+
+# Sets the same distance on a single mesh actor's static mesh component (its "max draw distance").
+def apply_actor_cull(actor, metres):
+    component = ue.try_get(actor, "static_mesh_component")
+    if component is None:
+        return
+    if metres:
+        ue.try_set_if_changed(component, "ld_max_draw_distance", float(round(metres * 100.0)))
+    elif ue.try_get(component, "ld_max_draw_distance", 0.0):
+        ue.try_set_if_changed(component, "ld_max_draw_distance", 0.0)
 
 
 # Places each copy as an actor of its own, named <label>_<number>, in the world place the converted matrix gives.
@@ -98,6 +120,7 @@ def place_singly(ctx, item, asset, ours, parent, tag, kept):
             actor.set_actor_scale3d(unreal.Vector(*scale))
             mark(ctx, actor, tag)
             action = "spawned"
+        apply_actor_cull(actor, item.get("cull"))
         kept.add(label)
         attach(actor, parent)
         ctx.result.actor(label, item["path"], action)
