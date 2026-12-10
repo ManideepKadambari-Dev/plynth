@@ -704,6 +704,94 @@ TEST_CASE("material sets group the placements of a piece by what goes on its slo
     REQUIRE(single == kitOf(squareRoom()).pieces.size());
 }
 
+namespace {
+
+// The area a room's floor or ceiling polygons cover.
+double surfaceArea(const std::vector<WorldPolygon>& polygons)
+{
+    double total = 0.0;
+    for (const WorldPolygon& polygon : polygons) {
+        total += std::fabs(signedArea(polygon.outline));
+        for (const std::vector<Vec2>& hole : polygon.holes) total -= std::fabs(signedArea(hole));
+    }
+    return total;
+}
+
+// The area the placements of one kind of tile cover.
+double tileArea(const ModularKit& kit, KitPieceKind kind)
+{
+    double total = 0.0;
+    for (const KitPlacement& at : kit.placements) {
+        const KitPiece* piece = pieceById(kit, at.piece);
+        REQUIRE(piece);
+        if (piece->kind != kind) continue;
+        for (const KitSolid& solid : piece->solids) {
+            total += std::fabs(signedArea(solid.outline.points));
+            for (const KitRing& hole : solid.holes) total -= std::fabs(signedArea(hole.points));
+        }
+    }
+    return total;
+}
+
+}
+
+TEST_CASE("the floors and ceilings of rooms are cut into tiles on the grid", "[kit][surfaces]") {
+    const Project p = squareRoom();
+    const BuildPlan plan = planOf(p);
+    REQUIRE(plan.floors[0].rooms.size() == 1);
+    const RoomBuild& room = plan.floors[0].rooms[0];
+
+    const ModularKit walls = modularKit(p, plan);
+    CHECK(piecesOfKind(walls, KitPieceKind::Floor).empty());
+    CHECK(piecesOfKind(walls, KitPieceKind::Ceiling).empty());
+
+    const ModularKit kit = modularKit(p, plan, KitKinds{true});
+    REQUIRE(kit.pieces.size() > walls.pieces.size());
+    const auto floors = piecesOfKind(kit, KitPieceKind::Floor);
+    const auto ceilings = piecesOfKind(kit, KitPieceKind::Ceiling);
+    REQUIRE_FALSE(floors.empty());
+    REQUIRE_FALSE(ceilings.empty());
+    CHECK(tileArea(kit, KitPieceKind::Floor) == Approx(surfaceArea(room.polygons)).margin(1e-6));
+    CHECK(tileArea(kit, KitPieceKind::Ceiling) == Approx(surfaceArea(room.ceilingPolygons)).margin(1e-6));
+
+    bool whole = false;
+    for (const KitPiece* piece : floors) {
+        CHECK(piece->id.rfind("Floor_", 0) == 0);
+        CHECK(piece->slots == std::vector<std::string>{"S0"});
+        CHECK(piece->solids.size() == 1);
+        if (std::fabs(piece->length - 0.5) < 1e-6 && std::fabs(piece->thickness - 0.5) < 1e-6) {
+            whole = true;
+            CHECK(piece->count > 10);
+        }
+    }
+    CHECK(whole);
+    for (const KitPlacement& at : kit.placements) {
+        const KitPiece* piece = pieceById(kit, at.piece);
+        REQUIRE(piece);
+        if (piece->kind == KitPieceKind::Floor) {
+            CHECK(at.location.z == Approx(room.floorZ - 0.02));
+            CHECK(at.wall.empty());
+            CHECK(at.slots.size() == 1);
+        } else if (piece->kind == KitPieceKind::Ceiling) {
+            CHECK(at.location.z == Approx(room.ceilingZ));
+        }
+        // A tile sits with its origin on a grid line.
+        if (piece->kind == KitPieceKind::Floor || piece->kind == KitPieceKind::Ceiling) {
+            CHECK(std::fmod(std::fabs(at.location.x) / 0.5 + 1e-6, 1.0) < 2e-6);
+        }
+    }
+}
+
+TEST_CASE("two rooms of one size share their floor tiles whatever the floor is made of", "[kit][surfaces][shared]") {
+    Project p = squareRoom();
+    addSecondRoom(p, 6.0, "living");
+    const BuildPlan plan = planOf(p);
+    const ModularKit one = modularKit(squareRoom(), planOf(squareRoom()), KitKinds{true});
+    const ModularKit two = modularKit(p, plan, KitKinds{true});
+    CHECK(piecesOfKind(two, KitPieceKind::Floor).size() == piecesOfKind(one, KitPieceKind::Floor).size());
+    CHECK(tileArea(two, KitPieceKind::Floor) == Approx(2.0 * tileArea(one, KitPieceKind::Floor)).margin(1e-6));
+}
+
 TEST_CASE("two buildings with the same wall share the name and hash of its piece", "[kit][shared]") {
     const ModularKit flat = kitOf(squareRoom());
     Project other = squareRoom(0.5);

@@ -1440,7 +1440,127 @@ struct Builder {
         pieces.push_back(std::move(piece));
         record(id, c, ctx, frames[best], look);
     }
+
+    // A flat tile of a floor or ceiling: a placement of a piece found before, or a new piece. The piece is in the
+    // frame of its grid cell, so equal tiles are equal whichever room or floor they lie in.
+    void placeTile(KitPiece local, const Id& floorId, const Vec3& location, const SlotWalk& look)
+    {
+        for (const KitPiece& existing : pieces) {
+            if (nearlySame(local, existing)) {
+                addPlacement(existing.id, floorId, location, look);
+                return;
+            }
+        }
+        const std::string key = serialize(local);
+        KitPiece piece = std::move(local);
+        piece.id = uniqueId(piece, key, piece.hash);
+        piece.mesh = std::string(kKitMeshPrefix) + piece.id;
+        piece.collision = pieceCollision(piece);
+        makeGeneric(piece);
+        const std::string id = piece.id;
+        pieces.push_back(std::move(piece));
+        addPlacement(id, floorId, location, look);
+    }
+
+    // Adds the placement of a tile, which has no wall or plan point and no turn.
+    void addPlacement(const std::string& id, const Id& floorId, const Vec3& location, const SlotWalk& look)
+    {
+        KitPlacement p;
+        p.piece = id;
+        p.floor = floorId;
+        p.location = location;
+        p.slots = look.names;
+        p.materials = look.materials;
+        placements.push_back(std::move(p));
+    }
 };
+
+// The thickness of a floor or ceiling tile, which is a thin solid: the floor's top and the ceiling's underside are
+// the faces that show, so the tile hangs below the floor's level and rises above the ceiling's.
+constexpr double kKitTileThickness = 0.02;
+
+// A flat piece of kind Floor or Ceiling from a polygon in its cell's frame, with one look.
+KitPiece tilePiece(KitPieceKind kind, const Poly& poly, const std::string& slot, const std::string& material)
+{
+    KitPiece piece;
+    piece.kind = kind;
+    KitSolid solid;
+    solid.height = kKitTileThickness;
+    solid.topSlot = slot;
+    solid.topMaterial = material;
+    const auto ring = [&](const std::vector<Vec2>& points) {
+        KitRing r;
+        r.points = points;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            KitEdge e;
+            e.slot = slot;
+            e.material = material;
+            r.edges.push_back(e);
+        }
+        return r;
+    };
+    solid.outline = ring(poly.outline);
+    for (const std::vector<Vec2>& hole : poly.holes) solid.holes.push_back(ring(hole));
+    piece.solids.push_back(std::move(solid));
+    normalize(piece);
+    measure(piece);
+    return piece;
+}
+
+// Cuts the floors and ceilings of the rooms of one floor on the grid, a tile for each grid cell a room's surface
+// touches. A cell inside a room is a whole square, the same piece everywhere; a cell at a wall or a hole is the part
+// of the cell the room covers.
+void cutSurfaces(const FloorBuild& build, const FloorMaterials& materials, double grid, const Id& floorId, Builder& builder)
+{
+    for (std::size_t r = 0; r < build.rooms.size() && r < materials.rooms.size(); ++r) {
+        const RoomBuild& room = build.rooms[r];
+        const RoomMaterialIds& ids = materials.rooms[r];
+        for (const KitPieceKind kind : {KitPieceKind::Floor, KitPieceKind::Ceiling}) {
+            const bool floorKind = kind == KitPieceKind::Floor;
+            const std::vector<WorldPolygon>& polygons = floorKind ? room.polygons : room.ceilingPolygons;
+            const std::string& slot = floorKind ? ids.floorSlot : ids.ceilingSlot;
+            const std::string& material = floorKind ? ids.floor : ids.ceiling;
+            const double z = floorKind ? room.floorZ - kKitTileThickness : room.ceilingZ;
+            for (const WorldPolygon& polygon : polygons) {
+                const PathsD area = pathsOf(polygon.outline, polygon.holes);
+                double minX = 1e300;
+                double maxX = -1e300;
+                double minY = 1e300;
+                double maxY = -1e300;
+                for (const Vec2& p : polygon.outline) {
+                    minX = std::min(minX, p.x);
+                    maxX = std::max(maxX, p.x);
+                    minY = std::min(minY, p.y);
+                    maxY = std::max(maxY, p.y);
+                }
+                const long long x0 = static_cast<long long>(std::floor(minX / grid + 1e-9));
+                const long long x1 = static_cast<long long>(std::ceil(maxX / grid - 1e-9));
+                const long long y0 = static_cast<long long>(std::floor(minY / grid + 1e-9));
+                const long long y1 = static_cast<long long>(std::ceil(maxY / grid - 1e-9));
+                for (long long gy = y0; gy < y1; ++gy) {
+                    for (long long gx = x0; gx < x1; ++gx) {
+                        const Vec2 origin{static_cast<double>(gx) * grid, static_cast<double>(gy) * grid};
+                        const PathsD cell{toPath({origin,
+                                                  {origin.x + grid, origin.y},
+                                                  {origin.x + grid, origin.y + grid},
+                                                  {origin.x, origin.y + grid}})};
+                        const PathsD hit = Clipper2Lib::Intersect(area, cell, Clipper2Lib::FillRule::NonZero, kPrecision);
+                        for (Poly& poly : polysFrom(hit, kAreaEps)) {
+                            const auto shift = [&](std::vector<Vec2>& points) {
+                                for (Vec2& p : points) p = {cleanValue(p.x - origin.x), cleanValue(p.y - origin.y)};
+                            };
+                            shift(poly.outline);
+                            for (std::vector<Vec2>& hole : poly.holes) shift(hole);
+                            KitPiece local = tilePiece(kind, poly, slot, material);
+                            const SlotWalk look = walkSlots(local);
+                            builder.placeTile(std::move(local), floorId, {origin.x, origin.y, z}, look);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 // Works out every piece of one floor and adds them to the builder.
 void cutFloor(const FloorCtx& ctx, Builder& builder)
@@ -1581,7 +1701,7 @@ std::optional<KitPieceKind> kitPieceKindFromName(std::string_view name)
 }
 
 // Works out the kit of a project from its build plan.
-ModularKit modularKit(const Project& project, const BuildPlan& plan)
+ModularKit modularKit(const Project& project, const BuildPlan& plan, const KitKinds& kinds)
 {
     ModularKit kit;
     Builder builder;
@@ -1594,6 +1714,7 @@ ModularKit modularKit(const Project& project, const BuildPlan& plan)
         if (ctx.walls.empty()) continue;
         kit.floors.push_back({floor->id, build.elevation, ctx.grid});
         cutFloor(ctx, builder);
+        if (kinds.surfaces && i < plan.floorMaterials.size()) cutSurfaces(build, plan.floorMaterials[i], ctx.grid, floor->id, builder);
     }
     kit.pieces = std::move(builder.pieces);
     kit.placements = std::move(builder.placements);
