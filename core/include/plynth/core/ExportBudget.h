@@ -88,6 +88,13 @@ struct ExportShaping {
     bool atlas = false;
     bool trimSheet = false;
     bool bakeWear = false;
+    // Issue 257. A user choice, off by default: one point pictures of the building's largest rooms (or the pictures of
+    // fakeInteriorsFolder when not empty) in one atlas, T_<Stem>_Interiors.png, with <Stem>_interiors.json, for
+    // windows that show fake rooms. Job shaping "fake_interiors": {"source": "rooms" or "folder", "folder", "cell"},
+    // written only when on.
+    bool fakeInteriors = false;
+    std::string fakeInteriorsFolder;
+    int fakeInteriorsCell = 1024;
 
     bool operator==(const ExportShaping&) const = default;
 };

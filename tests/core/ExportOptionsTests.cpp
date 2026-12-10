@@ -663,3 +663,59 @@ TEST_CASE("the link's atlas, trim sheet and wear switches round trip and are wri
     CHECK(back.status.ok());
     CHECK(engineLinkOptions(back.options, kUnrealLinkId) == link);
 }
+
+TEST_CASE("the variation, copy variations, far glass and fake interiors round trip and are left out at their defaults", "[core][exportoptions][looks]") {
+    CHECK(EngineLinkOptions{}.variation == EngineVariation{});
+    CHECK(EngineLinkOptions{}.farGlassDistance == 0.0);
+    CHECK_FALSE(EngineLinkOptions{}.fakeInteriors);
+
+    ExportOptions options;
+    EngineLinkOptions& link = options.links[std::string(kUnrealLinkId)];
+    link.variation = EngineVariation{{0.9, 1.0, 1.1}, 0.25, 0.5, 1.0};
+    link.copyVariations["Villa 2"] = EngineVariation{{1.0, 1.0, 1.0}, 0.0, 0.75, 0.0};
+    link.farGlassDistance = 60.0;
+    link.fakeInteriors = true;
+    link.interiorsFolder = "D:/Pictures/Rooms";
+    const Json json = exportOptionsToJson(options);
+    const Json& stored = json["links"]["unreal"];
+    CHECK(stored["variation"]["tint"] == Json::array({0.9, 1.0, 1.1}));
+    CHECK(stored["variation"]["random"] == 1.0);
+    CHECK(stored["copy_variations"]["Villa 2"]["dirt"] == 0.75);
+    CHECK(stored["far_glass_distance"] == 60.0);
+    CHECK(stored["fake_interiors"] == true);
+    CHECK(stored["interiors_folder"] == "D:/Pictures/Rooms");
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+
+    ExportOptions only;
+    only.links[std::string(kUnrealLinkId)].fakeInteriors = true;
+    const Json small = exportOptionsToJson(only);
+    for (const char* key : {"variation", "copy_variations", "far_glass_distance", "interiors_folder"}) {
+        CHECK_FALSE(small["links"]["unreal"].contains(key));
+    }
+    // A variation that names only some fields keeps the defaults for the others.
+    EngineVariation partial;
+    plynth::test::requireOk(engineVariationFromJson(Json::parse(R"({"dirt": 0.3})"), "/v", partial));
+    CHECK(partial == EngineVariation{{1.0, 1.0, 1.0}, 0.0, 0.3, 0.0});
+}
+
+TEST_CASE("bad looks settings are refused with the field named", "[core][exportoptions][looks]") {
+    const auto where = [](const char* link) {
+        const std::string text = std::string(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": )") + link + "}}";
+        const ExportOptionsRead read = exportOptionsFromJson(Json::parse(text));
+        CHECK(read.status.code == ErrorCode::BadFile);
+        return read.status.where;
+    };
+    CHECK(where(R"({"variation": {"tint": [1, 1]}})") == "/links/unreal/variation/tint");
+    CHECK(where(R"({"variation": {"tint": [1, 1, 5]}})") == "/links/unreal/variation/tint");
+    CHECK(where(R"({"variation": {"wear": 1.5}})") == "/links/unreal/variation/wear");
+    CHECK(where(R"({"variation": {"shine": 1}})") == "/links/unreal/variation/shine");
+    CHECK(where(R"({"variation": 3})") == "/links/unreal/variation");
+    CHECK(where(R"({"copy_variations": []})") == "/links/unreal/copy_variations");
+    CHECK(where(R"({"copy_variations": {"A": {"dirt": -1}}})") == "/links/unreal/copy_variations/A/dirt");
+    CHECK(where(R"({"far_glass_distance": -2})") == "/links/unreal/far_glass_distance");
+    CHECK(where(R"({"fake_interiors": "yes"})") == "/links/unreal/fake_interiors");
+    CHECK(where(R"({"interiors_folder": 4})") == "/links/unreal/interiors_folder");
+}

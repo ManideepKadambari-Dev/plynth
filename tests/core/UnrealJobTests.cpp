@@ -661,3 +661,43 @@ TEST_CASE("the Unreal result of version 2 reads the Blueprint, component counts 
     badVersion["version"] = 3;
     CHECK(readUnrealResult(Json::parse(badVersion.dump()), "link-3f9a07c1").status.code == ErrorCode::BadFile);
 }
+
+TEST_CASE("the Unreal job carries the looks only when one of them is set", "[core][link][unreal][looks]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("looks"));
+    CHECK(unrealLooksJson(EngineLinkOptions{}).is_null());
+
+    f.delivery.options.variation.tint = {0.9, 0.85, 0.8};
+    f.delivery.options.variation.random = 0.5;
+    f.delivery.options.copyVariations["My_Flat2"] = EngineVariation{{1.0, 1.0, 1.0}, 0.6, 0.0, 0.0};
+    f.delivery.options.farGlassDistance = 45.0;
+    f.delivery.options.fakeInteriors = true;
+    f.delivery.options.bakeWear = true;
+    const nlohmann::json job = f.job();
+    REQUIRE(job.contains("looks"));
+    const nlohmann::json& looks = job["looks"];
+    CHECK(looks["variation"]["tint"] == nlohmann::json::array({0.9, 0.85, 0.8}));
+    CHECK(looks["variation"]["random"] == 0.5);
+    REQUIRE(looks["copies"].size() == 1);
+    CHECK(looks["copies"][0]["label"] == "My_Flat2");
+    CHECK(looks["copies"][0]["wear"] == 0.6);
+    CHECK(looks["shape_wear"] == true);
+    CHECK(looks["far_glass"]["distance"] == 45.0);
+    CHECK(looks["fake_interiors"] == true);
+
+    // The wear bake alone still sends looks, so the master reads the shape layer; the variation stays null.
+    JobFixture shape;
+    shape.delivery.options.bakeWear = true;
+    const nlohmann::json shaped = shape.job();
+    CHECK(shaped["looks"]["variation"].is_null());
+    CHECK(shaped["looks"]["far_glass"].is_null());
+    CHECK(shaped["looks"]["shape_wear"] == true);
+
+    nlohmann::json bad = job;
+    bad["looks"]["variation"]["wear"] = 2;
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", bad).empty());
+    bad = job;
+    bad["looks"]["far_glass"]["distance"] = 0;
+    CHECK_FALSE(schemaProblem("unreal-job.schema.json", bad).empty());
+}

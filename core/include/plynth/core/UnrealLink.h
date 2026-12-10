@@ -147,6 +147,10 @@ struct UnrealJobChecks {
 //    "materials_file": "My_Flat_materials.json" or null,
 //    "data_files": ["My_Flat_gameplay.json", "My_Flat_licenses.json"],
 //    "level": {"place_actors": true, "tag": "Plynth:My_Flat", "starter_level": true},
+//    "looks": {"variation": null or {"tint": [r, g, b], "wear", "dirt", "random"},
+//              "copies": [{"label": "My_Flat2", "tint", "wear", "dirt", "random"}], "shape_wear": true,
+//              "far_glass": null or {"distance": 60}, "fake_interiors": false}
+//             (issues 245, 253 and 257; only when one of them is set, unrealLooksJson),
 //    "checks": null or {"expected_bounds": {"min": [x, y, z], "max": [x, y, z]}, "screenshot": "D:/.../shot.png",
 //                       "swap_probe": "Wall_w3_Left" or null, "perf": null or {"seconds": 10}},
 //    "result_file": "D:/Projects/My Flat/build/links/unreal/unreal_result.json"}
@@ -161,6 +165,11 @@ struct UnrealJobChecks {
 // export wrote no instances file. data_files also lists the kit layout when the kit was written.
 Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks,
                    const std::filesystem::path& resultFile);
+
+// The job's "looks" from a link's options: the Blueprint's variation, the placed copies with their own, whether the
+// meshes carry the baked shape layer (bakeWear), the far glass distance and the fake interiors. Null when none of them
+// is set.
+Json unrealLooksJson(const EngineLinkOptions& options);
 
 // One check the script ran (headless test only). status "pass", "warning" or "fail". Ids: "scale" (the meshes'
 // box in centimetres holds expected_bounds times 100, Y mirrored as Unreal's FBX import does, within 0.5 cm,

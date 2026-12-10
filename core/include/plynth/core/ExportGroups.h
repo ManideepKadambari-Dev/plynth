@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -246,6 +247,30 @@ std::optional<EngineSendSet> engineSendSetFromNames(const std::vector<std::strin
 // Splits a comma separated list such as "shell,props" into names, with spaces around each name dropped.
 std::vector<std::string> splitSendNames(std::string_view list);
 
+// Issue 245: how one building, or one placed copy of it, varies without a material of its own. tint multiplies the
+// colour (1, 1, 1 changes nothing; each part from 0 to kEngineTintLimit), wear and dirt go from 0 (none) to 1, and
+// random (0 to 1) is how much each placed copy varies by its own place in the world, so copies placed by PCG differ.
+// The engine reads them as six custom data numbers: tint red, green, blue, wear, dirt, random.
+struct EngineVariation {
+    std::array<double, 3> tint{1.0, 1.0, 1.0};
+    double wear = 0.0;
+    double dirt = 0.0;
+    double random = 0.0;
+
+    bool operator==(const EngineVariation&) const = default;
+};
+
+inline constexpr double kEngineTintLimit = 4.0;
+// The far glass distance a user gets when they switch far glass on without giving one, in metres.
+inline constexpr double kDefaultFarGlassDistance = 60.0;
+// The side of one room picture in the fake interiors atlas, in pixels.
+inline constexpr int kInteriorPictureSize = 1024;
+
+// The variation in its file form {"tint": [r, g, b], "wear", "dirt", "random"}, and back. Reading names the first
+// bad field in the status.
+nlohmann::ordered_json engineVariationToJson(const EngineVariation& variation);
+Status engineVariationFromJson(const nlohmann::ordered_json& json, const std::string& where, EngineVariation& out);
+
 // One engine link's settings for this project (owner, 2026-11-27: the link stays simple, two choices).
 // packMaterials: the materials and textures go over as ready material assets on the meshes; off, meshes only.
 // grouped: the groups of the grouped export arrive as separate assets placed in the level; off, one building
@@ -277,6 +302,18 @@ struct EngineLinkOptions {
     std::string lightClass;
     bool spatiallyLoaded = true;
     std::string hlodLayer;
+    // Issues 245, 253 and 257, user choices that are off by default and change nothing until set. variation: the
+    // Blueprint's own, for every placed copy ("variation", written only when not the default). copyVariations: placed
+    // copies in the open level, by their label, that have their own ("copy_variations", written only when not empty).
+    // farGlassDistance: from this many metres on, window glass shows as a cheap opaque twin; 0 is off
+    // ("far_glass_distance", written only when above 0). fakeInteriors: the windows show room pictures instead of
+    // glass, for buildings nobody enters ("fake_interiors", written only when on). interiorsFolder: a folder of room
+    // pictures used in place of renders of the building's own rooms; empty uses the rooms ("interiors_folder").
+    EngineVariation variation;
+    std::map<std::string, EngineVariation> copyVariations;
+    double farGlassDistance = 0.0;
+    bool fakeInteriors = false;
+    std::string interiorsFolder;
 
     bool operator==(const EngineLinkOptions&) const = default;
 };

@@ -511,6 +511,9 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.settings.shaping.atlas = options.atlas;
     prepare.settings.shaping.trimSheet = options.trimSheets;
     prepare.settings.shaping.bakeWear = options.bakeWear;
+    prepare.settings.shaping.fakeInteriors = options.fakeInteriors;
+    prepare.settings.shaping.fakeInteriorsFolder = options.interiorsFolder;
+    prepare.settings.shaping.fakeInteriorsCell = kInteriorPictureSize;
     prepare.library = request.library;
     prepare.outputFolder = work / pathFromUtf8(kLinkOutputFolder);
     prepare.kit = options.kit;

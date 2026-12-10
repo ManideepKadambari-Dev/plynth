@@ -82,7 +82,8 @@ using Json = nlohmann::ordered_json;
 //                "floors": [{"id": "f1", "bottom": 0.0, "top": 3.0}],
 //                "translucent_slots": ["Living_Glass", "Glass_o3"],
 //                "lighten": false, "share_repeats": false (each only when off),
-//                "atlas": true, "trim_sheet": true, "bake_wear": true (each only when on)},
+//                "atlas": true, "trim_sheet": true, "bake_wear": true (each only when on),
+//                "fake_interiors": {"source": "rooms" or "folder", "folder": null or path, "cell": 1024} (only when on)},
 //    "texture_budget": {"max_size": 2048 or null, "small_item_max_size": 1024 or null, "small_item_size": 0.5},
 //    "force": false, "write": true,
 //    "format": "glb" (only when not "fbx"), "embed_textures": true (only when true),
@@ -171,6 +172,11 @@ using Json = nlohmann::ordered_json;
 //   atlas           (order 39) only with shaping.atlas: the pictures of small placed assets (largest side at most
 //                   texture_budget.small_item_size) go on atlas pages by shelves, each at its own size with its edge
 //                   repeated around it; a page grows to a power of two up to 8192, then more pages follow
+//   fake_interiors  (order 12) only with shaping.fake_interiors: before any step changes the scene, a one point
+//                   picture of each of the largest rooms (at most 8, rendered with Eevee from outside the long wall,
+//                   which is cut away) or the pictures of the folder go into Textures/T_<Stem>_Interiors.png, and
+//                   <Stem>_interiors.json says the grid, room count, room size and back wall fraction. The result's
+//                   "interiors": {"rooms", "atlas", "columns", "rows", "room_size", "file"}
 //   bake_wear       (order 54.5) only with shaping.bake_wear: every mesh gets the corner colour layer Plynth_Shape, red
 //                   occlusion, green edge, blue thickness, alpha 1
 //   textures        as above, and: with a cap set, a picture larger than it is written at the cap and sides go
