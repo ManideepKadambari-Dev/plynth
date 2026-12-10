@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace plynth {
 
@@ -128,6 +129,30 @@ public:
 private:
     Id floorId_;
     Decal decal_;
+};
+
+// Lays decals on a floor by a placement rule of the decal library (Decals.h) as one undo step, with the entry named or the
+// rule's own. The same plan and seed give the same decals and ids. NotFound for an unknown floor, rule or decal,
+// InvalidValue when the rule finds no place on the floor.
+class PlaceDecalsCommand : public Command {
+public:
+    PlaceDecalsCommand(Id floorId, std::string rule, std::string decal, unsigned seed);
+
+    // The ids of the decals added. Empty until apply has succeeded once.
+    const std::vector<Id>& addedIds() const;
+
+    std::string name() const override;
+    Status apply(Project& project) override;
+    void undo(Project& project) override;
+    unsigned changes() const override;
+    Id floorId() const override;
+
+private:
+    Id floorId_;
+    std::string rule_;
+    std::string decal_;
+    unsigned seed_;
+    std::vector<Id> added_;
 };
 
 // Replaces every value of a decal except its id. NotFound for an unknown decal or wall.

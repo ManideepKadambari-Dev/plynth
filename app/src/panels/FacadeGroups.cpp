@@ -12,15 +12,19 @@
 
 #include <plynth/core/Document.h>
 #include <plynth/core/Facade.h>
+#include <plynth/core/JaliPatterns.h>
 #include <plynth/core/WallGeometry.h>
 #include <plynth/core/catalog/MaterialCatalog.h>
 #include <plynth/core/commands/FacadeCommands.h>
 #include <plynth/core/commands/OpeningCommands.h>
+#include <plynth/core/commands/ShapeCommands.h>
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QDir>
 #include <QEvent>
+#include <QFileDialog>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -480,6 +484,8 @@ OpeningFillGroup::OpeningFillGroup(ToolController& controller, Selection& select
                 refresh(*floor, *again);
     });
 
+    addJaliRows(grid);
+
     connect(fill_, &QComboBox::activated, this, [this](int index) {
         if (refreshing_ || selection_.kind() != SelectionKind::Opening)
             return;
@@ -487,8 +493,121 @@ OpeningFillGroup::OpeningFillGroup(ToolController& controller, Selection& select
         std::optional<std::string> fill;
         if (!id.isEmpty())
             fill = id.toStdString();
+        const plynth::Opening* opening = selectedOpening();
+        if (fill == std::optional<std::string>("jali") && opening != nullptr) {
+            // The jali values go with the fill, so the pattern row and the asset swap of the screen are there at once.
+            controller_.run(std::make_unique<plynth::SetOpeningJaliCommand>(opening->id, opening->jali.value_or(plynth::JaliFill{})));
+            return;
+        }
         controller_.run(std::make_unique<plynth::SetOpeningFillCommand>(selection_.id().toStdString(), fill));
     });
+}
+
+// Adds the jali rows under the corner rows: pattern, picture, thickness and depth.
+void OpeningFillGroup::addJaliRows(QGridLayout* grid)
+{
+    const Theme& t = Theme::instance();
+    const auto spin = [&](double low, double high, double step) {
+        auto* box = new QDoubleSpinBox(grid->parentWidget());
+        box->setDecimals(3);
+        box->setRange(low, high);
+        box->setSingleStep(step);
+        box->setSuffix(tr(" m"));
+        t.setText(box, TextRole::Mono);
+        box->setKeyboardTracking(false);
+        box->setStyle(t.controlStyle());
+        return box;
+    };
+    const QString patternTip = tr("The pattern cut through the screen. Image uses a picture of your own: white parts "
+                                  "are cut out, dark and clear parts stay solid.");
+    jaliPatternLabel_ = makeName(grid, tr("Pattern"), patternTip);
+    jaliPattern_ = new QComboBox(grid->parentWidget());
+    t.setText(jaliPattern_, TextRole::Body);
+    jaliPattern_->setStyle(t.controlStyle());
+    jaliPattern_->setToolTip(patternTip);
+    for (const plynth::JaliPattern* pattern : plynth::allJaliPatterns())
+        jaliPattern_->addItem(fromCore(pattern->name()), fromCore(pattern->id()));
+    jaliPattern_->addItem(tr("Image"), fromCore(plynth::kJaliImagePattern));
+    int row = grid->rowCount();
+    grid->addWidget(jaliPatternLabel_, row, 0, Qt::AlignVCenter);
+    grid->addWidget(jaliPattern_, row, 1);
+    editors_.push_back(jaliPattern_);
+
+    jaliImage_ = new QPushButton(tr("Choose picture..."), grid->parentWidget());
+    t.setText(jaliImage_, TextRole::Body);
+    jaliImage_->setStyle(t.controlStyle());
+    jaliImage_->setToolTip(tr("A picture inside the project folder, used as the mask of the pattern."));
+    grid->addWidget(jaliImage_, grid->rowCount(), 1);
+    editors_.push_back(jaliImage_);
+
+    const QString thicknessTip = tr("How thick the screen panel is.");
+    jaliThicknessLabel_ = makeName(grid, tr("Screen thickness"), thicknessTip);
+    jaliThickness_ = spin(0.005, 0.5, 0.01);
+    jaliThickness_->setToolTip(thicknessTip);
+    row = grid->rowCount();
+    grid->addWidget(jaliThicknessLabel_, row, 0, Qt::AlignVCenter);
+    grid->addWidget(jaliThickness_, row, 1);
+    editors_.push_back(jaliThickness_);
+
+    const QString depthTip = tr("How far the pattern is cut through. Less than the thickness leaves a solid back.");
+    jaliDepthLabel_ = makeName(grid, tr("Cut depth"), depthTip);
+    jaliDepth_ = spin(0.002, 0.5, 0.01);
+    jaliDepth_->setToolTip(depthTip);
+    row = grid->rowCount();
+    grid->addWidget(jaliDepthLabel_, row, 0, Qt::AlignVCenter);
+    grid->addWidget(jaliDepth_, row, 1);
+    editors_.push_back(jaliDepth_);
+
+    connect(jaliPattern_, &QComboBox::activated, this, [this](int index) {
+        const std::string id = jaliPattern_->itemData(index).toString().toStdString();
+        runJali([&](plynth::JaliFill& jali) {
+            jali.pattern = id;
+            if (id != plynth::kJaliImagePattern)
+                jali.image.reset();
+        });
+    });
+    connect(jaliImage_, &QPushButton::clicked, this, [this]() {
+        const QDir folder(fromCore(controller_.document().folder().generic_string()));
+        const QString file = QFileDialog::getOpenFileName(jaliImage_, tr("Choose the picture"), folder.absolutePath(),
+                                                          tr("Pictures (*.png *.jpg *.jpeg *.bmp *.tga)"));
+        if (file.isEmpty())
+            return;
+        const QString relative = folder.relativeFilePath(file);
+        if (relative.startsWith(QStringLiteral("..")) || QDir::isAbsolutePath(relative)) {
+            controller_.showMessage(tr("The picture must be inside the project folder."));
+            return;
+        }
+        runJali([&](plynth::JaliFill& jali) {
+            jali.pattern = std::string(plynth::kJaliImagePattern);
+            jali.image = relative.toStdString();
+        });
+    });
+    connect(jaliThickness_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        runJali([&](plynth::JaliFill& jali) {
+            jali.thickness = value;
+            jali.depth = std::min(jali.depth, value);
+        });
+    });
+    connect(jaliDepth_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        runJali([&](plynth::JaliFill& jali) { jali.depth = std::min(value, jali.thickness); });
+    });
+}
+
+// Changes the jali values of the selected opening with one command, and shows the opening again when it is refused.
+void OpeningFillGroup::runJali(const std::function<void(plynth::JaliFill&)>& change)
+{
+    if (refreshing_)
+        return;
+    const plynth::Opening* opening = selectedOpening();
+    if (opening == nullptr)
+        return;
+    const plynth::Id id = opening->id;
+    plynth::JaliFill values = opening->jali.value_or(plynth::JaliFill{});
+    change(values);
+    const plynth::Floor* floor = controller_.floor();
+    if (!controller_.run(std::make_unique<plynth::SetOpeningJaliCommand>(id, values)).ok() && floor != nullptr)
+        if (const plynth::Opening* again = selectedOpening())
+            refresh(*floor, *again);
 }
 
 // The opening the selection names on the shown floor, or null.
@@ -542,6 +661,19 @@ void OpeningFillGroup::refresh(const plynth::Floor& floor, const plynth::Opening
     const double post = opening.cornerPost.value_or(0.0);
     if (std::abs(cornerPost_->value() - post) > 1e-9)
         cornerPost_->setValue(post);
+
+    const bool jaliOn = opening.fill == std::optional<std::string>("jali");
+    const plynth::JaliFill jali = opening.jali.value_or(plynth::JaliFill{});
+    for (QWidget* w : {static_cast<QWidget*>(jaliPatternLabel_), static_cast<QWidget*>(jaliPattern_),
+                       static_cast<QWidget*>(jaliThicknessLabel_), static_cast<QWidget*>(jaliThickness_),
+                       static_cast<QWidget*>(jaliDepthLabel_), static_cast<QWidget*>(jaliDepth_)})
+        w->setVisible(jaliOn);
+    jaliImage_->setVisible(jaliOn && jali.pattern == plynth::kJaliImagePattern);
+    jaliImage_->setText(jali.image ? fromCore(*jali.image) : tr("Choose picture..."));
+    jaliPattern_->setCurrentIndex(std::max(0, jaliPattern_->findData(fromCore(jali.pattern))));
+    jaliThickness_->setValue(jali.thickness);
+    jaliDepth_->setMaximum(jali.thickness);
+    jaliDepth_->setValue(jali.depth);
     refreshing_ = false;
 }
 

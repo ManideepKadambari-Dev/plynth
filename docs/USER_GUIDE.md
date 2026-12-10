@@ -1173,6 +1173,22 @@ An opening with no catalog door or window fitted gets a built-in **Fill** from t
 
 Tick **Corner glass** on a glass wall that meets another glass wall at a corner with the same sill and height. The two join into one corner of glass. With no fill chosen, the type's own fill is built.
 
+### Jali screens
+
+Choose the fill **Jali screen** on a window or a plain opening to fill it with a patterned screen: a frame round a panel that has a pattern cut right through it, made as real holes in the 3D model, so light and the view pass through. The rows under Fill set the **Pattern** (Lattice, Hexagonal, Star, Floral, Perforated or Image), the **Screen thickness** and the **Cut depth**. A cut shallower than the thickness leaves a solid back, so the pattern is a recess.
+
+Pattern **Image** uses a picture of your own as the mask. Press **Choose picture** and pick a PNG or JPG inside the project folder. White parts of the picture are cut out, dark and clear parts stay solid. Keep the white shapes joined to the frame by solid parts, because an island inside a cut would hang loose and is left out. Holes that would not fit inside the opening's outline, such as in the corner of an arch, are left out too.
+
+The screen follows the opening's outline and size. For a free standing screen, make a short plain opening on a short wall. In the Asset rows you can swap the panel for a 3D asset from the library; Plynth's screen is built when no asset is set or it cannot fit. The command line does the same with `plynth opening jali` and `plynth opening patterns`.
+
+### Decals
+
+A decal is a stain, crack, leak or patch of dirt laid flat on a wall, a floor or a ceiling, as cheap detail. Plynth ships twelve, drawn for it: damp patch, water stain, rust streak, oil stain, wall crack, hairline cracks, floor crack, leak streaks, ceiling leak, ground dirt, soot and moss patch. Their pictures are library materials with an opacity map: use **Add the sample items** under Catalog once so the library has them.
+
+Select a wall and open **Decals**. Choose a decal and press **Add on the right face** or **Add on the left face** to lay it at the middle of the wall. Select a room to lay one on its floor or ceiling instead. Choose a laid decal under **Edit** to move it along the wall, change its height, width, length and turn, or remove it. Decals show on the plan as small strips on the wall face and in the wall view as dashed boxes.
+
+**Place by rule on this floor** lays decals where they belong with the decal chosen above: under each outside window (`under_sills`), along the foot of the outside walls (`near_ground`) or here and there on the outside walls (`random_stains`). It is one undo step, and the same plan gives the same result. A decal is built as a flat picture 3 mm off its surface and travels through the FBX, the glTF and the Unreal materials with its opacity. A decal whose wall is gone is left out with a warning, and so is one whose picture is not in the library. A decal can be swapped for a 3D asset like any part. In `plynth`, the commands are `decal catalog`, `decal rules`, `decal place` and `decal add`.
+
 ## Curved walls
 
 Any wall can be bent into a true circular arc.

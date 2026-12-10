@@ -633,6 +633,7 @@ void PlanCanvas::paintOverlay(QPainter* painter)
     paintRailings(painter);
     paintPergolas(painter);
     paintSlatScreens(painter);
+    paintDecals(painter);
     paintColumns(painter);
     paintAwnings(painter);
     paintBands(painter);
@@ -1296,6 +1297,28 @@ void PlanCanvas::paintSlatScreens(QPainter* painter)
         painter->setBrush(fill);
         for (const QPolygonF& slat : entry.slats)
             painter->drawPolygon(view.map(slat));
+    }
+}
+
+// Paints every decal of the shown floor as a small filled shape: a strip on the wall face, or the turned rectangle on the
+// floor, dashed for a ceiling decal and amber when its wall is gone.
+void PlanCanvas::paintDecals(QPainter* painter)
+{
+    if (overlay_.decals.isEmpty())
+        return;
+    const Theme& t = Theme::instance();
+    const QTransform view = viewportTransform();
+    const qreal dash = t.proposalDash();
+    for (const OverlayDecal& entry : overlay_.decals) {
+        const QColor accent = entry.problem ? t.planSelection() : t.planLine();
+        QColor fill = accent;
+        fill.setAlpha(t.roomFillAlpha() * 2);
+        QPen pen(accent, 1.0);
+        if (entry.ceiling || entry.problem)
+            pen.setDashPattern({dash, dash});
+        painter->setPen(pen);
+        painter->setBrush(fill);
+        painter->drawPolygon(view.map(entry.shape));
     }
 }
 

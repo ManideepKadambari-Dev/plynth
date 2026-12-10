@@ -168,6 +168,9 @@ struct OpeningBuild {
     std::vector<Vec2> threshold;
     // The fill Plynth builds when no catalog asset is fitted (Facade.h, openingFill); empty for the type's own.
     std::optional<std::string> fill;
+    // Plan format 15 (issue 135): the jali values when fill is "jali" (the opening's own, or the defaults of JaliFill
+    // when it has none).
+    std::optional<JaliFill> jali;
     // Corner glass at the Start and End jambs (Facade.h, openingCorner). The cutter then reaches reach past the
     // corner point on that side.
     std::optional<OpeningCorner> cornerStart;

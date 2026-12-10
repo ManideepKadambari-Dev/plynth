@@ -8,6 +8,7 @@ Everything here was drawn or written for Plynth, except the eleven scanned textu
 | `models/` | Small furniture models for the assets catalog |
 | `materials/` | Texture sets for the materials catalog |
 | `shapes/` | A custom opening outline |
+| `decals/` | Twelve decals drawn for Plynth (stains, cracks, leaks and dirt), each a folder with a colour map, an opacity map and a `material.json`, and `make_decals.py` that draws them |
 | `styles/` | Three style presets, `modern`, `cottage` and `industrial`, each one file that changes the materials, trim, roof type, railing style and window frames of a whole house |
 | `styles/interiors/` | Four interior styles, `luxury`, `plain`, `poor` and `shack`, each one file that sets the floor, wall and ceiling materials, false ceiling, ceiling fixtures and trim inside, and for the shack boarded windows, weathering and rubble |
 | `generators/` | Generator scripts for the build |
@@ -49,12 +50,14 @@ These files are dedicated to the public domain under CC0 1.0 Universal. The full
 - the models, their material files and pictures in `models/`
 - the textures and `material.json` files in `materials/` (eleven sets by Poly Haven authors, published as CC0)
 - the shape files in `shapes/`
+- the decal pictures and `material.json` files in `decals/`
 - the sample projects in `projects/`
 - `samples.json`
 
 These files are code under GPL-3.0-or-later, like the rest of Plynth (see `LICENSE` at the top of the repository):
 
 - the generators in `generators/`
+- the script `decals/make_decals.py`
 - the scripts `tools/make_sample_plans.py`, `tools/make_sample_projects.py`, `models/make_sample_models.py` and `materials/make_sample_materials.py`
 
 The README files are documentation. Plynth's logo and program icon are not part of the samples and are not CC0.

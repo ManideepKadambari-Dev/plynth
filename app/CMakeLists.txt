@@ -153,6 +153,8 @@ add_executable(plynth WIN32
     src/panels/StairCoreGroup.cpp
     src/panels/CurtainWallGroup.h
     src/panels/CurtainWallGroup.cpp
+    src/panels/DecalGroup.h
+    src/panels/DecalGroup.cpp
     src/panels/RuinGroup.h
     src/panels/RuinGroup.cpp
     src/panels/ColumnGroup.h

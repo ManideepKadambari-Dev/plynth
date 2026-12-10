@@ -64,6 +64,17 @@ struct WallViewItem {
     QString missingText;
 };
 
+// A decal on the face shown: its middle along the wall and above the floor, its size, and its turn in degrees.
+struct WallViewDecal {
+    QString id;
+    QString name;
+    double along = 0.0;
+    double z = 0.0;
+    double width = 0.0;
+    double height = 0.0;
+    double rotation = 0.0;
+};
+
 // Everything the wall view draws, in metres on the wall face. The view reads this and nothing else.
 struct WallViewData {
     bool valid = false;
@@ -81,6 +92,7 @@ struct WallViewData {
     QVector<WallViewCladding> cladding;
     QVector<WallViewOpening> openings;
     QVector<WallViewItem> items;
+    QVector<WallViewDecal> decals;
 };
 
 // Builds the data for one wall of a floor, as seen from a side. selectedOpening and selectedItem are the ids to

@@ -410,6 +410,44 @@ OverlaySlatScreen makeOverlaySlatScreen(const plynth::Floor& floor, const plynth
     return out;
 }
 
+// Turns a decal into its footprint in image pixels.
+OverlayDecal makeOverlayDecal(const plynth::Floor& floor, const plynth::Decal& decal, double ppm)
+{
+    OverlayDecal out;
+    out.id = fromCore(decal.id);
+    out.wall = decal.surface == plynth::DecalSurface::Wall;
+    out.ceiling = decal.surface == plynth::DecalSurface::Ceiling;
+    const auto rectangle = [&](plynth::Vec2 centre, plynth::Vec2 along, plynth::Vec2 across, double length, double depth) {
+        std::vector<plynth::Vec2> ring;
+        for (const auto& [a, b] : {std::pair{-1.0, -1.0}, std::pair{1.0, -1.0}, std::pair{1.0, 1.0}, std::pair{-1.0, 1.0}})
+            ring.push_back({centre.x + along.x * a * length / 2.0 + across.x * b * depth / 2.0,
+                            centre.y + along.y * a * length / 2.0 + across.y * b * depth / 2.0});
+        return toPolygon(ring, ppm);
+    };
+    if (out.wall) {
+        const plynth::Wall* wall = decal.wall ? plynth::findWall(floor, *decal.wall) : nullptr;
+        const plynth::WallCurve curve = wall ? plynth::wallCurve(floor, *wall) : plynth::WallCurve{};
+        if (!wall || !curve.valid) {
+            out.problem = true;
+            out.shape = rectangle({decal.x, decal.y}, {1.0, 0.0}, {0.0, 1.0}, 0.2, 0.2);
+            return out;
+        }
+        const plynth::CurveProjection hit = plynth::projectOntoCurve({decal.x, decal.y}, curve);
+        const plynth::Vec2 tangent = plynth::tangentAlong(curve, hit.offset);
+        plynth::Vec2 away = plynth::rightOf(tangent);
+        if (decal.side == plynth::WallSide::Left)
+            away = {-away.x, -away.y};
+        const double reach = wall->thickness / 2.0 + 0.03;
+        out.shape = rectangle({hit.position.x + away.x * reach, hit.position.y + away.y * reach}, tangent, away, decal.width, 0.06);
+        return out;
+    }
+    const double angle = decal.rotation * std::numbers::pi / 180.0;
+    const plynth::Vec2 along{std::cos(angle), -std::sin(angle)};
+    const plynth::Vec2 across{std::sin(angle), std::cos(angle)};
+    out.shape = rectangle({decal.x, decal.y}, along, across, decal.width, decal.height);
+    return out;
+}
+
 // Turns a pergola into its outline, posts and rafter lines in image pixels.
 OverlayPergola makeOverlayPergola(const plynth::Plan& plan, const plynth::Floor& floor, const plynth::Pergola& pergola,
                                   double ppm)
@@ -630,6 +668,8 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         overlay.railings.append(makeOverlayRailing(floor, railing, ppm));
     for (const plynth::SlatScreen& screen : floor.slatScreens)
         overlay.slatScreens.append(makeOverlaySlatScreen(floor, screen, ppm));
+    for (const plynth::Decal& decal : floor.decals)
+        overlay.decals.append(makeOverlayDecal(floor, decal, ppm));
     for (const plynth::Pergola& pergola : floor.pergolas)
         overlay.pergolas.append(makeOverlayPergola(plan, floor, pergola, ppm));
     for (const plynth::Column& column : floor.columns)

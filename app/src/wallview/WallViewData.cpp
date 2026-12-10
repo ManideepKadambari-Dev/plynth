@@ -1,5 +1,7 @@
 #include "WallViewData.h"
 
+#include <plynth/core/Decals.h>
+
 #include <plynth/core/Facade.h>
 #include <plynth/core/Items.h>
 #include <plynth/core/Materials.h>
@@ -82,6 +84,24 @@ WallViewData buildWallViewData(const plynth::Floor& floor, const plynth::Wall& w
         const plynth::CladdingFaces faces = plynth::claddingFaces(floor, wall, zone, 0.0);
         entry.problem = faces.cut || faces.faces.empty();
         data.cladding.append(entry);
+    }
+
+    const plynth::WallCurve decalCurve = plynth::wallCurve(floor, wall);
+    for (const plynth::Decal& decal : floor.decals) {
+        if (decal.surface != plynth::DecalSurface::Wall || decal.wall != std::optional<plynth::Id>(wall.id) ||
+            decal.side != std::optional<plynth::WallSide>(side) || !decalCurve.valid)
+            continue;
+        WallViewDecal entry;
+        entry.id = QString::fromStdString(decal.id);
+        entry.name = QString::fromStdString(decal.decal);
+        if (const plynth::DecalEntry* known = plynth::findDecalEntry(decal.decal))
+            entry.name = QString::fromUtf8(known->name().data(), static_cast<qsizetype>(known->name().size()));
+        entry.along = plynth::projectOntoCurve({decal.x, decal.y}, decalCurve).offset;
+        entry.z = decal.z;
+        entry.width = decal.width;
+        entry.height = decal.height;
+        entry.rotation = decal.rotation;
+        data.decals.append(entry);
     }
 
     for (const plynth::Opening& opening : floor.openings) {

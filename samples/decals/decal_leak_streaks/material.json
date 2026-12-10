@@ -1,0 +1,24 @@
+{
+  "format": "plynth-material-source",
+  "version": 1,
+  "id": "decal_leak_streaks",
+  "name": "Leak streaks",
+  "groups": [
+    "decal",
+    "leak"
+  ],
+  "tags": [
+    "decal",
+    "leak"
+  ],
+  "class": "other",
+  "tile_size": {
+    "width": 0.8,
+    "height": 1.0
+  },
+  "maps": {
+    "base_color": "decal_leak_streaks_basecolor.png",
+    "opacity": "decal_leak_streaks_opacity.png"
+  },
+  "license": "cc0"
+}

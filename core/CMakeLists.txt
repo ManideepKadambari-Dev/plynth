@@ -86,6 +86,8 @@ add_library(plynth_core STATIC
     src/railings/RailingPlace.cpp
     src/railings/RailingAssets.cpp
     src/Facade.cpp
+    src/JaliPatterns.cpp
+    src/Decals.cpp
     src/Collision.cpp
     src/MaterialSlots.cpp
     src/Exporter.cpp
@@ -469,6 +471,28 @@ if(PLYNTH_FILL_SOURCES)
     target_compile_features(plynth_opening_fills PUBLIC cxx_std_20)
     target_link_libraries(plynth_opening_fills PRIVATE nlohmann_json::nlohmann_json)
     target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_opening_fills>)
+endif()
+
+# Jali patterns (JaliPatterns.h) register themselves the same way: one file each in src/jali/patterns/.
+file(GLOB PLYNTH_JALI_PATTERN_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/jali/patterns/*.cpp)
+if(PLYNTH_JALI_PATTERN_SOURCES)
+    add_library(plynth_jali_patterns OBJECT ${PLYNTH_JALI_PATTERN_SOURCES})
+    target_include_directories(plynth_jali_patterns PRIVATE include src)
+    target_compile_features(plynth_jali_patterns PUBLIC cxx_std_20)
+    target_link_libraries(plynth_jali_patterns PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_jali_patterns>)
+endif()
+
+# Decal library entries and placement rules (Decals.h) register themselves the same way: one file each in
+# src/decals/entries/ and src/decals/rules/.
+file(GLOB PLYNTH_DECAL_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/decals/entries/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/decals/rules/*.cpp)
+if(PLYNTH_DECAL_SOURCES)
+    add_library(plynth_decals OBJECT ${PLYNTH_DECAL_SOURCES})
+    target_include_directories(plynth_decals PRIVATE include src)
+    target_compile_features(plynth_decals PUBLIC cxx_std_20)
+    target_link_libraries(plynth_decals PRIVATE nlohmann_json::nlohmann_json)
+    target_sources(plynth_core INTERFACE $<TARGET_OBJECTS:plynth_decals>)
 endif()
 
 # Exporters register themselves the same way, so they are built as an object library too.

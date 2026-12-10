@@ -1,5 +1,6 @@
 #include "plynth/core/commands/ShapeCommands.h"
 
+#include "plynth/core/Decals.h"
 #include "plynth/core/PlanShapes.h"
 
 #include <algorithm>
@@ -320,6 +321,62 @@ unsigned AddDecalCommand::changes() const
 }
 
 Id AddDecalCommand::floorId() const
+{
+    return floorId_;
+}
+
+PlaceDecalsCommand::PlaceDecalsCommand(Id floorId, std::string rule, std::string decal, unsigned seed)
+    : floorId_(std::move(floorId)), rule_(std::move(rule)), decal_(std::move(decal)), seed_(seed)
+{
+}
+
+const std::vector<Id>& PlaceDecalsCommand::addedIds() const
+{
+    return added_;
+}
+
+std::string PlaceDecalsCommand::name() const
+{
+    return "Place decals";
+}
+
+// Works out the decals of the rule and adds each to the floor with a new id.
+Status PlaceDecalsCommand::apply(Project& project)
+{
+    Floor* floor = findFloor(project.plan, floorId_);
+    if (!floor) return fail(ErrorCode::NotFound, "There is no floor " + floorId_ + ".");
+    const DecalRule* rule = findDecalRule(rule_);
+    if (!rule) return fail(ErrorCode::NotFound, "There is no decal rule " + rule_ + ".");
+    const DecalEntry* entry = findDecalEntry(decal_.empty() ? rule->defaultDecal() : std::string_view(decal_));
+    if (!entry) return fail(ErrorCode::NotFound, "There is no decal " + decal_ + " in the decal library.");
+    std::vector<Decal> placed = rule->place(*floor, *entry, seed_);
+    if (placed.empty()) return fail(ErrorCode::InvalidValue, "The rule " + rule_ + " finds no place for a decal on this floor.");
+    for (const Decal& decal : placed) {
+        if (Status s = checkDecal(*floor, decal); !s.ok()) return s;
+    }
+    added_.clear();
+    for (Decal& decal : placed) {
+        decal.id = newId(project.plan, kDecalIdPrefix);
+        added_.push_back(decal.id);
+        floor->decals.push_back(std::move(decal));
+    }
+    return {};
+}
+
+// Removes the decals that apply added.
+void PlaceDecalsCommand::undo(Project& project)
+{
+    Floor* floor = findFloor(project.plan, floorId_);
+    if (!floor) return;
+    std::erase_if(floor->decals, [&](const Decal& d) { return std::find(added_.begin(), added_.end(), d.id) != added_.end(); });
+}
+
+unsigned PlaceDecalsCommand::changes() const
+{
+    return Change::Outdoor;
+}
+
+Id PlaceDecalsCommand::floorId() const
 {
     return floorId_;
 }

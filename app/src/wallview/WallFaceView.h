@@ -55,6 +55,7 @@ private:
     void applyFit();
     void paintFace(QPainter& painter);
     void paintCladding(QPainter& painter);
+    void paintDecals(QPainter& painter);
     void paintRuler(QPainter& painter);
     void paintOpenings(QPainter& painter);
     void paintItems(QPainter& painter);

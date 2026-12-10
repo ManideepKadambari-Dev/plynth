@@ -1821,9 +1821,21 @@
         "plynth_frame": { "description": "Build Plynth's frame round the fitted asset, round inner_outline.", "const": true },
         "asset_repeats": { "description": "The other copies of a repeat fit, left to right, each placed like asset.", "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/finishOpeningAsset" } },
         "fill": {
-          "description": "The registered fill to build instead of the type's own when no asset is fitted or the asset does not load, for example sliding_door, garage_door, roller_shutter, bifold_door, double_door, fixed_window, glass_wall or shop_front (Facade.h). Left out: the type's own fill.",
+          "description": "The registered fill to build instead of the type's own when no asset is fitted or the asset does not load, for example sliding_door, garage_door, roller_shutter, bifold_door, double_door, fixed_window, glass_wall, shop_front or jali (Facade.h). Left out: the type's own fill.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "jali": {
+          "description": "The values of a jali screen, written when the fill built is jali (JaliFill in Plan.h; the defaults when the opening has none). image is the picture of the pattern image, a path inside the project folder.",
+          "type": "object",
+          "required": ["pattern", "image", "thickness", "depth"],
+          "additionalProperties": false,
+          "properties": {
+            "pattern": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+            "image": { "type": ["string", "null"] },
+            "thickness": { "type": "number", "exclusiveMinimum": 0 },
+            "depth": { "type": "number", "exclusiveMinimum": 0 }
+          }
         },
         "curve": {
           "description": "The circle of the curved wall the opening stands on, in world metres. Blender bends Plynth's own fills along it. Missing on a straight wall.",

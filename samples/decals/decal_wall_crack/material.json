@@ -1,0 +1,24 @@
+{
+  "format": "plynth-material-source",
+  "version": 1,
+  "id": "decal_wall_crack",
+  "name": "Wall crack",
+  "groups": [
+    "decal",
+    "crack"
+  ],
+  "tags": [
+    "decal",
+    "crack"
+  ],
+  "class": "other",
+  "tile_size": {
+    "width": 0.5,
+    "height": 1.2
+  },
+  "maps": {
+    "base_color": "decal_wall_crack_basecolor.png",
+    "opacity": "decal_wall_crack_opacity.png"
+  },
+  "license": "cc0"
+}

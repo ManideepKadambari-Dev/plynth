@@ -715,6 +715,7 @@ OpeningBuildResult openingBuild(const Floor& floor, const Opening& opening, doub
     out.swing = opening.swing;
     out.frame = opening.frame;
     out.fill = openingFill(opening);
+    if (out.fill == std::optional<std::string>("jali")) out.jali = opening.jali.value_or(JaliFill{});
     out.fit = opening.fit;
     out.depth = opening.depth.value_or(0.0);
     out.plynthFrame = plynthFrameOn(opening);
