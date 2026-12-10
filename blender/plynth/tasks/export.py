@@ -86,9 +86,18 @@ def run(ctx):
         "checks": ctx.state.get("check_results", []),
         "steps": timings,
     }
+    # Issue 124: the far version, or the warning that says why there is none.
+    if ctx.params.get("far_proxy"):
+        ctx.output["far_proxy"] = ctx.state.get("far_report") if written else None
+    if ctx.state.get("far_warning"):
+        ctx.output["checks"] = list(ctx.output["checks"]) + [
+            {"id": "far_proxy", "name": "Far version", "phase": "scene", "status": "warning",
+             "message": ctx.state["far_warning"], "findings": []}]
     # Issue 182: the weight before and after the lossless cuts, and what the materials file needs to know of them.
     if written and ctx.state.get("weight"):
         ctx.output["weight"] = ctx.state["weight"]
+    if ctx.state.get("culled_props"):
+        ctx.output["culled_props"] = int(ctx.state["culled_props"])
     if written and ctx.state.get("texture_names"):
         ctx.output["texture_names"] = dict(sorted(ctx.state["texture_names"].items()))
     if written and ctx.state.get("texture_values"):

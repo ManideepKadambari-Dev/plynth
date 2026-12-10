@@ -21,6 +21,8 @@ def describe(record, translucent):
     entry = split_meshes.performance_summary(record["object"], translucent)
     entry.update({"asset": record["asset"], "kind": record["kind"], "mirrored": record["mirrored"],
                   "placements": sorted_placements(record["placements"])})
+    if record.get("cull_distance"):
+        entry["cull_distance"] = record["cull_distance"]
     return entry
 
 

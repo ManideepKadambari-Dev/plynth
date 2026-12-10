@@ -8,7 +8,8 @@ from . import part_kinds, performance
 from . import shape_rules as rules
 from .groups import group_of
 from .split_meshes import floor_of
-from .instances import (asset_meshes, list_items, matrix_rows, placement_id, placing_empties,
+from . import cull_rules
+from .instances import (asset_extent, asset_meshes, list_items, matrix_rows, placement_id, placing_empties,
                         remove_placements)
 from ..registry import EXPORT_STEPS
 
@@ -88,6 +89,13 @@ def library_placements(ctx, empties):
     return found
 
 
+# Returns the largest side in metres of the asset a placing object stands for, before its placement.
+def asset_size(obj):
+    if obj.type == "EMPTY":
+        return max(asset_extent(obj.instance_collection, asset_meshes(obj.instance_collection)))
+    return max(float(side) for side in obj.dimensions)
+
+
 # Takes every placement of a library asset out of the scene, with shaping.parts_apart on: items, set dressing,
 # door and window assets, railing assets, stair assets and part assets, each also when its asset is placed only
 # once and each also when it is a real copy with its own look. A copy's variant (its hidden parts and slot
@@ -128,11 +136,17 @@ def run(ctx):
                           "slots": entry["slots"], "triangles": entry["triangles"], "textures": textures,
                           "textures_unknown": unknown, "floors": []}
         facts[key]["floors"].append(floor_of(obj))
+        if "cull_distance" not in records[key] and cull_rules.is_prop(entry["kind"]):
+            distance = cull_rules.distance_for((ctx.params.get("cull") or {}).get("classes"), asset_size(obj))
+            records[key]["cull_distance"] = distance or 0.0
         records[key]["placements"].append({"id": placement_id(obj, entry["kind"]), "group": entry["group"],
                                            "matrix": rules.flatten(matrix_rows(obj))})
     remove_placements([entry["object"] for entry in placed])
     for record in records.values():
         record["placements"].sort(key=lambda p: (p["id"] or "", p["matrix"]))
+    for record in records.values():
+        if not record.get("cull_distance"):
+            record.pop("cull_distance", None)
     ctx.state["part_records"] = [records[key] for key in sorted(records)]
     ctx.state["part_performance"] = [facts[key] for key in sorted(facts)]
     ctx.state["part_variants"] = {key: {"hidden_parts": sorted(entry["hidden"]),
