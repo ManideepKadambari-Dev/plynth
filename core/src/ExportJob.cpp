@@ -635,6 +635,7 @@ ExportWorkerOutput readExportResult(const Json& result, std::string_view jobId)
             out.parts = std::move(parts);
         }
         if (output.contains("hidden_faces_removed")) out.hiddenFacesRemoved = count(output, "hidden_faces_removed", "/output");
+        if (output.contains("hidden_triangles_removed")) out.hiddenTrianglesRemoved = count(output, "hidden_triangles_removed", "/output");
         if (output.contains("openings") && !output["openings"].is_null()) {
             const Json& openings = output["openings"];
             if (!openings.is_object()) throw Problem{"/output/openings", "Must be an object or null."};

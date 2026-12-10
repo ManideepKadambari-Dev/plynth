@@ -662,7 +662,8 @@
             }
           ]
         },
-        "hidden_faces_removed": { "description": "Faces removed because nothing can see them. Missing means 0.", "type": "integer", "minimum": 0 },
+        "hidden_faces_removed": { "description": "Faces removed because nothing can see them: on the building, against it on items, and on the cut lines of kit pieces. Missing means 0.", "type": "integer", "minimum": 0 },
+        "hidden_triangles_removed": { "description": "The triangles those faces made. Missing means 0.", "type": "integer", "minimum": 0 },
         "weight": {
           "description": "Issue 182: what the export costs an engine, before and after the lossless cuts (core/include/plynth/core/ExportBudgetReport.h). Core adds file_bytes. Missing means not measured.",
           "type": "object",

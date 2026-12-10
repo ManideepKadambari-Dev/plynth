@@ -35,6 +35,7 @@ struct ExportBudgetReport {
     int instanceMeshes = 0;
     int placements = 0;
     long long hiddenFacesRemoved = 0;
+    long long hiddenTrianglesRemoved = 0; // the triangles those faces made
     long long ormSavedBytes = 0;        // texture memory the packed ORM images save (textureMemoryBytes)
 
     bool operator==(const ExportBudgetReport&) const = default;
@@ -83,7 +84,8 @@ QualityCheckResult budgetCheck(const ExportBudgetReport& report, const ExportSha
 //    "textures": [{"file", "width", "height", "source_width", "source_height", "bytes", "packed": []}],
 //    "texture_bytes": 52000000, "drawn_triangles": 1200000, "unique_triangles": 400000,
 //    "items": [{"name", "kind", "placed", "instanced", "small", "triangles"}],
-//    "instance_meshes": 14, "placements": 96, "hidden_faces_removed": 1340}
+//    "instance_meshes": 14, "placements": 96, "hidden_faces_removed": 1340,
+//    "hidden_triangles_removed": 2100}
 // texture_size and small_item_texture_size are null for full size. Written only when they apply: "target" when
 // it is not "full", "reduced": [{"file", "from": [w, h], "to": [w, h]}] when a cap made a texture smaller,
 // "source_pixels" on a packed texture, "constant": true on a one colour picture written as 4 by 4, and

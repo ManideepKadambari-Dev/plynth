@@ -713,6 +713,30 @@ void ExportPanel::addPackOrmSwitch(InspectorSection* section, const ExportPanelS
     section->addWide(box);
 }
 
+// Ticks or clears the keep box for the next export.
+void ExportPanel::setKeepHiddenFaces(bool on)
+{
+    keepHiddenFaces_ = on;
+    if (keepHiddenBox_)
+        keepHiddenBox_->setChecked(on);
+}
+
+// Adds the box that keeps the faces nobody can see in the next plain export. Off by default: the export removes
+// them, so the files are lighter and look the same.
+void ExportPanel::addKeepHiddenFacesSwitch(InspectorSection* section)
+{
+    const Theme& t = Theme::instance();
+    auto* box = new QCheckBox(tr("Keep faces nobody can see"), section);
+    keepHiddenBox_ = box;
+    t.setText(box, TextRole::Body);
+    box->setChecked(keepHiddenFaces_);
+    box->setToolTip(tr("For the next export: keep wall ends inside walls, undersides of furniture, backs of wall "
+                       "items. Tick it when you edit the file in another program "
+                       "and need closed shapes"));
+    connect(box, &QCheckBox::clicked, this, [this](bool on) { keepHiddenFaces_ = on; });
+    section->addWide(box);
+}
+
 // Adds what the last export wrote as a license report, with its warnings in the warning colour.
 void ExportPanel::addLicensesReport(const plynth::ExportReport& report)
 {
@@ -911,6 +935,7 @@ void ExportPanel::clearBody()
     buildButton_ = nullptr;
     licensesBox_ = nullptr;
     packOrmBox_ = nullptr;
+    keepHiddenBox_ = nullptr;
     repairButton_ = nullptr;
     lockLine_ = nullptr;
 }
@@ -1193,8 +1218,9 @@ Card* ExportPanel::makePlainCard(const plynth::ExportReport* report, const Expor
     options->setToolTip(tr("The license report and texture packing of the plain export"));
     addLicensesSwitch(options, state);
     addPackOrmSwitch(options, state);
+    addKeepHiddenFacesSwitch(options);
     options->setAdvanced(true);
-    if (state.licensesEnabled || packOrm_ || !licensesError_.isEmpty())
+    if (state.licensesEnabled || packOrm_ || keepHiddenFaces_ || !licensesError_.isEmpty())
         options->setFolded(false);
     body->addWidget(options);
 

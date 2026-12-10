@@ -163,6 +163,13 @@ using Json = nlohmann::ordered_json;
 //                   ceiling, roof and stair objects only, a face goes when every sample point of it is covered by
 //                   an opaque face within hidden_face_gap, or lies inside a closed solid. A face partly hidden
 //                   stays whole. Counts the faces it removed
+//   hidden_part_faces (order 23.5) with the same switch, after hidden_faces: on item and dressing meshes only,
+//                   a face goes when it is part of a closed object with its normals out and every triangle of
+//                   it lies completely against an opaque building face that faces it (within 1 mm), found by
+//                   cutting the triangle out of the touching building triangles exactly. The underside of a
+//                   piece of furniture on a floor, the back of a thing on a wall. An open model is never
+//                   touched. Adds to hidden_faces_removed and hidden_triangles_removed. Kit pieces keep the faces on
+//                   their cut lines: a render of the assembled kit showed hairline leaks at the seams without them
 //   textures        as above, and: with a cap set, a picture larger than it is written at the cap and sides go
 //                   to a power of two (no cap: every picture keeps its size), the cap is texture_budget.small_item_max_size for pictures only small items use and max_size
 //                   for the rest, files of the same content are written once, and with shaping.pack_orm a
@@ -251,10 +258,10 @@ using Json = nlohmann::ordered_json;
 //                                      "asset": "chair_oak", "kind": "item", "mirrored": false,
 //                                      "placements": [{"id": "i3", "group": "furniture_r4",
 //                                                      "matrix": [16 numbers]}]}]},
-//    "hidden_faces_removed": 1340,
+//    "hidden_faces_removed": 1340, "hidden_triangles_removed": 2100,
 //    "weight": {"before": counts, "after": counts, "cuts": {...}} (optional, ExportBudgetReport.h)}
 // files items also hold optional "slots" (the material slots over the file) and "meshes" (each mesh with its
-// "name", "slots", "triangles" and "translucent"). texture_files, items, instances, hidden_faces_removed, slots
+// "name", "slots", "triangles" and "translucent"). texture_files, items, instances, hidden_faces_removed, hidden_triangles_removed, slots
 // and meshes are optional in the schema; missing reads as none or zero. texture_files is empty when written is
 // false. items lists every asset (by plynth_asset) and generator item, with triangles of one placement. objects
 // and triangles of the output still count the building objects only; instances has its own counts.
@@ -452,6 +459,7 @@ struct ExportWorkerOutput {
     std::optional<ExportInstancesOutput> instances; // empty unless an instances file was written
     std::optional<ExportPartsOutput> parts;         // empty unless the job had parts_apart (issue 169)
     long long hiddenFacesRemoved = 0;
+    long long hiddenTrianglesRemoved = 0; // the triangles those faces made
     std::optional<ExportOpeningsOutput> openings; // empty unless the moving pieces were written
     // Issue 182. The result's "weight" (exportWeightToJson without "file_bytes", which core adds); empty when the
     // result has none.

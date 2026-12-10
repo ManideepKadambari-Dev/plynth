@@ -688,6 +688,7 @@ Json exportOutput(const Json& params, const std::string& mode)
     out["items"] = items;
     out["instances"] = instancesOutput;
     out["hidden_faces_removed"] = shaping.value("remove_hidden_faces", false) ? 5 : 0;
+    out["hidden_triangles_removed"] = shaping.value("remove_hidden_faces", false) ? 8 : 0;
     out["files"] = files;
     out["textures"] = textures;
     out["objects"] = 12 * groups;

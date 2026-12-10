@@ -80,17 +80,58 @@ class HiddenFaceTests(ExportTest):
         self.assertEqual(output["hidden_faces_removed"], 0)
         self.assertEqual(self.faces("Wall"), len(faces))
 
-    # Glass, items and other parts are never hidden and never hide a building face.
+    # Glass and other parts are never hidden and never hide a building face. An item on the slab loses only its
+    # underside.
     def test_other_kinds_stay(self):
         scenes.empty_scene()
         scenes.add_box("Slab", (-1, -1, -0.2), (5, 5, 0.0), "slab")
         scenes.add_box("Pane", (0, 0, 0.0), (4, 4, 0.02), "window")
         scenes.add_box("Table", (0, 0, 0.0), (4, 4, 0.02), "item", asset="table")
         output = self.run_scene()
-        self.assertEqual(output["hidden_faces_removed"], 0)
+        self.assertEqual(output["hidden_faces_removed"], 1)
+        self.assertEqual(output["hidden_triangles_removed"], 2)
         self.assertEqual(self.faces("Pane"), 6)
-        self.assertEqual(self.faces("Table"), 6)
+        self.assertEqual(self.faces("Table"), 5)
         self.assertEqual(self.faces("Slab"), 6)
+
+    # The underside of an item on a floor goes; one hovering a centimetre above, one half over the edge and an open
+    # model keep every face.
+    def test_item_undersides(self):
+        scenes.empty_scene()
+        scenes.add_box("Slab", (-1, -1, -0.2), (3, 3, 0.0), "slab")
+        scenes.add_box("Stand", (0, 0, 0.0), (1, 1, 1), "item", asset="a")
+        scenes.add_box("Hover", (1.2, 0, 0.01), (2.2, 1, 1.01), "item", asset="b")
+        scenes.add_box("Edge", (2.5, 0, 0.0), (3.5, 1, 1), "item", asset="c")
+        vertices = [(0, 2, 0), (1, 2, 0), (1, 3, 0), (0, 3, 0)]
+        scenes.add_polygons("Rug", vertices, [[0, 3, 2, 1]], "item", asset="d")
+        output = self.run_scene()
+        self.assertEqual(output["hidden_faces_removed"], 1)
+        self.assertEqual(self.faces("Stand"), 5)
+        self.assertEqual(self.faces("Hover"), 6)
+        self.assertEqual(self.faces("Edge"), 6)
+        self.assertEqual(self.faces("Rug"), 1)
+
+    # The back of a picture on a wall goes when it stands on solid wall, and stays over a window opening.
+    def test_item_back_on_wall(self):
+        scenes.empty_scene()
+        vertices, faces = scenes.wall_with_opening()
+        scenes.add_polygons("Wall", vertices, faces, "walls")
+        scenes.add_box("Solid", (0.2, -0.15, 1.0), (1.0, -0.1, 2.0), "item", asset="a")
+        scenes.add_box("Over", (1.2, -0.15, 1.2), (1.8, -0.1, 1.8), "item", asset="b")
+        output = self.run_scene()
+        self.assertEqual(self.faces("Solid"), 5)
+        self.assertEqual(self.faces("Over"), 6)
+        self.assertEqual(output["hidden_faces_removed"], 1)
+
+    # The switch off keeps the faces of items too.
+    def test_items_kept_when_off(self):
+        scenes.empty_scene()
+        scenes.add_box("Slab", (-1, -1, -0.2), (3, 3, 0.0), "slab")
+        scenes.add_box("Stand", (0, 0, 0.0), (1, 1, 1), "item", asset="a")
+        output = self.run_scene({"remove_hidden_faces": False})
+        self.assertEqual(output["hidden_faces_removed"], 0)
+        self.assertEqual(output["hidden_triangles_removed"], 0)
+        self.assertEqual(self.faces("Stand"), 6)
 
     # A stair made from a catalog asset keeps every face where a plain stair under the same slab loses one.
     def test_asset_stair_keeps_faces(self):
@@ -115,6 +156,18 @@ class HiddenFaceTests(ExportTest):
         output = self.run_scene({"translucent_slots": ["Glass_o1"]})
         self.assertEqual(output["hidden_faces_removed"], 0)
         self.assertEqual(self.faces("Floor"), 6)
+
+    # A material in the plain opaque mode does not stop the removal, a blended one does. Blender reports the old
+    # blend_method of every opaque material as hashed, so only surface_render_method may decide.
+    def test_material_modes(self):
+        for mode, removed in (("DITHERED", 1), ("BLENDED", 0)):
+            scenes.empty_scene()
+            material = bpy.data.materials.new("Look_" + mode)
+            material.surface_render_method = mode
+            scenes.add_box("Slab", (-1, -1, -0.2), (5, 5, 0.0), "slab")
+            scenes.add_box("Floor", (0, 0, 0.0), (4, 4, 0.02), "floor", material=material)
+            output = self.run_scene()
+            self.assertEqual(output["hidden_faces_removed"], removed, mode)
 
     # With the shaping switch off, or no shaping in the job, nothing is removed.
     def test_off(self):
